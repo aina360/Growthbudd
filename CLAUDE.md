@@ -2439,6 +2439,25 @@ entry and no capability of its own: the team reads, `task.edit.*` writes, `data.
 
 ---
 
+## Desktop alerts — pop-up and sound for every notification (2026-11-20)
+
+`lib/notifications/desktop-alerts.ts` + `NotificationBell` + `DesktopAlertsPrompt`.
+While the CRM is open in any tab (in front, behind, minimised) every new
+notification pops a Chrome notification and plays a synthesised chime.
+
+- **No service worker, no Web Push.** The bell polls (30 s in front, 60 s
+  behind — it used to stop when hidden) and turns new rows into alerts.
+  `public/sw.js` stays the kill-switch. Alerts with the CRM CLOSED would need
+  real Web Push (VAPID keys, subscriptions table, a worker) — not built.
+- Chrome's permission is asked only from a click (the "Turn on notifications"
+  card, or "Turn on pop-ups" in the bell panel): asking on load gets a site
+  demoted to Chrome's quiet prompt. Blocked → the panel says how to unblock.
+- Per device (localStorage): pop-ups on/off, sound on/off, the seen list.
+  Each notification alerts once per device; several tabs coordinate with the
+  Web Locks API; what existed on the first load never alerts. More than three
+  at once → one summary pop-up. Without permission the in-app toast is the
+  pop-up. Clicking a pop-up opens its link and marks it read.
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |

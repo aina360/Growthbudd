@@ -2,8 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, AlertTriangle, CheckCircle2, Info, AlertOctagon, Cake } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Bell, AlertTriangle, CheckCircle2, Info, AlertOctagon, Cake, Volume2, VolumeX, BellRing, BellOff } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { notify } from "@/components/ui/Toast";
+import { DesktopAlertsPrompt } from "./DesktopAlertsPrompt";
+import {
+  alertNew,
+  desktopPermission,
+  getAlertPrefs,
+  playChime,
+  requestDesktopPermission,
+  setAlertPrefs,
+  unlockAudioOnInteraction,
+  type AlertPrefs,
+  type PermissionState,
+} from "@/lib/notifications/desktop-alerts";
 
 type Notification = {
   id: string;
@@ -28,32 +42,67 @@ export function NotificationBell() {
   const [items, setItems] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  // Desktop alerts (lib/notifications/desktop-alerts.ts): read after mount.
+  const [prefs, setPrefs] = useState<AlertPrefs>({ popups: true, sound: true });
+  const [permission, setPermission] = useState<PermissionState>("unsupported");
+  useEffect(() => {
+    setPrefs(getAlertPrefs());
+    setPermission(desktopPermission());
+    return unlockAudioOnInteraction();
+  }, []);
+
+  const markRead = useCallback((id: string) => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return; // the birthday reminder is not a stored row
+    fetch("/api/notifications/mark-read", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: [id] }),
+    }).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/notifications", { cache: "no-store" });
       if (!res.ok) return;
       const j = await res.json();
-      setItems(j.notifications ?? []);
+      const list: Notification[] = j.notifications ?? [];
+      setItems(list);
       setUnread(j.unreadCount ?? 0);
+      // Pop-up + chime for anything new since this device last alerted.
+      void alertNew(list, {
+        onOpen: (n) => {
+          markRead(n.id);
+          router.push(n.linkUrl || "/dashboard/notifications");
+        },
+        onOpenAll: () => router.push("/dashboard/notifications"),
+        inAppToast: (n) => notify.info(n.body ?? "", n.title),
+      });
     } catch {
       /* transient — the next poll retries */
     }
-  }, []);
+  }, [markRead, router]);
 
-  // Background poll. 90s is fine for the badge, but it means the panel could
-  // show data up to 90s stale, so opening it refetches (below) rather than
-  // rendering whatever the last tick happened to fetch.
-  // A hidden tab does not poll (each poll is a session check plus three
-  // queries, and people keep several tabs open all day); coming back to the
-  // tab catches up at once.
+  // Background poll: every 30s while the tab is in front, every 60s behind
+  // (Chrome runs background timers at most once a minute anyway). A hidden
+  // tab keeps polling now — that is what lets a pop-up and a sound reach
+  // someone working in another window. Coming back to the tab catches up at
+  // once, and opening the panel refetches (below).
   useEffect(() => {
     void load();
+    let last = Date.now();
     const i = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 90_000);
+      const gap = document.hidden ? 60_000 : 30_000;
+      if (Date.now() - last >= gap - 1_000) {
+        last = Date.now();
+        void load();
+      }
+    }, 30_000);
     const onVisible = () => {
-      if (!document.hidden) void load();
+      if (!document.hidden) {
+        last = Date.now();
+        void load();
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -61,6 +110,32 @@ export function NotificationBell() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
+
+  function updatePrefs(p: AlertPrefs) {
+    setPrefs(p);
+    setAlertPrefs(p);
+  }
+  async function togglePopups() {
+    if (permission === "default") {
+      const p = await requestDesktopPermission();
+      setPermission(p);
+      if (p === "granted") updatePrefs({ ...prefs, popups: true });
+      return;
+    }
+    updatePrefs({ ...prefs, popups: !prefs.popups });
+  }
+  function testAlert() {
+    if (prefs.sound) playChime();
+    if (prefs.popups && desktopPermission() === "granted") {
+      try {
+        new Notification("Test notification", { body: "This is how a new CRM notification will look.", icon: "/aina-logo.png", tag: "aina-test" });
+      } catch {
+        /* ignore */
+      }
+    } else if (prefs.popups) {
+      notify.info("This is how a new CRM notification will look.", "Test notification");
+    }
+  }
 
   // Refetch on open — without this, doing something in the app and immediately
   // checking the bell showed nothing until the next poll, which reads as
@@ -124,6 +199,7 @@ export function NotificationBell() {
 
   return (
     <div className="relative" ref={ref}>
+      <DesktopAlertsPrompt onChange={setPermission} />
       <Tooltip label="Notifications" hidden={open} align="end">
         <button
           type="button"
@@ -155,6 +231,38 @@ export function NotificationBell() {
               className="text-xs text-primary hover:underline disabled:text-muted-foreground disabled:no-underline disabled:cursor-default"
             >
               Mark all read
+            </button>
+          </div>
+          <div className="border-b px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs flex-shrink-0 bg-card">
+            {permission === "unsupported" ? (
+              <span className="text-muted-foreground">This browser cannot show pop-ups</span>
+            ) : permission === "denied" ? (
+              <span className="text-muted-foreground" title="Click the lock icon left of the address bar, set Notifications to Allow, then reload.">
+                <BellOff className="inline size-3.5 -mt-0.5 mr-1" />
+                Pop-ups blocked in Chrome
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={togglePopups}
+                className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                aria-pressed={permission === "granted" && prefs.popups}
+              >
+                {permission === "granted" && prefs.popups ? <BellRing className="size-3.5 text-primary" /> : <BellOff className="size-3.5" />}
+                {permission === "default" ? "Turn on pop-ups" : prefs.popups ? "Pop-ups on" : "Pop-ups off"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => updatePrefs({ ...prefs, sound: !prefs.sound })}
+              className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+              aria-pressed={prefs.sound}
+            >
+              {prefs.sound ? <Volume2 className="size-3.5 text-primary" /> : <VolumeX className="size-3.5" />}
+              {prefs.sound ? "Sound on" : "Sound off"}
+            </button>
+            <button type="button" onClick={testAlert} className="ml-auto text-primary hover:underline">
+              Test
             </button>
           </div>
           <div className="flex-1 overflow-y-auto scrollbar-none">
