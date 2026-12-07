@@ -21,6 +21,12 @@ export type SchemeHolding = {
   latestNav: number | null; navDate: string | null; currentValue: number | null;
   /** Unrealised gain on remaining units. */
   gain: number | null; xirr: number | null;
+  /**
+   * The dated amounts `xirr` is solved from, as [epoch ms, amount], today's value
+   * included. Null when the scheme has no XIRR basis (incomplete history or no
+   * price). Kept so a total XIRR can be solved over any set of schemes.
+   */
+  cashFlows: Array<[number, number]> | null;
   kind: "sip" | "lumpsum" | "mixed" | null; priced: boolean;
   startDate: string | null; avgDays: number | null;
   realisedGain: number | null; dividend: number | null; hasTxns: boolean;
@@ -343,7 +349,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     schemeCode: r.scheme_code ?? null, schemeName: r.scheme_name ?? null, amcName: r.amc_name ?? null,
     folioNumber: r.folio_number ?? null, folioNumbers: r.folio_number ? [r.folio_number] : [], folioId: r.folio_id ?? null,
     netUnits: 0, investedNet: null, investedEstimate: null, latestNav: null, navDate: null, currentValue: null,
-    gain: null, xirr: null, kind: null, priced: false, startDate: null, avgDays: null,
+    gain: null, xirr: null, cashFlows: null, kind: null, priced: false, startDate: null, avgDays: null,
     realisedGain: null, dividend: null, hasTxns: false, historyCoverage: "snapshot_only", snapshotDate: null,
   });
   for (const r of rows) {
@@ -517,7 +523,9 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
       net += p.net;
       if (h.currentValue != null) {
         pricedNet += p.net; bought += p.bought; flows.push(...p.flows); knownValue += h.currentValue;
-        h.xirr = xirr([...p.flows, ...(h.currentValue > 0 ? [{ date: now, amount: h.currentValue }] : [])]);
+        const own = [...p.flows, ...(h.currentValue > 0 ? [{ date: now, amount: h.currentValue }] : [])];
+        h.xirr = xirr(own);
+        h.cashFlows = own.map((f) => [f.date.getTime(), f.amount]);
       }
     }
     const ownName = bestName(h.schemeCode, h.schemeName);

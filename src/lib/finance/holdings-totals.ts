@@ -10,7 +10,12 @@
  *
  * Invested, Gain and Return share one basis (the schemes with a cost and a price),
  * so Return is never a gain on some schemes divided by the cost of others.
+ *
+ * XIRR is solved over the dated amounts of every scheme that has them, taken
+ * together; row percentages are never averaged. A scheme with an incomplete
+ * history has none, so it is left out and counted.
  */
+import { xirr } from "./xirr";
 
 export type TotalsHolding = {
   netUnits: number;
@@ -23,6 +28,8 @@ export type TotalsHolding = {
   hasTxns?: boolean;
   realisedGain?: number | null;
   dividend?: number | null;
+  /** [epoch ms, amount] behind this scheme's XIRR (lib/finance/valuation). */
+  cashFlows?: Array<[number, number]> | null;
 };
 
 export type HoldingsTotals = {
@@ -35,6 +42,10 @@ export type HoldingsTotals = {
   gain: number | null;
   /** gain ÷ the cost of those same schemes, in %; null when that cost is not positive. */
   absRet: number | null;
+  /** XIRR (decimal) over the schemes with cash flows; null when it cannot be solved. */
+  xirr: number | null;
+  /** Schemes counted in XIRR. */
+  xirrRows: number;
   realised: number;
   dividend: number;
   /** Schemes counted in Invested, and in Gain / Return. */
@@ -66,7 +77,10 @@ export function computeHoldingsTotals(src: TotalsHolding[]): HoldingsTotals {
     if (c.estimated) estimated = true;
     if (priced) { gain += num(h.currentValue) - c.value; gainCost += c.value; gainRows++; }
   }
+  const withFlows = src.filter((h) => h.cashFlows?.length);
   return {
+    xirr: xirr(withFlows.flatMap((h) => h.cashFlows!.map(([at, amount]) => ({ date: new Date(at), amount })))),
+    xirrRows: withFlows.length,
     units: src.reduce((s, h) => s + num(h.netUnits), 0),
     current,
     invested: costRows > 0 ? invested : null,
