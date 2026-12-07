@@ -6,7 +6,7 @@
  * One row per scheme with: folio, start date, units, avg NAV, invested cost,
  * dividend, latest NAV (+ date), current value, unrealised gain, realised gain,
  * scheme weight %, avg holding days, absolute return %, and XIRR — plus a totals
- * row and per-row selection ("Show selected schemes").
+ * row (its XIRR solved over all the listed schemes' dated amounts) and per-row selection ("Show selected schemes").
  *
  * Data source:
  *   - units / latest NAV / current value / weight  → always available (from the
@@ -47,6 +47,7 @@ export type Holding = {
   realisedGain?: number | null; // gain booked on redeemed units
   dividend?: number | null; // dividend payouts received
   hasTxns?: boolean; // true when this holding has transaction coverage
+  cashFlows?: Array<[number, number]> | null; // behind xirr; feeds the Total row
 };
 
 function fmtDate(d: string | null | undefined): string {
@@ -228,7 +229,15 @@ export function HoldingsTable({
       key: "absRet", label: "Return", align: "right", has: (r) => r.absRet != null, cell: (r) => <Pct v={r.absRet} />,
       total: (x) => (x.absRet != null ? <ApproxTotal approx={x.approx}>{(x.absRet >= 0 ? "+" : "") + x.absRet.toFixed(2) + "%"}</ApproxTotal> : "—"),
     },
-    { key: "xirr", label: "XIRR", align: "right", has: (r) => !!r.h.hasTxns && r.h.xirr != null, cell: ({ h }) => (h.hasTxns && h.xirr != null ? <Pct v={h.xirr * 100} /> : dash) },
+    {
+      key: "xirr", label: "XIRR", align: "right", has: (r) => !!r.h.hasTxns && r.h.xirr != null, cell: ({ h }) => (h.hasTxns && h.xirr != null ? <Pct v={h.xirr * 100} /> : dash),
+      total: (x) =>
+        x.xirr == null ? "—" : x.xirrRows < x.rows ? (
+          <span title={`Covers the ${x.xirrRows} of ${x.rows} schemes with a complete transaction history.`}>≈ <Pct v={x.xirr * 100} /></span>
+        ) : (
+          <Pct v={x.xirr * 100} />
+        ),
+    },
     {
       key: "realised", label: "Realised", align: "right", has: (r) => !!r.h.realisedGain,
       cell: ({ h }) => (h.realisedGain ? <Money v={h.realisedGain} /> : dash), total: (x) => (x.realised ? "₹" + Math.round(x.realised).toLocaleString("en-IN") : "—"),

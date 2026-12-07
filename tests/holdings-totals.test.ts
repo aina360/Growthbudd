@@ -60,6 +60,30 @@ describe("computeHoldingsTotals", () => {
     expect(t.current).toBe(150_000);
   });
 
+  const YEAR = 365 * 24 * 60 * 60 * 1000;
+  const flowed = (invested: number, current: number, years: number): TotalsHolding => ({
+    ...exact(invested, current),
+    cashFlows: [[YEAR * (10 - years), -invested], [YEAR * 10, current]],
+  });
+
+  it("solves the total XIRR over every scheme's dated amounts together", () => {
+    const one = computeHoldingsTotals([flowed(100_000, 110_000, 1)]);
+    expect(one.xirr).toBeCloseTo(0.1, 6);
+
+    // 10% over one year beside 44% over two (20% a year): not their average.
+    const two = computeHoldingsTotals([flowed(100_000, 110_000, 1), flowed(100_000, 144_000, 2)]);
+    expect(two.xirr).toBeCloseTo((Math.sqrt(1 + 4 * 2.54) - 1) / 2 - 1, 6); // 17.03%
+    expect(two.xirrRows).toBe(2);
+  });
+
+  it("leaves a scheme without a complete history out of XIRR and counts it", () => {
+    const t = computeHoldingsTotals([flowed(100_000, 110_000, 1), noCost(50_000)]);
+    expect(t.xirr).toBeCloseTo(0.1, 6);
+    expect(t.xirrRows).toBe(1);
+    expect(t.rows).toBe(2);
+    expect(computeHoldingsTotals([noCost(50_000)]).xirr).toBeNull();
+  });
+
   it("handles an empty list", () => {
     const t = computeHoldingsTotals([]);
     expect(t.invested).toBeNull();
