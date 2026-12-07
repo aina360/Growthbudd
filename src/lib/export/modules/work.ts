@@ -13,6 +13,7 @@ import { dateRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
+import { POLICY_TYPE_LABEL } from "@/lib/insurance/book";
 import { INFLOW_SOURCE_LABELS } from "@/db/schema";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
 import type { ExportModule } from "../types";
@@ -155,6 +156,7 @@ export const tasksExport: ExportModule = {
     { key: "completed", label: "Completed on", group: "Dates", sql: dt(t("completed_at")), kind: "datetime" },
 
     { key: "req_schemes", label: "Schemes", group: "Request details", sql: sql`COALESCE((SELECT string_agg(r->>'schemeName', '; ') FROM jsonb_array_elements(${reqRows}) r), tasks.meta->'request'->>'scheme')` },
+    { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: human(sql`tasks.meta->>'boChannel'`) },

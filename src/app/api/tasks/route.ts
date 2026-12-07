@@ -12,7 +12,7 @@ import { createNotification } from "@/lib/notifications/create";
 import { mobileTaskScope } from "@/lib/mobile/access";
 import { assertAssigneeInBranch, assertMobileAssignee, assertMobileSubjects } from "@/lib/mobile/record-access";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
-import { tasks, users, investors, leads } from "@/db/schema";
+import { tasks, users, investors, leads, POLICY_TYPES } from "@/db/schema";
 import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-business";
 import { REQUEST_TYPE_BY_KEY } from "@/lib/tasks/request-types";
 import { investorScopeSql } from "@/lib/investors/access";
@@ -120,7 +120,7 @@ const Body = z.object({
         .optional(),
       /** KYC / KYC update: which KYC the client will do. */
       kycMode: z.enum(["online", "physical"]).optional(),
-      /** The request table (lib/tasks/request-lines, flag taskRequestTable):
+      /** The request table (lib/tasks/request-lines):
        *  one row per request, each for the task's client or a member of
        *  their family. */
       lines: z
@@ -129,6 +129,7 @@ const Body = z.object({
             investorId: z.string().uuid(),
             investorName: z.string().max(200),
             requestKey: z.string().max(60),
+            insuranceType: z.enum(POLICY_TYPES).optional(),
             schemeName: z.string().max(250).optional(),
             schemeCode: z.string().max(40).optional(),
             amcName: z.string().max(150).optional(),
@@ -143,6 +144,9 @@ const Body = z.object({
             frequency: z.enum(["weekly", "monthly", "quarterly", "half_yearly", "yearly"]).optional(),
             mode: z.enum(["online", "offline", "physical"]).optional(),
             note: z.string().max(300).optional(),
+            /** Bank / address change: what is on record and what it becomes. */
+            oldDetails: z.string().max(500).optional(),
+            newDetails: z.string().max(500).optional(),
           }),
         )
         .max(50)

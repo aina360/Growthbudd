@@ -650,17 +650,19 @@ dashboard-thresholds save and reset keep that key.
   the task page and its comments let that person open and discuss it; the
   Tasks list has the "Escalated to me" flag (`?flag=escalated_to_me`).
 
-## Financial tasks are a table (2026-12-07)
+## Task requests are a table (2026-12-07)
 
-New task → **Financial** is the request table (`components/tasks/RequestTable.tsx`)
-for every firm: one row per request, each row's columns following its request
-(`lineColumns`), several rows and family members in one task, stored in
-`meta.request.lines` (type `multi_financial` when the rows differ). Non-financial
-and Insurance are that table only with the firm flag `taskRequestTable`, else one
-request in `RequestPicker`. Which is which: `usesRequestTable`
-(`lib/tasks/request-table-rules.ts`). A new reader of a task's schemes must read
-`lines` as well as `rows` (older tasks, and the mobile app's single-request form,
-which is unchanged).
+New task → **Financial**, **Non-financial** and **Insurance** are the request
+table (`components/tasks/RequestTable.tsx`) for every firm: one row per request,
+each row's columns following its request (`lineColumns`), several rows and family
+members in one task, stored in `meta.request.lines` (type `multi_financial` /
+`multi_service` when the rows differ). Two things are web only, in
+`lib/tasks/request-table-rules.ts`: **Insurance type** (a policy type) on Quote
+preparation, New policy (proposal) and New policy entry, and **Old / New details**
+on Bank change and Address / contact change. A new reader of a task's schemes must
+read `lines` as well as `rows` (older tasks, and the mobile app's single-request
+form). The mobile app is unchanged: there the table and Insurance still need the
+`taskRequestTable` / `insuranceTasks` flags.
 
 ## Redemption task — Online / Offline (one firm only)
 

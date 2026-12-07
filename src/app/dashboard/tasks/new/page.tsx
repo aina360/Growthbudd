@@ -34,9 +34,9 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
-import { EMPTY_REQUEST, KYC_MODES, RequestPicker, TaskTypeChips, num, type RequestValues } from "@/components/tasks/RequestPicker";
-import { CATEGORY_LABEL, INSURANCE_TASKS_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type RequestField, type TaskCategory } from "@/lib/tasks/request-types";
-import { redemptionRouteProblem, usesRequestTable } from "@/lib/tasks/request-table-rules";
+import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
+import { REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { asksInsuranceType, asksOldNewDetails, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
@@ -45,7 +45,6 @@ import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
 import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 import { RequestTable, emptyLine, lineNum, type FamilyMember, type LineValues } from "@/components/tasks/RequestTable";
 import {
-  TASK_REQUEST_TABLE_FLAG,
   channelOfLines,
   checklistForLines,
   lineColumns,
@@ -75,8 +74,8 @@ type TaskTemplate = {
  *  (TaskChecklistItem.assigneeId / actionDate — the task drawer shows both). */
 type ChecklistItem = { id: string; text: string; done: boolean; assigneeId?: string | null; actionDate?: string };
 
-/** General types the form's Type <SelectField> knows natively. Financial
- *  requests are rows in RequestTable; the others are picked in RequestPicker. */
+/** General types the form's Type <SelectField> knows natively. Every other
+ *  type of task is a table of requests (RequestTable). */
 const KNOWN_TYPES = ["follow_up"];
 
 export default function NewTaskPage() {
@@ -106,28 +105,21 @@ export default function NewTaskPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  // ── Financial / non-financial request ──
-  // The category picks the list; the request picks the fields, the starting
-  // checklist and the stored task type (lib/tasks/request-types). Financial
-  // is a table, one row per request (lib/tasks/request-table-rules).
+  // ── Financial / non-financial / insurance requests ──
+  // The category picks the list; each row of the table is one request, and the
+  // rows give the task its type and starting checklist (lib/tasks/request-lines).
   const [category, setCategory] = useState<TaskCategory>("general");
-  const [requestKey, setRequestKey] = useState("");
-  const [requestValues, setRequestValues] = useState<RequestValues>(EMPTY_REQUEST);
-  /** The checklist a request put in, so switching request replaces it — but
-   *  never a checklist the user typed or a template brought. */
+  /** Set when the rows filled the checklist, so they may replace it — never
+   *  one the user typed or a template brought. */
   const [autoChecklistKey, setAutoChecklistKey] = useState<string | null>(null);
   /** The firm's `redemptionOnlineOffline` flag: a redemption row must say Online / Offline. */
   const [redemptionRoute, setRedemptionRoute] = useState(false);
-  /** The firm's `insuranceTasks` flag: the Insurance category. */
-  const [insuranceTasks, setInsuranceTasks] = useState(false);
-  /** The firm's `taskRequestTable` flag: Non-financial and Insurance are tables too. */
-  const [tableOn, setTableOn] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
   const [filesOn, setFilesOn] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   /** The type of task chosen is asked as a table, with only its own requests. */
-  const reqMode = usesRequestTable(category, tableOn);
+  const reqMode = category !== "general";
   const [lines, setLines] = useState<LineValues[]>([]);
   const [members, setMembers] = useState<FamilyMember[]>([]);
   /** The title the table last suggested — replaced as rows change, never one the user typed. */
@@ -143,9 +135,6 @@ export default function NewTaskPage() {
         const j = await r.json();
         setMyId(j?.user?.id ?? "");
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
-        setInsuranceTasks(j?.license?.featureFlags?.[INSURANCE_TASKS_FLAG] === true);
-        const table = j?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
-        setTableOn(table);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
@@ -220,16 +209,9 @@ export default function NewTaskPage() {
     // request (an old bare "financial" opens the category only).
     const tplCategory = categoryOfType(t.taskType);
     if (t.taskType && tplCategory !== "general") {
+      // The template's request becomes the first row.
       setCategory(tplCategory);
-      const key = REQUEST_TYPE_BY_KEY[t.taskType] ? t.taskType : "";
-      if (usesRequestTable(tplCategory, tableOn)) {
-        // The template's request becomes the first row.
-        setRequestKey("");
-        setRequestValues(EMPTY_REQUEST);
-        setLines([emptyLine(form.relatedInvestorId, key)]);
-      } else {
-        setRequestKey(key);
-      }
+      setLines([emptyLine(form.relatedInvestorId, REQUEST_TYPE_BY_KEY[t.taskType] ? t.taskType : "")]);
     }
     setAutoChecklistKey(null); // the template's own sub-tasks win
     setForm((s) => {
@@ -238,7 +220,7 @@ export default function NewTaskPage() {
       if (t.description && !s.description.trim()) next.description = t.description;
       if (t.taskType) {
         if (tplCategory !== "general") {
-          next.type = REQUEST_TYPE_BY_KEY[t.taskType] ? t.taskType : "follow_up";
+          next.type = "follow_up"; // the saved type comes from the rows
           next.customType = "";
         } else if (KNOWN_TYPES.includes(t.taskType)) {
           next.type = t.taskType;
@@ -266,84 +248,28 @@ export default function NewTaskPage() {
     setForm((s) => ({ ...s, [k]: v }));
   }
 
-  /** The title a request suggests — "Redemption — Rajesh Patel". A KYC names
-   *  the KYC the client will do: "Online KYC — Rajesh Patel". */
-  const autoTitle = (key: string, client: string, kycMode: RequestValues["kycMode"] = requestValues.kycMode) => {
-    const r = REQUEST_TYPE_BY_KEY[key];
-    if (!r) return "";
-    const label = key === "kyc_renewal" && kycMode ? KYC_MODES.find((m) => m.key === kycMode)?.label ?? r.label : r.label;
-    return client ? `${label} — ${client}` : label;
-  };
-  /** Still the suggested title (or empty) — so a request change may replace it.
-   *  A title the user typed, or a template's, is never overwritten. */
-  const titleIsAuto = (title: string, key: string, client: string, kycMode: RequestValues["kycMode"] = requestValues.kycMode) =>
-    !titleTouched && (!title.trim() || title === autoTitle(key, client, kycMode));
-
   function changeCategory(c: TaskCategory) {
     if (c === category) return;
     setCategory(c);
-    setRequestKey("");
-    setRequestValues(EMPTY_REQUEST);
     if (autoChecklistKey) {
       setChecklist([]);
       setAutoChecklistKey(null);
     }
-    if (usesRequestTable(c, tableOn)) {
+    if (c !== "general") {
       // Rows of another type go: keep who each row is for, start the request again.
       const kept = lines.filter((l) => !l.requestKey || REQUEST_TYPE_BY_KEY[l.requestKey]?.category === c);
       setLines(kept.length ? kept : [emptyLine(lines[0]?.investorId || form.relatedInvestorId)]);
     }
     setForm((s) => {
-      // A title the form suggested goes with the type that suggested it.
-      const suggested = !titleTouched && (s.title === lastAutoTitle.current || titleIsAuto(s.title, requestKey, s.relatedInvestorName));
+      // A title the rows suggested goes with the type that suggested it.
+      const suggested = !titleTouched && s.title === lastAutoTitle.current;
       return { ...s, type: "follow_up", customType: "", title: suggested ? "" : s.title };
     });
   }
 
-  function changeRequest(key: string) {
-    const prev = requestKey;
-    setRequestKey(key);
-    const r = REQUEST_TYPE_BY_KEY[key];
-    const prevMode = requestValues.kycMode;
-    // The KYC choice belongs to the KYC request only.
-    setRequestValues((v) => ({ ...v, kycMode: "" }));
-    setForm((s) => ({
-      ...s,
-      type: key || "follow_up",
-      customType: "",
-      title: titleIsAuto(s.title, prev, s.relatedInvestorName, prevMode) ? autoTitle(key, s.relatedInvestorName, "") : s.title,
-    }));
-    // The request's checklist fills an empty list, or replaces the one the
-    // previous request put in — never one the user or a template wrote.
-    if (checklist.length === 0 || autoChecklistKey) {
-      if (r?.checklist.length) {
-        setChecklist(r.checklist.map((text) => ({ id: crypto.randomUUID(), text, done: false })));
-        setAutoChecklistKey(key);
-      } else {
-        setChecklist([]);
-        setAutoChecklistKey(null);
-      }
-    }
-  }
-
-  /** Online or Physical KYC: recorded on the task, and named in an untouched title. */
-  function changeKycMode(mode: "online" | "physical") {
-    const prevMode = requestValues.kycMode;
-    setRequestValues((v) => ({ ...v, kycMode: mode }));
-    setForm((s) => ({
-      ...s,
-      title: titleIsAuto(s.title, requestKey, s.relatedInvestorName, prevMode) ? autoTitle(requestKey, s.relatedInvestorName, mode) : s.title,
-    }));
-  }
-
   function pickClient(id: string, name: string) {
     void loadMembers(id, name);
-    setForm((s) => ({
-      ...s,
-      relatedInvestorId: id,
-      relatedInvestorName: name,
-      title: requestKey && titleIsAuto(s.title, requestKey, s.relatedInvestorName) ? autoTitle(requestKey, name) : s.title,
-    }));
+    setForm((s) => ({ ...s, relatedInvestorId: id, relatedInvestorName: name }));
   }
 
   /** The client and their family, for the table's Member column. Rows for
@@ -406,10 +332,11 @@ export default function NewTaskPage() {
         return { error: `Row ${i + 1}: enter amounts and units as numbers.` };
       }
       const who = l.investorId || form.relatedInvestorId;
-      const line: RequestLine = {
+      const line: TableLine = {
         investorId: who,
         investorName: members.find((m) => m.id === who)?.name ?? form.relatedInvestorName,
         requestKey: l.requestKey,
+        ...(asksInsuranceType(l.requestKey) && l.insuranceType ? { insuranceType: l.insuranceType } : {}),
         ...(cols.has("scheme") && l.schemeName.trim()
           ? {
               schemeName: l.schemeName.trim(),
@@ -428,6 +355,8 @@ export default function NewTaskPage() {
         ...(cols.has("sipDay") && l.sipDay ? { sipDay: l.sipDay } : {}),
         ...(cols.has("frequency") && l.frequency ? { frequency: l.frequency } : {}),
         ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
+        ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
+        ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
         ...(l.note.trim() ? { note: l.note.trim() } : {}),
       };
       const problem = lineProblem(line, i) ?? (redemptionRoute ? redemptionRouteProblem(line, i) : null);
@@ -449,27 +378,6 @@ export default function NewTaskPage() {
     const table = reqMode ? tableLines() : null;
     if (table && "error" in table) {
       setErr(table.error);
-      return;
-    }
-    // Non-financial and insurance: one request, picked above its fields.
-    const req = !reqMode && requestKey ? REQUEST_TYPE_BY_KEY[requestKey] : undefined;
-    if (!reqMode && category !== "general") {
-      if (!req) {
-        setErr(`Pick the ${CATEGORY_LABEL[category].toLowerCase()} request.`);
-        return;
-      }
-      if (!form.relatedInvestorId) {
-        setErr("Pick the client this request is for.");
-        return;
-      }
-    }
-    if (req?.key === "kyc_renewal" && !requestValues.kycMode) {
-      setErr("Choose Online KYC or Physical KYC.");
-      return;
-    }
-    const amount = num(requestValues.amount);
-    if (req?.fields.includes("amount") && requestValues.amount.trim() && amount == null) {
-      setErr("Enter the amount as a number, e.g. 500000.");
       return;
     }
     setBusy(true);
@@ -507,17 +415,6 @@ export default function NewTaskPage() {
       if (form.recurrence) {
         payload.recurrence = form.recurrence;
         if (form.recurrenceUntil) payload.recurrenceUntil = form.recurrenceUntil;
-      }
-      // A request's details: the amount and mode where the Operations Dashboard
-      // already reads them (boValue / boChannel), the folio in meta.request.
-      if (req) {
-        const hasF = (f: RequestField) => req.fields.includes(f);
-        if (hasF("amount") && amount != null) payload.boValue = amount;
-        if (hasF("mode") && requestValues.mode) payload.boChannel = requestValues.mode;
-        payload.request = {
-          ...(req.key === "kyc_renewal" && requestValues.kycMode ? { kycMode: requestValues.kycMode } : {}),
-          ...(hasF("folio") && requestValues.folio.trim() ? { folio: requestValues.folio.trim() } : {}),
-        };
       }
       // The request table: the task's type, total and mode come from its rows.
       if (table && "lines" in table) {
@@ -702,26 +599,16 @@ export default function NewTaskPage() {
         </label>
 
         <div className="space-y-3">
-          <TaskTypeChips category={category} onCategory={changeCategory} insurance={insuranceTasks} />
-          {category !== "general" &&
-            (reqMode ? (
-              <RequestTable
-                lines={lines}
-                members={members.length ? members : form.relatedInvestorId ? [{ id: form.relatedInvestorId, name: form.relatedInvestorName, role: "", isSelf: true }] : []}
-                category={category}
-                onChange={setLines}
-                redemptionRoute={redemptionRoute}
-              />
-            ) : (
-              <RequestPicker
-                category={category}
-                requestKey={requestKey}
-                values={requestValues}
-                onRequest={changeRequest}
-                onKycMode={changeKycMode}
-                onValues={setRequestValues}
-              />
-            ))}
+          <TaskTypeChips category={category} onCategory={changeCategory} />
+          {category !== "general" && (
+            <RequestTable
+              lines={lines}
+              members={members.length ? members : form.relatedInvestorId ? [{ id: form.relatedInvestorId, name: form.relatedInvestorName, role: "", isSelf: true }] : []}
+              category={category}
+              onChange={setLines}
+              redemptionRoute={redemptionRoute}
+            />
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

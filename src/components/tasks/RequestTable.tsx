@@ -2,9 +2,8 @@
 
 /**
  * The request table on the New task form — a Zoho-style subform: one row per
- * request of the task's type (Financial for every firm; Non-financial and
- * Insurance with the flag `taskRequestTable`), each row for the client or a
- * member of their family. Only the columns the rows' requests use
+ * request of the task's type (Financial, Non-financial or Insurance), each row
+ * for the client or a member of their family. Only the columns the rows' requests use
  * are drawn; in a row whose request does not use a drawn column the cell
  * shows "—".
  * The rules (columns per request, task type, checklist, title) live in
@@ -20,6 +19,7 @@ import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { lineColumnLabel, lineColumns, modeOptions, type LineMode } from "@/lib/tasks/request-lines";
+import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, oldNewLabels } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -29,6 +29,7 @@ export type LineValues = {
   key: string;
   investorId: string;
   requestKey: string;
+  insuranceType: string;
   schemeCode: string;
   schemeName: string;
   amcName: string;
@@ -42,6 +43,8 @@ export type LineValues = {
   sipDay: string;
   frequency: string;
   mode: "" | LineMode;
+  oldDetails: string;
+  newDetails: string;
   note: string;
 };
 
@@ -52,6 +55,7 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   key: `l${++seq}`,
   investorId,
   requestKey,
+  insuranceType: "",
   schemeCode: "",
   schemeName: "",
   amcName: "",
@@ -65,6 +69,8 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   sipDay: "",
   frequency: "monthly",
   mode: "",
+  oldDetails: "",
+  newDetails: "",
   note: "",
 });
 
@@ -106,6 +112,8 @@ export function RequestTable({
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
   const used = new Set<LineColumn>(picked.flatMap((r) => [...lineColumns(r)]));
   const show = {
+    oldNew: picked.some((r) => asksOldNewDetails(r.key)),
+    insuranceType: picked.some((r) => asksInsuranceType(r.key)),
     scheme: used.has("scheme") || used.has("fromScheme"),
     amount: used.has("amount") || used.has("units"),
     day: used.has("sipDay") || used.has("frequency"),
@@ -120,10 +128,10 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0);
   /** Columns left of Amount, and right of it, for the total row. */
-  const beforeAmount = 2 + (family ? 1 : 0) + (show.scheme ? 1 : 0);
-  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0);
+  const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
+  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0);
 
   /** A new request keeps the row's member and drops what the request does not use. */
   const changeRequest = (i: number, key: string) => {
@@ -132,6 +140,9 @@ export function RequestTable({
     const l = lines[i];
     setLine(i, {
       requestKey: key,
+      ...(asksInsuranceType(key) ? {} : { insuranceType: "" }),
+      // Bank details never carry into an address change, or the other way.
+      ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
       ...(cols.has("fromScheme") ? {} : { fromSchemeName: "", fromSchemeCode: "" }),
       ...(cols.has("units") ? {} : { units: "", allUnits: false }),
@@ -167,6 +178,7 @@ export function RequestTable({
               <th className="w-8 px-2 py-2 font-medium">#</th>
               {family && <th className="w-40 px-2 py-2 font-medium">Member</th>}
               <th className="w-48 px-2 py-2 font-medium">Request</th>
+              {show.insuranceType && <th className="w-44 px-2 py-2 font-medium">Insurance type</th>}
               {show.scheme && (
                 <th className="px-2 py-2 font-medium" style={{ minWidth: 260 }}>
                   {head("scheme", "Scheme / product")}
@@ -176,6 +188,8 @@ export function RequestTable({
               {show.day && <th className="w-44 px-2 py-2 font-medium">{dayHead}</th>}
               {show.folio && <th className="w-32 px-2 py-2 font-medium">{head("folio", category === "insurance" ? "Policy no." : "Folio")}</th>}
               {show.mode && <th className="w-32 px-2 py-2 font-medium">{head("mode", "Mode")}</th>}
+              {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
+              {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
               <th className="w-44 px-2 py-2 font-medium">Note</th>
               <th className="relative w-16 px-2 py-2"><span className="sr-only">Row actions</span></th>
             </tr>
@@ -209,6 +223,24 @@ export function RequestTable({
                       ))}
                     </ThemeSelect>
                   </td>
+                  {show.insuranceType && <td className="px-2 py-1.5">
+                    {asksInsuranceType(l.requestKey) ? (
+                      <ThemeSelect value={l.insuranceType} onChange={(v) => setLine(i, { insuranceType: v })} className={CELL} aria-label={`Row ${i + 1} insurance type`}>
+                        <option value="">Select…</option>
+                        {INSURANCE_TYPE_GROUPS.map((g) => (
+                          <optgroup key={g.label} label={g.label}>
+                            {g.options.map(([k, label]) => (
+                              <option key={k} value={k}>
+                                {label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </ThemeSelect>
+                    ) : (
+                      NA
+                    )}
+                  </td>}
                   {show.scheme && <td className="px-2 py-1.5">
                     {cols.has("scheme") || cols.has("fromScheme") ? (
                       <div className="space-y-1.5">
@@ -296,6 +328,27 @@ export function RequestTable({
                       NA
                     )}
                   </td>}
+                  {show.oldNew &&
+                    (["old", "new"] as const).map((side) => {
+                      const field = side === "old" ? "oldDetails" : "newDetails";
+                      return (
+                        <td key={side} className="px-2 py-1.5">
+                          {asksOldNewDetails(l.requestKey) ? (
+                            <textarea
+                              value={l[field]}
+                              onChange={(e) => setLine(i, { [field]: e.target.value })}
+                              rows={2}
+                              maxLength={500}
+                              placeholder={oldNewLabels(l.requestKey)[side]}
+                              aria-label={`Row ${i + 1} ${oldNewLabels(l.requestKey)[side]}`}
+                              className="input-base min-h-14 py-1.5 text-xs"
+                            />
+                          ) : (
+                            NA
+                          )}
+                        </td>
+                      );
+                    })}
                   <td className="px-2 py-1.5">
                     <input
                       value={l.note}

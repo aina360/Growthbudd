@@ -24,7 +24,9 @@ import {
   type RequestDetails,
   type RequestRow,
 } from "@/lib/tasks/request-types";
-import { modeOptions, type RequestLine } from "@/lib/tasks/request-lines";
+import { modeOptions } from "@/lib/tasks/request-lines";
+import type { TableLine } from "@/lib/tasks/request-table-rules";
+import { policyTypeLabel } from "@/lib/insurance/book";
 
 const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCIES);
 
@@ -51,7 +53,7 @@ export function TaskRequestSummary({ type, meta }: { type: string | null | undef
   const mode = m.boChannel === "online" ? "Online" : m.boChannel === "offline" ? "Offline" : null;
   const entryId = typeof m.businessEntryId === "string" ? m.businessEntryId : null;
 
-  const lines = Array.isArray((r as { lines?: unknown }).lines) ? ((r as { lines: RequestLine[] }).lines) : null;
+  const lines = Array.isArray((r as { lines?: unknown }).lines) ? ((r as { lines: TableLine[] }).lines) : null;
   if (lines?.length) {
     const entryIds = [
       ...new Set([...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : []), ...(entryId ? [entryId] : [])].filter((x): x is string => typeof x === "string")),
@@ -143,20 +145,22 @@ function LinesSummary({
   label,
 }: {
   category: Exclude<ReturnType<typeof categoryOfType>, "general">;
-  lines: RequestLine[];
+  lines: TableLine[];
   amount: number | null;
   entryIds: string[];
   label: string;
 }) {
   const family = new Set(lines.map((l) => l.investorId)).size > 1;
-  const has = (f: (l: RequestLine) => unknown) => lines.some((l) => f(l) != null && f(l) !== "" && f(l) !== false);
+  const has = (f: (l: TableLine) => unknown) => lines.some((l) => f(l) != null && f(l) !== "" && f(l) !== false);
+  const hasType = has((l) => l.insuranceType);
   const hasScheme = has((l) => l.schemeName || l.fromSchemeName);
   const hasUnits = has((l) => l.units ?? (l.allUnits || null));
   const hasDay = has((l) => l.sipDay || l.frequency);
   const hasFolio = has((l) => l.folio);
   const hasMode = has((l) => l.mode);
+  const hasOldNew = has((l) => l.oldDetails || l.newDetails);
   const hasNote = has((l) => l.note);
-  const modeLabel = (l: RequestLine) => modeOptions(l.requestKey).find(([k]) => k === l.mode)?.[1] ?? "—";
+  const modeLabel = (l: TableLine) => modeOptions(l.requestKey).find(([k]) => k === l.mode)?.[1] ?? "—";
 
   return (
     <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-3">
@@ -184,12 +188,15 @@ function LinesSummary({
               <th className="py-1 pr-3 text-left font-medium">#</th>
               {family && <th className="py-1 pr-3 text-left font-medium">Member</th>}
               <th className="py-1 pr-3 text-left font-medium">Request</th>
+              {hasType && <th className="py-1 pr-3 text-left font-medium">Insurance type</th>}
               {hasScheme && <th className="py-1 pr-3 text-left font-medium">Scheme / product</th>}
               <th className="py-1 pr-3 text-right font-medium">Amount</th>
               {hasUnits && <th className="py-1 pr-3 text-right font-medium">Units</th>}
               {hasDay && <th className="py-1 pr-3 text-left font-medium">Day · frequency</th>}
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
               {hasMode && <th className="py-1 pr-3 text-left font-medium">Mode</th>}
+              {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
+              {hasOldNew && <th className="py-1 pr-3 text-left font-medium">New details</th>}
               {hasNote && <th className="py-1 text-left font-medium">Note</th>}
             </tr>
           </thead>
@@ -199,6 +206,7 @@ function LinesSummary({
                 <td className="py-1.5 pr-3 text-muted-foreground tabular-nums">{i + 1}</td>
                 {family && <td className="max-w-40 truncate py-1.5 pr-3 font-medium" title={l.investorName}>{l.investorName}</td>}
                 <td className="py-1.5 pr-3">{REQUEST_TYPE_BY_KEY[l.requestKey]?.label ?? l.requestKey}</td>
+                {hasType && <td className="py-1.5 pr-3">{l.insuranceType ? policyTypeLabel(l.insuranceType) : "—"}</td>}
                 {hasScheme && (
                   <td className="max-w-72 py-1.5 pr-3">
                     {l.fromSchemeName && <div className="truncate text-muted-foreground" title={l.fromSchemeName}>From {l.fromSchemeName}</div>}
@@ -215,6 +223,8 @@ function LinesSummary({
                 )}
                 {hasFolio && <td className="py-1.5 pr-3">{l.folio ?? "—"}</td>}
                 {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l) : "—"}</td>}
+                {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.oldDetails ?? "—"}</td>}
+                {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.newDetails ?? "—"}</td>}
                 {hasNote && <td className="max-w-56 py-1.5 text-muted-foreground">{l.note ?? ""}</td>}
               </tr>
             ))}
