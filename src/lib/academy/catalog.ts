@@ -13,6 +13,7 @@ import { RUN_YOUR_BUSINESS } from "./content/run-your-business";
 import { SALES_RM } from "./content/sales-rm";
 import { BRANCH_HEAD } from "./content/branch-head";
 import { INSURANCE } from "./content/insurance";
+import { COMPLIANCE } from "./content/compliance";
 import { OPERATIONS } from "./content/operations";
 import { KEY_TERMS } from "./content/key-terms";
 
@@ -35,11 +36,7 @@ export const TRACKS: Track[] = [
   OPERATIONS,
   BRANCH_HEAD,
   INSURANCE,
-  soon({
-    key: "compliance", title: "Compliance", audience: "Compliance officers", roles: ["compliance"], icon: "ShieldCheck",
-    summary: "Staying audit-ready every day: DDQ, nominations, complaints, privacy, breaches and registrations.",
-    upcoming: ["DDQ readiness", "Documents and the nomination tracker", "Complaints: register and website form", "Privacy requests (DPDP)", "Data breaches", "Consent and messaging rules", "Audit log", "Legal registrations and sub-distributors"],
-  }),
+  COMPLIANCE,
 ];
 
 export const lessonKey = (track: Track, lesson: Lesson) => `${track.key}.${lesson.slug}`;
