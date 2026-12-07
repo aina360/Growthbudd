@@ -31,6 +31,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { isClientBranchScoped } from "@/lib/leads/access";
 import { recordAudit } from "@/lib/audit";
+import { hasMinorKey, panConflict } from "@/lib/investors/pan-conflict";
 import { recomputeInvestorAum } from "@/lib/finance/aum-persist";
 import { recomputeInvestorHealth } from "@/lib/investors/health-persist";
 
@@ -238,7 +239,7 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   if (survivorId === loserId) return { error: "survivor and loser must differ" };
 
   const both = await tx.execute(sql`
-    SELECT id, name, merged_into_id, status, upper(nullif(trim(pan), '')) AS pan,
+    SELECT id, name, merged_into_id, status, upper(nullif(trim(pan), '')) AS pan, to_char(dob, 'YYYY-MM-DD') AS dob,
            COALESCE(aum::numeric, 0) AS aum,
            COALESCE(active_sip_amount::numeric, 0) AS sip
       FROM investors
@@ -250,11 +251,12 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   // A PAN is one legal person in India. Two records holding DIFFERENT PANs are
   // two different people, and folding one into the other moves their folios and
   // transactions onto a stranger — the one mistake this tool must not make
-  // quietly. Refuse unless the caller has explicitly acknowledged it.
-  const survivorPan = (both.rows as any[]).find((r) => String(r.id) === survivorId)?.pan ?? null;
-  const loserPanValue = (both.rows as any[]).find((r) => String(r.id) === loserId)?.pan ?? null;
-  if (survivorPan && loserPanValue && survivorPan !== loserPanValue && !input.allowPanMismatch) {
-    return { error: "different PAN", survivorPan, loserPan: loserPanValue };
+  // quietly. Refuse unless the caller has explicitly acknowledged it. A minor's
+  // import key is not a PAN (see panConflict).
+  const survivorKept = (both.rows as any[]).find((r) => String(r.id) === survivorId);
+  const loserFound = (both.rows as any[]).find((r) => String(r.id) === loserId);
+  if (!input.allowPanMismatch && panConflict(survivorKept, loserFound)) {
+    return { error: "different PAN", survivorPan: survivorKept.pan, loserPan: loserFound.pan };
   }
 
   // Snapshot the loser as it stands — its aum / sip are zeroed below, so
@@ -463,8 +465,10 @@ export type MergePreview = {
     survivorValue: string | null;
     loserValues: Array<{ id: string; name: string; value: string }>;
   }>;
-  /** Non-empty PANs that differ — almost always two different people. */
+  /** PANs that say these are different people (see panConflict). */
   panMismatch: boolean;
+  /** The mismatch involves a minor's import key, not two real PANs. */
+  minorKey: boolean;
   totals: { moving: number; staying: number };
 };
 
@@ -487,7 +491,7 @@ export async function previewMerge(
   const fieldDefs = await presentMergeFields(tx);
   const keyList = sql.join(fieldDefs.map((f) => sql`${f.key}`), sql`, `);
   const people = await tx.execute(sql`
-    SELECT i.id, i.name, upper(nullif(trim(i.pan), '')) AS pan,
+    SELECT i.id, i.name, upper(nullif(trim(i.pan), '')) AS pan, to_char(i.dob, 'YYYY-MM-DD') AS dob,
            (SELECT jsonb_object_agg(k, v) FROM jsonb_each(to_jsonb(i)) AS e(k, v) WHERE k IN (${keyList})) AS fields
       FROM investors i
      WHERE i.tenant_id = ${tenantId}::uuid
@@ -580,10 +584,9 @@ export async function previewMerge(
     .filter((c) => c.loserValues.length > 0);
 
   const survivorPan = survivorRow.pan ?? null;
-  const panMismatch = loserIds.some((id) => {
-    const p = byId.get(id)?.pan ?? null;
-    return !!survivorPan && !!p && p !== survivorPan;
-  });
+  const clashing = loserIds.filter((id) => panConflict(survivorRow, byId.get(id)));
+  const panMismatch = clashing.length > 0;
+  const minorKey = panMismatch && hasMinorKey(survivorPan, ...clashing.map((id) => byId.get(id)?.pan ?? null));
 
   return {
     survivor: { id: survivorId, name: String(survivorRow.name ?? "—"), pan: survivorPan },
@@ -597,6 +600,7 @@ export async function previewMerge(
     fields,
     conflicts,
     panMismatch,
+    minorKey,
     totals: {
       moving: moves.reduce((n, m) => n + m.count, 0),
       staying: stays.reduce((n, m) => n + m.count, 0),

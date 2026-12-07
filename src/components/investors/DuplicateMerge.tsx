@@ -48,13 +48,15 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 const hasPan = (m: Member) => !!m.pan?.trim();
+/** 2 = a real PAN, 1 = only an import key (a minor's MINOR:…), 0 = nothing. */
+const panRank = (m: Member) => (/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(m.pan?.trim() ?? "") ? 2 : hasPan(m) ? 1 : 0);
 
-/** A record holding the PAN first (a merge never moves a PAN, so keeping a
+/** A record holding a real PAN first (a merge never moves a PAN, so keeping a
  *  PAN-less record would leave the client without one), then the biggest
  *  book, then most folios — the record with the most to lose. */
 const defaultSurvivor = (members: Member[]) =>
   [...members].sort(
-    (a, b) => Number(hasPan(b)) - Number(hasPan(a)) || b.aum - a.aum || (b.folios ?? 0) - (a.folios ?? 0),
+    (a, b) => panRank(b) - panRank(a) || b.aum - a.aum || (b.folios ?? 0) - (a.folios ?? 0),
   )[0]?.id ?? members[0]?.id;
 
 const distinctValidPans = (members: Member[]) =>
@@ -206,6 +208,7 @@ type MergePreview = {
   stays: Array<{ table: string; label: string; count: number }>;
   fields: MergePreviewField[];
   panMismatch: boolean;
+  minorKey?: boolean;
   totals: { moving: number; staying: number };
 };
 
@@ -391,10 +394,10 @@ export function MergeCompareDialog({
           {losers.length === 0 && (
             <p className="mt-2 text-xs text-muted-foreground">Tick at least one other record to merge into {survivor.name}.</p>
           )}
-          {!hasPan(survivor) && losers.some(hasPan) && (
+          {losers.some((l) => panRank(l) > panRank(survivor)) && (
             <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-warning/50 bg-warning/5 px-3 py-2 text-xs">
               <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden />
-              <span>The primary record has no PAN, and a PAN is never moved by a merge — the merged client would have none. Keep the record that holds the PAN instead.</span>
+              <span>The primary record has no PAN of its own, and a PAN is never moved by a merge — the merged client would not get one. Keep the record that holds the PAN instead.</span>
             </p>
           )}
         </fieldset>
@@ -412,6 +415,9 @@ export function MergeCompareDialog({
                   <ShieldAlert className="size-4 shrink-0" aria-hidden />
                   <span>These records have different PANs, so they are probably different people. Untick the record with the other PAN, or confirm below that they are one person.</span>
                 </div>
+                {preview.minorKey && (
+                  <p className="text-muted-foreground">A minor with no PAN is stored under the guardian&apos;s PAN. The same child&apos;s records merge without this warning when they show the same full name and date of birth.</p>
+                )}
                 <PanTick checked={allowPan} onChange={setAllowPan} cols={cols} disabled={busy} />
               </div>
             ) : (

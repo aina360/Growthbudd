@@ -67,7 +67,7 @@ export function FolioTransferDialog({
 
   const from = clients?.[fromIdx];
   const to = clients?.[1 - fromIdx];
-  const panClash = !!from?.pan && !!to?.pan && from.pan !== to.pan;
+  const panClash = !!from?.panClash;
   const chosen = useMemo(() => from?.folios.filter((f) => picked.has(f.id)) ?? [], [from, picked]);
 
   // The field values of the two profiles, for the "which value should be kept" table. The receiving
