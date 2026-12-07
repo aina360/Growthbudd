@@ -6,7 +6,7 @@
  * puts the result in the URL as `?adv=` (lib/filter/list-filter).
  */
 
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SlidersHorizontal, X } from "lucide-react";
 import { FilterBuilder } from "@/components/filter/FilterBuilder";
@@ -50,7 +50,7 @@ export function AdvancedListFilter({ subject }: { subject: "investor" | "task" }
       {open && (
         <div style={{ width: "min(46rem, 92vw)" }} className="absolute right-0 z-40 mt-2 rounded-lg border border-border bg-card p-4 shadow-xl space-y-3">
           <div className="text-sm font-semibold">Show {subject === "investor" ? "clients" : "tasks"} where…</div>
-          <FilterBuilder subject={subject} value={draft} onChange={(g) => setDraft(g as Group)} teamLookup />
+          <FilterBuilder subject={subject} value={draft as ComponentProps<typeof FilterBuilder>["value"]} onChange={(g) => setDraft(g as Group)} teamLookup />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             <Button size="sm" variant="primary" onClick={() => go(draft)}>Apply</Button>

@@ -34,6 +34,8 @@ export type TaskCategory = "general" | "financial" | "non_financial" | "insuranc
 
 /** The per-firm flag that adds the Insurance category to the New task form (config/feature-flags.ts). */
 export const INSURANCE_TASKS_FLAG = "insuranceTasks";
+/** Firm flag: the longer list of service requests (mandate, SIP cancel, minor to major …). */
+export const MORE_SERVICE_TYPES_FLAG = "moreServiceTypes";
 
 /** Fields asked once for the whole request. */
 export type RequestField = "amount" | "mode" | "folio";
@@ -57,6 +59,8 @@ export type RequestType = {
   business?: { txnType: BusinessTxn; productType: "mutual_fund" | "pms" | "aif" };
   /** The checklist a new task of this kind starts with. */
   checklist: string[];
+  /** Offered only to a firm with the moreServiceTypes flag (stored tasks still read everywhere). */
+  more?: boolean;
   /** Field labels for this request, where the generic one would mislead (an insurance policy has no folio). */
   labels?: Partial<Record<RequestField, string>>;
 };
@@ -178,6 +182,40 @@ const REQUEST_TYPE_LIST: RequestType[] = [
     key: "onboarding", label: "Onboarding / UCC creation", category: "non_financial", fields: [], rowFields: [],
     checklist: ["KYC verified", "UCC created on the platform", "FATCA and nominee done", "Client activated"],
   },
+  // The longer list (moreServiceTypes; Investment Options, 2026-12-07 — "some
+  // non-financial transaction types are not shown").
+  {
+    key: "mandate", label: "Bank mandate (OTM) registration / cancellation", category: "non_financial", fields: [], rowFields: [], more: true,
+    checklist: ["Mandate form signed", "Cancelled cheque / bank proof", "Submitted on the platform / bank", "Mandate approved"],
+  },
+  {
+    key: "systematic_cancel", label: "SIP / STP / SWP pause or cancellation", category: "non_financial", fields: [], rowFields: ["scheme", "folio"], catalog: true, more: true,
+    checklist: ["Request signed / confirmed by the client", "Submitted to the RTA / platform", "Cancellation confirmed"],
+  },
+  {
+    key: "minor_to_major", label: "Minor to major", category: "non_financial", fields: ["folio"], rowFields: [], more: true,
+    checklist: ["Minor attaining majority form signed", "KYC of the new major", "Bank proof and signature", "Submitted to the RTA", "Confirmation received"],
+  },
+  {
+    key: "transmission", label: "Transmission (death of holder)", category: "non_financial", fields: ["folio"], rowFields: [], more: true,
+    checklist: ["Death certificate collected", "Transmission form and claimant KYC", "Bank proof of the claimant", "Submitted to the RTA", "Units transmitted"],
+  },
+  {
+    key: "fatca_pan_update", label: "FATCA / PAN / Aadhaar update", category: "non_financial", fields: ["folio"], rowFields: [], more: true,
+    checklist: ["Form / declaration signed", "Proof collected", "Submitted to the RTA", "Confirmation received"],
+  },
+  {
+    key: "signature_update", label: "Signature / name change", category: "non_financial", fields: ["folio"], rowFields: [], more: true,
+    checklist: ["Request signed", "Proof collected", "Submitted to the RTA", "Confirmation received"],
+  },
+  {
+    key: "arn_change", label: "Broker (ARN) change / transfer in", category: "non_financial", fields: ["folio"], rowFields: [], more: true,
+    checklist: ["Change of broker form signed", "Submitted to the AMC / RTA", "Folio mapped to our ARN"],
+  },
+  {
+    key: "pledge", label: "Pledge / lien marking or release", category: "non_financial", fields: ["folio"], rowFields: [], more: true,
+    checklist: ["Request signed", "Submitted to the RTA", "Confirmation received"],
+  },
   {
     key: "service_other", label: "Other service request", category: "non_financial", fields: ["folio"], rowFields: [],
     checklist: [],
@@ -284,7 +322,8 @@ export const REDEMPTION_ROUTE_CHECKLISTS: Record<"online" | "offline", string[]>
 
 export const REQUEST_TYPE_BY_KEY: Record<string, RequestType> = Object.fromEntries(REQUEST_TYPES.map((r) => [r.key, r]));
 
-export const requestTypesFor = (c: Exclude<TaskCategory, "general">) => REQUEST_TYPES.filter((r) => r.category === c);
+export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false) =>
+  REQUEST_TYPES.filter((r) => r.category === c && (more || !r.more));
 
 /** A task whose request table (lib/tasks/request-lines) holds different
  *  requests: any row moves money → multi_financial, else multi_service. */
