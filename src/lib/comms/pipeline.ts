@@ -42,6 +42,7 @@ import { getTenantIntegration } from "./integrations";
 import { resolveEmailSender } from "./sender";
 import { consumeRateLimit } from "./rate-limit";
 import { loadClientLinkTokens, wantsClientLinkTokens } from "@/lib/comms/client-links";
+import { SCHEMES_FIELD, suitabilityTemplateKind } from "@/lib/comms/suitability-email";
 import { checkMonthlyQuota } from "./usage";
 import { durableDelivery } from "./durable-delivery";
 import { firmIntroTokens, readFirmEmailIntro } from "@/lib/firm/email-intro";
@@ -263,6 +264,17 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
       if (unstatableExposure) {
         throw Object.assign(
           new Error(`Not sent — this email quotes the client's equity exposure, which the CRM can't work out yet. ${unstatableExposure}`),
+          { status: 422 }
+        );
+      }
+      // A note about a particular investment says nothing without it: refuse
+      // rather than send empty headings (a workflow or a bulk send has no schemes).
+      if (
+        suitabilityTemplateKind(v.body) === "manual" &&
+        !String((input.variables as Record<string, unknown> | undefined)?.[SCHEMES_FIELD] ?? "").trim()
+      ) {
+        throw Object.assign(
+          new Error("Not sent — this email needs the scheme details. Send it from the client's page, which asks for them."),
           { status: 422 }
         );
       }

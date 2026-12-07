@@ -314,6 +314,16 @@ fills it from the newest record, which would print another record's folio.
 - Recipe `defaultTemplates` are NOT installed anywhere: the recipe's WhatsApp
   templates still have to exist in the firm for its WhatsApp steps to send.
 
+### The suitability note typed by hand (2026-12-07)
+
+`suitability_review` quotes the client's equity share, so dispatch() refuses it when the CRM cannot work one out.
+For a client with **no portfolio value** (new client, or a transaction the registrar file has not brought in), choosing
+a template that quotes `suitability.equity_pct` in either send dialog opens `SuitabilityDetailsDialog` instead: schemes
+(type, amount, date), whether it is within or above their risk profile, and why. It sends the starter
+`suitability_new_investment` (`lib/comms/suitability-email.ts`, `/api/investors/[id]/suitability-email`), which states no
+equity share. The risk profile comes from the record, never from the popup; with none on file it cannot be sent. dispatch()
+refuses that template without `investment.schemes`, so a workflow or bulk send can never post empty headings.
+
 **`{{client.name}}`** (and any `{{client.<field>}}`) is the person the message goes
 to — the same record as `investor.*` / `lead.*` (`resolveOne`, `lib/comms/tokens.ts`),
 so the CRM's own WhatsApp templates (document collection) and a firm's hand-made

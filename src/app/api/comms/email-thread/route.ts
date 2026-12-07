@@ -26,6 +26,7 @@ import { dispatch } from "@/lib/comms/pipeline";
 import { composeAndSendEmail } from "@/lib/comms/compose";
 import { findUndeclaredPlaceholders } from "@/lib/comms/tokens";
 import { assertThreadAccess } from "@/lib/comms/inbox-scope";
+import { suitabilityTemplateKind } from "@/lib/comms/suitability-email";
 import { realEmail } from "@/lib/auth/username-login";
 
 export const dynamic = "force-dynamic";
@@ -161,6 +162,8 @@ export async function GET(req: NextRequest) {
         category: t.category,
         status: t.status,
         variables: [...declared, ...extra],
+        // Tells the send dialog when to ask for the investment by hand.
+        suitability: suitabilityTemplateKind(t.body),
       };
     });
 

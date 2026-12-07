@@ -15,6 +15,8 @@ import { Mail, Send, Loader2, X, ChevronDown, RefreshCw, Inbox, ArrowDownLeft, A
 import { useToast } from "@/components/ui/Toast";
 import { Select } from "@/components/ui/Select";
 import { formatDate } from "@/lib/format";
+import { SuitabilityDetailsDialog, useManualSuitability } from "@/components/comms/SuitabilityDetailsDialog";
+import type { SuitabilityTemplateKind } from "@/lib/comms/suitability-email";
 
 type EmailRow = {
   id: string;
@@ -34,7 +36,7 @@ type EmailRow = {
 };
 
 type TemplateVar = { key: string; type?: string; required?: boolean };
-type TemplateInfo = { key: string; name: string; description: string | null; category: string; variables: TemplateVar[] | null };
+type TemplateInfo = { key: string; name: string; description: string | null; category: string; variables: TemplateVar[] | null; suitability?: SuitabilityTemplateKind };
 
 // Any NAMESPACED merge field (investor.* / tenant.* / transaction.* / folio.* /
 // system.* …) is resolved automatically at send time — investor & firm fields
@@ -464,6 +466,8 @@ function ComposeModal({
   const [err, setErr] = useState<string | null>(null);
 
   const selected = useMemo(() => templates.find((t) => t.key === selectedKey), [templates, selectedKey]);
+  // A suitability note for a client with no portfolio value is typed by hand.
+  const manual = useManualSuitability(entityType, entityId, selected?.suitability);
 
   useEffect(() => {
     if (!selected) { setVars({}); return; }
@@ -503,6 +507,20 @@ function ComposeModal({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (manual.info) {
+    return (
+      <SuitabilityDetailsDialog
+        investorId={entityId}
+        name={entityName}
+        to={entityEmail}
+        info={manual.info}
+        onBack={() => setSelectedKey("")}
+        onClose={onClose}
+        onSent={onSent}
+      />
+    );
   }
 
   const body = (
@@ -549,7 +567,7 @@ function ComposeModal({
         </div>
         <div className="border-t border-border px-5 py-3 flex justify-end gap-2">
           <button onClick={onClose} className="btn-secondary text-sm">Cancel</button>
-          <button onClick={send} disabled={busy || !selectedKey || !entityEmail} className="btn-primary text-sm">
+          <button onClick={send} disabled={busy || manual.checking || !selectedKey || !entityEmail} className="btn-primary text-sm">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} {busy ? "Sending…" : "Send email"}
           </button>
         </div>

@@ -42,6 +42,42 @@ const SIGNOFF =
 let _n = 0;
 const b = (block: Omit<EmailBlock, "id">): EmailBlock => ({ id: `s${++_n}`, ...(block as any) });
 
+/** The blocks of the suitability note whose investment is typed by the sender. */
+function newInvestmentNoteBlocks(): EmailBlock[] {
+  const id = () => `s${++_n}`;
+  const text = (html: string, variant?: "note"): EmailBlock => ({ id: id(), type: "text", html, align: "left", variant });
+  const heading = (words: string, level: "h2" | "h3" = "h3"): EmailBlock => ({ id: id(), type: "heading", text: words, level, align: "left" });
+  return [
+    { id: id(), type: "logo" } as EmailBlock,
+    text("Dear {{investor.name}},"),
+    heading("Your investment and your risk profile", "h2"),
+    text("This note is about the investment listed below. Your risk profile on our record is <b>{{risk.category}}</b>."),
+    heading("The investment"),
+    text("<b>{{investment.schemes}}</b>"),
+    heading("How it sits with your risk profile"),
+    text("{{investment.fit}}"),
+    heading("Why it was recommended"),
+    text("{{investment.reason}}"),
+    heading("If you have any concern"),
+    text(
+      "If any of this does not match what you wanted, please reply to this email or call {{investor.rm_name}}, and we will go through it with you. If your appetite for risk has changed, you can update your profile below."
+    ),
+    { id: id(), type: "button", label: "Update my risk profile", url: "{{link.risk_profile}}", align: "center", style: "outline", fullWidth: false },
+    {
+      id: id(),
+      type: "signature",
+      closing: "Warm regards,",
+      showSignatureImage: true,
+      signatureHeight: 56,
+      showDesignation: true,
+      showContact: true,
+      showFirm: true,
+      align: "left",
+    },
+    text(AMFI_DISCLAIMER, "note"),
+  ];
+}
+
 /**
  * The firm's introduction from Settings → Email introduction ({{firm.*}}).
  * Each part shows only when the firm has written it (`showIf`).
@@ -1386,6 +1422,24 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         } as any),
         b({ type: "text", html: AMFI_DISCLAIMER, align: "left", variant: "note" } as any),
       ],
+      footer: { includeArn: true, includeAddress: true, includeUnsubscribe: true },
+    },
+  },
+
+  {
+    // For an investment the CRM holds no value for yet (lib/comms/suitability-email):
+    // the schemes, the fit and the reason are typed by the sender, and no equity
+    // share is stated.
+    key: "suitability_new_investment",
+    name: "Suitability Note — New Investment",
+    description:
+      "For an investment the CRM has no portfolio value for yet. You enter the schemes, how they sit with the client's risk profile, and why they were recommended.",
+    category: "utility",
+    body: {
+      subject: "A note on your investment and your risk profile",
+      preheader: "What the investment is, why it was recommended, and how to tell us if it does not suit you.",
+      mode: "designer",
+      blocks: newInvestmentNoteBlocks(),
       footer: { includeArn: true, includeAddress: true, includeUnsubscribe: true },
     },
   },
