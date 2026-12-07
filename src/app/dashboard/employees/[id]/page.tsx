@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { eq, sql, and, inArray } from "drizzle-orm";
 import { ChevronLeft, UserCog, Briefcase, Users, IndianRupee, CheckCircle2, AlertTriangle, Calendar } from "lucide-react";
 import { withTenant } from "@/db/client";
-import { users, complianceDocuments, tasks, reviewMeetings } from "@/db/schema";
+import { users, branches, complianceDocuments, tasks, reviewMeetings } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -35,6 +35,13 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
       .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
       .orderBy(users.name);
+
+    // The firm's branches for the "Branch" picker.
+    const branchList = await tx
+      .select({ id: branches.id, name: branches.name })
+      .from(branches)
+      .where(eq(branches.tenantId, session.tenantId))
+      .orderBy(branches.name);
 
     const stats = await tx.execute(sql`
       SELECT
@@ -143,6 +150,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     return {
       emp,
       teammates,
+      branchList,
       stats: stats.rows[0] as any,
       manager,
       docs,
@@ -274,6 +282,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           department: (emp as any).department ?? null,
           joiningDate: (emp as any).joiningDate ?? null,
           reportingManagerId: (emp as any).reportingManagerId ?? null,
+          branchId: emp.branchId ?? null,
           annualTarget: (emp as any).annualTarget ? Number((emp as any).annualTarget) : null,
           sipMonthlyTarget: (emp as any).sipMonthlyTarget ? Number((emp as any).sipMonthlyTarget) : null,
           notes: (emp as any).notes ?? "",
@@ -304,6 +313,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           enabledFeatures: license.enabledFeatures,
         })}
         teammates={teammates.filter((t) => t.id !== id)}
+        branches={data.branchList}
         docs={data.docs}
         logs={data.logs}
         tasks={data.assignedTasks}

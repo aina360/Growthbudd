@@ -203,7 +203,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (body.dscSubmitted !== undefined) patch.dscSubmitted = body.dscSubmitted;
       if (body.dscLastSubmittedAt !== undefined) patch.dscLastSubmittedAt = body.dscLastSubmittedAt;
       if (body.dscExpiryAt !== undefined) patch.dscExpiryAt = body.dscExpiryAt;
+      // A desk belongs to one branch, so a move to another branch takes the
+      // person off their old desk (they are put on a desk of the new branch on
+      // Settings → Desks).
+      const branchChanged = body.branchId !== undefined && (body.branchId ?? null) !== (existing.branchId ?? null);
       if (body.branchId !== undefined) patch.branchId = body.branchId;
+      if (branchChanged) patch.deskId = null;
       if (body.permissions !== undefined) patch.permissions = body.permissions;
       if (body.enabledModules !== undefined) patch.enabledModules = body.enabledModules;
       if (body.customLeaveEntitlements !== undefined) patch.customLeaveEntitlements = body.customLeaveEntitlements;
@@ -217,6 +222,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         JSON.stringify(Array.isArray(a) ? [...a].sort() : a ?? null) ===
         JSON.stringify(Array.isArray(b) ? [...b].sort() : b ?? null);
       const accessChanged =
+        // The branch is in the session token too (a branch head's lock, the
+        // branch scopes): a moved person sees their new branch on next sign-in.
+        branchChanged ||
         (body.permissions !== undefined && !sameList(body.permissions, (existing as any).permissions)) ||
         (body.roles !== undefined && !sameList(body.roles, (existing as any).roles)) ||
         // Stale keys never granted anything, so cleaning them up is not an access change.
