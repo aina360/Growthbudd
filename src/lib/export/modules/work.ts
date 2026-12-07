@@ -19,6 +19,8 @@ import { d, dIst, dt, inFilter, userName } from "../helpers";
 import type { ExportModule } from "../types";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
 
 // ── shared bits ────────────────────────────────────────────────────────────
 
@@ -69,7 +71,16 @@ export const tasksExport: ExportModule = {
     // assigned or created.
     if (!canViewAll) conds.push(sql`(${worksOnSql(session.userId)} OR tasks.created_by_id = ${session.userId}::uuid)`);
 
-    const rawView = sp.view ?? "";
+    // Same defaults as the list page: tasksDefaultMine opens on "to me"
+    // (view=all is everyone's), and the advanced filter (?adv=) narrows.
+    const firmFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
+    const adv = firmFlags[ADVANCED_LIST_FILTER_FLAG] === true
+      ? advancedFilterSql(sp.adv, "task", session.tenantId, sql`tasks.id`)
+      : null;
+    if (adv) conds.push(adv);
+    const rawView = sp.view === "assigned_to_me" ? "to_me"
+      : sp.view === "all" ? ""
+      : sp.view ?? (firmFlags.tasksDefaultMine === true ? "to_me" : "");
     const isKanban = rawView === "kanban" || sp.layout === "kanban";
     const view = rawView === "kanban" ? "" : rawView;
     if (view === "to_me") conds.push(worksOnSql(session.userId));
