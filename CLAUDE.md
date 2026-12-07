@@ -550,6 +550,17 @@ shown whole, so Compare & merge still has every record. Name: every typed word, 
 stored value, so a minor's `MINOR:<guardian PAN>:<NAME>` key is found by the guardian's PAN. Mobile: with or without +91 / 91 / 0.
 Email: whole or part. Tab counts follow the search; "Merged in the last 7 days" is not filtered.
 
+## A minor's stand-in is not a PAN (2026-12-07)
+
+Merge and folio move ask for a tick when two records' PANs differ. A minor with no PAN stores an import key in
+that column (`MINOR:<guardian PAN>:<NAME>`), so one child under the mother's and the father's PAN, or beside the
+record made on turning major, was always refused. `panConflict` (`lib/investors/pan-conflict.ts`, pure) is the one
+rule: with a key on either side the records are one person when the full name (two words or more) AND the date of
+birth are equal; two real PANs, siblings, a missing date of birth, or a "PAN" that is the other record's guardian
+keep the warning. Never compare the `pan` column with `!==` for this. After such a merge a registrar row carrying the
+retired key lands on the kept client without re-marking them a minor or changing their guardian
+(`importRtaFolios` step 6 skips `mappedOnly` keys).
+
 ## Moving folios between two clients
 
 Clients list → select exactly two → **Merge** (bulk bar) opens

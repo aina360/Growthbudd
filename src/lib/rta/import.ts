@@ -748,7 +748,11 @@ export async function importRtaFolios(
 
   // ── 6. Link each minor to its guardian + group them into one family. ───────
   if (minorGuardianPan.size > 0) {
+    // A key that resolved to a record keyed otherwise (merged on purpose: the
+    // major's own record, or the child's other guardian) says nothing about it —
+    // never mark that client a minor again or change its guardian.
     const linkPairs = [...minorGuardianPan.entries()]
+      .filter(([minorKey]) => !panRes.mappedOnly.has(minorKey) && !noPanRes.mappedOnly.has(minorKey))
       .map(([minorKey, gp]) => ({ minorId: keyToId.get(minorKey), guardianId: keyToId.get(gp) }))
       .filter((x): x is { minorId: string; guardianId: string } => !!x.minorId && !!x.guardianId);
 
