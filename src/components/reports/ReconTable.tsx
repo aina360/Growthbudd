@@ -42,6 +42,7 @@ const TONE: Record<string, string> = {
   stopped: "bg-warning/10 text-warning-foreground",
   completed: "bg-secondary text-secondary-foreground",
   no_record: "bg-warning/10 text-warning-foreground",
+  no_file: "bg-warning/10 text-warning-foreground",
   new: "bg-success/10 text-success",
   resumed: "bg-success/10 text-success",
 };

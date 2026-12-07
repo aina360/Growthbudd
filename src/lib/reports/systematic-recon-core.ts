@@ -68,7 +68,7 @@ export type ReconBounce = {
 
 export type ReconReason =
   | "same" | "new" | "resumed" | "bounced" | "stopped" | "completed" | "not_due"
-  | "instalments" | "amount_changed" | "pending" | "missing" | "no_record";
+  | "instalments" | "amount_changed" | "pending" | "missing" | "no_record" | "no_file";
 
 export const REASON_LABEL: Record<ReconReason, string> = {
   same: "OK",
@@ -83,6 +83,7 @@ export const REASON_LABEL: Record<ReconReason, string> = {
   pending: "At the registrar",
   missing: "No instalment recorded",
   no_record: "No record in either month",
+  no_file: "Registrar file missing",
 };
 
 /** Reasons the team does not need to look at. */
@@ -205,6 +206,12 @@ export type ReconInput = {
   bounces: ReconBounce[];
   /** Keys (reconKey) with an instalment BEFORE the previous month. */
   seenBefore: ReadonlySet<string>;
+  /**
+   * Registrars whose transaction file is missing for a month (feed → which
+   * months). A row from that registrar that changes into or out of the missing
+   * month is "Registrar file missing", not new / missing.
+   */
+  missingFiles?: Record<string, { prev: boolean; cur: boolean }>;
   /** First and last day of the current month (YYYY-MM-DD). */
   curFrom: string;
   curTo: string;
@@ -320,6 +327,15 @@ function decide(
     if (a.pendingCur > 0) return { reason: "pending", detail: `${money(a.pendingCur)} at the registrar, not processed yet` };
     if (freq && LESS_THAN_MONTHLY.has(freq)) return { reason: "not_due", detail: `${label(freq)} ${noun} — not due in either month` };
     return { reason: "no_record", detail: `In the SIP book, but the registrar's files have no instalment in either month` };
+  }
+
+  const gap = a.feed ? input.missingFiles?.[a.feed] : undefined;
+  const FEED = a.feed === "kfintech" ? "KFintech" : a.feed === "cams" ? "CAMS" : "registrar";
+  if (gap?.prev && n.prev === 0 && n.cur > 0) {
+    return { reason: "no_file", detail: `No ${FEED} transactions for last month in the CRM — import that month's file` };
+  }
+  if (gap?.cur && n.cur === 0 && n.prev > 0) {
+    return { reason: "no_file", detail: `No ${FEED} transactions for this month in the CRM — import this month's file` };
   }
 
   if (Math.abs(n.cur - n.prev) < 1) {

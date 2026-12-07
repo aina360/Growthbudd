@@ -160,7 +160,34 @@ export async function loadSystematicRecon(tx: Tx, session: SessionUser, ym: stri
     }
   }
 
-  const all = reconcile({ txns, plans, bounces, seenBefore, curFrom: cur.from, curTo: cur.to, prevFrom: prev.from })
+  // 6. How far each registrar's ledger reaches.
+  const reach = (await tx.execute(sql`
+    SELECT COALESCE(t.source_feed, 'other') AS feed,
+           to_char(max(t.order_date), 'YYYY-MM-DD') AS last,
+           count(*) FILTER (WHERE t.order_date BETWEEN ${prev.from}::date AND ${prev.to}::date)::int AS prev_rows,
+           count(*) FILTER (WHERE t.order_date BETWEEN ${cur.from}::date AND ${cur.to}::date)::int AS cur_rows
+      FROM transactions t
+     WHERE t.tenant_id = ${session.tenantId}::uuid
+       AND t.source_feed IN ('cams', 'kfintech')
+       AND t.order_date <= ${cur.to}::date AND t.order_date >= (${prev.from}::date - 400)
+     GROUP BY 1 ORDER BY 1
+  `)).rows as Array<{ feed: string; last: string | null; prev_rows: number; cur_rows: number }>;
+  const feeds: FeedReach[] = ["cams", "kfintech"].map((f) => {
+    const r = reach.find((x) => x.feed === f);
+    return { feed: f, last: r?.last ?? null, prevRows: r?.prev_rows ?? 0, curRows: r?.cur_rows ?? 0 };
+  });
+
+  // A registrar file is missing for a month when that registrar has (almost) no
+  // rows in it against the other month.
+  const missingFiles: Record<string, { prev: boolean; cur: boolean }> = {};
+  for (const f of feeds) {
+    missingFiles[f.feed] = {
+      prev: f.prevRows < Math.max(1, f.curRows * 0.2),
+      cur: f.curRows < Math.max(1, f.prevRows * 0.2),
+    };
+  }
+
+  const all = reconcile({ txns, plans, bounces, seenBefore, missingFiles, curFrom: cur.from, curTo: cur.to, prevFrom: prev.from })
     .filter((r) => kinds.includes(r.kind));
 
   // 5. Names, RMs, holdings and notes for the rows we show.
@@ -226,23 +253,6 @@ export async function loadSystematicRecon(tx: Tx, session: SessionUser, ym: stri
       note: notes.get(r.key) ?? null,
     };
   }));
-
-  // 6. How far each registrar's ledger reaches.
-  const reach = (await tx.execute(sql`
-    SELECT COALESCE(t.source_feed, 'other') AS feed,
-           to_char(max(t.order_date), 'YYYY-MM-DD') AS last,
-           count(*) FILTER (WHERE t.order_date BETWEEN ${prev.from}::date AND ${prev.to}::date)::int AS prev_rows,
-           count(*) FILTER (WHERE t.order_date BETWEEN ${cur.from}::date AND ${cur.to}::date)::int AS cur_rows
-      FROM transactions t
-     WHERE t.tenant_id = ${session.tenantId}::uuid
-       AND t.source_feed IN ('cams', 'kfintech')
-       AND t.order_date <= ${cur.to}::date AND t.order_date >= (${prev.from}::date - 400)
-     GROUP BY 1 ORDER BY 1
-  `)).rows as Array<{ feed: string; last: string | null; prev_rows: number; cur_rows: number }>;
-  const feeds: FeedReach[] = ["cams", "kfintech"].map((f) => {
-    const r = reach.find((x) => x.feed === f);
-    return { feed: f, last: r?.last ?? null, prevRows: r?.prev_rows ?? 0, curRows: r?.cur_rows ?? 0 };
-  });
 
   return { month: ym, prevMonth: pm, rows, feeds };
 }

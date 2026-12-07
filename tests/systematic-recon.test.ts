@@ -105,6 +105,13 @@ describe("systematic reconciliation", () => {
     expect(rows.map((r) => r.kind)).toEqual(["SWP"]);
   });
 
+  it("a registrar file missing for last month is said, not read as a new SIP", () => {
+    const [r] = run({ txns: [t({ feed: "kfintech" })], missingFiles: { kfintech: { prev: true, cur: false } } });
+    expect(r.reason).toBe("no_file");
+    expect(r.detail).toMatch(/^No KFintech transactions for last month/);
+    expect(run({ txns: [t({ feed: "cams" })], missingFiles: { kfintech: { prev: true, cur: false } } })[0].reason).toBe("new");
+  });
+
   it("classify leaves an unrelated purchase alone", () => {
     expect(classify([t({ type: "purchase" })], [])[0].kind).toBeNull();
   });
