@@ -8,6 +8,7 @@ import { withTenant } from "@/db/client";
 import { tasks, users, investors, leads } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
@@ -88,7 +89,10 @@ export default async function TasksPage({
   // Legacy `?view=kanban` links (bookmarks, saved views) still work: they map
   // to the all-tasks scope on the board layout.
   // Notifications link to `view=assigned_to_me` — the same tab as `to_me`.
-  const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view ?? "";
+  // tasksDefaultMine: the page opens on "Assigned to me"; "All tasks" is
+  // then ?view=all (Investment Options, 2026-12-07).
+  const mineDefault = (await loadTenantLicense(session.tenantId)).featureFlags?.tasksDefaultMine === true;
+  const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
   const layout = legacyKanban || sp.layout === "kanban" ? "kanban" : "list";
@@ -385,7 +389,7 @@ export default async function TasksPage({
       />
 
       {/* When (quick tabs) · whose (dropdown) · how (List / Board). */}
-      <TaskViewSelect current={view} layout={layout} tab={tab} counts={result.tabCounts} />
+      <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} />
 
       {showTeam && <TeamTaskStrip chips={result.team} selected={assigneeFilter} params={sp} />}
 

@@ -71,6 +71,10 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
             <span className="inline-flex items-center gap-1"><Briefcase className="size-3.5" /> {PRODUCT_LABEL[entry.productType] ?? entry.productType}</span>
             <span className="inline-flex items-center gap-1"><Calendar className="size-3.5" /> {dateStr}</span>
             {data.rmName && <span className="inline-flex items-center gap-1"><User className="size-3.5" /> {data.rmName}</span>}
+            {entry.platform && <span>Platform: {entry.platform}</span>}
+            {(entry.chequeNo || entry.chequeDate) && (
+              <span>Cheque {entry.chequeNo ?? ""}{entry.chequeDate ? ` · ${formatDate(String(entry.chequeDate))}` : ""}</span>
+            )}
           </div>
 </div>
         <BusinessEntryActions id={entry.id} status={entry.status} hasEmail={!!data.email} />

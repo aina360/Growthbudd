@@ -156,6 +156,11 @@ export default function NewTaskPage() {
   // already picked, and saving returns there. Their name comes from the
   // family-members route, which applies the viewer's own access.
   const [backToClient, setBackToClient] = useState("");
+  // Opened from the calendar's "+ Task" on a day: that day is the due date.
+  useEffect(() => {
+    const due = new URLSearchParams(window.location.search).get("due") ?? "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) setForm((s) => ({ ...s, dueDate: due }));
+  }, []);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const id = q.get("investorId") ?? "";

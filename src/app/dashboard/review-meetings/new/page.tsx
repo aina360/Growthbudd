@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function NewReviewMeetingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ investorId?: string; leadId?: string; familyId?: string; category?: string }>;
+  searchParams: Promise<{ investorId?: string; leadId?: string; familyId?: string; category?: string; date?: string }>;
 }) {
   const sp = await searchParams;
   const session = await requireSession();
@@ -51,6 +51,7 @@ export default async function NewReviewMeetingPage({
         preselectedLeadId={sp.leadId}
         preselectedFamilyId={familyId ?? undefined}
         preselectedCategory={sp.category}
+        preselectedDate={sp.date}
       />
     </div>
   );

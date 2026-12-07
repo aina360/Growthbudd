@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Avatar } from "@/components/ui/Avatar";
 import { formatDate } from "@/lib/format";
+import { buttonClass } from "@/components/ui/button-class";
 import {
   Calendar as CalendarIcon,
   CalendarClock,
@@ -81,6 +82,8 @@ interface InteractiveCalendarProps {
    *  the "Sync to Calendar" button is hidden rather than handing out a
    *  forgeable/broken link. */
   icalSubscriptionUrl: string | null;
+  /** "+ Meeting" / "+ Task" for the picked day (flag calendarTaskNames). */
+  quickAdd?: boolean;
 }
 
 export function InteractiveCalendar({
@@ -90,6 +93,7 @@ export function InteractiveCalendar({
   monthLabel,
   initialView = "month",
   icalSubscriptionUrl,
+  quickAdd = false,
 }: InteractiveCalendarProps) {
   const [viewMode, setViewMode] = useState<"month" | "week">(initialView);
   const [activeFilters, setActiveFilters] = useState<Set<Item["kind"]>>(() => new Set(Object.keys(KIND_META) as Item["kind"][]));
@@ -442,12 +446,24 @@ export function InteractiveCalendar({
                   })}
                 </span>
               </div>
+              <div className="flex items-center gap-1.5">
+              {quickAdd && (
+                <>
+                  <Link href={`/dashboard/review-meetings/new?date=${selectedDay}`} className={buttonClass("secondary", "sm")}>
+                    + Meeting
+                  </Link>
+                  <Link href={`/dashboard/tasks/new?due=${selectedDay}`} className={buttonClass("secondary", "sm")}>
+                    + Task
+                  </Link>
+                </>
+              )}
               <button
                 onClick={() => setSelectedDay(null)}
                 className="p-1.5 rounded-full hover:bg-slate-200 text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
               >
                 <X className="size-4" />
               </button>
+              </div>
             </div>
 
             {/* List */}

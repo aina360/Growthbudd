@@ -19,7 +19,7 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { investorScopeCondition } from "@/lib/investors/access";
 import { investors, publicEmailOtps, tenants } from "@/db/schema";
-import { emailAdapter } from "@/lib/comms/adapters/resend";
+import { sendCodeEmail } from "@/lib/comms/send-with-fallback";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { emailLogoHeaderHtml } from "@/lib/comms/email-logo";
 import {
@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
     </div>`;
 
     try {
-      await emailAdapter.send({
+      await sendCodeEmail({
         tenantId: session.tenantId,
         tokens: {},
         rendered: { subject: `${firmName} — your verification code`, text: `Your verification code is ${code}. Valid for 10 minutes. If this wasn't you, ignore this email.`, tokens: {} },
@@ -140,12 +140,7 @@ export async function POST(req: NextRequest) {
         category: "transactional",
         inlineHtml: html,
         idempotencyKey: `rpotp-rm:${investorId}:${now.getTime()}`,
-        smtp: (sender as any).smtp,
-        apiKey: (sender as any).apiKey,
-        fromOverride: (sender as any).fromEmail || undefined,
-        fromNameOverride: (sender as any).fromName || firmName,
-        replyTo: (sender as any).replyTo || undefined,
-      } as any);
+      }, sender as any, firmName);
     } catch (e: any) {
       console.error(`[risk-profiles/otp/send] send failed for investor ${investorId}:`, String(e?.message ?? ""));
       return NextResponse.json({ error: "Couldn't send the code right now — please try again in a minute." }, { status: 502 });
