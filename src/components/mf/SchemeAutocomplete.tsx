@@ -230,6 +230,8 @@ export function SchemeAutocomplete({
             <li className="px-2.5 py-2 text-xs text-muted-foreground">
               {masterEmpty && source === "master" ? (
                 <>Your Scheme Master is empty. <Link href="/dashboard/schemes" className="font-medium text-foreground underline">Open Scheme Master</Link> and sync it from AMFI.</>
+              ) : source === "master" && allowFreeText ? (
+                <>No scheme in your Scheme Master matches “{q.trim()}”. It will be used as you typed it.</>
               ) : source === "master" ? (
                 <>No scheme in your Scheme Master matches “{q.trim()}”{amc ? " for this AMC" : ""}. Add it in <Link href="/dashboard/schemes" className="font-medium text-foreground underline">Scheme Master</Link>.</>
               ) : (

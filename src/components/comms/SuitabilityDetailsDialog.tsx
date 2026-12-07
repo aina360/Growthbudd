@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * The popup that asks for the schemes and equity share when a suitability note
- * is sent to a client whose portfolio has no value in the CRM yet. The chosen
- * template is sent unchanged; what is typed here fills its own blanks. Both
+ * The popup that asks for the schemes when a suitability note is sent to a
+ * client whose portfolio has no value in the CRM yet. The chosen template is
+ * sent; what is given here fills its own blanks, and the equity share is worked
+ * out from the schemes. Both
  * "send a template" dialogs use it: `useManualSuitability` says when to swap.
  */
 
@@ -11,12 +12,14 @@ import { useEffect, useState } from "react";
 import { Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/SelectField";
+import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import {
   INVESTMENT_TYPES,
   INVESTMENT_TYPE_LABEL,
   MAX_SCHEMES,
   SuitabilityDetails,
+  equityShare,
   suitabilityEmailVariables,
 } from "@/lib/comms/suitability-email";
 
@@ -51,8 +54,9 @@ export function useManualSuitability(type: "investor" | "lead", id: string, quot
   return state;
 }
 
-type Row = { name: string; type: string; amount: string; date: string };
-const emptyRow = (): Row => ({ name: "", type: "", amount: "", date: "" });
+// `key` keeps each row's scheme box its own when a row above it is removed.
+type Row = { key: number; name: string; category: string; type: string; amount: string; date: string };
+const emptyRow = (key: number): Row => ({ key, name: "", category: "", type: "", amount: "", date: "" });
 
 export function SuitabilityDetailsDialog({
   investorId,
@@ -73,8 +77,7 @@ export function SuitabilityDetailsDialog({
   onClose: () => void;
   onSent: (message: string) => void;
 }) {
-  const [rows, setRows] = useState<Row[]>([emptyRow()]);
-  const [equity, setEquity] = useState("");
+  const [rows, setRows] = useState<Row[]>([emptyRow(0)]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -82,10 +85,12 @@ export function SuitabilityDetailsDialog({
   const noProfile = !info.riskCategory || !info.band;
   // The note says holdings sit outside the range, so say when the typed figure does not.
   const [floor, ceiling] = (info.band ?? "").replace("%", "").split("-").map(Number);
-  const inRange = equity.trim() !== "" && Number(equity) >= floor && Number(equity) <= ceiling;
+  const named = rows.filter((r) => r.name.trim());
+  const share = named.length ? equityShare(named) : null;
+  const inRange = !!share && share.pct !== null && share.pct >= floor && share.pct <= ceiling;
 
   async function send() {
-    const parsed = SuitabilityDetails.safeParse({ schemes: rows, equityPct: equity });
+    const parsed = SuitabilityDetails.safeParse({ schemes: rows });
     if (!parsed.success) { setErr(parsed.error.issues[0]?.message ?? "Check the details."); return; }
     setBusy(true);
     setErr(null);
@@ -130,8 +135,8 @@ export function SuitabilityDetailsDialog({
 
         <div className="mt-4 space-y-4">
           <p className="rounded-lg bg-secondary/70 px-3 py-2 text-sm">
-            The CRM has no portfolio value for this client yet. Enter the details below; they go into this email, and
-            the rest of it stays as it is.
+            The CRM has no portfolio value for this client yet. Add the schemes this email is about; the rest of it
+            stays as it is.
           </p>
 
           {noProfile ? (
@@ -155,7 +160,7 @@ export function SuitabilityDetailsDialog({
           )}
 
           {rows.map((r, i) => (
-            <div key={i} role="group" aria-label={`Scheme ${i + 1}`} className="space-y-2 rounded-lg border p-3">
+            <div key={r.key} role="group" aria-label={`Scheme ${i + 1}`} className="space-y-2 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold">Scheme {i + 1}</span>
                 {rows.length > 1 && (
@@ -166,7 +171,13 @@ export function SuitabilityDetailsDialog({
               </div>
               <div>
                 <label htmlFor={`sn-name-${i}`} className="mb-1 block text-xs font-medium">Scheme name *</label>
-                <input id={`sn-name-${i}`} className="input-base w-full" maxLength={200} value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} />
+                <SchemeAutocomplete
+                  id={`sn-name-${i}`}
+                  allowFreeText
+                  placeholder="Search the Scheme Master, or type the name…"
+                  onSelect={(s) => setRow(i, { name: s.schemeName, category: s.category ?? "" })}
+                  onQueryChange={(typed) => setRow(i, { name: typed, category: "" })}
+                />
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div>
@@ -188,20 +199,25 @@ export function SuitabilityDetailsDialog({
             </div>
           ))}
           {rows.length < MAX_SCHEMES && (
-            <Button variant="ghost" icon={<Plus className="size-4" />} onClick={() => setRows((all) => [...all, emptyRow()])}>
+            <Button variant="ghost" icon={<Plus className="size-4" />} onClick={() => setRows((all) => [...all, emptyRow(Math.max(...all.map((r) => r.key)) + 1)])}>
               Add another scheme
             </Button>
           )}
 
-          <div>
-            <label htmlFor="sn-equity" className="mb-1 block text-xs font-medium">Equity exposure today (%) *</label>
-            <input id="sn-equity" type="number" min="0" max="100" inputMode="decimal" className="input-base w-full" value={equity} onChange={(e) => setEquity(e.target.value)} />
-            {inRange && (
-              <p className="mt-1 text-xs text-warning-foreground">
-                This is within the usual range, but the email says some holdings sit outside it.
-              </p>
-            )}
-          </div>
+          {share && (
+            <div className="rounded-lg bg-secondary/70 px-3 py-2 text-sm" aria-live="polite">
+              {share.pct === null ? (
+                <>The “Equity exposure today” row will be left out: {share.why}.</>
+              ) : (
+                <>Equity exposure in the email: <span className="font-semibold">{share.pct}%</span>, worked out from these schemes.</>
+              )}
+              {inRange && (
+                <p className="mt-1 text-xs text-warning-foreground">
+                  This is within the usual range, but the email says some holdings sit outside it.
+                </p>
+              )}
+            </div>
+          )}
 
           {err && <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{err}</p>}
         </div>

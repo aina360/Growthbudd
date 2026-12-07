@@ -318,10 +318,13 @@ fills it from the newest record, which would print another record's folio.
 
 `suitability_review` quotes the client's equity share, so dispatch() refuses it when the CRM cannot work one out.
 For a client with **no portfolio value** (new client, or a transaction the registrar file has not brought in), choosing
-a template that quotes `suitability.equity_pct` in either send dialog opens `SuitabilityDetailsDialog`: the schemes and
-the equity %, typed by the sender, go into THAT template as the send's variables (`/api/comms/email-thread`). **The
-template is never swapped or reworded** (the owner's instruction — a separate template was tried and removed the same
-day). The risk category and usual range come from the record; dispatch() accepts a typed figure only with a profile on file.
+a template that quotes `suitability.equity_pct` in either send dialog opens `SuitabilityDetailsDialog`: the schemes
+(Scheme Master lookup, or a name typed by hand), with optional type, amount and date, go into THAT template as the send's
+variables (`/api/comms/email-thread`). **The template is never swapped or reworded** (the owner's instruction — a separate
+template was tried and removed the same day). **The equity % is never typed** (the owner, 2026-12-07): `equityShare` works
+it out when every scheme is from the master, has a known class and an amount; otherwise the send carries
+`suitability.omit_equity` and dispatch() drops that table row (`withoutEquityRows`). The risk category and usual range come
+from the record; with no profile on file nothing is sent.
 
 **`{{client.name}}`** (and any `{{client.<field>}}`) is the person the message goes
 to — the same record as `investor.*` / `lead.*` (`resolveOne`, `lib/comms/tokens.ts`),
