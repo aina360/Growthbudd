@@ -16,7 +16,6 @@ import { useToast } from "@/components/ui/Toast";
 import { Select } from "@/components/ui/Select";
 import { formatDate } from "@/lib/format";
 import { SuitabilityDetailsDialog, useManualSuitability } from "@/components/comms/SuitabilityDetailsDialog";
-import type { SuitabilityTemplateKind } from "@/lib/comms/suitability-email";
 
 type EmailRow = {
   id: string;
@@ -36,7 +35,7 @@ type EmailRow = {
 };
 
 type TemplateVar = { key: string; type?: string; required?: boolean };
-type TemplateInfo = { key: string; name: string; description: string | null; category: string; variables: TemplateVar[] | null; suitability?: SuitabilityTemplateKind };
+type TemplateInfo = { key: string; name: string; description: string | null; category: string; variables: TemplateVar[] | null; quotesExposure?: boolean };
 
 // Any NAMESPACED merge field (investor.* / tenant.* / transaction.* / folio.* /
 // system.* …) is resolved automatically at send time — investor & firm fields
@@ -467,7 +466,7 @@ function ComposeModal({
 
   const selected = useMemo(() => templates.find((t) => t.key === selectedKey), [templates, selectedKey]);
   // A suitability note for a client with no portfolio value is typed by hand.
-  const manual = useManualSuitability(entityType, entityId, selected?.suitability);
+  const manual = useManualSuitability(entityType, entityId, !!selected?.quotesExposure);
 
   useEffect(() => {
     if (!selected) { setVars({}); return; }
@@ -509,10 +508,11 @@ function ComposeModal({
     }
   }
 
-  if (manual.info) {
+  if (manual.info && selected) {
     return (
       <SuitabilityDetailsDialog
         investorId={entityId}
+        template={selected}
         name={entityName}
         to={entityEmail}
         info={manual.info}

@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * The popup that asks for the investment when a suitability note is chosen for a
- * client whose portfolio has no value in the CRM yet. Both "send a template"
- * dialogs use it: `useManualSuitability` says when to swap to it.
+ * The popup that asks for the schemes and equity share when a suitability note
+ * is sent to a client whose portfolio has no value in the CRM yet. The chosen
+ * template is sent unchanged; what is typed here fills its own blanks. Both
+ * "send a template" dialogs use it: `useManualSuitability` says when to swap.
  */
 
 import { useEffect, useState } from "react";
@@ -12,27 +13,30 @@ import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/SelectField";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import {
-  FIT_CHOICES,
-  FIT_LABEL,
   INVESTMENT_TYPES,
   INVESTMENT_TYPE_LABEL,
   MAX_SCHEMES,
   SuitabilityDetails,
-  type SuitabilityTemplateKind,
+  suitabilityEmailVariables,
 } from "@/lib/comms/suitability-email";
 
-export type SuitabilityInfo = { noPortfolioValue: boolean; riskCategory: string | null; provisional: boolean };
+export type SuitabilityInfo = {
+  noPortfolioValue: boolean;
+  riskCategory: string | null;
+  band: string | null;
+  profiledOn: string | null;
+  provisional: boolean;
+};
 
 /**
- * For the chosen template: `info` is set when the details must be typed in —
- * the hand-written note always, the portfolio note only when the client has no
- * portfolio value. `checking` holds the Send button while that is being found
- * out. A failed check changes nothing: the send itself still refuses safely.
+ * `info` is set when the chosen template states the equity share and the client
+ * has no portfolio value. `checking` holds the Send button while that is being
+ * found out. A failed check changes nothing: the send itself still refuses.
  */
-export function useManualSuitability(type: "investor" | "lead", id: string, templateKind: SuitabilityTemplateKind | undefined) {
+export function useManualSuitability(type: "investor" | "lead", id: string, quotesExposure: boolean) {
   const [state, setState] = useState<{ checking: boolean; info: SuitabilityInfo | null }>({ checking: false, info: null });
   useEffect(() => {
-    if (type !== "investor" || !templateKind) {
+    if (type !== "investor" || !quotesExposure) {
       setState({ checking: false, info: null });
       return;
     }
@@ -40,22 +44,19 @@ export function useManualSuitability(type: "investor" | "lead", id: string, temp
     setState({ checking: true, info: null });
     fetch(`/api/investors/${id}/suitability-email`, { cache: "no-store" })
       .then((r) => (r.ok ? (r.json() as Promise<SuitabilityInfo>) : null))
-      .then((info) => {
-        if (!live) return;
-        const ask = !!info && (templateKind === "manual" || info.noPortfolioValue);
-        setState({ checking: false, info: ask ? info : null });
-      })
+      .then((info) => live && setState({ checking: false, info: info?.noPortfolioValue ? info : null }))
       .catch(() => live && setState({ checking: false, info: null }));
     return () => { live = false; };
-  }, [type, id, templateKind]);
+  }, [type, id, quotesExposure]);
   return state;
 }
 
 type Row = { name: string; type: string; amount: string; date: string };
-const emptyRow = (): Row => ({ name: "", type: "sip", amount: "", date: "" });
+const emptyRow = (): Row => ({ name: "", type: "", amount: "", date: "" });
 
 export function SuitabilityDetailsDialog({
   investorId,
+  template,
   name,
   to,
   info,
@@ -64,6 +65,7 @@ export function SuitabilityDetailsDialog({
   onSent,
 }: {
   investorId: string;
+  template: { key: string; name: string };
   name?: string;
   to?: string | null;
   info: SuitabilityInfo;
@@ -72,28 +74,40 @@ export function SuitabilityDetailsDialog({
   onSent: (message: string) => void;
 }) {
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
-  const [fit, setFit] = useState("");
-  const [reason, setReason] = useState("");
+  const [equity, setEquity] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const setRow = (i: number, patch: Partial<Row>) => setRows((all) => all.map((r, n) => (n === i ? { ...r, ...patch } : r)));
-  const blocked = !info.riskCategory || !to;
+  const noProfile = !info.riskCategory || !info.band;
+  // The note says holdings sit outside the range, so say when the typed figure does not.
+  const [floor, ceiling] = (info.band ?? "").replace("%", "").split("-").map(Number);
+  const inRange = equity.trim() !== "" && Number(equity) >= floor && Number(equity) <= ceiling;
 
   async function send() {
-    const parsed = SuitabilityDetails.safeParse({ schemes: rows, fit, reason });
+    const parsed = SuitabilityDetails.safeParse({ schemes: rows, equityPct: equity });
     if (!parsed.success) { setErr(parsed.error.issues[0]?.message ?? "Check the details."); return; }
     setBusy(true);
     setErr(null);
     try {
-      const res = await fetch(`/api/investors/${investorId}/suitability-email`, {
+      const res = await fetch("/api/comms/email-thread", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(parsed.data),
+        body: JSON.stringify({
+          mode: "template",
+          type: "investor",
+          id: investorId,
+          templateKey: template.key,
+          variables: suitabilityEmailVariables(parsed.data, info.profiledOn),
+        }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErr(res.status === 403 ? "You don’t have permission to send messages to clients. Ask your firm admin to enable it for you." : (j.error ?? "Could not send"));
+        return;
+      }
+      if (j.status === "skipped") {
+        setErr(`Not sent: ${j.skipped?.detail ?? j.skipped?.reason ?? "the consent or compliance check stopped it"}.`);
         return;
       }
       onSent(j.status === "queued" ? "Email queued for sending." : "Email sent.");
@@ -108,7 +122,7 @@ export function SuitabilityDetailsDialog({
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Suitability note{name ? ` · ${name}` : ""}</DialogTitle>
+          <DialogTitle>{template.name}{name ? ` · ${name}` : ""}</DialogTitle>
           <DialogDescription>
             To: <span className="font-medium text-foreground">{to || "no email on file"}</span>
           </DialogDescription>
@@ -116,13 +130,13 @@ export function SuitabilityDetailsDialog({
 
         <div className="mt-4 space-y-4">
           <p className="rounded-lg bg-secondary/70 px-3 py-2 text-sm">
-            {info.noPortfolioValue ? "The CRM has no portfolio value for this client yet. " : ""}
-            Enter the investment this note is about. The email states no equity percentage.
+            The CRM has no portfolio value for this client yet. Enter the details below; they go into this email, and
+            the rest of it stays as it is.
           </p>
 
-          {!info.riskCategory ? (
+          {noProfile ? (
             <p className="rounded-lg border border-warning/50 bg-warning/5 px-3 py-2 text-sm">
-              This client has no risk profile on record, and the note states it.{" "}
+              This client has no risk profile on record, and the email states it.{" "}
               <a href={`/dashboard/investors/${investorId}`} className="font-medium text-primary underline">
                 Capture one on the client page
               </a>{" "}
@@ -130,10 +144,11 @@ export function SuitabilityDetailsDialog({
             </p>
           ) : (
             <p className="text-sm">
-              Risk profile: <span className="font-medium">{info.riskCategory}</span>
+              Risk category: <span className="font-medium">{info.riskCategory}</span> · usual equity range{" "}
+              <span className="font-medium">{info.band}</span>
               {info.provisional && (
                 <span className="block text-xs text-muted-foreground">
-                  Suggested from the client’s age; they have not confirmed it.
+                  Suggested from the client’s age. The email may say they signed it.
                 </span>
               )}
             </p>
@@ -157,11 +172,12 @@ export function SuitabilityDetailsDialog({
                 <div>
                   <label htmlFor={`sn-type-${i}`} className="mb-1 block text-xs font-medium">Type</label>
                   <SelectField id={`sn-type-${i}`} className="w-full" value={r.type} onChange={(e) => setRow(i, { type: e.target.value })}>
+                    <option value="">Not stated</option>
                     {INVESTMENT_TYPES.map((t) => <option key={t} value={t}>{INVESTMENT_TYPE_LABEL[t]}</option>)}
                   </SelectField>
                 </div>
                 <div>
-                  <label htmlFor={`sn-amount-${i}`} className="mb-1 block text-xs font-medium">Amount (₹) *</label>
+                  <label htmlFor={`sn-amount-${i}`} className="mb-1 block text-xs font-medium">Amount (₹)</label>
                   <input id={`sn-amount-${i}`} type="number" min="1" inputMode="decimal" className="input-base w-full" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value })} />
                 </div>
                 <div>
@@ -178,23 +194,13 @@ export function SuitabilityDetailsDialog({
           )}
 
           <div>
-            <label htmlFor="sn-fit" className="mb-1 block text-xs font-medium">How it sits with their risk profile *</label>
-            <SelectField id="sn-fit" className="w-full" value={fit} onChange={(e) => setFit(e.target.value)}>
-              <option value="">Choose…</option>
-              {FIT_CHOICES.map((f) => <option key={f} value={f}>{FIT_LABEL[f]}</option>)}
-            </SelectField>
-          </div>
-          <div>
-            <label htmlFor="sn-reason" className="mb-1 block text-xs font-medium">Why it was recommended *</label>
-            <textarea
-              id="sn-reason"
-              className="input-base w-full"
-              rows={4}
-              maxLength={2000}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="For example: for your retirement goal in 15 years, which can absorb market swings."
-            />
+            <label htmlFor="sn-equity" className="mb-1 block text-xs font-medium">Equity exposure today (%) *</label>
+            <input id="sn-equity" type="number" min="0" max="100" inputMode="decimal" className="input-base w-full" value={equity} onChange={(e) => setEquity(e.target.value)} />
+            {inRange && (
+              <p className="mt-1 text-xs text-warning-foreground">
+                This is within the usual range, but the email says some holdings sit outside it.
+              </p>
+            )}
           </div>
 
           {err && <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{err}</p>}
@@ -205,7 +211,7 @@ export function SuitabilityDetailsDialog({
           <Button
             variant="primary"
             onClick={send}
-            disabled={busy || blocked}
+            disabled={busy || noProfile || !to}
             icon={busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
           >
             {busy ? "Sending…" : "Send mail"}
