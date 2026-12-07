@@ -1718,6 +1718,31 @@ three or four days later. The two are linked, never added together:
 - Business Entries shows each entry's outcome and filters by it (`?rta=`);
   backfill or re-run by hand with `tsx scripts/match-business-rta.ts`.
 
+## SIP / STP / SWP reconciliation (Investment Options, flag `systematicRecon`)
+
+Reports → SIP / STP / SWP reconciliation (`/dashboard/reports/systematic-recon`,
+linked from the SIP Book; migration 0320) replaces the team's monthly COMPARE
+SIP / COMPARE STP / SWP sheets: every plan, last month against this month, folio
+by folio, from the registrar's ledger. `lib/reports/systematic-recon-core.ts`
+decides (pure, `tests/systematic-recon.test.ts`); `systematic-recon.ts` loads.
+
+- **Instalments are counted from the ledger's own rules**: processed rows plus
+  REVERSED originals, minus REVERSAL rows — right whether or not the reversal
+  found its original.
+- **The stored type is not trusted for the kind**: a SIP / purchase IN row
+  paired with an STP OUT row (same client and folio, ±1 day, ±₹1) is the STP's
+  IN leg (CAMS books it as a SIP); a purchase in a folio and scheme with a SIP
+  counts as the instalment only at the SIP's amount — any other purchase there
+  is shown as "additional purchase", never counted.
+- **The reason is worked out**: bounced (with the registrar's reason, or the
+  SIP rejection register's), new, resumed, stopped / completed (SIP book status
+  or end date, or a sip_stop row), not due (quarterly …), number of instalments
+  (weekly / a fifth week), amount changed, at the registrar, missing, or no
+  record in either month. The page shows how far each registrar's ledger
+  reaches, because a missing file reads as "missing" rows.
+- **The team's action / remark / task** live in `systematic_recon_notes`, one
+  row per (month, row key); the task goes to the client's RM.
+
 ## RTA imports — which client a registrar row belongs to
 
 `src/lib/rta/client-match.ts` (2026-10-08). Both import engines (`import.ts`

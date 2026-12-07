@@ -125,6 +125,7 @@ export default async function SipsPage({
   const colPrefs = await readColumnPrefs("sips");
   const license = await loadTenantLicense(session.tenantId, session.roles);
   const systematicSheet = license.featureFlags?.systematicSheet === true;
+  const systematicRecon = license.featureFlags?.systematicRecon === true;
   const extraOptions = sipExtraOptions((f) => isFieldAllowed(license, "investor", f));
   const extraAllowed = allowedSipExtraKeys(extraOptions);
   const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
@@ -270,6 +271,11 @@ export default async function SipsPage({
           {systematicSheet && (
             <Link href="/dashboard/reports/systematic-sheet" className="btn-secondary text-sm inline-flex items-center gap-1.5">
               <FileSpreadsheet className="size-4" /> Monthly SIP / STP / SWP sheet
+            </Link>
+          )}
+          {systematicRecon && (
+            <Link href="/dashboard/reports/systematic-recon" className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <FileSpreadsheet className="size-4" /> SIP / STP / SWP reconciliation
             </Link>
           )}
           <ExportButton module="sips" />
