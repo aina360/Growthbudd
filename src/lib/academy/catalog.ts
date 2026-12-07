@@ -10,6 +10,8 @@
 import type { Lesson, QuizQuestion, Track } from "./types";
 import { START_HERE } from "./content/start-here";
 import { RUN_YOUR_BUSINESS } from "./content/run-your-business";
+import { SALES_RM } from "./content/sales-rm";
+import { OPERATIONS } from "./content/operations";
 import { KEY_TERMS } from "./content/key-terms";
 
 const soon = (t: Omit<Track, "lessons"> & { upcoming: string[] }): Track => ({ ...t, lessons: [] });
@@ -27,16 +29,8 @@ export const TRACKS: Track[] = [
     summary: "Firm profile, team and permissions, RTA feeds, templates and consent, automations, targets, payroll and privacy.",
     upcoming: ["Firm profile, logo, ARN and email introduction", "Team, roles and permissions", "Data visibility by role", "RTA mailback setup and imports", "Scheme master and AMC empanelments", "Message templates and consent", "Automations", "Dashboards: create, share, set defaults", "Targets and incentives", "Payroll setup", "Privacy, retention and 2FA (DPDP)", "Audit log and billing"],
   }),
-  soon({
-    key: "sales-rm", title: "Sales / Relationship Manager", audience: "RMs and sales", roles: ["rm", "team_member", "marketing"], icon: "Handshake",
-    summary: "From the first enquiry to a confident, compliant client relationship — and the SIPs that keep it growing.",
-    upcoming: ["Your desk: RM dashboard and today's priorities", "Leads: capture, journey, follow-up", "Meetings: attendees and action items", "Discovery and risk profile", "Proposals: prepare, send, get approval", "Client onboarding link", "Opportunities: existing clients, new products", "Families", "Client 360 and reviews", "SIP follow-up: rejections and at-risk", "Calculators and the Financial Health Check", "WhatsApp and email from the CRM", "Insurance basics for RMs", "Booking business and your targets"],
-  }),
-  soon({
-    key: "operations", title: "Operations / Back office", audience: "Operations, back office and service", roles: ["back_office", "ops", "service_team"], icon: "Cog",
-    summary: "The queue, SLAs, registrar data and reconciliations that keep every number in the CRM true.",
-    upcoming: ["The Operations dashboard", "Tasks, SLAs and the escalation ladder", "Service requests and complaints", "Business entries and the RTA match", "RTA file imports and the mailback inbox", "KYC and documents", "Processing SIP rejections", "Holdings and brokerage reconciliation", "Duplicates, Merge Clients and Trash", "Fixed deposits and expected inflows", "The transactions feed"],
-  }),
+  SALES_RM,
+  OPERATIONS,
   soon({
     key: "branch-head", title: "Branch Head", audience: "Branch heads", roles: ["branch_head"], icon: "Building2",
     summary: "Run a branch from one screen: its book, its people, its targets and its exceptions.",

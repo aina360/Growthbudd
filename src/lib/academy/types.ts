@@ -31,6 +31,8 @@ export type Lesson = {
   scenarios: Scenario[];
   steps: string[];
   mistakes: { mistake: string; cost: string }[];
+  /** The firm's suggestion — one best practice, also the video's closing tip. */
+  tip?: string;
   openIn?: { href: string; label: string };
   quiz: QuizQuestion[];
   /** Key terms the lesson uses, explained for a newcomer (content/key-terms.ts). */

@@ -89,6 +89,12 @@ export default async function AcademyLessonPage({
             </li>
           ))}
         </ol>
+        {lesson.tip && (
+          <p className="flex gap-2 rounded-lg bg-secondary/70 p-3">
+            <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-500" />
+            <span><span className="font-medium">Tip:</span> {lesson.tip}</span>
+          </p>
+        )}
         {lesson.openIn && (
           <Link
             href={lesson.openIn.href}

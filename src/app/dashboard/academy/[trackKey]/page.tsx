@@ -104,6 +104,17 @@ export default async function AcademyTrackPage({ params }: { params: Promise<{ t
         </div>
       )}
 
+      {track.lessons.length > 0 && (track.upcoming?.length ?? 0) > 0 && (
+        <div className="card-surface p-4">
+          <div className="mb-2 flex items-center gap-2">
+            <Badge tone="neutral" raw>Coming soon</Badge>
+          </div>
+          <ul className="grid gap-x-6 gap-y-1 text-sm text-muted-foreground sm:grid-cols-2">
+            {track.upcoming!.map((t) => <li key={t}>{t}</li>)}
+          </ul>
+        </div>
+      )}
+
       {track.lessons.length > 0 && !cert && (
         <p className="text-sm text-muted-foreground">
           Pass every quiz ({PASS_PCT}%+) to get the certificate.
