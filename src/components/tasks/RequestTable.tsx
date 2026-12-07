@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * The request table on the New task form (flag `taskRequestTable`) — a
- * Zoho-style subform: one row per request of the task's type (Financial,
- * Non-financial or Insurance — the type picks the list), each row for the
- * client or a member of their family. Only the columns the rows' requests use
+ * The request table on the New task form — a Zoho-style subform: one row per
+ * request of the task's type (Financial for every firm; Non-financial and
+ * Insurance with the flag `taskRequestTable`), each row for the client or a
+ * member of their family. Only the columns the rows' requests use
  * are drawn; in a row whose request does not use a drawn column the cell
  * shows "—".
  * The rules (columns per request, task type, checklist, title) live in
@@ -85,6 +85,7 @@ export function RequestTable({
   members,
   category,
   onChange,
+  redemptionRoute = false,
 }: {
   lines: LineValues[];
   /** The client and their family; more than one adds the Member column. */
@@ -92,6 +93,8 @@ export function RequestTable({
   /** The task's type: only its requests are offered. */
   category: RequestCategory;
   onChange: (lines: LineValues[]) => void;
+  /** The firm's `redemptionOnlineOffline` flag: a redemption row must say which. */
+  redemptionRoute?: boolean;
 }) {
   const family = members.length > 1;
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
@@ -282,7 +285,7 @@ export function RequestTable({
                   {show.mode && <td className="px-2 py-1.5">
                     {cols.has("mode") ? (
                       <ThemeSelect value={l.mode} onChange={(v) => setLine(i, { mode: v as LineValues["mode"] })} className={CELL} aria-label={`Row ${i + 1} ${lineColumnLabel("mode", req)}`}>
-                        <option value="">{req?.key === "kyc_renewal" ? "Which KYC?" : "Not set"}</option>
+                        <option value="">{req?.key === "kyc_renewal" ? "Which KYC?" : redemptionRoute && req?.key === "redemption" ? "Choose…" : "Not set"}</option>
                         {modeOptions(l.requestKey).map(([k, label]) => (
                           <option key={k} value={k}>
                             {label}

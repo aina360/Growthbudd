@@ -47,7 +47,8 @@ const TASK_TYPE_LABEL: Record<string, string> = Object.fromEntries(REQUEST_TYPES
 const OPEN_TASK = sql`tasks.status IN ('open', 'in_progress', 'blocked')`;
 const IST_TODAY = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const DUE_DAY = sql`(tasks.due_at AT TIME ZONE 'Asia/Kolkata')::date`;
-const reqRows = jarr(sql`tasks.meta->'request'->'rows'`);
+// The request table stores `lines`; a single-request task stores `rows`.
+const reqRows = jarr(sql`COALESCE(tasks.meta->'request'->'lines', tasks.meta->'request'->'rows')`);
 
 export const tasksExport: ExportModule = {
   key: "tasks",

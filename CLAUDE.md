@@ -650,13 +650,25 @@ dashboard-thresholds save and reset keep that key.
   the task page and its comments let that person open and discuss it; the
   Tasks list has the "Escalated to me" flag (`?flag=escalated_to_me`).
 
+## Financial tasks are a table (2026-12-07)
+
+New task → **Financial** is the request table (`components/tasks/RequestTable.tsx`)
+for every firm: one row per request, each row's columns following its request
+(`lineColumns`), several rows and family members in one task, stored in
+`meta.request.lines` (type `multi_financial` when the rows differ). Non-financial
+and Insurance are that table only with the firm flag `taskRequestTable`, else one
+request in `RequestPicker`. Which is which: `usesRequestTable`
+(`lib/tasks/request-table-rules.ts`). A new reader of a task's schemes must read
+`lines` as well as `rows` (older tasks, and the mobile app's single-request form,
+which is unchanged).
+
 ## Redemption task — Online / Offline (one firm only)
 
 2026-11-02, Nimesh C Shah. Tenant feature flag `redemptionOnlineOffline`
 (`config/feature-flags.ts`, off for everyone; a super admin switches it on for
-ONE firm under Super admin → Tenant → Access → Tasks). With it on, the New task
-form's **Redemption** request hides the Mode box and shows **Online / Offline**
-above Priority (required); the choice is the task's `boChannel` and fills the
+ONE firm under Super admin → Tenant → Access → Tasks). With it on, a
+**Redemption** row of the New task request table must say **Online / Offline**
+in its Mode column; the choice is the task's `boChannel` and fills the
 sub-tasks from `REDEMPTION_ROUTE_CHECKLISTS` (`lib/tasks/request-types.ts`):
 offline = slip to client · received · sign · send to AMC · RTA data check ·
 payment check; online = entry on platform · client confirms · RTA data check ·

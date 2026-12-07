@@ -1,6 +1,6 @@
 /**
  * Scheme names must be readable in full (2026-11-26): in the picker's list, in the box after a pick,
- * and on the New task form, where a scheme field takes the whole row.
+ * and on the New task form, where the scheme column is the wide one.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ describe("scheme picker shows full names", () => {
     expect(picker).toContain("{clipped && !showList && picked && q === picked && (");
   });
 
-  it("gives a scheme field the whole row on the task form", () => {
-    expect(read("src/components/tasks/RequestPicker.tsx")).toContain('<div className="min-w-0 sm:col-span-2">');
+  it("keeps the scheme column wide on the task form", () => {
+    expect(read("src/components/tasks/RequestTable.tsx")).toContain("style={{ minWidth: 260 }}");
   });
 });
