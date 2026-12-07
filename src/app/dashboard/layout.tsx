@@ -216,10 +216,12 @@ const NAV: NavSection[] = [
         roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
       // Life and General Insurance. Claims / Renewals / Protection-gap /
       // Commission are tabs inside each. Both keep the one Insurance grant.
+      // The insurance team works here every day: without it in the roles a
+      // firm with no Insurance folder gave them no sidebar way in at all.
       { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance",
-        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
+        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"] },
       { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance",
-        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
+        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"] },
     ],
   },
   {

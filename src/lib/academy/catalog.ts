@@ -11,6 +11,8 @@ import type { Lesson, QuizQuestion, Track } from "./types";
 import { START_HERE } from "./content/start-here";
 import { RUN_YOUR_BUSINESS } from "./content/run-your-business";
 import { SALES_RM } from "./content/sales-rm";
+import { BRANCH_HEAD } from "./content/branch-head";
+import { INSURANCE } from "./content/insurance";
 import { OPERATIONS } from "./content/operations";
 import { KEY_TERMS } from "./content/key-terms";
 
@@ -31,16 +33,8 @@ export const TRACKS: Track[] = [
   }),
   SALES_RM,
   OPERATIONS,
-  soon({
-    key: "branch-head", title: "Branch Head", audience: "Branch heads", roles: ["branch_head"], icon: "Building2",
-    summary: "Run a branch from one screen: its book, its people, its targets and its exceptions.",
-    upcoming: ["The Branch Head dashboard", "Team review and one-on-ones", "Approvals and escalations", "Branch targets and phasing", "Branch reports"],
-  }),
-  soon({
-    key: "insurance", title: "Insurance team", audience: "Insurance team", roles: ["insurance_team"], icon: "Shield",
-    summary: "Policies, renewals, claims and commission — and finding the clients who are under-insured.",
-    upcoming: ["Policies and the policy register", "Renewals", "Claims: the Claims dashboard and documents", "Commission", "Protection-Gap Radar"],
-  }),
+  BRANCH_HEAD,
+  INSURANCE,
   soon({
     key: "compliance", title: "Compliance", audience: "Compliance officers", roles: ["compliance"], icon: "ShieldCheck",
     summary: "Staying audit-ready every day: DDQ, nominations, complaints, privacy, breaches and registrations.",
