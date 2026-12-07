@@ -86,7 +86,10 @@ export function RequestTable({
   category,
   onChange,
   redemptionRoute = false,
+  more = false,
 }: {
+  /** The firm's moreServiceTypes flag. */
+  more?: boolean;
   lines: LineValues[];
   /** The client and their family; more than one adds the Member column. */
   members: FamilyMember[];
@@ -100,7 +103,7 @@ export function RequestTable({
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const options = requestTypesFor(category);
+  const options = requestTypesFor(category, more);
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);

@@ -16,6 +16,7 @@ import { TaskInfoRequest } from "./TaskInfoRequest";
 import { TaskAttachments } from "./TaskAttachments";
 import { TaskWatchersDeps } from "./TaskWatchersDeps";
 import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
+import { TaskRequestEditor } from "@/components/tasks/TaskRequestEditor";
 import { TaskRelatedEntities } from "./TaskRelatedEntities";
 import { HowWeDoThis } from "@/components/practice/HowWeDoThis";
 import { formatDate } from "@/lib/format";
@@ -462,6 +463,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
 
             {/* A financial / non-financial request's details (New task form). */}
             <TaskRequestSummary type={task.type} meta={task.meta} />
+            <TaskRequestEditor taskId={task.id} meta={task.meta} mayEdit={task.createdById === currentUserId || canManageAll} onSaved={onUpdate} />
 
             <div>
               <label htmlFor={`${uid}-description`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Description</label>

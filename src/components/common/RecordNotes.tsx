@@ -22,6 +22,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { buttonClass } from "@/components/ui/button-class";
 import { notify } from "@/components/ui/Toast";
+import { CLIENT_REVIEWS_FLAG, REVIEW_DEPARTMENTS, reviewDepartmentOf, reviewSubject } from "@/lib/notes/client-reviews";
 import { formatDate } from "@/lib/format";
 
 type Note = {
@@ -53,6 +54,18 @@ export function RecordNotes({
   /** The note being rewritten; `was` is the text it was opened with. */
   const [editing, setEditing] = useState<{ key: string; activityId?: string; blockAt?: string; was: string; text: string } | null>(null);
   const [updating, setUpdating] = useState(false);
+  // clientReviews: a note can be a portfolio review for a department.
+  const [reviewsOn, setReviewsOn] = useState(false);
+  const [asReview, setAsReview] = useState(false);
+  const [department, setDepartment] = useState<string>(REVIEW_DEPARTMENTS[0]);
+  const [show, setShow] = useState<string>("all"); // all | reviews | <department>
+  useEffect(() => {
+    if (subject.type !== "investor") return;
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setReviewsOn(j?.license?.featureFlags?.[CLIENT_REVIEWS_FLAG] === true))
+      .catch(() => {});
+  }, [subject.type]);
 
   const load = useCallback(async () => {
     try {
@@ -84,12 +97,15 @@ export function RecordNotes({
           : await fetch("/api/activities", {
               method: "POST",
               headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
-              body: JSON.stringify({ subjectType: "investor", subjectId: subject.id, kind: "note", notes: text }),
+              body: JSON.stringify({
+                subjectType: "investor", subjectId: subject.id, kind: "note", notes: text,
+                ...(reviewsOn && asReview ? { subject: reviewSubject(department) } : {}),
+              }),
             });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error ?? `Couldn't save the note (${res.status})`);
       setDraft("");
-      notify.success("Note added");
+      notify.success(reviewsOn && asReview ? "Review added" : "Note added");
       await load();
       // The page's timeline and "last contact" read the same rows.
       router.refresh();
@@ -129,11 +145,34 @@ export function RecordNotes({
     }
   }
 
-  const shown = notes && !showAll ? notes.slice(0, 5) : notes ?? [];
+  const filtered = (notes ?? []).filter((n) => {
+    if (!reviewsOn || show === "all") return true;
+    const dept = reviewDepartmentOf(n.body);
+    return show === "reviews" ? dept != null : dept === show;
+  });
+  const shown = !showAll ? filtered.slice(0, 5) : filtered;
 
   const body = (
     <div className="space-y-4">
       <div className="space-y-2">
+        {reviewsOn && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="dash-seg" role="group" aria-label="Note or review">
+              <button type="button" aria-pressed={!asReview} onClick={() => setAsReview(false)}>Note</button>
+              <button type="button" aria-pressed={asReview} onClick={() => setAsReview(true)}>Portfolio review</button>
+            </div>
+            {asReview && (
+              <select
+                aria-label="Department"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                className="input-base text-sm w-auto"
+              >
+                {REVIEW_DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            )}
+          </div>
+        )}
         <label htmlFor={`note-${subject.id}`} className="sr-only">Add a note</label>
         <textarea
           id={`note-${subject.id}`}
@@ -141,24 +180,38 @@ export function RecordNotes({
           onChange={(e) => setDraft(e.target.value.slice(0, MAX))}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void add(); }}
           rows={3}
-          placeholder={subject.type === "lead" ? "What did you discuss with this lead?" : "What did you discuss with this client?"}
+          placeholder={subject.type === "lead" ? "What did you discuss with this lead?" : reviewsOn && asReview ? `Review suggestions — ${department}` : "What did you discuss with this client?"}
           className="input-base w-full resize-y"
           disabled={saving}
         />
         <div className="flex items-center justify-between gap-2">
           <span className="text-2xs text-muted-foreground">Ctrl + Enter to save</span>
           <button type="button" onClick={add} disabled={!draft.trim() || saving} className={buttonClass("primary", "sm", "gap-1.5")}>
-            {saving && <Loader2 className="size-3.5 animate-spin" />} Add note
+            {saving && <Loader2 className="size-3.5 animate-spin" />} {reviewsOn && asReview ? "Add review" : "Add note"}
           </button>
         </div>
       </div>
 
+      {reviewsOn && notes && notes.length > 0 && (
+        <select
+          aria-label="Show notes"
+          value={show}
+          onChange={(e) => setShow(e.target.value)}
+          className="input-base text-sm w-auto"
+        >
+          <option value="all">All notes</option>
+          <option value="reviews">All reviews</option>
+          {REVIEW_DEPARTMENTS.map((d) => <option key={d} value={d}>Reviews · {d}</option>)}
+        </select>
+      )}
       {notes === null ? (
         <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading notes…</div>
       ) : failed ? (
         <p className="text-sm text-muted-foreground">Couldn&apos;t load the notes. Refresh the page to try again.</p>
       ) : notes.length === 0 ? (
         <InlineEmpty message="No notes yet. Notes you add here, and notes on logged calls and visits, show up here." />
+      ) : filtered.length === 0 ? (
+        <InlineEmpty message="No reviews for this department yet." />
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {shown.map((n) => (
@@ -217,9 +270,9 @@ export function RecordNotes({
           ))}
         </ul>
       )}
-      {notes && notes.length > 5 && (
+      {filtered.length > 5 && (
         <button type="button" onClick={() => setShowAll((v) => !v)} className={buttonClass("ghost", "sm")}>
-          {showAll ? "Show fewer" : `Show all ${notes.length} notes`}
+          {showAll ? "Show fewer" : `Show all ${filtered.length} notes`}
         </button>
       )}
 

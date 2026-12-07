@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { EMPTY_REQUEST, KYC_MODES, RequestPicker, TaskTypeChips, num, type RequestValues } from "@/components/tasks/RequestPicker";
-import { CATEGORY_LABEL, INSURANCE_TASKS_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type RequestField, type TaskCategory } from "@/lib/tasks/request-types";
+import { CATEGORY_LABEL, INSURANCE_TASKS_FLAG, MORE_SERVICE_TYPES_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type RequestField, type TaskCategory } from "@/lib/tasks/request-types";
 import { redemptionRouteProblem, usesRequestTable } from "@/lib/tasks/request-table-rules";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
@@ -120,6 +120,7 @@ export default function NewTaskPage() {
   const [redemptionRoute, setRedemptionRoute] = useState(false);
   /** The firm's `insuranceTasks` flag: the Insurance category. */
   const [insuranceTasks, setInsuranceTasks] = useState(false);
+  const [moreServices, setMoreServices] = useState(false);
   /** The firm's `taskRequestTable` flag: Non-financial and Insurance are tables too. */
   const [tableOn, setTableOn] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
@@ -144,6 +145,7 @@ export default function NewTaskPage() {
         setMyId(j?.user?.id ?? "");
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
         setInsuranceTasks(j?.license?.featureFlags?.[INSURANCE_TASKS_FLAG] === true);
+        setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         const table = j?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
         setTableOn(table);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
@@ -716,6 +718,7 @@ export default function NewTaskPage() {
                 category={category}
                 onChange={setLines}
                 redemptionRoute={redemptionRoute}
+                more={moreServices}
               />
             ) : (
               <RequestPicker
@@ -725,6 +728,7 @@ export default function NewTaskPage() {
                 onRequest={changeRequest}
                 onKycMode={changeKycMode}
                 onValues={setRequestValues}
+                more={moreServices}
               />
             ))}
         </div>

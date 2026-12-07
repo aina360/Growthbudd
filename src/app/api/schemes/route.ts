@@ -37,6 +37,7 @@ const Body = z.object({
   minSip: z.string().max(40).optional(),
   exitLoad: z.string().max(200).optional(),
   riskCategory: z.string().max(40).optional(),
+  benchmark: z.string().trim().max(200).optional(),
   isActive: z.boolean().default(true),
   isClosed: z.boolean().default(false),
 });
@@ -88,6 +89,7 @@ export async function POST(req: NextRequest) {
           minSip: b.minSip ?? null,
           exitLoad: b.exitLoad ?? null,
           riskCategory: b.riskCategory ?? null,
+          benchmark: b.benchmark || null,
           isActive: b.isActive,
           isClosed: b.isClosed,
         } as any);

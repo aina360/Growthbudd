@@ -113,6 +113,8 @@ export const schemeMaster = pgTable(
     minSip: text("min_sip"),
     exitLoad: text("exit_load"),
     riskCategory: text("risk_category"), // very_low, low, moderate, high, very_high
+    /** The scheme's benchmark index, as the firm records it (migration 0318). */
+    benchmark: text("benchmark"),
     isActive: boolean("is_active").notNull().default(true),
     isClosed: boolean("is_closed").default(false),
 

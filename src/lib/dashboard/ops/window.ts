@@ -169,6 +169,7 @@ export const OPS_TYPES = [
   "kyc_renewal", "nominee_update", "reconciliation", "transaction_execution", "ucc_creation", "onboarding",
   // The New task form's non-financial requests (lib/tasks/request-types.ts).
   "non_financial", "bank_change", "contact_change", "folio_consolidation", "account_statement", "service_other",
+  "mandate", "systematic_cancel", "minor_to_major", "transmission", "fatca_pan_update", "signature_update", "arn_change", "pledge",
   // A request table of several non-financial / insurance requests (lib/tasks/request-lines).
   "multi_service",
   // Insurance requests (firms with the insuranceTasks flag) — the insurance back office's queue.
@@ -214,7 +215,8 @@ export const KIND_SQL: SQL = sql`CASE
   WHEN t.type IN ('stp', 'swp') THEN t.type
   WHEN t.type IN ('mandate_renewal', 'mandate_create') THEN 'mandate'
   WHEN t.type IN ('additional_purchase', 'sip_modification', 'pms', 'aif') THEN t.type
-  WHEN t.type IN ('nominee_update', 'bank_change', 'contact_change', 'folio_consolidation', 'account_statement', 'service_other') THEN 'service'
+  WHEN t.type IN ('nominee_update', 'bank_change', 'contact_change', 'folio_consolidation', 'account_statement', 'service_other',
+    'mandate', 'systematic_cancel', 'minor_to_major', 'transmission', 'fatca_pan_update', 'signature_update', 'arn_change', 'pledge') THEN 'service'
   WHEN t.type = 'onboarding' THEN 'kyc'
   WHEN t.type IN ('multi_financial', 'multi_service') THEN 'other'
   WHEN ${titleIs("additional purchase")} THEN 'additional_purchase'

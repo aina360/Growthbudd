@@ -9,6 +9,8 @@ import { tasks, users, investors, leads } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
+import { AdvancedListFilter } from "@/components/filter/AdvancedListFilter";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
@@ -91,7 +93,9 @@ export default async function TasksPage({
   // Notifications link to `view=assigned_to_me` — the same tab as `to_me`.
   // tasksDefaultMine: the page opens on "Assigned to me"; "All tasks" is
   // then ?view=all (Investment Options, 2026-12-07).
-  const mineDefault = (await loadTenantLicense(session.tenantId)).featureFlags?.tasksDefaultMine === true;
+  const tenantFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
+  const mineDefault = tenantFlags.tasksDefaultMine === true;
+  const advancedOn = tenantFlags[ADVANCED_LIST_FILTER_FLAG] === true;
   const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
@@ -143,6 +147,9 @@ export default async function TasksPage({
     // "Assigned to me" includes a task whose sub-task was delegated to me.
     if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
     else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
+    // advancedListFilter: the Zoho-style condition builder (?adv=) only narrows.
+    const adv = advancedOn ? advancedFilterSql(sp.adv, "task", session.tenantId, sql`${tasks.id}`) : null;
+    if (adv) conds.push(adv);
 
     // Status and the quick tabs apply to the LIST only — the KANBAN's columns
     // ARE the status dimension, so it must show every status (otherwise a
@@ -392,6 +399,12 @@ export default async function TasksPage({
       <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} />
 
       {showTeam && <TeamTaskStrip chips={result.team} selected={assigneeFilter} params={sp} />}
+
+      {advancedOn && (
+        <div className="flex justify-end">
+          <AdvancedListFilter subject="task" />
+        </div>
+      )}
 
       {/* Search + filter + sort + view — rendered inside the table header (list)
           or above the board (kanban). */}

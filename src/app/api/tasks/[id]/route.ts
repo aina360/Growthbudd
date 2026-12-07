@@ -27,6 +27,8 @@ import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
 import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
+import { RequestEdit, TASK_REQUEST_EDIT_FLAG, applyRequestEdit } from "@/lib/tasks/request-edit";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { tasks, users, taskChecklist } from "@/db/schema";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, sameMembers, worksOnTask } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
@@ -111,6 +113,8 @@ const Patch = z.object({
     )
     .max(100)
     .optional(),
+  /** Correct the request's scheme rows (flag taskRequestEdit) — lib/tasks/request-edit. */
+  requestEdit: RequestEdit.optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -161,7 +165,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // checklist + approval verbs live outside the column patch — pull them out.
     // checklist is merged into meta inside the tx; the approval verbs drive the
     // lifecycle branch below.
-    const { checklist, approvalAction, approvalNote, ...rest } = parse.data;
+    const { checklist, approvalAction, approvalNote, requestEdit, ...rest } = parse.data;
+    if (requestEdit && (await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_REQUEST_EDIT_FLAG] !== true) {
+      return NextResponse.json({ error: "Editing a request is not switched on for this firm." }, { status: 403 });
+    }
     const patch: any = { ...rest, updatedAt: new Date() };
     // The closed date is written by the database when the status BECOMES completed
     // (migration 0254), so re-saving a task that is already completed keeps it.
@@ -227,6 +234,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // tx so we keep any other meta keys the task already carries).
       if (checklist !== undefined) {
         patch.meta = { ...((before.meta as Record<string, unknown>) ?? {}), checklist };
+      }
+      // Correcting the request: the task's creator or a manager, at any status.
+      if (requestEdit) {
+        if (!canEditAll && before.createdById !== session.userId) return { forbidden: true as const };
+        const r = applyRequestEdit(patch.meta ?? before.meta, requestEdit);
+        if ("error" in r) throw Object.assign(new Error(r.error), { status: 400 });
+        patch.meta = r.meta;
       }
       // A reassignment target must be a user in this tenant.
       if (parse.data.assigneeId !== undefined) {

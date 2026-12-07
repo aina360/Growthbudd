@@ -85,7 +85,10 @@ export function RequestPicker({
   onRequest,
   onKycMode,
   onValues,
+  more = false,
 }: {
+  /** The firm's moreServiceTypes flag: the longer service list. */
+  more?: boolean;
   category: Exclude<TaskCategory, "general">;
   requestKey: string;
   values: RequestValues;
@@ -106,7 +109,7 @@ export function RequestPicker({
         <ThemeSelect
           value={requestKey}
           onChange={onRequest}
-          options={[["", "Select a request…"], ...requestTypesFor(category).map((r) => [r.key, r.label] as [string, string])]}
+          options={[["", "Select a request…"], ...requestTypesFor(category, more).map((r) => [r.key, r.label] as [string, string])]}
         />
       </label>
 

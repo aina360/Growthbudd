@@ -16,6 +16,8 @@ import { Users } from "lucide-react";
 import { InvestorsKanban, type InvestorRow } from "@/components/investors/InvestorsKanban";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
+import { AdvancedListFilter } from "@/components/filter/AdvancedListFilter";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { dormancyDays, type HealthBand } from "@/lib/investors/health";
 import { InvestorsTable, type InvestorTableRow } from "@/components/investors/InvestorsTable";
@@ -73,6 +75,7 @@ export default async function InvestorsPage({
 }) {
   const session = await requireSession();
   const license = await loadTenantLicense(session.tenantId, session.roles);
+  const advancedOn = license.featureFlags?.[ADVANCED_LIST_FILTER_FLAG] === true;
   const showPan = isFieldAllowed(license, "investor", "pan");
   const showAum = isFieldAllowed(license, "investor", "aum");
   const showSip = isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip");
@@ -182,7 +185,9 @@ export default async function InvestorsPage({
     // correctly but this page did not.
     const scope = await investorScopeCondition(tx, session);
     const filters = buildInvestorWhere(hideExited ? { ...sp, live: "1" } : sp, userId);
-    const where = scope ? and(filters as any, scope) : filters;
+    // advancedListFilter: the Zoho-style condition builder (?adv=) only narrows.
+    const adv = advancedOn ? advancedFilterSql(sp.adv, "investor", session.tenantId, sql`${investors.id}`) : null;
+    const where = and(...[filters as any, scope, adv].filter(Boolean));
     const exitedWhere = buildInvestorWhere({ status: "closed" }, userId);
     const exitedCount = Number((await tx
       .select({ c: sql<number>`count(*)::int` })
@@ -490,6 +495,11 @@ export default async function InvestorsPage({
         </Link>
       )}
 
+      {advancedOn && (
+        <div className="flex justify-end">
+          <AdvancedListFilter subject="investor" />
+        </div>
+      )}
       <CompactFilterBar
         totalCount={total}
         searchPlaceholder="Search by name, PAN, phone…"
