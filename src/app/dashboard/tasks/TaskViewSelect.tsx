@@ -40,8 +40,11 @@ export function TaskViewSelect({
   layout,
   tab,
   counts,
+  allValue = "",
 }: {
   current: string;
+  /** The "All tasks" value: "all" where the page opens on "Assigned to me". */
+  allValue?: string;
   layout: string;
   tab: string;
   /** How many tasks each tab lists, by tab value ("" = All open). */
@@ -134,7 +137,7 @@ export function TaskViewSelect({
           className="w-40"
         >
           {SCOPES.map((s) => (
-            <option key={s.value || "all"} value={s.value}>
+            <option key={s.value || "all"} value={s.value || allValue}>
               {s.label}
             </option>
           ))}

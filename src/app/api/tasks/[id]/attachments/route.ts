@@ -16,7 +16,8 @@ import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
-import { tasks, taskAttachments, users } from "@/db/schema";
+import { tasks, taskAttachments, users, complianceDocuments } from "@/db/schema";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { putObject } from "@/lib/storage/s3";
 import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
@@ -83,7 +84,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const outcome = await withTenant(session.tenantId, async (tx) => {
       await actAs(tx, session.userId); // the task timeline credits this person
       const [t] = await tx
-        .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds })
+        .select({
+          assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds,
+          title: tasks.title, relatedInvestorId: tasks.relatedInvestorId, subjectType: tasks.subjectType, subjectId: tasks.subjectId,
+        })
         .from(tasks)
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
@@ -105,6 +109,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           storageKey,
         })
         .returning();
+
+      // taskFilesToClientDocs: a file on a client's task also lands in that
+      // client's Documents (Investment Options, 2026-12-07). Its own copy, so
+      // removing it from the task never breaks the client's document.
+      const clientId = t.relatedInvestorId ?? (t.subjectType === "investor" ? t.subjectId : null);
+      if (clientId && (await loadTenantLicense(session.tenantId)).featureFlags?.taskFilesToClientDocs === true) {
+        const docKey = `tenants/${session.tenantId}/investors/${clientId}/task-files/${rand}-${safeName}`;
+        await putObject(docKey, buf, file.type || "application/octet-stream");
+        await tx.insert(complianceDocuments).values({
+          tenantId: session.tenantId,
+          category: "other",
+          name: safeName,
+          description: `From task: ${t.title}`.slice(0, 500),
+          storageKey: docKey,
+          mimeType: file.type || null,
+          sizeBytes: String(file.size),
+          relatedEntityType: "investor",
+          relatedEntityId: clientId,
+          tags: ["client", "task"],
+          uploadedByUserId: session.userId,
+        } as any);
+      }
       await recordAudit(tx, {
         tenantId: session.tenantId,
         actorUserId: session.userId,

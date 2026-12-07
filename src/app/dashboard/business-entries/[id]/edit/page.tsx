@@ -58,6 +58,9 @@ export default async function EditBusinessEntryPage({ params }: { params: Promis
           amcName: e.amcName,
           folioNo: e.folioNo,
           notes: e.notes,
+          platform: e.platform,
+          chequeNo: e.chequeNo,
+          chequeDate: e.chequeDate ? String(e.chequeDate) : null,
         }}
         initialLines={data.lines}
         members={data.members}

@@ -63,6 +63,8 @@ export async function insertBusinessEntry(
     clientName: b.clientName,
     productType: b.productType,
     platform: b.platform ?? null,
+    chequeNo: b.chequeNo || null,
+    chequeDate: b.chequeDate || null,
     businessDate: b.businessDate,
     status: b.status,
     rmId,

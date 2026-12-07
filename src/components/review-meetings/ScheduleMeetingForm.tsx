@@ -91,6 +91,7 @@ export function ScheduleMeetingForm({
   preselectedLeadId,
   preselectedFamilyId,
   preselectedCategory,
+  preselectedDate,
   onSuccess,
   defaultSubject,
 }: {
@@ -118,6 +119,8 @@ export function ScheduleMeetingForm({
   defaultSubject?: string;
   /** "new" | "review" | "follow_up" — defaults the Meeting type dropdown. */
   preselectedCategory?: string;
+  /** YYYY-MM-DD — the day picked on the calendar ("+ Meeting"). */
+  preselectedDate?: string;
 }) {
   const router = useRouter();
   const [subjectKind, setSubjectKind] = useState<Kind>(
@@ -131,7 +134,7 @@ export function ScheduleMeetingForm({
     withName: "",
     subject: defaultSubject ?? "",
     category: (["new", "review", "follow_up"].includes(preselectedCategory ?? "") ? preselectedCategory! : "review"),
-    meetingDay: def.day,
+    meetingDay: preselectedDate && /^\d{4}-\d{2}-\d{2}$/.test(preselectedDate) ? preselectedDate : def.day,
     meetingTime: def.time,
     durationMinutes: "30",
     meetingMode: "online",

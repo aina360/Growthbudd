@@ -33,6 +33,7 @@ const Patch = z.object({
   minSip: z.string().max(40).nullable().optional(),
   exitLoad: z.string().max(200).nullable().optional(),
   riskCategory: z.string().max(40).nullable().optional(),
+  benchmark: z.string().trim().max(200).nullable().optional(),
   isActive: z.boolean().optional(),
   isClosed: z.boolean().optional(),
 });

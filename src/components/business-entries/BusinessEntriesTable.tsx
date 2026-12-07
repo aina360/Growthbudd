@@ -35,11 +35,17 @@ type Row = {
   totalAmount: string | number;
   rmName: string | null;
   lineCount: number;
+  lines?: { t: string; a: string }[] | null;
   /** Lines per RTA outcome (lib/business/rta-match.ts). */
   rta: Record<string, number> | null;
 };
 
-export function BusinessEntriesTable({ rows, rmOptions }: { rows: Row[]; rmOptions: { value: string; label: string }[] }) {
+const TXN_LABEL: Record<string, string> = {
+  sip: "SIP", sip_topup: "SIP Top-Up", other: "Others", lumpsum: "Lumpsum", additional_purchase: "Additional Purchase",
+  switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption",
+};
+
+export function BusinessEntriesTable({ rows, rmOptions, showLines = false }: { rows: Row[]; rmOptions: { value: string; label: string }[]; showLines?: boolean }) {
   const columns: BulkColumn<Row>[] = [
     {
       key: "date",
@@ -69,7 +75,22 @@ export function BusinessEntriesTable({ rows, rmOptions }: { rows: Row[]; rmOptio
       ),
     },
     { key: "product", header: "Product", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs text-muted-foreground", render: (r) => PRODUCT_LABEL[r.productType] ?? r.productType },
-    { key: "schemes", header: "Schemes", thClass: "text-right py-2 font-medium", tdClass: "py-2.5 text-right text-xs tabular-nums", render: (r) => r.lineCount },
+    showLines
+      ? {
+          // Each line's type and amount, so "SIP ₹5,000 · Lumpsum ₹1,00,000" reads without opening the entry.
+          key: "schemes", header: "Transactions", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs",
+          render: (r) => (r.lines?.length ? (
+            <div className="space-y-0.5">
+              {r.lines.map((l, i) => (
+                <div key={i} className="whitespace-nowrap">
+                  <span className="text-muted-foreground">{TXN_LABEL[l.t] ?? l.t}</span>{" "}
+                  <span className="tabular-nums">{formatINR(Number(l.a))}</span>
+                </div>
+              ))}
+            </div>
+          ) : <span className="text-muted-foreground">—</span>),
+        }
+      : { key: "schemes", header: "Schemes", thClass: "text-right py-2 font-medium", tdClass: "py-2.5 text-right text-xs tabular-nums", render: (r) => r.lineCount },
     { key: "amount", header: "Amount", thClass: "text-right py-2 font-medium", tdClass: "py-2.5 text-right tabular-nums font-medium", render: (r) => formatINR(Number(r.totalAmount)) },
     { key: "rm", header: "RM", thClass: "text-left py-2 font-medium pl-8", tdClass: "py-2.5 text-xs text-muted-foreground pl-8", render: (r) => r.rmName ?? "—" },
     {

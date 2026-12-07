@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
-import { REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { MORE_SERVICE_TYPES_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
 import { asksInsuranceType, asksOldNewDetails, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
@@ -114,6 +114,8 @@ export default function NewTaskPage() {
   const [autoChecklistKey, setAutoChecklistKey] = useState<string | null>(null);
   /** The firm's `redemptionOnlineOffline` flag: a redemption row must say Online / Offline. */
   const [redemptionRoute, setRedemptionRoute] = useState(false);
+  /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
+  const [moreServices, setMoreServices] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
   const [filesOn, setFilesOn] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -135,6 +137,7 @@ export default function NewTaskPage() {
         const j = await r.json();
         setMyId(j?.user?.id ?? "");
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
+        setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
@@ -145,6 +148,11 @@ export default function NewTaskPage() {
   // already picked, and saving returns there. Their name comes from the
   // family-members route, which applies the viewer's own access.
   const [backToClient, setBackToClient] = useState("");
+  // Opened from the calendar's "+ Task" on a day: that day is the due date.
+  useEffect(() => {
+    const due = new URLSearchParams(window.location.search).get("due") ?? "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) setForm((s) => ({ ...s, dueDate: due }));
+  }, []);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const id = q.get("investorId") ?? "";
@@ -607,6 +615,7 @@ export default function NewTaskPage() {
               category={category}
               onChange={setLines}
               redemptionRoute={redemptionRoute}
+              more={moreServices}
             />
           )}
         </div>

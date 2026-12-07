@@ -139,7 +139,7 @@ export function SchemesCatalog({ rows, amcs, canManage }: { rows: Scheme[]; amcs
                 <th className="text-left py-2 font-medium">AMC</th>
                 <th className="text-left py-2 font-medium">Category</th>
                 <th className="text-left py-2 font-medium">Plan</th>
-                <th className="text-left py-2 font-medium">Risk</th>
+                <th className="text-left py-2 font-medium">Riskometer / benchmark</th>
                 <th className="text-left py-2 font-medium">Verdict</th>
                 <th className="text-right py-2 font-medium pr-4">Actions</th>
               </tr>
@@ -177,7 +177,10 @@ export function SchemesCatalog({ rows, amcs, canManage }: { rows: Scheme[]; amcs
                     >
                       {s.plan ?? ""}
                     </td>
-                    <td className="py-2.5 text-xs capitalize">{s.risk_category ? String(s.risk_category).replace(/_/g, " ") : ""}</td>
+                    <td className="py-2.5 text-xs">
+                      <span className="capitalize">{s.risk_category ? String(s.risk_category).replace(/_/g, " ") : ""}</span>
+                      {s.benchmark && <div className="text-2xs text-muted-foreground max-w-xs truncate" title={s.benchmark}>{s.benchmark}</div>}
+                    </td>
                     <td className="py-2.5">{v ? <span className={`chip capitalize text-2xs ${VERDICT_TONE[v] ?? ""}`}>{v}</span> : null}</td>
                     <td className="py-2.5 pr-4 text-right whitespace-nowrap">
                       {canManage && (
@@ -295,6 +298,7 @@ function SchemeDetailDrawer({
             <Row label="Option" value={deriveOption(s) ? <span className="capitalize">{deriveOption(s)}</span> : undefined} />
             <Row label="Risk" value={s.risk_category ? <span className="capitalize">{String(s.risk_category).replace(/_/g, " ")}</span> : undefined} />
             <Row label="Exit load" value={s.exit_load} />
+            <Row label="Benchmark" value={s.benchmark} />
             <Row label="Min SIP" value={s.min_sip ? `₹${Number(s.min_sip).toLocaleString("en-IN")}` : undefined} />
             <Row label="Min investment" value={s.min_investment ? `₹${Number(s.min_investment).toLocaleString("en-IN")}` : undefined} />
           </div>
@@ -338,6 +342,7 @@ function SchemeFormDrawer({ mode, scheme, amcs, onClose, onSaved }: { mode: "new
     plan: scheme?.plan ?? "",
     option: scheme?.option ?? "",
     exitLoad: scheme?.exit_load ?? "",
+    benchmark: scheme?.benchmark ?? "",
     riskCategory: scheme?.risk_category ?? "",
     minSip: scheme?.min_sip ?? "",
     minInvestment: scheme?.min_investment ?? "",
@@ -354,7 +359,7 @@ function SchemeFormDrawer({ mode, scheme, amcs, onClose, onSaved }: { mode: "new
       const payload: any = {
         schemeName: f.schemeName, category: f.category || null, subCategory: f.subCategory || null,
         coarseCategory: f.coarseCategory || undefined, plan: f.plan || undefined, option: f.option || undefined,
-        exitLoad: f.exitLoad || null, riskCategory: f.riskCategory || null, minSip: f.minSip || null,
+        exitLoad: f.exitLoad || null, riskCategory: f.riskCategory || null, benchmark: f.benchmark || null, minSip: f.minSip || null,
         minInvestment: f.minInvestment || null, isActive: f.isActive, isClosed: f.isClosed,
       };
       let res;
@@ -401,6 +406,7 @@ function SchemeFormDrawer({ mode, scheme, amcs, onClose, onSaved }: { mode: "new
         <Field label="Option"><Select value={f.option} onChange={(v) => set("option", v)} options={OPTION_OPTS} placeholder="Select…" ariaLabel="Option" /></Field>
         <Field label="Risk"><Select value={f.riskCategory} onChange={(v) => set("riskCategory", v)} options={RISK_OPTS} placeholder="Select…" ariaLabel="Risk" /></Field>
         <Field label="Exit load"><input value={f.exitLoad} onChange={(e) => set("exitLoad", e.target.value)} placeholder="1% if < 1yr" className="input-base" /></Field>
+        <Field label="Benchmark"><input value={f.benchmark} onChange={(e) => set("benchmark", e.target.value)} placeholder="e.g. NIFTY 500 TRI" maxLength={200} className="input-base" /></Field>
         <Field label="Min SIP"><input value={f.minSip} onChange={(e) => set("minSip", e.target.value)} placeholder="500" className="input-base" /></Field>
         <Field label="Min investment"><input value={f.minInvestment} onChange={(e) => set("minInvestment", e.target.value)} placeholder="5000" className="input-base" /></Field>
         <label className="flex items-center gap-2 text-sm mt-5"><input type="checkbox" checked={f.isActive} onChange={(e) => set("isActive", e.target.checked)} className="size-4 rounded" /> Active</label>

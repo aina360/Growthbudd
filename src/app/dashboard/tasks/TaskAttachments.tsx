@@ -9,16 +9,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Paperclip, Upload, Trash, Download } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import { formatDate } from "@/lib/format";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { TASK_ATTACHMENTS_FLAG, TASK_FILES_MAX, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 
-/** The firm's taskAttachmentsMulti flag — asked once per page load. */
-let multiFlag: Promise<boolean> | null = null;
-const loadMultiFlag = () =>
-  (multiFlag ??= fetch("/api/me")
+/** The firm's taskAttachmentsMulti and attachmentsTable flags — asked once per page load. */
+let flagsP: Promise<{ multi: boolean; table: boolean }> | null = null;
+const loadFlags = () =>
+  (flagsP ??= fetch("/api/me")
     .then((r) => (r.ok ? r.json() : null))
-    .then((j) => j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true)
-    .catch(() => false));
+    .then((j) => ({
+      multi: j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true,
+      table: j?.license?.featureFlags?.attachmentsTable === true,
+    }))
+    .catch(() => ({ multi: false, table: false })));
 
 type Attachment = {
   id: string;
@@ -42,9 +46,15 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [multi, setMulti] = useState(false);
+  // attachmentsTable: the Zoho layout — File name · Attached by · Date · Size.
+  const [asTable, setAsTable] = useState(false);
   useEffect(() => {
     let live = true;
-    void loadMultiFlag().then((on) => live && setMulti(on));
+    void loadFlags().then((f) => {
+      if (!live) return;
+      setMulti(f.multi);
+      setAsTable(f.table);
+    });
     return () => {
       live = false;
     };
@@ -144,6 +154,52 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
         </div>
       ) : items.length === 0 ? (
         <div className="text-2xs text-muted-foreground">No files attached. Max 25 MB per file.</div>
+      ) : asTable ? (
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-xs">
+            <thead>
+              <tr>
+                <th className="text-left px-2.5 py-1.5 font-medium">File name</th>
+                <th className="text-left px-2.5 py-1.5 font-medium">Attached by</th>
+                <th className="text-left px-2.5 py-1.5 font-medium">Date</th>
+                <th className="text-right px-2.5 py-1.5 font-medium">Size</th>
+                <th className="relative px-2.5 py-1.5"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((a) => (
+                <tr key={a.id} className="group">
+                  <td className="px-2.5 py-1.5 max-w-xs">
+                    <DownloadButton
+                      url={`/api/tasks/${taskId}/attachments/${a.id}/download`}
+                      filename={a.fileName}
+                      className="truncate block text-left font-medium text-brand-cyan-deep hover:underline"
+                      ariaLabel={`Download ${a.fileName}`}
+                    >
+                      {a.fileName}
+                    </DownloadButton>
+                  </td>
+                  <td className="px-2.5 py-1.5 whitespace-nowrap">{a.uploaderName ?? "You"}</td>
+                  <td className="px-2.5 py-1.5 whitespace-nowrap">{formatDate(a.createdAt, "dateTime")}</td>
+                  <td className="px-2.5 py-1.5 text-right whitespace-nowrap tabular-nums">{fmtSize(a.sizeBytes) || "—"}</td>
+                  <td className="px-1 py-1 text-right whitespace-nowrap">
+                    <DownloadButton
+                      url={`/api/tasks/${taskId}/attachments/${a.id}/download`}
+                      filename={a.fileName}
+                      className="btn-icon text-muted-foreground hover:text-brand-cyan-deep"
+                      ariaLabel="Download"
+                    >
+                      <Download className="size-3.5" />
+                    </DownloadButton>
+                    <button type="button" onClick={() => remove(a.id)} className="btn-icon text-muted-foreground hover:text-rose-600" aria-label="Delete attachment">
+                      <Trash className="size-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <ul className="space-y-1.5">
           {items.map((a) => (

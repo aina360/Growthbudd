@@ -6,6 +6,7 @@ import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { InteractiveCalendar } from "@/components/calendar/InteractiveCalendar";
 import { getCalendarItems } from "@/lib/calendar/items";
+import { loadTenantLicense } from "@/lib/auth/license";
 import crypto from "node:crypto";
 import { formatDate } from "@/lib/format";
 
@@ -94,6 +95,7 @@ export default async function CalendarPage({
         monthLabel={monthLabel}
         initialView={view}
         icalSubscriptionUrl={icalSubscriptionUrl}
+        quickAdd={(await loadTenantLicense(session.tenantId)).featureFlags?.calendarTaskNames === true}
       />
     </div>
   );

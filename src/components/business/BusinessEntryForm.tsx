@@ -7,7 +7,7 @@
  * transaction type, plus a "from scheme" for switch / STP / SWP.
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, Loader2, Search, Save } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
@@ -125,6 +125,8 @@ type InitialEntry = {
   clientName: string;
   productType: string;
   platform?: string | null;
+  chequeNo?: string | null;
+  chequeDate?: string | null;
   businessDate: string;
   status: string;
   rmId: string | null;
@@ -159,6 +161,15 @@ export function BusinessEntryForm({
   const [clientName, setClientName] = useState(initial?.clientName ?? prefillClient?.name ?? "");
   const [productType, setProductType] = useState(initial?.productType ?? "mutual_fund");
   const [platform, setPlatform] = useState(initial?.platform ?? "");
+  // A Physical entry's cheque (flag businessEntryPhysical).
+  const [chequeNo, setChequeNo] = useState(initial?.chequeNo ?? "");
+  const [chequeDate, setChequeDate] = useState(initial?.chequeDate ?? "");
+  const [physicalOn, setPhysicalOn] = useState(false);
+  useEffect(() => {
+    fetch("/api/me").then((r) => (r.ok ? r.json() : null))
+      .then((j) => setPhysicalOn(j?.license?.featureFlags?.businessEntryPhysical === true)).catch(() => {});
+  }, []);
+  const isPhysical = physicalOn && /physical/i.test(platform);
   const [businessDate, setBusinessDate] = useState(initial?.businessDate ?? new Date().toISOString().slice(0, 10));
   const [status, setStatus] = useState(initial?.status === "draft" || initial?.status === "confirmed" ? initial.status : "draft");
   const [rmId, setRmId] = useState(initial?.rmId ?? currentUserId);
@@ -252,6 +263,7 @@ export function BusinessEntryForm({
         investorId: investorId || null,
         clientName: clientName.trim(),
         productType, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
+        ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
         amcName: headerAmc, folioNo: folioNo.trim() || null, notes: notes.trim() || null,
         lines: cleaned.map((l) => ({
           schemeCode: l.schemeCode || null, schemeName: l.schemeName.trim(), amcName: l.amcName || null,
@@ -306,11 +318,29 @@ export function BusinessEntryForm({
             className="w-full rounded-md border border-border px-2 py-2 text-sm focus:outline-none focus:border-brand-cyan"
           />
           <datalist id="be-platforms">
-            {["NJ", "Motilal Oswal", "Piper Serica", "Anand Rathi", "Phillip Capital", "Advisorkhoj", "AK Capital", "Omni Science", "BSE Star MF", "MFU"].map((p) => (
+            {[...(physicalOn ? ["CAMS", "KFintech", "NSE", "AMC", "Physical"] : []), "NJ", "Motilal Oswal", "Piper Serica", "Anand Rathi", "Phillip Capital", "Advisorkhoj", "AK Capital", "Omni Science", "BSE Star MF", "MFU"].map((p) => (
               <option key={p} value={p} />
             ))}
           </datalist>
         </div>
+        {isPhysical && (
+          <>
+            <div>
+              <Label>Cheque no.</Label>
+              <input
+                value={chequeNo}
+                onChange={(e) => setChequeNo(e.target.value)}
+                maxLength={40}
+                placeholder="Cheque number"
+                className="w-full rounded-md border border-border px-2 py-2 text-sm focus:outline-none focus:border-brand-cyan"
+              />
+            </div>
+            <div>
+              <Label>Cheque date</Label>
+              <DateField value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} className="w-full" />
+            </div>
+          </>
+        )}
         <div>
           <Label>Business date</Label>
           <DateField value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} className="w-full" />

@@ -2,7 +2,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import { TrendingUp, AlertTriangle, CheckCircle2, Calendar, ShieldAlert, Plus } from "lucide-react";
+import { TrendingUp, AlertTriangle, CheckCircle2, Calendar, ShieldAlert, Plus, FileSpreadsheet } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { sips, investors, mandates, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -124,6 +124,7 @@ export default async function SipsPage({
   // data (PAN, email, mobile) is offered only when the licence allows it.
   const colPrefs = await readColumnPrefs("sips");
   const license = await loadTenantLicense(session.tenantId, session.roles);
+  const systematicSheet = license.featureFlags?.systematicSheet === true;
   const extraOptions = sipExtraOptions((f) => isFieldAllowed(license, "investor", f));
   const extraAllowed = allowedSipExtraKeys(extraOptions);
   const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
@@ -266,6 +267,11 @@ export default async function SipsPage({
           <Link href="/dashboard/sips/new-watch" className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <ShieldAlert className="size-4" /> SIP payment watch
           </Link>
+          {systematicSheet && (
+            <Link href="/dashboard/reports/systematic-sheet" className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <FileSpreadsheet className="size-4" /> Monthly SIP / STP / SWP sheet
+            </Link>
+          )}
           <ExportButton module="sips" />
         </div></>} />
 

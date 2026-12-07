@@ -75,7 +75,7 @@ export default async function SchemesPage({
       SELECT b.id, b.amc_code, b.scheme_code, b.scheme_name, b.category, b.sub_category,
              b.coarse_eff AS coarse_category, (b.coarse_eff IS DISTINCT FROM b.coarse_category) AS coarse_inferred,
              b.plan_eff AS plan, (b.plan IS NULL AND b.plan_eff IS NOT NULL) AS plan_inferred,
-             b.option, b.exit_load, b.risk_category, b.min_sip, b.min_investment,
+             b.option, b.exit_load, b.risk_category, b.benchmark, b.min_sip, b.min_investment,
              b.is_active, b.is_closed, b.is_shortlisted, b.shortlist_rationale, b.evaluation,
              am.name AS amc_name
       FROM b

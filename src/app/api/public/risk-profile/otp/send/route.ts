@@ -25,7 +25,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { withSystem, withTenant } from "@/db/client";
 import { investors, leads, publicEmailOtps, shareTokens, tenants } from "@/db/schema";
-import { emailAdapter } from "@/lib/comms/adapters/resend";
+import { sendCodeEmail } from "@/lib/comms/send-with-fallback";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { emailLogoHeaderHtml } from "@/lib/comms/email-logo";
 import {
@@ -205,7 +205,7 @@ export async function POST(req: NextRequest) {
     </div>`;
 
     try {
-      await emailAdapter.send({
+      await sendCodeEmail({
         tenantId: tk.tenantId!,
         tokens: {},
         rendered: {
@@ -217,12 +217,7 @@ export async function POST(req: NextRequest) {
         category: "transactional",
         inlineHtml: html,
         idempotencyKey: `rpotp:${tk.id}:${now.getTime()}`,
-        smtp: (sender as any).smtp,
-        apiKey: (sender as any).apiKey,
-        fromOverride: (sender as any).fromEmail || undefined,
-        fromNameOverride: (sender as any).fromName || firmName,
-        replyTo: (sender as any).replyTo || undefined,
-      } as any);
+      }, sender as any, firmName);
     } catch (e: any) {
       const m = String(e?.message ?? "");
       console.error(`[risk-profile/otp/send] send failed for token ${tk.id}:`, m);
