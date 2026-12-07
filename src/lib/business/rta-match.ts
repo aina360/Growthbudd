@@ -6,7 +6,10 @@
  * It only re-decides lines that are still open — pending, not found, or
  * rejected within the search window (a payment retried the next day can still
  * turn a rejection into business) — so a settled line stays settled and a
- * second run changes nothing. Editing an entry replaces its lines, which
+ * second run changes nothing. With the firm's rtaRecheckMismatch flag an
+ * "amount differs" line is open too: inside the search window (a corrected or
+ * later registrar record can still arrive), and at any age once the record it
+ * matched is gone or now carries another amount. Editing an entry replaces its lines, which
  * starts them over as pending; an entry moved back to draft or cancelled
  * lets go of its RTA records so another booking can claim them.
  *
@@ -21,6 +24,7 @@ import { withTenant, type Tx } from "@/db/client";
 import { loadDashboardThresholds } from "@/lib/dashboard/thresholds";
 import { getLedgerCoverage } from "@/lib/metrics/business";
 import { indiaToday } from "@/lib/dashboards/system/period";
+import { loadTenantLicense } from "@/lib/auth/license";
 import {
   addDays, SEARCH_DAYS, settleLines,
   type MatchBounce, type MatchLine, type MatchTxn, type RtaLineStatus,
@@ -40,6 +44,8 @@ export async function matchBookedBusiness(
     checked: 0, pending: 0, confirmed: 0, mismatch: 0, rejected: 0, not_found: 0, not_applicable: 0,
   };
   const thresholds = await loadDashboardThresholds(tx);
+  const recheckMismatch = (await loadTenantLicense(tenantId)).featureFlags?.rtaRecheckMismatch === true;
+  const windowStart = addDays(today, -SEARCH_DAYS);
 
   // An entry that no longer counts lets go of the RTA records it held.
   await tx.execute(sql`
@@ -60,7 +66,13 @@ export async function matchBookedBusiness(
      WHERE l.tenant_id = ${tenantId}::uuid AND e.tenant_id = ${tenantId}::uuid
        AND e.status IN ('confirmed', 'emailed')
        AND (l.rta_status IN ('pending', 'not_found')
-            OR (l.rta_status = 'rejected' AND e.business_date >= ${addDays(today, -SEARCH_DAYS)}::date))
+            OR (l.rta_status = 'rejected' AND e.business_date >= ${windowStart}::date)
+            OR (${recheckMismatch} AND l.rta_status = 'mismatch'
+                AND (e.business_date >= ${windowStart}::date
+                     OR NOT EXISTS (SELECT 1 FROM business_entry_rta_matches m
+                                      JOIN transactions t ON t.id = m.transaction_id
+                                     WHERE m.line_id = l.id
+                                       AND t.amount IS NOT DISTINCT FROM l.rta_amount))))
   `)).rows as Array<{
     id: string; investor_id: string | null; product_type: string; business_date: string;
     txn_type: string; scheme_name: string; from_scheme_name: string | null; folio_no: string | null; amount: string | null;
