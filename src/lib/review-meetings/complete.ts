@@ -8,7 +8,13 @@
  *               action item still without a task, and the next review.
  *   no_show   — a re-engage task for the RM, due tomorrow.
  *
- * The caller has already written the meeting's new status.
+ * The caller has already written the meeting's new status — or has just
+ * inserted the meeting as completed (a meeting logged after it happened, from
+ * the New meeting form or the Excel import): the same automations apply.
+ *
+ * Review dates only move FORWARD: completing (or logging) a meeting older than
+ * the client's last review leaves their review dates as they are, and books
+ * no "next review" from that old date.
  */
 
 import { v4 as uuid } from "uuid";
@@ -49,31 +55,39 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   // it from THIS client's configured review cadence (preset or custom days)
   // so the reminder reflects what the RM actually set. Falls back to 180
   // days only when the client has no cadence configured.
-  let nextReviewDate = args.explicitNextReview;
-  if (!nextReviewDate) {
-    let next: Date | null = null;
-    if (before.investorId) {
-      const [iv] = await tx
-        .select({ rf: investors.reviewFrequency, rfd: investors.reviewFrequencyDays })
+  // A meeting marked done has happened by now: one completed ahead of its
+  // booked time is reviewed today, not on a future date.
+  const reviewed = new Date(Math.min(new Date(reviewedAt).getTime(), Date.now()));
+  const [iv] = before.investorId
+    ? await tx
+        .select({ rf: investors.reviewFrequency, rfd: investors.reviewFrequencyDays, last: investors.lastReviewAt })
         .from(investors)
         .where(and(eq(investors.id, before.investorId), eq(investors.tenantId, tenantId)))
-        .limit(1);
-      next = computeNextReview(new Date(reviewedAt), iv?.rf as any, iv?.rfd as any);
-    }
-    nextReviewDate = (next ?? new Date(Date.now() + 180 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
+        .limit(1)
+    : [];
+  // Is this the client's latest review? An older meeting completed late (or
+  // logged after a newer one) must not pull the last review back in time.
+  const isLatestReview = !!args.explicitNextReview || !iv?.last || new Date(iv.last).getTime() <= reviewed.getTime();
+  let nextReviewDate = args.explicitNextReview;
+  if (!nextReviewDate) {
+    const next = before.investorId ? computeNextReview(reviewed, iv?.rf as any, iv?.rfd as any) : null;
+    // No cadence: 180 days from the review (it was "from today", which for a
+    // meeting logged late is not what the cadence means).
+    nextReviewDate = (next ?? new Date(reviewed.getTime() + 180 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
   }
 
   // Only update the investor's review cadence if this meeting was
   // actually with an investor. Lead-side meetings don't have a
   // review cycle (leads have a different lifecycle).
   let familyPropagation: FamilyPropagationResult | null = null;
-  if (before.investorId) {
+  if (before.investorId && isLatestReview) {
     await tx
       .update(investors)
       .set({
-        lastReviewAt: new Date(reviewedAt),
+        lastReviewAt: reviewed,
         nextReviewAt: new Date(nextReviewDate),
-        lastContactAt: new Date(),
+        // Contact: the later of what is on record and this meeting.
+        lastContactAt: sql`GREATEST(${investors.lastContactAt}, ${reviewed.toISOString()}::timestamptz)`,
         updatedAt: new Date(),
       } as any)
       .where(and(eq(investors.id, before.investorId), eq(investors.tenantId, tenantId)));
@@ -86,7 +100,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
     familyPropagation = await propagateReviewToFamily(tx, {
       tenantId,
       investorId: before.investorId,
-      reviewedAt: new Date(reviewedAt),
+      reviewedAt: reviewed,
       explicitNextReview: args.explicitNextReview ?? null,
     });
   }
@@ -98,7 +112,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
     await stampFamilyReview(tx, {
       tenantId,
       familyId: reviewedFamilyId,
-      reviewedAt: new Date(reviewedAt),
+      reviewedAt: reviewed,
       explicitNextReview: args.explicitNextReview ?? null,
     });
     await recomputeFamilyHealth(tx, reviewedFamilyId);
@@ -187,7 +201,10 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   // Upcoming + fires its own T-1 reminder — unless a future review is
   // already on this client's calendar. Best-effort (savepoint) so it can
   // never fail the completion itself.
-  if (before.category === "review" && before.investorId) {
+  // Only from the client's latest review, and only for a date still ahead —
+  // an old meeting logged late must not book a "next review" in the past.
+  const nextAhead = new Date(`${nextReviewDate}T11:00:00`).getTime() > Date.now();
+  if (before.category === "review" && before.investorId && isLatestReview && nextAhead) {
     try {
       await tx.transaction(async (sp: Tx) => {
         const existing = await sp.execute(sql`

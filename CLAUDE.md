@@ -1043,6 +1043,15 @@ and still to happen), counts each, and reads 25 rows of each (`upage`, `ppage`; 
 meetings and showed only the first 50 past ones, with no way to see the rest. Today's agenda has its own query (India
 date). A filter change drops both page params, and each table is keyed by its page so a ticked row never follows you.
 
+- **A completed meeting is the client's review, however it is recorded**
+  (2026-12-08). Completing a scheduled meeting, bulk-completing, creating
+  one already "completed" (New meeting form) and the Excel meeting import
+  all run `applyMeetingCompleted` (`lib/review-meetings/complete.ts`): the
+  client's last / next review, the family's, the next review booking. Review
+  dates only move FORWARD (an older meeting never pulls them back) and a
+  meeting marked done ahead of its time counts as today. Migration 0326
+  corrected the clients the create paths had left "review due".
+
 The meeting page has no notes box and no Outcome card (removed at the firm's
 request), so completing a meeting no longer creates a "write up your notes"
 task. The columns and the server's outcome → lead-journey logic are untouched.

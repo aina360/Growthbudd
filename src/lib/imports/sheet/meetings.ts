@@ -9,7 +9,7 @@
  *     (checked against the firm's live meetings AND the earlier rows of the file);
  *   - the RM's reminder task, for a meeting more than a day away.
  */
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { reviewMeetings, tasks } from "@/db/schema";
 import type { Tx } from "@/db/client";
@@ -17,6 +17,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
 import { loadClients, loadLeads, loadUsers, type ClientLookup, type LeadLookup, type UserLookup, type UserRef } from "./lookups";
 import type { ImportModule, Problem } from "./run";
+import { applyMeetingCompleted } from "@/lib/review-meetings/complete";
 import {
   MEETING_CATEGORY_OPTIONS, MEETING_MODE_OPTIONS, MEETING_STATUS_OPTIONS, MEETING_TYPE_OPTIONS, meetingsSpec,
 } from "./specs/meetings";
@@ -207,6 +208,12 @@ export const meetingsImport: ImportModule<Prep, Item> = {
             // A meeting recorded as completed ended when it was due to.
             ...(m.status === "completed" ? { actualEndAt: new Date(m.meetingDate.getTime() + m.durationMinutes * 60_000) } : {}),
           } as never);
+          // A completed meeting is a review held: the client's review dates
+          // move on (forward only — an older row never pulls them back).
+          if (m.status === "completed") {
+            const [row] = await sp.select().from(reviewMeetings).where(eq(reviewMeetings.id, id)).limit(1);
+            if (row) await applyMeetingCompleted(sp, { tenantId: session.tenantId, actorId: session.userId, before: row, reviewedAt: m.meetingDate });
+          }
         });
         saved++;
       } catch (e) {
