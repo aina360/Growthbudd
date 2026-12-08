@@ -524,6 +524,28 @@ the client page's Overview tab.
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
 
+## Leads — buttons by team member (2026-12-08, one firm only)
+
+Akshar Invest. The Leads board AND list show the **Owner / Admin** the Tasks module's "By team member" card
+(`components/common/TeamStrip.tsx`, shared): a button per active team member with the number of leads they own; a click
+sets the ordinary RM filter (`?owner=`), a second click clears it. Firm switch `leadTeamStrip` (group Leads; on for
+ARN-110756 by migration 0321) AND the `owner` role — both, in `lib/leads/team-strip.ts`. Never a tenant id.
+
+- A count is taken over the page's own conditions (search, every filter, quick filters) with the RM filter set aside, so a
+  button's number is what its click lists. A new lead filter goes into `conds` BEFORE `beforeOwner` is copied.
+- Leads with no owner have no button. Someone no longer active appears, marked "(inactive)", only while leads match.
+
+## Opportunities — buttons by team member (2026-12-08, one firm only)
+
+Akshar Invest, the same card on the Opportunities board and list. Firm switch `opportunityTeamStrip` (group
+Opportunities; on for ARN-110756 by migration 0322) AND the `owner` role (`lib/opportunities/team-strip.ts`).
+
+- A button sets the Owner filter (`?owner=`), which matches **owner OR co-owner**, so its count does too
+  (`loadBoardOwnerCounts`, `lib/opportunities/board.ts`) and a shared opportunity counts for both people.
+- Counts follow every other filter, the Status default (Open) included, and are not cut at the board's 500.
+  The headline tiles do not follow filters, as before.
+- The gate, the buttons and their links for all three modules are `lib/team-strip.ts`.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered

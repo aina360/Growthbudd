@@ -16,7 +16,10 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireInvestorView } from "@/lib/investors/access";
 import { canWorkOpportunities } from "@/lib/opportunities/access";
-import { BOARD_COLUMNS, boardColumns, loadBoardKpis, loadBoardRows, type BoardFilters } from "@/lib/opportunities/board";
+import { BOARD_COLUMNS, boardColumns, loadBoardKpis, loadBoardOwnerCounts, loadBoardRows, type BoardFilters } from "@/lib/opportunities/board";
+import { opportunityChipHref, opportunityTeamStripEnabled } from "@/lib/opportunities/team-strip";
+import { teamChips, type TeamPerson } from "@/lib/team-strip";
+import { TeamStrip } from "@/components/common/TeamStrip";
 import { columnsFor } from "@/lib/opportunities/board-columns";
 import { INSURANCE_JOURNEYS_FLAG } from "@/lib/opportunities/stages";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -58,6 +61,8 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
     branch: csv(sp.branch),
   };
   const canWork = canWorkOpportunities(session);
+  // "By team member" — the Owner / Admin of a firm with the switch.
+  const showTeam = await opportunityTeamStripEnabled(session);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const [rows, kpis] = await Promise.all([loadBoardRows(tx, session, filters), loadBoardKpis(tx, session)]);
@@ -65,7 +70,19 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
       SELECT DISTINCT u.id, u.name FROM client_opportunities o JOIN users u ON u.id = o.owner_id
        WHERE o.tenant_id = ${session.tenantId}::uuid ORDER BY u.name
     `)).rows as Array<{ id: string; name: string }>;
-    return { rows, kpis, owners };
+    let team: ReturnType<typeof teamChips> = [];
+    if (showTeam) {
+      const people = (await tx.execute(sql`
+        SELECT id, name, CASE WHEN deleted_at IS NULL THEN status::text ELSE 'deleted' END AS status, roles
+          FROM users WHERE tenant_id = ${session.tenantId}::uuid
+      `)).rows as unknown as TeamPerson[];
+      team = teamChips(
+        // Names as the rest of this page writes them, without the "(…)" suffix.
+        people.map((p) => ({ ...p, name: p.name?.replace(/\s*\([^)]*\)\s*$/, "") ?? null })),
+        await loadBoardOwnerCounts(tx, session, filters),
+      );
+    }
+    return { rows, kpis, owners, team };
   }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
 
   const { rows, kpis } = data;
@@ -80,6 +97,10 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
     return `/dashboard/opportunities${s ? `?${s}` : ""}`;
   };
   const tile = (patch: Record<string, string>) => `/dashboard/opportunities?${new URLSearchParams({ ...(view === "list" ? { view } : {}), ...patch })}`;
+  // A dashboard link may say owner=me; a button must recognise that as the viewer's own.
+  const asId = (o: string) => (o === "me" ? session.userId : o);
+  const chosenOwners = csv(sp.owner).map(asId);
+  const teamParams = { ...sp, owner: sp.owner === "me" ? session.userId : sp.owner };
 
   return (
     <div className="space-y-5">
@@ -149,6 +170,10 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
               }
             />
           </div>
+
+          {showTeam && (
+            <TeamStrip label="Opportunities by team member" chips={data.team} selected={chosenOwners} hrefFor={(id) => opportunityChipHref(teamParams, id)} />
+          )}
 
           {view === "board"
             ? <OpportunityBoard columns={boardColumns(filters.status, insuranceJourneys)} rows={rows} />
