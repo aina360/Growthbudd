@@ -112,6 +112,16 @@ describe("systematic reconciliation", () => {
     expect(run({ txns: [t({ feed: "cams" })], missingFiles: { kfintech: { prev: true, cur: false } } })[0].reason).toBe("new");
   });
 
+  it("an STP IN leg posted days after its OUT leg, a little short after stamp duty, is paired", () => {
+    const out = t({ type: "stp", direction: "out", scheme: "ICICI Pru Balanced Advantage (G)", date: "2026-10-16", month: "prev" });
+    const inn = t({ type: "stp", direction: "in", scheme: "ICICI Pru Multi Asset (G)", date: "2026-10-21", month: "prev", amount: 9999.5 });
+    const [c] = classify([inn, out], []).filter((x) => x.kind === "STP");
+    expect(c.source).toBe("ICICI Pru Balanced Advantage (G)");
+    // An OUT leg after the IN leg, or more than a week before it, is not this STP.
+    expect(classify([inn, { ...out, date: "2026-10-23" }], []).find((x) => x.kind === "STP")?.source).toBeNull();
+    expect(classify([inn, { ...out, date: "2026-10-10" }], []).find((x) => x.kind === "STP")?.source).toBeNull();
+  });
+
   it("classify leaves an unrelated purchase alone", () => {
     expect(classify([t({ type: "purchase" })], [])[0].kind).toBeNull();
   });

@@ -1784,8 +1784,8 @@ decides (pure, `tests/systematic-recon.test.ts`); `systematic-recon.ts` loads.
   REVERSED originals, minus REVERSAL rows — right whether or not the reversal
   found its original.
 - **The stored type is not trusted for the kind**: a SIP / purchase IN row
-  paired with an STP OUT row (same client and folio, ±1 day, ±₹1) is the STP's
-  IN leg (CAMS books it as a SIP); a purchase in a folio and scheme with a SIP
+  paired with an STP OUT row (same client and folio, the OUT up to 7 days
+  before, ±0.1% for stamp duty) is the STP's IN leg; a purchase in a folio and scheme with a SIP
   counts as the instalment only at the SIP's amount — any other purchase there
   is shown as "additional purchase", never counted.
 - **The reason is worked out**: bounced (with the registrar's reason, or the
@@ -1796,6 +1796,14 @@ decides (pure, `tests/systematic-recon.test.ts`); `systematic-recon.ts` loads.
   reaches, because a missing file reads as "missing" rows.
 - **The team's action / remark / task** live in `systematic_recon_notes`, one
   row per (month, row key); the task goes to the client's RM.
+- **STP legs are STPs only with flag `rtaSystematicLegs`** (migration 0325,
+  IO, 2026-12-08). CAMS writes an STP as a switch — source `SO…` "Systematic -
+  To …", target `SI…` "Systematic - From …" — and the plain importer stored
+  BOTH as a SIP coming in (IO: ~36,000 legs). `systematicLegOf`
+  (cams-feed-parser.ts) reads them as STP out / in, plus KFintech's "S T P Out /
+  In" and CAMS's 10-character `TRXN_NATUR` column (the daily dBASE files); with
+  the flag a re-import also rewrites a stored row's type and direction. Other
+  firms still store STP legs as SIPs.
 
 ## RTA imports — which client a registrar row belongs to
 

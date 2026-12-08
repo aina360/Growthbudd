@@ -147,7 +147,7 @@ const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) -
  * Give every row its plan kind (or none):
  *  - an STP / SWP row is that;
  *  - a SIP or purchase IN row paired with an STP OUT row of the same client and
- *    folio, within a day, for the same amount, is the STP's IN leg;
+ *    folio, up to a week before it, for the same amount, is the STP's IN leg;
  *  - a SIP row is a SIP;
  *  - a purchase in a folio and scheme that has a SIP counts as the instalment
  *    when it is the SIP's amount (some files book instalments as purchases);
@@ -157,11 +157,19 @@ const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) -
 export function classify(txns: ReconTxn[], plans: ReconPlan[]): Array<{ t: ReconTxn; kind: ReconKind | "extra" | null; source: string | null }> {
   const outs = txns.filter((t) => t.type === "stp" && t.direction === "out" && t.role !== "stop");
   const used = new Set<ReconTxn>();
+  // CAMS posts the IN leg up to a week after the OUT leg (Meeta Doshi's ICICI
+  // STP: out 16 Oct, in 21 Oct), a few rupees short of it after stamp duty.
+  // The nearest OUT on or before the IN date wins.
   const pairOut = (t: ReconTxn) => {
-    const hit = outs.find((o) => !used.has(o) && o.investorId === t.investorId && normFolio(o.folio) === normFolio(t.folio)
-      && Math.abs(o.amount - t.amount) <= 1 && dayGap(o.date, t.date) <= 1 && o.role === t.role);
+    let hit: ReconTxn | null = null;
+    for (const o of outs) {
+      if (used.has(o) || o.investorId !== t.investorId || normFolio(o.folio) !== normFolio(t.folio) || o.role !== t.role) continue;
+      if (Math.abs(o.amount - t.amount) > Math.max(2, t.amount * 0.001)) continue;
+      if (o.date > t.date ? dayGap(o.date, t.date) > 1 : dayGap(o.date, t.date) > 7) continue;
+      if (!hit || dayGap(o.date, t.date) < dayGap(hit.date, t.date)) hit = o;
+    }
     if (hit) used.add(hit);
-    return hit ?? null;
+    return hit;
   };
 
   // SIP amounts per folio + scheme: the registration's, then the SIP rows'.
