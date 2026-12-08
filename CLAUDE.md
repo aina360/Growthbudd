@@ -530,6 +530,20 @@ Dragging a lead to Won asks for the PAN, **except for a minor** (the dialog's Cl
 `lib/leads/conversion.ts`). The lead page's and the app's Convert already took no PAN. The convert route files a minor as
 Add client does: `is_minor`, Single holding, their own PAN stored `MINOR:<PAN>`; a PAN a client already holds (the
 guardian's) is refused. No guardian is linked at conversion — it is added on the client record.
+**Lead type** (`leads.lead_type`) is shown and edited under the lead's Details ("Lead details"); both web convert dialogs
+start on it, so mark a child's lead Minor there.
+
+## Referred By — who sent a client (2026-12-08)
+
+`investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in
+`referral_client_name` (what filters, exports and the client master read). Code `lib/investors/referred-by.ts`;
+the client page shows **Referred By** under Referrals (`ReferredBySection`): another client, or a typed name with no link.
+
+- A lead's source "Client Referral" stores `leads.referred_by_investor_id`, so it lists under that client's Referrals;
+  **both** conversion paths (convert route, workflow `convert_lead`) pass it to the new client (`referrerFromLead`).
+- Referrals also lists clients mapped by hand on their own record (once, even when a lead already shows them).
+- Correcting a client's referrer moves it on the lead they came from. A merge carries both directions; erasing the
+  referrer clears the link (foreign key), the name stays.
 
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
@@ -590,6 +604,15 @@ filters the Duplicates and Shared-contact tabs (and Families, by name) on the se
 shown whole, so Compare & merge still has every record. Name: every typed word, any order. PAN: whole or part (4+ characters), on the
 stored value, so a minor's `MINOR:<guardian PAN>:<NAME>` key is found by the guardian's PAN. Mobile: with or without +91 / 91 / 0.
 Email: whole or part. Tab counts follow the search; "Merged in the last 7 days" is not filtered.
+
+## A minor at 18 takes their own PAN (2026-12-08)
+
+The PAN of a client filed under the guardian's (`MINOR:<guardian PAN>:<NAME>`) is locked only while they are a minor:
+once the date of birth says 18 (`lib/investors/minor-pan.ts`, India date) the edit screen and the API take their own
+PAN, never the guardian's, and they stop being a minor. The old key moves to `investors.rta_minor_key`
+(migration 0324, raw SQL only): registrar rows still calling them a minor land on the same client
+(`canonicalBy`, `lib/rta/client-match.ts`), and a feed row printing the guardian's PAN stays on their folio. No
+date of birth = still locked. The guardian link is kept; their risk profile is whatever was last copied.
 
 ## A minor's stand-in is not a PAN (2026-12-07)
 

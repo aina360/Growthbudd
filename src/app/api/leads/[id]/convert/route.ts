@@ -22,6 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { referrerFromLead } from "@/lib/investors/referred-by";
 import { requireSession } from "@/lib/auth/session";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -117,10 +118,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           address: lead.city ? ({ city: lead.city, country: "India" } as any) : null,
           segmentTag: body.segmentTag,
           investorCategory: body.investorCategory,
-          // Carry the referral forward — this is the referee's own profile
-          // now, and until this fix it silently dropped who referred them
-          // (the lead recorded it, the new investor row never did).
-          referralClientName: lead.referredByName ?? null,
+          // Carry the referral forward: the new client's "Referred By" is
+          // whoever the lead named, linked when that is a client.
+          ...(await referrerFromLead(tx, session.tenantId, lead)),
           rmId: body.rmId ?? lead.ownerId ?? session.userId,
           status: "active",
           onboardedAt: new Date(),

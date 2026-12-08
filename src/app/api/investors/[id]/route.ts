@@ -22,6 +22,7 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
+import { isGrownUp, isGuardiansPan } from "@/lib/investors/minor-pan";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
 import { applyFamilySharedDetails, familyHeadedBy, familySharedDetails } from "@/lib/families/shared-details";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -29,6 +30,7 @@ import { healthFields } from "@/lib/investors/health";
 import { computeNextReview } from "@/lib/investors/review-cadence";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
+import { moveReferrerOnSourceLeads, referredByEdit } from "@/lib/investors/referred-by";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
@@ -105,6 +107,9 @@ const Patch = z.object({
   /** A minor's guardian, when the guardian is a client too. Their risk
    *  profile becomes the minor's (migration 0234). */
   guardianInvestorId: z.string().uuid().nullable().optional(),
+  /** Who referred this client: another client, or a name alone (lib/investors/referred-by.ts). */
+  referredByInvestorId: z.string().uuid().nullable().optional(),
+  referralClientName: z.string().max(200).nullable().optional(),
   rmId: z.string().uuid().optional(),
   // Client-service preferences
   statementCadence: z.enum(["off", "monthly", "quarterly"]).optional(),
@@ -366,11 +371,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // outside the editor's book).
       const { pan: typedPan, ...fields } = parse.data;
       const panPatch: { pan?: string } = {};
+      // Set when a client filed as a minor takes their own PAN at 18 or older:
+      // the key they were filed under, remembered for the registrar import.
+      let leftMinorKey: string | null = null;
       const pan = (typedPan ?? "").replace(/\s+/g, "").toUpperCase();
       if (pan && pan !== ownPan(before.pan)) {
         if (!PAN_RE.test(pan)) return "bad_pan" as const;
-        const minor = isMinorKey(before.pan);
+        const minorKey = isMinorKey(before.pan);
+        const grownUp = isGrownUp(parse.data.dob !== undefined ? parse.data.dob : before.dob);
+        const minor = minorKey && !grownUp;
         if (minor && !ownPan(before.pan)) return "pan_locked" as const;
+        if (minorKey && grownUp) {
+          if (isGuardiansPan(pan, before.pan, before.typeDetails as { guardian?: { pan?: string } } | null)) return "pan_guardian" as const;
+          leftMinorKey = before.pan;
+        }
         const next = minor ? `MINOR:${pan}` : pan;
         if ((before as any).dedupPan !== false) {
           const clash = await tx.execute(sql`
@@ -416,7 +430,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // a minor, an HUF or an entity a nominee list is not written — and what
       // is already on file is left alone, not deleted. A minor is flagged as
       // one, and a type that cannot hold jointly holds singly.
-      const nextType = (parse.data.investorCategory ?? (before as any).investorCategory ?? "individual") as string;
+      const askedType = (parse.data.investorCategory ?? (before as any).investorCategory ?? "individual") as string;
+      const nextType = leftMinorKey && askedType === "minor" ? "individual" : askedType;
       const nominating = canNominate(nextType);
       if (!nominating) {
         for (const k of ["nominees", "nomineeName", "nomineeRelation", "nomineeDob"] as const) {
@@ -432,6 +447,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (parse.data.investorCategory !== undefined) {
         typePatch.isMinor = nextType === "minor";
         if (singleHoldingOnly(nextType)) typePatch.modeOfHolding = "Single";
+      }
+      // An adult with their own PAN is not a minor, whatever the record said.
+      if (leftMinorKey) {
+        typePatch.isMinor = false;
+        if (nextType !== askedType) {
+          typePatch.investorCategory = nextType;
+          typePatch.typeDetails = cleanTypeDetails(nextType, (parse.data.typeDetails ?? (before as any).typeDetails) as any);
+        }
       }
 
       // A minor's guardian as a client: the one picked, else the client whose
@@ -471,6 +494,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           }
         }
       }
+
+      delete (fields as { referredByInvestorId?: unknown }).referredByInvestorId;
+      delete (fields as { referralClientName?: unknown }).referralClientName;
+      const referredBy = await referredByEdit(tx, session, id, before.referredByInvestorId, parse.data);
+      if (referredBy === "self") return "referrer_self" as const;
+      if (referredBy === "not_found") return "referrer_not_found" as const;
 
       const merged = { ...before, ...fields, ...panPatch, ...mirror, ...typePatch };
       const health = healthFields(merged as any);
@@ -529,6 +558,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           ...datePatch,
           ...mirror,
           ...typePatch,
+          ...(referredBy ?? {}),
           ...(parse.data.uccCodes !== undefined ? { uccCodes: cleanUccCodes(parse.data.uccCodes) } : {}),
           updatedAt: new Date(),
           ...(touchingKyc
@@ -542,6 +572,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // Re-score with the full inputs (the open-SR-breach flag included), so the
       // stored score equals what the client page and the drawer show.
       await getClientHealth(tx, session.tenantId, id);
+
+      if (referredBy) await moveReferrerOnSourceLeads(tx, session.tenantId, id, referredBy);
+      if (leftMinorKey) {
+        await tx.execute(sql`UPDATE investors SET rta_minor_key = ${leftMinorKey} WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid`);
+      }
 
       // A family head's new address is every member's new address.
       if ((fields as any).address !== undefined) {
@@ -655,8 +690,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result === "bad_rm") return NextResponse.json({ error: "selected RM is not a user in this firm" }, { status: 400 });
     if (result === "bad_pan") return NextResponse.json({ error: "PAN should look like ABCDE1234F.", field: "pan" }, { status: 400 });
     if (result === "pan_locked")
-      return NextResponse.json({ error: "This minor is filed under the guardian's PAN by the RTA import, so the PAN can't be changed here.", field: "pan" }, { status: 400 });
+      return NextResponse.json({ error: "This client is filed under the guardian's PAN. Their own PAN can be entered once the date of birth shows they are 18.", field: "pan" }, { status: 400 });
+    if (result === "pan_guardian")
+      return NextResponse.json({ error: "That is the guardian's PAN. Enter the client's own PAN.", field: "pan" }, { status: 400 });
     if (result === "pan_taken") return NextResponse.json({ error: PAN_TAKEN, field: "pan" }, { status: 409 });
+    if (result === "referrer_self") return NextResponse.json({ error: "A client cannot be their own referrer.", field: "referredByInvestorId" }, { status: 400 });
+    if (result === "referrer_not_found") return NextResponse.json({ error: "That client was not found in your book.", field: "referredByInvestorId" }, { status: 400 });
     if (result === "stale") return NextResponse.json({ error: "This client was changed by someone else since you opened it. Reload and re-apply your edits." }, { status: 409 });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(result);

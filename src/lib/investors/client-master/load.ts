@@ -17,6 +17,7 @@
  */
 
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { loadDirectReferrals } from "@/lib/investors/referred-by";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import {
@@ -241,6 +242,7 @@ export async function loadClientMaster(
      WHERE l.tenant_id = ${tenantId}::uuid AND l.referred_by_investor_id = ${investorId}::uuid
      ORDER BY l.created_at DESC LIMIT 50
   `)).rows as Array<{ name: string | null; stage: string | null; created_at: string | null; converted_at: string | null; converted_name: string | null }>;
+  const directReferrals = await loadDirectReferrals(tx, tenantId, investorId);
   const typedReferrals = Array.isArray(inv.referrals) ? inv.referrals : [];
   const referrals: ClientMasterData["referrals"] = {
     referredBy: [kv("Referred by", inv.referralClientName)],
@@ -249,10 +251,13 @@ export async function loadClientMaster(
       : null,
     leads: {
       heads: ["Referred person", "Became", "Stage / status", "Referred on"],
-      rows: referredLeadRows.map((r) => [
-        dash(r.name), r.converted_name ? `Client: ${r.converted_name}` : "Lead",
-        r.converted_name ? tone("Converted", "good") : statusCell(r.stage), fmtD(r.created_at),
-      ]),
+      rows: [
+        ...referredLeadRows.map((r) => [
+          dash(r.name), r.converted_name ? `Client: ${r.converted_name}` : "Lead",
+          r.converted_name ? tone("Converted", "good") : statusCell(r.stage), fmtD(r.created_at),
+        ]),
+        ...directReferrals.map((r) => [dash(r.name), `Client: ${r.name}`, tone("Client", "good"), fmtD(null)]),
+      ],
       widths: [0.3, 0.28, 0.24, 0.18], empty: "Nobody referred by this client has been recorded.",
     },
   };

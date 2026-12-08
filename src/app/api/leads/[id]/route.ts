@@ -24,11 +24,13 @@ import {
   normalizePan,
   normalizePhoneLast10,
 } from "@/lib/leads/normalize";
+import { LEAD_TYPE_KEYS } from "@/lib/leads/conversion";
 
 export const dynamic = "force-dynamic";
 
 const Patch = z.object({
   name: z.string().min(2).max(120).optional(),
+  leadType: z.enum(LEAD_TYPE_KEYS).nullable().optional(),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
   pan: z.string().optional(),

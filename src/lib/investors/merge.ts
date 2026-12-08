@@ -375,6 +375,23 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
     `);
   }
 
+  // Who referred whom. A record is never its own referrer; a kept record with
+  // none takes the merged one's; clients the merged one referred are the kept one's.
+  await tx.execute(sql`
+    UPDATE investors SET referred_by_investor_id = NULL, referral_client_name = NULL
+     WHERE id = ${survivorId}::uuid AND referred_by_investor_id = ${loserId}::uuid`);
+  await tx.execute(sql`
+    UPDATE investors s
+       SET referred_by_investor_id = l.referred_by_investor_id, referral_client_name = l.referral_client_name
+      FROM investors l
+     WHERE s.id = ${survivorId}::uuid AND l.id = ${loserId}::uuid AND s.referred_by_investor_id IS NULL
+       AND NULLIF(btrim(l.referral_client_name), '') IS NOT NULL
+       AND (NULLIF(btrim(s.referral_client_name), '') IS NULL OR btrim(s.referral_client_name) = btrim(l.referral_client_name))
+       AND l.referred_by_investor_id IS DISTINCT FROM s.id`);
+  await tx.execute(sql`
+    UPDATE investors SET referred_by_investor_id = ${survivorId}::uuid
+     WHERE referred_by_investor_id = ${loserId}::uuid AND id <> ${survivorId}::uuid${tf("investors")}`);
+
   // Retire the loser and ZERO its cached headline figures — its folios and SIPs
   // now belong to the survivor, so leaving them would double-count the money.
   await tx.execute(sql`

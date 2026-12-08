@@ -18,6 +18,7 @@ import { formatDate } from "@/lib/format";
 import { DateField } from "@/components/ui/DateField";
 import { RecordNotes } from "@/components/common/RecordNotes";
 import { leadSourceLabel } from "@/lib/leads/sources";
+import { LEAD_TYPE_KEYS, LEAD_TYPE_LABELS } from "@/lib/leads/conversion";
 
 /** "Existing Client Reference" was a second Client Referral; an old lead opens as Client Referral. */
 const editableSource = (s: string | null | undefined) => (s === "existing_client" ? "referral" : s ?? "manual");
@@ -48,6 +49,7 @@ export function LeadEditPanel({ lead }: { lead: any }) {
 
   const fromLead = () => ({
     name: lead.name ?? "",
+    leadType: lead.leadType ?? "",
     email: lead.email ?? "",
     phone: lead.phone ?? "",
     city: lead.city ?? "",
@@ -79,6 +81,7 @@ export function LeadEditPanel({ lead }: { lead: any }) {
     try {
       const payload: any = {
         name: form.name,
+        leadType: form.leadType || null,
         email: form.email || "",
         phone: form.phone || undefined,
         city: form.city || undefined,
@@ -170,6 +173,23 @@ export function LeadEditPanel({ lead }: { lead: any }) {
               />
             ) : (
               <span className="font-medium">{lead.name}</span>
+            )}
+          </Row>
+
+          <Row label="Lead type">
+            {editing ? (
+              <select
+                value={form.leadType}
+                onChange={(e) => set("leadType", e.target.value)}
+                className="w-full border rounded-md px-2 py-1 text-sm bg-background"
+              >
+                <option value="">Not set</option>
+                {LEAD_TYPE_KEYS.map((k) => (
+                  <option key={k} value={k}>{LEAD_TYPE_LABELS[k]}</option>
+                ))}
+              </select>
+            ) : (
+              <span>{LEAD_TYPE_LABELS[lead.leadType as keyof typeof LEAD_TYPE_LABELS] ?? "—"}</span>
             )}
           </Row>
 

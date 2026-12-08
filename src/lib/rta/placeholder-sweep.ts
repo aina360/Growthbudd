@@ -59,6 +59,7 @@ const AUTOMATIC_AUDIT_ACTIONS = ["investor.details_from_family", "investor.rm_fr
 /** Columns that point at a client, wherever they appear. */
 const REF_COLUMNS = [
   "investor_id", "related_investor_id", "guardian_investor_id", "primary_investor_id",
+  "referred_by_investor_id",
   "merged_into_id", "survivor_id", "loser_id", "subject_id", "entity_id",
 ];
 

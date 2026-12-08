@@ -48,7 +48,9 @@ import { BestTimeBadge } from "@/components/investors/BestTimeBadge";
 import { OnboardingWizardButton } from "@/components/investors/OnboardingWizard";
 import { SendTemplateButtons } from "@/components/comms/SendTemplateButtons";
 import { NomineeSection } from "@/components/investors/NomineeSection";
-import { ReferralSection } from "@/components/investors/ReferralSection";
+import { ReferralSection, type ReferredLead } from "@/components/investors/ReferralSection";
+import { ReferredBySection } from "@/components/investors/ReferredBySection";
+import { loadDirectReferrals, loadReferrer } from "@/lib/investors/referred-by";
 import { ClientSipList } from "@/components/investors/ClientSipList";
 import { CustomFieldsCard } from "@/components/common/CustomFieldsCard";
 import { RiskProfilePdfButtons } from "@/components/risk-profile/RiskProfileName";
@@ -370,6 +372,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       converted_name: string | null; converted_aum: string | null;
     }>;
 
+    const referrer = await loadReferrer(tx, session.tenantId, inv.referredByInvestorId);
+    const directReferrals = await loadDirectReferrals(tx, session.tenantId, id);
+
     // PII access log (DPDP)
     await tx.insert(auditLog).values({
       tenantId: session.tenantId,
@@ -400,7 +405,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       churn: await churnForInvestor(tx, id, valuation.xirr),
       reviewMeetings: reviewMeetingsRows,
       riskHistory: riskHistoryRows,
-      referredLeads: referredLeadRows.map((r) => ({
+      referrer,
+      referredLeads: [...referredLeadRows.map((r): ReferredLead => ({
         id: String(r.id),
         name: r.name ?? "Unnamed lead",
         stage: r.stage ?? null,
@@ -409,7 +415,10 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         convertedInvestorId: r.converted_investor_id ? String(r.converted_investor_id) : null,
         convertedName: r.converted_name ?? null,
         convertedAum: r.converted_aum != null ? Number(r.converted_aum) : null,
-      })),
+      })), ...directReferrals.map((d): ReferredLead => ({
+        id: d.id, name: d.name, stage: null, createdAt: null, convertedAt: null,
+        convertedInvestorId: d.id, convertedName: d.name, convertedAum: d.aum, direct: true,
+      }))],
       recentTransactions: recentTxRows,
       txCount: txCountRow,
       sipHealth,
@@ -1292,13 +1301,16 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         />
       </RelatedListSection>
 
-      {/* Referrals — dedicated, editable section (multi-referral) */}
+      {/* Referrals — dedicated, editable section (multi-referral) — and Referred By under it */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="referrals">
-        <ReferralSection
-          investorId={inv.id}
-          referrals={((inv.referrals as any[]) ?? []) as any}
-          referredLeads={data.referredLeads}
-        />
+        <div className="flex flex-col gap-6">
+          <ReferralSection
+            investorId={inv.id}
+            referrals={((inv.referrals as any[]) ?? []) as any}
+            referredLeads={data.referredLeads}
+          />
+          <ReferredBySection investorId={inv.id} referrer={data.referrer} typedName={inv.referralClientName ?? null} />
+        </div>
       </RelatedListSection>
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="gifts">

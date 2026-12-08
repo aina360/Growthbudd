@@ -44,6 +44,7 @@ import { ClientTypeSections, type GuardianLink } from "@/components/investors/Cl
 import { UccCodesField } from "@/components/investors/UccCodesField";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
+import { isGrownUp } from "@/lib/investors/minor-pan";
 import { humanise } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
 import type { Nominee } from "@/lib/investors/nominee";
@@ -112,7 +113,7 @@ export function ClientDetailsForm({
   const addr = (investor.address as any) ?? {};
   const initialPan = ownPan(investor.pan) ?? "";
   // A minor filed under the guardian's PAN: the column holds the import's key.
-  const panLocked = !initialPan && isMinorKey(investor.pan);
+  const guardiansPan = !initialPan && isMinorKey(investor.pan);
   const seedNominees: Nominee[] =
     investor.nominees?.length
       ? investor.nominees
@@ -221,6 +222,9 @@ export function ClientDetailsForm({
 
   const hasContact = flags.showPhone || flags.showEmail || flags.showAddress;
   const input = "input-base w-full";
+
+  // Locked only while they are a minor; typing a date of birth that makes them 18 opens it.
+  const panLocked = guardiansPan && !isGrownUp(f.dob);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -383,7 +387,11 @@ export function ClientDetailsForm({
           <Field
             label="PAN"
             error={panErr}
-            hint={panLocked ? "This minor is filed under the guardian's PAN by the RTA import, so it can't be changed here." : "Ten characters, e.g. ABCDE1234F."}
+            hint={panLocked
+              ? "Filed under the guardian's PAN. Their own PAN can be entered once the date of birth shows they are 18."
+              : guardiansPan
+                ? "18 or older: enter their own PAN in place of the guardian's."
+                : "Ten characters, e.g. ABCDE1234F."}
           >
             {(id, d, invalid) => panLocked ? (
               <div className="input-base flex w-full items-center bg-secondary/60 text-muted-foreground">Guardian&rsquo;s PAN</div>

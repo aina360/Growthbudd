@@ -18,6 +18,7 @@
 
 import crypto from "node:crypto";
 import { sql, eq, and } from "drizzle-orm";
+import { referrerFromLead } from "@/lib/investors/referred-by";
 import { getModule } from "./modules";
 import type { Action } from "./types";
 import {
@@ -682,9 +683,8 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
         address: lead.city ? ({ city: lead.city, country: "India" } as any) : null,
         segmentTag: (config?.segmentTag as any) ?? "Retail",
         investorCategory: (config?.investorCategory as any) ?? "individual",
-        // Same carryover as the manual /api/leads/[id]/convert route — see
-        // that file for why this matters.
-        referralClientName: lead.referredByName ?? null,
+        // Same carryover as the manual /api/leads/[id]/convert route.
+        ...(await referrerFromLead(tx, tenantId, lead)),
         rmId: lead.ownerId,
         status: "active",
         onboardedAt: new Date(),

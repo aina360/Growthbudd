@@ -251,7 +251,8 @@ async function clientForRow(tx: Tx, tenantId: string, pan: string | undefined, f
   const owner = folioOwnerId ? await liveOf(tx, tenantId, folioOwnerId) : null;
   let ownerIsMinor = false;
   if (owner && panId && owner !== panId) {
-    const m = await tx.execute(sql`SELECT is_minor FROM investors WHERE tenant_id = ${tenantId}::uuid AND id = ${owner}::uuid`);
+    // A minor, or one since given their own PAN: the registrar may still print the guardian's.
+    const m = await tx.execute(sql`SELECT (is_minor OR rta_minor_key IS NOT NULL) AS is_minor FROM investors WHERE tenant_id = ${tenantId}::uuid AND id = ${owner}::uuid`);
     ownerIsMinor = !!(m.rows[0] as { is_minor?: boolean } | undefined)?.is_minor;
   }
   return chooseClient(panId, owner ? { amcCode: "", investorId: owner, isMinor: ownerIsMinor } : null);
@@ -303,7 +304,7 @@ async function buildInvestorIndex(
     const minors = new Set<string>();
     if (liveIds.length) {
       const m = await tx.execute(sql`
-        SELECT id FROM investors WHERE tenant_id = ${tenantId}::uuid AND is_minor AND id = ANY(${pgArray(liveIds)}::uuid[])
+        SELECT id FROM investors WHERE tenant_id = ${tenantId}::uuid AND (is_minor OR rta_minor_key IS NOT NULL) AND id = ANY(${pgArray(liveIds)}::uuid[])
       `);
       for (const r of m.rows as Array<{ id: string }>) minors.add(String(r.id));
     }

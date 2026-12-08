@@ -102,20 +102,24 @@ type Canonical = { id: string; pan: string | null; dedupPan: boolean; live: bool
 
 /**
  * key → the client each key's rows end up at. `column` is `pan` or
- * `rta_nopan_key`. Preference: live over deleted, a row holding the key itself
+ * `rta_nopan_key`; a `pan` key also finds the adult who was once filed under it
+ * (`rta_minor_key`, a minor given their own PAN at 18). Preference: live over deleted, a row holding the key itself
  * over a merge survivor, the PAN-slot holder, then the oldest.
  */
 async function canonicalBy(tx: Tx, tenantId: string, column: "pan" | "rta_nopan_key", keys: string[]): Promise<Map<string, Canonical>> {
   const out = new Map<string, Canonical>();
   const col = sql.raw(`i.${column}`);
+  const held = column === "pan" ? sql.raw("(VALUES (i.pan), (i.rta_minor_key))") : sql.raw("(VALUES (i.rta_nopan_key))");
   for (const part of chunk([...new Set(keys.filter(Boolean))], 500)) {
+    const wanted = sql.join(part.map((k) => sql`${k}`), sql`, `);
+    const match = column === "pan" ? sql`(${col} IN (${wanted}) OR i.rta_minor_key IN (${wanted}))` : sql`${col} IN (${wanted})`;
     const rows = (await tx.execute(sql`
       WITH RECURSIVE c AS (
-        SELECT ${col} AS key, i.id, i.merged_into_id, i.deleted_at, i.pan, i.dedup_pan,
+        SELECT k.key, i.id, i.merged_into_id, i.deleted_at, i.pan, i.dedup_pan,
                i.dedup_pan AS origin_dedup, i.created_at AS origin_created, 0 AS depth
-          FROM investors i
+          FROM investors i CROSS JOIN LATERAL ${held} AS k(key)
          WHERE i.tenant_id = ${tenantId}::uuid
-           AND ${col} IN (${sql.join(part.map((k) => sql`${k}`), sql`, `)})
+           AND ${match} AND k.key IN (${wanted})
         UNION ALL
         SELECT c.key, s.id, s.merged_into_id, s.deleted_at, s.pan, s.dedup_pan,
                c.origin_dedup, c.origin_created, c.depth + 1
