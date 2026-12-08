@@ -25,7 +25,7 @@ export const HOWTOS: HowTo[] = [
 3. **Risk-profile them** — [Risk Profile](/dashboard/risk-profiles) → new profile. The client confirms with an email OTP at the end and you get a signed PDF.
 4. **Share a proposal** — [Proposals](/dashboard/proposals) → build it, share it, mark it approved once they agree.
 5. **Collect documents & KYC** — request the docs; KYC must be in order before they can transact.
-6. **Convert** — on the lead, hit **Convert**. **PAN is mandatory** (you can also set segment, category and RM). This:
+6. **Convert** — on the lead, hit **Convert to client** (set segment and category; PAN can be added later). Dragging a lead to **Won** on the board asks for the PAN, except for a minor. This:
    • creates the Client from the lead's name / email / phone / city + the PAN you supply,
    • stamps the lead \`converted\` and links it to the new client,
    • fires your welcome / onboarding automations.

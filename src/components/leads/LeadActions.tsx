@@ -16,6 +16,7 @@ import { RmSelector } from "@/components/common/RmSelector";
 import { ProductInterestDialog } from "@/components/leads/ProductInterestDialog";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { buttonClass } from "@/components/ui/button-class";
+import { CONVERT_CLIENT_TYPES, clientTypeForLead } from "@/lib/leads/conversion";
 
 type Props = {
   leadId: string;
@@ -24,6 +25,7 @@ type Props = {
   leadPhone?: string | null;
   currentStage: string;
   alreadyConvertedInvestorId?: string | null;
+  leadType?: string | null;
 };
 
 const ACTIVITY_TYPES = [
@@ -201,6 +203,7 @@ export function LeadActions(props: Props) {
         <ConvertDialog
           leadId={props.leadId}
           leadName={props.leadName}
+          leadType={props.leadType}
           onClose={() => setDialog(null)}
           onDone={(investorId) => router.push(`/dashboard/investors/${investorId}`)}
         />
@@ -653,17 +656,19 @@ export function ScheduleMeetingDialog({
 function ConvertDialog({
   leadId,
   leadName,
+  leadType,
   onClose,
   onDone,
 }: {
   leadId: string;
   leadName: string;
+  leadType?: string | null;
   onClose: () => void;
   onDone: (investorId: string) => void;
 }) {
   const [pan, setPan] = useState("");
   const [segmentTag, setSegmentTag] = useState("Retail");
-  const [investorCategory, setInvestorCategory] = useState("individual");
+  const [investorCategory, setInvestorCategory] = useState<string>(() => clientTypeForLead(leadType));
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -707,7 +712,9 @@ function ConvertDialog({
             className="w-full border rounded-md px-3 py-2 text-sm bg-background font-mono"
           />
           <div className="text-2xs text-muted-foreground mt-1">
-            Leave blank to convert now and capture the PAN from the client's KYC documents later.
+            {investorCategory === "minor"
+              ? "Only the minor's own PAN, not the guardian's. Leave blank if they have none."
+              : "Leave blank to convert now and capture the PAN from the client's KYC documents later."}
           </div>
         </label>
         <div className="grid grid-cols-2 gap-3">
@@ -732,12 +739,7 @@ function ConvertDialog({
               onChange={(e) => setInvestorCategory(e.target.value)}
               className="w-full border rounded-md px-3 py-2 text-sm bg-background"
             >
-              <option value="individual">Individual</option>
-              <option value="huf">HUF</option>
-              <option value="corporate">Corporate</option>
-              <option value="trust">Trust</option>
-              <option value="nri">NRI</option>
-              <option value="minor">Minor</option>
+              {CONVERT_CLIENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
           </label>
         </div>

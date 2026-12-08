@@ -562,6 +562,7 @@ export default async function LeadsPage({
                   : null,
                 intendedAmount: r.lead.intendedAmount ?? null,
                 convertedInvestorId: r.lead.convertedInvestorId ?? null,
+                leadType: r.lead.leadType ?? null,
                 utmParams: r.lead.utmParams ?? null,
               },
               owner: r.owner ?? null,

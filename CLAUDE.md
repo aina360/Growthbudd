@@ -524,6 +524,13 @@ the client page's Overview tab.
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
 
+## Lead → client — PAN and minors (2026-12-08)
+
+Dragging a lead to Won asks for the PAN, **except for a minor** (the dialog's Client type, started from the lead's type;
+`lib/leads/conversion.ts`). The lead page's and the app's Convert already took no PAN. The convert route files a minor as
+Add client does: `is_minor`, Single holding, their own PAN stored `MINOR:<PAN>`; a PAN a client already holds (the
+guardian's) is refused. No guardian is linked at conversion — it is added on the client record.
+
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
 Akshar Invest. The Leads board AND list show the **Owner / Admin** the Tasks module's "By team member" card
