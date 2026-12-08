@@ -1,8 +1,8 @@
 /**
  * "Download client master" — the CRM's PDF of everything it holds on a client
  * (commit 4f8f727e): the Client Master pages (KYC & profile, bank, nominees,
- * referrals, risk profile), portfolio, fixed deposits, cross-sell holdings,
- * review details and notes, plus the optional sections ticked here.
+ * referrals, risk profile), fixed deposits, cross-sell holdings, review details
+ * and notes, plus the optional sections ticked here (Portfolio is one of them).
  *
  *   GET /api/investors/[id]/client-master/summary → { counts, available, name }
  *   GET /api/investors/[id]/client-master/pdf?download=1&include=a,b
@@ -15,9 +15,10 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { downloadAndShare } from "../../lib/download";
 
-export type ClientMasterSection = "meetings" | "serviceRequests" | "tasks" | "emails" | "gifts";
+export type ClientMasterSection = "portfolio" | "meetings" | "serviceRequests" | "tasks" | "emails" | "gifts";
 
-export const CLIENT_MASTER_SECTIONS: Array<{ key: ClientMasterSection; label: string; noun: [string, string] }> = [
+export const CLIENT_MASTER_SECTIONS: Array<{ key: ClientMasterSection; label: string; noun: [string, string]; lead?: string }> = [
+  { key: "portfolio", label: "Portfolio", noun: ["SIP", "SIPs"], lead: "AUM, holdings and " },
   { key: "meetings", label: "Meetings", noun: ["meeting", "meetings"] },
   { key: "serviceRequests", label: "Service requests", noun: ["request", "requests"] },
   { key: "tasks", label: "Tasks", noun: ["task", "tasks"] },

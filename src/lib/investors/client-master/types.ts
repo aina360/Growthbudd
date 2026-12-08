@@ -10,10 +10,14 @@ export type PdfCell = string | { t: string; tone?: "good" | "warn" | "bad" | "mu
 export type PdfKv = { label: string; value: string; span?: 2 | 3 };
 export type PdfTable = { heads: string[]; rows: PdfCell[][]; widths: number[]; align?: Array<"l" | "r">; empty?: string };
 
-export type OptionalKey = "meetings" | "serviceRequests" | "tasks" | "emails" | "gifts";
-export const OPTIONAL_KEYS: OptionalKey[] = ["meetings", "serviceRequests", "tasks", "emails", "gifts"];
+/** The optional sections that are each one table. */
+export type TableKey = "meetings" | "serviceRequests" | "tasks" | "emails" | "gifts";
+export const TABLE_KEYS: TableKey[] = ["meetings", "serviceRequests", "tasks", "emails", "gifts"];
+/** Everything the person can tick. Portfolio has its own layout and sits right after the Client Master pages. */
+export type OptionalKey = "portfolio" | TableKey;
+export const OPTIONAL_KEYS: OptionalKey[] = ["portfolio", ...TABLE_KEYS];
 export const OPTIONAL_LABEL: Record<OptionalKey, string> = {
-  meetings: "Meetings", serviceRequests: "Service requests", tasks: "Tasks", emails: "Emails", gifts: "Gifts",
+  portfolio: "Portfolio", meetings: "Meetings", serviceRequests: "Service requests", tasks: "Tasks", emails: "Emails", gifts: "Gifts",
 };
 
 export type ClientMasterData = {
@@ -38,7 +42,7 @@ export type ClientMasterData = {
   fds: { tiles: Array<{ label: string; value: string }>; table: PdfTable };
   crossSell: { holdings: PdfTable; open: PdfTable; closed: PdfTable };
   review: { schedule: PdfKv[]; last: { facts: PdfKv[]; points: string | null; actions: PdfTable } | null; history: PdfTable };
-  optional: Partial<Record<OptionalKey, { title: string; table: PdfTable }>>;
+  optional: Partial<Record<TableKey, { title: string; table: PdfTable }>>;
   notes: Array<{ by: string; at: string; title: string; text: string }>;
   /** What the viewer's role may include — drives the popup. */
   available: Record<OptionalKey, boolean>;

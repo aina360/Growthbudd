@@ -45,7 +45,7 @@ export function ClientMasterSheet({ id, name, visible, onClose }: { id: string; 
   return (
     <BottomSheet visible={visible} onClose={() => { if (!busy) onClose(); }} title="Client master" scroll>
       <Text variant="caption" tone="muted" style={{ marginBottom: spacing.md }}>
-        Always: client master, portfolio, fixed deposits, cross-sell, review details and notes.
+        Always: client master, fixed deposits, cross-sell, review details and notes.
       </Text>
       <Text variant="label" tone="muted" style={{ letterSpacing: 0.5, marginBottom: spacing.xs }}>ALSO INCLUDE</Text>
       {summary.isLoading ? (
@@ -69,7 +69,7 @@ export function ClientMasterSheet({ id, name, visible, onClose }: { id: string; 
               <Feather name={on ? "check-square" : "square"} size={20} color={on ? palette.brand : palette.muted} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontWeight: fontWeight.medium, color: palette.ink }}>{s.label}</Text>
-                <Text variant="secondary">{ok ? `${n} ${n === 1 ? s.noun[0] : s.noun[1]}` : "Not available for your role"}</Text>
+                <Text variant="secondary">{ok ? `${s.lead ?? ""}${n} ${n === 1 ? s.noun[0] : s.noun[1]}` : "Not available for your role"}</Text>
               </View>
             </Pressable>
           );

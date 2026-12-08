@@ -2,10 +2,10 @@
 
 /**
  * "Download client master" — a row in the client's More menu. Opens a popup that says what
- * is always in the PDF and asks which optional sections to add (Meetings, Service
- * requests, Tasks, Emails, Gifts), with the record count of each, then downloads the PDF
- * from GET /api/investors/[id]/client-master/pdf. A section the person's role cannot see is
- * shown greyed with the reason and is never sent.
+ * is always in the PDF and asks which optional sections to add (Portfolio, Meetings,
+ * Service requests, Tasks, Emails, Gifts), with the record count of each, then downloads the
+ * PDF from GET /api/investors/[id]/client-master/pdf. Nothing optional is ticked to begin
+ * with. A section the person's role cannot see is shown greyed with the reason and is never sent.
  */
 
 import { useState } from "react";
@@ -14,9 +14,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { buttonClass } from "@/components/ui/button-class";
 import { notify } from "@/components/ui/Toast";
 
-type OptionalKey = "meetings" | "serviceRequests" | "tasks" | "emails" | "gifts";
+type OptionalKey = "portfolio" | "meetings" | "serviceRequests" | "tasks" | "emails" | "gifts";
 
 const SECTIONS: Array<{ key: OptionalKey; label: string; hint: (n: number) => string }> = [
+  { key: "portfolio", label: "Portfolio", hint: (n) => `AUM, SIP book, holdings, asset allocation and ${n} SIP${n === 1 ? "" : "s"}` },
   { key: "meetings", label: "Meetings", hint: (n) => `${n} meeting${n === 1 ? "" : "s"} with date, type, RM, status and notes` },
   { key: "serviceRequests", label: "Service requests", hint: (n) => `${n} request${n === 1 ? "" : "s"} with service ID, status and handler` },
   { key: "tasks", label: "Tasks", hint: (n) => `${n} task${n === 1 ? "" : "s"} with due date, assignee and status` },
@@ -96,7 +97,7 @@ export function ClientMasterDownload({ investorId, name, triggerClassName }: { i
 
           <div className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Always included</div>
           <div className="mt-1.5 rounded-lg border border-border bg-secondary/40 p-3 text-sm">
-            <div className="font-medium">Client Master · Portfolio · Fixed deposits · Cross-sell holdings · Review details · Notes</div>
+            <div className="font-medium">Client Master · Fixed deposits · Cross-sell holdings · Review details · Notes</div>
             <div className="mt-0.5 text-xs text-muted-foreground">KYC &amp; profile, bank, nominees, referrals and the risk profile are on the Client Master pages. Notes are on the last page.</div>
           </div>
 

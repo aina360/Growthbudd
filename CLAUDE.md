@@ -607,16 +607,18 @@ fold a whole duplicate record away use Merge Clients (`mergeInvestors`).
 
 ## Client master PDF (2026-11-25)
 
-Client page → More → **Download client master** (`ClientMasterDownload.tsx`): a popup says what is always in the
-PDF and offers the optional sections (Meetings, Service requests, Tasks, Emails, Gifts) with their record counts
-(`GET /api/investors/[id]/client-master/summary`); **Download PDF** is
-`GET /api/investors/[id]/client-master/pdf?include=meetings,tasks…&download=1`. Code `lib/investors/client-master/`:
+Client page → More → **Download client master** (`ClientMasterDownload.tsx`; the mobile app has the same sheet):
+a popup says what is always in the PDF and offers the optional sections (Portfolio, Meetings, Service requests, Tasks,
+Emails, Gifts) with their record counts, none ticked to begin with (`GET /api/investors/[id]/client-master/summary`);
+**Download PDF** is `GET /api/investors/[id]/client-master/pdf?include=portfolio,tasks…&download=1`. Code `lib/investors/client-master/`:
 `types.ts` (pure shapes), `load.ts` (data — the ONLY place that reads the database), `render.ts` (pdf-lib layout, same
 fonts / letterhead as the portfolio statement).
 
 - **Page order**: Client Master (KYC & profile, bank, nominees, joint holder, referrals, risk profile — flows over as many
-  pages as it needs) → Portfolio → Fixed deposits → Cross-sell holdings → Review details → each ticked optional section
+  pages as it needs) → Portfolio (if ticked) → Fixed deposits → Cross-sell holdings → Review details → each ticked section
   (one section each) → **Notes, always last**. A table repeats its heading row across pages.
+- **Portfolio is opt-in** (the firm's request, 2026-12-08): unticked, the PDF carries none of the client's investment
+  figures — no holdings or SIPs, no AUM / SIP book tiles on page one, no lifetime inflow / outflow.
 - **Look**: the shared PDF font (`embedPdfFonts`, DejaVu Sans) — the firm asked for the font NOT to change (a switch to Inter was
   tried and reverted 2026-11-25; do not retry). Sections are `SECTION_GAP` apart; a table has a 22pt heading band and rows
   with their own padding and a rule at each row's bottom edge (never through the next row's text); an empty table is one quiet box,

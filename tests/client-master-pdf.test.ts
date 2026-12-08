@@ -1,6 +1,6 @@
 /**
- * The client master PDF (2026-11-25): Client Master → Portfolio → Fixed deposits → Cross-sell → Review details,
- * then ONLY the optional sections the person ticked, then Notes. These render the real layout from plain data
+ * The client master PDF (2026-11-25): Client Master → Portfolio (only when ticked, 2026-12-08) → Fixed deposits →
+ * Cross-sell → Review details, then ONLY the other optional sections the person ticked, then Notes. These render the real layout from plain data
  * (no database) and keep the page structure from drifting.
  */
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { renderClientMasterPdf } from "@/lib/investors/client-master/render";
-import { OPTIONAL_KEYS, type ClientMasterData, type PdfTable } from "@/lib/investors/client-master/types";
+import { OPTIONAL_KEYS, TABLE_KEYS, type ClientMasterData, type PdfTable } from "@/lib/investors/client-master/types";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const kv = (label: string, value: string) => ({ label, value });
@@ -33,12 +33,12 @@ function sample(optional: ClientMasterData["optional"], noteCount = 1): ClientMa
     review: { schedule: [kv("Review frequency", "Half yearly")], last: null, history: table() },
     optional,
     notes: Array.from({ length: noteCount }, () => ({ by: "RM", at: "12 Nov 2026", title: "Note", text: "A note about the client." })),
-    available: { meetings: true, serviceRequests: true, tasks: true, emails: true, gifts: true },
+    available: { portfolio: true, meetings: true, serviceRequests: true, tasks: true, emails: true, gifts: true },
   };
 }
 
 const all: ClientMasterData["optional"] = Object.fromEntries(
-  OPTIONAL_KEYS.map((k) => [k, { title: `${k} (0)`, table: table() }]),
+  TABLE_KEYS.map((k) => [k, { title: `${k} (0)`, table: table() }]),
 );
 
 async function pages(d: ClientMasterData): Promise<number> {
@@ -47,18 +47,18 @@ async function pages(d: ClientMasterData): Promise<number> {
   return (await PDFDocument.load(bytes)).getPageCount();
 }
 
-// The Client Master section is two pages (identity … risk profile flow over), then one page each for
-// portfolio, fixed deposits, cross-sell, review details and notes.
+// With the portfolio ticked: the Client Master section is two pages (identity … risk profile flow over), then
+// one page each for portfolio, fixed deposits, cross-sell, review details and notes.
 const BASE = 7;
 
 describe("client master PDF layout", () => {
-  it("renders the always-included pages: master, portfolio, fixed deposits, cross-sell, review, notes", async () => {
+  it("renders master, portfolio, fixed deposits, cross-sell, review and notes", async () => {
     expect(await pages(sample({}))).toBe(BASE);
   });
 
   it("adds exactly one page for each optional section that was asked for, before the notes", async () => {
     expect(await pages(sample({ meetings: all.meetings }))).toBe(BASE + 1);
-    expect(await pages(sample(all))).toBe(BASE + OPTIONAL_KEYS.length);
+    expect(await pages(sample(all))).toBe(BASE + TABLE_KEYS.length);
   });
 
   it("a long table or a long notes list continues on more pages instead of being cut", async () => {
@@ -67,7 +67,7 @@ describe("client master PDF layout", () => {
     expect(await pages(long)).toBeGreaterThan(BASE + 2);
   });
 
-  it("a client with no portfolio rights gets no Portfolio page", async () => {
+  it("without the portfolio (not ticked, or no right to it) there is no Portfolio page", async () => {
     expect(await pages({ ...sample({}), portfolio: null })).toBe(BASE - 1);
   });
 });
@@ -83,7 +83,20 @@ describe("the route and the popup stay wired", () => {
   it("the loader never loads an optional section the viewer's role cannot see", () => {
     const load = read("src/lib/investors/client-master/load.ts");
     expect(load).toContain("const want = (k: OptionalKey) => include.includes(k) && available[k];");
-    for (const k of ["meetings", "serviceRequests", "tasks", "emails", "gifts"]) expect(load).toContain(`want("${k}")`);
+    for (const k of OPTIONAL_KEYS) expect(load).toContain(`want("${k}")`);
+  });
+
+  it("the portfolio is a tick box, off to begin with, on the web and in the app", () => {
+    expect(OPTIONAL_KEYS[0]).toBe("portfolio");
+    const popup = read("src/components/investors/ClientMasterDownload.tsx");
+    expect(popup).toContain(`{ key: "portfolio", label: "Portfolio"`);
+    expect(popup).not.toContain("Client Master · Portfolio");
+    expect(popup).toContain("useState<Set<OptionalKey>>(new Set())");
+    expect(read("mobile/src/features/investors/client-master.ts")).toContain(`{ key: "portfolio", label: "Portfolio"`);
+    // no investment figure reaches the PDF unless it was asked for
+    const load = read("src/lib/investors/client-master/load.ts");
+    expect(load).toContain("aum: withPortfolio && showAum");
+    expect(load).toContain("sipBook: withPortfolio && showSip");
   });
 
   it("keeps the shared PDF font (the firm asked for no font change) and draws table rules between rows, not through them", () => {

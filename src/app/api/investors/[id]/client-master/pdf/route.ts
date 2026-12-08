@@ -1,10 +1,11 @@
 import { handleApiError } from "@/lib/api/error-handler";
 /**
- * GET /api/investors/[id]/client-master/pdf?include=meetings,serviceRequests,tasks,emails,gifts&download=1
+ * GET /api/investors/[id]/client-master/pdf?include=portfolio,meetings,serviceRequests,tasks,emails,gifts&download=1
  *
  * The client master as one PDF: Client Master (KYC & profile, nominees, referrals, risk
- * profile), portfolio, fixed deposits, cross-sell holdings, review details, the optional
- * sections named in `include` (only those the viewer's role may see), then notes.
+ * profile), fixed deposits, cross-sell holdings, review details, then notes. The portfolio
+ * and the record sections are in it only when named in `include`, and only those the
+ * viewer's licence / role may see.
  * Same access as the client page; the download is audited because it carries personal data.
  */
 
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           action: "investor.client_master_downloaded",
           entityType: "investor",
           entityId: id,
-          after: { sections: OPTIONAL_KEYS.filter((k) => loaded.optional[k]) },
+          after: { sections: OPTIONAL_KEYS.filter((k) => (k === "portfolio" ? loaded.portfolio : loaded.optional[k])) },
           piiAccessed: { source: "client_master_pdf", fields: ["pan", "dob", "contact", "address", "bank", "nominees", "risk_profile"] },
         });
         return loaded;

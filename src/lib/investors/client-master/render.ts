@@ -2,10 +2,10 @@
  * Client master PDF — the layout. SERVER-ONLY, pure pdf-lib (same stack, fonts and
  * letterhead as the portfolio statement). The data comes from ./load.ts.
  *
- * Page order: Client Master (flows over as many pages as it needs) → Portfolio →
- * Fixed deposits → Cross-sell holdings → Review details → [Meetings · Service
- * requests · Tasks · Emails · Gifts — only the ones asked for, one section each]
- * → Notes, always last. A section that runs past a page continues under the slim
+ * Page order: Client Master (flows over as many pages as it needs) → [Portfolio —
+ * only when asked for] → Fixed deposits → Cross-sell holdings → Review details →
+ * [Meetings · Service requests · Tasks · Emails · Gifts — only the ones asked for,
+ * one section each] → Notes, always last. A section that runs past a page continues under the slim
  * "(continued)" header, and a table repeats its heading row.
  */
 
@@ -13,7 +13,7 @@ import { PDFDocument, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib"
 import { drawContinuationHeader, drawPageNumbers, drawReportHeader } from "@/lib/pdf/report-header";
 import { embedPdfFonts, pdfSanitize } from "@/lib/pdf/fonts";
 import { embedLogo, hexToRgb } from "@/lib/finance/valuation-pdf";
-import { OPTIONAL_KEYS, type ClientMasterData, type PdfCell, type PdfKv, type PdfTable } from "./types";
+import { TABLE_KEYS, type ClientMasterData, type PdfCell, type PdfKv, type PdfTable } from "./types";
 
 const INK: RGB = rgb(0.06, 0.09, 0.16);
 const SLATE: RGB = rgb(0.2, 0.255, 0.333);
@@ -295,15 +295,17 @@ export async function renderClientMasterPdf(d: ClientMasterData): Promise<Buffer
   /* ───────────── 1 · CLIENT MASTER ───────────── */
   startSection("Client Master", "KYC, profile, nominees, referrals and risk profile");
 
-  // Hero line: type · status · since · branch, and the headline figures.
+  // Hero line: type · status · since · branch, and the headline figures when the portfolio was asked for.
   page.drawText(san(`${d.client.typeLabel}  -  ${d.client.status}${d.client.since ? `  -  Client since ${d.client.since}` : ""}${d.client.branch ? `  -  ${d.client.branch}` : ""}`), { x: M, y: y + 6, size: 8.5, font, color: MUTED });
   y -= 8;
   const money = (n: number | null) => (n == null ? "-" : `${rupeeOk ? "₹" : "Rs "}${Math.round(n).toLocaleString("en-IN")}`);
-  tiles([
-    { label: "Current AUM", value: money(d.client.aum) },
-    { label: "SIP book (monthly)", value: money(d.client.sipBook) },
-    { label: "Family", value: d.client.family ?? "Not mapped to a family" },
-  ]);
+  if (d.portfolio) {
+    tiles([
+      { label: "Current AUM", value: money(d.client.aum) },
+      { label: "SIP book (monthly)", value: money(d.client.sipBook) },
+      { label: "Family", value: d.client.family ?? "Not mapped to a family" },
+    ]);
+  }
 
   group("Identity"); kvGrid(d.master.identity);
   group("Contact"); kvGrid(d.master.contact);
@@ -363,7 +365,7 @@ export async function renderClientMasterPdf(d: ClientMasterData): Promise<Buffer
   group("Review history"); table(d.review.history);
 
   /* ───────────── 6 · OPTIONAL SECTIONS ───────────── */
-  for (const key of OPTIONAL_KEYS) {
+  for (const key of TABLE_KEYS) {
     const sec = d.optional[key];
     if (!sec) continue;
     const label = key === "serviceRequests" ? "Service Requests" : key.charAt(0).toUpperCase() + key.slice(1);

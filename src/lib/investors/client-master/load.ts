@@ -4,9 +4,12 @@
  *
  * Everything the client page shows about a person, in the order the PDF prints it:
  * the Client Master pages (KYC & profile, bank, nominees, referrals, risk profile),
- * the portfolio, fixed deposits, cross-sell holdings, review details, and — only when
- * the person asked for them — meetings, service requests, tasks, emails and gifts.
- * Notes come last.
+ * the portfolio (only when asked for), fixed deposits, cross-sell holdings, review
+ * details, and — again only when asked for — meetings, service requests, tasks, emails
+ * and gifts. Notes come last.
+ *
+ * Without "portfolio" the PDF carries none of the client's investment figures: no
+ * holdings or SIPs, no AUM / SIP book on the first page, no lifetime inflow / outflow.
  *
  * A field the viewer's licence does not show (PAN, mobile, bank …) is left out the
  * same way the client page leaves it out (`isFieldAllowed`), and an optional
@@ -83,6 +86,20 @@ const ANSWER_CAP = 12;
 
 /* ───────────────────────────── loader ───────────────────────────── */
 
+/** What this viewer may include: their licence for the portfolio, their role for the records. */
+function availableSections(session: SessionUser, license: Awaited<ReturnType<typeof loadTenantLicense>>): Record<OptionalKey, boolean> {
+  const has = (cap: Parameters<typeof can>[1]) => can(session.roles, cap, session.permissions);
+  const show = (f: string) => isFieldAllowed(license, "investor", f);
+  return {
+    portfolio: show("aum") || show("active_sip_amount") || show("sip"),
+    meetings: has("review_meeting.manage.all") || has("review_meeting.manage.assigned"),
+    serviceRequests: has("service_request.view.all") || has("service_request.view.assigned") || has("service_request.manage"),
+    tasks: has("task.view.all") || has("task.view.assigned"),
+    emails: true,
+    gifts: true,
+  };
+}
+
 export async function loadClientMaster(
   tx: Tx,
   session: SessionUser,
@@ -106,13 +123,7 @@ export async function loadClientMaster(
   const showAum = show("aum");
   const showSip = show("active_sip_amount") || show("sip");
 
-  const available: Record<OptionalKey, boolean> = {
-    meetings: can(session.roles, "review_meeting.manage.all", session.permissions) || can(session.roles, "review_meeting.manage.assigned", session.permissions),
-    serviceRequests: can(session.roles, "service_request.view.all", session.permissions) || can(session.roles, "service_request.view.assigned", session.permissions) || can(session.roles, "service_request.manage", session.permissions),
-    tasks: can(session.roles, "task.view.all", session.permissions) || can(session.roles, "task.view.assigned", session.permissions),
-    emails: true,
-    gifts: true,
-  };
+  const available = availableSections(session, license);
   const want = (k: OptionalKey) => include.includes(k) && available[k];
 
   const nameOf = async (table: "users" | "branches" | "families", id: string | null | undefined): Promise<string | null> => {
@@ -197,9 +208,12 @@ export async function loadClientMaster(
          kv("Birth place", inv.secondHolderBirthPlace), kv("Mother's name", inv.secondHolderMotherName), kv("Marital status", inv.secondHolderMaritalStatus)]
       : null;
 
+  const withPortfolio = want("portfolio");
   const lifetime: PdfKv[] = [
-    kv("Lifetime inflow", show("lifetime_inflow") ? inr(inv.lifetimeInflow) : null),
-    kv("Lifetime outflow", show("lifetime_inflow") ? inr(inv.lifetimeOutflow) : null),
+    ...(withPortfolio ? [
+      kv("Lifetime inflow", show("lifetime_inflow") ? inr(inv.lifetimeInflow) : null),
+      kv("Lifetime outflow", show("lifetime_inflow") ? inr(inv.lifetimeOutflow) : null),
+    ] : []),
     kv("Last transaction", inv.lastTransactionAt ? fmtD(inv.lastTransactionAt) : "Never"),
     kv("Client status", words(inv.status)),
   ];
@@ -267,8 +281,8 @@ export async function loadClientMaster(
 
   /* ── Portfolio ── */
   let portfolio: ClientMasterData["portfolio"] = null;
-  const sipRows = await tx.select().from(sips).where(and(eq(sips.tenantId, tenantId), eq(sips.investorId, investorId))).orderBy(desc(sips.startDate));
-  if (showAum || showSip) {
+  if (withPortfolio) {
+    const sipRows = await tx.select().from(sips).where(and(eq(sips.tenantId, tenantId), eq(sips.investorId, investorId))).orderBy(desc(sips.startDate));
     const v = await valueInvestor(tx, investorId);
     const open = v.holdings.filter((h) => (h.currentValue ?? 0) > 0 || h.netUnits > 0);
     const byClass = new Map<string, number>();
@@ -495,7 +509,7 @@ export async function loadClientMaster(
     client: {
       name: inv.name, pan, status: words(inv.status), typeLabel: inv.investorCategory ? clientTypeLabel(inv.investorCategory) : "Client",
       since: inv.onboardedAt ? fmtD(inv.onboardedAt) : null, rm: rmName, branch: branchName, family: familyName,
-      aum: showAum ? Number(inv.aum ?? 0) : null, sipBook: showSip ? Number(inv.activeSipAmount ?? 0) : null,
+      aum: withPortfolio && showAum ? Number(inv.aum ?? 0) : null, sipBook: withPortfolio && showSip ? Number(inv.activeSipAmount ?? 0) : null,
     },
     master: { identity, contact, profile, compliance, bank, secondHolder, lifetime },
     nominees, referrals, risk, portfolio, fds, crossSell, review, optional, notes, available,
@@ -522,20 +536,13 @@ export async function countClientMasterSections(
   const tenantId = session.tenantId;
   const n = async (q: ReturnType<typeof sql>): Promise<number> => Number(((await tx.execute(q)).rows[0] as { n?: number } | undefined)?.n ?? 0);
   const counts: Record<OptionalKey, number> = {
+    portfolio: await n(sql`SELECT count(*)::int AS n FROM sips WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid`),
     meetings: await n(sql`SELECT count(*)::int AS n FROM review_meetings WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid`),
     serviceRequests: await n(sql`SELECT count(*)::int AS n FROM service_requests WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid`),
     tasks: await n(sql`SELECT count(*)::int AS n FROM tasks WHERE tenant_id = ${tenantId}::uuid AND (related_investor_id = ${investorId}::uuid OR (subject_type = 'investor' AND subject_id = ${investorId}::uuid))`),
     emails: await n(sql`SELECT count(*)::int AS n FROM communications WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid AND channel = 'email'`),
     gifts: await n(sql`SELECT count(*)::int AS n FROM client_gifts WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid`),
   };
-  const roles = session.roles;
-  const p = session.permissions;
-  const available: Record<OptionalKey, boolean> = {
-    meetings: can(roles, "review_meeting.manage.all", p) || can(roles, "review_meeting.manage.assigned", p),
-    serviceRequests: can(roles, "service_request.view.all", p) || can(roles, "service_request.view.assigned", p) || can(roles, "service_request.manage", p),
-    tasks: can(roles, "task.view.all", p) || can(roles, "task.view.assigned", p),
-    emails: true,
-    gifts: true,
-  };
+  const available = availableSections(session, await loadTenantLicense(tenantId, session.roles));
   return { counts, available, name: inv.name };
 }
