@@ -4,7 +4,7 @@
 this register. The NDA lists the providers; this file records what each one receives,
 where, for how long, and when we last checked. Change it in a pull request, so every
 change is dated and reviewed. Any NEW provider of Client Data, or a provider moving data
-outside India for the first time, needs the notice period in NDA clause 7.3 before it
+outside India for the first time, needs the notice period in NDA clause 7.2 before it
 goes live.
 
 | | |
@@ -52,7 +52,7 @@ the NDA is signed with a firm.
 3. **The AI provider must stay Anthropic while the NDA names it.** The platform can also
    be pointed at Google or OpenAI (Aina Admin → AI settings, or `AI_PROVIDER` /
    `*_API_KEY` env vars; with no setting and only a Gemini key it picks Google). Switching
-   is a change of sub-processor: notice under clause 7.3 and a new register version
+   is a change of sub-processor: notice under clause 7.2 and a new register version
    first. **To verify now**: production's AI setting is Anthropic.
 4. A firm's saved keys, tokens and passwords are erased when it disconnects an
    integration, and all of them at once when the firm is cancelled or deleted
