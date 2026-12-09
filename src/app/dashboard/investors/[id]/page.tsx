@@ -419,7 +419,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         convertedAum: r.converted_aum != null ? Number(r.converted_aum) : null,
       })), ...directReferrals
         // A client already on the hand-kept list (picked from Clients) is shown there, not twice.
-        .filter((d) => !((inv.referrals as any[]) ?? []).some((m) => m?.kind === "client" && m?.refId === d.id))
+        .filter((d) => !(inv.referrals ?? []).some((m) => m.kind === "client" && m.refId === d.id))
         .map((d): ReferredLead => ({
         id: d.id, name: d.name, stage: null, createdAt: null, convertedAt: null,
         convertedInvestorId: d.id, convertedName: d.name, convertedAum: d.aum, direct: true,

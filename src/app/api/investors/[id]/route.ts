@@ -584,7 +584,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (referredBy) await moveReferrerOnSourceLeads(tx, session.tenantId, id, referredBy);
       // Clients picked under Referrals are referred BY this client (and un-tagged when taken off).
       if (parse.data.referrals !== undefined) {
-        await syncReferralLinks(tx, session, { id, name: String((after[0] as any)?.name ?? before.name) }, (before as any).referrals, parse.data.referrals);
+        await syncReferralLinks(tx, session, { id, name: after[0]?.name ?? before.name }, before.referrals, parse.data.referrals);
       }
       if (leftMinorKey) {
         await tx.execute(sql`UPDATE investors SET rta_minor_key = ${leftMinorKey} WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid`);
