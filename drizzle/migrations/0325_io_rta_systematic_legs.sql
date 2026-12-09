@@ -16,6 +16,13 @@
 -- Only type and direction change; status, amounts and reversal links stay.
 -- Rows with no nature (the CAMS daily files since 1 Dec, whose TRXN_NATUR
 -- column was not read) are corrected by re-importing those files.
+--
+-- The first deploy (2026-12-09) hit the migrate role's statement timeout on
+-- these UPDATEs (~40,000 rows) and rolled back whole; the timeouts below are
+-- for this transaction only, and finite on purpose.
+
+SET LOCAL statement_timeout = '10min';
+SET LOCAL lock_timeout = '30s';
 
 SELECT set_config('app.is_platform_admin', 'true', true);
 
