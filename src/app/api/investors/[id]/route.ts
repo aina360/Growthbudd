@@ -31,7 +31,7 @@ import { healthFields } from "@/lib/investors/health";
 import { computeNextReview } from "@/lib/investors/review-cadence";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
-import { moveReferrerOnSourceLeads, referredByEdit } from "@/lib/investors/referred-by";
+import { moveReferrerOnSourceLeads, referredByEdit, syncReferralLinks } from "@/lib/investors/referred-by";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
@@ -582,6 +582,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       await getClientHealth(tx, session.tenantId, id);
 
       if (referredBy) await moveReferrerOnSourceLeads(tx, session.tenantId, id, referredBy);
+      // Clients picked under Referrals are referred BY this client (and un-tagged when taken off).
+      if (parse.data.referrals !== undefined) {
+        await syncReferralLinks(tx, session, { id, name: String((after[0] as any)?.name ?? before.name) }, (before as any).referrals, parse.data.referrals);
+      }
       if (leftMinorKey) {
         await tx.execute(sql`UPDATE investors SET rta_minor_key = ${leftMinorKey} WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid`);
       }

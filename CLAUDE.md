@@ -558,6 +558,10 @@ the client page shows **Referred By** under Referrals (`ReferredBySection`): ano
 - A lead's source "Client Referral" stores `leads.referred_by_investor_id`, so it lists under that client's Referrals;
   **both** conversion paths (convert route, workflow `convert_lead`) pass it to the new client (`referrerFromLead`).
 - Referrals also lists clients mapped by hand on their own record (once, even when a lead already shows them).
+- **A client picked under Referrals is referred BY the picker** (2026-12-09, `syncReferralLinks`, run by the client POST / PATCH when
+  `referrals` is saved; migration 0330 backfilled saved picks): the picked client's Referred By is set only while blank (an existing
+  referrer is never replaced) and only for a client the editor can open; taking them off the list clears it while it still points here.
+  Such a client shows once, in the manual list, not again as "Mapped on their record".
 - Correcting a client's referrer moves it on the lead they came from. A merge carries both directions; erasing the
   referrer clears the link (foreign key), the name stays.
 
