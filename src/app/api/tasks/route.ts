@@ -14,6 +14,8 @@ import { assertAssigneeInBranch, assertMobileAssignee, assertMobileSubjects } fr
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { tasks, users, investors, leads, POLICY_TYPES } from "@/db/schema";
 import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-business";
+import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
+import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { REQUEST_TYPE_BY_KEY } from "@/lib/tasks/request-types";
 import { investorScopeSql } from "@/lib/investors/access";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
@@ -489,6 +491,19 @@ export async function POST(req: NextRequest) {
         after: { title: body.title, type: body.type, assigneeId, priority: body.priority } as any,
         ...meta,
       });
+
+      // Created already completed / cancelled: what completing or cancelling it
+      // in Tasks does (tasks/[id] PATCH) — a booked entry is confirmed (its SIPs
+      // join the SIP book) or cancelled, and a recurring task carries its
+      // series on.
+      if (body.status === "completed" || body.status === "cancelled") {
+        const [row] = await tx.select().from(tasks).where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId))).limit(1);
+        if (row) {
+          const ctx = { tenantId: session.tenantId, userId: session.userId, clientMeta: meta };
+          await syncTaskBusinessEntry(tx, ctx, row, body.status);
+          if (body.status === "completed") await spawnNextOccurrence(tx, row, session.userId, meta);
+        }
+      }
 
       // Notify the assignee when someone *else* assigns them a task (no self-ping).
       if (assigneeId !== session.userId) {

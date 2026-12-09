@@ -25,6 +25,8 @@ import { recordAudit } from "@/lib/audit";
 import { loadFamilySettings } from "@/lib/families/master";
 import { recomputeFamilyHealth } from "@/lib/families/health-persist";
 import { onClientFamilyMapped } from "@/lib/families/journey";
+import { applyHeadRmToMembers } from "@/lib/families/head-rm";
+import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 import { loadClientMatcher, stampZohoIds } from "./client-match";
 import { planFamilies } from "./family-groups";
 import { headFamily, type ImportActor } from "./run-contacts";
@@ -135,6 +137,13 @@ export async function importZohoFamilies(
             if (w.family_id === familyId) result.alreadyInFamily++;
             else note("Member is already in another family (left there)", 1, head.name, w.name);
           }
+        }
+        if (linked.length) {
+          // Mapped into a family: the head's RM (lib/families/head-rm.ts), and the
+          // head's address and the family's review frequency
+          // (lib/families/shared-details.ts) — as every other mapping path.
+          await applyHeadRmToMembers(sp, { tenantId: actor.tenantId, familyId, onlyInvestorIds: linked, actorUserId: actor.userId, reason: "mapped_to_family" });
+          await applyFamilySharedDetails(sp, { tenantId: actor.tenantId, familyId, onlyInvestorIds: linked, actorUserId: actor.userId, reason: "mapped_to_family" });
         }
         for (const id of linked) await onClientFamilyMapped(sp, actor.tenantId, id);
         await recomputeFamilyHealth(sp, familyId, opts.now ?? new Date());

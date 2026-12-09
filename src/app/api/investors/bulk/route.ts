@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
         const result = await withTenant(session.tenantId, async (tx) => {
           const visible = await inScope(tx, ids ?? []);
           if (visible.length === 0) throw new BulkFieldError("None of the selected clients are in your book.");
-          const r = await applyBulkField(tx, { tenantId: session.tenantId, ids: visible, field: parsed.data.field!, value });
+          const r = await applyBulkField(tx, { tenantId: session.tenantId, ids: visible, field: parsed.data.field!, value, actorUserId: session.userId });
           await recordAudit(tx, {
             tenantId: session.tenantId,
             actorUserId: session.userId,
@@ -143,12 +143,14 @@ export async function POST(req: NextRequest) {
             // Every client's previous value, so a mistaken mass update can be
             // traced and put back.
             before: { field: parsed.data.field, values: r.before },
-            after: { field: parsed.data.field, value: r.value, count: r.updated, ids: ids ?? [] },
+            after: { field: parsed.data.field, value: r.value, count: r.updated, skippedFamilyOwned: r.skipped, ids: ids ?? [] },
             ...meta,
           });
           return r;
         });
-        return NextResponse.json({ ok: true, updated: result.updated });
+        // `skipped`: family members whose family owns the field (its review
+        // frequency, the head's address) — left as the family has them.
+        return NextResponse.json({ ok: true, updated: result.updated, skipped: result.skipped });
       } catch (e) {
         if (e instanceof BulkFieldError) return NextResponse.json({ error: e.message }, { status: 400 });
         throw e;

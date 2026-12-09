@@ -206,6 +206,26 @@ export async function registerEntrySips(tx: Tx, ctx: Ctx, entryId: string): Prom
 }
 
 /**
+ * An entry moved from draft to counted (confirmed / emailed) anywhere but its
+ * task — the entry page, bulk status, the email send — registers its SIPs, as
+ * the task's completion would. A task-booked draft waits for this; once it is
+ * past draft the task's own completion does nothing more, so without it the
+ * SIP never reached the SIP book. Idempotent (registerEntrySips runs once per
+ * entry).
+ */
+export async function onEntryCounted(
+  tx: Tx,
+  ctx: Ctx,
+  entryId: string,
+  beforeStatus: string | null | undefined,
+  afterStatus: string | null | undefined,
+): Promise<void> {
+  if (beforeStatus !== "draft") return;
+  if (afterStatus !== "confirmed" && afterStatus !== "emailed") return;
+  await registerEntrySips(tx, ctx, entryId);
+}
+
+/**
  * Keep a task-created Business entry in step with its task:
  *   completed → a draft entry becomes confirmed and its SIPs are registered;
  *   cancelled / moved to Trash → the entry is cancelled (out of every report);

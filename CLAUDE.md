@@ -3276,6 +3276,17 @@ never raise it.
 - **Compliance is not optional.** Every outbound passes through the gate. No bypass flag exists.
 - **Use the UI primitives.** See "The UI system" above. A new hand-rolled button, table or empty-state string is a regression.
 - **No native dialogs.** `window.confirm` / `window.alert` / `window.prompt` are banned in app code — use `confirmDialog()` / `notify` / `promptDialog()`.
+- **A state change does the same thing on every path** (audit of 2026-12-08).
+  When a status, stage or date has side effects — a meeting completed, a
+  lead's stage, a ticket closed, a client made inactive, an entry confirmed —
+  they live in ONE helper (`applyMeetingCompleted`, `transitionTo`,
+  `applyInactive`, `onEntryCounted`, `onProductBooked`,
+  `cancelOpportunityInflow`, `recordLeadContact`, `afterRuleFieldUpdate`), and
+  every path that makes the change calls it: create-as-done, edit, bulk, the
+  Excel / Zoho / RTA imports, mobile, macros and workflow rules. A raw
+  `UPDATE … SET status` / `SET stage` is how a client stayed "review due" after
+  their meeting. Dates move forward only; a person's choice (a member's RM) is
+  never re-applied by a later import.
 - **Never put a backtick inside a `sql\`…\`` template**, including in a `--` comment. It closes the JS literal, and the error you get names a SQL identifier ("Expected `)` but found `follow_up_task_created`"), which sends you looking at the query instead of the quoting. Write the column name bare.
 - **A server component cannot CALL a function exported from a `"use client"` module.** It fails only at runtime, never in `tsc`. Helpers meant for both sides live in a plain module and are re-exported from the client one — `humanise` in `@/lib/format`, `buttonClass` in `@/components/ui/button-class`.
 

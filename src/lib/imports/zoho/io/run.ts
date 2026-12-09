@@ -94,7 +94,7 @@ export async function importIoModule(actor: ImportActor, module: IoModule, recor
 async function runClaimSheet(actor: ImportActor, rows: SheetClaim[], opts: Opts): Promise<IoResult> {
   const now = opts.now ?? new Date();
   const run = async (tx: Tx): Promise<IoResult> => {
-    const r = await importClaimSheet(tx, actor.tenantId, rows, now);
+    const r = await importClaimSheet(tx, actor.tenantId, rows, now, actor.userId);
     const result: IoResult = {
       dryRun: opts.dryRun, module: "IO_Claim_Sheet", totalRows: rows.length, created: r.created, updated: r.updated, already: 0,
       skippedByReason: [],
@@ -197,6 +197,16 @@ async function runOwn(actor: ImportActor, module: "IO_Insurance" | "IO_Claims" |
               updated_at = CASE WHEN updated_at = created_at THEN created_at ELSE updated_at END
              WHERE id = ${have.id}::uuid AND tenant_id = ${actor.tenantId}::uuid
           `);
+          // A status the refill moves is dated like an edit on the policy page:
+          // lost business and retention read it from this audit row.
+          if (change.status && change.status !== have.status) {
+            await recordAudit(tx, {
+              tenantId: actor.tenantId, actorUserId: actor.userId, action: "insurance.update",
+              entityType: "insurance_policy", entityId: have.id,
+              before: { status: have.status },
+              after: { status: change.status, lapseReason: change.lapseReason, source: "zoho_refill" },
+            });
+          }
           result.updated++;
           continue;
         }
@@ -407,6 +417,12 @@ async function runOwn(actor: ImportActor, module: "IO_Insurance" | "IO_Claims" |
                  remarks = ${[p.remarks, note].filter(Boolean).join(" ")}
            WHERE id = ${p.id}::uuid AND tenant_id = ${actor.tenantId}::uuid
         `);
+        await recordAudit(tx, {
+          tenantId: actor.tenantId, actorUserId: actor.userId, action: "insurance.update",
+          entityType: "insurance_policy", entityId: p.id,
+          before: { status: "lapsed" },
+          after: { status: "matured", source: "zoho_refill" },
+        });
         result.updated++;
       }
       result.notes.push("Only policies still carrying the Zoho import's own lapse reason were looked at; a lapsed policy the client did not renew stays lapsed.");

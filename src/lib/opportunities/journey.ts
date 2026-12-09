@@ -57,6 +57,7 @@
  * (or, later, by named automations).
  */
 
+import { cancelOpportunityInflow } from "./inflow";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { clientOpportunities, eventsOutbox, tasks, type ClientOpportunity, type NeedsAnalysis } from "@/db/schema";
@@ -741,6 +742,10 @@ async function closeOpportunity(
        AND (meta ->> 'opportunityId' = ${opp.id} OR meta ->> 'opportunityStepOf' = ${opp.id})
        AND status IN ('open', 'in_progress', 'blocked')
   `);
+
+  // Lost: the money it waited for is no longer expected (a won opportunity
+  // keeps it — the money may still arrive and be invested).
+  if (outcome === "lost") await cancelOpportunityInflow(tx, opp.tenantId, opp.expectedInflowId);
 
   if (outcome === "lost" && extra.revisitOn) {
     const inv = (await tx.execute(sql`SELECT name FROM investors WHERE id = ${opp.investorId}::uuid`)).rows[0] as { name: string } | undefined;

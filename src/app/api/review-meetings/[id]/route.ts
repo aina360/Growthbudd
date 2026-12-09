@@ -34,7 +34,7 @@ import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { ATTENDEE_KINDS, hasUserAttendee } from "@/lib/review-meetings/attendees";
 import { cleanAttendees, notifyAddedTeam, syncActionItemTasks, type ActionItemIn } from "@/lib/review-meetings/sync";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
-import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders } from "@/lib/review-meetings/complete";
+import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, restampCorrectedReview } from "@/lib/review-meetings/complete";
 import {
   reviewMeetings,
   leads,
@@ -223,10 +223,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // bump the counter and move the existing T-1 reminder task to the new
       // date instead of leaving a stale "meeting tomorrow" nag.
       const newDate = body.meetingDate ? new Date(body.meetingDate) : null;
-      const dateChanged =
-        !becomingCompleted &&
-        newDate != null &&
-        newDate.getTime() !== new Date(before.meetingDate).getTime();
+      const dateMoved = newDate != null && newDate.getTime() !== new Date(before.meetingDate).getTime();
+      // Correcting the date of a meeting already held is not a reschedule:
+      // no counter, and its finished T-1 reminder is not reopened.
+      const stillCompleted = before.status === "completed" && (body.status ?? "completed") === "completed";
+      const dateChanged = !becomingCompleted && !stillCompleted && dateMoved;
+      if (stillCompleted && dateMoved && before.investorId) {
+        await restampCorrectedReview(tx, {
+          tenantId: session.tenantId,
+          investorId: before.investorId,
+          oldDate: new Date(before.meetingDate),
+          newDate: newDate!,
+        });
+      }
       // "Rescheduled" with a new date (the Activity tab) is a reschedule like
       // the editor's: the meeting is on again at the new time, so it stays
       // scheduled — every upcoming view counts only scheduled / confirmed.

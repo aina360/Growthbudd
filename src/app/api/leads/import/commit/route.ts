@@ -3,6 +3,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  * POST /api/leads/import/commit  Body: { mapping, rows }
  */
 
+import { transitionTo } from "@/lib/blueprints/engine";
+import { CANONICAL_LEAD_STAGES, normalizeLeadStage } from "@/lib/leads/normalize";
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
 import { sql } from "drizzle-orm";
@@ -97,7 +99,13 @@ export async function POST(req: NextRequest) {
         const sourceRaw = pick(row, reverse.source).toLowerCase().replace(/\s+/g, "_");
         const source = VALID_SOURCES.has(sourceRaw) ? sourceRaw : "manual";
         const stageRaw = pick(row, reverse.stage).toLowerCase().replace(/\s+/g, "_");
-        const stage = VALID_STAGES.has(stageRaw) ? stageRaw : "new";
+        // The board's own stage (old names like "contacted" / "lost" map onto
+        // it); the lead is saved as New and its journey then moved there below,
+        // so the journey card and the board agree from the first day.
+        const stage = VALID_STAGES.has(stageRaw) || (CANONICAL_LEAD_STAGES as readonly string[]).includes(stageRaw)
+          ? normalizeLeadStage(stageRaw)
+          : "new";
+        const leadId = uuid();
 
         const emailVal = pick(row, reverse.email) || null;
         const phoneVal = pick(row, reverse.phone) || null;
@@ -137,7 +145,7 @@ export async function POST(req: NextRequest) {
               owner_id, notes, custom_fields, created_at, updated_at
             )
             VALUES (
-              ${uuid()}, ${session.tenantId}, ${session.branchId ?? null},
+              ${leadId}, ${session.tenantId}, ${session.branchId ?? null},
               ${name},
               ${emailVal},
               ${phoneVal},
@@ -147,7 +155,7 @@ export async function POST(req: NextRequest) {
               ${pick(row, reverse.city) || null},
               ${pick(row, reverse.pincode) || null},
               ${source}, ${pick(row, reverse.campaignName) || null},
-              ${stage}, now(),
+              'new', now(),
               ${pick(row, reverse.score) || "0"},
               ${intendedVal},
               ${numOrNull(pick(row, reverse.expectedBusinessAmount))},
@@ -165,6 +173,27 @@ export async function POST(req: NextRequest) {
             )
           `);
           inserted++;
+          if (stage !== "new") {
+            try {
+              await tx.transaction(async (sp: any) => {
+                if (stage === "not_qualified") {
+                  await sp.execute(sql`UPDATE leads SET lost_reason = 'Imported as not qualified' WHERE id = ${leadId}::uuid AND lost_reason IS NULL`);
+                }
+                const moved = await transitionTo(sp, session.tenantId, leadId, stage, {
+                  actorUserId: session.userId,
+                  actorRoles: session.roles ?? [],
+                  remarks: "Imported at this stage.",
+                  systemBypass: true,
+                  // History being loaded, not work happening now: no stage
+                  // automations (messages, tasks) for each imported row.
+                  suppressAutomations: true,
+                });
+                if (!moved.ok) throw new Error(moved.reason ?? "journey refused the stage");
+              });
+            } catch (err: any) {
+              errors.push({ rowIndex: i, error: `Saved as New — its stage could not be set: ${String(err?.message ?? err).slice(0, 120)}` });
+            }
+          }
         } catch (err: any) {
           errors.push({ rowIndex: i, error: String(err.message ?? "insert failed") });
         }

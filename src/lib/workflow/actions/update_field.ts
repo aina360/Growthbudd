@@ -3,6 +3,7 @@ import { investors, leads, tasks } from "@/db/schema";
 import { getCatalog, getField } from "@/lib/filter/catalog";
 import { resolveExpression } from "../context";
 import type { ActionHandler } from "./index";
+import { moveLeadStageForRule } from "@/lib/workflow-rules/after-update";
 
 /**
  * Update fields on the subject record. Only fields declared `writable: true`
@@ -22,17 +23,28 @@ export const updateFieldHandler: ActionHandler<any> = {
 
     const catalog = getCatalog(ctx.subjectType);
     const updates: Record<string, any> = {};
+    let leadStage: string | null = null;
     for (const [key, raw] of Object.entries(node.config.updates as Record<string, unknown>)) {
       const def = getField(ctx.subjectType, key);
       if (!def.writable) {
         throw new Error(`update_field: field '${key}' is not writable`);
       }
       const value = typeof raw === "string" ? resolveExpression(raw, ctx) : raw;
+      // A lead's stage moves through its journey (transitionTo), as bulk stage
+      // change does — never written past it.
+      if (ctx.subjectType === "lead" && key === "stage") { leadStage = String(value ?? ""); continue; }
       updates[snakeCaseToDrizzleKey(key)] = value;
     }
 
+    let stageDetail: string | null = null;
+    if (leadStage) {
+      const moved = await moveLeadStageForRule(tx, ctx.tenantId, ctx.subjectId, leadStage, "Workflow: update field.");
+      if (!moved.ok) throw new Error(`update_field: ${moved.detail}`);
+      stageDetail = moved.detail;
+    }
+
     if (Object.keys(updates).length === 0) {
-      return { kind: "continue", output: { updated: 0 } };
+      return { kind: "continue", output: { updated: stageDetail ? 1 : 0, ...(stageDetail ? { stage: stageDetail } : {}) } };
     }
 
     switch (ctx.subjectType) {
@@ -49,7 +61,7 @@ export const updateFieldHandler: ActionHandler<any> = {
         throw new Error(`update_field: unsupported subject '${ctx.subjectType}'`);
     }
 
-    return { kind: "continue", output: { updated: Object.keys(updates).length, fields: Object.keys(updates) } };
+    return { kind: "continue", output: { updated: Object.keys(updates).length + (stageDetail ? 1 : 0), fields: Object.keys(updates), ...(stageDetail ? { stage: stageDetail } : {}) } };
   },
 };
 

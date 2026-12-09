@@ -117,6 +117,9 @@ export async function POST(req: NextRequest) {
               ? answers.map((a) => `${a.label || a.key}: ${a.score}/10`).join("\n")
               : `Client submitted feedback with NPS score of ${rating}.`),
           status: "closed", // auto-resolved since it's feedback
+          // Closed on arrival: resolved and responded now, or its TAT keeps growing.
+          resolvedAt: now,
+          respondedAt: now,
           priority: rating <= 6 ? "high" : "normal", // Detractors get higher priority
           assignedToUserId,
           csatRating: rating,

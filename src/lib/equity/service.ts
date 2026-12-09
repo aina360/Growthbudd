@@ -167,18 +167,25 @@ async function clientForDmat(tx: Tx, investorId: string): Promise<{ name: string
   const r = res.rows[0] as { name: string; rm_id: string | null } | undefined;
   return r ? { name: r.name, rmId: r.rm_id ?? null } : null;
 }
-async function markDematHeld(tx: Tx, investorId: string): Promise<void> {
+async function markDematHeld(tx: Tx, investorId: string, actor?: { tenantId: string; userId: string }): Promise<void> {
   await tx.execute(sql`
     UPDATE investors
        SET cross_sell = COALESCE(cross_sell, '{}'::jsonb) || jsonb_build_object('demat', 'held_with_us'), updated_at = now()
      WHERE id = ${investorId}::uuid AND COALESCE(cross_sell ->> 'demat', '') <> 'held_with_us'
   `);
+  // The account is the product: the client's open demat opportunity is won,
+  // as an FD wins the FD one (fixed-deposits/hooks.ts) — its follow-ups close.
+  if (actor) {
+    const { onProductBooked } = await import("@/lib/opportunities/journey");
+    await onProductBooked(tx, actor, investorId, "demat", "demat account opened");
+  }
 }
 
 export async function createDmat(
   tx: Tx,
   tenantId: string,
-  input: { clientName?: string | null; investorId?: string | null; rmId?: string | null; dmatNumber?: string | null; broker?: string | null; openedDate: string; status?: string }
+  input: { clientName?: string | null; investorId?: string | null; rmId?: string | null; dmatNumber?: string | null; broker?: string | null; openedDate: string; status?: string },
+  actorUserId?: string
 ): Promise<{ id: string }> {
   const client = input.investorId ? await clientForDmat(tx, input.investorId) : null;
   if (input.investorId && !client) throw Object.assign(new Error("That client was not found."), { status: 400 });
@@ -197,14 +204,17 @@ export async function createDmat(
       status: (input.status as any) ?? "active",
     })
     .returning({ id: equityDmatAccounts.id });
-  if (input.investorId && (input.status ?? "active") !== "closed") await markDematHeld(tx, input.investorId);
+  if (input.investorId && (input.status ?? "active") !== "closed") {
+    await markDematHeld(tx, input.investorId, actorUserId ? { tenantId, userId: actorUserId } : undefined);
+  }
   return row;
 }
 
 export async function updateDmat(
   tx: Tx,
   id: string,
-  patch: { clientName?: string; investorId?: string | null; rmId?: string | null; dmatNumber?: string | null; broker?: string | null; openedDate?: string; closedDate?: string | null; status?: string }
+  patch: { clientName?: string; investorId?: string | null; rmId?: string | null; dmatNumber?: string | null; broker?: string | null; openedDate?: string; closedDate?: string | null; status?: string },
+  actor?: { tenantId: string; userId: string }
 ): Promise<void> {
   const set: Record<string, unknown> = { updatedAt: new Date() };
   if (patch.investorId !== undefined) {
@@ -213,7 +223,7 @@ export async function updateDmat(
     set.investorId = patch.investorId || null;
     if (client && patch.clientName == null) set.clientName = client.name;
     if (client && patch.rmId === undefined) set.rmId = client.rmId;
-    if (patch.investorId) await markDematHeld(tx, patch.investorId);
+    if (patch.investorId) await markDematHeld(tx, patch.investorId, actor);
   }
   if (patch.rmId !== undefined) set.rmId = patch.rmId || null;
   if (patch.clientName != null) set.clientName = patch.clientName.trim();

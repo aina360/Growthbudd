@@ -11,7 +11,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { leads, tasks, reviewMeetings, eventsOutbox } from "@/db/schema";
+import { v4 as uuid } from "uuid";
+import { activities, leads, tasks, reviewMeetings, eventsOutbox } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { transitionTo } from "@/lib/blueprints/engine";
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // 1. Log the call as a completed task
       await tx.insert(tasks).values({
         tenantId: session.tenantId,
-        subjectType: "lead" as any,
+        subjectType: "lead",
         subjectId: id,
         relatedLeadId: id,
         type: "call",
@@ -67,11 +68,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         meta: { outcome: body.outcome } as any,
       } as any);
 
-      // 2. Bump lastContactAt
+      // 2. A call that reached the lead is their last contact; one that did not
+      //    (not reachable, wrong number) is only a follow-up attempt — the
+      //    rule POST /api/activities applies.
+      const reached = body.outcome !== "not_reachable" && body.outcome !== "wrong_number";
       await tx
         .update(leads)
-        .set({ lastContactAt: now, updatedAt: now })
+        .set({ ...(reached ? { lastContactAt: now } : {}), lastFollowUpAt: now, updatedAt: now })
         .where(eq(leads.id, id));
+
+      // …and it is in the interaction log, as a call logged from the lead's notes is.
+      await tx.insert(activities).values({
+        tenantId: session.tenantId,
+        branchId: session.branchId ?? null,
+        subjectType: "lead",
+        subjectId: id,
+        subjectName: lead.name ?? null,
+        subjectPhone: lead.phone ?? null,
+        kind: "call",
+        direction: "outbound",
+        status: reached ? "answered" : body.outcome === "not_reachable" ? "no_answer" : "failed",
+        subject: `Call: ${body.outcome.replace(/_/g, " ")}`,
+        notes: body.notes ?? null,
+        occurredAt: now,
+        ownerUserId: session.userId,
+      });
 
       // 3. Side-effect: meeting / follow-up / close
       let toStageKey: string | null = null;
@@ -81,8 +102,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
 
       if (body.outcome === "appointment_booked" && body.meeting) {
-        const dt = new Date(`${body.meeting.date}T${body.meeting.time}:00`);
+        // India time: the server runs on UTC, so a bare date-time was 5½ hours late.
+        const dt = new Date(`${body.meeting.date}T${body.meeting.time}:00+05:30`);
+        const meetingId = uuid();
+        const rmId = lead.ownerId ?? session.userId;
+        // The RM's T-1 reminder, as a meeting scheduled from Meetings gets.
+        const reminderAt = new Date(dt.getTime() - 24 * 60 * 60 * 1000);
+        const reminderTaskId = uuid();
+        await tx.insert(tasks).values({
+          id: reminderTaskId,
+          tenantId: session.tenantId,
+          branchId: session.branchId ?? null,
+          assigneeId: rmId,
+          subjectType: "lead",
+          subjectId: id,
+          relatedLeadId: id,
+          type: "review_meeting_reminder",
+          title: `Reminder: Discovery call with ${lead.name} tomorrow`,
+          description: `Mode: ${body.meeting.mode.replace(/_/g, " ")}${body.meeting.location ? " · " + body.meeting.location : ""}.${body.meeting.agenda ? " Agenda: " + body.meeting.agenda : ""}`,
+          priority: "normal",
+          status: "open",
+          dueAt: reminderAt,
+        } as any);
         await tx.insert(reviewMeetings).values({
+          id: meetingId,
+          reminderTaskId,
           tenantId: session.tenantId,
           leadId: id,
           category: "new" as any,
@@ -93,27 +137,38 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           locationOrLink: body.meeting.location ?? null,
           discussionPoints: body.meeting.agenda ?? null,
           status: "scheduled" as any,
-          rmId: lead.ownerId ?? session.userId,
+          rmId,
         } as any);
 
         toStageKey = "meeting_scheduled";
 
-        // emit event so the meeting-confirmation comm recipe can fire
+        // The event the meeting-confirmation recipe listens for — the same one
+        // and the same shape as POST /api/review-meetings (it was
+        // "meeting.scheduled", which nothing consumed: no confirmation went out).
         await tx.insert(eventsOutbox).values({
           tenantId: session.tenantId,
-          kind: "meeting.scheduled",
+          kind: "review_meeting.scheduled",
           entityType: "lead",
           entityId: id,
-          after: { meetingAt: dt.toISOString(), mode: body.meeting.mode },
-          meta: { actorUserId: session.userId } as any,
+          after: {
+            reviewMeetingId: meetingId,
+            investorId: null,
+            leadId: id,
+            meetingType: "discovery_call",
+            meetingDate: dt.toISOString(),
+            reminderAt: reminderAt.toISOString(),
+            mode: body.meeting.mode,
+            locationOrLink: body.meeting.location ?? null,
+          },
+          meta: { userId: session.userId },
         } as any);
       }
 
       if (body.outcome === "call_later" && body.followUpDate) {
-        const dueAt = new Date(`${body.followUpDate}T09:00:00`);
+        const dueAt = new Date(`${body.followUpDate}T09:00:00+05:30`);
         await tx.insert(tasks).values({
           tenantId: session.tenantId,
-          subjectType: "lead" as any,
+          subjectType: "lead",
           subjectId: id,
           relatedLeadId: id,
           type: "follow_up",

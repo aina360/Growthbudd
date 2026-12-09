@@ -22,12 +22,13 @@ import { eq, and, sql } from "drizzle-orm";
 import { propagateReviewToFamily, stampFamilyReview, type FamilyPropagationResult } from "@/lib/reviews/family-propagation";
 import { recomputeFamilyHealth } from "@/lib/families/health-persist";
 import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-advance";
-import { computeNextReview } from "@/lib/investors/review-cadence";
+import { computeNextReview, type ReviewFrequency } from "@/lib/investors/review-cadence";
 import { formatDate } from "@/lib/format";
 import { onOpportunityMeetingCompleted } from "@/lib/opportunities/steps";
 import { reviewMeetings, investors, tasks } from "@/db/schema";
 import type { ActionItemIn } from "./sync";
 import { meetingTaskSubject } from "./subject";
+import { getClientHealth } from "@/lib/metrics/health";
 
 type Tx = any;
 type MeetingRow = typeof reviewMeetings.$inferSelect;
@@ -70,7 +71,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   const isLatestReview = !!args.explicitNextReview || !iv?.last || new Date(iv.last).getTime() <= reviewed.getTime();
   let nextReviewDate = args.explicitNextReview;
   if (!nextReviewDate) {
-    const next = before.investorId ? computeNextReview(reviewed, iv?.rf as any, iv?.rfd as any) : null;
+    const next = before.investorId ? computeNextReview(reviewed, iv?.rf as ReviewFrequency | null, iv?.rfd) : null;
     // No cadence: 180 days from the review (it was "from today", which for a
     // meeting logged late is not what the cadence means).
     nextReviewDate = (next ?? new Date(reviewed.getTime() + 180 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
@@ -91,6 +92,9 @@ export async function applyMeetingCompleted(tx: Tx, args: {
         updatedAt: new Date(),
       } as any)
       .where(and(eq(investors.id, before.investorId), eq(investors.tenantId, tenantId)));
+    // The stored health score reads these dates (the Clients list sorts and
+    // filters on it): re-score now, as logging an activity does. Best-effort.
+    await rescoreHealth(tx, tenantId, before.investorId);
 
     // One sitting reviews the household. Without this, every other member
     // of the family stayed "review overdue" and the RM's due list was
@@ -301,4 +305,42 @@ export async function cancelMeetingReminders(tx: Tx, tenantId: string, meetingId
             AND id IN (${sql.join(meetingIds.map((i) => sql`${i}::uuid`), sql`, `)})
        )
   `);
+}
+
+/** Re-score a client's stored health; never fails the save it follows. */
+async function rescoreHealth(tx: Tx, tenantId: string, investorId: string): Promise<void> {
+  try {
+    await tx.transaction(async (sp: Tx) => {
+      await getClientHealth(sp, tenantId, investorId);
+    });
+  } catch {
+    /* the nightly / on-open refresh catches it */
+  }
+}
+
+/**
+ * The date of a meeting already held was corrected. When that meeting IS the
+ * client's last review (its date is what last_review_at holds), the review
+ * follows the corrected date and the next review is re-derived from the
+ * client's cadence. A review that came from somewhere else is left alone.
+ */
+export async function restampCorrectedReview(tx: Tx, args: {
+  tenantId: string;
+  investorId: string;
+  oldDate: Date;
+  newDate: Date;
+}): Promise<void> {
+  const [iv] = await tx
+    .select({ rf: investors.reviewFrequency, rfd: investors.reviewFrequencyDays, last: investors.lastReviewAt })
+    .from(investors)
+    .where(and(eq(investors.id, args.investorId), eq(investors.tenantId, args.tenantId)))
+    .limit(1);
+  if (!iv?.last || new Date(iv.last).getTime() !== args.oldDate.getTime()) return;
+  const reviewed = new Date(Math.min(args.newDate.getTime(), Date.now()));
+  const next = computeNextReview(reviewed, iv.rf as ReviewFrequency | null, iv.rfd) ?? new Date(reviewed.getTime() + 180 * 24 * 60 * 60 * 1000);
+  await tx
+    .update(investors)
+    .set({ lastReviewAt: reviewed, nextReviewAt: next, updatedAt: new Date() })
+    .where(and(eq(investors.id, args.investorId), eq(investors.tenantId, args.tenantId)));
+  await rescoreHealth(tx, args.tenantId, args.investorId);
 }

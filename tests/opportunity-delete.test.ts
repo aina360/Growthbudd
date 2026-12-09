@@ -13,7 +13,8 @@ describe("opportunity delete", () => {
 
   it("tidies what the opportunity leaves behind instead of orphaning it", () => {
     expect(del).toContain("SET status = 'cancelled'"); // open tasks end
-    expect(del).toContain("UPDATE expected_inflows SET status = 'cancelled'"); // the money it waited for
+    expect(del).toContain("cancelOpportunityInflow(tx, tenant, opp.expectedInflowId)"); // the money it waited for
+    expect(read("src/lib/opportunities/inflow.ts")).toContain("UPDATE expected_inflows SET status = 'cancelled'");
     expect(del).toContain("UPDATE proposals SET opportunity_id = NULL"); // proposals keep standing
     expect(del).toContain("DELETE FROM blueprint_instances"); // the journey (history cascades)
     expect(del).toContain("DELETE FROM client_opportunities");

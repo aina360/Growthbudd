@@ -26,6 +26,12 @@ import { ownersOfFolios, releaseFormerOwners } from "./former-owners";
 import { fillCityStateFromPincode } from "@/lib/pincode/fill";
 import { followMerges, resolveNoPanClients, resolvePanClients, type ClientHint } from "./client-match";
 import { autoFamiliesAllowed } from "@/lib/families/auto";
+import { familyCodeNumber, formatFamilyCode, nextFamilyCode } from "@/lib/families/code";
+import { familyDetailsFromHead } from "@/lib/families/from-head";
+import { loadFamilySettings } from "@/lib/families/master";
+import { familyNameForHead } from "@/lib/families/naming";
+import { applyHeadRmToMembers } from "@/lib/families/head-rm";
+import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 
 /**
  * Build a Postgres array literal that binds a JS array as ONE array value.
@@ -785,15 +791,18 @@ export async function importRtaFolios(
     const guardianIds = [...minorsByGuardian.keys()];
     const famByGuardian = new Map<string, string>();
     const gName = new Map<string, string>();
+    const gRow = new Map<string, any>();
     const noFamily: string[] = [];
     for (const partIds of chunk(guardianIds, 1000)) {
       if (!partIds.length) continue;
       const rows = await tx.execute(
-        sql`SELECT id, family_id, name FROM investors WHERE tenant_id = ${tenantId}::uuid AND id IN (${sql.join(partIds.map((p) => sql`${p}::uuid`), sql`, `)})`
+        sql`SELECT id, family_id, name, rm_id, branch_id, segment_tag, review_frequency, next_review_at
+              FROM investors WHERE tenant_id = ${tenantId}::uuid AND id IN (${sql.join(partIds.map((p) => sql`${p}::uuid`), sql`, `)})`
       );
       for (const row of rows.rows as any[]) {
         const gid = String(row.id);
         gName.set(gid, row.name ?? "");
+        gRow.set(gid, row);
         if (row.family_id) famByGuardian.set(gid, String(row.family_id));
         else noFamily.push(gid);
       }
@@ -806,13 +815,55 @@ export async function importRtaFolios(
       for (const row of rows.rows as any[]) famByGuardian.set(String(row.primary_investor_id), String(row.id));
     }
     const toCreate = noFamily.filter((gid) => !famByGuardian.has(gid));
+    // A family made here is made as every other create path makes one
+    // (POST /api/families): the firm's name pattern, the next FAM-#### code,
+    // and the RM, branch, category and review schedule of its head
+    // (lib/families/from-head.ts) — not a bare row with no RM or cadence.
+    const famSettings = toCreate.length ? await loadFamilySettings(tx, tenantId) : null;
+    // nextFamilyCode takes the firm's code lock for this transaction; the
+    // numbers after it are this import's to hand out in order.
+    let codeNo = toCreate.length ? (familyCodeNumber(await nextFamilyCode(tx, tenantId)) ?? 1) : 0;
     for (const partIds of chunk(toCreate, 300)) {
       if (!partIds.length) continue;
       const names = partIds.map((gid) => (gName.get(gid) || "Family").trim() || "Family");
+      const fams = partIds.map((gid, i) => {
+        const g = gRow.get(gid) ?? {};
+        const d = familyDetailsFromHead({
+          head: {
+            rmId: g.rm_id ?? null,
+            branchId: g.branch_id ?? null,
+            segmentTag: g.segment_tag ?? null,
+            reviewFrequency: g.review_frequency ?? null,
+            nextReviewAt: g.next_review_at ? new Date(g.next_review_at) : null,
+          },
+          explicit: {},
+          // No person runs an import: with no RM on the head, the family has none either.
+          creator: { userId: "", branchId: null },
+          firmReviewFrequency: famSettings?.defaultReviewFrequency ?? null,
+        });
+        return {
+          name: familyNameForHead(names[i], famSettings?.familyNamePattern) || `${names[i]} Family`,
+          code: formatFamilyCode(codeNo++),
+          rm: d.rmId || null,
+          branch: d.branchId || null,
+          category: d.familyCategory ?? null,
+          freq: d.reviewFrequency ?? null,
+          next: d.nextReviewAt ? d.nextReviewAt.toISOString() : null,
+        };
+      });
       const ins = await tx.execute(sql`
-        INSERT INTO families (tenant_id, head_name, family_name, primary_investor_id)
-        SELECT ${tenantId}::uuid, v.nm, v.nm || ' Family', v.gid::uuid
-        FROM (SELECT unnest(${pgArray(partIds, "uuid")}) AS gid, unnest(${pgArray(names, "text")}) AS nm) v
+        INSERT INTO families (tenant_id, head_name, family_name, primary_investor_id, family_code, rm_id, branch_id,
+                              family_category, review_frequency, next_review_at)
+        SELECT ${tenantId}::uuid, v.nm, v.fname, v.gid::uuid, v.code, v.rm::uuid, v.branch::uuid,
+               v.category, v.freq, v.next::timestamptz
+        FROM (SELECT unnest(${pgArray(partIds, "uuid")}) AS gid, unnest(${pgArray(names, "text")}) AS nm,
+                     unnest(${pgArray(fams.map((f) => f.name), "text")}) AS fname,
+                     unnest(${pgArray(fams.map((f) => f.code), "text")}) AS code,
+                     unnest(${pgArray(fams.map((f) => f.rm), "text")}) AS rm,
+                     unnest(${pgArray(fams.map((f) => f.branch), "text")}) AS branch,
+                     unnest(${pgArray(fams.map((f) => f.category), "text")}) AS category,
+                     unnest(${pgArray(fams.map((f) => f.freq), "text")}) AS freq,
+                     unnest(${pgArray(fams.map((f) => f.next), "text")}) AS next) v
         RETURNING id, primary_investor_id
       `);
       for (const row of ins.rows as any[]) famByGuardian.set(String(row.primary_investor_id), String(row.id));
@@ -836,17 +887,42 @@ export async function importRtaFolios(
       if (!fid) continue;
       for (const mid of minorIds) mPairs.push({ mid, fid });
     }
+    const placedByFamily = new Map<string, string[]>();
     for (const part of chunk(mPairs, 500)) {
       if (!part.length) continue;
       const mids = part.map((x) => x.mid);
       const fids = part.map((x) => x.fid);
-      await tx.execute(sql`
-        UPDATE investors m SET family_id = v.fid::uuid, family_role = coalesce(m.family_role, 'minor'), updated_at = now()
-        FROM (SELECT unnest(${pgArray(mids, "uuid")}) AS mid, unnest(${pgArray(fids, "uuid")}) AS fid) v
-        WHERE m.id = v.mid AND m.tenant_id = ${tenantId}::uuid
-          -- never pull a minor out of a family an RM already put them in
-          AND (m.family_id IS NULL OR m.family_id = v.fid::uuid)
+      // Only minors NEWLY placed are returned (prev reads the rows as they were
+      // before this statement): one already in the family keeps the RM and
+      // details a person may have changed — the head's RM is a default.
+      const placed = await tx.execute(sql`
+        WITH prev AS (
+          SELECT id, family_id AS old_family FROM investors
+           WHERE tenant_id = ${tenantId}::uuid AND id = ANY(${pgArray(mids, "uuid")})
+        ), upd AS (
+          UPDATE investors m SET family_id = v.fid::uuid, family_role = coalesce(m.family_role, 'minor'), updated_at = now()
+          FROM (SELECT unnest(${pgArray(mids, "uuid")}) AS mid, unnest(${pgArray(fids, "uuid")}) AS fid) v
+          WHERE m.id = v.mid AND m.tenant_id = ${tenantId}::uuid
+            -- never pull a minor out of a family an RM already put them in
+            AND (m.family_id IS NULL OR m.family_id = v.fid::uuid)
+          RETURNING m.id, m.family_id
+        )
+        SELECT upd.id, upd.family_id FROM upd JOIN prev ON prev.id = upd.id WHERE prev.old_family IS NULL
       `);
+      for (const r of placed.rows as Array<{ id: string; family_id: string }>) {
+        const arr = placedByFamily.get(String(r.family_id)) ?? [];
+        arr.push(String(r.id));
+        placedByFamily.set(String(r.family_id), arr);
+      }
+    }
+    // A minor placed in the guardian's family takes what a member takes when
+    // mapped into a family: the head's RM (lib/families/head-rm.ts) and the
+    // head's address and the family's review frequency
+    // (lib/families/shared-details.ts). Once per family; the head is skipped
+    // by both helpers.
+    for (const [familyId, ids] of placedByFamily) {
+      await applyHeadRmToMembers(tx, { tenantId, familyId, onlyInvestorIds: ids, actorUserId: null, reason: "mapped_to_family" });
+      await applyFamilySharedDetails(tx, { tenantId, familyId, onlyInvestorIds: ids, actorUserId: null, reason: "mapped_to_family" });
     }
   }
 
