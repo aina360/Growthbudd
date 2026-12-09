@@ -1403,7 +1403,16 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
   applies the switch and the masking itself. A new AI call that puts a
   client's record in the prompt must pass `mask`; `tests/nda-commitments.test.ts`
   pins these promises. An uploaded document the user asks AI to read (policy
-  extraction) is sent as uploaded — reading it is the purpose.
+  extraction) is sent as uploaded — reading it is the purpose — and so only after the
+  "AI Document Processing" confirmation (NDA v3.1, `lib/ai/document-consent.ts`,
+  `AiDocumentConsentDialog`): the route answers 428 `needsConfirm` without `aiConfirmed=1`,
+  writes `ai.document_processing_confirmed` (user, file name, size, SHA-256) to the audit
+  log BEFORE the send (a failed write sends nothing), and keeps a document whose text shows
+  a full Aadhaar number (Verhoeff-checked) on our own server (`ai.document_kept_local`).
+  A new AI path that sends a document must do the same. Phone pushes (`lib/push/scrub.ts`)
+  and mobile crash reports (`mobile/src/lib/sentry.ts`) are scrubbed of PAN, Aadhaar,
+  e-mails, account / folio / mobile numbers and rupee amounts. Who receives what is
+  `docs/SUBPROCESSOR_REGISTER.md` (Schedule A refers to it; keep it current).
   The firm is known from `lib/tenant-context.ts` — set by `withTenant`
   (before its first await, so the caller sees it) and by `noteTenant` right
   after `requireSession` in every AI route. A new AI route must call
@@ -3575,6 +3584,12 @@ These have clear hooks in the schema and architecture; pick them up in roadmap o
   book is the firm's real data. After every RTA import a firm over its limit is
   told (`lib/billing/client-limit.ts`, each owner once a day,
   `plan.client_limit`) and Billing shows how far over it is.
+- **A cancelled or deleted firm loses every saved credential at once**
+  (`revokeAllTenantCredentials`, NDA v3.1 clause 8.2), RTA ZIP passwords (retired ones
+  too) included. **Viewing a saved RTA ZIP password** asks the viewer's own sign-in
+  password each time (`/api/integrations/rta-mailback/reveal`; a wrong one is audited
+  `rta_mailback.password_view_refused`). `promptDialog({ secret: true })` returns the
+  answer untrimmed.
 - **Disconnecting an integration erases its saved key / token** (NDA clause 8.2):
   `disableTenantIntegration` writes an empty encrypted config, Zoho drops its
   client secret and refresh token, NSE its secret and licence key. RTA ZIP

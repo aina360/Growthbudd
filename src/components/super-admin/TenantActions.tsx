@@ -4,6 +4,7 @@ import { useState } from "react";
 import { notify } from "@/components/ui/Toast";
 import { useRouter } from "next/navigation";
 import { Pause, Play, Ban, Clock } from "lucide-react";
+import { confirmDialog } from "@/components/ui/ConfirmProvider";
 
 export function TenantActions({
   tenantId,
@@ -16,6 +17,17 @@ export function TenantActions({
   const [busy, setBusy] = useState(false);
 
   async function call(action: "suspend" | "activate" | "extend" | "cancel", extra?: Record<string, any>) {
+    if (action === "cancel") {
+      const ok = await confirmDialog({
+        title: "Cancel this firm?",
+        message:
+          "Cancelling ends the firm's agreement and erases every key, token and password it saved (WhatsApp, SMS, e-mail, mailbox sign-ins, NSE, Zoho and RTA ZIP passwords). Reactivating the firm later means entering them again.",
+        confirmLabel: "Cancel the firm",
+        cancelLabel: "Keep it",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     try {
       const reason =
