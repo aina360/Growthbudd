@@ -1388,7 +1388,8 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
   under 18) as `skipped_consent` with the reason, whatever consent is on
   file. Service messages still go.
 - **AI is the firm's choice, and never sees identifiers** (step 4,
-  `tenants.ai_enabled`, migration 0258). Every call goes through
+  `tenants.ai_enabled`, migration 0258; OFF for a new firm since migration 0330 — the
+  NDA's clause 4.6 promises it, so do not flip the default back). Every call goes through
   `guardedCreate` in `lib/ai/provider.ts`: a firm that switched AI off
   (Settings → Security) is refused (`lib/ai/firm-switch.ts`), and PAN,
   Aadhaar, Indian mobile numbers and emails become placeholders before the
