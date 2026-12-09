@@ -34,7 +34,7 @@ import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { ATTENDEE_KINDS, hasUserAttendee } from "@/lib/review-meetings/attendees";
 import { cleanAttendees, notifyAddedTeam, syncActionItemTasks, type ActionItemIn } from "@/lib/review-meetings/sync";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
-import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, restampCorrectedReview } from "@/lib/review-meetings/complete";
+import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, restampCorrectedReview, unwindMeetingReview } from "@/lib/review-meetings/complete";
 import {
   reviewMeetings,
   leads,
@@ -259,6 +259,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (body.status === "cancelled" && before.status !== "cancelled") {
         await cancelMeetingReminders(tx, session.tenantId, [id]);
       }
+      // Taken off "completed": the review it recorded goes with it.
+      if (before.status === "completed" && body.status && body.status !== "completed") {
+        await unwindMeetingReview(tx, session.tenantId, before);
+      }
 
       if (cleanedAttendees) {
         await notifyAddedTeam(tx, {
@@ -372,6 +376,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         .update(reviewMeetings)
         .set({ status: "cancelled", updatedAt: new Date() } as any)
         .where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId)));
+      await unwindMeetingReview(tx, session.tenantId, before);
 
       // Cancel the dangling T-1 reminder task so the RM isn't nagged about a
       // meeting that's no longer happening.

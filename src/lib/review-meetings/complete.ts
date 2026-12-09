@@ -25,7 +25,8 @@ import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-adv
 import { computeNextReview, type ReviewFrequency } from "@/lib/investors/review-cadence";
 import { formatDate } from "@/lib/format";
 import { onOpportunityMeetingCompleted } from "@/lib/opportunities/steps";
-import { reviewMeetings, investors, tasks } from "@/db/schema";
+import { reviewMeetings, investors, tasks, families } from "@/db/schema";
+import { nextFamilyReview } from "@/lib/families/cadence";
 import type { ActionItemIn } from "./sync";
 import { meetingTaskSubject } from "./subject";
 import { getClientHealth } from "@/lib/metrics/health";
@@ -343,4 +344,96 @@ export async function restampCorrectedReview(tx: Tx, args: {
     .set({ lastReviewAt: reviewed, nextReviewAt: next, updatedAt: new Date() })
     .where(and(eq(investors.id, args.investorId), eq(investors.tenantId, args.tenantId)));
   await rescoreHealth(tx, args.tenantId, args.investorId);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A completed meeting undone — cancelled, deleted, or moved back off
+ * "completed" — gives back the review it recorded. Completing it moved the
+ * client's (and the household's, and the family's) last / next review; left
+ * there, a meeting logged by mistake kept the client "reviewed" forever.
+ *
+ * Only a review date this meeting could have written is touched: one between
+ * the day it was logged (a meeting marked done early is reviewed that day) and
+ * its own date. If another completed meeting of the household covers that
+ * window or later, nothing moves. Otherwise the review falls back to the
+ * latest remaining completed meeting, or to none, and the next review is
+ * worked out again from the cadence. Call with the row as it was BEFORE the
+ * change.
+ */
+export async function unwindMeetingReview(tx: Tx, tenantId: string, m: MeetingRow): Promise<void> {
+  if (m.status !== "completed" || (!m.investorId && !m.familyId)) return;
+  const md = new Date(m.meetingDate).getTime();
+  const created = m.createdAt ? new Date(m.createdAt).getTime() : md;
+  const lo = new Date(Math.min(md, created) - DAY_MS);
+  const hi = new Date(md + DAY_MS);
+
+  const [head] = m.investorId
+    ? await tx
+        .select({ familyId: investors.familyId })
+        .from(investors)
+        .where(and(eq(investors.id, m.investorId), eq(investors.tenantId, tenantId)))
+        .limit(1)
+    : [];
+  const familyId = (m.familyId ?? head?.familyId ?? null) as string | null;
+
+  const people = (await tx.execute(sql`
+    SELECT id, last_review_at, review_frequency, review_frequency_days, onboarded_at, created_at
+      FROM investors
+     WHERE tenant_id = ${tenantId}::uuid
+       AND (id = ${m.investorId ?? null}::uuid
+            ${familyId ? sql`OR (family_id = ${familyId}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL)` : sql``})
+  `)).rows as Array<{
+    id: string; last_review_at: string | null; review_frequency: string | null;
+    review_frequency_days: number | null; onboarded_at: string | null; created_at: string;
+  }>;
+  const ids = people.map((p) => p.id);
+
+  // The household's latest completed meeting other than this one.
+  const r = (await tx.execute(sql`
+    SELECT MAX(LEAST(meeting_date, now())) AS last
+      FROM review_meetings
+     WHERE tenant_id = ${tenantId}::uuid
+       AND id <> ${m.id}::uuid
+       AND status = 'completed'
+       AND (${ids.length ? sql`investor_id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql`false`}
+            ${familyId ? sql`OR family_id = ${familyId}::uuid` : sql``})
+  `)).rows[0] as { last: string | null } | undefined;
+  const remaining = r?.last ? new Date(r.last) : null;
+  if (remaining && remaining.getTime() >= lo.getTime()) return;
+
+  const inWindow = (v: string | Date | null) => {
+    if (!v) return false;
+    const t = new Date(v).getTime();
+    return t >= lo.getTime() && t <= hi.getTime();
+  };
+
+  for (const p of people) {
+    if (!inWindow(p.last_review_at)) continue;
+    const base = remaining ?? new Date(p.onboarded_at ?? p.created_at);
+    const next = computeNextReview(base, p.review_frequency as ReviewFrequency | null, p.review_frequency_days)
+      ?? new Date(base.getTime() + 180 * DAY_MS);
+    await tx
+      .update(investors)
+      .set({ lastReviewAt: remaining, nextReviewAt: next, updatedAt: new Date() } as any)
+      .where(and(eq(investors.id, p.id), eq(investors.tenantId, tenantId)));
+    await rescoreHealth(tx, tenantId, p.id);
+  }
+
+  if (familyId) {
+    const [fam] = await tx
+      .select({ rf: families.reviewFrequency, first: families.firstMeetingDate, last: families.lastReviewAt })
+      .from(families)
+      .where(and(eq(families.id, familyId), eq(families.tenantId, tenantId)))
+      .limit(1);
+    if (fam && inWindow(fam.last)) {
+      const next = nextFamilyReview({ frequency: fam.rf, firstMeeting: fam.first, lastReview: remaining, now: new Date() });
+      await tx
+        .update(families)
+        .set({ lastReviewAt: remaining, nextReviewAt: next ?? null, updatedAt: new Date() } as any)
+        .where(and(eq(families.id, familyId), eq(families.tenantId, tenantId)));
+      await recomputeFamilyHealth(tx, familyId);
+    }
+  }
 }

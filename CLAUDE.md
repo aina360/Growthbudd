@@ -3286,7 +3286,12 @@ never raise it.
   Excel / Zoho / RTA imports, mobile, macros and workflow rules. A raw
   `UPDATE … SET status` / `SET stage` is how a client stayed "review due" after
   their meeting. Dates move forward only; a person's choice (a member's RM) is
-  never re-applied by a later import.
+  never re-applied by a later import. The undo has a helper too: a completed
+  meeting cancelled, deleted or moved off "completed" gives back the review it
+  recorded (`unwindMeetingReview`). An entry's SIPs are registered once
+  (`registerEntrySips`, audit `business_entry.sips_registered`) and never next
+  to the same SIP already in the book; the nightly scan's `backfillEntrySips`
+  catches entries counted without it.
 - **Never put a backtick inside a `sql\`…\`` template**, including in a `--` comment. It closes the JS literal, and the error you get names a SQL identifier ("Expected `)` but found `follow_up_task_created`"), which sends you looking at the query instead of the quoting. Write the column name bare.
 - **A server component cannot CALL a function exported from a `"use client"` module.** It fails only at runtime, never in `tsc`. Helpers meant for both sides live in a plain module and are re-exported from the client one — `humanise` in `@/lib/format`, `buttonClass` in `@/components/ui/button-class`.
 

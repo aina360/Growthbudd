@@ -20,6 +20,8 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
   let schema: typeof import("@/db/schema");
   let eq: typeof import("drizzle-orm").eq;
   let applyMeetingCompleted: typeof import("@/lib/review-meetings/complete").applyMeetingCompleted;
+  let unwindMeetingReview: typeof import("@/lib/review-meetings/complete").unwindMeetingReview;
+  const done: Array<typeof import("@/db/schema").reviewMeetings.$inferSelect> = [];
 
   const tenant = randomUUID();
   const rm = randomUUID();
@@ -45,6 +47,14 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
       } as any);
       const [row] = await tx.select().from(schema.reviewMeetings).where(eq(schema.reviewMeetings.id, id));
       await applyMeetingCompleted(tx, { tenantId: tenant, actorId: rm, before: row, reviewedAt: on });
+      done.push(row);
+    });
+
+  /** Cancel a completed meeting, as DELETE / a status change does. */
+  const undo = async (row: (typeof done)[number]) =>
+    withSystem(async (tx) => {
+      await tx.update(schema.reviewMeetings).set({ status: "cancelled" } as any).where(eq(schema.reviewMeetings.id, row.id));
+      await unwindMeetingReview(tx, tenant, row);
     });
 
   beforeAll(async () => {
@@ -54,7 +64,7 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
     ({ withSystem } = await import("@/db/client"));
     schema = await import("@/db/schema");
     ({ eq } = await import("drizzle-orm"));
-    ({ applyMeetingCompleted } = await import("@/lib/review-meetings/complete"));
+    ({ applyMeetingCompleted, unwindMeetingReview } = await import("@/lib/review-meetings/complete"));
 
     await withSystem(async (tx) => {
       await tx.insert(schema.tenants).values({
@@ -105,5 +115,23 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
     const r = await load();
     expect(day(r.last)).toBe(day(new Date()));
     expect(new Date(r.last as any).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("gives the review back when the latest completed meeting is cancelled", async () => {
+    await undo(done[2]); // the one marked done ahead of time
+    const r = await load();
+    expect(day(r.last)).toBe("2026-11-20");
+    expect(day(r.next)).toBe("2027-02-20");
+  });
+
+  it("falls back to the meeting before it, and leaves an unrelated older review alone", async () => {
+    await undo(done[0]); // 2026-11-20
+    let r = await load();
+    expect(day(r.last)).toBe("2026-08-01");
+    expect(day(r.next)).toBe("2026-11-01");
+    // Cancelling the old one again finds a review it did not write: nothing moves.
+    await undo(done[2]);
+    r = await load();
+    expect(day(r.last)).toBe("2026-08-01");
   });
 });
