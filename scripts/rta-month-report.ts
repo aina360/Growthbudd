@@ -88,9 +88,13 @@ function requestIdOf(
   }
   const code = (fileName.match(/MFSD\s?-?\d{3}/i)?.[0] ?? fileName.match(/(?:^|[_\-\s.])(R\d{1,3}C?)(?=[_\-\s.]|$)/i)?.[1] ?? "").toUpperCase().replace(/[\s-]/g, "");
   if (ids.length === 0) {
-    // KFintech: the registrar's own reference is a long number in the name (e.g. MFSD201_<ref>_<date>.zip)
-    const nums = [...fileName.matchAll(/(?:^|[_\-\s.])(\d{6,14})(?=[_\-\s.]|$)/g)].map((m) => m[1]);
-    if (nums.length) ids.push(nums[0]);
+    // KFintech: the request reference is the token after the report code (MFSD201_WBTRN31067939_<date>.zip)
+    const kf = fileName.match(/MFSD\d{3}_([A-Z]{2,8}\d{5,})/i);
+    if (kf) ids.push(kf[1].toUpperCase());
+    else {
+      const nums = [...fileName.matchAll(/(?:^|[_\-\s.])(\d{6,14})(?=[_\-\s.]|$)/g)].map((m) => m[1]);
+      if (nums.length) ids.push(nums[0]);
+    }
   }
   return { requestId: ids.join(", "), reportCode: code };
 }
