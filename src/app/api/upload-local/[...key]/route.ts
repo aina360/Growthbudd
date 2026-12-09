@@ -145,6 +145,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
     else if (ext === ".pdf") contentType = "application/pdf";
     else if (ext === ".ico") contentType = "image/x-icon";
     else if (ext === ".webp") contentType = "image/webp";
+    else if (ext === ".mp4") contentType = "video/mp4";
+    else if (ext === ".vtt") contentType = "text/vtt; charset=utf-8";
 
     return new NextResponse(new Uint8Array(data), {
       headers: {

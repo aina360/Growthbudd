@@ -16,7 +16,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, MessageSquarePlus, Send, X } from "lucide-react";
 import type { OpsItemDetail } from "@/lib/dashboard/ops/detail";
-import { fmtIstDateTime, SLA_LABEL, SLA_TONE, STATUS_TONE } from "@/lib/dashboard/ops/fmt";
+import { fmtIstDateTime, fmtIstDue, SLA_LABEL, SLA_TONE, STATUS_TONE } from "@/lib/dashboard/ops/fmt";
 import { Badge } from "@/components/ui/Badge";
 import { Select } from "@/components/ui/Select";
 import { promptDialog } from "@/components/ui/ConfirmProvider";
@@ -155,7 +155,7 @@ export function OpsDrawer({
               <Row label="Mode">{item.mode ?? <span className="text-muted-foreground">Not recorded</span>}</Row>
               <Row label="Received">{fmtIstDateTime(item.receivedAt)}{item.createdBy ? ` · by ${item.createdBy}` : ""}</Row>
               <Row label="SLA due">
-                {item.slaDue ? <>{fmtIstDateTime(item.slaDue)} <Badge raw tone={SLA_TONE[item.slaState] ?? "neutral"}>{SLA_LABEL[item.slaState]}</Badge></> : "No SLA set"}
+                {item.slaDue ? <>{fmtIstDue(item.slaDue)} <Badge raw tone={SLA_TONE[item.slaState] ?? "neutral"}>{SLA_LABEL[item.slaState]}</Badge></> : "No SLA set"}
               </Row>
               <Row label="Ageing">{item.ageDays === 0 ? "Received today" : `${item.ageDays} day${item.ageDays === 1 ? "" : "s"}`}</Row>
               <Row label="Priority">{item.priorityLabel}</Row>

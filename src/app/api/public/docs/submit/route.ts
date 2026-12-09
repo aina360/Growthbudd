@@ -294,6 +294,18 @@ export async function POST(req: NextRequest) {
           }
         }
 
+        // An insurance journey waiting for these documents moves on (insurance-steps.ts).
+        if (tk.subjectType === "investor" && tk.tenantId && uploaded.length) {
+          try {
+            const { onClientDocumentsUploaded } = await import("@/lib/opportunities/insurance-steps");
+            // A savepoint: a failure here rolls back only the journey move.
+            await tx.transaction((sp) => onClientDocumentsUploaded(sp, tk.tenantId!, tk.subjectId));
+          } catch (e) {
+            // Never lose the client's upload over the journey; the RM can still mark it received.
+            console.error("[docs/submit] opportunity advance failed:", e);
+          }
+        }
+
         await tx.insert(eventsOutbox).values({
           tenantId: tk.tenantId,
           kind: "documents.received",

@@ -5,6 +5,7 @@
  * FAB to add a goal (picks the client inside the form). Tap → detail.
  */
 
+import { router as navRouter } from "expo-router";
 import React, { useState, useEffect, useMemo } from "react";
 import { View, ScrollView, Pressable, StyleSheet } from "react-native";
 import { FlashList } from "@shopify/flash-list";
@@ -19,7 +20,9 @@ import { BottomSheet } from "../../../../src/components/ui/BottomSheet";
 import { StatusPill } from "../../../../src/components/ui/StatusPill";
 import { FAB } from "../../../../src/components/ui/FAB";
 import { SkeletonList } from "../../../../src/components/ui/Skeleton";
-import { EmptyState, SearchEmptyState, ErrorState } from "../../../../src/components/states";
+import { EmptyState, SearchEmptyState } from "../../../../src/components/states";
+import { LoadError } from "../../../../src/features/investors/LoadError";
+import { moneyOrDash } from "../../../../src/features/investors/safe";
 import { GoalFilters, EMPTY_GOAL_FILTERS, countGoalFilters, type UiGoalFilters } from "../../../../src/features/goals/GoalFilters";
 import { useGoals, useDeleteGoal, goalStatusBadge, categoryLabel, type Goal } from "../../../../src/features/goals/api";
 import { inr, fmtDate, toNumber } from "../../../../src/lib/format";
@@ -34,7 +37,7 @@ function useDebounced<T>(value: T, delay = 350): T {
 
 function GoalCard({ g, onPress, onLong }: { g: Goal; onPress: () => void; onLong: () => void }) {
   const st = goalStatusBadge(g.status);
-  const pct = Math.min(100, Math.round(toNumber(g.progressPct)));
+  const pct = Math.max(0, Math.min(100, Math.round(toNumber(g.progressPct))));
   const gap = toNumber(g.gapAmount);
   const req = toNumber(g.requiredMonthlySip);
   return (
@@ -42,13 +45,13 @@ function GoalCard({ g, onPress, onLong }: { g: Goal; onPress: () => void; onLong
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <View style={styles.icon}><Feather name="target" size={18} color={palette.violet} /></View>
         <View style={{ flex: 1, gap: 3 }}>
-          <Text variant="subtitle" numberOfLines={1}>{g.name}</Text>
+          <Text variant="subtitle" numberOfLines={1}>{g.name || categoryLabel(g.category)}</Text>
           <Text variant="caption" tone="muted" numberOfLines={1}>
-            {categoryLabel(g.category)}{g.investorName ? ` · ${g.investorName}` : ""} · {fmtDate(g.targetDate)}
+            {[categoryLabel(g.category), g.investorName, fmtDate(g.targetDate)].filter(Boolean).join(" · ")}
           </Text>
         </View>
         <View style={{ alignItems: "flex-end" }}>
-          <Text style={{ fontWeight: fontWeight.bold }}>{inr(g.targetAmount)}</Text>
+          <Text style={{ fontWeight: fontWeight.bold }}>{moneyOrDash(g.targetAmount)}</Text>
           <StatusPill label={st.label} tone={st.tone} size="sm" dot={false} />
         </View>
       </View>
@@ -61,10 +64,11 @@ function GoalCard({ g, onPress, onLong }: { g: Goal; onPress: () => void; onLong
   );
 }
 
-function StatTile({ tone, label, value }: { tone: string; label: string; value: number }) {
+function StatTile({ tone, label, value: raw }: { tone: string; label: string; value: unknown }) {
+  const value = Number(raw) || 0;
   return (
-    <View style={styles.statTile}>
-      <Text style={{ fontSize: 20, fontWeight: fontWeight.bold, color: value > 0 ? tone : palette.ink }}>{value}</Text>
+    <View style={[styles.statTile, { borderTopColor: tone, borderTopWidth: 3 }]}>
+      <Text style={{ fontSize: 20, fontWeight: fontWeight.bold, color: value > 0 ? tone : palette.faint }}>{value}</Text>
       <Text variant="caption" tone="muted" numberOfLines={1}>{label}</Text>
     </View>
   );
@@ -81,12 +85,12 @@ export default function GoalsList() {
 
   const apiFilters = useMemo(() => ({ q: debounced, status: filters.status.join(","), sort: filters.sort }), [debounced, filters]);
   const { data, isLoading, isError, error, refetch, isRefetching } = useGoals(apiFilters);
-  const goals = data?.goals ?? [];
+  const goals = (Array.isArray(data?.goals) ? data!.goals : []).filter((g) => g && g.id);
   const stats = data?.stats;
   const activeCount = countGoalFilters(filters);
 
   const open = (id: string) => router.push(`/m/goals/${id}`);
-  const doDelete = (g: Goal) => { setRowAction(null); confirmDelete({ title: `Archive ${g.name}?`, message: "The goal is archived (status → abandoned).", confirmLabel: "Archive" }, () => del.mutate(g.id)); };
+  const doDelete = (g: Goal) => { setRowAction(null); confirmDelete({ title: `Archive ${g.name || "this goal"}?`, message: "The goal is archived (status → abandoned).", confirmLabel: "Archive" }, () => del.mutate(g.id)); };
 
   const header = (
     <View style={{ gap: spacing.md, paddingBottom: spacing.sm }}>
@@ -119,8 +123,8 @@ export default function GoalsList() {
           <View style={{ paddingHorizontal: spacing.lg }}>{header}</View>
           <SkeletonList count={6} />
         </>
-      ) : isError ? (
-        <ErrorState message={(error as any)?.message} onRetry={() => refetch()} />
+      ) : isError && !data ? (
+        <LoadError error={error} onRetry={() => refetch()} />
       ) : (
         <FlashList
           data={goals}
@@ -130,7 +134,7 @@ export default function GoalsList() {
           contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 96 }}
           refreshing={isRefetching}
           onRefresh={() => refetch()}
-          ListEmptyComponent={debounced || activeCount ? <SearchEmptyState query={debounced || "these filters"} /> : <EmptyState icon="target" title="No goals yet" message="Add a goal to compute the required SIP and gap live." />}
+          ListEmptyComponent={debounced || activeCount ? <SearchEmptyState query={debounced || "these filters"} /> : <EmptyState icon="target" title="No goals yet" message="Add a goal to compute the required SIP and gap live." actionLabel="Add a goal" onAction={() => navRouter.push("/m/goals/new" as any)} />}
         />
       )}
       <FAB icon="plus" label="New goal" onPress={() => router.push("/m/goals/new" as any)} />
@@ -139,7 +143,7 @@ export default function GoalsList() {
 
       <BottomSheet visible={!!rowAction} onClose={() => setRowAction(null)} title={rowAction?.name ?? "Goal"}>
         <Button label="Open goal" variant="secondary" full icon={<Feather name="external-link" size={15} color={palette.ink} />} onPress={() => { const id = rowAction?.id; setRowAction(null); if (id) open(id); }} style={{ marginBottom: spacing.sm }} />
-        <Button label="Archive goal" variant="danger" full loading={del.isPending} icon={<Feather name="archive" size={15} color="#fff" />} onPress={() => rowAction && doDelete(rowAction)} />
+        <Button label="Archive goal" variant="danger" full loading={del.isPending} icon={<Feather name="archive" size={15} color={palette.white} />} onPress={() => rowAction && doDelete(rowAction)} />
       </BottomSheet>
     </View>
   );
@@ -149,7 +153,7 @@ const styles = StyleSheet.create({
   strip: { gap: spacing.sm, paddingTop: spacing.sm },
   statTile: { width: 104, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: radius.md, padding: spacing.md, gap: 2 },
   toolbarRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  filterBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  filterBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 44, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   icon: { width: 44, height: 44, borderRadius: radius.pill, backgroundColor: palette.violetBg, alignItems: "center", justifyContent: "center" },
   track: { height: 6, borderRadius: 3, backgroundColor: palette.surfaceSunken, overflow: "hidden", marginTop: spacing.md },
   fill: { height: 6, borderRadius: 3 },

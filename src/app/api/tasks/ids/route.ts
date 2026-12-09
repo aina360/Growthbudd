@@ -13,6 +13,8 @@ import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { tasks, users } from "@/db/schema";
 import { taskScopeSql } from "@/lib/tasks/scope";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 
 export const dynamic = "force-dynamic";
 
@@ -41,10 +43,10 @@ export async function GET(req: NextRequest) {
 
     const out = await withTenant(session.tenantId, async (tx) => {
       const conds: any[] = [eq(tasks.tenantId, session.tenantId), isNull(tasks.deletedAt)];
-      if (!canViewAll) conds.push(or(eq(tasks.assigneeId, session.userId), eq(tasks.createdById, session.userId))!);
+      if (!canViewAll) conds.push(or(worksOnSql(session.userId), eq(tasks.createdById, session.userId))!);
       // view.all reaches other people's tasks only when their client / lead is in scope.
       else conds.push(await taskScopeSql(tx, session, "tasks"));
-      if (view === "to_me") conds.push(eq(tasks.assigneeId, session.userId));
+      if (view === "to_me") conds.push(worksOnSql(session.userId));
       else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
       if (statusFilter.length) conds.push(inArray(tasks.status, statusFilter as any));
       else if (!approval) conds.push(eq(tasks.status, "open"));
@@ -65,7 +67,7 @@ export async function GET(req: NextRequest) {
       if (dueFilter.length) {
         const dc: any[] = [];
         if (dueFilter.includes("today")) dc.push(sql`due_at::date = current_date`);
-        if (dueFilter.includes("overdue")) dc.push(sql`due_at < now()`);
+        if (dueFilter.includes("overdue")) dc.push(sql`due_at < ${TASK_TODAY_START}`);
         if (dueFilter.includes("sla_risk")) dc.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
         if (dc.length) conds.push(dc.length === 1 ? dc[0] : or(...dc)!);
       }

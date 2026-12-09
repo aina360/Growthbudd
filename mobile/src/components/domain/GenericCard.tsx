@@ -13,6 +13,7 @@ import { StatusPill } from "../ui/StatusPill";
 import { palette, radius, spacing } from "../../theme/tokens";
 import { useBrand } from "../../theme/brand";
 import type { Tone } from "../../theme";
+import { text } from "../../lib/format";
 
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
 
@@ -58,14 +59,14 @@ export function GenericCard({
   return (
     <Card onPress={onPress} style={{ marginBottom: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        <View style={[styles.icon, { backgroundColor: iconBg[iconTone] }]}>
-          <Feather name={icon} size={18} color={iconFg[iconTone]} />
+        <View style={[styles.icon, { backgroundColor: iconBg[iconTone] ?? iconBg.brand }]}>
+          <Feather name={icon} size={18} color={iconFg[iconTone] ?? iconFg.brand} />
         </View>
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="subtitle" numberOfLines={1}>
-            {title}
+            {text(title)}
           </Text>
-          {subtitle ? (
+          {typeof subtitle === "string" && subtitle ? (
             <Text variant="caption" tone="muted" numberOfLines={1}>
               {subtitle}
             </Text>
@@ -77,7 +78,7 @@ export function GenericCard({
             </View>
           ) : null}
         </View>
-        {rightValue ? (
+        {typeof rightValue === "string" && rightValue ? (
           <View style={{ alignItems: "flex-end", gap: 2 }}>
             {rightLabel ? (
               <Text variant="caption" tone="faint">

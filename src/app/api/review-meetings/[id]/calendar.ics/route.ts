@@ -63,7 +63,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       const ld = m.leadId
         ? (await tx.select().from(leads).where(eq(leads.id, m.leadId)).limit(1))[0]
         : null;
-      return { m, name: inv?.name ?? ld?.name ?? "Client" };
+      return { m, name: inv?.name ?? ld?.name ?? m.withName ?? "Client" };
     });
 
     if (!data) return NextResponse.json({ error: "not found" }, { status: 404 });

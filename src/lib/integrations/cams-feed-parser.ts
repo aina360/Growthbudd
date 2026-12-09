@@ -49,7 +49,7 @@ export type CanonicalTransaction = {
   isReversal?: boolean;
   /** What the registrar actually wrote, signs included, kept on the stored
    *  transaction so a questionable row can be traced back to its file. */
-  raw?: { type: string; desc?: string; sub?: string; amount: string; units: string };
+  raw?: { type: string; desc?: string; sub?: string; amount: string; units: string; status?: string; reason?: string };
 };
 
 /**
@@ -162,6 +162,45 @@ export function directionFor(
   return "inflow";
 }
 
+/**
+ * Which leg of a systematic transfer a row is, from the registrar's own words
+ * (flag `rtaSystematicLegs`, Investment Options 2026-12-08). Null when the row
+ * is not one — the ordinary classification then stands.
+ *
+ * CAMS writes an STP's two legs as a switch: the source scheme's row has code
+ * `SO…` ("Partial Switch Out") and nature "Systematic - To <target> …", the
+ * target's `SI…` ("Switch In") and "Systematic - From <source> …". The plain
+ * classifier saw "SYSTEMATIC" and booked BOTH as a SIP coming in, so money
+ * leaving the source read as a SIP into it (IO: 36,000 legs, about Rs 26 Cr
+ * each way). Franklin's legs say "Systematic FTI …" with the same codes.
+ * KFintech spells it "S T P In" / "S T P Out" and was booked as a lump sum.
+ *
+ * With no nature at all (a CAMS file whose column the importer could not
+ * name), an `SO…` / `SI…` code still says which way the money went; whether it
+ * was a one-off switch or an STP it cannot say, so it is a switch.
+ */
+export function systematicLegOf(
+  code: string,
+  desc: string,
+  feed: "cams" | "kfin" | string,
+): { type: "stp" | "switch"; direction: "inflow" | "outflow" } | null {
+  const c = (code ?? "").toUpperCase().trim();
+  const d = (desc ?? "").toUpperCase().replace(/\s+/g, " ").trim();
+  const words = d.replace(/\bS T P\b/g, "STP");
+  if (/^STP OUT\b/.test(words)) return { type: "stp", direction: "outflow" };
+  if (/^STP IN\b/.test(words)) return { type: "stp", direction: "inflow" };
+  if (/^SYSTEMATIC\b/.test(d)) {
+    if (/^SO/.test(c) || / - ?TO /.test(d)) return { type: "stp", direction: "outflow" };
+    if ((/^SI/.test(c) && c !== "SIN") || / - ?FROM /.test(d)) return { type: "stp", direction: "inflow" };
+    return null;
+  }
+  if (!d && feed === "cams") {
+    if (/^SO/.test(c)) return { type: "switch", direction: "outflow" };
+    if (/^SI/.test(c) && c !== "SIN") return { type: "switch", direction: "inflow" };
+  }
+  return null;
+}
+
 /** Detect the delimiter of a decoded feed line (decoder emits pipe). */
 export function detectDelimiter(line: string): "|" | "\t" | "," {
   const pipes = (line.match(/\|/g) ?? []).length;
@@ -208,7 +247,7 @@ function looksLikeFeedHeader(line: string): boolean {
 export const HEADER_ALIASES: Record<string, string[]> = {
   amcCode: ["AMC", "AMC_CODE", "AMCCOD", "AMC_NAME", "AMC NAME", "FMIM_CODE", "AMC_CD", "FUND", "FUND CODE", "TD_FUND"],
   folioNumber: ["FOLIO", "FOLIO_NO", "FOLIO_NUM", "FOLIONO", "FOLIO NO", "FOLIO NUM", "FOLIONUM", "FOL_NO", "FOLIO NUMBER", "ACCOUNT NUMBER", "ACCOUNT NO", "FOLIOCHK", "ACNO", "TD_ACNO"],
-  pan: ["PAN", "INV_PAN", "PAN_NO", "PAN NO", "PAN_NUM", "PAN NUM", "INVPAN", "PAN_NUMBER", "PAN NUMBER", "PAN1"],
+  pan: ["PAN", "INV_PAN", "PAN_NO", "PAN NO", "PAN_NUM", "PAN NUM", "INVPAN", "PAN_NUMBER", "PAN NUMBER", "PAN1", "PAN_PEKRN"],
   // KFintech dBASE calls it INVNAME; CAMS feeds vary. Needed so a transaction
   // that arrives before its folio master can still name the investor.
   investorName: ["INVNAME", "INV_NAME", "INVESTOR NAME", "INVESTOR_NAME", "FIRST HOLDER", "FIRST_HOLDER", "HOLDER NAME", "HOLDER_NAME", "INVESTORNAME", "BENEFICIARY NAME"],
@@ -220,13 +259,13 @@ export const HEADER_ALIASES: Record<string, string[]> = {
   type: ["TR_TYPE", "TXN_TYPE", "TRANS_TYPE", "TRTYPE", "TXNTYPE", "TRANSTYPE", "TYPE", "TRANSACTION TYPE", "TRANSACTION HEAD", "TRANSACTION_HEAD", "TRXN_TYPE", "TD_TRTYPE"],
   typeDesc: ["TRANS_DESC", "TRANS DESCRIPTION", "TRANSACTION DESCRIPTION", "TRANSACTION_DESCRIPTION", "TXN_DESC_CAMS", "TRXN_NATURE", "TRDESC"],
   typeSub: ["TRANSACTION SUB", "TRANSACTION_SUB", "TRXNSUBTYP", "SUB_TYPE", "TRANSACTION_TYPE"],
-  orderDate: ["TR_DATE", "TXN_DATE", "TRANS_DATE", "TRDATE", "TXNDATE", "TRANSDATE", "DATE", "POST_DATE", "POST DATE", "TXN_DT", "TRANSACTION DATE", "TRADDATE", "TRAD DATE", "TRADE DATE", "TRADE_DATE_TIME", "TD_TRDT"],
+  orderDate: ["TR_DATE", "TXN_DATE", "TRANS_DATE", "TRDATE", "TXNDATE", "TRANSDATE", "DATE", "POST_DATE", "POST DATE", "TXN_DT", "TRANSACTION DATE", "TRADDATE", "TRAD DATE", "TRADE DATE", "TRADE_DATE_TIME", "TD_TRDT", "TRXN_DATE", "TRXN_DT", "TRAN_DATE"],
   amount: ["AMOUNT", "AMT", "TXN_AMT", "TXN_AMOUNT", "TRANS_AMT", "PURCHASE_AMOUNT", "RED_AMOUNT", "PLOT_AMOUNT", "AMOUNT (IN RS.)", "AMOUNT IN RS", "NET_AMOUNT", "GROSS AMOUNT", "TD_AMT"],
   units: ["UNITS", "UNIT", "QTY", "QUANTITY", "NO_OF_UNITS", "NO OF UNITS", "PLOT_UNITS", "TD_UNITS"],
   nav: ["NAV", "RATE", "NAV_PUR", "NAV_RATE", "PUR_NAV", "ALLOT_NAV", "ALLOTNAV", "PRICE", "PURPRICE", "TD_NAV"],
   externalRef: ["ORDER_REF", "REF_NO", "REF NO", "TXN_ID", "TXN ID", "TXN_REF", "TXN REF", "REF_NUM", "REF NUM", "TRANSACTION NUMBER", "TRANSACTION ID", "TRXNNO", "TRXN_NO", "TRANSACTION_ID", "TRANSACTION_NUMBER", "UNQNO"],
-  status: ["STATUS", "TR_STATUS", "TXN_STATUS", "STATUS_DESC", "STATUS DESC", "TRANSACTION STATUS", "TRXNSTAT", "ORDER STATUS", "TRNSTAT"],
-  reasonCode: ["REASON_CODE", "REJ_CODE", "REJECT_CODE", "REASON CODE", "REJ CODE", "REJ_REASON", "REJ REASON", "ORDER REMARK", "REMARKS", "NCTREMARKS"],
+  status: ["STATUS", "TR_STATUS", "TXN_STATUS", "STATUS_DESC", "STATUS DESC", "TRANSACTION STATUS", "TRXNSTAT", "ORDER STATUS", "TRNSTAT", "TRXN_STATUS", "TRANS_STATUS"],
+  reasonCode: ["REASON_CODE", "REJ_CODE", "REJECT_CODE", "REASON CODE", "REJ CODE", "REJ_REASON", "REJ REASON", "ORDER REMARK", "REMARKS", "NCTREMARKS", "REASON", "REJECT_REASON", "REJECTION_REASON", "REJ_REMARKS", "RETURN_REASON", "FAIL_REASON", "ERROR_DESC"],
 };
 
 export const DEFAULT_CAMS_MAP: Record<string, number> = {
@@ -268,7 +307,7 @@ function normaliseFeedStatus(s: string): CanonicalTransaction["status"] {
   // "UNSUCCESSFUL", "PAYMENT FAILED"). Anything else fell to "successful" below, so a bounced SIP
   // was counted as money collected and never reached the SIP Rejections page.
   if (/^REJ|REJECT/.test(u)) return "rejected";
-  if (/FAIL|BOUNC|DISHON|UNSUCC|RETURN|NOT\s*(HONOUR|HONOR)/.test(u)) return "failed";
+  if (/FAIL|BOUNC|DISHON|UNSUCC|RETURN|UNPAID|NOT\s*(HONOUR|HONOR|ALLOT|PROCESS)|INSUFFICIENT|INVALID|INELIGIBLE|REF\s*TO\s*DRAWER/.test(u)) return "failed";
   if (["PENDING", "N", "INITIATED", "AWAITED"].includes(u)) return "pending";
   return "successful"; // a posted reverse-feed row is, by definition, processed
 }
@@ -279,7 +318,7 @@ function normaliseFeedStatus(s: string): CanonicalTransaction["status"] {
  * Read as processed, a bounced SIP never reached the SIP Rejections page. Only a row the status
  * column left at "successful" is changed, and never a reversal (it has its own handling).
  */
-const TYPE_TEXT_BOUNCE = /REJECT|DISHON|BOUNC|NACH\s*RETURN|RETURNED\s*(BY|FROM)?\s*BANK|UNSUCCESS|PAYMENT\s*FAIL/;
+const TYPE_TEXT_BOUNCE = /REJECT|DISHON|BOUNC|NACH\s*RETURN|ECS\s*RETURN|RETURNED\s*(BY|FROM)?\s*BANK|UNSUCCESS|PAYMENT\s*FAIL|DEBIT\s*FAIL|(SIP|SYSTEMATIC|INSTAL?L?MENT)[^|]*(FAIL|UNPAID)/;
 export function statusWithTypeText(
   status: CanonicalTransaction["status"],
   typeText: string,
@@ -298,7 +337,13 @@ export function statusWithTypeText(
  * (greatly expanded) alias table, and classify each row by code + description.
  * PAN may be absent (folio-keyed feeds) — the processor resolves by folio then.
  */
-export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTransaction[] {
+export type ReverseFeedOptions = {
+  /** Read systematic-transfer legs as STPs (see systematicLegOf) and CAMS's
+   *  10-character `TRXN_NATUR` column. Flag `rtaSystematicLegs`. */
+  systematicLegs?: boolean;
+};
+
+export function parseReverseFeed(text: string, refPrefix = "feed", opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
   const rows: CanonicalTransaction[] = [];
   const lines = text.split(/\r?\n/);
   if (!lines.length) return rows;
@@ -310,7 +355,12 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
   let indexMap: Record<string, number> = DEFAULT_CAMS_MAP;
   if (looksLikeFeedHeader(lines[0] ?? "")) {
     dataStart = 1;
-    indexMap = buildHeaderIndexMap(split(lines[0]));
+    indexMap = buildHeaderIndexMap(
+      split(lines[0]),
+      // A dBASE file cuts a column name to 10 characters: CAMS's TRXN_NATURE
+      // arrives as TRXN_NATUR, so its rows had no nature at all.
+      opts.systematicLegs ? { ...HEADER_ALIASES, typeDesc: [...HEADER_ALIASES.typeDesc, "TRXN_NATUR"] } : HEADER_ALIASES,
+    );
     // A file whose only scheme column is `SCHEME` (some CAMS layouts put the
     // name there) still gets a name — but only once the precise aliases failed.
     if (indexMap.schemeName === undefined) {
@@ -375,6 +425,13 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
     const isReversal = reversalOf(
       ourType, direction, amountSigned, unitsSigned, `${val("type")} ${val("typeDesc")} ${val("typeSub")}`,
     );
+    // Decided after the reversal check on purpose: a reversed leg is still
+    // recognised by the sign rules of the type it was read as.
+    let rowType = ourType;
+    if (opts.systematicLegs) {
+      const leg = systematicLegOf(val("type"), val("typeDesc"), refPrefix);
+      if (leg) { rowType = leg.type; direction = leg.direction; }
+    }
 
     const orderDate = normalizeDate(val("orderDate"), dateOrder);
     let externalRef = val("externalRef");
@@ -385,6 +442,12 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
       externalRef = `${refPrefix}:nk:${createHash("sha256").update(natural).digest("hex").slice(0, 24)}#${n}`;
     }
 
+    const status = statusWithTypeText(
+      normaliseFeedStatus(val("status")),
+      `${val("type")} ${val("typeDesc")} ${val("typeSub")}`,
+      isReversal,
+    );
+
     rows.push({
       externalRef,
       pan,
@@ -393,18 +456,18 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
       amcCode: val("amcCode"),
       schemeCode: val("schemeCode"),
       schemeName: val("schemeName"),
-      type: ourType,
+      type: rowType,
       direction,
       amount: Math.abs(amountSigned),
       units: unitsSigned,
       nav: parseFloat(val("nav").replace(/[, ]/g, "")) || 0,
       orderDate,
-      status: statusWithTypeText(
-        normaliseFeedStatus(val("status")),
-        `${val("type")} ${val("typeDesc")} ${val("typeSub")}`,
-        isReversal,
-      ),
+      status,
       reasonCode: val("reasonCode") || undefined,
+      // The reason a bounce gives is what the SIP Rejections page and the "why SIPs bounced" card
+      // show; it was never set on a feed row, so both read "not recorded". Only a bounce carries it —
+      // on a processed row the same column is just a remark.
+      reasonDescription: (status === "rejected" || status === "failed") && val("reasonCode") ? val("reasonCode") : undefined,
       isReversal,
       raw: {
         type: val("type").slice(0, 40),
@@ -412,6 +475,11 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
         sub: val("typeSub").slice(0, 40) || undefined,
         amount: amountRaw.slice(0, 30),
         units: unitsRaw.slice(0, 30),
+        // The registrar's own status and reason words, kept so "why does this firm have no SIP rejections?"
+        // can be answered from the data: a bounce worded in a way we do not recognise is stored as a
+        // processed instalment, and without these words nothing shows it.
+        status: val("status").slice(0, 40) || undefined,
+        reason: val("reasonCode").slice(0, 60) || undefined,
       },
     });
   }
@@ -419,13 +487,13 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
 }
 
 /** CAMS distributor feed — kept for the existing call sites. */
-export function parseCamsFeed(text: string): CanonicalTransaction[] {
-  return parseReverseFeed(text, "cams");
+export function parseCamsFeed(text: string, opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
+  return parseReverseFeed(text, "cams", opts);
 }
 
 /** KFintech distributor feed — same unified path (delimiter auto-detected). */
-export function parseKfintechFeed(text: string): CanonicalTransaction[] {
-  return parseReverseFeed(text, "kfin");
+export function parseKfintechFeed(text: string, opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
+  return parseReverseFeed(text, "kfin", opts);
 }
 
 const MONTHS: Record<string, string> = {

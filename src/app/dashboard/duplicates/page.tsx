@@ -5,6 +5,8 @@ import { Copy, ShieldCheck, Info } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { DuplicateGroup, FamilyDuplicateGroup, SharedContactGroup, UndoMergeButton } from "@/components/investors/DuplicateMerge";
+import { DuplicateSearch } from "@/components/investors/DuplicateSearch";
+import { familyMatches, filterGroups } from "@/lib/investors/duplicate-search";
 import { ignoredDuplicates } from "@/db/schema";
 import { formatDate } from "@/lib/format";
 import { DUPLICATE_RULES, loadClientDuplicateClusters } from "@/lib/investors/duplicate-clusters";
@@ -100,8 +102,10 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
     return true;
   };
 
-  const dupClusters = dupe.clusters;
-  const sharedClusters = dupe.shared;
+  // The search box (?q=): groups with at least one matching record, shown whole.
+  const q = (sp.q ?? "").trim().slice(0, 100);
+  const dupClusters = filterGroups(dupe.clusters, q);
+  const sharedClusters = filterGroups(dupe.shared, q);
 
   const famGroups = new Map<string, FamRow[]>();
   for (const row of fam) {
@@ -111,7 +115,8 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
   const famClusters = [...famGroups.entries()]
     .map(([gkey, members]) => ({ gkey, members }))
     .filter((g) => g.members.length > 1)
-    .filter((g) => !isClusterIgnored(g.members, "family"));
+    .filter((g) => !isClusterIgnored(g.members, "family"))
+    .filter((g) => !q || g.members.some((m) => familyMatches(m.name, q)));
 
   const count = (kind: string, list: { kind: string }[]) => list.filter((g) => g.kind === kind).length;
   const TABS: Array<{ key: Tab; label: string; n: number }> = [
@@ -120,11 +125,21 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
     { key: "families", label: "Families", n: famClusters.length },
   ];
 
+  const tabHref = (key: Tab) => {
+    const p = new URLSearchParams();
+    if (key !== "duplicates") p.set("tab", key);
+    if (q) p.set("q", q);
+    const s = p.toString();
+    return s ? `/dashboard/duplicates?${s}` : "/dashboard/duplicates";
+  };
+
   return (
     <div className="space-y-6 max-w-4xl">
       <PageHeaderCard
         title={<><Copy className="size-6 text-muted-foreground" /> Find Duplicates</>}
       />
+
+      <DuplicateSearch initial={q} />
 
       <nav aria-label="Duplicate views" className="border-b border-border">
         <ul className="-mb-px flex gap-1 overflow-x-auto">
@@ -133,7 +148,7 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
             return (
               <li key={t.key}>
                 <Link
-                  href={t.key === "duplicates" ? "/dashboard/duplicates" : `/dashboard/duplicates?tab=${t.key}`}
+                  href={tabHref(t.key)}
                   aria-current={active ? "page" : undefined}
                   className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors ${
                     active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
@@ -151,10 +166,14 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
       {tab === "duplicates" && (
         <>
           {dupClusters.length === 0 ? (
-            <Clean
-              title="No duplicate clients found."
-              hint="No two records share a PAN, or a name that nothing on the records tells apart."
-            />
+            q ? (
+              <Clean title={`No duplicate group matches “${q}”.`} hint="Search looks at the name (any word order), PAN, mobile number and email of every record in a group." />
+            ) : (
+              <Clean
+                title="No duplicate clients found."
+                hint="No two records share a PAN, or a name that nothing on the records tells apart."
+              />
+            )
           ) : (
             <>
               <div className="flex flex-wrap gap-2 text-xs">
@@ -209,7 +228,11 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
             </p>
           </div>
           {sharedClusters.length === 0 ? (
-            <Clean title="No shared contact details." hint="No two client records share a phone number or an email." />
+            q ? (
+              <Clean title={`No shared-contact group matches “${q}”.`} hint="Search looks at the name, PAN, mobile number and email of every record in a group." />
+            ) : (
+              <Clean title="No shared contact details." hint="No two client records share a phone number or an email." />
+            )
           ) : (
             <div className="space-y-3">
               {sharedClusters.map((c) => <SharedContactGroup key={`${c.kind}-${c.gkey}`} kind={c.kind} gkey={c.gkey} members={c.members} />)}
@@ -220,7 +243,11 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
 
       {tab === "families" && (
         famClusters.length === 0 ? (
-          <Clean title="No duplicate families found." hint="Your family groupings are clean on name." />
+          q ? (
+            <Clean title={`No duplicate family matches “${q}”.`} hint="Families are searched by name, in any word order." />
+          ) : (
+            <Clean title="No duplicate families found." hint="Your family groupings are clean on name." />
+          )
         ) : (
           <>
             <div className="space-y-3">

@@ -9,10 +9,16 @@
  *    preview changes nothing). The server's gates answer 412 and the screen
  *    says what to do: the risk profile link, the suitability note (asked for
  *    and saved, then the preview again), or the owner's override.
+ *  - The risk profile gate is read AHEAD of a send (shared/risk-gate, from
+ *    the client's snapshot): a mutual fund proposal whose client has no
+ *    confirmed profile from the last 12 months says so above the send
+ *    buttons, with "Send risk profile link" right there. A minor needs none.
  *  - Once sent its content is frozen — Revise makes a new version.
  *  - "Client accepted" asks first: the lead becomes Won and onboarding starts.
  *  - Then what the client did (timeline), versions, cover letter, Suitability
  *    & Compliance, the products and any extra disclosure.
+ *  - Present opens the client's view full screen (presenter mode): the PDF's
+ *    figures, the recommendations and its disclosures — nothing internal.
  */
 
 import React from "react";
@@ -34,17 +40,20 @@ import { SendFormSheet } from "../../../../src/features/client-forms/SendFormShe
 import { useMe, hasCap } from "../../../../src/api/me";
 import {
   useProposal, useProposals, useUpdateProposal, useSendProposal, useCancelProposal, useReviseProposal, useRecipientSnapshot,
-  num, describeError, isDraft, isCancelled, pastValidity, phoneOk, formatPhone, stripHtml,
+  num, describeError, isDraft, isCancelled, pastValidity, phoneOk, formatPhone, stripHtml, riskReady,
   CLOSED_FOR_SEND, AWAITING_CLIENT, REVISABLE, STATUS_LABEL, STATUS_TONE, TYPE_LABEL,
   type SendChannel, type SendPreview,
 } from "../../../../src/features/proposals/api";
 import { draftSuitabilityNote } from "../../../../src/features/proposals/shared/suitability-note";
+import { riskGateMessage } from "../../../../src/features/proposals/shared/risk-gate";
 import type { ClientProfile } from "../../../../src/features/proposals/shared/risk-alignment";
 import { downloadProposalPdf } from "../../../../src/features/proposals/pdf";
 import { Banner, CardHeader, proposalStyles } from "../../../../src/features/proposals/ui";
 import { ProposalTimeline } from "../../../../src/features/proposals/page/Timeline";
 import { SuitabilityPanel } from "../../../../src/features/proposals/page/SuitabilityPanel";
 import { ProductList } from "../../../../src/features/proposals/page/Products";
+import { usePresenter } from "../../../../src/features/presenter/Presenter";
+import { ProposalPresentation } from "../../../../src/features/presenter/ProposalPresentation";
 import { confirmDelete } from "../../../../src/lib/confirm";
 import { toast } from "../../../../src/lib/toast";
 import { inr, fmtDate, titleCase } from "../../../../src/lib/format";
@@ -56,7 +65,7 @@ export default function ProposalPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const pid = String(id);
-  const { data: p, isLoading, isError, refetch, isRefetching } = useProposal(pid);
+  const { data: p, isLoading, isError, error, refetch, isRefetching } = useProposal(pid);
   const { data: me } = useMe();
   const all = useProposals();
   const update = useUpdateProposal(pid);
@@ -72,12 +81,20 @@ export default function ProposalPage() {
   const [declineOpen, setDeclineOpen] = React.useState(false);
   const [validityOpen, setValidityOpen] = React.useState(false);
   const [pdfBusy, setPdfBusy] = React.useState(false);
+  const presenter = usePresenter();
 
   if (isLoading || !p) {
+    const status = (error as any)?.status;
+    const gone = status === 404 || status === 403;
     return (
       <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
         <ScreenHeader title="Proposal" />
-        {isError ? <ErrorState message="This proposal could not be loaded." onRetry={() => refetch()} /> : (
+        {isError || !isLoading ? (
+          <ErrorState
+            message={status === 404 ? "This proposal was removed, or it isn't yours to see." : status === 403 ? "You don't have access to proposals." : "This proposal could not be loaded."}
+            onRetry={gone ? undefined : () => refetch()}
+          />
+        ) : (
           <View style={{ padding: spacing.lg }}><Skeleton width="100%" height={120} /><Skeleton width="100%" height={80} style={{ marginTop: spacing.md }} /></View>
         )}
       </View>
@@ -104,6 +121,9 @@ export default function ProposalPage() {
     items: p.products ?? [],
   });
   const riskSubject = s && !s.riskExempt ? { type: s.kind, id: s.subjectId } : p.investorId ? { type: "investor" as const, id: p.investorId } : p.leadId ? { type: "lead" as const, id: p.leadId } : null;
+  // What the send route would refuse, said before the RM taps Send (not once
+  // the refusal itself is on screen — that banner carries the same link).
+  const riskBlock = (sendable || (canWrite && draft)) && gate?.field !== "riskProfile" ? riskGateMessage(p.products, s) : null;
 
   /** A refused preview or send: say what stands in the way, and how to clear it. */
   const onGate = (e: any, channel: SendChannel) => {
@@ -132,10 +152,32 @@ export default function ProposalPage() {
     } catch (e) { setPreviewing(null); onGate(e, channel); }
   };
 
-  const markSent = () => Alert.alert("Record it as sent?", "Nothing goes to the client from here — use this when you gave it in person or by your own email.", [
-    { text: "Cancel", style: "cancel" },
-    { text: "Mark as sent", onPress: () => update.mutate({ status: "sent" }, { onSuccess: () => toast.success("Proposal marked as sent.") }) },
-  ]);
+  // Recording it as sent (given in person / by the RM's own email) skips the
+  // send route, and with it the route's gates — PATCH status "sent" checks
+  // nothing. The firm's rules hold either way, so the same three are checked
+  // here: a past validity, a mutual fund line without the client's CONFIRMED
+  // risk profile (a provisional or year-old one doesn't count; a minor needs
+  // none), and the suitability note every send requires.
+  const markSent = () => {
+    setGate(null);
+    if (pastValidity(p)) { toast.error("This proposal's validity date has passed — extend it first."); setValidityOpen(true); return; }
+    if ((p.products ?? []).some((it) => it.kind === "mf")) {
+      if (!s) { toast.error(snap.isError ? "Couldn't read the client's risk profile — pull to refresh and try again." : "Checking the client's risk profile — try again in a moment."); return; }
+      if (!riskReady(s)) {
+        const why = s.risk.status === "Provisional" ? "is only provisional (not confirmed by the client)" : s.risk.status === "Due for review" ? "is more than a year old" : "is not on record";
+        setGate({ field: "riskProfile", message: `A mutual fund proposal needs the client's confirmed risk profile, and theirs ${why}. Send them the risk profile link first.` });
+        return;
+      }
+    }
+    if (!p.suitabilityNote?.trim() && !p.suitabilityOverrideReason?.trim()) {
+      setGate({ field: "suitabilityNote", message: "Write why this proposal suits the client in Suitability & Compliance below, save it, then record it as sent." });
+      return;
+    }
+    Alert.alert("Record it as sent?", "Nothing goes to the client from here — use this when you gave it in person or by your own email.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Mark as sent", onPress: () => update.mutate({ status: "sent" }, { onSuccess: () => toast.success("Proposal marked as sent.") }) },
+    ]);
+  };
   const accept = () => Alert.alert(
     `Mark ${p.proposalNumber} accepted?`,
     "The lead becomes Won and the client is sent the document checklist to start onboarding.",
@@ -162,9 +204,9 @@ export default function ProposalPage() {
       <Screen scroll padded contentStyle={{ paddingTop: spacing.lg, paddingBottom: spacing["3xl"] }} refreshing={isRefetching} onRefresh={() => { refetch(); snap.refetch(); }}>
         {/* Hero */}
         <View style={styles.hero}>
-          <Text variant="caption" style={{ color: "rgba(255,255,255,0.75)", letterSpacing: 1.2, fontWeight: fontWeight.semibold }}>{p.proposalNumber}{vLabel}</Text>
+          <Text variant="caption" style={{ color: palette.onBrandMuted, letterSpacing: 1.2, fontWeight: fontWeight.semibold }}>{p.proposalNumber}{vLabel}</Text>
           <Text variant="title" style={{ color: palette.white, marginTop: 4 }}>{p.title}</Text>
-          <Text variant="caption" style={{ color: "rgba(255,255,255,0.88)", marginTop: 4 }}>
+          <Text variant="caption" style={{ color: palette.onBrandMuted, marginTop: 4 }}>
             {[TYPE_LABEL[p.type] ?? titleCase(p.type), `For ${p.recipientName}`, p.validUntil ? `Valid till ${fmtDate(p.validUntil)}` : null].filter(Boolean).join("  ·  ")}
           </Text>
           <View style={{ marginTop: spacing.md }}><StatusPill label={STATUS_LABEL[p.status] ?? titleCase(p.status)} tone={STATUS_TONE[p.status] ?? "neutral"} size="sm" /></View>
@@ -188,7 +230,7 @@ export default function ProposalPage() {
           <Kpi label="Total investment" value={invest > 0 ? inr(invest) : "—"} />
           <Kpi label="Projected corpus" value={corpus > 0 ? inr(corpus) : "—"} tint={palette.success} />
           <Kpi label="Risk rating" value={p.riskRating ? titleCase(p.riskRating) : "—"} />
-          <Kpi label="Recommendations" value={String(p.products.length)} />
+          <Kpi label="Recommendations" value={String((p.products ?? []).length)} />
         </View>
 
         {/* Who it goes to, the record, the next step */}
@@ -207,12 +249,25 @@ export default function ProposalPage() {
           </View>
           <View style={styles.actions}>
             <Button label="Download PDF" size="sm" variant="secondary" loading={pdfBusy} icon={<Feather name="download" size={14} color={palette.ink} />} onPress={downloadPdf} />
+            <Button label="Present" size="sm" variant="secondary" icon={<Feather name="maximize-2" size={14} color={palette.ink} />} onPress={presenter.open} accessibilityLabel="Present to the client" />
             {canWrite && draft ? <Button label="Edit" size="sm" variant="secondary" icon={<Feather name="edit-2" size={14} color={palette.ink} />} onPress={() => router.push(`/m/proposals/new?editId=${p.id}` as any)} /> : null}
             {canWrite && REVISABLE.has(p.status) ? (
               <Button label={`Revise (creates v${(p.version ?? 1) + 1})`} size="sm" variant={p.status === "changes_requested" ? "primary" : "secondary"} loading={revise.isPending}
                 icon={<Feather name="git-branch" size={14} color={p.status === "changes_requested" ? palette.white : palette.ink} />} onPress={doRevise} />
             ) : null}
           </View>
+          {riskBlock ? (
+            <View style={{ marginTop: spacing.md }}>
+              <Banner tone="warning">
+                <Text variant="caption" style={{ fontWeight: fontWeight.semibold, color: palette.ink }}>Risk profile needed before sending</Text>
+                <Text variant="caption" style={{ color: palette.ink }}>{riskBlock}</Text>
+                {riskSubject ? (
+                  <Button label="Send risk profile link" size="sm" variant="secondary" icon={<Feather name="link" size={14} color={palette.ink} />}
+                    onPress={() => setRiskFormOpen(true)} style={{ alignSelf: "flex-start", marginTop: spacing.xs }} />
+                ) : null}
+              </Banner>
+            </View>
+          ) : null}
           {sendable || (canWrite && (draft || AWAITING_CLIENT.has(p.status))) ? (
             <View style={styles.divider}>
               {sendable ? (
@@ -286,8 +341,8 @@ export default function ProposalPage() {
         />
 
         <Card style={proposalStyles.card}>
-          <CardHeader title={`Products (${p.products.length})`} />
-          <ProductList products={p.products} acceptedItems={p.acceptedItems} />
+          <CardHeader title={`Products (${(p.products ?? []).length})`} />
+          <ProductList products={p.products ?? []} acceptedItems={p.acceptedItems} />
         </Card>
 
         {p.disclaimer ? (
@@ -330,6 +385,7 @@ export default function ProposalPage() {
       <ValiditySheet visible={validityOpen} onClose={() => setValidityOpen(false)} busy={update.isPending}
         onSave={(day) => update.mutate({ validUntil: new Date(`${day}T23:59:59+05:30`).toISOString() }, { onSuccess: () => { toast.success(`Valid until ${fmtDate(day)}`); setValidityOpen(false); } })} />
       {riskSubject ? <SendFormSheet visible={riskFormOpen} onClose={() => setRiskFormOpen(false)} subjectType={riskSubject.type} subjectId={riskSubject.id} name={p.recipientName} /> : null}
+      <ProposalPresentation visible={presenter.visible} onClose={presenter.close} proposal={p} />
     </View>
   );
 }

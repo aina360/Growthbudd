@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CalendarCheck, CalendarClock, CalendarDays, Gift, ListChecks, PhoneCall, Shield } from "lucide-react";
+import { Bell, CalendarCheck, CalendarClock, CalendarDays, Gift, ListChecks, PhoneCall, Shield } from "lucide-react";
 import type { UpcomingItem } from "@/lib/dashboard/my/desk";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -83,7 +83,16 @@ export function UpcomingWeek({ items, today }: { items: UpcomingItem[]; today: s
                   // columns left the client and title 12px, so the title takes a
                   // second line of its own.
                   <li key={i.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs sm:flex-nowrap">
-                    <span className="w-16 shrink-0 tabular-nums text-muted-foreground">{i.time ?? "All day"}</span>
+                    {i.remindAt ? (
+                      <span className="w-16 shrink-0 tabular-nums text-muted-foreground" title={`Reminder set for ${formatDate(i.remindAt, "dateTime")}`}>
+                        <span className="flex items-center gap-1">
+                          <Bell className="size-3 shrink-0" aria-label="Reminder" /> {formatDate(i.remindAt, "dayMonth")}
+                        </span>
+                        <span className="block">{formatDate(i.remindAt, "time")}</span>
+                      </span>
+                    ) : (
+                      <span className="w-16 shrink-0 tabular-nums text-muted-foreground">{i.time ?? "All day"}</span>
+                    )}
                     <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground sm:w-24">
                       {KIND[i.kind].icon} {KIND[i.kind].label}
                     </span>

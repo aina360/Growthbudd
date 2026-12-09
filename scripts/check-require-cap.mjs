@@ -110,6 +110,9 @@ const SKIP_FILES = new Set([
   "calculators/save-to-client/route.ts",
   // Payroll self-service (phase 2): one's own expense claims and tax
   // declaration — every write is pinned to session.userId.
+  // AINA Academy — each person's own training progress / quiz (session.userId only).
+  "academy/progress/route.ts",
+  "academy/quiz/route.ts",
   "me/pay/claims/route.ts",
   "me/pay/claims/[id]/route.ts",
   "me/pay/declaration/route.ts",

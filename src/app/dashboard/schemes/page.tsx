@@ -12,6 +12,8 @@ import { SyncSchemesButton } from "@/components/schemes/SyncSchemesButton";
 import { Pager } from "@/components/common/Pager";
 import { planSql, coarseSql } from "@/lib/schemes/classify";
 import { ExportButton } from "@/components/export/ExportButton";
+import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
+import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +38,10 @@ export default async function SchemesPage({
   const coarse = (sp.coarse ?? "").split(",").filter(Boolean);
   const risk = (sp.risk ?? "").split(",").filter(Boolean);
   const shortlisted = sp.shortlisted === "1";
+  // A firm that keeps only Regular Plan, Growth option schemes sees nothing else.
+  const onlyRegularGrowth = await regularGrowthOnly(session);
   // Direct plans are hidden by default: a distributor cannot sell them.
-  const showDirect = sp.direct === "1";
+  const showDirect = !onlyRegularGrowth && sp.direct === "1";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
   const data = await withTenant(session.tenantId, async (tx) => {
@@ -52,7 +56,8 @@ export default async function SchemesPage({
                   THEN ${coarseSql(sql`COALESCE(s.category, s.sub_category, '')`, sql`s.scheme_name`)}
                   ELSE s.coarse_category END AS coarse_eff
         FROM scheme_master s
-       WHERE s.tenant_id = ${session.tenantId}::uuid`;
+       WHERE s.tenant_id = ${session.tenantId}::uuid
+         ${onlyRegularGrowth ? sql`AND ${regularGrowthMasterSql("s")}` : sql``}`;
     const planScope = showDirect ? sql`TRUE` : sql`b.plan_eff IS DISTINCT FROM 'direct'`;
 
     const conds: any[] = [planScope];
@@ -70,7 +75,7 @@ export default async function SchemesPage({
       SELECT b.id, b.amc_code, b.scheme_code, b.scheme_name, b.category, b.sub_category,
              b.coarse_eff AS coarse_category, (b.coarse_eff IS DISTINCT FROM b.coarse_category) AS coarse_inferred,
              b.plan_eff AS plan, (b.plan IS NULL AND b.plan_eff IS NOT NULL) AS plan_inferred,
-             b.option, b.exit_load, b.risk_category, b.min_sip, b.min_investment,
+             b.option, b.exit_load, b.risk_category, b.benchmark, b.min_sip, b.min_investment,
              b.is_active, b.is_closed, b.is_shortlisted, b.shortlist_rationale, b.evaluation,
              am.name AS amc_name
       FROM b
@@ -115,7 +120,7 @@ export default async function SchemesPage({
       <PageHeaderCard title={<><Boxes className="size-6 text-muted-foreground" /> Scheme Master</>} actions={<><ExportButton module="schemes" />{canManage && <SyncSchemesButton />}</>} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat icon={Boxes} label={showDirect ? "Schemes (all plans)" : "Schemes (regular plans)"} value={s.total ?? 0} />
+        <Stat icon={Boxes} label={onlyRegularGrowth ? "Schemes (regular growth)" : showDirect ? "Schemes (all plans)" : "Schemes (regular plans)"} value={s.total ?? 0} />
         <Stat icon={Star} label="Shortlisted (buy-list)" value={s.shortlisted ?? 0} tone="amber" />
         <Stat icon={CheckCircle2} label="Active / open" value={s.active ?? 0} tone="emerald" />
         <Stat icon={Layers} label="IC-evaluated" value={s.evaluated ?? 0} />
@@ -129,7 +134,7 @@ export default async function SchemesPage({
           { type: "multi", key: "coarse", label: "Category", options: COARSE_OPTS },
           { type: "multi", key: "risk", label: "Risk", options: RISK_OPTS },
           { type: "select", key: "shortlisted", label: "Shortlist", options: [{ value: "1", label: "Shortlisted only" }] },
-          { type: "flags", label: "Plans", options: [{ key: "direct", label: "Show Direct plans", count: Number(s.direct ?? 0) }] },
+          ...(onlyRegularGrowth ? [] : [{ type: "flags" as const, label: "Plans", options: [{ key: "direct", label: "Show Direct plans", count: Number(s.direct ?? 0) }] }]),
         ]}
         rightSlot={
           <CustomViews
@@ -142,6 +147,10 @@ export default async function SchemesPage({
           />
         }
       />
+
+      {onlyRegularGrowth && (
+        <p className="text-xs text-muted-foreground">Your Scheme Master holds Regular Plan, Growth option schemes only.</p>
+      )}
 
       {!showDirect && Number(s.direct ?? 0) > 0 && (
         <p className="text-xs text-muted-foreground">

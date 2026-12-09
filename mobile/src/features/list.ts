@@ -14,8 +14,8 @@ export function useModuleList<T = any>(key: string, endpoint: string, envelope: 
     queryKey: [key],
     queryFn: async () => {
       const r = await api.get<any>(endpoint);
-      const arr = r?.[envelope] ?? r?.rows ?? r?.data ?? (Array.isArray(r) ? r : []);
-      return (arr ?? []) as T[];
+      const found = r?.[envelope] ?? r?.rows ?? r?.data ?? r;
+      return (Array.isArray(found) ? found.filter((x) => x && typeof x === "object") : []) as T[];
     },
   });
 }

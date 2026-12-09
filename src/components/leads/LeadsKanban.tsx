@@ -33,6 +33,7 @@ import { leadTemperature, stageAgingDays } from "@/lib/leads/scoring";
 import { LEAD_STAGE_TAG, leadPipelineColumn, leadStageSlaDays, type StageTone } from "@/lib/leads/stages";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import { ScheduleMeetingDialog } from "@/components/leads/LeadActions";
+import { CONVERT_CLIENT_TYPES, clientTypeForLead, wonNeedsPan } from "@/lib/leads/conversion";
 
 type LeadRow = {
   lead: {
@@ -52,6 +53,8 @@ type LeadRow = {
     nextFollowUpAt?: string | null;
     intendedAmount?: string | null;
     convertedInvestorId?: string | null;
+    /** What the lead form recorded (individual, minor …) — starts the convert dialog on it. */
+    leadType?: string | null;
     utmParams?: {
       source?: string;
       medium?: string;
@@ -251,7 +254,7 @@ export function LeadsKanban({
     });
   }
 
-  async function handleConfirmConvert(pan: string, segmentTag: string) {
+  async function handleConfirmConvert(pan: string, segmentTag: string, investorCategory: string) {
     if (!pendingTransition) return;
     const { leadId, currentStage } = pendingTransition;
     setPendingTransition(null);
@@ -260,7 +263,7 @@ export function LeadsKanban({
       const res = await fetch(`/api/leads/${leadId}/convert`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pan, segmentTag }),
+        body: JSON.stringify({ pan, segmentTag, investorCategory }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -340,7 +343,7 @@ export function LeadsKanban({
       return;
     }
 
-    // Winning a lead converts it to a client — collect the (mandatory) PAN first.
+    // Winning a lead converts it to a client — the dialog asks for the PAN first (optional for a minor).
     if (dest === "won_lead") {
       setPendingTransition({
         leadId,
@@ -461,10 +464,11 @@ export function LeadsKanban({
         />
       )}
 
-      {/* Winning a lead → convert to client (PAN required) */}
+      {/* Winning a lead → convert to client (PAN required, except for a minor) */}
       {pendingTransition?.dest === "won_lead" && (
         <ConvertDialog
           leadName={pendingTransition.leadName}
+          leadType={rows.find((r) => r.lead.id === pendingTransition.leadId)?.lead.leadType}
           onClose={handleCancelTransition}
           onConfirm={handleConfirmConvert}
         />
@@ -811,16 +815,22 @@ const SEGMENTS = ["Retail", "Affluent", "HNI", "NRI", "Corporate"] as const;
 
 function ConvertDialog({
   leadName,
+  leadType,
   onClose,
   onConfirm,
 }: {
   leadName: string;
+  leadType?: string | null;
   onClose: () => void;
-  onConfirm: (pan: string, segmentTag: string) => void;
+  onConfirm: (pan: string, segmentTag: string, investorCategory: string) => void;
 }) {
   const [pan, setPan] = useState("");
   const [segment, setSegment] = useState<string>("Retail");
+  const [clientType, setClientType] = useState<string>(() => clientTypeForLead(leadType));
   const valid = PAN_RE.test(pan);
+  const panNeeded = wonNeedsPan(clientType);
+  // A typed PAN must always be right; only a minor may leave it blank.
+  const ready = pan ? valid : !panNeeded;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
@@ -828,13 +838,22 @@ function ConvertDialog({
         <div>
           <h3 className="text-base font-semibold text-foreground">Convert to client · {leadName}</h3>
           <p className="text-xs text-muted-foreground mt-1">
-            Winning a lead onboards it as a client. PAN is mandatory (KYC). All the
+            Winning a lead onboards it as a client. {panNeeded ? "PAN is mandatory (KYC)." : "A minor can be converted without a PAN."} All the
             lead&apos;s data — risk profile, proposals, documents, messages — carries over.
           </p>
         </div>
 
         <label className="block">
-          <div className="text-xs font-medium mb-1">PAN <span className="text-rose-600">*</span></div>
+          <div className="text-xs font-medium mb-1">Client type</div>
+          <select value={clientType} onChange={(e) => setClientType(e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm bg-background">
+            {CONVERT_CLIENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </label>
+
+        <label className="block">
+          <div className="text-xs font-medium mb-1">
+            PAN {panNeeded ? <span className="text-rose-600">*</span> : <span className="font-normal text-muted-foreground">· optional for a minor</span>}
+          </div>
           <input
             value={pan}
             onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
@@ -843,6 +862,7 @@ function ConvertDialog({
             autoFocus
           />
           {pan.length > 0 && !valid && <p className="text-2xs text-rose-600 mt-1">PAN must look like ABCDE1234F.</p>}
+          {!panNeeded && <p className="text-2xs text-muted-foreground mt-1">Only the minor&apos;s own PAN, not the guardian&apos;s. Add the guardian on the client record.</p>}
         </label>
 
         <label className="block">
@@ -855,8 +875,8 @@ function ConvertDialog({
         <div className="flex justify-end gap-2 pt-2 border-t">
           <button onClick={onClose} className="rounded-md border px-4 py-2 text-sm hover:bg-accent">Cancel</button>
           <button
-            onClick={() => onConfirm(pan, segment)}
-            disabled={!valid}
+            onClick={() => onConfirm(pan, segment, clientType)}
+            disabled={!ready}
             className="rounded-md bg-emerald-600 text-white px-4 py-2 text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
           >
             Convert to client

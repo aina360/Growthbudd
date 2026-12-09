@@ -9,6 +9,10 @@ import { handleApiError, isUniqueViolation } from "@/lib/api/error-handler";
  *   3. Emits 'lead.converted' + 'investor.created' outbox events so subscribed
  *      workflows (welcome onboarding, first-investment plays) fire automatically.
  *
+ * A minor may have no PAN. One they do have is stored as `MINOR:<PAN>`, the way
+ * Add client and the registrar import file a minor; a PAN another client holds
+ * (usually the guardian's) is refused.
+ *
  * Returns { investorId } so the UI can redirect.
  */
 
@@ -18,6 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { referrerFromLead } from "@/lib/investors/referred-by";
 import { requireSession } from "@/lib/auth/session";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -91,6 +96,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       // null when no PAN supplied — the DB column is nullable (migration 0129).
       const pan = body.pan && body.pan.trim() ? normalizePan(body.pan) : null;
+      const minor = body.investorCategory === "minor";
+      /** Whether a client already holds this PAN as their own — then it is not the child's. */
+      const heldByAnother = async (p: string) =>
+        (await tx.execute(sql`SELECT 1 FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${p} LIMIT 1`)).rows.length > 0;
+      if (minor && pan && (await heldByAnother(pan))) return { guardianPan: true as const };
 
       // Create investor
       const inserted = await tx
@@ -100,20 +110,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           tenantId: session.tenantId,
           branchId: lead.branchId ?? session.branchId,
           name: lead.name,
-          pan,
+          pan: minor && pan ? `MINOR:${pan}` : pan,
+          ...(minor ? { isMinor: true, modeOfHolding: "Single" } : {}),
           email: lead.email,
           phone: lead.phone,
           whatsappPhone: lead.phone,
           address: lead.city ? ({ city: lead.city, country: "India" } as any) : null,
           segmentTag: body.segmentTag,
           investorCategory: body.investorCategory,
-          // Carry the referral forward — this is the referee's own profile
-          // now, and until this fix it silently dropped who referred them
-          // (the lead recorded it, the new investor row never did).
-          referralClientName: lead.referredByName ?? null,
+          // Carry the referral forward: the new client's "Referred By" is
+          // whoever the lead named, linked when that is a client.
+          ...(await referrerFromLead(tx, session.tenantId, lead)),
           rmId: body.rmId ?? lead.ownerId ?? session.userId,
           status: "active",
           onboardedAt: new Date(),
+          // The person was spoken to as a lead: that is their last contact, or
+          // the new client reads "No contact recorded" the day they were met.
+          lastContactAt: lead.lastContactAt ?? null,
           notes: body.notes ?? lead.notes ?? null,
           kycStatus: "pending",
         } as any)
@@ -236,6 +249,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
               bankAccounts: base?.bankAccounts,
               nominees: base?.nominees,
             });
+            // A minor's PAN from the onboarding form follows the same rule as a typed one.
+            if (minor && upd.pan) {
+              const held = await sp.execute(sql`SELECT 1 FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${upd.pan} LIMIT 1`);
+              if (held.rows.length) delete upd.pan;
+              else upd.pan = `MINOR:${upd.pan}`;
+            }
             await sp
               .update(investors)
               .set({ ...upd, kycData: kyc, updatedAt: new Date() } as any)
@@ -303,6 +322,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return { investorId, alreadyConverted: false, referralFollowUp };
     });
 
+    if ("guardianPan" in result) {
+      return NextResponse.json(
+        { error: "This PAN already belongs to a client. For a minor enter only their own PAN, or leave it blank." },
+        { status: 409 },
+      );
+    }
     if ("badRm" in result) {
       return NextResponse.json({ error: "selected RM is not a user in this firm" }, { status: 400 });
     }

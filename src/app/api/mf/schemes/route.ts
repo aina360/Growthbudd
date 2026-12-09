@@ -21,6 +21,8 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { deriveSchemeRisk, storedSchemeRisk } from "@/lib/mf/scheme-risk";
 import { schemePlan } from "@/lib/mf/scheme-plan";
+import { regularGrowthMasterSql, regularGrowthSql } from "@/lib/schemes/regular-growth";
+import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +48,8 @@ export async function GET(req: NextRequest) {
     if (q.length < 2 && !(source === "master" && amc)) return NextResponse.json({ schemes: [] });
     // Every word must appear, in any order: "hdfc flexi" finds "HDFC Flexi Cap Fund".
     const words = q.split(/\s+/).filter(Boolean).slice(0, 6);
+    // A firm that keeps only Regular Plan, Growth option schemes, in both sources.
+    const onlyRegularGrowth = await regularGrowthOnly(session);
 
     const out = await withTenant(session.tenantId, async (tx) => {
       if (source === "universe") {
@@ -59,6 +63,7 @@ export async function GET(req: NextRequest) {
             FROM scheme_nav sn
             LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
            WHERE ${match}${regularOnly ? sql` AND sn.scheme_name !~* ${DIRECT_IN_NAME}` : sql``}
+                 ${onlyRegularGrowth ? sql` AND ${regularGrowthSql(sql`sn.scheme_name`, sql`NULL::text`, sql`NULL::text`, sql`COALESCE(m.scheme_category, sn.scheme_category)`)}` : sql``}
            ORDER BY length(sn.scheme_name) ASC, sn.scheme_name ASC
            LIMIT ${limit}
         `);
@@ -71,6 +76,7 @@ export async function GET(req: NextRequest) {
         conds.push(sql`COALESCE(s.plan, '') <> 'direct'`);
         conds.push(sql`(s.plan = 'regular' OR s.scheme_name !~* ${DIRECT_IN_NAME})`);
       }
+      if (onlyRegularGrowth) conds.push(regularGrowthMasterSql("s"));
       for (const w of words) conds.push(sql`(s.scheme_name ILIKE ${`%${w}%`} OR s.amc_code ILIKE ${`%${w}%`} OR s.scheme_code = ${w})`);
       const r = await tx.execute(sql`
         SELECT s.scheme_code AS code, s.scheme_name AS name,

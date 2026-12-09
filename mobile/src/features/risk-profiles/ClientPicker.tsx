@@ -9,7 +9,7 @@ import { View, Pressable, StyleSheet } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { Text } from "../../components/ui/Text";
 import { SearchBar } from "../../components/ui/SearchBar";
-import { LoadingState, ErrorState, PermissionDeniedState } from "../../components/states";
+import { LoadingState, ErrorState, PermissionDeniedState, EmptyState, SearchEmptyState } from "../../components/states";
 import { fmtDate } from "../../lib/format";
 import { palette, spacing, fontWeight } from "../../theme/tokens";
 import { useRiskRegister, type RiskRow } from "./api";
@@ -36,7 +36,7 @@ export function ClientPicker({ onPick }: { onPick: (r: RiskRow) => void }) {
       onEndReached={book.loadMore}
       onEndReachedThreshold={0.4}
       ListHeaderComponent={<View style={{ marginBottom: spacing.md }}><SearchBar value={search} onChangeText={setSearch} placeholder="Search clients by name or PAN…" /></View>}
-      ListEmptyComponent={<Text variant="body" tone="muted" style={{ textAlign: "center", marginTop: spacing["2xl"] }}>{q ? `No active client matches “${q}”.` : "No active investors yet."}</Text>}
+      ListEmptyComponent={q ? <SearchEmptyState query={q} /> : <EmptyState icon="users" title="No active clients yet" />}
       renderItem={({ item }) => (
         <Pressable onPress={() => onPick(item)} style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.surfaceSunken }]} accessibilityRole="button">
           <View style={{ flex: 1, minWidth: 0 }}>

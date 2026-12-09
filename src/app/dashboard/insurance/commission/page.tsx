@@ -8,15 +8,19 @@ import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
 import { formatINR } from "@/lib/utils";
 import { AddCommissionEntry } from "@/components/insurance/AddCommissionEntry";
 import { CommissionLedger } from "@/components/insurance/CommissionLedger";
-import { ModuleTabs, INSURANCE_TABS } from "@/components/common/ModuleTabs";
+import { ModuleTabs } from "@/components/common/ModuleTabs";
+import { insuranceTabs, parseSegment, segmentTitle } from "@/lib/insurance/segment";
+import { commissionSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
 
 export const dynamic = "force-dynamic";
 
 /** Indicative renewal-commission rate on annual premium (estimate; varies by line/insurer). */
 const RENEWAL_RATE = 0.05;
 
-export default async function InsuranceCommissionPage() {
+export default async function InsuranceCommissionPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
+  // Life or General (the policy an entry names, else the page it was recorded from).
+  const segment = parseSegment((await searchParams).segment);
   // Commission is advisor/firm economics — the page had NO gate and showed the
   // WHOLE firm's earnings to any role. Require the view capability and scope
   // non-managers to their own book.
@@ -30,7 +34,7 @@ export default async function InsuranceCommissionPage() {
       ? sql``
       : sql` AND (sold_by_user_id = ${session.userId}::uuid OR investor_id IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`;
     // + only policies whose client is in the viewer's client scope.
-    const scope = sql`${ownScope} AND ${await insuranceClientScopeSql(tx, session, sql`insurance_policies.investor_id`)}`;
+    const scope = sql`${ownScope} AND ${await insuranceClientScopeSql(tx, session, sql`insurance_policies.investor_id`)} AND ${segmentTypeSql(sql`policy_type`, segment)}`;
     const totals = (await tx.execute(sql`
       SELECT
         COALESCE(SUM(commission_paisa::numeric), 0)::numeric AS recorded,
@@ -54,7 +58,8 @@ export default async function InsuranceCommissionPage() {
     // non-managers (matches the policy-book scope above).
     const entryOwn = seesAll ? sql`` : sql` AND recorded_by_user_id = ${session.userId}::uuid`;
     // An entry against a client only when that client is visible.
-    const entryScope = sql`${entryOwn} AND (insurance_commission_entries.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`insurance_commission_entries.investor_id`)})`;
+    const entryScope = sql`${entryOwn} AND (insurance_commission_entries.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`insurance_commission_entries.investor_id`)})
+      AND ${commissionSegmentSql("insurance_commission_entries", segment)}`;
     const received = (await tx.execute(sql`
       SELECT COALESCE(SUM(net_amount::numeric), 0)::numeric AS net_total,
              COALESCE(SUM(net_amount::numeric) FILTER (WHERE date_trunc('year', entry_date) = date_trunc('year', current_date)), 0)::numeric AS net_ytd
@@ -69,6 +74,7 @@ export default async function InsuranceCommissionPage() {
       LEFT JOIN users u ON u.id = ce.recorded_by_user_id
       WHERE ce.tenant_id = ${session.tenantId}::uuid${entryOwn}
         AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`ce.investor_id`)})
+        AND ${commissionSegmentSql("ce", segment)}
       ORDER BY ce.entry_date DESC, ce.created_at DESC LIMIT 200
     `)).rows as any[];
 
@@ -83,11 +89,11 @@ export default async function InsuranceCommissionPage() {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <PageHeaderCard title={<><IndianRupee className="size-6 text-muted-foreground" /> Insurance Commission</>} actions={<><div className="flex items-center gap-2">
-          <AddCommissionEntry />
+      <PageHeaderCard title={<><IndianRupee className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Commission", "Insurance Commission")}</>} actions={<><div className="flex items-center gap-2">
+          <AddCommissionEntry segment={segment} />
         </div></>} />
 
-      <ModuleTabs tabs={INSURANCE_TABS} />
+      <ModuleTabs tabs={insuranceTabs(segment)} />
 
       <div className="card-surface table-scroll">
         <div className="px-4 py-3 border-b font-semibold text-sm flex items-center gap-2"><TrendingUp className="size-4 text-brand-cyan" /> By insurer</div>

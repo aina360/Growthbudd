@@ -1,0 +1,36 @@
+/**
+ * What the web's request table (components/tasks/RequestTable) asks beyond
+ * request-lines, which the mobile app copies verbatim. Pure.
+ */
+
+import { policyTypeLabel } from "@/lib/insurance/book";
+import { GENERAL_TYPES, LIFE_TYPES } from "@/lib/insurance/segment";
+import type { RequestLine } from "./request-lines";
+
+/** The insurance requests that ask which insurance it is (2026-12-07). */
+const ASKS_INSURANCE_TYPE = new Set(["ins_quote", "ins_new_policy", "ins_policy_entry"]);
+export const asksInsuranceType = (requestKey: string) => ASKS_INSURANCE_TYPE.has(requestKey);
+
+/** A change asks what is on record now and what it becomes (2026-12-07). */
+const OLD_NEW: Record<string, { old: string; new: string }> = {
+  bank_change: { old: "Old bank details", new: "New bank details" },
+  contact_change: { old: "Old address / contact", new: "New address / contact" },
+};
+export const asksOldNewDetails = (requestKey: string) => requestKey in OLD_NEW;
+export const oldNewLabels = (requestKey: string) => OLD_NEW[requestKey];
+
+/** A row as the web form stores it: request-lines' row, plus the insurance type
+ *  (a policy type) and a change's old and new details. */
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string };
+
+/** The dropdown: the policy form's own types, Life then General. */
+export const INSURANCE_TYPE_GROUPS: Array<{ label: string; options: Array<[string, string]> }> = [
+  { label: "Life", options: LIFE_TYPES.map((t): [string, string] => [t, policyTypeLabel(t)]) },
+  { label: "General", options: GENERAL_TYPES.map((t): [string, string] => [t, policyTypeLabel(t)]) },
+];
+
+/** A firm with `redemptionOnlineOffline` must say Online or Offline on each redemption row. */
+export function redemptionRouteProblem(l: Pick<RequestLine, "requestKey" | "mode">, i: number): string | null {
+  if (l.requestKey !== "redemption" || l.mode === "online" || l.mode === "offline") return null;
+  return `Row ${i + 1}: choose Online or Offline for the redemption.`;
+}

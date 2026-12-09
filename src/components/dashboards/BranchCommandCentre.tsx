@@ -79,6 +79,7 @@ import {
   MyClientBook, MyContactGap, MyDataQuality, MyKeyClients, MyKpiStrip, MyMonthlySummary, MyRiskDesk,
 } from "./my";
 import { voiceFor, type Voice } from "./my/voice";
+import { zohoImportEnabled } from "@/lib/imports/zoho/access";
 import {
   BranchAcquisition, BranchFunnel, BranchInsurance, BranchInvestmentFlow,
   BranchMeetings, BranchOps, BranchProposals, BranchQueries,
@@ -298,7 +299,7 @@ export async function BranchCommandCentre({
 
         {/* Today · SIP exception centre */}
         <Suspense fallback={<Loading order="sipx" />}>
-          <SipExceptionBand ledgerP={ledgerP} t={t} rmHref={rmHref} periodLabel={periodLabel}
+          <SipExceptionBand ledgerP={ledgerP} t={t} rmHref={rmHref} periodLabel={periodLabel} tenantId={session.tenantId}
             book={{ branchId: branch.id, rmId: oneRm?.id ?? null }} period={{ from: w.from, to: w.to }} />
         </Suspense>
 
@@ -346,7 +347,7 @@ export async function BranchCommandCentre({
 
         {/* Analysis · data quality + risk profile */}
         <Suspense fallback={<Loading order="rest" />}>
-          <QualityBand run={run} w={w} ledgerP={ledgerP} voice={voice} rmHref={rmHref} />
+          <QualityBand run={run} w={w} ledgerP={ledgerP} voice={voice} rmHref={rmHref} tenantId={session.tenantId} />
         </Suspense>
 
         {/* Reviews · month on month */}
@@ -516,16 +517,17 @@ async function MeetingsBand({
 }
 
 async function SipExceptionBand({
-  ledgerP, t, rmHref, periodLabel, book, period,
+  ledgerP, t, rmHref, periodLabel, book, period, tenantId,
 }: {
   ledgerP: Promise<RmLedgerRow[]>; t: DashboardThresholds; rmHref: (id: string) => string; periodLabel: string;
-  book: { branchId: string; rmId: string | null }; period: { from: string; to: string };
+  book: { branchId: string; rmId: string | null }; period: { from: string; to: string }; tenantId: string;
 }) {
-  const ledger = await ledgerP;
+  // We Care (2026-11-27): "Pending beyond SLA" is not wanted for now — their flag hides it.
+  const [ledger, noSla] = await Promise.all([ledgerP, zohoImportEnabled(tenantId).catch(() => false)]);
   return (
     <Cell order="sipx">
       <BranchSipExceptions ledger={ledger} rmHref={rmHref} periodLabel={periodLabel}
-        slaDays={t.sipRejectionSlaDays} book={book} period={period} />
+        slaDays={t.sipRejectionSlaDays} showSla={!noSla} book={book} period={period} />
     </Cell>
   );
 }
@@ -611,13 +613,14 @@ async function ServiceBand({
 }
 
 async function QualityBand({
-  run, w, ledgerP, voice, rmHref,
+  run, w, ledgerP, voice, rmHref, tenantId,
 }: {
-  run: Run; w: MyWindow; ledgerP: Promise<RmLedgerRow[]>; voice: Voice; rmHref: (id: string) => string;
+  run: Run; w: MyWindow; ledgerP: Promise<RmLedgerRow[]>; voice: Voice; rmHref: (id: string) => string; tenantId: string;
 }) {
-  const ledger = await ledgerP;
+  // We Care (2026-12-04): Category / Profession / Company gaps count heads and individuals only — their flag.
+  const [ledger, headsOnly] = await Promise.all([ledgerP, zohoImportEnabled(tenantId).catch(() => false)]);
   const [quality, risk] = await run(async (tx) => [
-    await loadDataQuality(tx, w),
+    await loadDataQuality(tx, w, { headsAndIndividualsOnly: headsOnly }),
     await loadRiskDesk(tx, w),
   ] as const);
   const scope = w.scope as Extract<BookScope, { kind: "branch" }>;

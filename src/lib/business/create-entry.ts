@@ -16,6 +16,7 @@ import type { Tx } from "@/db/client";
 import { businessEntries, businessEntryLines, eventsOutbox, sips } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { refreshActiveSipAmount } from "@/lib/metrics/sip";
+import { schemeMatches } from "@/lib/proposals/execution";
 import { computeTotals, normalizeLine, type EntryInputT } from "./entry-input";
 import { syncJourneyWithEntry } from "./journey";
 
@@ -63,6 +64,8 @@ export async function insertBusinessEntry(
     clientName: b.clientName,
     productType: b.productType,
     platform: b.platform ?? null,
+    chequeNo: b.chequeNo || null,
+    chequeDate: b.chequeDate || null,
     businessDate: b.businessDate,
     status: b.status,
     rmId,
@@ -164,12 +167,45 @@ export async function registerEntrySips(tx: Tx, ctx: Ctx, entryId: string): Prom
   const already = await tx.execute(sql`
     SELECT 1 FROM events_outbox
      WHERE tenant_id = ${ctx.tenantId}::uuid AND kind = 'sip.created' AND meta->>'entryId' = ${entryId}
+    UNION ALL
+    SELECT 1 FROM audit_log
+     WHERE tenant_id = ${ctx.tenantId}::uuid AND action = 'business_entry.sips_registered'
+       AND entity_id = ${entryId}::uuid
      LIMIT 1`);
   if (already.rows.length) return 0;
-  const lines = await tx
+  const allLines = await tx
     .select()
     .from(businessEntryLines)
     .where(and(eq(businessEntryLines.entryId, entryId), eq(businessEntryLines.txnType, "sip" as any)));
+  if (!allLines.length) return 0;
+
+  // A SIP already in the book — the registrar's feed brought it in, or it was
+  // added by hand — is not added again: same scheme, same amount, same debit
+  // day (when both say). Each one in the book answers at most one line.
+  const inBook = (await tx.execute(sql`
+    SELECT id, scheme_code, scheme_name, amount, sip_date
+      FROM sips
+     WHERE tenant_id = ${ctx.tenantId}::uuid AND investor_id = ${entry.investorId}::uuid
+       AND status IN ('active', 'paused', 'pending')
+  `)).rows as Array<{ id: string; scheme_code: string | null; scheme_name: string | null; amount: string; sip_date: string | null }>;
+  const used = new Set<string>();
+  const lines = allLines.filter((l) => {
+    const hit = inBook.find((b) =>
+      !used.has(b.id)
+      && Math.abs(Number(b.amount) - Number(l.amount)) < 1
+      && ((!!l.schemeCode && l.schemeCode === b.scheme_code) || schemeMatches(l.schemeName, b.scheme_name))
+      && (!l.sipDate || !b.sip_date || String(Number(l.sipDate)) === String(Number(b.sip_date))));
+    if (hit) used.add(hit.id);
+    return !hit;
+  });
+  await recordAudit(tx, {
+    tenantId: ctx.tenantId,
+    actorUserId: ctx.userId,
+    action: "business_entry.sips_registered",
+    entityType: "business_entry",
+    entityId: entryId,
+    after: { added: lines.length, alreadyInBook: allLines.length - lines.length },
+  });
   if (!lines.length) return 0;
 
   const rows = lines.map((l) => ({
@@ -204,6 +240,26 @@ export async function registerEntrySips(tx: Tx, ctx: Ctx, entryId: string): Prom
 }
 
 /**
+ * An entry moved from draft to counted (confirmed / emailed) anywhere but its
+ * task — the entry page, bulk status, the email send — registers its SIPs, as
+ * the task's completion would. A task-booked draft waits for this; once it is
+ * past draft the task's own completion does nothing more, so without it the
+ * SIP never reached the SIP book. Idempotent (registerEntrySips runs once per
+ * entry).
+ */
+export async function onEntryCounted(
+  tx: Tx,
+  ctx: Ctx,
+  entryId: string,
+  beforeStatus: string | null | undefined,
+  afterStatus: string | null | undefined,
+): Promise<void> {
+  if (beforeStatus !== "draft") return;
+  if (afterStatus !== "confirmed" && afterStatus !== "emailed") return;
+  await registerEntrySips(tx, ctx, entryId);
+}
+
+/**
  * Keep a task-created Business entry in step with its task:
  *   completed → a draft entry becomes confirmed and its SIPs are registered;
  *   cancelled / moved to Trash → the entry is cancelled (out of every report);
@@ -218,8 +274,20 @@ export async function syncTaskBusinessEntry(
   event: "completed" | "cancelled" | "reopened",
 ): Promise<void> {
   const meta = (task.meta && typeof task.meta === "object" ? task.meta : {}) as Record<string, unknown>;
-  const entryId = typeof meta.businessEntryId === "string" ? meta.businessEntryId : null;
-  if (!entryId) return;
+  // A request table books one entry per member and product (meta.businessEntryIds).
+  const ids = new Set<string>();
+  if (typeof meta.businessEntryId === "string") ids.add(meta.businessEntryId);
+  if (Array.isArray(meta.businessEntryIds)) for (const x of meta.businessEntryIds) if (typeof x === "string") ids.add(x);
+  for (const entryId of ids) await syncOneTaskEntry(tx, ctx, task, event, entryId);
+}
+
+async function syncOneTaskEntry(
+  tx: Tx,
+  ctx: Ctx,
+  task: { id: string; meta: unknown; status?: string | null },
+  event: "completed" | "cancelled" | "reopened",
+  entryId: string,
+): Promise<void> {
   const [entry] = await tx
     .select({ id: businessEntries.id, status: businessEntries.status, investorId: businessEntries.investorId, productType: businessEntries.productType })
     .from(businessEntries)
@@ -253,4 +321,35 @@ export async function syncTaskBusinessEntry(
     after: { status: next, taskId: task.id, event } as any,
     ...(ctx.clientMeta ?? {}),
   });
+}
+
+/**
+ * Entries counted (confirmed / emailed) before every path registered SIPs —
+ * a task-booked draft confirmed from the entry page, bulk status or the email
+ * send — never put their SIPs in the book. The nightly scan sends each through
+ * registerEntrySips once: SIPs the registrar's feed has brought in since are
+ * matched and not added twice, and the audit row it writes means the entry is
+ * not looked at again.
+ */
+export async function backfillEntrySips(tx: Tx, tenantId: string, limit = 500): Promise<{ entries: number; sips: number }> {
+  const due = (await tx.execute(sql`
+    SELECT e.id, COALESCE(e.rm_id, e.created_by_id) AS user_id
+      FROM business_entries e
+     WHERE e.tenant_id = ${tenantId}::uuid
+       AND e.status IN ('confirmed', 'emailed')
+       AND e.investor_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM business_entry_lines l WHERE l.entry_id = e.id AND l.txn_type = 'sip')
+       AND NOT EXISTS (SELECT 1 FROM events_outbox o
+                        WHERE o.tenant_id = e.tenant_id AND o.kind = 'sip.created' AND o.meta->>'entryId' = e.id::text)
+       AND NOT EXISTS (SELECT 1 FROM audit_log a
+                        WHERE a.tenant_id = e.tenant_id AND a.action = 'business_entry.sips_registered' AND a.entity_id = e.id)
+     ORDER BY e.business_date
+     LIMIT ${limit}
+  `)).rows as Array<{ id: string; user_id: string | null }>;
+  let added = 0;
+  for (const e of due) {
+    if (!e.user_id) continue;
+    added += await registerEntrySips(tx, { tenantId, userId: e.user_id }, e.id);
+  }
+  return { entries: due.length, sips: added };
 }

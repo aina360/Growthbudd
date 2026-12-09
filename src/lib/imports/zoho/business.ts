@@ -43,6 +43,8 @@ export type PlannedEntry = {
   mft: string;
   product: Product;
   ownerText: string;
+  /** Zoho's "Associate Name" — the sub-broker who brought the business, if any. */
+  associate: string;
   clientZohoId: string;
   clientName: string;
   businessDate: string | null;
@@ -105,7 +107,10 @@ export function mapPurchaseRow(r: Record<string, unknown>): { product: Product; 
   const ra = num(r["Redemption Amount"]);
   const stpAmt = num(r["STP/SWP Amount"]);
   // "Direct Equity" (Smallcase, RSP …) comes from We Care's Direct Equity module, written in this shape.
-  const product: Product = has(kind, "SIF") ? "sif" : has(kind, "AIF") ? "aif" : has(kind, "PMS") ? "pms" : has(kind, "Direct Equity") ? "direct_equity" : "mutual_fund";
+  // "SIF Redemption" (and any "<product> Redemption") is that product, paid out.
+  const productRedemption = /^(SIF|AIF|PMS|Direct Equity)\s+Redemption$/i.test(kind);
+  const base = productRedemption ? kind.replace(/\s+Redemption$/i, "") : kind;
+  const product: Product = has(base, "SIF") ? "sif" : has(base, "AIF") ? "aif" : has(base, "PMS") ? "pms" : has(base, "Direct Equity") ? "direct_equity" : "mutual_fund";
   const remarks = g("Remarks");
   const status = g("Status");
   const liquidToEquity = /liquid\s*to\s*equity/i.test(type);
@@ -155,7 +160,7 @@ export function mapPurchaseRow(r: Record<string, unknown>): { product: Product; 
     line = { ...line, txnType: "lumpsum", typeLabel: zoho(kind), amount: pa || ra, rtaNotApplicable: `${zoho(kind)} (Zoho)` };
   } else if (has(kind, "Switch In Our Code")) {
     line = { ...line, txnType: "switch", typeLabel: zoho(kind), amount: pa || ra, rtaNotApplicable: `${zoho(kind)} (Zoho)` };
-  } else if (has(kind, "Redemption") || (!pa && ra)) {
+  } else if (has(kind, "Redemption") || productRedemption || (!pa && ra)) {
     line = { ...line, txnType: "redemption", amount: ra || pa };
   } else if (liquidToEquity) {
     // Parked in liquid to move into equity later.
@@ -277,6 +282,7 @@ export function planBusiness(parents: Record<string, unknown>[], sipRows: Record
         mft,
         product,
         ownerText: g("MF Transaction Owner"),
+        associate: g("Associate Name"),
         clientZohoId: zohoId(p["Client Name.id"]),
         clientName: g("Client Name"),
         businessDate,

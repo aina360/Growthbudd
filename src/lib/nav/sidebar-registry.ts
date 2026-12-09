@@ -17,6 +17,7 @@ export const SIDEBAR_REGISTRY: SidebarEntry[] = [
   // the Dashboard link for every tenant.
   // Home
   { group: "Home", href: "/dashboard", label: "Dashboard" },
+  { group: "Home", href: "/dashboard/academy", label: "AINA Academy" },
   { group: "Home", href: "/dashboard/manage", label: "Manage dashboards" },
   { group: "Home", href: "/dashboard/team", label: "Team Dashboard" },
   { group: "Home", href: "/dashboard/team/scorecard", label: "Team Scorecard" },

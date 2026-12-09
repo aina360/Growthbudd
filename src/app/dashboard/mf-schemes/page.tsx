@@ -5,6 +5,8 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { MfSchemeSearch } from "./MfSchemeSearch";
 import { formatDate } from "@/lib/format";
+import { regularGrowthSql } from "@/lib/schemes/regular-growth";
+import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +24,16 @@ export default async function MfSchemeCatalogPage({
   const session = await requireSession();
   const q = ((await searchParams).q ?? "").trim().replace(/[%_]/g, " ");
 
+  const onlyRegularGrowth = await regularGrowthOnly(session);
+  const keep = onlyRegularGrowth
+    ? regularGrowthSql(sql`sn.scheme_name`, sql`NULL::text`, sql`NULL::text`, sql`COALESCE(m.scheme_category, sn.scheme_category)`)
+    : sql`TRUE`;
+
   const { stats, rows } = await withTenant(session.tenantId, async (tx) => {
     const statRes = await tx.execute(sql`
-      SELECT (SELECT COUNT(*)::int FROM scheme_nav) AS total,
-             (SELECT COUNT(*)::int FROM mf_schemes WHERE fund_house IS NOT NULL) AS enriched,
+      SELECT (SELECT COUNT(*)::int FROM scheme_nav sn LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code WHERE ${keep}) AS total,
+             (SELECT COUNT(*)::int FROM mf_schemes m LEFT JOIN scheme_nav sn ON sn.scheme_code = m.scheme_code
+               WHERE m.fund_house IS NOT NULL ${onlyRegularGrowth ? sql`AND ${keep}` : sql``}) AS enriched,
              (SELECT MAX(synced_at) FROM mf_schemes) AS last_sync
     `);
     const stats = (statRes.rows as any[])[0] ?? { total: 0, enriched: 0, last_sync: null };
@@ -41,7 +49,7 @@ export default async function MfSchemeCatalogPage({
                COALESCE(m.nav_date, sn.nav_date) AS nav_date
         FROM scheme_nav sn
         LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
-        WHERE sn.scheme_name ILIKE ${pat} OR sn.amc_name ILIKE ${pat}
+        WHERE (sn.scheme_name ILIKE ${pat} OR sn.amc_name ILIKE ${pat}) AND ${keep}
         ORDER BY length(sn.scheme_name) ASC, sn.scheme_name ASC
         LIMIT 100
       `);

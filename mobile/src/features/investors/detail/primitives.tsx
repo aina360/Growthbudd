@@ -11,13 +11,17 @@ import { Text } from "../../../components/ui/Text";
 import { inr, fmtDate, titleCase } from "../../../lib/format";
 import { palette, radius, spacing, fontWeight } from "../../../theme/tokens";
 import { asIcon } from "../../../lib/icons";
+import { toneColors, type Tone } from "../../../theme";
+import { sectionLook } from "../../../theme/sectionLook";
 
-export function Section({ title, icon, right, children }: { title: string; icon?: string; right?: React.ReactNode; children: React.ReactNode }) {
+export function Section({ title, icon, tone, right, children }: { title: string; icon?: string; tone?: Tone; right?: React.ReactNode; children: React.ReactNode }) {
+  const look = sectionLook(title, icon, tone);
+  const tc = toneColors(look.tone);
   return (
     <View style={styles.section}>
       <View style={styles.secHead}>
-        {icon ? <Feather name={asIcon(icon)} size={14} color={palette.muted} /> : null}
-        <Text variant="label" tone="muted" style={{ letterSpacing: 0.5, flex: 1 }}>{title.toUpperCase()}</Text>
+        <View style={[styles.secIcon, { backgroundColor: tc.bg }]}><Feather name={asIcon(look.icon)} size={12} color={tc.fg} /></View>
+        <Text variant="label" style={{ letterSpacing: 0.5, flex: 1, color: palette.ink70, fontWeight: fontWeight.semibold }}>{title.toUpperCase()}</Text>
         {right}
       </View>
       <View style={styles.card}>{children}</View>
@@ -31,7 +35,7 @@ export function FieldRow({ label, value }: { label: string; value?: string | num
     <View style={styles.fieldRow}>
       <Text variant="label" tone="muted" style={{ flex: 1 }}>{label}</Text>
       <Text variant="body" style={{ flex: 1.4, textAlign: "right", color: palette.ink, fontWeight: fontWeight.medium }} numberOfLines={3}>
-        {v == null || v === "" ? "—" : String(v)}
+        {v == null || v === "" ? "—" : typeof v === "object" ? "—" : String(v)}
       </Text>
     </View>
   );
@@ -57,12 +61,13 @@ export function Money({ value, label }: { value: any; label?: string }) {
 }
 
 export function AllocBar({ label, pct, value, tone }: { label: string; pct: number; value?: any; tone: string }) {
-  const p = Math.max(0, Math.min(100, pct ?? 0));
+  const n = Number(pct);
+  const p = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
   return (
     <View style={{ marginBottom: spacing.sm }}>
       <View style={styles.barHead}>
         <Text variant="caption" style={{ flex: 1 }}>{label}</Text>
-        <Text variant="caption" tone="muted">{value != null ? `${inr(value)} · ` : ""}{p.toFixed(1)}%</Text>
+        <Text variant="caption" tone="muted">{value != null && value !== "" && Number.isFinite(Number(value)) ? `${inr(value)} · ` : ""}{p.toFixed(1)}%</Text>
       </View>
       <View style={styles.barTrack}><View style={[styles.barFill, { width: `${p}%`, backgroundColor: tone }]} /></View>
     </View>
@@ -84,6 +89,7 @@ export function Empty({ text }: { text: string }) {
 export const fmt = { inr, fmtDate, titleCase };
 
 const styles = StyleSheet.create({
+  secIcon: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   section: { marginTop: spacing.lg },
   secHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs, marginBottom: spacing.sm },
   card: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: radius.md, padding: spacing.md },

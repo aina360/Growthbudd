@@ -19,18 +19,20 @@ import { Card } from "../../../../src/components/ui/Card";
 import { Text } from "../../../../src/components/ui/Text";
 import { Button } from "../../../../src/components/ui/Button";
 import { StatusPill } from "../../../../src/components/ui/StatusPill";
-import { LoadingState, ErrorState } from "../../../../src/components/states";
+import { LoadingState } from "../../../../src/components/states";
+import { LoadError } from "../../../../src/features/investors/LoadError";
 import { FieldRow } from "../../../../src/features/investors/detail/primitives";
 import { useInvestorFull } from "../../../../src/features/investors/api";
 import { SendFormSheet } from "../../../../src/features/client-forms/SendFormSheet";
 import { openSignedForm, shareRiskPdf, useRiskCaps, useRiskCurrent, useRiskTemplate } from "../../../../src/features/risk-profiles/api";
-import { BUCKET_PILL, CategoryChip, MinorBadge } from "../../../../src/features/risk-profiles/RiskRowCard";
+import { bucketPill, CategoryChip, MinorBadge } from "../../../../src/features/risk-profiles/RiskRowCard";
 import { displayPan, isMinorKey } from "../../../../src/features/risk-profiles/pan-display";
 import {
   VERIFICATION_LABELS, categoryLabel, profileIsGuardians, riskBucketOf, riskExpiresOn, templateRange,
 } from "../../../../src/features/risk-profiles/rules";
 import { toast } from "../../../../src/lib/toast";
-import { fmtDate } from "../../../../src/lib/format";
+import { fmtDate, fmtDateTime } from "../../../../src/lib/format";
+import { asArray, numOrNull, textOf } from "../../../../src/features/investors/safe";
 import { palette, radius, spacing, fontWeight } from "../../../../src/theme/tokens";
 
 type ResponseRow = {
@@ -49,8 +51,7 @@ type ResponseRow = {
   basis?: string | null;
 };
 
-const dateTime = (s?: string | null) =>
-  s ? new Date(s).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+const dateTime = (s?: string | null) => fmtDateTime(s);
 
 export default function RiskProfileDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -63,15 +64,15 @@ export default function RiskProfileDetail() {
   const [opening, setOpening] = useState<string | null>(null);
 
   const history = useMemo<ResponseRow[]>(() => {
-    const rows = ((full.data?.riskHistory ?? []) as ResponseRow[]).slice();
+    const rows = asArray<ResponseRow>(full.data?.riskHistory).filter((r) => r && r.id);
     // Newest signed first, unsigned last (the web's DESC NULLS LAST).
-    const t = (s?: string | null) => (s ? new Date(s).getTime() : -Infinity);
+    const t = (s?: string | null) => { const v = s ? new Date(s).getTime() : NaN; return Number.isFinite(v) ? v : -Infinity; };
     return rows.sort((a, b) => t(b.signedAt) - t(a.signedAt));
   }, [full.data]);
 
   if (full.isLoading) return <View style={styles.screen}><ScreenHeader title="Risk profile" /><LoadingState /></View>;
-  if (full.isError || !full.data?.investor) {
-    return <View style={styles.screen}><ScreenHeader title="Risk profile" /><ErrorState message={(full.error as any)?.message} onRetry={full.refetch} /></View>;
+  if (!full.data?.investor) {
+    return <View style={styles.screen}><ScreenHeader title="Risk profile" /><LoadError error={full.error} what="client" onRetry={() => full.refetch()} /></View>;
   }
 
   const inv = full.data.investor as any;
@@ -80,12 +81,15 @@ export default function RiskProfileDetail() {
   const isMinor = inv.isMinor === true || isMinorKey(inv.pan);
   const guardians = profileIsGuardians(inv);
   const bucket = riskBucketOf(inv);
-  const pill = BUCKET_PILL[bucket];
-  const exp = riskExpiresOn(inv);
+  const pill = bucketPill(bucket);
+  // An unreadable signed date gives an Invalid Date, whose toISOString throws.
+  const expRaw = riskExpiresOn(inv);
+  const exp = expRaw && !Number.isNaN(expRaw.getTime()) ? expRaw : null;
   const latest = history[0];
-  const score = latest?.totalScore ?? inv.riskProfileScore ?? null;
+  const score = numOrNull(latest?.totalScore ?? inv.riskProfileScore);
   const max = template ? templateRange(template).max : null;
-  const answered = history.find((h) => !h.provisional && Array.isArray(h.responses) && h.responses.length > 0);
+  const answered = history.find((h) => !h.provisional && asArray(h.responses).length > 0);
+  const answers = asArray<{ key?: unknown; question?: unknown; answer?: unknown; score?: unknown }>(answered?.responses).filter((b) => typeof b === "object");
   const provisional = inv.riskProfileProvisional === true;
 
   const pdf = (profileId: string) => {
@@ -166,17 +170,17 @@ export default function RiskProfileDetail() {
           ) : null}
         </View>
 
-        {answered?.responses?.length ? (
+        {answered && answers.length ? (
           <Card style={{ marginTop: spacing.lg }}>
             <Text variant="subtitle" style={{ marginBottom: spacing.sm }}>Answers</Text>
             {answered !== latest ? <Text variant="caption" tone="muted" style={{ marginBottom: spacing.sm }}>{fmtDate(answered.signedAt ?? answered.profileDate ?? null)}</Text> : null}
-            {answered.responses.map((b, i) => (
-              <View key={`${b.key}-${i}`} style={[styles.answer, i > 0 && styles.sep]}>
+            {answers.map((b, i) => (
+              <View key={`${textOf(b.key)}-${i}`} style={[styles.answer, i > 0 && styles.sep]}>
                 <View style={{ flex: 1 }}>
-                  <Text variant="body" style={{ color: palette.ink, fontWeight: fontWeight.medium }}>{b.question}</Text>
-                  <Text variant="caption" tone="muted">{b.answer}</Text>
+                  <Text variant="body" style={{ color: palette.ink, fontWeight: fontWeight.medium }}>{textOf(b.question, "Question")}</Text>
+                  <Text variant="caption" tone="muted">{textOf(b.answer, "—")}</Text>
                 </View>
-                <View style={styles.scoreChip}><Text variant="caption" style={{ color: palette.ink70, fontWeight: fontWeight.semibold }}>+{b.score}</Text></View>
+                {numOrNull(b.score) != null ? <View style={styles.scoreChip}><Text variant="caption" style={{ color: palette.ink70, fontWeight: fontWeight.semibold }}>+{numOrNull(b.score)}</Text></View> : null}
               </View>
             ))}
           </Card>
@@ -190,7 +194,7 @@ export default function RiskProfileDetail() {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                   <View style={{ flex: 1 }}>
                     <Text variant="body" style={{ color: palette.ink, fontWeight: fontWeight.semibold }}>
-                      {categoryLabel(h.finalCategory)}{h.totalScore != null ? ` · ${h.totalScore}` : ""}
+                      {categoryLabel(h.finalCategory)}{numOrNull(h.totalScore) != null ? ` · ${numOrNull(h.totalScore)}` : ""}
                     </Text>
                     <Text variant="caption" tone="muted">
                       {[

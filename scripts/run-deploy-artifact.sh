@@ -24,13 +24,18 @@ docker image inspect mfd-app:latest --format '{{.Id}} {{.Size}}' || { echo "DEPL
 
 echo "=== migrate $(date) ==="; echo "MARK migrate_start $(date +%s)"
 $COMPOSE run --rm migrate
+# Take the exit code BEFORE the MARK echo. Read after it, $? was the echo's 0,
+# so a failed migration deployed as PASS (2026-12-09: 0325 timed out, rolled
+# back, and nothing stopped the switch).
+RC=$?
 echo "MARK migrate_end $(date +%s)"
-RC=$?; [ $RC -ne 0 ] && { echo "DEPLOY_DONE_EXIT=$RC (migrate failed  old colour still serving)"; exit $RC; }
+[ $RC -ne 0 ] && { echo "DEPLOY_DONE_EXIT=$RC (migrate failed  old colour still serving)"; exit $RC; }
 
 echo "=== schema guard $(date) ==="
 $COMPOSE run --rm migrate npm run check:schema
+RC=$?
 echo "MARK schema_end $(date +%s)"
-RC=$?; [ $RC -ne 0 ] && { echo "DEPLOY_DONE_EXIT=$RC (schema drift  old colour still serving)"; exit $RC; }
+[ $RC -ne 0 ] && { echo "DEPLOY_DONE_EXIT=$RC (schema drift  old colour still serving)"; exit $RC; }
 
 ACTIVE=$(cat $STATE 2>/dev/null)
 if [ "$ACTIVE" = "blue" ]; then TARGET=green; else TARGET=blue; fi

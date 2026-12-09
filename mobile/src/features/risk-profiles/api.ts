@@ -29,6 +29,7 @@ import { api, absUrl, ApiError } from "../../api/client";
 import { useMe, hasCap } from "../../api/me";
 import { downloadAndShare } from "../../lib/download";
 import { displayPan, isMinorKey } from "./pan-display";
+import { normalizeRiskTemplate } from "./template-normalize";
 import { RISK_BUCKETS, riskBucketOf, riskExpiresOn, type AgeBand, type RiskBucket, type RiskTemplate } from "./rules";
 
 // ── The book ────────────────────────────────────────────────────────────────
@@ -214,7 +215,7 @@ export function useRiskRegister(filter: RiskBucket[] | "all", q: string) {
     staleTime: 60_000,
     retry: (n, e) => !missingRoute(e) && n < 2,
     queryFn: ({ pageParam }) => api.get<RegisterPage>("/api/risk-profiles/register", { filter: key, q: q || undefined, page: pageParam }),
-    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+    getNextPageParam: (last) => (last?.rows?.length && Number(last.page) * Number(last.pageSize) < Number(last.total) ? Number(last.page) + 1 : undefined),
   });
   const legacy = missingRoute(reg.error);
   const book = useRiskBook(legacy);
@@ -243,7 +244,7 @@ export function useRiskRegister(filter: RiskBucket[] | "all", q: string) {
 
   const first = reg.data?.pages[0];
   return {
-    rows: reg.data ? reg.data.pages.flatMap((p) => p.rows.map((r) => ({ ...r, panKey: "" }))) : undefined,
+    rows: reg.data ? reg.data.pages.flatMap((p) => (Array.isArray(p?.rows) ? p.rows : []).filter((r) => r && r.id).map((r) => ({ ...r, name: r.name ?? "", panKey: "" }))) : undefined,
     counts: first?.counts ?? (Object.fromEntries(RISK_BUCKETS.map((b) => [b.key, 0])) as Record<RiskBucket, number>),
     notProfiledAll: first?.notProfiledAll ?? 0,
     total: first?.total ?? 0,
@@ -322,7 +323,12 @@ export function useRiskCurrent(investorId?: string) {
 export function useRiskTemplate() {
   return useQuery({
     queryKey: ["risk-template"],
-    queryFn: () => api.get<{ template: RiskTemplate }>("/api/risk-profile-template").then((r) => r.template),
+    // The firm's own questionnaire, cleaned so a hand-edited one never throws.
+    queryFn: () => api.get<{ template: RiskTemplate }>("/api/risk-profile-template").then((r) => {
+      const t = normalizeRiskTemplate(r?.template);
+      if (!t) throw new Error("The firm's risk questionnaire could not be read.");
+      return t;
+    }),
     staleTime: 5 * 60_000,
   });
 }

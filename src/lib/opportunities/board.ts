@@ -21,7 +21,7 @@ import { textList } from "@/lib/metrics";
 import { OPPORTUNITY_PRODUCTS, productLabel, type OpportunityPipeline } from "./products";
 import { stageName } from "./stages";
 
-import { BOARD_COLUMNS, OPEN_COLUMNS, columnOf, type BoardColumnKey } from "./board-columns";
+import { BOARD_COLUMNS, OPEN_COLUMNS, columnOf, columnsFor, type BoardColumnKey } from "./board-columns";
 export { BOARD_COLUMNS, columnOf, type BoardColumnKey };
 
 export type BoardRow = {
@@ -88,31 +88,42 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TODAY = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const fuDay = sql`(fu.due AT TIME ZONE 'Asia/Kolkata')::date`;
 
+/** Each opportunity's next follow-up: its earliest open task. */
+const followUps = (tenantId: string) => sql`
+    WITH fu AS (
+      SELECT meta ->> 'opportunityId' AS oid, min(due_at) AS due
+        FROM tasks
+       WHERE tenant_id = ${tenantId}::uuid AND meta ? 'opportunityId'
+         AND status IN ('open', 'in_progress', 'blocked') AND due_at IS NOT NULL
+       GROUP BY 1
+    )`;
+
+/** The tables the filters read (see filterSql's aliases). */
+const BOARD_TABLES = sql`client_opportunities o
+      JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id
+      LEFT JOIN users u ON u.id = o.owner_id
+      LEFT JOIN blueprint_instances bi
+        ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
+      LEFT JOIN fu ON fu.oid = o.id::text`;
+
+/** The firm, the viewer's access, and what the filters narrow to. */
+const matching = (tenantId: string, scope: SQL, where: SQL[]) =>
+  sql`o.tenant_id = ${tenantId}::uuid AND i.deleted_at IS NULL AND ${scope}
+       ${where.length ? sql`AND ${sql.join(where, sql` AND `)}` : sql``}`;
+
 /** The read every view shares; `where` narrows it, access always applies. */
 async function baseQuery(tx: any, session: SessionUser, where: SQL[], limit: number) {
   const scope = await investorScopeSql(tx, session, "i");
   return tx.execute(sql`
-    WITH fu AS (
-      SELECT meta ->> 'opportunityId' AS oid, min(due_at) AS due
-        FROM tasks
-       WHERE tenant_id = ${session.tenantId}::uuid AND meta ? 'opportunityId'
-         AND status IN ('open', 'in_progress', 'blocked') AND due_at IS NOT NULL
-       GROUP BY 1
-    )
+    ${followUps(session.tenantId)}
     SELECT o.id, o.investor_id, i.name AS investor_name, o.product, o.pipeline, o.status,
            o.expected_value, o.investment_mode, o.owner_id, u.name AS owner_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage_key, bi.stage_entered_at,
            COALESCE(bi.is_delayed, false) AS delayed, fu.due AS follow_up_at,
            o.created_at, COALESCE(o.won_at, o.lost_at) AS closed_at, o.lost_reason,
            o.parked_at, o.revisit_on::text AS revisit_on, o.parked_reason
-      FROM client_opportunities o
-      JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id
-      LEFT JOIN users u ON u.id = o.owner_id
-      LEFT JOIN blueprint_instances bi
-        ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
-      LEFT JOIN fu ON fu.oid = o.id::text
-     WHERE o.tenant_id = ${session.tenantId}::uuid AND i.deleted_at IS NULL AND ${scope}
-       ${where.length ? sql`AND ${sql.join(where, sql` AND `)}` : sql``}
+      FROM ${BOARD_TABLES}
+     WHERE ${matching(session.tenantId, scope, where)}
      ORDER BY CASE WHEN o.status = 'open' THEN 0 ELSE 1 END,
               fu.due ASC NULLS LAST, o.created_at DESC
      LIMIT ${limit}
@@ -190,6 +201,25 @@ export async function loadBoardRows(tx: any, session: SessionUser, f: BoardFilte
 }
 
 /**
+ * How many opportunities each person has under the filters — as owner or
+ * co-owner, which is what the Owner filter matches — with that filter set aside
+ * (lib/opportunities/team-strip.ts). Counted in full, not the board's first 500.
+ */
+export async function loadBoardOwnerCounts(tx: any, session: SessionUser, f: BoardFilters): Promise<Map<string, number>> {
+  const scope = await investorScopeSql(tx, session, "i");
+  const res = await tx.execute(sql`
+    ${followUps(session.tenantId)}
+    SELECT who.id::text AS id, count(DISTINCT o.id)::int AS n
+      FROM ${BOARD_TABLES}
+     CROSS JOIN LATERAL (VALUES (o.owner_id), (o.co_owner_id)) AS who(id)
+     WHERE ${matching(session.tenantId, scope, filterSql({ ...f, owner: [] }, session.userId))}
+       AND who.id IS NOT NULL
+     GROUP BY who.id
+  `);
+  return new Map((res.rows as Array<{ id: string; n: number }>).map((r) => [r.id, Number(r.n)]));
+}
+
+/**
  * The headline figures, over the viewer's whole book of opportunities (the
  * page's filters do not change them — they say where the work is).
  */
@@ -236,9 +266,9 @@ export async function loadBoardKpis(tx: any, session: SessionUser): Promise<Boar
 }
 
 /** The columns a board shows: the open ones, plus Won / Lost when closed rows are in view. */
-export function boardColumns(status: string | undefined) {
+export function boardColumns(status: string | undefined, insuranceJourneys = false) {
   if (status === "won") return BOARD_COLUMNS.filter((c) => c.key === "won");
   if (status === "lost") return BOARD_COLUMNS.filter((c) => c.key === "lost");
-  if (status === "all") return [...BOARD_COLUMNS];
-  return [...OPEN_COLUMNS];
+  if (status === "all") return columnsFor(BOARD_COLUMNS, insuranceJourneys);
+  return columnsFor(OPEN_COLUMNS, insuranceJourneys);
 }

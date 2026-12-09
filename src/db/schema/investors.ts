@@ -187,11 +187,18 @@ export const investors = pgTable(
           dob?: string;
           mobile?: string;
           pan?: string;
+          /** Which ID the number in `pan` is (firms on the Identity Number layout). */
+          idType?: string;
           sharePct?: number;
           panDocKey?: string;
           panDocName?: string;
           panDocMime?: string;
           panDocSize?: number;
+          aadhaarLast4?: string;
+          aadhaarDocKey?: string;
+          aadhaarDocName?: string;
+          aadhaarDocMime?: string;
+          aadhaarDocSize?: number;
         }[]
       >()
       .default([]),
@@ -348,6 +355,8 @@ export const investors = pgTable(
     mobileRelation: text("mobile_relation"), // whose mobile (self / spouse / …)
     emailRelation: text("email_relation"),
     referralClientName: text("referral_client_name"),
+    /** The client who referred them (migration 0323) — lib/investors/referred-by.ts. */
+    referredByInvestorId: uuid("referred_by_investor_id"),
     familyOwnerName: text("family_owner_name"),
     householdType: text("household_type"), // "Family or Individual"
     /** Second / joint holder details. */

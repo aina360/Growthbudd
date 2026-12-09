@@ -5,6 +5,7 @@
  * a FAB to log an activity, and long-press to edit / delete. Tap → the subject.
  */
 
+import { router as navRouter } from "expo-router";
 import React, { useState, useEffect, useMemo } from "react";
 import { View, ScrollView, Pressable, StyleSheet } from "react-native";
 import { FlashList } from "@shopify/flash-list";
@@ -50,7 +51,7 @@ function ActivityCard({ a, onPress, onLong }: { a: Activity; onPress: () => void
   const km = kindMeta(a.kind);
   const { fg, bg } = toneColors(km.tone);
   const ob = a.status ? outcomeBadge(a.status) : null;
-  const dur = a.duration_sec == null ? "" : a.duration_sec >= 60 ? `${Math.floor(a.duration_sec / 60)}m ${a.duration_sec % 60}s` : `${a.duration_sec}s`;
+  const dur = !a.duration_sec ? "" : a.duration_sec >= 60 ? `${Math.floor(a.duration_sec / 60)}m ${a.duration_sec % 60}s` : `${a.duration_sec}s`;
   return (
     <Card onPress={onPress} onLongPress={onLong} style={{ marginBottom: spacing.md }}>
       <View style={{ flexDirection: "row", gap: spacing.md }}>
@@ -78,14 +79,16 @@ function ActivityCard({ a, onPress, onLong }: { a: Activity; onPress: () => void
   );
 }
 
-function StatTile({ icon, tone, label, value }: { icon: string; tone: string; label: string; value: number }) {
+function StatTile({ icon, tone, label, value }: { icon: string; tone: string; label: string; value: number | null }) {
   return (
     <View style={styles.statTile}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Feather name={asIcon(icon)} size={13} color={tone} />
+      <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: tone + "1F", alignItems: "center", justifyContent: "center" }}>
+        <Feather name={asIcon(icon)} size={15} color={tone} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 20, lineHeight: 24, fontWeight: fontWeight.bold, color: value == null || value === 0 ? palette.faint : palette.ink }}>{value == null ? "—" : value}</Text>
         <Text variant="caption" tone="muted" numberOfLines={1}>{label}</Text>
       </View>
-      <Text style={{ fontSize: 20, fontWeight: fontWeight.bold }}>{value}</Text>
     </View>
   );
 }
@@ -101,7 +104,9 @@ export default function ActivitiesList({ embedded = false }: { embedded?: boolea
   const [checkinOpen, setCheckinOpen] = useState(false);
   const debounced = useDebounced(search);
 
-  const apiFilters = useMemo(() => ({ q: debounced, kind, mine: filters.mine ? "1" : "", from: filters.from, to: filters.to,
+  // "From" is the start of that day in India: the API casts it to a timestamp
+  // in the server's zone (UTC), which dropped the day's calls before 05:30.
+  const apiFilters = useMemo(() => ({ q: debounced, kind, mine: filters.mine ? "1" : "", from: filters.from ? `${filters.from}T00:00:00+05:30` : "", to: filters.to,
     direction: kind === "call" && ["inbound", "outbound"].includes(callView) ? callView as "inbound" | "outbound" : undefined,
     status: kind === "call" && callView === "missed" ? "no_answer" : undefined,
     needsNotes: kind === "call" && callView === "notes" ? "1" : undefined,
@@ -120,12 +125,12 @@ export default function ActivitiesList({ embedded = false }: { embedded?: boolea
     <View style={{ gap: spacing.md, paddingBottom: spacing.sm }}>
       <CallLoggingCard />
       {stats ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
-          {!embedded ? <StatTile icon="activity" tone={palette.brand} label="Activities" value={stats.total ?? 0} /> : null}
-          <StatTile icon="phone" tone={palette.info} label="Calls today" value={stats.calls_today ?? 0} />
-          {!embedded ? <StatTile icon="map-pin" tone={palette.violet} label="Visits (7d)" value={stats.visits_week ?? 0} /> : null}
-          <StatTile icon="corner-up-right" tone={palette.warning} label="Follow-ups due" value={stats.followups_due ?? 0} />
-        </ScrollView>
+        <View style={styles.strip}>
+          {!embedded ? <StatTile icon="activity" tone={palette.brand} label="Activities" value={stats.total} /> : null}
+          <StatTile icon="phone" tone={palette.info} label="Calls today" value={stats.calls_today} />
+          {!embedded ? <StatTile icon="map-pin" tone={palette.violet} label="Visits (7d)" value={stats.visits_week} /> : null}
+          <StatTile icon="corner-up-right" tone={palette.warning} label="Follow-ups due" value={stats.followups_due} />
+        </View>
       ) : null}
       <SearchBar value={search} onChangeText={setSearch} placeholder="Search name, summary, notes…" />
       <View style={styles.toolbarRow}>
@@ -160,8 +165,11 @@ export default function ActivitiesList({ embedded = false }: { embedded?: boolea
           <View style={{ paddingHorizontal: spacing.lg }}>{header}</View>
           <SkeletonList count={6} />
         </>
-      ) : isError ? (
-        <ErrorState message={(error as any)?.message} onRetry={() => refetch()} />
+      ) : isError && !data ? (
+        <>
+          <View style={{ paddingHorizontal: spacing.lg }}>{header}</View>
+          <ErrorState message={(error as any)?.message} onRetry={() => refetch()} />
+        </>
       ) : (
         <FlashList
           data={rows}
@@ -171,7 +179,7 @@ export default function ActivitiesList({ embedded = false }: { embedded?: boolea
           contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 96 }}
           refreshing={isRefetching}
           onRefresh={() => refetch()}
-          ListEmptyComponent={debounced || activeCount || kind ? <SearchEmptyState query={debounced || "these filters"} /> : <EmptyState icon="phone-call" title="No activities yet" message="Tap + to log a call, visit or note." />}
+          ListEmptyComponent={debounced || activeCount || kind ? <SearchEmptyState query={debounced || "these filters"} /> : <EmptyState icon="phone-call" title="No activities yet" message="Log your calls, visits and notes here." actionLabel="Log a call" onAction={() => navRouter.push("/m/activities/new" as any)} />}
         />
       )}
       <FAB icon="plus" label="Log activity" onPress={() => router.push("/m/activities/new" as any)} />
@@ -201,7 +209,9 @@ function EditActivitySheet({ row, onClose }: { row: Activity | null; onClose: ()
   const save = async () => {
     setErr(null);
     try {
-      await update.mutateAsync({ subject: subject || null, notes: notes || null, status: status || null, direction: direction || null });
+      // expectedNotes: refused (409) if the notes changed since the list loaded —
+      // e.g. an after-call summary saved on the detail screen — not overwritten.
+      await update.mutateAsync({ subject: subject || null, notes: notes || null, status: status || null, direction: direction || null, expectedNotes: row?.notes ?? null });
       onClose();
     } catch (e) { setErr(errorMessage(e, "Could not save.")); }
   };
@@ -223,8 +233,8 @@ function EditActivitySheet({ row, onClose }: { row: Activity | null; onClose: ()
 }
 
 const styles = StyleSheet.create({
-  strip: { gap: spacing.sm, paddingTop: spacing.sm },
-  statTile: { width: 122, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: radius.md, padding: spacing.md, gap: 2 },
+  strip: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  statTile: { flexGrow: 1, flexBasis: "45%", flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: palette.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: palette.line, borderRadius: radius.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
   toolbarRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   filterBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   checkinBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs, backgroundColor: palette.violet, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

@@ -15,6 +15,8 @@ import { Chip } from "./ui/Chip";
 import { FAB } from "./ui/FAB";
 import { SkeletonList } from "./ui/Skeleton";
 import { EmptyState, SearchEmptyState, ErrorState } from "./states";
+import { SafeSection } from "./ErrorBoundaries";
+import { errorMessage } from "../lib/errors";
 import { palette, spacing } from "../theme/tokens";
 
 type FeatherName = React.ComponentProps<typeof import("@expo/vector-icons").Feather>["name"];
@@ -52,7 +54,12 @@ export function ModuleList<T extends { id: string }>({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(chips?.[0]?.key ?? "");
   const { data, isLoading, isError, error, refetch, isRefetching } = useData();
-  const items = useMemo(() => (data ?? []).filter((it) => filterFn(it, search, filter)), [data, search, filter]);
+  // A server that omits the list (or sends a non-array) is an empty list, and
+  // one odd row must not take every other row down with it.
+  const items = useMemo(() => (Array.isArray(data) ? data : []).filter((it) => {
+    if (!it || typeof it !== "object") return false;
+    try { return filterFn(it, search, filter); } catch { return !search; }
+  }), [data, search, filter]);
 
   const header = (
     <View style={styles.controls}>
@@ -76,12 +83,12 @@ export function ModuleList<T extends { id: string }>({
           <SkeletonList count={7} />
         </>
       ) : isError ? (
-        <ErrorState message={(error as any)?.message} onRetry={refetch} />
+        <ErrorState message={errorMessage(error, "We couldn't load this. Please try again.")} onRetry={refetch} />
       ) : (
         <FlashList
           data={items}
-          keyExtractor={(it) => it.id}
-          renderItem={({ item }) => <>{renderCard(item, () => router.push(hrefFor(item) as any))}</>}
+          keyExtractor={(it, i) => (it.id != null ? String(it.id) : `row-${i}`)}
+          renderItem={({ item }) => <SafeSection label="this row">{renderCard(item, () => router.push(hrefFor(item) as any))}</SafeSection>}
           ListHeaderComponent={header}
           contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: createHref ? 96 : 40 }}
           refreshing={isRefetching}

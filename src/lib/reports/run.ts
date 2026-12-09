@@ -24,9 +24,10 @@ import { getCatalog, getField, type FieldType } from "@/lib/filter/catalog";
 import { compileToSql, bindCompiled } from "@/lib/filter/compiler";
 import { sql as dsql, type SQL } from "drizzle-orm";
 import { groupField } from "./grouping";
+import { growthByKey } from "./growth";
 import { findCategory, categorySql, isCategoryKey, type CategoryColumn } from "./categories";
 
-export type ReportSubject = "investor" | "lead" | "task" | "user" | "transaction" | "sip" | "insurance" | "goal" | "service_request" | "claim" | "review_meeting" | "business_line";
+export type ReportSubject = "investor" | "lead" | "task" | "user" | "transaction" | "sip" | "insurance" | "goal" | "service_request" | "claim" | "review_meeting" | "business_line" | "equity_brokerage" | "equity_dmat" | "new_client" | "sip_rejection" | "client_gap";
 
 export type ReportAggregate = "count" | "sum" | "avg" | "min" | "max";
 
@@ -76,11 +77,18 @@ const RECORD_PAGE: Record<string, { col: string; path: string }> = {
   review_meeting: { col: "id", path: "/dashboard/review-meetings/" },
   business_entry: { col: "id", path: "/dashboard/business-entries/" },
   business_line: { col: "entry_id", path: "/dashboard/business-entries/" },
+  equity_dmat: { col: "investor_id", path: "/dashboard/investors/" },
+  new_client: { col: "id", path: "/dashboard/investors/" },
+  sip_rejection: { col: "investor_id", path: "/dashboard/investors/" },
+  client_gap: { col: "id", path: "/dashboard/investors/" },
   transaction: { col: "investor_id", path: "/dashboard/investors/" },
   sip: { col: "investor_id", path: "/dashboard/investors/" },
 };
 /** The column each row carries its record id in (never shown or exported). */
 export const LINK_KEY = "__link";
+/** The row's OWN id (the subject table's id) — what a report's "update" panel
+ *  edits (components/reports/RecordPanel.tsx). Never shown or exported. */
+export const ID_KEY = "__id";
 
 export interface DetailedColumn {
   key: string;
@@ -132,6 +140,8 @@ export interface SummaryDef {
   sort?: { field: string; dir: "asc" | "desc" } | null;
   /** Group order at every level: by value (default), record count, or the first total — largest first. */
   groupSort?: "key" | "count" | "value";
+  /** Grouped by a date first: add the first total's growth on the previous period (We Care's MoM %, 2026-11-20). */
+  growth?: boolean;
 }
 export interface SummaryGroupNode {
   key: string;
@@ -143,6 +153,8 @@ export interface SummaryGroupNode {
   children?: SummaryGroupNode[];
   /** Detail rows (leaf level only, when showDetailRows). */
   rows?: Record<string, unknown>[];
+  /** Top level only, when summary.growth: % change of the first total on the previous period; null = not meaningful. */
+  growth?: number | null;
 }
 export interface SummaryResult {
   kind: "summary";
@@ -156,6 +168,8 @@ export interface SummaryResult {
   linkBase: string | null;
   tree: SummaryGroupNode[];
   grand: { count: number; aggregates: number[] };
+  /** Set when the report asks for growth: the column's heading ("MoM % · Net"). */
+  growthLabel?: string | null;
 }
 
 /** One group value behind a clicked number: `field` is a group key, `value` the raw group value ("—" = blank). */
@@ -300,9 +314,10 @@ export async function runDetailed(
   const colSql = [
     ...colDefs.map((d) => `${d.sql} AS "${d.key}"`),
     ...(page ? [`${q.cat.alias}.${page.col} AS "${LINK_KEY}"`] : []),
+    `${q.cat.alias}.id AS "${ID_KEY}"`,
   ].join(", ");
 
-  let text = `SELECT ${colSql} FROM ${q.from} WHERE ${q.where}`;
+  let text =`SELECT ${colSql} FROM ${q.from} WHERE ${q.where}`;
   if (opts.sort?.field) {
     const sd = getField(opts.subject, opts.sort.field);
     text += ` ORDER BY ${sd.sql} ${opts.sort.dir === "desc" ? "DESC" : "ASC"} NULLS LAST`;
@@ -352,8 +367,16 @@ export async function runMatrix(
   const res = await tx.execute(bindCompiled(text, q.params));
   const raw = res.rows as Array<{ row_key: string | null; col_key?: string | null; val: unknown }>;
   const rowLabel = (k: string) => groupDef.labelOf(k);
-  const sortRows = <T extends { total: number }>(rows: T[]) =>
-    opts.matrix.rowSort === "total" ? [...rows].sort((a, b) => b.total - a.total) : rows;
+  const rank = (k: string) => {
+    const i = groupDef.order?.indexOf(k) ?? -1;
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const sortRows = <T extends { key: string; total: number }>(rows: T[]) =>
+    opts.matrix.rowSort === "total"
+      ? [...rows].sort((a, b) => b.total - a.total)
+      : groupDef.order
+        ? [...rows].sort((a, b) => rank(a.key) - rank(b.key))
+        : rows;
 
   if (pivotDef) {
     const colSet = new Set<string>();
@@ -491,6 +514,14 @@ export async function runSummary(
     }
   }
 
+  // Growth on the previous period, from the first total of each top-level date bucket.
+  const grain = groupDefs[0]?.grain ?? null;
+  const wantGrowth = !!opts.summary.growth && (grain === "month" || grain === "quarter" || grain === "fy" || grain === "year") && aggDefs.length > 0;
+  if (wantGrowth) {
+    const g = growthByKey(grain, roots);
+    for (const r of roots) r.growth = g[r.key] ?? null;
+  }
+
   // "Top RMs by AUM": order every level by count or the first total.
   const gs = opts.summary.groupSort;
   if (gs === "count" || gs === "value") {
@@ -512,6 +543,7 @@ export async function runSummary(
     const colSql = [
       ...colDefs.map((d) => `${d.sql} AS "${d.key}"`),
       ...(page ? [`${q.cat.alias}.${page.col} AS "${LINK_KEY}"`] : []),
+      `${q.cat.alias}.id AS "${ID_KEY}"`,
     ].join(", ");
     let dtext = `SELECT ${pathSel}, ${colSql} FROM ${q.from}
       WHERE ${q.where}
@@ -539,5 +571,6 @@ export async function runSummary(
     linkBase: page?.path ?? null,
     tree: roots,
     grand,
+    growthLabel: wantGrowth ? `${grain === "month" ? "MoM" : grain === "quarter" ? "QoQ" : "YoY"} % · ${aggDefs[0].label}` : null,
   };
 }

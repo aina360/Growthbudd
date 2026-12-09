@@ -76,6 +76,7 @@ export type EmployeeFormValues = {
   department: string | null;
   joiningDate: string | null;
   reportingManagerId: string | null;
+  branchId: string | null;
   annualTarget: number | null;
   sipMonthlyTarget: number | null;
   notes: string;
@@ -103,6 +104,7 @@ export type EmployeeFormValues = {
 export function EmployeeEditForm({
   employee,
   teammates,
+  branches = [],
   docs = [],
   logs = [],
   tasks = [],
@@ -118,6 +120,8 @@ export function EmployeeEditForm({
   isSelf?: boolean;
   employee: EmployeeFormValues;
   teammates: { id: string; name: string; email: string | null }[];
+  /** The firm's branches, for the Branch picker. */
+  branches?: { id: string; name: string }[];
   /** Sidebar item hrefs the firm can open (the pool an owner can grant). */
   tenantNavKeys?: string[];
   docs?: any[];
@@ -340,6 +344,7 @@ export function EmployeeEditForm({
           department: v.department || null,
           joiningDate: v.joiningDate || null,
           reportingManagerId: v.reportingManagerId || null,
+          branchId: v.branchId || null,
           annualTarget: v.annualTarget,
           sipMonthlyTarget: v.sipMonthlyTarget,
           notes: v.notes || null,
@@ -760,6 +765,19 @@ export function EmployeeEditForm({
                 <option value="">(none)</option>
                 {teammates.map((t) => (
                   <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </SelectField>
+            </Field>
+            <Field label="Branch">
+              <SelectField
+                value={v.branchId ?? ""}
+                onChange={(e) => update("branchId", e.target.value || null)}
+                size="sm"
+                className="w-full"
+              >
+                <option value="">(none)</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
                 ))}
               </SelectField>
             </Field>

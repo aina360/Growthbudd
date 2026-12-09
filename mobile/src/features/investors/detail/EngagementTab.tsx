@@ -1,8 +1,8 @@
 /**
- * Engagement tab — family snapshot, the related lists (holdings / SIPs / goals /
- * tasks / service requests), the consent matrix, and the communications log
- * (emails + WhatsApp). Documents upload, gifts budget and the onboarding
- * blueprint bar are web-only interactive extras (not yet on mobile).
+ * Engagement tab — family snapshot, the related lists (holdings / SIPs by
+ * status / goals / service requests), the consent matrix, and the
+ * communications log (emails + WhatsApp). Open tasks and upcoming meetings
+ * live on the Overview tab (ClientWork).
  */
 
 import React from "react";
@@ -10,36 +10,44 @@ import { View, Pressable, Alert, StyleSheet } from "react-native";
 import { Text } from "../../../components/ui/Text";
 import { Feather } from "@expo/vector-icons";
 import { palette, radius, spacing, fontWeight } from "../../../theme/tokens";
-import { inr, fmtDate, titleCase, timeAgo } from "../../../lib/format";
+import { titleCase, timeAgo } from "../../../lib/format";
+import { asArray, asObject, barPct, moneyOrDash, safeTitle, textOf } from "../safe";
 import { Section, FieldRow, Badge, Empty } from "./primitives";
 import { DocumentsSection } from "./DocumentsSection";
 import { GiftsSection } from "./GiftsSection";
 import { BlueprintBar } from "./BlueprintBar";
+import { ClientSips } from "./ClientSips";
 import { useSetConsent } from "../api";
 import { toast } from "../../../lib/toast";
+import { useRouter } from "expo-router";
 
 const CHANNELS = ["whatsapp", "email", "sms"] as const;
 const SCOPES = ["transactional", "marketing"] as const;
 
 export function EngagementTab({ d, id }: { d: any; id: string }) {
-  const folios: any[] = d.folios ?? [];
-  const sips: any[] = d.sips ?? [];
-  const goals: any[] = d.goals ?? [];
-  const openTasks: any[] = (d.tasks ?? []).filter((t: any) => t.status !== "completed");
-  const srs: any[] = d.serviceRequests ?? [];
-  const comms: any[] = d.communications ?? [];
+  const folios: any[] = asArray(d.folios);
+  const goals: any[] = asArray(d.goals);
+  const srs: any[] = asArray(d.serviceRequests);
+  const comms: any[] = asArray(d.communications);
+  const family = d.family && typeof d.family === "object" ? d.family : null;
 
-  // Consent matrix lookup: consents[channel][scope] = granted?
-  const consentMap: Record<string, Record<string, boolean>> = {};
-  for (const c of d.consents ?? []) {
+  // Consent matrix: consents[channel][scope] = the recorded status. A row for
+  // scope "all" answers for both columns unless that scope has its own row.
+  // Three states, because the rule has three (consentDecision): an opt-out
+  // blocks everything; marketing needs a grant; a service message goes unless
+  // the client opted out — so "nothing recorded" is not the same as "revoked".
+  const consentMap: Record<string, Record<string, "granted" | "revoked">> = {};
+  for (const c of asArray(d.consents)) {
     const ch = String(c.channel ?? "").toLowerCase();
     const sc = String(c.scope ?? "").toLowerCase();
-    const granted = c.status === "granted" || c.granted === true || c.grantedAt != null;
-    (consentMap[ch] ??= {})[sc] = granted;
+    const st = c.status === "granted" ? "granted" : c.status === "revoked" ? "revoked" : null;
+    if (st) (consentMap[ch] ??= {})[sc] = st;
   }
+  const consentOf = (ch: string, sc: string) => consentMap[ch]?.[sc] ?? consentMap[ch]?.all ?? null;
 
   const setConsent = useSetConsent(id);
-  const clientName = d.investor?.name ?? "this client";
+  const router = useRouter();
+  const clientName = textOf(d.investor?.name) || "this client";
 
   /**
    * Recording consent is a compliance assertion on the RM's part, not a UI
@@ -77,11 +85,11 @@ export function EngagementTab({ d, id }: { d: any; id: string }) {
     <View>
       {/* Family */}
       <Section title="Family snapshot" icon="users">
-        {d.family ? (
+        {family ? (
           <>
-            <FieldRow label="Family" value={d.family.familyName ?? d.family.headName} />
-            <FieldRow label="Code" value={d.family.familyCode} />
-            <FieldRow label="Role" value={titleCase(d.investor?.familyRole)} />
+            <FieldRow label="Family" value={textOf(family.familyName) || textOf(family.headName) || null} />
+            <FieldRow label="Code" value={textOf(family.familyCode) || null} />
+            <FieldRow label="Role" value={safeTitle(d.investor?.familyRole) || null} />
           </>
         ) : <Empty text="Not part of a family group." />}
       </Section>
@@ -100,52 +108,31 @@ export function EngagementTab({ d, id }: { d: any; id: string }) {
         {folios.length === 0 ? <Empty text="No folios." /> : folios.slice(0, 12).map((f, i) => (
           <View key={f.id ?? i} style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{f.schemeName ?? "Scheme"}</Text>
-              <Text variant="caption" tone="faint" numberOfLines={1}>{[f.amcName, f.folioNumber].filter(Boolean).join(" · ")}</Text>
+              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{textOf(f.schemeName) || textOf(f.amcName) || "Folio"}</Text>
+              <Text variant="caption" tone="faint" numberOfLines={1}>{[f.amcName, f.folioNumber].map((x) => textOf(x)).filter(Boolean).join(" · ") || "—"}</Text>
             </View>
-            <Text variant="caption" style={{ fontWeight: fontWeight.semibold }}>{inr(f.currentValue ?? f.costBasis)}</Text>
+            <Text variant="caption" style={{ fontWeight: fontWeight.semibold }}>{moneyOrDash(f.currentValue ?? f.aum ?? f.costBasis)}</Text>
           </View>
         ))}
       </Section>
 
-      {/* SIPs */}
-      <Section title="Active SIPs" icon="repeat" right={<Text variant="caption" tone="faint">{sips.length}</Text>}>
-        {sips.length === 0 ? <Empty text="No SIPs." /> : sips.slice(0, 12).map((s, i) => (
-          <View key={s.id ?? i} style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{s.schemeName ?? s.schemeCode ?? "SIP"}</Text>
-              <Text variant="caption" tone="faint">{titleCase(s.frequency)} · {titleCase(s.status)}</Text>
-            </View>
-            <Text variant="caption" style={{ fontWeight: fontWeight.semibold }}>{inr(s.amount)}</Text>
-          </View>
-        ))}
-      </Section>
+      {/* SIPs — by status, with counts (opens on Active) */}
+      <ClientSips sips={asArray(d.sips)} />
 
       {/* Goals */}
-      <Section title="Goals" icon="target" right={<Text variant="caption" tone="faint">{goals.length}</Text>}>
+      <Section title="Goals" icon="target" right={<Text variant="caption" tone="brand" onPress={() => router.push(`/m/goals/new?investorId=${id}&name=${encodeURIComponent(d.investor?.name ?? "")}` as any)}>Add goal</Text>}>
         {goals.length === 0 ? <Empty text="No goals." /> : goals.map((g, i) => {
-          const pct = Number(g.progressPct ?? 0);
+          const pct = barPct(g.progressPct);
           return (
-            <View key={g.id ?? i} style={{ marginBottom: spacing.sm }}>
+            <Pressable key={g.id ?? i} style={{ marginBottom: spacing.sm }} onPress={() => g.id && router.push(`/m/goals/${g.id}` as any)} accessibilityRole="button">
               <View style={styles.goalHead}>
-                <Text variant="caption" style={{ flex: 1, fontWeight: fontWeight.medium }} numberOfLines={1}>{g.name ?? titleCase(g.category)}</Text>
-                <Text variant="caption" tone="muted">{inr(g.currentValue)} / {inr(g.targetAmount)}</Text>
+                <Text variant="caption" style={{ flex: 1, fontWeight: fontWeight.medium }} numberOfLines={1}>{textOf(g.name) || safeTitle(g.category) || "Goal"}</Text>
+                <Text variant="caption" tone="muted">{moneyOrDash(g.currentValue)} / {moneyOrDash(g.targetAmount)}</Text>
               </View>
-              <View style={styles.track}><View style={[styles.fill, { width: `${Math.max(0, Math.min(100, pct))}%` }]} /></View>
-            </View>
+              <View style={styles.track}><View style={[styles.fill, { width: `${pct}%` }]} /></View>
+            </Pressable>
           );
         })}
-      </Section>
-
-      {/* Open tasks */}
-      <Section title="Open tasks" icon="check-square" right={<Text variant="caption" tone="faint">{openTasks.length}</Text>}>
-        {openTasks.length === 0 ? <Empty text="No open tasks." /> : openTasks.slice(0, 10).map((t, i) => (
-          <View key={t.id ?? i} style={styles.row}>
-            <Feather name="circle" size={12} color={palette.faint} />
-            <Text variant="caption" style={{ flex: 1 }} numberOfLines={1}>{t.title}</Text>
-            <Text variant="caption" tone="faint">{t.dueAt ? fmtDate(t.dueAt) : titleCase(t.priority)}</Text>
-          </View>
-        ))}
       </Section>
 
       {/* Service requests */}
@@ -153,10 +140,10 @@ export function EngagementTab({ d, id }: { d: any; id: string }) {
         {srs.length === 0 ? <Empty text="No service requests." /> : srs.slice(0, 10).map((s, i) => (
           <View key={s.id ?? i} style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{s.subject ?? s.ticketNo}</Text>
-              <Text variant="caption" tone="faint">{s.ticketNo}</Text>
+              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{textOf(s.subject) || textOf(s.ticketNo) || "Service request"}</Text>
+              {textOf(s.ticketNo) ? <Text variant="caption" tone="faint">{textOf(s.ticketNo)}</Text> : null}
             </View>
-            <Text variant="caption" tone="muted">{titleCase(s.status)}</Text>
+            <Text variant="caption" tone="muted">{safeTitle(s.status)}</Text>
           </View>
         ))}
       </Section>
@@ -172,18 +159,21 @@ export function EngagementTab({ d, id }: { d: any; id: string }) {
           <View key={ch} style={styles.consentRow}>
             <Text variant="caption" style={{ flex: 1, fontWeight: fontWeight.medium }}>{titleCase(ch)}</Text>
             {SCOPES.map((sc) => {
-              const granted = !!consentMap[ch]?.[sc];
+              const state = consentOf(ch, sc);
+              const granted = state === "granted";
               return (
                 <Pressable
                   key={sc}
-                  style={styles.consentCell}
+                  style={[styles.consentCell, styles.consentTap]}
                   onPress={() => toggleConsent(ch, sc, granted)}
                   disabled={setConsent.isPending}
                   accessibilityRole="button"
-                  accessibilityLabel={`${titleCase(ch)} ${sc} consent, ${granted ? "granted" : "not granted"}. Tap to change.`}
+                  accessibilityLabel={`${titleCase(ch)} ${sc} consent, ${state === "granted" ? "granted" : state === "revoked" ? "opted out" : "not recorded"}. Tap to change.`}
                 >
-                  {granted ? (
+                  {state === "granted" ? (
                     <Feather name="check-circle" size={16} color={palette.success} />
+                  ) : state === "revoked" ? (
+                    <Feather name="x-circle" size={16} color={palette.danger} />
                   ) : (
                     <Feather name="plus-circle" size={16} color={palette.faint} />
                   )}
@@ -200,13 +190,13 @@ export function EngagementTab({ d, id }: { d: any; id: string }) {
       {/* Communications */}
       <Section title="Communications" icon="message-circle" right={<Text variant="caption" tone="faint">{comms.length}</Text>}>
         {comms.length === 0 ? <Empty text="No messages yet." /> : comms.slice(0, 15).map((c, i) => {
-          const preview = c.payload?.rendered?.text ?? c.inboundContent?.text ?? c.templateKey ?? "";
+          const preview = textOf(asObject(asObject(c.payload).rendered).text) || textOf(asObject(c.inboundContent).text) || textOf(c.templateKey);
           return (
             <View key={c.id ?? i} style={styles.commRow}>
               <Feather name={c.channel === "whatsapp" ? "message-circle" : c.channel === "email" ? "mail" : "message-square"} size={13} color={c.direction === "inbound" ? palette.info : palette.brand} />
               <View style={{ flex: 1 }}>
-                <Text variant="caption" numberOfLines={1}>{String(preview).slice(0, 80) || titleCase(c.channel)}</Text>
-                <Text variant="caption" tone="faint">{titleCase(c.status)} · {timeAgo(c.createdAt)}</Text>
+                <Text variant="caption" numberOfLines={1}>{preview.slice(0, 80) || safeTitle(c.channel) || "Message"}</Text>
+                <Text variant="caption" tone="faint">{[safeTitle(c.status), timeAgo(c.createdAt)].filter(Boolean).join(" · ")}</Text>
               </View>
             </View>
           );
@@ -224,5 +214,6 @@ const styles = StyleSheet.create({
   consentHead: { flexDirection: "row", alignItems: "center", marginBottom: spacing.xs },
   consentRow: { flexDirection: "row", alignItems: "center", paddingVertical: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.lineSoft },
   consentCell: { width: 90, alignItems: "center" },
+  consentTap: { minHeight: 44, justifyContent: "center" },
   commRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.lineSoft },
 });

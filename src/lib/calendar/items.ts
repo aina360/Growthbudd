@@ -17,10 +17,12 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { attendeeIs } from "@/lib/review-meetings/attendees";
 import type { SessionUser } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
 import { meetingSubjectVisibleSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 
 export type CalendarKind = "task" | "follow_up" | "meeting" | "review" | "sip" | "campaign" | "compliance";
 
@@ -75,7 +77,7 @@ export async function getCalendarItems(
   // Per-source ownership predicates (empty for managers).
   const taskScope = scope.tasksAll
     ? sql``
-    : sql` AND (assignee_id = ${scope.userId}::uuid OR created_by_id = ${scope.userId}::uuid)`;
+    : sql` AND (${worksOnSql(scope.userId, "")} OR created_by_id = ${scope.userId}::uuid)`;
   const leadScope = scope.leadsAll ? sql`` : sql` AND owner_id = ${scope.userId}::uuid`;
   const invScope = scope.investorsAll ? sql`` : sql` AND rm_id = ${scope.userId}::uuid`;
   // A meeting is on my calendar when I own it or attend it.
@@ -107,7 +109,12 @@ export async function getCalendarItems(
 
   const [tasks, leads, meetings, reviews, sips, campaigns, compliance] = await Promise.all([
     tx.execute(sql`
-      SELECT id, title, description, due_at, due_at::date AS d, priority
+      SELECT tasks.id, tasks.title, tasks.description, tasks.due_at, tasks.due_at::date AS d, tasks.priority,
+        -- Who the task is about: a client (either link) or a lead.
+        (SELECT i.name FROM investors i WHERE i.id = COALESCE(tasks.related_investor_id,
+           CASE WHEN tasks.subject_type = 'investor' THEN tasks.subject_id END)) AS investor_name,
+        (SELECT l.name FROM leads l WHERE l.id = COALESCE(tasks.related_lead_id,
+           CASE WHEN tasks.subject_type = 'lead' THEN tasks.subject_id END)) AS lead_name
       FROM tasks
       WHERE due_at IS NOT NULL
         AND deleted_at IS NULL
@@ -131,7 +138,7 @@ export async function getCalendarItems(
       SELECT rm.id, rm.meeting_type, rm.subject, rm.meeting_date,
              rm.meeting_date::date AS d, rm.status, rm.meeting_mode,
              rm.investor_id, rm.lead_id,
-             COALESCE(i.name, l.name) AS person_name,
+             COALESCE(i.name, l.name, rm.with_name) AS person_name,
              COALESCE(i.avatar_url, l.avatar_url) AS avatar_url
       FROM review_meetings rm
       LEFT JOIN investors i ON i.id = rm.investor_id
@@ -183,11 +190,19 @@ export async function getCalendarItems(
 
   const out: CalendarItem[] = [];
 
+  // calendarTaskNames: a task shows the client / lead it is about and opens
+  // the task itself (Investment Options, 2026-12-07).
+  const taskNames = scope.session
+    ? (await loadTenantLicense(scope.session.tenantId)).featureFlags?.calendarTaskNames === true
+    : false;
   for (const r of tasks.rows as any[]) {
+    const who: string | undefined = taskNames ? (r.investor_name ?? r.lead_name ?? undefined) : undefined;
     out.push({
       id: `task-${r.id}`, kind: "task", date: ymd(r.d), at: iso(r.due_at),
-      title: r.title, meta: r.priority, href: "/dashboard/tasks",
+      title: who ? `${r.title} · ${who}` : r.title, meta: r.priority,
+      href: taskNames ? `/dashboard/tasks/${r.id}` : "/dashboard/tasks",
       description: r.description ?? undefined,
+      ...(who ? { personName: who } : {}),
     });
   }
   for (const r of leads.rows as any[]) {

@@ -23,11 +23,7 @@ import { notify } from "@/components/ui/Toast";
 import { OpportunityCard, type Staff } from "@/components/opportunities/OpportunitiesPanel";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { OpportunityView } from "@/lib/opportunities/journey";
-
-const SOURCE_LABEL: Record<string, string> = {
-  manual: "Added by hand", cross_sell: "Cross-sell card", lead_match: "A new enquiry",
-  review: "A review meeting", automation: "An automation",
-};
+import { OPPORTUNITY_SOURCE_LABELS, type OpportunitySource } from "@/lib/opportunities/products";
 
 export function OpportunityJourney({ o, canWork, staff }: { o: OpportunityView; canWork: boolean; staff: Staff[] }) {
   const router = useRouter();
@@ -61,7 +57,7 @@ export function OpportunityDetailsCard({ o, canWork, staff, assignees }: {
     ["Expected", o.expectedValue == null ? "—" : `${formatMoney(o.expectedValue)}${o.investmentMode === "sip" ? " a month (SIP)" : o.investmentMode === "lumpsum" ? " lumpsum" : ""}`],
     ["Owner", o.ownerName ?? "—"],
     ...(o.coOwnerName ? [["Works it with", o.coOwnerName] as [string, React.ReactNode]] : []),
-    ["Came from", SOURCE_LABEL[o.source] ?? o.source],
+    ["Came from", OPPORTUNITY_SOURCE_LABELS[o.source as OpportunitySource] ?? o.source],
     ["Opened", formatDate(o.createdAt)],
     ...(o.closedAt ? [[o.status === "won" ? "Won on" : "Lost on", formatDate(o.closedAt)] as [string, React.ReactNode]] : []),
     ...(o.status === "lost" && o.lostReason ? [["Why lost", o.lostReason] as [string, React.ReactNode]] : []),

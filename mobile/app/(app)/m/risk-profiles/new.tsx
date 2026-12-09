@@ -15,7 +15,8 @@ import { ScreenHeader } from "../../../../src/components/ui/ScreenHeader";
 import { Card } from "../../../../src/components/ui/Card";
 import { Text } from "../../../../src/components/ui/Text";
 import { Button } from "../../../../src/components/ui/Button";
-import { LoadingState, ErrorState, PermissionDeniedState } from "../../../../src/components/states";
+import { LoadingState, PermissionDeniedState } from "../../../../src/components/states";
+import { LoadError } from "../../../../src/features/investors/LoadError";
 import { useInvestorFull } from "../../../../src/features/investors/api";
 import { useRiskCaps, useRiskCurrent, useRiskTemplate } from "../../../../src/features/risk-profiles/api";
 import { ClientPicker } from "../../../../src/features/risk-profiles/ClientPicker";
@@ -58,7 +59,7 @@ function Capture({ investorId }: { investorId: string }) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
         <ScreenHeader title="Risk profile" />
-        <ErrorState message={((inv.error ?? tpl.error) as any)?.message} onRetry={() => { inv.refetch(); tpl.refetch(); }} />
+        <LoadError error={inv.error ?? tpl.error} what="client" onRetry={() => { inv.refetch(); tpl.refetch(); }} />
       </View>
     );
   }
@@ -84,7 +85,7 @@ function Capture({ investorId }: { investorId: string }) {
 
   return (
     <RiskWizard
-      investor={{ id: i.id, name: i.name ?? "", pan: displayPan(i.pan), dob: i.dob ?? null }}
+      investor={{ id: i.id, name: typeof i.name === "string" ? i.name : "", pan: displayPan(i.pan), dob: i.dob ?? null }}
       template={tpl.data}
     />
   );

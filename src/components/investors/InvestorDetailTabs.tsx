@@ -155,6 +155,11 @@ export function InvestorDetailTabs({
   // Hide every tab-managed section that isn't in the active tab; fade-in the
   // ones that are. Rendered server-side too (with the default tab), so the page
   // loads already focused on one tab — no flash of every section.
+  //
+  // The fade's fill mode is "backwards", never "both" or "forwards": a finished
+  // animation that keeps holding transform / opacity traps every popup opened
+  // inside the section (position: fixed is then measured from the section, and
+  // the sections after it are drawn over the popup).
   const css =
     [...managed]
       .filter((k) => !activeSet.has(k))
@@ -162,7 +167,7 @@ export function InvestorDetailTabs({
       .join("\n") +
     "\n" +
     [...activeSet]
-      .map((k) => `[data-rl-module="${moduleKey}"][data-rl-section="${k}"]{animation:nd-tab-in .28s ease both;}`)
+      .map((k) => `[data-rl-module="${moduleKey}"][data-rl-section="${k}"]{animation:nd-tab-in .28s ease backwards;}`)
       .join("\n") +
     "\n@keyframes nd-tab-in{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}" +
     "\n@media (prefers-reduced-motion:reduce){[data-rl-module]{animation:none!important;}}";

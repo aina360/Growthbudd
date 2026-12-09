@@ -19,6 +19,7 @@
 import { sql } from "drizzle-orm";
 import { leadOpenSql } from "@/lib/metrics/leads";
 import { riskBucketSql } from "@/lib/risk-profile/buckets";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
 export type Severity = "now" | "today" | "soon";
 
@@ -257,7 +258,8 @@ export async function buildCommandQueue(
         items: r.rows.map((x: any) => ({
           id: x.id,
           title: x.name,
-          detail: [`Tier ${x.service_tier ?? "—"}`, inr(x.aum) ? `${inr(x.aum)} AUM` : null, `due ${fmt(x.next_review_at)}`].filter(Boolean).join(" · "),
+          // Service tier left the client master (2026-10-13) — never print it.
+          detail: [inr(x.aum) ? `${inr(x.aum)} AUM` : null, `due ${fmt(x.next_review_at)}`].filter(Boolean).join(" · "),
           href: `/dashboard/investors/${x.id}`,
           date: ymd(x.next_review_at),
           amount: Number(x.aum ?? 0) || null,
@@ -271,7 +273,7 @@ export async function buildCommandQueue(
   {
     const r = await tx.execute(sql`
       SELECT m.id, m.meeting_type, m.subject, m.meeting_date,
-             COALESCE(i.name, l.name) AS party_name, count(*) OVER() AS total
+             COALESCE(i.name, l.name, m.with_name) AS party_name, count(*) OVER() AS total
       FROM review_meetings m
       LEFT JOIN investors i ON i.id = m.investor_id
       LEFT JOIN leads l ON l.id = m.lead_id
@@ -409,7 +411,7 @@ export async function buildCommandQueue(
       WHERE status IN ('open','in_progress','blocked')
         AND deleted_at IS NULL
         AND due_at IS NOT NULL
-        AND due_at < now()
+        AND due_at < ${TASK_TODAY_START}
         ${scope("assignee_id", userId, firmWide)}${cscope("related_investor_id")}
       ORDER BY due_at ASC
       LIMIT 5
@@ -454,7 +456,7 @@ export async function buildCommandQueue(
         WHERE status IN ('open','in_progress','blocked')
           AND deleted_at IS NULL
           AND due_at IS NOT NULL
-          AND due_at < now()
+          AND due_at < ${TASK_TODAY_START}
           AND due_at >= now() - interval '30 days'
           ${scope("assignee_id", userId, firmWide)}${cscope("related_investor_id")}
         ORDER BY due_at ASC

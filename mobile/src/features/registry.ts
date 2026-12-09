@@ -62,13 +62,13 @@ export const REGISTRY: Record<string, ModuleConfig> = {
     card: (e) => ({
       icon: "user-check",
       title: e.name ?? "Employee",
-      subtitle: `${titleCase(e.department)}${Array.isArray(e.roles) ? ` · ${e.roles.map(titleCase).join(", ")}` : ""}`,
+      subtitle: [titleCase(e.department), Array.isArray(e.roles) ? e.roles.map(titleCase).filter(Boolean).join(", ") : ""].filter(Boolean).join(" · "),
     }),
     detail: (e) => ({
       fields: [
         { label: "Email", value: e.email },
         { label: "Department", value: titleCase(e.department) },
-        { label: "Roles", value: Array.isArray(e.roles) ? e.roles.map(titleCase).join(", ") : titleCase(e.roles) },
+        { label: "Roles", value: Array.isArray(e.roles) ? e.roles.map(titleCase).filter(Boolean).join(", ") : titleCase(e.roles) },
         { label: "Status", value: titleCase(e.status) },
         { label: "Phone", value: e.phone },
       ],
@@ -78,8 +78,8 @@ export const REGISTRY: Record<string, ModuleConfig> = {
 
 /** Default filter: status chip + text search over the card's title + subtitle. */
 export function defaultFilter(cfg: ModuleConfig, item: any, q: string, f: string): boolean {
-  if (f && item.status !== f) return false;
+  if (f && item?.status !== f) return false;
   if (!q) return true;
   const c = cfg.card(item);
-  return `${c.title} ${c.subtitle ?? ""}`.toLowerCase().includes(q.toLowerCase());
+  return `${c.title ?? ""} ${c.subtitle ?? ""}`.toLowerCase().includes(q.toLowerCase());
 }

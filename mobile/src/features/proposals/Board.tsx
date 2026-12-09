@@ -9,7 +9,7 @@
 import React from "react";
 import { View, Pressable, ScrollView, StyleSheet } from "react-native";
 import { Text } from "../../components/ui/Text";
-import type { Proposal } from "./api";
+import { num, type Proposal } from "./api";
 import { itemKindLabel, proposalValue } from "./shared/items";
 import { spacing, palette, radius, fontWeight } from "../../theme/tokens";
 
@@ -25,7 +25,7 @@ const COLUMNS: Array<{ key: string; label: string; statuses: string[] }> = [
 ];
 
 export const lakhs = (n: number) =>
-  n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
+  !Number.isFinite(n) ? "—" : n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 /** Value of what the client took (accepted lines), else of the whole proposal. */
 function valueOf(r: Proposal): number {
@@ -34,7 +34,10 @@ function valueOf(r: Proposal): number {
   return proposalValue(taken);
 }
 
-const ageDays = (d?: string | null) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 864e5)) : null);
+const ageDays = (d?: string | null) => {
+  const t = d ? new Date(d).getTime() : NaN;
+  return Number.isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 864e5)) : null;
+};
 
 export function boardTotals(rows: Proposal[]): { count: number; proposed: number; executed: number } {
   let proposed = 0, executed = 0, count = 0;
@@ -42,7 +45,7 @@ export function boardTotals(rows: Proposal[]): { count: number; proposed: number
     if (r.status === "draft" || r.status === "ready") continue;
     count++;
     proposed += valueOf(r);
-    executed += Number(r.executedAmount ?? 0);
+    executed += num(r.executedAmount);
   }
   return { count, proposed, executed };
 }
@@ -52,7 +55,7 @@ export function ProposalsBoard({ rows, preparedBy, onOpen }: { rows: Proposal[];
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.sm }}>
       {COLUMNS.map((c) => {
         const items = rows.filter((r) => c.statuses.includes(r.status));
-        const total = items.reduce((s, r) => s + (c.key === "executed" ? Number(r.executedAmount ?? 0) : valueOf(r)), 0);
+        const total = items.reduce((s, r) => s + (c.key === "executed" ? num(r.executedAmount) : valueOf(r)), 0);
         return (
           <View key={c.key} style={styles.col} accessibilityLabel={`${c.label} proposals`}>
             <View style={styles.colHead}>
@@ -82,7 +85,7 @@ function BoardCard({ r, column, by, onPress }: { r: Proposal; column: string; by
   else if (waiting && age != null) { right = late && column === "sent" ? `${age} d, not opened` : `${age} d`; if (late) rightColor = palette.danger; }
   else if (r.status === "partially_approved") right = `${(r.acceptedItems ?? []).length} of ${items.length}`;
   else if (column === "executed") {
-    const invested = Number(r.executedAmount ?? 0);
+    const invested = num(r.executedAmount);
     right = value > 0 ? `${Math.round((invested / value) * 100)}%` : null;
   }
 
@@ -91,7 +94,7 @@ function BoardCard({ r, column, by, onPress }: { r: Proposal; column: string; by
       <Text variant="body" numberOfLines={1} style={{ color: palette.ink, fontWeight: fontWeight.semibold }}>{r.recipientName}</Text>
       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: spacing.sm, marginTop: 2 }}>
         <Text variant="caption" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
-          {column === "executed" ? `${lakhs(Number(r.executedAmount ?? 0))} of ${lakhs(value)}` : `${kinds}${value > 0 ? ` · ${lakhs(value)}` : ""}`}
+          {column === "executed" ? `${lakhs(num(r.executedAmount))} of ${lakhs(value)}` : `${kinds}${value > 0 ? ` · ${lakhs(value)}` : ""}`}
         </Text>
         {right ? <Text variant="caption" style={{ color: rightColor, fontWeight: late || r.status === "changes_requested" ? fontWeight.semibold : fontWeight.medium }}>{right}</Text> : null}
       </View>

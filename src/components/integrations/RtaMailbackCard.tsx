@@ -46,6 +46,9 @@ type Status = {
   /** Every saved password's LABEL for each registrar — never the plaintext. */
   camsPasswords: PwLabel[];
   kfintechPasswords: PwLabel[];
+  /** Removed passwords still tried, last, on files nothing else opens. */
+  camsRetired?: number;
+  kfintechRetired?: number;
   hasCamsPassword: boolean;
   hasKfintechPassword: boolean;
   verifiedAt: string | null;
@@ -174,9 +177,33 @@ export function RtaMailbackCard() {
     }
   }
 
+  /** Forget a registrar's retired passwords for good. */
+  async function forgetRetired(source: "cams" | "kfintech") {
+    if (!(await confirmDialog({ title: "Forget retired passwords?", message: "They are erased for good. A file only an old schedule made will then stay refused until you type its password again.", confirmLabel: "Forget", tone: "danger" }))) return;
+    setSaving(source);
+    try {
+      const r = await fetch("/api/integrations/rta-mailback", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ forgetRetired: source }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        toast.error(j.error || "Couldn't forget them.", "RTA mailback");
+        return;
+      }
+      toast.success("Retired passwords forgotten.", "Saved");
+      await load();
+    } catch {
+      toast.error("Network error — couldn't forget them.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
   /** Remove one saved password by index (0-based, matching display order). */
   async function removePassword(source: "cams" | "kfintech", index: number) {
-    if (!(await confirmDialog({ title: "Remove this password?", message: "Files that only that subscription can open will start showing as “not ours”.", confirmLabel: "Remove", tone: "danger" }))) return;
+    if (!(await confirmDialog({ title: "Remove this password?", message: "It moves to “retired”: it is no longer in your list, but it is still tried — last — on a file nothing else opens, so an old schedule's files do not become refusals. You can forget retired passwords for good below the list.", confirmLabel: "Remove", tone: "danger" }))) return;
     setSaving(source);
     try {
       const key = source === "cams" ? "camsPasswordsRemoveIndex" : "kfintechPasswordsRemoveIndex";
@@ -190,7 +217,7 @@ export function RtaMailbackCard() {
         toast.error(j.error || "Couldn't remove.", "RTA mailback");
         return;
       }
-      toast.success("Password removed.", "Saved");
+      toast.success("Password retired — still tried on files nothing else opens.", "Saved");
       await load();
     } catch {
       toast.error("Network error — couldn't remove.");
@@ -361,6 +388,8 @@ export function RtaMailbackCard() {
             saving={saving === "cams"}
             onAdd={(label, password) => addPassword("cams", label, password)}
             onRemove={(i) => removePassword("cams", i)}
+            retired={status.camsRetired ?? 0}
+            onForgetRetired={() => forgetRetired("cams")}
           />
           <PasswordManager
             source="kfintech"
@@ -369,6 +398,8 @@ export function RtaMailbackCard() {
             saving={saving === "kfintech"}
             onAdd={(label, password) => addPassword("kfintech", label, password)}
             onRemove={(i) => removePassword("kfintech", i)}
+            retired={status.kfintechRetired ?? 0}
+            onForgetRetired={() => forgetRetired("kfintech")}
           />
         </div>
       )}
@@ -451,6 +482,8 @@ function PasswordManager({
   saving,
   onAdd,
   onRemove,
+  retired = 0,
+  onForgetRetired,
 }: {
   source: "cams" | "kfintech";
   title: string;
@@ -458,6 +491,9 @@ function PasswordManager({
   saving: boolean;
   onAdd: (label: string, password: string) => void;
   onRemove: (index: number) => void;
+  /** Removed passwords still tried, last, on files nothing else opens. */
+  retired?: number;
+  onForgetRetired?: () => void;
 }) {
   const uid = useId();
   const [adding, setAdding] = useState(false);
@@ -517,6 +553,17 @@ function PasswordManager({
 
       {entries.length === 0 && !adding && (
         <p className="text-2xs text-muted-foreground">No password saved yet.</p>
+      )}
+
+      {retired > 0 && (
+        <p className="text-2xs text-muted-foreground">
+          {retired} retired password{retired === 1 ? "" : "s"} — removed from the list above but still tried, last, on a file nothing else opens.{" "}
+          {onForgetRetired && (
+            <button type="button" onClick={onForgetRetired} disabled={saving} className="underline hover:text-foreground disabled:opacity-50">
+              Forget {retired === 1 ? "it" : "them"} for good
+            </button>
+          )}
+        </p>
       )}
 
       {adding && (

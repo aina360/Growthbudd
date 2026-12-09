@@ -1,86 +1,90 @@
 /**
- * LeadCard — one lead. Two densities: full (list) and compact (board column).
- * Shows score band, canonical stage, intended amount, follow-up, and owner (RM).
+ * LeadCard — one lead. Two densities:
+ *  - list: two lines, like a client row, so six or seven fit a phone screen:
+ *      Name ................... [Meeting Scheduled]  ₹5L
+ *      98765 43210 · Website · RM Priya          Tomorrow
+ *    The amount is the intended amount — "—" when none, never ₹0. The
+ *    follow-up turns red only once its India day has passed. Call, WhatsApp
+ *    and Follow up are a swipe away (features/leads/SwipeableLeadRow).
+ *  - compact: a card in a board column.
+ * Tap opens the lead; long-press raises the row actions.
  */
 
 import React from "react";
-import { useRouter } from "expo-router";
-import { Feather } from "@expo/vector-icons";
-import { startCall } from "../../features/activities/callAndLog";
-import { View, Pressable, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { Card } from "../ui/Card";
 import { Text } from "../ui/Text";
 import { StatusPill } from "../ui/StatusPill";
+import { toneColors } from "../../theme";
 import { palette, radius, spacing, fontWeight } from "../../theme/tokens";
-import { inr, initials, titleCase, fmtDate } from "../../lib/format";
-import { stageMeta, stageDisplay, type Lead } from "../../features/leads/api";
+import { stageMeta, leadSourceLabel, type Lead } from "../../features/leads/api";
+import { leadAmountLabel, leadFollowUp, leadStagePill, leadSubLine } from "../../features/leads/leadRow";
 
 const BAND_TONE: Record<string, string> = { hot: palette.danger, warm: palette.warning, cold: palette.muted };
 
 function BandChip({ band }: { band?: string | null }) {
-  if (!band) return null;
+  if (!band || typeof band !== "string") return null;
   const c = BAND_TONE[band] ?? palette.muted;
   return (
     <View style={[styles.band, { backgroundColor: c + "1A" }]}>
-      <Text style={{ fontSize: 12, color: c, fontWeight: fontWeight.bold }}>{band.toUpperCase()}</Text>
+      <Text variant="caption" dense style={{ color: c, fontWeight: fontWeight.bold }}>{band.toUpperCase()}</Text>
     </View>
   );
 }
 
-export function LeadCard({ lead, onPress, compact }: { lead: Lead; onPress: () => void; compact?: boolean }) {
-  const router = useRouter();
-  const meta = stageMeta(lead.stage);
-  const overdue = !!lead.nextFollowUpAt && new Date(lead.nextFollowUpAt).getTime() < Date.now() && !lead.convertedAt;
-  const amount = lead.intendedAmount ?? lead.expectedBusinessAmount;
+export function LeadCard({ lead, onPress, onLongPress, compact }: { lead: Lead; onPress: () => void; onLongPress?: () => void; compact?: boolean }) {
+  const amount = leadAmountLabel(lead);
+  const fu = leadFollowUp(lead);
 
   if (compact) {
     return (
-      <Card onPress={onPress} style={styles.compact} padded={false}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+      <Card onPress={onPress} onLongPress={onLongPress} style={styles.compact} padded={false}>
+        <View style={styles.line}>
           <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>{lead.name ?? "Lead"}</Text>
           <BandChip band={lead.scoreBand} />
         </View>
         <Text variant="caption" tone="muted" numberOfLines={1}>
-          {amount ? `${inr(amount)} · ` : ""}{titleCase(lead.source)}
+          {[amount !== "—" ? amount : null, lead.source ? leadSourceLabel(lead.source) : null].filter(Boolean).join(" · ") || " "}
         </Text>
-        {overdue ? <StatusPill label="Overdue" tone="danger" size="sm" dot={false} /> : null}
+        {fu?.overdue ? <StatusPill label="Overdue" tone="danger" size="sm" dot={false} /> : null}
       </Card>
     );
   }
 
+  const meta = stageMeta(lead.stage);
+  const sub = leadSubLine(lead);
+  // The circle wears the stage's colour, like a client's wears its category.
+  const av = toneColors(meta?.tone ?? "neutral");
+  const initials = String(lead.name ?? "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
   return (
-    <Card onPress={onPress} style={{ marginBottom: spacing.md }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        <View style={styles.avatar}>
-          <Text style={{ color: palette.brandDark, fontWeight: "700" }}>{initials(lead.name)}</Text>
-        </View>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text variant="subtitle" numberOfLines={1}>{lead.name ?? "Lead"}</Text>
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {titleCase(lead.source) || "—"}{lead.city ? ` · ${lead.city}` : ""}{lead.ownerName ? ` · RM ${lead.ownerName}` : ""}
-          </Text>
-          <View style={styles.badges}>
-            {meta ? <StatusPill label={stageDisplay(lead.stage)} tone={meta.tone} size="sm" /> : null}
-            {overdue ? <StatusPill label="Overdue" tone="danger" size="sm" dot={false} /> : null}
-          </View>
-        </View>
-        <View style={{ alignItems: "flex-end", gap: 2 }}>
-          <Text variant="caption" tone="faint">Intended</Text>
-          <Text variant="subtitle">{inr(amount)}</Text>
-          {lead.nextFollowUpAt ? <Text variant="caption" tone={overdue ? "danger" : "muted"}>{fmtDate(lead.nextFollowUpAt)}</Text> : null}
-        </View>
+    <Card onPress={onPress} onLongPress={onLongPress} padded={false} style={styles.card}>
+      <View style={[styles.avatar, { backgroundColor: av.bg }]}>
+        <Text style={{ color: av.fg, fontSize: 13, fontWeight: fontWeight.bold }} allowFontScaling={false}>{initials}</Text>
+        {fu?.overdue ? <View style={styles.overdueDot} /> : null}
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.lg, marginTop: spacing.sm }}>
-        {lead.phone ? <Pressable accessibilityRole="button" accessibilityLabel={`Call ${lead.name}`} style={{ minHeight: 48, justifyContent: "center" }} onPress={() => startCall({ subjectType: "lead", subjectId: lead.id, name: lead.name || "Contact", phone: lead.phone! })}><Text tone="brand">Call</Text></Pressable> : null}
-        <Pressable accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center", flex: 1 }} onPress={() => router.push({ pathname: "/m/tasks/new", params: { relatedLeadId: lead.id, title: "Follow up with " + lead.name } } as any)}><Text tone="brand">Follow up</Text></Pressable>
+      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={styles.line}>
+        <Text variant="subtitle" numberOfLines={1} style={{ flex: 1 }}>{lead.name ?? "Lead"}</Text>
+        <StatusPill label={leadStagePill(lead.stage)} tone={meta?.tone ?? "neutral"} size="sm" dot={false} />
+        {amount !== "—" ? <Text variant="subtitle" numberOfLines={1}>{amount}</Text> : null}
+      </View>
+      <View style={[styles.line, styles.sub]}>
+        <Text variant="secondary" numberOfLines={1} style={{ flex: 1 }}>{sub || " "}</Text>
+        {fu ? (
+          <Text variant="secondary" numberOfLines={1} style={fu.overdue ? { color: palette.danger, fontWeight: fontWeight.semibold } : undefined}>{fu.label}</Text>
+        ) : null}
+      </View>
       </View>
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  avatar: { width: 46, height: 46, borderRadius: radius.pill, backgroundColor: palette.brandLight, alignItems: "center", justifyContent: "center" },
-  badges: { flexDirection: "row", gap: spacing.xs, flexWrap: "wrap", marginTop: 2, alignItems: "center" },
+  card: { marginBottom: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.md - 2, flexDirection: "row", alignItems: "center", gap: spacing.md },
+  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  overdueDot: { position: "absolute", right: 0, bottom: 0, width: 11, height: 11, borderRadius: 6, backgroundColor: palette.danger, borderWidth: 2, borderColor: palette.surface },
+  line: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  sub: { marginTop: 2 },
   band: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill },
   compact: { marginBottom: spacing.sm, padding: spacing.md, gap: 4, width: 210 },
 });

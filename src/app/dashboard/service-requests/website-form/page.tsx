@@ -76,8 +76,9 @@ export default async function ServiceRequestFormPage() {
           <li>The client chooses a service (or types their own under Other). It opens a service request with its own service ID.</li>
           <li>The client sees the service ID on the page the moment they submit, and the date they will hear back by.</li>
           <li>
-            When the mobile or email given matches one of your clients, the request is linked to that client and goes to
-            their relationship manager, who gets a notification. Otherwise it goes to the owner.
+            The request is linked to a client by the mobile or email given, or else by their full name, and goes to
+            their relationship manager, who gets a notification. If no single client matches, it stays unlinked and goes
+            to the owner.
           </li>
           <li>Requests are no longer created from incoming emails.</li>
         </ul>

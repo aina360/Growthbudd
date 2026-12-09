@@ -13,6 +13,7 @@ import { DeleteMeetingButton } from "@/components/review-meetings/DeleteMeetingB
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
 import { dataWallApplies } from "@/lib/investors/access";
+import { formatDate as formatIst } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function ReviewMeetingDetailPage({
     // Same visibility as the list: own / attended, or (manage.all) a meeting
     // whose client / lead is in the viewer's scope.
     if ((await dataWallApplies(tx, session)) && !(await canSeeMeeting(tx, session, id))) return null;
-    // The meeting subject is either an investor (client) or a lead — exactly one.
+    // The meeting is with an investor (client), a lead, or someone else (withName).
     const inv = m.investorId
       ? (await tx.select().from(investors).where(and(eq(investors.id, m.investorId), eq(investors.tenantId, session.tenantId))).limit(1))[0]
       : null;
@@ -69,8 +70,10 @@ export default async function ReviewMeetingDetailPage({
     return { meeting: m, investor: inv, lead: ld, rm, prep, team };
   });
   if (!data) notFound();
-  const subjectName = data.investor?.name ?? data.lead?.name ?? "Subject";
-  const subjectKind: "Client" | "Lead" = data.lead ? "Lead" : "Client";
+  // "Other": neither a client nor a lead, so nothing to prepare from or open.
+  const outsider = !data.meeting.investorId && !data.meeting.leadId;
+  const subjectName = data.investor?.name ?? data.lead?.name ?? data.meeting.withName ?? "Subject";
+  const subjectKind = outsider ? "Other" : data.lead ? "Lead" : "Client";
 
   return (
     <div className="max-w-4xl mx-auto space-y-4">
@@ -98,7 +101,7 @@ export default async function ReviewMeetingDetailPage({
             {subjectKind}
           </span>
           <div className="text-sm text-muted-foreground mt-1 flex items-center gap-3 flex-wrap">
-            <span>{new Date(data.meeting.meetingDate).toLocaleString("en-IN", { dateStyle: "full", timeStyle: "short" })}</span>
+            <span>{formatIst(data.meeting.meetingDate, "weekday") + ", " + formatIst(data.meeting.meetingDate, "time")}</span>
             <span>·</span>
             <span className="capitalize">{data.meeting.meetingMode.replace(/_/g, " ")}</span>
             {data.rm && (
@@ -117,7 +120,7 @@ export default async function ReviewMeetingDetailPage({
           />
 </div>
         <div className="flex shrink-0 items-center gap-1">
-          <MeetingPrepButton meetingId={data.meeting.id} className="shrink-0" />
+          {!outsider && <MeetingPrepButton meetingId={data.meeting.id} className="shrink-0" />}
           {data.meeting.status !== "completed" && <DeleteMeetingButton id={data.meeting.id} variant="button" />}
         </div>
       </div>

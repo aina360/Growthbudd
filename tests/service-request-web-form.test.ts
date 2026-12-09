@@ -171,6 +171,24 @@ describe.skipIf(!TEST_DB)("submitWebServiceRequest", () => {
     expect(row.requester_name).toBe("Stranger");
   }, 60_000);
 
+  it("a client whose full name was typed is linked, even with another mobile and email", async () => {
+    const o = { name: "mehta asha", email: "new@elsewhere.example", phone: "9111111111", services: ["capital_gain_report"] };
+    const r = await send(o);
+    const row = (await tickets()).find((x) => x.ticket_no === r[0].ticketNo)!;
+    expect(row.investor_id).toBe(ids.asha);
+    expect(row.assignee).toBe(rm);
+    // An identical resend is the same ticket; the name with other contact details is not.
+    expect((await send(o))[0].ticketNo).toBe(r[0].ticketNo);
+    const other = await send({ ...o, email: "someone@else.example" });
+    expect(other[0].ticketNo).not.toBe(r[0].ticketNo);
+    expect(other[0].alreadyOpen).toBe(false);
+  }, 60_000);
+
+  it("a shared mobile is settled by the name", async () => {
+    const r = await send({ name: "Twin Two", phone: "9000000001", services: ["email_update"] });
+    expect((await tickets()).find((x) => x.ticket_no === r[0].ticketNo)!.investor_id).toBe(ids.twinB);
+  }, 60_000);
+
   it("'Other' carries what the client typed into the ticket", async () => {
     const r = await send({ name: "Stranger Two", email: "two@nowhere.example", services: ["other"], otherText: "Change my address", details: "I moved to Pune" });
     const row = (await q(sql`SELECT subject, description FROM service_requests WHERE ticket_no = ${r[0].ticketNo} AND tenant_id = ${tenant}::uuid`)).rows[0] as any;

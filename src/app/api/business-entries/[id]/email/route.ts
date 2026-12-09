@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { can } from "@/lib/auth/rbac";
+import { can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { isClientVisible } from "@/lib/transactions/client-scope";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, businessEntryLines, investors } from "@/db/schema";
@@ -18,6 +18,7 @@ import { resolveEmailSender } from "@/lib/comms/sender";
 import { loadTenant, getConsent } from "@/lib/comms/pipeline";
 import { renderBusinessEmail } from "@/lib/business/email";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
+import { onEntryCounted } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           .limit(1);
         if (!entry) return { error: "not_found" as const };
         // RMs may only email confirmations for their own bookings.
-        if (!seesAllEntries(session) && entry.rmId !== session.userId) return { error: "forbidden" as const };
+        if (!seesAllEntries({ ...session, roles: rolesWithoutSharedBook(session.roles) }) && entry.rmId !== session.userId) return { error: "forbidden" as const };
         // Viewer scope: their own booking, or one on a client they may see.
         if (entry.rmId !== session.userId && !(await isClientVisible(tx, session, entry.investorId))) return { error: "not_found" as const };
         // A cancelled entry stays cancelled — stamping it "emailed" would count it as business again.
@@ -167,6 +168,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // request (or surface "internal") just because the status update hiccuped.
     try {
       await withTenant(session.tenantId, async (tx) => {
+        const [was] = await tx
+          .select({ status: businessEntries.status })
+          .from(businessEntries)
+          .where(and(eq(businessEntries.id, id), eq(businessEntries.tenantId, session.tenantId)))
+          .limit(1);
         await tx
           .update(businessEntries)
           .set({ status: "emailed", emailedAt: new Date(), updatedAt: new Date() } as any)
@@ -177,6 +183,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           .where(and(eq(businessEntries.id, id), eq(businessEntries.tenantId, session.tenantId)))
           .limit(1);
         if (sent) await syncJourneyWithEntry(tx, session.tenantId, sent);
+        // A task-booked draft sent from here counts now: its SIPs join the SIP book.
+        await onEntryCounted(tx, { tenantId: session.tenantId, userId: session.userId }, id, was?.status, "emailed");
         await recordAudit(tx, {
           tenantId: session.tenantId,
           actorUserId: session.userId,

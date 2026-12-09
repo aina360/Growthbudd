@@ -23,9 +23,11 @@ export type ModuleTab = {
 export function ModuleTabs({ tabs }: { tabs: ModuleTab[] }) {
   const pathname = usePathname() ?? "";
 
+  // A tab may carry a query (the Insurance module's ?segment=); only its path is matched.
+  const pathOf = (t: ModuleTab) => t.href.split("?")[0];
   const isActive = (t: ModuleTab) => {
-    if (t.exact === false) return pathname === t.href || pathname.startsWith(t.href + "/");
-    return pathname === t.href;
+    if (t.exact === false) return pathname === pathOf(t) || pathname.startsWith(pathOf(t) + "/");
+    return pathname === pathOf(t);
   };
   // If no tab matched exactly, fall back to the longest href that prefixes the
   // current path — keeps a detail page (…/insurance/abc) on its parent tab.
@@ -33,8 +35,8 @@ export function ModuleTabs({ tabs }: { tabs: ModuleTab[] }) {
   const fallback = anyActive
     ? null
     : tabs
-        .filter((t) => pathname.startsWith(t.href))
-        .sort((a, b) => b.href.length - a.href.length)[0] ?? null;
+        .filter((t) => pathname.startsWith(pathOf(t)))
+        .sort((a, b) => pathOf(b).length - pathOf(a).length)[0] ?? null;
 
   return (
     <div className="flex items-center gap-1 overflow-x-auto scrollbar-none border-b border-border -mb-px">
@@ -64,13 +66,4 @@ export const SIP_TABS: ModuleTab[] = [
   { href: "/dashboard/sips", label: "SIP Book" },
   { href: "/dashboard/sips/at-risk", label: "At-risk" },
   { href: "/dashboard/sip-rejections", label: "Rejections" },
-];
-
-/** The Insurance module's views (was: 5 separate sidebar entries). */
-export const INSURANCE_TABS: ModuleTab[] = [
-  { href: "/dashboard/insurance", label: "Policies", exact: true },
-  { href: "/dashboard/insurance/renewals", label: "Renewals" },
-  { href: "/dashboard/insurance-claims", label: "Claims", exact: false },
-  { href: "/dashboard/insurance/protection-gap", label: "Protection gap" },
-  { href: "/dashboard/insurance/commission", label: "Commission" },
 ];

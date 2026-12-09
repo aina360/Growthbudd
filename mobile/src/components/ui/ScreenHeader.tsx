@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { palette, spacing, TOUCH_MIN } from "../../theme/tokens";
 import { Text } from "./Text";
+import { useTopBarColor, ON_BAR, ON_BAR_MUTED } from "./topBar";
 
 export function ScreenHeader({
   title,
@@ -35,8 +36,9 @@ export function ScreenHeader({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const isTabRoot = navigation.getState?.()?.type === "tab";
+  const bar = useTopBarColor();
   return (
-    <View style={[styles.bar, { paddingTop: insets.top + spacing.sm }, isTabRoot && { paddingLeft: spacing.lg }]}>
+    <View style={[styles.bar, { paddingTop: insets.top + spacing.sm }, isTabRoot ? { paddingLeft: spacing.lg, backgroundColor: bar, borderBottomWidth: 0 } : styles.lifted]}>
       {isTabRoot ? null : (
         <Pressable
           onPress={onBack ?? (() => router.back())}
@@ -49,17 +51,17 @@ export function ScreenHeader({
         </Pressable>
       )}
       <View style={{ flex: 1 }}>
-        <Text variant="heading" numberOfLines={1}>
+        <Text variant="heading" numberOfLines={1} style={isTabRoot ? { color: ON_BAR } : undefined}>
           {title}
         </Text>
         {subtitle ? (
-          <Text variant="caption" tone="muted" numberOfLines={1}>
+          <Text variant="caption" tone="muted" numberOfLines={1} style={isTabRoot ? { color: ON_BAR_MUTED } : undefined}>
             {subtitle}
           </Text>
         ) : null}
       </View>
       {right ? <View>{right}</View> : null}
-      {isTabRoot ? <HeaderActions /> : null}
+      {isTabRoot ? <HeaderActions onBrand /> : null}
     </View>
   );
 }
@@ -75,4 +77,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: palette.line,
   },
+  // A pushed screen's white bar casts a soft shadow so it sits above the content.
+  lifted: { shadowColor: "#0f172a", shadowOpacity: 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3, zIndex: 2 },
 });

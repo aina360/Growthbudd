@@ -24,7 +24,7 @@ export interface UiTaskFilters {
   assignee: string[];
   created_from: string;
   created_to: string;
-  sort: "created" | "created_asc" | "due" | "due_desc" | "priority";
+  sort: "created" | "created_asc" | "due" | "due_desc" | "priority" | "sla";
 }
 export const EMPTY_TASK_FILTERS: UiTaskFilters = {
   status: [], priority: [], type: [], department: [], assignee: [], created_from: "", created_to: "", sort: "created",
@@ -36,6 +36,7 @@ const SORTS: { key: UiTaskFilters["sort"]; label: string }[] = [
   { key: "due", label: "Due — soonest first" },
   { key: "due_desc", label: "Due — latest first" },
   { key: "priority", label: "Priority — highest first" },
+  { key: "sla", label: "SLA — breached, then due today" },
 ];
 
 export function countTaskFilters(f: UiTaskFilters): number {

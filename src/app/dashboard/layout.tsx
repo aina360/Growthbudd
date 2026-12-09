@@ -18,7 +18,7 @@ import {
   Repeat,
   FileSignature,
   Shield,
-  UserCog, GraduationCap,
+  UserCog, GraduationCap, School,
   CalendarOff,
   CalendarCheck,
   BarChart3,
@@ -51,6 +51,13 @@ import {
   IndianRupee,
   Landmark,
   Crosshair,
+  LineChart,
+  DoorOpen,
+  Truck,
+  FileText,
+  CalendarClock,
+  HeartPulse,
+  Umbrella,
 } from "lucide-react";
 import { eq, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
@@ -71,19 +78,29 @@ import { CalendarShortcut } from "@/components/layout/CalendarShortcut";
 import { HelpMenu } from "@/components/layout/HelpMenu";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { DesktopSidebar } from "@/components/layout/DesktopSidebar";
+import { ShellBox } from "@/components/layout/ShellBox";
 import { CustomizableNav, type NavItemData } from "@/components/layout/CustomizableNav";
 import { loadModuleControls } from "@/lib/platform/module-controls";
 import { QuickCreateFab } from "@/components/layout/QuickCreateFab";
+import { ContentWatchdog } from "@/components/layout/ContentWatchdog";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { ActivityLauncher } from "@/components/activities/ActivityLauncher";
 import ProductTour from "@/components/layout/ProductTour";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
+import { FirmFlagsProvider } from "@/components/common/FirmFlags";
+import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
+import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
+import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
+import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
 import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
 import { buildTenantThemeCss } from "@/lib/branding/theme";
 import { overdueTaskSql } from "@/lib/metrics/tasks";
 import { formatDate } from "@/lib/format";
+import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +120,14 @@ type NavItem = {
    *  moved keeps the key firms' grants, Module Controls and people's module
    *  lists were stored under (see src/config/nav-access.ts: never change a key). */
   accessKey?: string;
+  /** A per-firm feature flag that must be on (Aina Admin → the firm → feature flags). */
+  flag?: string;
+  /** The group this item used to sit in: a saved sidebar that still has it
+   *  there moves it to its new group once (CustomizableNav reconcile). */
+  movedFrom?: string;
+  /** The item this one took over from: a saved sidebar or pin that holds it
+   *  shows this one in its place (CustomizableNav expandReplaced). */
+  replaces?: string;
 };
 
 type NavSection = { title: string; items: NavItem[] };
@@ -133,6 +158,9 @@ const NAV: NavSection[] = [
       // above the groups; the module kill-switch still hides it, because
       // moduleControls is checked for every item below.
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      // AINA Academy: role-based training for everyone (lib/academy). Each person
+      // sees only their own progress, so it is not a grant (not in nav-access).
+      { href: "/dashboard/academy", label: "AINA Academy", icon: School },
       // My Day was removed 2026-10-01 at the firm's request; /dashboard/command-center
       // now redirects here. Next Best Action was removed 2026-10-29 (the firm's
       // request) and redirects here too — do not put either back.
@@ -146,6 +174,11 @@ const NAV: NavSection[] = [
       { href: "/dashboard/review-meetings", label: "Meetings", icon: Presentation, module: "review_meetings",
         roles: ["owner", "rm", "branch_head", "back_office", "ops"] },
       { href: "/dashboard/service-requests", label: "Service Requests", icon: LifeBuoy, module: "service_requests" },
+      // One firm's module (Akshar Invest, 2026-11-26): the per-firm flag is its
+      // only gate. Not in the nav-access catalog (lib/visitors/access.ts).
+      { href: "/dashboard/visitors", label: "Visitor Register", icon: DoorOpen, flag: "visitorRegister" },
+      // Likewise Couriers (Akshar Invest, 2026-11-27; lib/couriers/access.ts).
+      { href: "/dashboard/couriers", label: "Couriers", icon: Truck, flag: "courierRegister" },
       // No "Operations" item: the Operations Dashboard lives in the Dashboard
       // dropdown like every role dashboard (removed from WORK 2026-10-01).
       // /dashboard/operations still redirects there for old links.
@@ -181,9 +214,14 @@ const NAV: NavSection[] = [
         roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
       { href: "/dashboard/proposals", label: "Proposals", icon: FileSignature, module: "proposals",
         roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
-      // Claims / Renewals / Protection-gap / Commission are tabs inside this module.
-      { href: "/dashboard/insurance", label: "Insurance", icon: Shield, module: "insurance",
-        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
+      // Life and General Insurance. Claims / Renewals / Protection-gap /
+      // Commission are tabs inside each. Both keep the one Insurance grant.
+      // The insurance team works here every day: without it in the roles a
+      // firm with no Insurance folder gave them no sidebar way in at all.
+      { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance",
+        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"] },
+      { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance",
+        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"] },
     ],
   },
   {
@@ -198,6 +236,9 @@ const NAV: NavSection[] = [
         roles: ["owner", "branch_head", "rm", "back_office", "ops"] },
       { href: "/dashboard/fixed-deposits", label: "Fixed Deposits", icon: Landmark,
         roles: ["owner", "branch_head", "rm", "back_office", "ops", "compliance"] },
+      // Daily brokerage + DMAT accounts — We Care's Zoho "Equity" module (2026-11-20).
+      { href: "/dashboard/equity", label: "Equity desk", icon: LineChart, flag: "zohoImport",
+        caps: ["reports.business", "reports.manage"] },
       { href: "/dashboard/expected-inflows", label: "Expected Inflows", icon: IndianRupee,
         roles: ["owner", "branch_head", "rm", "back_office", "ops"] },
     ],
@@ -271,6 +312,39 @@ const NAV: NavSection[] = [
     ],
   },
 ];
+
+/**
+ * One Insurance folder (per-firm flag "insuranceFolder"; Investment Options,
+ * 2026-11-27): the policy register leaves Planning Tools and every insurance
+ * page gets its own item in an "Insurance" group after Business — the pages
+ * that are otherwise tabs inside the register. Same hrefs, module and access
+ * keys as before (nav-access.ts already lists all five), so firm and person
+ * grants apply unchanged. The insurance team sees the folder too; the old
+ * single item left them out. Labels are the pages' H1s ("Insurance Policies"
+ * is the register's title under this flag).
+ */
+const INSURANCE_ROLES = ["owner", "rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"];
+const INSURANCE_FOLDER: NavSection = {
+  title: "Insurance",
+  items: [
+    { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
+    { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
+    { href: "/dashboard/insurance/renewals", label: "Insurance Renewals", icon: CalendarClock, module: "insurance", roles: INSURANCE_ROLES },
+    { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES },
+    { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
+    { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES },
+  ],
+};
+
+/** NAV with the Insurance folder in place of the two items under Planning Tools. */
+function navWithInsuranceFolder(nav: NavSection[]): NavSection[] {
+  const out: NavSection[] = [];
+  for (const section of nav) {
+    out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
+    if (section.title === "Business") out.push(INSURANCE_FOLDER);
+  }
+  return out;
+}
 
 /**
  * Pages that left the sidebar in the ten-group layout but must stay findable.
@@ -428,11 +502,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
     const badges = await tx
       .transaction(async (sp) => sp.execute(sql`
         SELECT
-          -- Overdue tasks assigned to ME — lib/metrics/tasks.ts, the same
-          -- definition as every overdue count on the dashboards and My Day.
+          -- Overdue tasks assigned to ME or shared with me — overdue as defined
+          -- in lib/metrics/tasks.ts.
           (SELECT count(*)::int FROM tasks t
             WHERE t.tenant_id = ${session.tenantId}::uuid
-              AND t.assignee_id = ${session.userId}::uuid
+              AND ${worksOnSql(session.userId, "t")}
               AND ${overdueTaskSql("t")}) AS tasks_overdue,
           -- waiting_customer is excluded on purpose: the ball is in the client's court.
           (SELECT count(*)::int FROM service_requests
@@ -577,6 +651,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
     if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
+    if (i.flag && license.featureFlags?.[i.flag] !== true) return false;
     if (isGatableNav(key)) {
       // Admin → MFD: the firm must have access to this sidebar item.
       if (!tenantAllowedSet.has(key)) return false;
@@ -585,7 +660,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     }
     return true;
   };
-  const visible = NAV.map((section) => ({ ...section, items: section.items.filter(canSee) }))
+  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV) : NAV;
+  const visible = navSections.map((section) => ({ ...section, items: section.items.filter(canSee) }))
     .filter((s) => s.items.length > 0);
 
   // Flatten the role/module-filtered nav into items the client CustomizableNav
@@ -600,6 +676,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       defaultGroup: section.title,
       badge: navBadges[item.href] > 0 ? navBadges[item.href] : undefined,
       beta: !!item.beta || moduleControls[item.accessKey ?? item.href] === "beta",
+      ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}),
+      ...(item.replaces ? { replaces: item.replaces } : {}),
     }))
   );
   // The palette searches the menu plus the pages that left it.
@@ -633,7 +711,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // a single source of truth and never drifts between the two.
   const sidebarInner = (
     <>
-        {/* Brand header — light neutral row; tenant identity carried by the logo tile only. */}
+        {/* Brand header — part of the brand-shaded sidebar; the logo sits on a white tile. */}
         <div className="border-b border-border bg-card">
           <div className="sidebar-brand-row px-5 h-16 flex items-center gap-3">
             {tenant ? (
@@ -643,11 +721,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
                   <img
                     src={sidebarLogo}
                     alt="logo"
-                    className="size-10 rounded-xl ring-1 ring-border object-cover"
+                    className="size-10 rounded-xl bg-white ring-1 ring-border object-cover"
                   />
                 ) : (
                   <div
-                    className="size-10 rounded-xl bg-secondary text-brand-navy grid place-items-center text-lg font-extrabold ring-1 ring-border"
+                    className="size-10 rounded-xl bg-white text-brand-navy grid place-items-center text-lg font-extrabold ring-1 ring-border"
                     style={tenant.primaryColor ? { color: tenant.primaryColor } : {}}
                   >
                     {(tenant.displayName ?? "A").charAt(0).toUpperCase()}
@@ -687,6 +765,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <ToastProvider>
     <ConfirmProvider>
+    <FirmFlagsProvider flags={{
+      [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
+      [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
+      [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
+      [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,
+    }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on
           :root. Rendered after globals.css in document order, so it wins. */}
       {themeCss && (
@@ -708,8 +792,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
         positioned element with no positioned ancestor (an `sr-only` label is
         one) is placed against the BODY, so overflow-hidden here never clipped
         it: one such label deep in a dashboard made the document 6,741px tall,
-        and the window scrolled the whole shell away into blank space. */}
-    <div className="relative h-screen flex bg-background overflow-hidden print:static print:block print:h-auto print:overflow-visible">
+        and the window scrolled the whole shell away into blank space.
+
+        Every container below that has element children is a ShellBox, not a
+        plain <div>/<main>: a plain one throws React error #418 and re-renders
+        the whole page whenever the browser hydrates before the server has
+        finished streaming. ShellBox.tsx explains why. */}
+    <ShellBox className="relative h-screen flex bg-background overflow-hidden print:static print:block print:h-auto print:overflow-visible">
       {/* ───────────── Desktop sidebar (hidden below lg — mobile uses drawer) ─────────────
           Hover-expand + click-to-pin icon rail. State lives in DesktopSidebar. */}
       <DesktopSidebar>{sidebarInner}</DesktopSidebar>
@@ -717,33 +806,33 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {/* ────────────────────────── Main ────────────────────────── */}
       {/* h-full + overflow-y-auto = independent scroll, sticky topbar stays
           pinned inside this pane (not at viewport top). */}
-      <main id="main-content" tabIndex={-1} className="relative flex-1 min-w-0 h-full overflow-y-auto print:static print:overflow-visible print:h-auto">
+      <ShellBox as="main" id="main-content" tabIndex={-1} className="relative flex-1 min-w-0 h-full overflow-y-auto print:static print:overflow-visible print:h-auto">
         {/* Topbar — glass, sticky; hidden when printing */}
-        <div className="sticky top-0 z-40 border-b border-border bg-card px-4 sm:px-6 h-16 flex items-center gap-3 sm:gap-4 print:hidden">
-          <div className="flex items-center gap-3 min-w-0">
+        <ShellBox className="sticky top-0 z-40 border-b border-border bg-card px-4 sm:px-6 h-16 flex items-center gap-3 sm:gap-4 print:hidden">
+          <ShellBox className="flex items-center gap-3 min-w-0">
             {/* Mobile hamburger — opens the nav drawer (shares sidebarInner).
                 Firm name + ARN live in the sidebar header only (no duplication). */}
             <MobileNav>{sidebarInner}</MobileNav>
             <BackButton />
-          </div>
+          </ShellBox>
           {/* Reference: a bounded grey search pill, not a full-width bar. */}
-          <div data-tour="global-search" className="flex-1 min-w-0 flex max-w-md">
+          <ShellBox data-tour="global-search" className="flex-1 min-w-0 flex max-w-md">
             {!license.isRestricted && <GlobalSearch />}
-          </div>
-          <div className="ml-auto flex items-center gap-2 sm:gap-3 text-sm">
+          </ShellBox>
+          <ShellBox className="ml-auto flex items-center gap-2 sm:gap-3 text-sm">
             <QuickAdd items={quickAddItems} />
             {/* Convenience icons collapse on phones — everything stays reachable
                 (help via its page, birthdays via My Day, two-factor via the
                 avatar menu). */}
-            <div className="hidden sm:flex items-center gap-3">
+            <ShellBox className="hidden sm:flex items-center gap-3">
             {/* "What's new" is inside this menu now: four icons, not five. */}
             <CalendarShortcut />
             <HelpMenu />
             <BirthdayBell />
-            </div>
-            <span data-tour="notifications" className="inline-flex">
+            </ShellBox>
+            <ShellBox as="span" data-tour="notifications" className="inline-flex">
               <NotificationBell />
-            </span>
+            </ShellBox>
             <span className="hidden sm:block h-6 w-px bg-border mx-0.5" />
             <ProfileMenu
               twoFaEnabled={twoFaEnabled}
@@ -761,10 +850,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
                   : null
               }
             />
-          </div>
-        </div>
+          </ShellBox>
+        </ShellBox>
         {/* pb-24 on phones keeps the floating + button clear of the last row/link. */}
-        <div className="dashboard-content p-4 pb-24 sm:p-6 sm:pb-6 animate-fade-in print:p-0 print:animate-none">
+        <ShellBox className="dashboard-content p-4 pb-24 sm:p-6 sm:pb-6 animate-fade-in print:p-0 print:animate-none">
           {license.isRestricted && !pathAllowed ? (
             <RestrictedNotice license={license} />
           ) : navBlocked ? (
@@ -786,11 +875,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
               {children}
             </>
           )}
-        </div>
-      </main>
+        </ShellBox>
+      </ShellBox>
       {/* Floating quick-create button — bottom-right. Lets users add a lead,
           client, task, meeting, proposal or service request from anywhere
           without hunting through the sidebar. */}
+      {/* Reloads once when a page's content never arrives or a chunk fails after a deploy. */}
+      <ContentWatchdog />
       {!license.isRestricted && <QuickCreateFab />}
       {/* Ctrl/⌘-K command palette — jump to any module, quick-create, or search
           records. Gets the same role/license-filtered nav as the sidebar. */}
@@ -801,7 +892,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {/* First-run coachmark tour — runs once, spotlighting nav, search, Ctrl+K,
           quick-create and notifications so a new user isn't overwhelmed. */}
       {!license.isRestricted && <ProductTour />}
-    </div>
+    </ShellBox>
+    </FirmFlagsProvider>
     </ConfirmProvider>
     </ToastProvider>
   );

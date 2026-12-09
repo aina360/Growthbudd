@@ -50,7 +50,7 @@ export async function GET() {
             SELECT to_char(current_date, 'MM-DD') AS today_md,
                    to_char(current_date + 1, 'MM-DD') AS tom_md,
                    array(SELECT to_char(current_date - g, 'MM-DD')
-                         FROM generate_series(1, 30) g) AS past_md
+                         FROM generate_series(1, 7) g) AS past_md
           )
           SELECT i.id, i.name, i.dob,
                  COALESCE(NULLIF(i.whatsapp_phone, ''), i.phone) AS phone,
@@ -60,7 +60,9 @@ export async function GET() {
               ELSE 'past'
             END AS bucket
           FROM investors i, w
-          WHERE i.status <> 'closed'
+          -- Active clients only — the same rule as the birthday automation and
+          -- the morning notification, so the cake and the bell agree (2026-12-05).
+          WHERE i.status = 'active'
             AND i.merged_into_id IS NULL
             AND i.deleted_at IS NULL
             AND i.dob IS NOT NULL

@@ -19,6 +19,8 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { fetchNavAll, parseNavAll, type NavRecord } from "@/lib/finance/nav-feed";
 import { planSql, coarseSql } from "@/lib/schemes/classify";
+import { regularGrowthMasterSql, regularGrowthSql } from "@/lib/schemes/regular-growth";
+import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 // Fetching + parsing the ~8MB AMFI feed and upserting ~12k rows can take a while
@@ -29,6 +31,9 @@ export async function POST() {
   try {
     const session = await requireSession();
     requireCap(session.roles, "compliance.edit", session.permissions);
+
+    // A firm that keeps only Regular Plan, Growth option schemes takes in only those.
+    const onlyRegularGrowth = await regularGrowthOnly(session);
 
     // 0. Is the shared AMFI universe present AND carrying the scheme-type/category
     //    metadata? A catalog seeded before that metadata existed has rows but no
@@ -111,14 +116,17 @@ export async function POST() {
                sn.scheme_category,
                ${coarseSql(sql`COALESCE(m.scheme_category, sn.scheme_category, '')`, sql`sn.scheme_name`)},
                ${planSql(sql`sn.scheme_name`, sql`COALESCE(m.scheme_category, sn.scheme_category)`)},
+               -- "Dividend Yield" is a kind of equity fund, not a payout option.
                CASE WHEN sn.scheme_name ILIKE '%reinvest%' THEN 'idcw_reinvest'
-                    WHEN sn.scheme_name ILIKE '%idcw%' OR sn.scheme_name ILIKE '%dividend%' OR sn.scheme_name ILIKE '%payout%' THEN 'idcw_payout'
+                    WHEN sn.scheme_name ILIKE '%idcw%' OR sn.scheme_name ILIKE '%payout%'
+                      OR regexp_replace(sn.scheme_name, 'dividend[ -]*yield', ' ', 'gi') ILIKE '%dividend%' THEN 'idcw_payout'
                     WHEN sn.scheme_name ILIKE '%growth%' THEN 'growth' ELSE NULL END,
                (sn.scheme_type IS NOT NULL AND sn.scheme_type NOT ILIKE 'open%'),
                true, now(), now()
         FROM scheme_nav sn
         LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
         WHERE sn.scheme_code IS NOT NULL AND sn.scheme_name IS NOT NULL AND TRIM(sn.scheme_name) <> ''
+          ${onlyRegularGrowth ? sql`AND ${regularGrowthSql(sql`sn.scheme_name`, sql`NULL::text`, sql`NULL::text`, sql`COALESCE(m.scheme_category, sn.scheme_category)`)}` : sql``}
         ON CONFLICT (tenant_id, amc_code, scheme_code) DO UPDATE
           SET scheme_name = EXCLUDED.scheme_name,
               category = COALESCE(EXCLUDED.category, scheme_master.category),
@@ -136,7 +144,7 @@ export async function POST() {
       `);
 
       const totalRow = (await tx.execute(
-        sql`SELECT COUNT(*)::int AS n FROM scheme_master WHERE tenant_id = ${session.tenantId}::uuid`
+        sql`SELECT COUNT(*)::int AS n FROM scheme_master s WHERE s.tenant_id = ${session.tenantId}::uuid ${onlyRegularGrowth ? sql`AND ${regularGrowthMasterSql("s")}` : sql``}`
       )).rows[0] as any;
       return { synced: (res as any).rowCount ?? 0, total: Number(totalRow?.n ?? 0), navSeeded };
     });

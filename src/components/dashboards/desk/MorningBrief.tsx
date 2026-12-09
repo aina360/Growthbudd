@@ -113,7 +113,7 @@ export function MorningBrief({
                         </span>
                         {t.why && <span className="block truncate text-2xs text-muted-foreground">{t.why}</span>}
                       </span>
-                      <span className={cn("shrink-0 text-2xs tabular-nums", t.overdue ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                      <span className={cn("max-w-24 shrink-0 text-right text-2xs tabular-nums sm:max-w-none", t.overdue ? "font-semibold text-destructive" : "text-muted-foreground")}>
                         {t.dueText}
                       </span>
                     </Link>

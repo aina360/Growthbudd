@@ -103,7 +103,7 @@ export async function loadDailyTracker(
 
   // Meetings held the day before — completed, with this person as the RM or an attendee.
   const meet = await tx.execute(sql`
-    SELECT m.id, COALESCE(NULLIF(m.subject, ''), initcap(replace(m.meeting_type, '_', ' ')), 'Meeting') AS title, COALESCE(i.name, l.name) AS who
+    SELECT m.id, COALESCE(NULLIF(m.subject, ''), initcap(replace(m.meeting_type, '_', ' ')), 'Meeting') AS title, COALESCE(i.name, l.name, m.with_name) AS who
     FROM review_meetings m
     LEFT JOIN investors i ON i.id = m.investor_id
     LEFT JOIN leads l ON l.id = m.lead_id

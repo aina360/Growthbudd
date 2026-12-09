@@ -314,6 +314,18 @@ fills it from the newest record, which would print another record's folio.
 - Recipe `defaultTemplates` are NOT installed anywhere: the recipe's WhatsApp
   templates still have to exist in the firm for its WhatsApp steps to send.
 
+### The suitability note for a client with no portfolio value (2026-12-07)
+
+`suitability_review` quotes the client's equity share, so dispatch() refuses it when the CRM cannot work one out.
+For a client with **no portfolio value** (new client, or a transaction the registrar file has not brought in), choosing
+a template that quotes `suitability.equity_pct` in either send dialog opens `SuitabilityDetailsDialog`: the schemes
+(Scheme Master lookup, or a name typed by hand), with optional type, amount and date, go into THAT template as the send's
+variables (`/api/comms/email-thread`). **The template is never swapped or reworded** (the owner's instruction — a separate
+template was tried and removed the same day). **The equity % is never typed** (the owner, 2026-12-07): `equityShare` works
+it out when every scheme is from the master, has a known class and an amount; otherwise the send carries
+`suitability.omit_equity` and dispatch() drops that table row (`withoutEquityRows`). The risk category and usual range come
+from the record; with no profile on file nothing is sent.
+
 **`{{client.name}}`** (and any `{{client.<field>}}`) is the person the message goes
 to — the same record as `investor.*` / `lead.*` (`resolveOne`, `lib/comms/tokens.ts`),
 so the CRM's own WhatsApp templates (document collection) and a firm's hand-made
@@ -445,6 +457,21 @@ the client page's Overview tab.
   Each opens `/dashboard/opportunities/[id]`, where the journey runs: the same
   `OpportunityCard` the client page uses, plus history, details (Edit), the
   client and its tasks. "New opportunity" there picks the client.
+- **View Timeline** (2026-12-04, migration 0312): the opportunity page's button opens the same popup as a task's
+  (`components/common/TimelineDialog.tsx`), over `GET /api/opportunities/[id]/history` (`lib/opportunities/history.ts`,
+  wording in `history-format.ts`; access = the opportunity's). It merges the opportunity's own creation and edits
+  (`opportunity_history`, written by the `client_opportunities_record_history` trigger — never by application code),
+  every stage move with its remark (`blueprint_stage_history`) and its tasks' creation / status / due date / assignee
+  changes (`task_history`; never comments or remarks). "Opportunity Opened" says where it came from (`source`;
+  the new-lead form's link carries `from=enquiry`, else a link with a product reads as the Cross-sell card). To track another column add it to the trigger in a NEW migration
+  and to `history-format.ts`. Field edits made before 0312 are not itemised; the popup says so. A write path with no
+  signed-in `app.user_id` reads as "System" (`actAs`).
+- **Delete** (2026-11-25, `lib/opportunities/delete.ts`, `DELETE /api/opportunities/[id]`, `POST /api/opportunities/bulk`):
+  the trash button on the opportunity page and the list's selection bar (Business Entries' pattern). It removes the row for good
+  and tidies what it left: open tasks cancelled, the expected inflow it waited for cancelled, a proposal kept but unlinked
+  (`opportunity_id` NULL), the journey (blueprint instance + history) removed, audited `opportunity.delete`. Who: anyone who can work
+  opportunities, on what they own or opened — a firm-wide viewer (`investor.view.all`) or owner on any they can see. The Cross-sell
+  flag is left as it is. Use `cancelled`/Lost for "did not happen"; delete is for records made by mistake.
 - **Proposal approval, then transaction review** (2026-10-16, migration 0239).
   The step after "Client accepted" is gated on the client having APPROVED the
   proposal (`AFTER_ACCEPTED` in stages.ts); until then the journey waits, and
@@ -497,6 +524,69 @@ the client page's Overview tab.
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
 
+## Lead → client — PAN and minors (2026-12-08)
+
+Dragging a lead to Won asks for the PAN, **except for a minor** (the dialog's Client type, started from the lead's type;
+`lib/leads/conversion.ts`). The lead page's and the app's Convert already took no PAN. The convert route files a minor as
+Add client does: `is_minor`, Single holding, their own PAN stored `MINOR:<PAN>`; a PAN a client already holds (the
+guardian's) is refused. No guardian is linked at conversion — it is added on the client record.
+**Lead type** (`leads.lead_type`) is shown and edited under the lead's Details ("Lead details"); both web convert dialogs
+start on it, so mark a child's lead Minor there.
+
+## Client categories — the firm's own list (2026-12-09)
+
+A client's **Client category** (`investors.client_category`) is a short CODE from the firm's list. Settings → Master settings →
+**Client Categories** (`master_values`, type `client_category`; key = the code, label = the name shown; migration 0329 gives every
+firm A–D) lets a firm rename, switch off, **add** and **delete** categories. Switching off hides it from pickers (clients keep it,
+and the picker still shows it while a client holds it); delete is refused while any client holds the code (`clientsInCategory`)
+and for the last one. A firm with no rows at all reads as the four defaults. The master used to hold client TYPES that nothing read; 0329 removed them.
+
+- `lib/investors/client-categories.ts` (pure: codes, names, the picker's choices) and `client-categories-server.ts` (the read,
+  `resolveCategory` — what every writer calls to accept a code: client PATCH / POST, bulk "category" and "Update a field", the
+  Excel import). Client components not handed the list use `useClientCategoryOptions()`. A new picker or writer must use these,
+  never a literal `["A","B","C","D"]`.
+- **Limit**: the dashboards' category cuts, the segment / workflow filter catalog (`enumValues`) and the Zoho import are still
+  written on A–D (+ none). A category added beyond those is stored, shown, filtered and bulk-set on the Clients screens, but has
+  no cut of its own on a dashboard. The compact badge in the Clients list, the side peek and exports show the code.
+
+## Referred By — who sent a client (2026-12-08)
+
+`investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in
+`referral_client_name` (what filters, exports and the client master read). Code `lib/investors/referred-by.ts`;
+the client page shows **Referred By** under Referrals (`ReferredBySection`): another client, or a typed name with no link.
+
+- A lead's source "Client Referral" stores `leads.referred_by_investor_id`, so it lists under that client's Referrals;
+  **both** conversion paths (convert route, workflow `convert_lead`) pass it to the new client (`referrerFromLead`).
+- Referrals also lists clients mapped by hand on their own record (once, even when a lead already shows them).
+- **A client picked under Referrals is referred BY the picker** (2026-12-09, `syncReferralLinks`, run by the client POST / PATCH when
+  `referrals` is saved; migration 0330 backfilled saved picks): the picked client's Referred By is set only while blank (an existing
+  referrer is never replaced) and only for a client the editor can open; taking them off the list clears it while it still points here.
+  Such a client shows once, in the manual list, not again as "Mapped on their record".
+- Correcting a client's referrer moves it on the lead they came from. A merge carries both directions; erasing the
+  referrer clears the link (foreign key), the name stays.
+
+## Leads — buttons by team member (2026-12-08, one firm only)
+
+Akshar Invest. The Leads board AND list show the **Owner / Admin** the Tasks module's "By team member" card
+(`components/common/TeamStrip.tsx`, shared): a button per active team member with the number of leads they own; a click
+sets the ordinary RM filter (`?owner=`), a second click clears it. Firm switch `leadTeamStrip` (group Leads; on for
+ARN-110756 by migration 0321) AND the `owner` role — both, in `lib/leads/team-strip.ts`. Never a tenant id.
+
+- A count is taken over the page's own conditions (search, every filter, quick filters) with the RM filter set aside, so a
+  button's number is what its click lists. A new lead filter goes into `conds` BEFORE `beforeOwner` is copied.
+- Leads with no owner have no button. Someone no longer active appears, marked "(inactive)", only while leads match.
+
+## Opportunities — buttons by team member (2026-12-08, one firm only)
+
+Akshar Invest, the same card on the Opportunities board and list. Firm switch `opportunityTeamStrip` (group
+Opportunities; on for ARN-110756 by migration 0322) AND the `owner` role (`lib/opportunities/team-strip.ts`).
+
+- A button sets the Owner filter (`?owner=`), which matches **owner OR co-owner**, so its count does too
+  (`loadBoardOwnerCounts`, `lib/opportunities/board.ts`) and a shared opportunity counts for both people.
+- Counts follow every other filter, the Status default (Open) included, and are not cut at the board's 500.
+  The headline tiles do not follow filters, as before.
+- The gate, the buttons and their links for all three modules are `lib/team-strip.ts`.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered
@@ -527,6 +617,34 @@ Clearing the date returns an Inactive client to Active; SIPs stay stopped. The
 RTA SIP import (`processSipBook`) does not turn a stopped SIP of a deceased
 client back to Active. The client page shows a "Deceased" banner.
 
+## Find Duplicates — search (2026-12-02)
+
+The search box on `/dashboard/duplicates` (`?q=`, `DuplicateSearch`, matcher `lib/investors/duplicate-search.ts`, pure and tested)
+filters the Duplicates and Shared-contact tabs (and Families, by name) on the server; a group stays when ANY record matches and is
+shown whole, so Compare & merge still has every record. Name: every typed word, any order. PAN: whole or part (4+ characters), on the
+stored value, so a minor's `MINOR:<guardian PAN>:<NAME>` key is found by the guardian's PAN. Mobile: with or without +91 / 91 / 0.
+Email: whole or part. Tab counts follow the search; "Merged in the last 7 days" is not filtered.
+
+## A minor at 18 takes their own PAN (2026-12-08)
+
+The PAN of a client filed under the guardian's (`MINOR:<guardian PAN>:<NAME>`) is locked only while they are a minor:
+once the date of birth says 18 (`lib/investors/minor-pan.ts`, India date) the edit screen and the API take their own
+PAN, never the guardian's, and they stop being a minor. The old key moves to `investors.rta_minor_key`
+(migration 0324, raw SQL only): registrar rows still calling them a minor land on the same client
+(`canonicalBy`, `lib/rta/client-match.ts`), and a feed row printing the guardian's PAN stays on their folio. No
+date of birth = still locked. The guardian link is kept; their risk profile is whatever was last copied.
+
+## A minor's stand-in is not a PAN (2026-12-07)
+
+Merge and folio move ask for a tick when two records' PANs differ. A minor with no PAN stores an import key in
+that column (`MINOR:<guardian PAN>:<NAME>`), so one child under the mother's and the father's PAN, or beside the
+record made on turning major, was always refused. `panConflict` (`lib/investors/pan-conflict.ts`, pure) is the one
+rule: with a key on either side the records are one person when the full name (two words or more) AND the date of
+birth are equal; two real PANs, siblings, a missing date of birth, or a "PAN" that is the other record's guardian
+keep the warning. Never compare the `pan` column with `!==` for this. After such a merge a registrar row carrying the
+retired key lands on the kept client without re-marking them a minor or changing their guardian
+(`importRtaFolios` step 6 skips `mappedOnly` keys).
+
 ## Moving folios between two clients
 
 Clients list → select exactly two → **Merge** (bulk bar) opens
@@ -536,6 +654,32 @@ listed), optionally move their transactions and SIPs, and confirm
 branch head, merge scope, a PAN clash needs an explicit tick). The unit is the
 folio — a folio belongs to one client, so schemes inside it travel with it. To
 fold a whole duplicate record away use Merge Clients (`mergeInvestors`).
+
+## Client master PDF (2026-11-25)
+
+Client page → More → **Download client master** (`ClientMasterDownload.tsx`; the mobile app has the same sheet):
+a popup says what is always in the PDF and offers the optional sections (Portfolio, Meetings, Service requests, Tasks,
+Emails, Gifts) with their record counts, none ticked to begin with (`GET /api/investors/[id]/client-master/summary`);
+**Download PDF** is `GET /api/investors/[id]/client-master/pdf?include=portfolio,tasks…&download=1`. Code `lib/investors/client-master/`:
+`types.ts` (pure shapes), `load.ts` (data — the ONLY place that reads the database), `render.ts` (pdf-lib layout, same
+fonts / letterhead as the portfolio statement).
+
+- **Page order**: Client Master (KYC & profile, bank, nominees, joint holder, referrals, risk profile — flows over as many
+  pages as it needs) → Portfolio (if ticked) → Fixed deposits → Cross-sell holdings → Review details → each ticked section
+  (one section each) → **Notes, always last**. A table repeats its heading row across pages.
+- **Portfolio is opt-in** (the firm's request, 2026-12-08): unticked, the PDF carries none of the client's investment
+  figures — no holdings or SIPs, no AUM / SIP book tiles on page one, no lifetime inflow / outflow.
+- **Look**: the shared PDF font (`embedPdfFonts`, DejaVu Sans) — the firm asked for the font NOT to change (a switch to Inter was
+  tried and reverted 2026-11-25; do not retry). Sections are `SECTION_GAP` apart; a table has a 22pt heading band and rows
+  with their own padding and a rule at each row's bottom edge (never through the next row's text); an empty table is one quiet box,
+  not a heading over an empty row; a column is widened to its longest unbreakable word (`need` in `table()`) so numbers and folios are
+  never cut mid-way. Rules are stroked lines, not 1pt rectangles (those show seams in some viewers).
+- **The viewer's rights still apply**: fields their licence hides (`isFieldAllowed`: PAN, mobile, bank, nominee, risk …)
+  are left out as on the client page; an optional section their role cannot see (`available`) is never loaded even if the
+  URL asks for it (`want()` in load.ts). Access is `loadViewableInvestor`. Every download is audited
+  (`investor.client_master_downloaded`, `piiAccessed`) because the PDF carries personal data.
+- Add a section: a field on `ClientMasterData` (types.ts), its query in `load.ts`, its page in `render.ts`;
+  `tests/client-master-pdf.test.ts` counts the pages (`BASE`), so update it when the layout gains one.
 
 ## List columns — order and added fields (2026-11-16)
 
@@ -580,18 +724,50 @@ dashboard-thresholds save and reset keep that key.
   the task page and its comments let that person open and discuss it; the
   Tasks list has the "Escalated to me" flag (`?flag=escalated_to_me`).
 
+## Task requests are a table (2026-12-07)
+
+New task → **Financial**, **Non-financial** and **Insurance** are the request
+table (`components/tasks/RequestTable.tsx`) for every firm: one row per request,
+each row's columns following its request (`lineColumns`), several rows and family
+members in one task, stored in `meta.request.lines` (type `multi_financial` /
+`multi_service` when the rows differ). Two things are web only, in
+`lib/tasks/request-table-rules.ts`: **Insurance type** (a policy type) on Quote
+preparation, New policy (proposal) and New policy entry, and **Old / New details**
+on Bank change and Address / contact change. A new reader of a task's schemes must
+read `lines` as well as `rows` (older tasks, and the mobile app's single-request
+form). The mobile app is unchanged: there the table and Insurance still need the
+`taskRequestTable` / `insuranceTasks` flags.
+
 ## Redemption task — Online / Offline (one firm only)
 
 2026-11-02, Nimesh C Shah. Tenant feature flag `redemptionOnlineOffline`
 (`config/feature-flags.ts`, off for everyone; a super admin switches it on for
-ONE firm under Super admin → Tenant → Access → Tasks). With it on, the New task
-form's **Redemption** request hides the Mode box and shows **Online / Offline**
-above Priority (required); the choice is the task's `boChannel` and fills the
+ONE firm under Super admin → Tenant → Access → Tasks). With it on, a
+**Redemption** row of the New task request table must say **Online / Offline**
+in its Mode column; the choice is the task's `boChannel` and fills the
 sub-tasks from `REDEMPTION_ROUTE_CHECKLISTS` (`lib/tasks/request-types.ts`):
 offline = slip to client · received · sign · send to AMC · RTA data check ·
 payment check; online = entry on platform · client confirms · RTA data check ·
 payment to client. Every other firm, and every other request, keeps the
 ordinary list. Never hard-code a tenant id for this.
+
+## Tasks — when one is overdue, and when reminders fire (2026-11-27)
+
+One rule, in India time: `lib/tasks/due.ts` (pure) and its SQL twins `lib/tasks/due-sql.ts`; the mobile app's copy is
+`mobile/src/lib/due.ts`.
+
+- **Overdue only once the due DATE has ended in India** — `due_at < ${TASK_TODAY_START}` (SQL) / `isPastDue()`. A task is
+  "due today" all day, whatever time `due_at` holds (a date with no time is stored at midnight UTC, which is why it used to
+  turn overdue at 5:30 am). Never write `due_at < now()` for a task again. SLA clocks (`sla_due_at`) are their own and unchanged.
+- **Reminders from a date with no time count from 10:00 am** (`WORKING_HOUR`, `reminderInstant()`): on the due date 10:00,
+  1 day before 10:00 the day before, 1 h / 3 h before 9:00 / 7:00. A due with its own time counts from that time. Migration
+  0295 moved the reminders still waiting.
+- **Alerts about lateness wait for the working day**: the overdue alert goes from 10:00 the morning after
+  (`TASK_OVERDUE_ALERT_BEFORE`), and the escalation ladder runs only from 10:00 (`workingDayStarted()`), counting its hours
+  from the end of the due date (`dueEndSql`).
+- **Never print a time for a date-only due** (2026-12-04): it is stored at midnight UTC, which reads as 5:30 am. Use
+  `lib/tasks/due-label.ts` — dashboards (Top actions, Upcoming 7 days) and alerts show the task's reminder instead,
+  or the date alone.
 
 ## Tasks — entry date and closed date
 
@@ -603,6 +779,137 @@ completed, kept when a completed task is re-saved, cleared when it is reopened �
 so the opportunity journey, bulk actions and workflows all get it. The task page
 shows Entry Date, and Closed Date once completed. Do not set `completed_at` from
 application code.
+
+## Tasks — collaborators (2026-11-27)
+
+New task and the task page have **Collaborators** beside "Assigned to": teammates who work on the task with the assignee
+(`tasks.collaborator_ids`, migration 0301; at most 10; the assignee is never also listed). Rules in
+`lib/tasks/collaborators.ts` (pure), `collaborators-sql.ts` and `collaborators-server.ts`.
+
+- **"My task" includes a collaborator**: `worksOnSql()` / `worksOnTask()`. Never test `assignee_id` alone to decide who
+  may see or work on a task. That covers the Tasks module (and "Assigned to me"), the task's child routes, the sidebar
+  badge, calendar, search, export and the mobile app's scope; reminders, overdue alerts, comments and status changes
+  reach them.
+- **Not theirs to decide**: deleting the task and changing who is on it stay with the assignee, the creator and
+  `task.edit.all`.
+- **Counted once**: dashboards, reports, scorecards, escalation, QA sampling and the list's Assignee filter still follow
+  the assignee alone. The mobile app has no collaborator picker yet.
+
+---
+
+## Tasks — buttons by team member (2026-12-03, one firm only)
+
+Akshar Invest. The Tasks LIST shows the **Owner / Admin** a "By team member" card: a button per active team member
+with their number of tasks on the tab being shown; a click lists that person's tasks, a second click everyone again.
+Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) AND the `owner` role — both, in
+`lib/tasks/team-strip.ts`. Never a tenant id.
+
+- A count is taken over the list's own conditions (tab, search, filters, "Assigned to me / by me") with the Assignee
+  filter set aside, so a button's number is what its click lists. A new list condition goes into `conds` / `listConds`
+  BEFORE `beforeAssignee` is copied in `tasks/page.tsx`.
+- A click is the ordinary Assignee filter (`?assignee=`): the assignee alone, not collaborators. Unassigned tasks have
+  no button. Someone no longer active appears, marked "(inactive)", only while they hold tasks on the tab.
+- Not on the board layout (it has no tabs).
+
+---
+
+## Tasks — the Timeline (2026-11-24)
+
+The task screen's **View Timeline** button (`TaskTimeline.tsx`) opens a popup: when
+the task was created and by whom, then every edit as its own line — field, from → to,
+when (India time), by whom — grouped by day, with a filter by field.
+
+- **The history is written by the database, not by routes.** Migration 0284: the
+  `tasks_record_history` trigger writes one `task_history` row per creation and per edit,
+  holding every TRACKED column that changed with its old and new value (the list is in
+  the trigger; `meta` counts only its action-point `checklist`). A task is changed from
+  many places (form, bulk, opportunity journey, workflows, the escalation ladder) and any
+  app-side log would miss some. A history failure is a WARNING, never a failed save.
+  Never write `task_history` from application code.
+- **Who** is the transaction's `app.user_id`: `withIdempotentMutation` / `withTenant(…, {userId})`
+  set it, and a task route that opens a plain `withTenant` calls `actAs(tx, session.userId)`
+  (`lib/tasks/history.ts`) first. No user (a workflow, a scanner) reads as "System". A new
+  task route that changes tasks must do the same, or its edits are credited to System.
+- **Wording** is `lib/tasks/history-format.ts` (pure, tested): labels, enum words, India-time
+  dates, names for ids, one sentence per action point that changed. To track another column,
+  add it to the trigger's list in a NEW migration (never edit 0284) and to `FIELD_LABELS` /
+  the field sets there.
+- **Comments are on the Timeline too** (migration 0286): a trigger on `task_comments` writes
+  `comment_added` / `comment_edited` / `comment_deleted` rows (the text in `changes.comment`),
+  credited to the author, or to `app.user_id` for an edit or delete — the comment routes call
+  `actAs`. The "Need information" question and answer are comments, so they appear. A comment
+  deleted before 0286 is not added (nobody can say who removed it). Due and SLA dates are shown
+  as the day they were picked (`formatDue`), not as "5:30 am".
+- **Attachments too** (migration 0287): a trigger on `task_attachments` writes `attachment_added` /
+  `attachment_removed` rows (`changes.attachment` = { from, to }, one side `{ name, size, type }`),
+  credited to the uploader, or to `app.user_id` for a removal (the attachment routes call `actAs`).
+  A file removed before 0287 is not added.
+- **Editing a comment** (2026-11-27, `PATCH /api/tasks/[id]/comments/[commentId]`): its AUTHOR only (no owner override),
+  on a task they can still open (`ownsTaskThread` / `taskInScope`). The thread shows "edited" when `updated_at` is later than
+  `created_at`; only newly @mentioned teammates are notified. Web only: the mobile app has no edit yet.
+- `GET /api/tasks/[id]/history` follows the same access as opening the task. Tasks that
+  predate 0284 show their creation from the task row and a note that earlier edits are not
+  itemised. `/api/audit?entityType=task` does NOT check task access — do not build on it.
+
+## Personal targets — Settings → Targets & quota (2026-11-24)
+
+Each team member's FY targets are set in **Settings → Targets & quota** and are exactly the seven cards of the
+dashboard's **My target tracker**: SIP book, Net new SIP, Net business, New clients, Meetings, Review meetings,
+Insurance business (`lib/targets/personal-targets.ts`). One ANNUAL figure each, stored in `kra_targets` — the table
+the tracker, the RM desk and the branch view's per-person figures read (`loadBookTargets`, `PERSON_KEY` in
+`my/window.ts`) — which the tracker phases into a week or month. A blank (or 0) deletes the row: "Not set", never a
+target of zero. `PUT /api/targets { userId, fyTargets }` writes it (managers any member, others only themselves);
+`tests/personal-targets.test.ts` fails if a field's key or label stops matching the tracker. The Team scorecard's
+targets page still edits the same table (it also offers metrics the tracker does not use), but the tracker's
+"Set targets" links point to Settings. The old users-row fields (`annual_target`, `sip_monthly_target`, …) are
+still accepted by the API for the mobile app but are no longer asked for, and nothing copies them across.
+
+## Excel import — Tasks, Meetings, Service requests (2026-11-24)
+
+An **Import** button on each of the three lists (owner / `task.edit.all`, `review_meeting.manage.all`,
+`service_request.manage`) opens `/dashboard/<module>/import`: download the **sample sheet**, fill its Data
+sheet, upload. Code `src/lib/imports/sheet/` (one flow for all three), screen
+`components/imports/SheetImport.tsx`, routes `/api/{tasks,review-meetings,service-requests}/import[?mode=check|import]`
+and `…/import/sample`.
+
+- **A module is a SPEC (pure data) plus a few functions.** `specs/<module>.ts` lists the columns — heading,
+  required, kind, what to enter, allowed values, aliases — and example rows. The sample workbook, its
+  Instructions sheet, the page's column list and the header matching all come from it, so they cannot drift;
+  `tests/sheet-import.test.ts` fails when an example uses a column that does not exist or a value the importer
+  would refuse. `<module>.ts` is `ImportModule`: `prepare` (look everything up ONCE), `parse` (one row; report
+  problems on `row.fail`), `commit` (a savepoint per row, so one refused row never undoes the rest).
+- **Check first, then import.** The page sends the same file twice: `?mode=check` reads and checks EVERY row
+  (nothing saved: how many are ready, and each problem with its sheet row and column), `?mode=import` saves the
+  rows that passed and lists the rest. Nothing is held between the two. Max 2,000 rows, 5 MB.
+- **An import is a RECORD, not a new event.** Nothing a client would see or an automation would react to is
+  produced: no `events_outbox` row, no client acknowledgement (service requests), no confirmation / reminder
+  workflow and no journey advance (meetings), no per-task alert (tasks: ONE notification per assignee with a
+  count). Kept from the normal create paths: the service-request ticket series and SLA clocks (from the Created
+  Date), the meeting double-booking guard for meetings still to happen (against the firm's live meetings AND the
+  file's earlier rows) and the RM's reminder task for a meeting more than a day away, and a task's default SLA.
+  `app.user_id` is the importer, so a task's Timeline credits them.
+- **Who a row means is looked up, never guessed.** `lookups.ts`: team members by email or exact full name,
+  clients by PAN (a PAN that matches nobody is an error, never a fall-back to the name) or exact unique name,
+  leads by mobile (last 10 digits) or exact unique name. Clients and leads are found only among those the
+  importer may see (`investorScopeSql` / `leadScopeSql`). An ambiguous name is a problem on the row.
+- **Cells are read as text** (`cell.ts`, pure): a number in a date FORMAT becomes ISO text with no time-zone
+  arithmetic; numeric dates are DAY FIRST (24/11/2026); a due date with no time is stored at midnight UTC as the
+  task screen does, anything with a time is India time. The importer reads the sheet called "Data", else the first.
+  A **.csv** is read by our own reader (`csv.ts`: UTF-8 with or without BOM, else Windows-1252; `,` `;` or tab; quoted
+  fields; Excel's `="9876543210"`), never by the spreadsheet library, which would turn 05/06/2026 into a US date —
+  dates stay as typed and are read day first. The kind of file is decided by its first bytes (`isWorkbook`), not its name.
+- **A new module** needs: a spec, a module, two route files that name their own capability inline (`check:rbac`
+  looks for it), a page, and an Import button. Complaint-only fields on a non-complaint row are refused, not
+  silently dropped. A Closed Date on an imported Completed task is written on insert (the closed-date trigger
+  keeps a value it is given) — the one place application code sets `completed_at`.
+- **The sample workbook is written by our own small writer** (`xlsx-writer.ts`, node:zlib + a hand-written zip),
+  not SheetJS Community, which cannot write the heading colours, the frozen heading row or the dropdowns that make
+  the sheet easy to fill. SheetJS is only used to READ uploads. It has **Data** and **Example** (shown) and a
+  **Lists** sheet that is HIDDEN — the dropdowns read it, since Excel's inline lists stop at 255 characters and
+  there are 38 task types. There is no Instructions sheet (removed at the firm's request): what each column takes
+  is on the import page (`allowedText`, the spec's notes). `tests/sheet-import-writer.test.ts` reads the workbook
+  back (central directory, CRC of every part, headings, dropdown ranges); open a regenerated sample in Excel
+  after any change to the writer.
 
 ## Daily habits — the cues that bring people back (2026-10-08)
 
@@ -714,6 +1021,21 @@ Reports → "Bottlenecks — Where Work Waits" (`/dashboard/reports/bottlenecks`
 
 ## Meetings — attendees and action items
 
+**With "Other"** (2026-12-04, migration 0313): "Who is the meeting with?" also offers Other — someone who is not a
+client, lead or family — with the name typed (`review_meetings.with_name`; exactly one of investor / lead / with_name).
+It raises no `review_meeting.scheduled` event, its tasks are `internal` ones (`meetingTaskSubject`), and it has no prep
+pack, portfolio review or next review date. The form moves the meeting type to New Meeting (Review meetings count toward
+review targets). A new query that names a meeting reads `COALESCE(i.name, l.name, m.with_name)`.
+
+**Statuses a person can pick** (2026-12-02, `lib/review-meetings/status-choices.ts`): the meeting's Status box and
+the list's "Set status" offer Scheduled · Completed · Cancelled, and so does New meeting's Initial status. A meeting
+created Completed or Cancelled is a RECORD, like an import (`isRecordOnlyStatus`, `POST /api/review-meetings`): no reminder
+task, no `review_meeting.scheduled` event (so no client confirmation workflow), no lead-journey advance, no joint-meeting
+notice and no double-booking check.
+Confirmed, In progress, Rescheduled and No-show are not offered but stay valid values — older meetings, imports,
+the board, the list's filters and the client / lead timeline control still carry them, and a meeting that has one
+keeps showing it in its Status box (`withCurrentStatus`).
+
 `review_meetings` (the Meetings module). Two rules since 2026-10-01:
 
 - **Attendees are looked up**, not typed: team members, clients and leads from
@@ -735,6 +1057,20 @@ Reports → "Bottlenecks — Where Work Waits" (`/dashboard/reports/bottlenecks`
   which the API returns so a second save never duplicates. Assignees are
   notified (`task.assigned`), and team attendees newly added get
   `meeting.attendee_added`.
+
+**Upcoming and Past page on their own** (2026-11-25): the page splits them in SQL (upcoming = scheduled / confirmed
+and still to happen), counts each, and reads 25 rows of each (`upage`, `ppage`; `Pager param=`). The old read took 200
+meetings and showed only the first 50 past ones, with no way to see the rest. Today's agenda has its own query (India
+date). A filter change drops both page params, and each table is keyed by its page so a ticked row never follows you.
+
+- **A completed meeting is the client's review, however it is recorded**
+  (2026-12-08). Completing a scheduled meeting, bulk-completing, creating
+  one already "completed" (New meeting form) and the Excel meeting import
+  all run `applyMeetingCompleted` (`lib/review-meetings/complete.ts`): the
+  client's last / next review, the family's, the next review booking. Review
+  dates only move FORWARD (an older meeting never pulls them back) and a
+  meeting marked done ahead of its time counts as today. Migration 0326
+  corrected the clients the create paths had left "review due".
 
 The meeting page has no notes box and no Outcome card (removed at the firm's
 request), so completing a meeting no longer creates a "write up your notes"
@@ -791,6 +1127,69 @@ and stores `annualFrom(amount, frequency)`; editing shows it back per payment
 (`lib/insurance/premium.ts`). A "quarterly 10,000" used to be typed into
 "Annual premium" and read back as 2,500 an installment. The policy page and the
 register show the per-payment figure under the annual one.
+
+## Life Insurance and General Insurance (2026-11-30)
+
+The Insurance module is split in two, for **every firm** (the owner's decision;
+it was first asked for one firm). `lib/insurance/segment.ts` (pure) and its SQL
+twin `segment-sql.ts` are the only definition — never list the life types again.
+
+- **A side is not a column**: it follows `policy_type`. Life = term, ulip,
+  endowment, money_back, life_other. General = every other value, health,
+  critical illness and unknown types included, so the two add up to the register.
+  It is NOT the Personal / Commercial Lines split of `book.ts` (dashboards).
+- **Sidebar**: Life Insurance (`/dashboard/insurance/life`) and General
+  Insurance (`/dashboard/insurance/general`) replace the one Insurance item (and
+  "Insurance Policies" in the `insuranceFolder`). Both keep the access key
+  `/dashboard/insurance` — no grant, package list or Module Control changed.
+  `replaces` + `expandReplaced` (`lib/nav/insurance-items.ts`) swap them into a
+  saved sidebar or pin where Insurance was.
+- **Shared pages take `?segment=`**: renewals, claims (and scorecard), protection
+  gap (life gap / health gap), commission, import, the claim form, exports. No
+  segment = both. `/dashboard/insurance` stays the combined register, which the
+  dashboards' drill-downs open, so their counts still match. A new insurance link
+  inside a side keeps it with `withSegment`.
+- **Claims** follow the linked policy; a claim with no linked policy is General.
+  **Commission entries** follow the policy they name (link, else policy number),
+  else `meta.segment` (the page they were recorded from), else General.
+- **The policy form** shows one side's types, with a switch at the top; Life
+  says "Maturity date", General "Expiry date". A document of the other side asks
+  before switching.
+- Dashboards, reports and the client page are unchanged (both sides).
+
+## "No of Years Premium Paid" — a per-firm switch (2026-12-04)
+
+Ahpal Financial Services. Firm switch `insurancePremiumYearsPaid` (group Insurance; on for ARN-320014 by migration
+0314), **General policy types only** (`lib/insurance/premium-years.ts`, pure and tested). The stored field is still
+`policy_term_years`; the form and the policy page call it "No of Years Premium Paid", and the form fills next premium /
+renewal due = start + N years − 1 day and expiry = start + N years (no minus one, unlike the ordinary rule). A typed or
+document-read date is kept; opening a saved policy changes no date until its start or years are changed. Life policies and
+other firms are unchanged. Exports, the import sheet and "Mark renewed" are unchanged.
+
+## Individual / Floater Policy — a per-firm switch (2026-12-05)
+
+Ahpal Financial Services. Firm switch `insuranceIndividualFloater` (group Insurance; on for ARN-320014 by migration 0315),
+Health, Critical Illness and Group Health only (`lib/insurance/policy-basis.ts`, pure and tested). Schedule gains
+"Individual / Floater Policy", stored in the existing `details.familyFloater` (so the "Family floater" box is hidden).
+Floater: one Sum insured. Individual: no policy field; each member's `details.insuredMembers[].sumInsured`, and their
+total is saved as `sum_assured` — with none typed the figure on record stays. Not chosen = the form as before.
+
+## Insured members from the Client list — a per-firm switch (2026-12-05)
+
+Ahpal Financial Services. Firm switch `insuranceMembersFromClients` (on for ARN-320014 by migration 0316), Health, Critical
+Illness and Group Health only (`lib/insurance/insured-members.ts`, pure and tested; popup `MemberPickerDialog`). Member name
+is chosen from the Client list, or the person is added there first (the ordinary `POST /api/investors` rules: PAN required,
+a minor under their own or the guardian's PAN); the row keeps `investorId` and takes the client's gender and DOB. Names read
+off a document are marked "Not linked" and block Save until chosen; names a saved policy already held do not. The Insured
+address and Nominee columns are hidden (stored values are kept).
+**Relation fills itself** (`lib/insurance/member-relation.ts`, pure; `GET /api/insurance/member-relations`): each member's
+relation to the policyholder from the family mapping, nominee lists and a minor's guardian link, never from a name or age;
+unknown stays blank. Only blank or form-filled boxes are written; a typed relation stays.
+**One card per member** (`components/insurance/MemberDetailCards.tsx`, rules in `lib/insurance/member-covers.ts`): for the
+same switch the separate "Sum insured & cover details" and "Optional covers" sections are folded into the member's card (an
+optional cover is named once for all members) and "Premium details" sits under the members. Storage is unchanged
+(`sumInsuredCovers`, `optionalCovers`, matched to a member by name): choosing a client renames their rows, removing a member
+removes them, and rows matching nobody are listed apart. On an Individual policy the first cover line asks no second sum insured.
 
 ## Policy upload → auto-fill (2026-11-05)
 
@@ -910,9 +1309,16 @@ off, or replace the link).
   `openServiceRequest`, so each has its own service ID (`SR-YYYY-NNNNN`), shown
   on the thank-you page. The same client re-sending the same service within a
   day gets the open request's ID back, not a second ticket.
-- **Linked to a client only when the email or mobile typed matches exactly one
-  live client**; it then goes to that client's RM, else the owner (both
-  notified). The acknowledgement is sent only when the EMAIL matched. The form
+- **Linking** (2026-12-04, `match-client.ts`, pure): the one live client with
+  the mobile (any of their numbers) or email typed; several sharing it → the one
+  whose name was typed, else the one with both; nobody has either → the one
+  client with exactly that full name (one word counts when it is the whole
+  name — the firm's decision of 2026-12-04). Ambiguous stays
+  unlinked, and the list shows the typed name with "(not linked)". A name-only
+  link says so on the timeline and in the notification, and only an identical
+  resend is answered with an existing service ID. It then goes to that client's
+  RM, else the owner (both notified). The acknowledgement is sent only when the
+  EMAIL matched. The complaint form still links by email / mobile only. The form
   asks no PAN or folio. "Other" opens a box for what the client needs. Abuse controls as the
   complaint form: 20/hour per IP, 120/hour per link, honeypot.
 - **Incoming email does NOT open a service request** (the firm's decision of
@@ -1005,6 +1411,17 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
 - **Still to build** (the plan): DPAs between AinaTech and each firm
   (paperwork, step 5).
 
+## Leave — cancelling (2026-12-01)
+
+`lib/leave/cancel.ts` (`leaveCancelCheck`, pure) is the one rule for the list
+and `PATCH /api/leave-applications/[id]`. A pending request: the person on leave
+or an owner / branch head, any time. An **approved** leave: the person on leave
+up to and including the day it starts (India date); once started, only an owner
+or branch head — days taken must not return to the balance or change the month's
+pay on the employee's own click. Cancelling releases the dates and balance (both
+count approved rows only) and notifies the other side (`leave.cancelled`). The
+list has a Cancelled tab.
+
 ## Payroll (phases 1 and 2)
 
 Team → Payroll (owner, or anyone granted `payroll.manage` / `payroll.view`)
@@ -1072,6 +1489,103 @@ catalog — Payroll is gated by its capabilities, My pay is self-only.
   against last month, `lib/payroll/variance.ts`; people missing a UAN or ESI
   number) and the PF ECR v2 / ESIC files (`lib/payroll/filings.ts`, approved
   runs, `payroll.manage`, audited). Every result carries `statutory` wages.
+
+## Schemes: Regular Plan, Growth option only — a per-firm switch (2026-12-04)
+
+Shah Financial Services. Firm switch `regularGrowthSchemesOnly` (group Schemes; on for ARN-173086 by migration 0311).
+The rule is `isRegularGrowth` and its SQL twin in `lib/schemes/regular-growth.ts`; `regularGrowthOnly(session)`
+(`regular-growth-server.ts`) says whether it applies. It filters on READ — the Scheme Master page, export and
+shortlisted report, both sources of `/api/mf/schemes`, the AMC counts, the MF Scheme Catalog — and Sync from AMFI
+and manual add / edit take only such schemes. No row is deleted; holdings, transactions and the Zoho import's
+matching are not filtered. A new reader of `scheme_master` must apply it. Because every picker is filtered, a
+"switch from" or redemption of a Direct / IDCW holding cannot pick that scheme.
+
+## Families made by the CRM itself — a per-firm switch (2026-11-23)
+
+Shah Financial Services keeps its families by hand. The ONLY automatic creator is the RTA
+folio import's minors step (`importRtaFolios` step 6: a guardian gets "<guardian> Family" and
+their minors are placed in it). The firm switch **`noAutoFamilies`** (`lib/families/auto.ts`,
+feature flag in `config/feature-flags.ts`, group Families, editable in Aina Admin, off for
+everyone) stops it: the minors are still linked to their guardian (`guardian_investor_id`),
+but no family is created and nobody is placed in one. Migration 0283 switches it on for the
+firm whose ARN contains 173086 (it sets `app.is_platform_admin`, like any migration that
+touches `subscriptions` under RLS). Families people make — New family, Map clients, the
+suggestions panel — are never affected, and families already created are not removed. A new
+automatic family creator must call `autoFamiliesAllowed(tenantId)` first.
+
+## Families — select many, "Update a field" (2026-11-23)
+
+The Families list has the Clients list's selection: tick rows, tick the page, or "Select all
+N matching records" (`GET /api/families/ids`, same filter as the page —
+`lib/families/list-filter.ts` is the ONE definition of what the list shows). The floating bar
+offers Reassign RM, Next Review and **Update a field** (`MassUpdateDialog` given the family
+registry). Code: `lib/families/bulk-fields.ts` (registry shared by dialog and server),
+`bulk-update.ts`, `POST /api/families/bulk`, `components/families/FamiliesTable.tsx`.
+
+- Fields: family RM, branch, category, review frequency, next review, first meeting, notes,
+  add / remove a tag. Never identity (name, code, head) or derived figures.
+- **The same rules as editing one family**: the RM goes through `setFamilyRm` (head + members),
+  a review frequency re-works the next review and reaches the members, health is re-scored.
+  Only families whose value changes are written; one `family.bulk_field` audit row each. No
+  `family.updated` events (a mass edit must not fire hundreds of automations).
+- At most 2,000 families per request (`FAMILY_BULK_MAX`); the table says when "all matching"
+  was cut. Scope is `familyScopeSql`: a family outside the viewer's book is "not in your book".
+
+## A ticked "View all clients" beats the branch lock (2026-11-23)
+
+A branch head is locked to their branch's clients, but a branch head's role defaults give only
+`investor.view.assigned` — so when the owner ticks **View all clients** for them in Customize Access
+Permissions that is a deliberate step up, and the lock must not undo it. `isClientBranchScoped` /
+`isLeadBranchScoped` (`lib/leads/access.ts`) are `isBranchScoped` minus an explicitly ticked
+`investor.view.all` / `lead.view.all` (`hasExplicitGrant`); every client / lead scope (client list,
+families, merge, reports, AI) uses them. The dashboards' own lock still follows
+`dashboard.view.all_branches`. Found at Shah Financial: Branch Head + Back Office with View all clients
+ticked saw one client. A new client scope must use `isClientBranchScoped`, not `isBranchScoped`.
+
+## KYC "pending" for a client who holds units (2026-11-24, Akshar Invest)
+
+`investors.kyc_status` was set only from a registrar CLIENT MASTER ("KYC OK" / Kyc1Flag = Y). A client first
+seen in a holdings, AUM or transaction file kept the column default `pending` for ever, so "pending" meant "no KYC
+information has reached us" — and the KYC filter listed people with crores invested. Now
+`lib/kyc/holder-inference.ts`: after every RTA import (worker, both paths) a client the registrar shows holding units
+(AUM > 0, a valued folio, or a processed purchase / SIP) goes `pending → registered` (a fund house takes no
+investment without KYC), with the reason in `kyc_status_remark` and `kyc_check_source = 'registrar_holdings'`;
+`kyc_checked_at` stays empty because it is NOT a KRA check. Hold / rejected / expired / re-KYC / validated / verified
+are never touched, and the NSE KRA check still writes the exact status over it. Migration 0289 backfilled every firm.
+
+**Reading the KYC cell from the registrar file** (2026-11-24, Attitude Financial): `registrarKycOk`
+(`lib/rta/kyc-flag.ts`) is the ONE reader — "KYC OK", "Y", "Yes", "Verified", "Validated", "KRA Verified",
+"Compliant", "Registered"; whole-cell match, so "KYC NOT OK" / "N" / "Pending" / "Failed" never verify, and an
+unknown word reads as not verified. CAMS looks in `fh_kyc` / `fh_kyc_status` / `kyc_status` / `kyc`, KFintech in
+`Kyc1Flag` / `KYC Flag` / `KYC1 Flag` / `KYC Status` (they matched one name and one spelling each). And
+`importRtaFolios` now makes KYC the CLIENT's, not the first folio's: verified when ANY of their folio records says
+so (the first record used to decide, so a client whose first folio row had no flag imported "pending" although a
+later folio said KYC OK). Existing wrongly-pending clients are put right by Re-import of the master file.
+
+## SIP Rejections empty for a firm — read the page's note first
+
+A firm gets rows from (a) its transaction feed, when the registrar marks a SIP instalment rejected / failed
+(`materialiseSipRejectionRows`), and (b) a separate SIP rejection report file. Akshar's KFintech feed carries
+bounces with reasons ("BNKREJ: Balance Insufficient"); a firm whose registrar sends bounces in neither has an empty
+page, and that is the data, not a fault. The empty page says which case it is (`feedNote`), and since 2026-11-24 it also
+lists the registrar's own status words on the firm's SIP rows (`raw_feed_row ->> 'status'`, kept by the feed parser),
+so a bounce worded in a way `normaliseFeedStatus` does not know shows up as a word to add. Rows stored before that
+carry no word until their file is re-imported (Re-import on the RTA File Imports row).
+
+**A SIP the register marks rejected is a rejection too** (2026-11-24, Ahpal: one row on the page while the registers were
+full of them). `materialiseRegisterRejections` (`lib/rta/sip-rejection-rows.ts`, run with the feed pass after every RTA import
+and nightly) gives each non-active SIP whose remarks hold the registrar's words "reject / reversal / mandate incomplete"
+("KFintech: Bank Rejection · ceased 12 Mar 2026", CAMS "Three consecutive reversals") one tracker row, dated by the cease date
+in those words, keyed `sip:<id>` so it is never added twice; old ones are stamped escalated (no overdue alerts). A plain
+Terminated / Cancelled / Expired SIP is NOT a rejection.
+
+**The register import itself lists the rejections** (2026-11-24): WBR49 and MFSD243 are imported as the SIP register, never as a
+rejection report, and a rejected registration the CRM never held is left out of the book — so nothing reached SIP Rejections.
+`processSipBook` now writes the tracker row at import time for every row `registrarSipState` reads as `rejected` (KFintech Status
+"Process / Bank Rejection", CAMS remarks "… reversals" / "mandate incomplete"): one per registration, keyed
+`sipreg:<md5 of folio|scheme|start|amount>`, dated by the cease / terminate date, to the client's RM; old ones are stamped escalated.
+A Terminated / Cancelled / Expired registration is stopped but is NOT a rejection. `materialiseRegisterRejections` covers SIPs
+already stored (their remarks carry the registrar's words).
 
 ## Creating a family
 
@@ -1287,6 +1801,39 @@ three or four days later. The two are linked, never added together:
 - Business Entries shows each entry's outcome and filters by it (`?rta=`);
   backfill or re-run by hand with `tsx scripts/match-business-rta.ts`.
 
+## SIP / STP / SWP reconciliation (Investment Options, flag `systematicRecon`)
+
+Reports → SIP / STP / SWP reconciliation (`/dashboard/reports/systematic-recon`,
+linked from the SIP Book; migration 0320) replaces the team's monthly COMPARE
+SIP / COMPARE STP / SWP sheets: every plan, last month against this month, folio
+by folio, from the registrar's ledger. `lib/reports/systematic-recon-core.ts`
+decides (pure, `tests/systematic-recon.test.ts`); `systematic-recon.ts` loads.
+
+- **Instalments are counted from the ledger's own rules**: processed rows plus
+  REVERSED originals, minus REVERSAL rows — right whether or not the reversal
+  found its original.
+- **The stored type is not trusted for the kind**: a SIP / purchase IN row
+  paired with an STP OUT row (same client and folio, the OUT up to 7 days
+  before, ±0.1% for stamp duty) is the STP's IN leg; a purchase in a folio and scheme with a SIP
+  counts as the instalment only at the SIP's amount — any other purchase there
+  is shown as "additional purchase", never counted.
+- **The reason is worked out**: bounced (with the registrar's reason, or the
+  SIP rejection register's), new, resumed, stopped / completed (SIP book status
+  or end date, or a sip_stop row), not due (quarterly …), number of instalments
+  (weekly / a fifth week), amount changed, at the registrar, missing, or no
+  record in either month. The page shows how far each registrar's ledger
+  reaches, because a missing file reads as "missing" rows.
+- **The team's action / remark / task** live in `systematic_recon_notes`, one
+  row per (month, row key); the task goes to the client's RM.
+- **STP legs are STPs only with flag `rtaSystematicLegs`** (migration 0325,
+  IO, 2026-12-08). CAMS writes an STP as a switch — source `SO…` "Systematic -
+  To …", target `SI…` "Systematic - From …" — and the plain importer stored
+  BOTH as a SIP coming in (IO: ~36,000 legs). `systematicLegOf`
+  (cams-feed-parser.ts) reads them as STP out / in, plus KFintech's "S T P Out /
+  In" and CAMS's 10-character `TRXN_NATUR` column (the daily dBASE files); with
+  the flag a re-import also rewrites a stored row's type and direction. Other
+  firms still store STP legs as SIPs.
+
 ## RTA imports — which client a registrar row belongs to
 
 `src/lib/rta/client-match.ts` (2026-10-08). Both import engines (`import.ts`
@@ -1305,6 +1852,12 @@ client).
   least two words). It needs exactly one such client, one person of that name
   in the file, no PAN client already called that, no conflicting date of
   birth, and minor matches minor.
+- **A shared name is settled by the date of birth** (2026-11-25, a firm with 10,000+ hand-entered clients): when the name is not
+  unique, a registrar row still adopts the firm's PAN-less client if name key AND date of birth are both equal, exactly one person in
+  the file and exactly one PAN-less client in the book carry that pair, and nobody holding a PAN has that name and birthday. A
+  different or missing date of birth never matches on this tier; two clients with the same name and birthday stay a person's call
+  (Merge Clients). Adopted, the client takes the PAN and the registrar's contact, address, nominee and bank details replace the
+  hand-entered ones when the registrar sends them (`masterInvestorSet`) — name, RM, family, tags, notes and status are kept.
 - **History follows the folio.** When an import moves a folio to another
   client, its transactions and SIPs move too (`former-owners.ts`). An emptied
   placeholder, or a twin with the same PAN, is merged into the client that took
@@ -1365,6 +1918,168 @@ client).
   rows, newest first; a mail whose attachment could not be stored is held and
   retried, never deleted. The whole-firm passes after an import run only when
   it landed rows.
+
+### Why the SIP book did not grow after every file was uploaded (2026-11-23, Ahpal)
+
+Several independent causes, each fixed and pinned by `tests/rta-sip-registration-match.test.ts`
+and `tests/rta-sip-register-import.test.ts`:
+
+- **A registration is told apart by its START DATE** (`lib/rta/sip-match.ts`, pure), plus the SIP
+  day when several share a start date — not by folio + scheme. The old key let a cancelled ₹2,000
+  row stop the live ₹5,000 SIP beside it, collapsed two live SIPs into one and added a stopped copy
+  on every re-import. A cancelled row now stops only its own registration; a cancelled one the CRM
+  never held is left out (history); an undated legacy SIP is adopted; a re-dated SIP with the same
+  amount and day that the file does not list is adopted, not doubled.
+- **A transfer registration is not a SIP** (`isTransferRegistration`, a deny-list: SO / SI / R / DTP /
+  STP / SWP / switch …); it stops only its own registration. Everything else is a SIP, so a new
+  registrar word is not silently dropped.
+- **A SIP register uploaded under the dialog's default kind wrote no SIPs.** The worker now sniffs
+  the header (`lib/rta/sip-kind.ts`, CAMS AUT_TRNTYP + AUTO_AMOUN; KFin TRTYPE + ACNO + FREQ +
+  PAIDINST…) and the file name (`isSipRegisterFileName`) — a name only overrides the default pick,
+  never a deliberate choice, a rejection report or a master / holdings upload.
+- **Re-runs**: a newer file used to cancel an older one's re-run whatever it held, the cap was 3 and
+  they ran newest-first. Now a newer file supersedes only when it completed with ≥ 90% of the older
+  one's rows, the cap is 10, and they run oldest-first.
+- **Parsing**: "Rs. 5,000", ₹, "INR" and a negative amount read; "Half Yearly", "Qtrly", "Annual"…
+  read (`normaliseFrequency`); cease dates in 7 spellings; a target scheme of 0 / - / NA is none.
+- **SIPs of a closed / exited client are not in the book** (`aliveClient`), so a register full of
+  them looked like "nothing imported". The import now counts them and says so in the row-0 note
+  (`hiddenSipsNote`). The client KPI strips and the employee totals use `aliveClient` for AUM and
+  SIP book too, so they agree with the dashboards.
+- **SIP rejections**: the transaction-feed upsert now repairs a stored row's type / date / amount /
+  scheme on re-import; the feed parser knows more date / status / reason headers and carries the
+  reason; the rejection report knows more column names and skips ₹0 rows; the materialiser is
+  NULL-amount safe and looks back by the row's last change, not just its import time.
+- Not fixed: dashboards that read `sip_rejections` vs the transactions ledger can differ; a bounce
+  in both the feed and a rejection report can double-count; the real registrar vocabulary beyond
+  what is listed is unverified without a sample. (The SIP Rejections list was capped at 200 rows with no way to see the rest;
+  since 2026-11-25 it pages 50 at a time with a count of the rows matching the filters, the table is keyed by page so a
+  ticked row never follows you to another page, and "Select all N matching" fetches the ids from `GET /api/sip-rejections/ids`
+  — the page and that route share ONE filter, `lib/sip-rejections/list-filter.ts`; at most 1,000 (the bulk route's limit).)
+  A completed file is kept 14 days — re-upload it, or use Re-import on its row, to apply the fixes.
+
+### The SIP book counted SIPs the registrar had terminated (2026-11-24, Ahpal)
+
+The book read Rs 4.22 Cr against the client's Rs 3.8 Cr. The 9 Oct 2026 rule recorded the registrar's status
+(KFintech's Status column: Terminated, Terminated by Investor, Expired, Cancelled, Process / Bank Rejection) as a label
+and only a CAMS cease date stopped a SIP — so a SIP the registrar had terminated stayed `active`, and importing the
+register again (even twice in a day) could not correct it. `processSipBook` now stops a SIP on an explicit terminal
+registrar status as well (`stopped`; Expired / matured → `completed`); "Live" and a register with no status change nothing.
+Re-import the register (RTA File Imports → Re-import) to correct existing rows. Not done: a SIP the CRM holds that a later
+register simply no longer LISTS is left as it is — a register can be partial (per ARN), so absence is not a cancellation.
+
+### A past END date does NOT close a SIP — corrected 2026-11-27 (Akshar, Urmi: the book read BELOW the registrar's figure)
+
+The 24 Nov rule below ("CAMS has no Status column — derived …", and migration 0288's second statement) completed a SIP on its
+END date alone. That was wrong and is withdrawn: an AMC keeps collecting under an extended registration, and the platform's own
+rule (`completeExpiredSips`, `lib/finance/sip-lifecycle.ts`, run nightly) closes a SIP only on POSITIVE evidence — past its end date
+(+7 days), instalment history held for the folio, nothing collected for 120 days — because overstating a book slightly, visibly,
+beats silently erasing live SIPs. `processSipBook` now ends a SIP only on what the registrar SAYS (a Status, remarks, a cease or
+terminate date); the CAMS `TO_DATE` fallback is gone. **Migration 0304** reopens every 'completed' SIP with a past end date that lacks
+that evidence (never one the registrar's words ended, never a deceased client's) and recomputes the cache;
+`tests/reopen-sips-closed-by-end-date.test.ts` runs the file. Do not put an end-date-only close back.
+
+**A password that "should work" does not open the file** (2026-12-02, Attitude Financial): the importer opens `AES-256 AE-1` archives
+(what KFintech sends) with the right password — pinned by building AE-1 and AE-2 archives and opening them, including non-ASCII and
+symbol passwords — and says "wrong password" only when the 2-byte check fails, which is exact. So a refused file was locked with a
+password the CRM does not hold (a registrar sets one per request). The refused-files banner on RTA File Imports now says how to prove it:
+download the file and open it in 7-Zip with your password. The imports list also shows a SIP register's own account of the rows it left
+out (`errors` row 0, first two entries only) so "516 left out" explains itself without opening the file.
+
+**Upload many files at once, and passwords that are never lost** (2026-12-02, Attitude Financial — 86 refused files):
+
+- **Upload many files** (RTA File Imports → button; `components/rta/BulkUploadDialog.tsx`): drop any number of files (≤ 100); each is recognised by its
+  NAME with `classifyMailback` — the same recogniser the mailbox uses, run in the browser — and a file it cannot place asks for its registrar and
+  report type instead of being guessed. One password box, one per line (≤ 10), tried on every ZIP together with the saved and retired ones; with
+  "Remember" ticked whichever typed password actually opens a file is kept (`typedPasswords` on the upload route and the worker job, `rememberTypedPassword`).
+  Files are presigned-PUT a few ahead but POSTed to `/api/rta-imports/upload` **strictly in order**, and the order is `lib/rta/bulk-order.ts`: masters
+  and holdings first (registers need their folios), then AUM / transactions / SIP register, and **oldest first within a kind** so the newest snapshot is
+  processed last and wins. Progress is one `GET /api/rta-imports` every 5 s. Every guard of the single-file route still applies.
+- A report code may carry one variant letter (`R9C`, `R2C`) when the REGISTRAR is read from a file name (`sourceFromFileName`): `…232184868R9C.csv`
+  had a kind and no registrar.
+- **Removing a password RETIRES it** (`camsRetired` / `kfintechRetired` in the encrypted `tenant_integrations` config, `lib/rta/mailback-config.ts`): out
+  of the list, still tried — last — by `passwordsToTry` on every path (mailbox, upload, re-import, rescan), because a registrar's old schedule keeps
+  sending with the password it was made with. A replace that drops one, or a full list pushing out its OLDEST, retires it too; a retired password
+  saved again leaves the retired list. The only way one is erased is Settings → RTA Mailback → "Forget retired passwords" (`clearRetiredPasswords`).
+  The list holds 25 (`MAX_PASSWORD_ENTRIES`) and a full list keeps the NEWEST: it used to cut the password just typed off the end, silently.
+  Passwords removed BEFORE this shipped are gone — the store never kept them.
+- **Try a list of passwords on all refused files** (banner on RTA File Imports → `TryPasswordsDialog`, `POST /api/rta-imports/try-passwords`): a person-started
+  rescan (`runRejectedRescanJob` with `extraPasswords`, ahead of the background queue, up to 1,000 files newest-first) tries typed + saved + retired
+  passwords on every refused file; each file that opens is re-queued; `keep` saves each typed password that opened something; the requester gets a bell
+  notification (`rta.try_passwords`) with counts and never a password; the audit row holds the count only.
+
+**A short line is not a lost line** (same day): `parseSipBook` used to drop, silently, any line with fewer cells than the header's
+widest column — and the import still read "completed". A live SIP has empty cease-date / target / remarks cells, which a CSV
+exporter that trims trailing empties cuts off, so live rows could vanish while cancelled ones (full length) stayed. Such a line is
+now read with its missing cells empty (`SipBookParseStats`: lines, short, blank). The same `cols.length <= maxIdx` drop still
+exists in the other parsers (folio master, holdings, feeds) — check them if AUM or clients fall short of a file.
+
+**Where every rupee of a register went** (migration 0303, `rta_file_imports.sip_summary`, `lib/rta/sip-register-summary.ts`,
+pure and tested): `processSipBook` tallies the registrar's LIVE registrations in monthly-equivalent rupees — in the book, under a
+client the dashboards do not count, closed here, not placed (no folio / client), refused — and the SIP Book page's "Check against
+the registrar" card shows, per registrar, "the register lists N live SIPs worth ₹X; M (₹Y) are in the book, K (₹Z) are not" with the
+reason for each bucket, largest first. Filled by the NEXT import of a register (Re-import a kept one to see it).
+
+### CAMS has no Status column — derived, and counted as "Stopped SIPs" (2026-11-24)
+
+KFintech's register says Live / Terminated; CAMS WBR49 does not. `processSipBook` now hands CAMS's SIP end date
+(`TO_DATE`) to `registrarSipState` when the row has no Status: a cease date in the past = stopped; no cease date but
+the end date passed and no remarks = `completed` ("CAMS: SIP term ended …"); remarks still classify the reason.
+Anything not active is excluded from the SIP book (`status = 'active'` only) and shown in the SIP Book page's
+**Stopped SIPs** tile (stopped / rejected / completed / expired). Re-import the register to apply.
+
+**Existing rows are corrected by migration 0288** (no re-import needed): active SIPs whose remarks hold the registrar's
+terminal words become stopped / completed, active SIPs whose end date has passed become completed, and
+`investors.active_sip_amount` is recomputed. Same rules as a fresh import.
+
+**Stored SIPs are re-applied from the kept registers, automatically** (2026-11-24, Ahpal still read Rs 4.22 Cr after 0288:
+a stored SIP carries no registrar status, so a SQL backfill only catches rows with a label or a past end date, and the
+Re-import route used to refuse a COMPLETED import). Now `enqueueSipReapplyForAllFirms` (boot marker
+`rta-reapply-sip-status-2026-11-24`, `workers/index.ts`) re-runs each firm's completed SIP registers that are still kept
+(14 days, newest ten, oldest first) through `processSipBook`, and a completed SIP register shows Re-import (the route
+accepts it). A register older than the keep window must be uploaded again.
+
+### Why the SIP book differs from the client's figure — the check on the SIP Book page (2026-11-25, Akshar)
+
+AUM comes from the folio master / holdings and the transaction feed; the SIP BOOK comes only from the registrar's SIP
+registration report (CAMS WBR49 / R49, KFintech MFSD243 / 230 / 313) plus hand-booked SIPs. A firm can import every
+AUM file and still have a stale book (too low: SIPs started since the last register; too high: SIPs stopped since), and
+a register refused for its ZIP password changes nothing. `lib/metrics/sip-reconcile.ts` compares the book with the
+registrar's own SIP debits in the feed (last 45 days) and the SIP Book page shows it to firm-wide viewers ("Check against
+the registrar"): when each registrar's register was last imported, registers refused in 30 days, SIPs debited but not in
+the book, active SIPs with no debit in 60 days. It explains; it never changes a SIP.
+
+### Why the dashboard differs from the registrar's own totals — "What these imports built" (2026-11-25, Urmi)
+
+The registrar said AUM ₹242.94 Cr, SIP book ₹73.06 L over 1,796 SIPs, 2,344 clients; the dashboard read ₹182.33 Cr, ₹62.82 L and "1,022 clients".
+The three are different questions: the Owner Dashboard's **Clients** headline is clients HOLDING MONEY (AUM > 0) with "N client records"
+beneath it, while the registrar counts every investor it has a folio for; headline AUM and the SIP book count LIVE clients only (`aliveClient`), so
+a closed / exited / trashed / merged record takes its money and SIPs with it; AUM is the CRM's valuation (units × latest NAV, `aum-persist.ts`) of
+the folios imported, and a folio with no value or a holdings file never imported is simply absent. An RTA import never closes a client.
+`lib/metrics/book-breakdown.ts` (`loadBookBreakdown`, `bookBreakdownNotes` — pure, tested) splits clients / AUM / active-SIP amount by record
+state, counts unvalued folios, stopped SIPs and PAN-less / shared-PAN records, and the RTA File Imports page shows it ("What these imports
+built"). It explains; it never changes a record.
+
+**A SIP register row is filed even when its folio is not imported yet** (2026-11-25, same firm): `processSipBook` used to skip every row
+whose folio the CRM did not hold ("Folio … not found — import the folio master first"), so a fresh import with a missing or partial folio
+master read a SIP book below the registrar's. Now a row whose PAN names a client is filed with `folio_id` NULL (the folio NUMBER is stored and
+is what matching uses); only an ambiguous folio, or a row with neither folio nor PAN, is held back. The card also shows, per registrar, how many
+rows of the latest register could not be placed and the first reason.
+
+### Files that arrive by mail but never become an import (2026-11-25)
+
+A firm asking for 14 reports (CAMS WBR9 / 4 / 49 / 2 / 22 / 2C / 9C, KFintech MFSD201 / 211 / 203 / 210 / 230 / 243 / 207)
+saw only some on RTA File Imports. An attachment whose NAME carried no report code was dropped as "unrecognised" even when
+the mail's subject named it, and that was visible only to AINA support (`rta_inbound_messages`). Now: a mail with ONE importable
+attachment is also classified from its subject / body (`classifyMailbackFromText`, as download links already were); the skip
+reason names the code it saw ("it says MFSD207"); and the mail log is on its own page, **Files received by mail**
+(`/dashboard/rta-imports/received`, 2026-12-02, `lib/rta/received-mail.ts`): EVERY attachment or link the poller looked at, imported or
+not (imported · already imported · report not recognised · could not be fetched · a mail with no file), filtered by registrar,
+status and 7 / 14 / 30 / 90 days, 50 a page, with a short "how a file reaches the CRM" guide. The imports page keeps only a button
+with the count of files not imported in the last 14 days — the long card was taken off it. A forwarding-confirmation mail is left out.
+MFSD207 and MFSD210 are NOT read — their layout is unknown here; add them to `detectKind` once a sample is seen. The page's
+recent list shows 100 imports, not 30. A refused ZIP from an OLD registrar schedule needs that schedule's password saved too
+(several are allowed), or the old schedule cancelled.
 
 ### Why an upload "did not go through", and the SIP rejection report (2026-10-30)
 
@@ -1493,6 +2208,23 @@ Found for Ahpal, Attitude and Nimesh C Shah, the firms with the biggest files:
   register — rejected registrations would have been read as live SIPs; the rejection title is now matched first. 308 / 309 / 312 /
   315 / 316 / 331 / 339 / 345 / 352 have no importer and stay unclassified. MFSD314's column layout has not been seen on a real file:
   check the first one.
+- **CAMS R9C — static details with balance, newer layout** (2026-11-20, `isCamsFile` / `parseCamsFile` in
+  `lib/rta/cams.ts`, `tests/rta-cams-r9c-layout.test.ts`): `AMC_CODE, PRODUCT_CODE, FOLIOCHK, INV_NAME … PAN_PEKRN …
+  FH_KYC … CLOS_BAL, RUPEE_BAL`, no `SCH_NAME`, dates "9/14/1982  12:00:00 AM" (MONTH first — an AM/PM clock marks
+  that order; a bare slash date stays day-first). It was refused as "header did not match any known report" because
+  the signature demanded `pan_no` + `sch_name`. With no scheme name the AMC name is sent blank, and the folio upsert
+  never lets a name equal to the AMC code overwrite the folio's real fund-house name.
+- **A refused CAMS ZIP names its request** (2026-11-20, `camsRequestFromNames` in `lib/rta/unzip.ts`): file names inside
+  a ZIP are readable without the password, and CAMS names each file after its mailback request (`…_232184868R9C.csv` =
+  Query Ref 232184868, R9). `describeZip` appends "CAMS request 232184868 (R9)" and the refusal says to find that Query Ref
+  in CAMS → Auto Mailback Queue — the schedule set up with another password (Shah Financial had schedules from 2025 and 2026).
+- **A SIP register's rows left out on purpose are not "skipped"** (2026-11-20, `lib/rta/sip-left-out.ts`, `processSipBook`,
+  `tests/rta-sip-register-left-out.test.ts`). Shah Financial's CAMS R49 read all 15,484 rows yet showed "partial · 6,620 skip":
+  1,777 STP / SWP / dividend-transfer registrations and 4,843 SIPs CAMS shows cancelled that were never in the book. Those (and
+  ones already closed here) are now counted apart and explained in ONE note, `errors` row 0 (the detail page and upload dialog
+  show row 0 as a note); `rows_skipped` is only a row the CRM could not place (no folio / scheme, folio not found, no client).
+  The table and detail page show "left out" = total − imported − skipped − failed, for `monthly_sip_book` ONLY (a folio
+  master counts folios against rows, so its gap means nothing).
 - The worker's lock was BullMQ's default 30 s, which a long synchronous parse
   cannot renew; it is 5 minutes (`lockDuration`), so a big file is not judged
   stalled and run twice.
@@ -1506,6 +2238,12 @@ Found for Ahpal, Attitude and Nimesh C Shah, the firms with the biggest files:
   the last 90 days it reports no SIP at all, SIPs with none marked rejected / failed (the registrar sends bounces only in its own
   SIP rejection report then), or bounces for a folio whose client is missing. The feed's status text is read wide
   (`normaliseFeedStatus`: REJ…, "dishonoured", "unsuccessful", "payment failed"); an unknown word on a posted row is still processed.
+- **The SIP Rejections page never falls over on one read** (2026-11-20, Shah Financial: "Something went wrong" with only a
+  reference). Its four reads (list, columns added, summary, by RM) and the empty-page note each run in their own SAVEPOINT
+  (`safely` in `sip-rejections/page.tsx`); one that fails is listed in a "Part of this page could not be loaded" panel with
+  the database's own reason (drizzle's `cause`, not "Failed query: <sql>") and logged with the tenant, the rest still
+  renders. The empty-page note counts only `type = 'sip'` rows: a firm onboarded in the last 90 days has its WHOLE ledger
+  "imported in the last 90 days".
 - **SIP rejection report** (`processSipRejectionReport`): clients are found with
   the transaction feed's own index (`buildInvestorIndex`: folio with case / spaces
   / slashes ignored, the row's AMC picks between clients holding the same number),
@@ -1624,6 +2362,9 @@ the public site's links. The static `/kb/*.jpg` files stay unauthenticated. Its 
   "find it in the menu" shot per module). A shipped guide is updated by a later migration only while nobody has edited
   it (`updated_at = created_at`). To add or change a shipped guide: edit its data file, add the JPEG, regenerate with
   `scripts/gen-kb-guides-migration.ts` into a NEW migration number (migrations are append-only) — or just edit it in the admin.
+  Name the changed slugs (`… gen-kb-guides-migration.ts guide-a guide-b`) to ship only those, as UPDATEs of unedited
+  guides that create nothing (migration 0306, the insurance guides — their screenshots still show the single
+  Insurance menu from before the Life / General split).
   `tests/kb-help-centre.test.ts` checks every shot is placed, its file exists and internal links resolve.
 - The sidebar ("Articles in this folder", "You may like to read") comes from
   `loadArticleContext` in `lib/kb/help.ts`; the landing header and footer link
@@ -1744,6 +2485,9 @@ parallel system. Migrations 0265 (billing), 0266 (onboarding + legal), 0267
   then Billing + Support only; paying late adds the grace days pro-rata and
   starts the cycle that day. A failed / cancelled mandate only changes
   `mandate_status`. Seats bought (`seats_override`) are the user limit.
+- **A user allowance without a price change** (`subscriptions.user_limit_override`, migration 0302): the user limit is the
+  higher of it and seats bought / the package (`userLimit()`, `lib/billing/user-limit.ts`). Prices, invoices and renewals
+  never read it. Set by migration (We Care Freedom Wealth, ARN-249212: 70); there is no admin screen for it yet.
 - **Renewal re-pricing** (`lib/billing/renewal-review.ts`, worker daily 03:20):
   7 days before each renewal, the tier from the CRM's AUM (nightly firm
   snapshot → live metric → declared, said so), once per firm per renewal date,
@@ -1763,6 +2507,81 @@ parallel system. Migrations 0265 (billing), 0266 (onboarding + legal), 0267
   next sign-in by firms that accepted an earlier one.
 - A firm purge (`platform_purge_tenant`, redefined in 0266) names the firm in
   `app.purging_tenant` so its immutable invoices and acceptances go with it.
+
+## Visitor Register — one firm's module (2026-11-26, Akshar Invest)
+
+Work → **Visitor Register** (`/dashboard/visitors`): who visited the office — Visitor Name, Email, Mobile
+Number, Company Name, Visit Date, Entry / Exit Time, Purpose of Visit, Meeting with (a team member), Remarks.
+Table `visitor_entries` (migration 0293). Code `lib/visitors/` (`entry.ts` pure rules · `access.ts` · `page.ts` ·
+`service.ts`), API `/api/visitors` and `/api/visitors/[id]`, screens in `components/visitors/`.
+
+- **The firm switch `visitorRegister`** (`config/feature-flags.ts`, group Office, Aina Admin → the firm → Access)
+  is the only gate: off for everyone except Akshar Invest, switched on by migration 0293 (matched by ARN-110756).
+  Off, the menu item is not drawn, every API answers 404 before any read, and
+  every page calls `requireVisitorPage()` itself (a layout check would not stop a page loading). Never a tenant id.
+- **Not in the nav-access catalog** (`config/nav-access.ts`) or `SIDEBAR_REGISTRY`, on purpose: a saved sidebar
+  list would hide it from the firm's own users, and every other firm's access editors would show it.
+- **No capability of its own** (same reason): the whole team may read; add / edit / delete need
+  `task.edit.all` or `task.edit.assigned`, so a read-only Viewer cannot write.
+- **List**: search and the Filters button (`CompactFilterBar`): Visit Date from–to, Purpose of Visit
+  (contains) and Meeting with (several; includes a colleague who has left if a visit names them). Edit and
+  Delete sit on each row and on the visit's page.
+- **Import** (`/dashboard/visitors/import`, whoever may add a visit): the shared sheet import (`lib/imports/sheet`,
+  spec `specs/visitors.ts`) with an Excel AND a CSV sample (`buildSampleCsv`). A CSV has one sheet, so a row still
+  named "Sample Visitor 1 / 2" is refused. Rows obey the form's rules.
+- **Export** (the shared engine, `lib/export/modules/visitors.ts`; "Export data" permission): the list's search and
+  filters, with the import's headings, so a file imports again. A module behind a firm switch sets `enabled` — the
+  export APIs then treat it as unknown for every other firm.
+- Only the name and visit date are required. Exit time may not be before entry time. "Meeting with" must be an
+  active team member when chosen; an old visit keeps a colleague who has since left. Delete is soft
+  (`deleted_at`, no restore screen); every write is audited (name and date only).
+
+---
+
+## Couriers — one firm's module (2026-11-27, Akshar Invest)
+
+Work → **Couriers** (`/dashboard/couriers`): incoming and outgoing couriers. Table `courier_entries` (migration
+0294). Code `lib/couriers/` (`entry.ts` pure fields, picklists and rules · `access.ts` · `page.ts` · `service.ts`),
+API `/api/couriers` and `/api/couriers/[id]`, screens in `components/couriers/`. Built like the Visitor Register,
+and the same rules apply to **the firm switch** (`courierRegister`, group Office; on for ARN-110756 by migration 0294;
+off = no menu item, every API 404, every page calls `requireCourierPage()` itself), to **access** (no nav-access
+entry and no capability of its own: the team reads, `task.edit.*` writes, `data.export` exports) and to delete (soft).
+
+- **Fields**: Courier Type (Inward / Outward), Company, Tracking Number, Courier Date, Status, Category (Other asks for
+  a typed name), Description, Remarks; Inward adds the sender's name, company, mobile, email, address and Received Date;
+  Outward the recipient's, plus Dispatch Date, Courier Charges, Payment Mode and Delivered Date. Only type, date and
+  status are required.
+- **Status depends on the type** — Inward: In Transit, Received, Handed Over, Returned; Outward: Pending, Dispatched,
+  In Transit, Delivered, Returned, Lost. Add a value in `entry.ts`; the form, filters, import and export follow.
+- **A courier never holds the other type's details**: `CourierBody` drops them (changing the type on edit removes what
+  was entered, and the form says so). An edit is merged into the courier and checked as a whole (the rules run across
+  fields). Delivered Date may not be before Dispatch Date.
+- **List**: search and the Filters button — Courier Type, Status, Category, Courier Date from–to, Courier Company.
+- **Import** (`/dashboard/couriers/import`): Excel and CSV samples; a row that fills the other type's columns is REFUSED,
+  not trimmed; rows with the sample tracking numbers (SAMPLE-INWARD-1 / SAMPLE-OUTWARD-2) are refused. Importing a file
+  twice adds the couriers twice.
+- **Export** (`lib/export/modules/couriers.ts`): the list's search and filters, the import's headings and words.
+
+---
+
+## Desktop alerts — pop-up and sound for every notification (2026-11-20)
+
+`lib/notifications/desktop-alerts.ts` + `NotificationBell` + `DesktopAlertsPrompt`.
+While the CRM is open in any tab (in front, behind, minimised) every new
+notification pops a Chrome notification and plays a synthesised chime.
+
+- **No service worker, no Web Push.** The bell polls (30 s in front, 60 s
+  behind — it used to stop when hidden) and turns new rows into alerts.
+  `public/sw.js` stays the kill-switch. Alerts with the CRM CLOSED would need
+  real Web Push (VAPID keys, subscriptions table, a worker) — not built.
+- Chrome's permission is asked only from a click (the "Turn on notifications"
+  card, or "Turn on pop-ups" in the bell panel): asking on load gets a site
+  demoted to Chrome's quiet prompt. Blocked → the panel says how to unblock.
+- Per device (localStorage): pop-ups on/off, sound on/off, the seen list.
+  Each notification alerts once per device; several tabs coordinate with the
+  Web Locks API; what existed on the first load never alerts. More than three
+  at once → one summary pop-up. Without permission the in-app toast is the
+  pop-up. Clicking a pop-up opens its link and marks it read.
 
 ## Webhook handlers
 
@@ -1892,6 +2711,16 @@ dashboard filters, each only narrowing). Client facts follow
   A custom range is read the way it was meant (`resolvePeriod`): dates
   picked backwards are swapped, the end stops at today, and a range that has
   not started falls back to the default period.
+- **Saved filters are a named list** (2026-11-24, `lib/dashboards/system/saved-filters.ts`, pure and
+  tested): the bar's **Saved filters** dropdown lists the viewer's saved filters for that dashboard —
+  pick one to apply it, star one to make the dashboard OPEN with it, rename, delete. **Save filter**
+  asks for a name, or — while a saved filter is showing — whether to **overwrite** it or **save as new**.
+  Stored in the same `dashboard_user_prefs.saved_filters` column, no migration: `{ items, defaultId }`,
+  and the old bare filter state reads as one saved filter that opens by default (the first write converts
+  it). `?sf=<id>` in the URL says which is showing; a URL that sets filters still beats whatever opens by
+  default. Changes go through `POST /api/dashboards/[id]/prefs` `{ savedFilter: { op: create|update|delete|default } }`
+  (`changeSavedFilters`); a name is unique per viewer and dashboard, at most 20. Every dashboard that
+  mounts the bar must pass `saved` (widget dashboards: `p.savedList`; Operations: `p.book` via `savedBase`).
 - **A filter change must show it is working.** It re-renders the dashboard on
   the server and React keeps the old page up meanwhile — seconds on a busy dev
   server, which read as "the filter does nothing". Every control that changes
@@ -2474,6 +3303,22 @@ never raise it.
 - **Compliance is not optional.** Every outbound passes through the gate. No bypass flag exists.
 - **Use the UI primitives.** See "The UI system" above. A new hand-rolled button, table or empty-state string is a regression.
 - **No native dialogs.** `window.confirm` / `window.alert` / `window.prompt` are banned in app code — use `confirmDialog()` / `notify` / `promptDialog()`.
+- **A state change does the same thing on every path** (audit of 2026-12-08).
+  When a status, stage or date has side effects — a meeting completed, a
+  lead's stage, a ticket closed, a client made inactive, an entry confirmed —
+  they live in ONE helper (`applyMeetingCompleted`, `transitionTo`,
+  `applyInactive`, `onEntryCounted`, `onProductBooked`,
+  `cancelOpportunityInflow`, `recordLeadContact`, `afterRuleFieldUpdate`), and
+  every path that makes the change calls it: create-as-done, edit, bulk, the
+  Excel / Zoho / RTA imports, mobile, macros and workflow rules. A raw
+  `UPDATE … SET status` / `SET stage` is how a client stayed "review due" after
+  their meeting. Dates move forward only; a person's choice (a member's RM) is
+  never re-applied by a later import. The undo has a helper too: a completed
+  meeting cancelled, deleted or moved off "completed" gives back the review it
+  recorded (`unwindMeetingReview`). An entry's SIPs are registered once
+  (`registerEntrySips`, audit `business_entry.sips_registered`) and never next
+  to the same SIP already in the book; the nightly scan's `backfillEntrySips`
+  catches entries counted without it.
 - **Never put a backtick inside a `sql\`…\`` template**, including in a `--` comment. It closes the JS literal, and the error you get names a SQL identifier ("Expected `)` but found `follow_up_task_created`"), which sends you looking at the query instead of the quoting. Write the column name bare.
 - **A server component cannot CALL a function exported from a `"use client"` module.** It fails only at runtime, never in `tsc`. Helpers meant for both sides live in a plain module and are re-exported from the client one — `humanise` in `@/lib/format`, `buttonClass` in `@/components/ui/button-class`.
 
@@ -2752,6 +3597,27 @@ These have clear hooks in the schema and architecture; pick them up in roadmap o
   (a viewer without it sees it read-only with a note, never a "forbidden" on Save).
   Taking Owner / Admin off YOUR OWN profile asks first: you cannot give it back to
   yourself afterwards, another owner has to.
+- **A team login without an email** (2026-11-27, `lib/auth/username-login.ts`): Add team member → Username & password
+  (`POST /api/employees/create-login`, `settings.users`, seat limit, only an owner makes an owner). The login is active at once.
+  The username is stored in `users.email` as `<username>@login.invalid` (a reserved domain), unique across the platform; both
+  sign-in routes map a typed value with no "@" to it. NEVER mail or print that value: use `realEmail()` for anything sent or
+  shown to a client, `loginLabel()` on screens (the mail adapter and `sendSystemEmail` refuse it as a backstop). No self-service
+  password reset — an admin uses Set password. **Adding an email later** (the card on the person's profile,
+  `POST /api/employees/[id]/email`, username logins only; migration 0298) makes it `users.email` — reset and CRM mail then
+  reach them — and keeps the username in `users.login_username`, which both sign-in routes also match. The address must be
+  unused platform-wide with no pending invite; it starts unverified.
+- **AINA support sets a team member's password** (2026-11-21, Aina Admin → MFD tenants → the firm → Team →
+  **Set password**; `POST /api/super-admin/tenants/[id]/set-password`, `platform.tenant.edit`): for when the emailed
+  reset link cannot reach the person. It REPLACES the current password (one set here earlier included), signs them
+  out everywhere (`sessions_invalid_after`, as `/api/auth/reset`), cancels every unused reset link so an older email
+  can never put a password back, and is audited `tenant.user_password_set` (masked email, links cancelled — never the
+  password). Two-factor still applies. The form has show / generate (14 characters, no look-alikes) and a confirm box.
+- **A reset email that does not go says why** (2026-11-21, Shah Financial: every "Send reset link" read "could not be
+  sent — check email settings"). `sendSystemEmail` now returns `detail` — the mail server's reason through
+  `describeMailError` (authentication, unreachable host, the server's own words) or, when nothing would be tried, the
+  config's `problem` (`loadEmailConfig`: no username, no password, or a saved password this server cannot decrypt because
+  it was saved under another `ENCRYPTION_KEY`). Aina Admin's reset buttons and its Email test show it; a firm admin's
+  Team Members page only says the CRM's own email failed. `sendResetEmail` returns the whole result, not a boolean.
 - **Billing** — Razorpay recurring auto-debit, HMAC-verified webhook, full
   subscription lifecycle, license gate restricting lapsed tenants to billing +
   support. Client-count quota (`packages.maxInvestors`) enforced on investor

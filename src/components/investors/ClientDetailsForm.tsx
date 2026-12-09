@@ -44,6 +44,7 @@ import { ClientTypeSections, type GuardianLink } from "@/components/investors/Cl
 import { UccCodesField } from "@/components/investors/UccCodesField";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
+import { isGrownUp } from "@/lib/investors/minor-pan";
 import { humanise } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
 import type { Nominee } from "@/lib/investors/nominee";
@@ -96,10 +97,12 @@ const MANDATE_STATUSES = ["none", "pending", "active", "expired", "rejected", "c
 const CLIENT_STATUSES = ["active", "dormant", "inactive", "redemption_risk", "closed", "exited"];
 
 export function ClientDetailsForm({
-  investor, flags, family = null, guardian = null,
+  investor, flags, family = null, guardian = null, categoryOptions,
 }: {
   investor: Investor;
   flags: ClientDetailsFlags;
+  /** The firm's client categories (Master settings), in order. */
+  categoryOptions: { value: string; label: string }[];
   family?: ClientFamilyContext | null;
   guardian?: { id: string; name: string; riskProfile: string | null } | null;
 }) {
@@ -112,7 +115,7 @@ export function ClientDetailsForm({
   const addr = (investor.address as any) ?? {};
   const initialPan = ownPan(investor.pan) ?? "";
   // A minor filed under the guardian's PAN: the column holds the import's key.
-  const panLocked = !initialPan && isMinorKey(investor.pan);
+  const guardiansPan = !initialPan && isMinorKey(investor.pan);
   const seedNominees: Nominee[] =
     investor.nominees?.length
       ? investor.nominees
@@ -222,6 +225,9 @@ export function ClientDetailsForm({
   const hasContact = flags.showPhone || flags.showEmail || flags.showAddress;
   const input = "input-base w-full";
 
+  // Locked only while they are a minor; typing a date of birth that makes them 18 opens it.
+  const panLocked = guardiansPan && !isGrownUp(f.dob);
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
@@ -293,7 +299,7 @@ export function ClientDetailsForm({
         investorCategory: inSet(f.investorCategory, [...CLIENT_TYPE_KEYS]),
         typeDetails: details,
         segmentTag: inSet(f.segmentTag, ["HNI", "Affluent", "Retail", "NRI", "Corporate"]),
-        clientCategory: inSet(f.clientCategory, ["A", "B", "C", "D"]) ?? null,
+        clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null,
         // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
         // the two is set, so the API's computeNextReview picks the right basis.
         // A family's cadence is the family's — not sent from here.
@@ -383,7 +389,11 @@ export function ClientDetailsForm({
           <Field
             label="PAN"
             error={panErr}
-            hint={panLocked ? "This minor is filed under the guardian's PAN by the RTA import, so it can't be changed here." : "Ten characters, e.g. ABCDE1234F."}
+            hint={panLocked
+              ? "Filed under the guardian's PAN. Their own PAN can be entered once the date of birth shows they are 18."
+              : guardiansPan
+                ? "18 or older: enter their own PAN in place of the guardian's."
+                : "Ten characters, e.g. ABCDE1234F."}
           >
             {(id, d, invalid) => panLocked ? (
               <div className="input-base flex w-full items-center bg-secondary/60 text-muted-foreground">Guardian&rsquo;s PAN</div>
@@ -552,7 +562,7 @@ export function ClientDetailsForm({
         <Field label="Client category (A–D)">
           {(id) => (
             <SelectField id={id} value={f.clientCategory} onChange={(e) => set("clientCategory", e.target.value)} className="w-full" placeholder="Select">
-              <option value="">Not categorised</option>{["A", "B", "C", "D"].map((c) => <option key={c} value={c}>{`Category ${c}`}</option>)}
+              <option value="">Not categorised</option>{categoryOptions.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </SelectField>
           )}
         </Field>

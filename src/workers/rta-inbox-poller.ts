@@ -53,6 +53,7 @@ import {
 } from "@/lib/rta/mailback-config";
 import { loadRtaInboxConfig } from "@/lib/rta/inbox-config";
 import { captureError } from "@/lib/observability/capture";
+import { archiveDays, archiveRawMail, sweepArchivedMail } from "@/lib/rta/inbound-archive";
 import { addressRef, fileRef, safeError, urlRef } from "@/lib/observability/log-safe";
 
 // Background imports have no human uploader. A stable sentinel enables the
@@ -156,6 +157,14 @@ async function logInbound(
   // mail only when it could not be routed. Set before the insert so a failed
   // log write cannot hide the outcome.
   msg.outcome = fields.outcome;
+  // Keep the whole mail for Inbound Mail's viewer and attachment downloads.
+  // Best-effort: an archive failure must never stop the log or an import.
+  let archived: { key: string; size: number } | null = null;
+  try {
+    archived = await archiveRawMail(msg.raw, msg.date);
+  } catch (e) {
+    captureError("[rta-inbox] raw mail archive failed", safeError(e));
+  }
   try {
     const atts = fields.attachments ?? [];
     await withSystem(async (tx) => {
@@ -163,7 +172,8 @@ async function logInbound(
         INSERT INTO rta_inbound_messages (
           tenant_id, forward_address_id, message_id, from_address, from_name,
           to_address, recipients, subject, body_snippet, received_at,
-          outcome, reason, attachment_count, queued_count, duplicate_count, attachments
+          outcome, reason, attachment_count, queued_count, duplicate_count, attachments,
+          raw_key, raw_size
         ) VALUES (
           ${fields.tenantId ?? null}, ${fields.forwardAddressId ?? null},
           ${msg.messageId ?? null}, ${msg.from ?? null}, ${msg.fromName ?? null},
@@ -172,7 +182,8 @@ async function logInbound(
           ${msg.subject ?? null}, ${(msg.text ?? "").slice(0, BODY_SNIPPET_MAX) || null},
           ${msg.date ?? null}, ${fields.outcome}, ${fields.reason ?? null},
           ${msg.attachments.length}, ${fields.queued ?? 0}, ${fields.duplicates ?? 0},
-          ${JSON.stringify(atts)}::jsonb
+          ${JSON.stringify(atts)}::jsonb,
+          ${archived?.key ?? null}, ${archived?.size ?? null}
         )
         ON CONFLICT (message_id) WHERE message_id IS NOT NULL DO UPDATE SET
           tenant_id = EXCLUDED.tenant_id,
@@ -182,7 +193,9 @@ async function logInbound(
           attachment_count = EXCLUDED.attachment_count,
           queued_count = EXCLUDED.queued_count,
           duplicate_count = EXCLUDED.duplicate_count,
-          attachments = EXCLUDED.attachments
+          attachments = EXCLUDED.attachments,
+          raw_key = COALESCE(EXCLUDED.raw_key, rta_inbound_messages.raw_key),
+          raw_size = COALESCE(EXCLUDED.raw_size, rta_inbound_messages.raw_size)
       `);
     });
   } catch (e) {
@@ -395,9 +408,18 @@ async function handleMessage(msg: InboundRawMessage): Promise<void> {
     // from the quoted "Forwarded message" block instead (vittmantra, 2026-11-19).
     const forwardedSource = sourceFromSender(msg.from) ? null : sourceFromForwardedBody(msg.html ?? msg.text);
 
+    // A registrar often names the attachment with an opaque token and states the report only in the subject
+    // ("MFSD243 …", "WBR49. SIP/STP procured …"). With ONE importable attachment the mail's own words are
+    // that file's, so they classify it too — as they already did for download links. With several, the
+    // subject could name any of them, so it is not used.
+    const importable = msg.attachments.filter((a) => isImportableAttachment(a.filename));
     for (const att of msg.attachments) {
       if (!isImportableAttachment(att.filename)) continue;
-      const cls = classifyMailback(att.filename, msg.from, forwardedSource);
+      const cls =
+        classifyMailback(att.filename, msg.from, forwardedSource) ??
+        (importable.length === 1
+          ? classifyMailbackFromText(msg.subject, `${msg.text ?? ""}\n${msg.html ?? ""}`, msg.from, forwardedSource)
+          : null);
       if (!cls) {
         console.warn(`[rta-inbox] ${tenantId}: unrecognised attachment ${fileRef(att.filename)} from ${addressRef(msg.from)} — skipped`);
         attLogs.push({
@@ -406,7 +428,7 @@ async function handleMessage(msg: InboundRawMessage): Promise<void> {
           source: null,
           kind: null,
           outcome: "unrecognised",
-          reason: "Filename carries no recognised CAMS/KFintech report code",
+          reason: `Neither the file name nor the mail names a report code the CRM reads${reportCodeIn(`${att.filename} ${msg.subject ?? ""}`) ? ` (it says ${reportCodeIn(`${att.filename} ${msg.subject ?? ""}`)})` : ""}`,
         });
         continue;
       }
@@ -746,6 +768,12 @@ export function startRtaInboxPollerWorker() {
           lastHeldRetry = Date.now();
           const r = await retryHeldS3Inbound();
           if (r.recovered) console.log(`[rta-inbox] S3: recovered ${r.recovered} of ${r.retried} held mail(s)`);
+          // The Inbound Mail archive keeps each raw mail RTA_INBOUND_ARCHIVE_DAYS days.
+          const gone = await sweepArchivedMail().catch((e) => {
+            captureError("[rta-inbox] archive sweep failed", e);
+            return 0;
+          });
+          if (gone) console.log(`[rta-inbox] archive: removed ${gone} mail(s) older than ${archiveDays()}d`);
         }
       } catch (e) {
         outcome = "error";
@@ -793,3 +821,9 @@ export function startRtaInboxPollerWorker() {
   return () => clearInterval(handle);
 }
 
+
+/** The registrar report code a name or subject carries ("MFSD207", "WBR9C"), for the "not imported" reason. */
+function reportCodeIn(text: string): string | null {
+  const m = text.match(/\b(MFSD\s*_?\d{3}|WBR\s*_?\d{1,2}[A-Z]?)\b/i);
+  return m ? m[1].replace(/[\s_]/g, "").toUpperCase() : null;
+}

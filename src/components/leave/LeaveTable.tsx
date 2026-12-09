@@ -7,6 +7,7 @@ import { Loader2, Check, X, Ban } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { LEAVE_TYPE_LABELS, LEAVE_DURATION_LABELS } from "@/lib/leave/policy";
 import { confirmDialog, promptDialog } from "@/components/ui/ConfirmProvider";
+import { leaveCancelCheck } from "@/lib/leave/cancel";
 
 const STATUS_TONE: Record<string, string> = {
   requested: "bg-blue-50 text-blue-700",
@@ -42,12 +43,15 @@ export function LeaveTable({
   rows,
   canApprove,
   currentUserId,
+  today,
   emptyTitle = "No leave applications match.",
   emptyHint = "File one with “New request”.",
 }: {
   rows: LeaveRow[];
   canApprove: boolean;
   currentUserId: string;
+  /** Today in India (YYYY-MM-DD) — decides whether an approved leave can still be cancelled. */
+  today: string;
   /** What an empty list says — differs per tab. */
   emptyTitle?: string;
   emptyHint?: string;
@@ -55,7 +59,7 @@ export function LeaveTable({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
 
-  async function act(id: string, action: "approve" | "reject" | "cancel") {
+  async function act(id: string, action: "approve" | "reject" | "cancel", approved = false) {
     let decisionNotes: string | undefined;
     if (action === "reject") {
       const reason = await promptDialog({
@@ -72,12 +76,21 @@ export function LeaveTable({
     }
     if (
       action === "cancel" &&
-      !(await confirmDialog({
-        title: "Cancel this leave request?",
-        message: "The applicant is notified and the dates are released.",
-        confirmLabel: "Cancel request",
-        tone: "danger",
-      }))
+      !(await confirmDialog(approved
+        ? {
+            title: "Cancel this approved leave?",
+            message: "The dates are released and the days go back to the leave balance.",
+            confirmLabel: "Cancel leave",
+            cancelLabel: "Keep leave",
+            tone: "danger",
+          }
+        : {
+            title: "Cancel this leave request?",
+            message: "The dates are released.",
+            confirmLabel: "Cancel request",
+            cancelLabel: "Keep request",
+            tone: "danger",
+          }))
     )
       return;
     setBusy(id);
@@ -122,6 +135,12 @@ export function LeaveTable({
           {rows.map((r) => {
             const isOwnRow = r.employee_user_id === currentUserId;
             const pending = r.status === "requested";
+            const approved = r.status === "approved";
+            const cancel = leaveCancelCheck(
+              { status: r.status, employeeUserId: r.employee_user_id, fromDate: r.from_date },
+              { userId: currentUserId, isManager: canApprove },
+              today,
+            );
             return (
               <tr key={r.id} className="border-b last:border-0 hover:bg-secondary/40">
                 <td className="px-4 py-3 font-medium whitespace-nowrap">{r.employee_name ?? "—"}</td>
@@ -146,10 +165,13 @@ export function LeaveTable({
                           <button onClick={() => act(r.id, "reject")} className="btn-ghost text-xs text-rose-600 inline-flex items-center gap-1"><X className="size-3.5" /> Reject</button>
                         </>
                       )}
-                      {pending && (isOwnRow || canApprove) && (
-                        <button onClick={() => act(r.id, "cancel")} className="btn-ghost text-xs text-muted-foreground inline-flex items-center gap-1"><Ban className="size-3.5" /> Cancel</button>
+                      {cancel.ok && (
+                        <button onClick={() => act(r.id, "cancel", approved)} className="btn-ghost text-xs text-muted-foreground inline-flex items-center gap-1"><Ban className="size-3.5" /> {approved ? "Cancel leave" : "Cancel"}</button>
                       )}
-                      {!pending && <span className="text-xs text-muted-foreground">—</span>}
+                      {!pending && !cancel.ok && (
+                        // Why one's own approved leave offers nothing.
+                        <span className="text-xs text-muted-foreground" title={approved && isOwnRow ? cancel.reason : undefined}>—</span>
+                      )}
                     </div>
                   )}
                 </td>

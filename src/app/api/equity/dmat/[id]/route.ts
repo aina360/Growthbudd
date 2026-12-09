@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
 
 const PatchBody = z.object({
   clientName: z.string().trim().min(1).max(160).optional(),
+  investorId: z.string().uuid().nullish(),
+  rmId: z.string().uuid().nullish(),
   dmatNumber: z.string().trim().max(60).nullish(),
   broker: z.string().trim().max(80).nullish(),
   openedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -29,7 +31,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params;
     const parsed = PatchBody.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "invalid input", issues: parsed.error.issues }, { status: 400 });
-    await withTenant(session.tenantId, async (tx) => updateDmat(tx, id, parsed.data));
+    await withTenant(session.tenantId, async (tx) => updateDmat(tx, id, parsed.data, { tenantId: session.tenantId, userId: session.userId }));
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);

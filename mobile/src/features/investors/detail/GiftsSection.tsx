@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from "react";
-import { View, StyleSheet } from "react-native";
+import { View, Pressable, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { Text } from "../../../components/ui/Text";
@@ -15,6 +15,7 @@ import { BottomSheet } from "../../../components/ui/BottomSheet";
 import { DateField } from "../../../components/form/DateField";
 import { Section, Empty } from "./primitives";
 import { confirmDelete } from "../../../lib/confirm";
+import { toast } from "../../../lib/toast";
 import { inr, fmtDate, titleCase } from "../../../lib/format";
 import { palette, radius, spacing, fontWeight } from "../../../theme/tokens";
 import { useGifts, useAddGift, useSetGiftBudget, useDeleteGift } from "./subfeatures";
@@ -25,7 +26,8 @@ const OCCASIONS = [
   { key: "festival", label: "Festival" },
   { key: "other", label: "Other" },
 ];
-const todayISO = () => new Date().toISOString().slice(0, 10);
+/** Today in India — a UTC date reads yesterday until 05:30 IST. */
+const todayISO = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 export function GiftsSection({ id }: { id: string }) {
   const { data } = useGifts(id);
@@ -36,8 +38,9 @@ export function GiftsSection({ id }: { id: string }) {
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [budgetStr, setBudgetStr] = useState("");
 
-  const budget = data?.budget ?? 0;
-  const spent = data?.spent ?? 0;
+  const budget = Number(data?.budget) || 0;
+  const spent = Number(data?.spent) || 0;
+  const gifts = (Array.isArray(data?.gifts) ? data!.gifts : []).filter((g) => g && g.id);
   const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
 
   return (
@@ -51,14 +54,16 @@ export function GiftsSection({ id }: { id: string }) {
       ) : null}
 
       <View style={{ marginTop: spacing.sm }}>
-        {(data?.gifts ?? []).length === 0 ? <Empty text="No gifts logged." /> : (data?.gifts ?? []).map((g) => (
+        {gifts.length === 0 ? <Empty text="No gifts logged." /> : gifts.map((g) => (
           <View key={g.id} style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{g.title}</Text>
-              <Text variant="caption" tone="faint">{titleCase(g.occasion)} · {fmtDate(g.givenOn)}</Text>
+              <Text variant="caption" style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{g.title || "Gift"}</Text>
+              <Text variant="caption" tone="faint">{[typeof g.occasion === "string" ? titleCase(g.occasion) : "", fmtDate(g.givenOn)].filter(Boolean).join(" · ")}</Text>
             </View>
             <Text variant="caption" style={{ fontWeight: fontWeight.semibold }}>{inr(g.amount)}</Text>
-            <Feather name="trash-2" size={13} color={palette.faint} onPress={() => confirmDelete({ title: `Delete “${g.title}”?`, confirmLabel: "Delete" }, () => del.mutate(g.id))} />
+            <Pressable hitSlop={12} accessibilityRole="button" accessibilityLabel={`Delete ${g.title || "gift"}`} onPress={() => confirmDelete({ title: `Delete “${g.title || "this gift"}”?`, confirmLabel: "Delete" }, () => del.mutate(g.id))}>
+              <Feather name="trash-2" size={15} color={palette.faint} />
+            </Pressable>
           </View>
         ))}
       </View>
@@ -68,7 +73,12 @@ export function GiftsSection({ id }: { id: string }) {
       <BottomSheet visible={budgetOpen} onClose={() => setBudgetOpen(false)} title="Annual gift budget">
         <TextField label="Budget (₹)" value={budgetStr} onChangeText={setBudgetStr} keyboardType="numeric" />
         <View style={{ height: spacing.md }} />
-        <Button label="Save budget" full loading={setBudget.isPending} onPress={() => setBudget.mutate(budgetStr.trim() ? Math.round(Number(budgetStr)) : null, { onSuccess: () => setBudgetOpen(false) })} />
+        <Button label="Save budget" full loading={setBudget.isPending} onPress={() => {
+          // A typed "abc" or "-5" is not a budget; blank clears it.
+          const n = Math.round(Number(budgetStr.replace(/[,\s₹]/g, "")));
+          if (budgetStr.trim() && !(Number.isFinite(n) && n >= 0)) { toast.error("Enter the budget as a number of rupees."); return; }
+          setBudget.mutate(budgetStr.trim() ? n : null, { onSuccess: () => setBudgetOpen(false) });
+        }} />
       </BottomSheet>
     </Section>
   );

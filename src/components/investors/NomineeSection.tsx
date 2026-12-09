@@ -17,6 +17,8 @@ import { NomineesField } from "./NomineesField";
 import type { Nominee } from "@/lib/investors/nominee";
 import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/utils";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { NOMINEE_IDENTITY_FLAG, nomineeWords } from "@/lib/investors/nominee-identity";
 
 export function NomineeSection({
   investorId,
@@ -38,6 +40,8 @@ export function NomineeSection({
         ? [{ name: legacy.name, relation: legacy.relation ?? undefined, dob: legacy.dob ?? undefined }]
         : [];
 
+  const identity = useFirmFlag(NOMINEE_IDENTITY_FLAG);
+  const words = nomineeWords(identity);
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -122,12 +126,19 @@ export function NomineeSection({
               <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                 <NomKV label="Relation" value={n.relation} cap />
                 <NomKV label="Date of birth" value={n.dob ? formatDate(n.dob) : undefined} />
-                <NomKV label="PAN" value={n.pan} mono />
+                {identity && <NomKV label="Identity Type" value={n.idType} />}
+                <NomKV label={identity ? words.idLabel : "PAN"} value={n.pan} mono />
                 <NomKV label="Mobile" value={n.mobile} mono />
+                {!identity && <NomKV label="Aadhaar" value={n.aadhaarLast4 ? `XXXX XXXX ${n.aadhaarLast4}` : undefined} mono />}
               </div>
               {n.panDocKey && (
                 <div className="mt-2.5 flex items-center gap-1.5 text-2xs text-emerald-700">
-                  <FileText className="size-3.5" /> PAN document on file
+                  <FileText className="size-3.5" /> {words.docOnFile}
+                </div>
+              )}
+              {!identity && n.aadhaarDocKey && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-2xs text-emerald-700">
+                  <FileText className="size-3.5" /> Aadhaar document on file
                 </div>
               )}
             </div>

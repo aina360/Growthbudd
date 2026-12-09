@@ -16,21 +16,21 @@ const TONE: Record<string, string> = { done: palette.success, current: palette.b
 export function BlueprintBar({ id }: { id: string }) {
   const { data } = useBlueprint(id);
   if (!data) return null;
-  const stages = data.allStages ?? [];
+  const stages = (Array.isArray(data.allStages) ? data.allStages : []).filter((s) => s && s.key);
   const doneCount = stages.filter((s) => s.status === "done").length;
 
   return (
     <Section title="Onboarding blueprint" icon="map" right={<Text variant="caption" tone="faint">{doneCount}/{stages.length}</Text>}>
       {stages.length === 0 ? <Empty text="No blueprint stages." /> : (
         <>
-          {data.current?.name ? <Text variant="caption" tone="muted" style={{ marginBottom: spacing.sm }}>Current: <Text style={{ fontWeight: fontWeight.semibold, color: palette.brand }}>{data.current.name}</Text></Text> : null}
+          {typeof data.current?.name === "string" && data.current.name ? <Text variant="caption" tone="muted" style={{ marginBottom: spacing.sm }}>Current: <Text style={{ fontWeight: fontWeight.semibold, color: palette.brand }}>{data.current.name}</Text></Text> : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.xs }}>
-            {stages.map((s: BlueprintStage) => (
-              <View key={s.key} style={styles.step}>
+            {stages.map((s: BlueprintStage, idx: number) => (
+              <View key={`${s.key}-${idx}`} style={styles.step}>
                 <View style={[styles.node, { backgroundColor: s.status === "done" ? palette.success : s.status === "current" ? palette.brand : palette.surfaceSunken, borderColor: TONE[s.status] ?? palette.line }]}>
-                  {s.status === "done" ? <Feather name="check" size={12} color="#fff" /> : <Text style={{ fontSize: 10, color: s.status === "current" ? "#fff" : palette.muted, fontWeight: fontWeight.bold }}>{s.order}</Text>}
+                  {s.status === "done" ? <Feather name="check" size={12} color={palette.white} /> : <Text style={{ fontSize: 10, color: s.status === "current" ? "#fff" : palette.muted, fontWeight: fontWeight.bold }}>{typeof s.order === "number" || typeof s.order === "string" ? s.order : idx + 1}</Text>}
                 </View>
-                <Text variant="caption" tone={s.status === "current" ? "brand" : "faint"} numberOfLines={2} style={styles.stepLabel}>{s.name}</Text>
+                <Text variant="caption" tone={s.status === "current" ? "brand" : "faint"} numberOfLines={2} style={styles.stepLabel}>{typeof s.name === "string" ? s.name : ""}</Text>
               </View>
             ))}
           </ScrollView>

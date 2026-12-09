@@ -64,12 +64,32 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: "invalid status" }, { status: 400 });
         }
         patch.status = value;
-        if (value === "resolved" || value === "closed") patch.resolvedAt = now;
         break;
       case "close":
         patch.status = "closed";
-        patch.resolvedAt = now;
         break;
+    }
+    // A status change does what it does on the ticket itself
+    // (service-requests/[id] PATCH): the resolved date is stamped the FIRST
+    // time only (a re-close must not move it — TAT, SLA-met and the DDQ read
+    // it), moving off "open" is the first response (else the nightly scan
+    // escalates the ticket as a missed response), and the change is on the
+    // ticket's timeline.
+    if (patch.status) {
+      const to = patch.status as string;
+      if (to === "resolved" || to === "closed") {
+        patch.resolvedAt = sql`COALESCE(${serviceRequests.resolvedAt}, ${now.toISOString()}::timestamptz)`;
+      }
+      if (to !== "open") {
+        patch.respondedAt = sql`CASE WHEN ${serviceRequests.respondedAt} IS NULL AND ${serviceRequests.status} <> ${to}
+          THEN ${now.toISOString()}::timestamptz ELSE ${serviceRequests.respondedAt} END`;
+      }
+      const entry = (event: string, note: unknown) =>
+        sql`jsonb_build_array(jsonb_build_object('at', ${now.toISOString()}::text, 'by', ${session.userId}::text, 'event', ${event}::text, 'note', ${note}))`;
+      patch.timeline = sql`COALESCE(${serviceRequests.timeline}, '[]'::jsonb)
+        || CASE WHEN ${serviceRequests.status} <> ${to} THEN ${entry("status", sql`${serviceRequests.status} || ${" → " + to}::text`)} ELSE '[]'::jsonb END
+        || CASE WHEN ${serviceRequests.respondedAt} IS NULL AND ${to} <> 'open' AND ${serviceRequests.status} <> ${to}
+             THEN ${entry("first_response", sql`${"First response recorded"}::text`)} ELSE '[]'::jsonb END`;
     }
 
     // A complaint is resolved or closed only with resolution notes (the
@@ -104,7 +124,8 @@ export async function POST(req: NextRequest) {
         .where(and(inArray(serviceRequests.id, ids), sql`${scope}`, closing ? sql`NOT ${needsNotes}` : undefined))
         .returning({ id: serviceRequests.id });
       for (const sr of escalating) {
-        const timeline = [...(sr.timeline ?? []), { at: now.toISOString(), by: session.userId, event: "escalated", note: "Escalated by hand" }];
+        // Appended in SQL: the row already carries this save's status entry.
+        const timeline = sql`COALESCE(${serviceRequests.timeline}, '[]'::jsonb) || ${JSON.stringify([{ at: now.toISOString(), by: session.userId, event: "escalated", note: "Escalated by hand" }])}::jsonb`;
         await tx
           .update(serviceRequests)
           .set({ escalatedAt: now, timeline })

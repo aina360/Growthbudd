@@ -8,7 +8,9 @@ import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { palette } from "../../theme/tokens";
-import { useBrand } from "../../theme/brand";
+import { useBrand, brandDiffersFromBoot } from "../../theme/brand";
+import { reloadApp } from "../../theme/reload";
+import { consumeFreshSignIn } from "../../state/session";
 
 export interface LeaveBalance { type: string; label: string; entitlement: number | null; used: number; remaining: number | null }
 export interface Activity { action: string; entityType: string | null; at: string }
@@ -20,8 +22,26 @@ export interface Profile {
   activity: Activity[];
 }
 
+const o = (v: unknown): Record<string, any> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : {});
+const objs = (v: unknown): Record<string, any>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+const s = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
+const sn = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+const nn = (v: unknown): number | null => { if (v == null || v === "") return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+
+/** The profile bundle with every list an array and every figure a number or null. */
+export function normalizeProfile(raw: unknown): Profile {
+  const r = o(raw), u = o(r.user), t = o(r.targets);
+  return {
+    user: { name: s(u.name), email: s(u.email), emailVerified: u.emailVerified === true, avatarUrl: sn(u.avatarUrl), department: sn(u.department), roleLabel: s(u.roleLabel) },
+    twoFaEnabled: r.twoFaEnabled === true,
+    targets: { annual: nn(t.annual), sipMonthly: nn(t.sipMonthly) },
+    leave: objs(r.leave).map((l, i) => ({ type: s(l.type, `leave-${i}`), label: s(l.label, s(l.type, "Leave")), entitlement: nn(l.entitlement), used: nn(l.used) ?? 0, remaining: nn(l.remaining) })),
+    activity: objs(r.activity).map((a) => ({ action: s(a.action, "activity"), entityType: sn(a.entityType), at: s(a.at) })),
+  };
+}
+
 export function useProfile() {
-  return useQuery({ queryKey: ["me-profile"], queryFn: () => api.get<Profile>("/api/me/profile"), staleTime: 30_000 });
+  return useQuery({ queryKey: ["me-profile"], queryFn: () => api.get<Profile>("/api/me/profile"), select: normalizeProfile, staleTime: 30_000 });
 }
 
 export function useUpdateProfile() {
@@ -73,15 +93,22 @@ export function useTenant() {
   return useQuery({ queryKey: ["tenant"], queryFn: () => api.get<any>("/api/tenant"), staleTime: 60_000 });
 }
 
-/** Seed + live-update the app brand colour from the tenant's appearance theme.
+/** Seed + live-update the app's accent from the firm's brand colour.
  *  Mount once near the app root; re-applies whenever the tenant query refreshes
- *  (e.g. after saving Appearance → the theme reflects instantly, app-wide). */
+ *  (e.g. after saving Appearance → buttons, chips and tabs follow at once, and
+ *  every other screen on the next start — theme/brand.ts).
+ *
+ *  The first sign-in on a phone (or into a different firm) is the one case
+ *  where the screens' styles were built with another colour: the bundle is
+ *  restarted once, straight after sign-in, so the firm's colour is the only
+ *  accent from the first minute. */
 export function useApplyTenantBrand() {
   const { data } = useTenant();
   useEffect(() => {
     if (!data) return;
     const t = data.tenant ?? data;
-    useBrand.getState().setBrand(t?.primaryColor || null, t?.secondaryColor || null);
+    useBrand.getState().setBrand(t?.primaryColor || null);
+    if (consumeFreshSignIn() && brandDiffersFromBoot()) reloadApp("brand", { keepUnlocked: true }).catch(() => {});
   }, [data]);
 }
 export function useSaveTheme() {

@@ -12,7 +12,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Kpi } from "../dashboard/api";
+import { normalizeHome, type Kpi } from "../dashboard/api";
+import { arr, toNumber } from "../../lib/format";
 
 /** Current month as YYYY-MM (local — never toISOString, which shifts in IST). */
 export function currentPeriod(): string {
@@ -21,11 +22,13 @@ export function currentPeriod(): string {
 }
 
 // ── Headline KPIs (reuse the home endpoint) ──
-export interface HomeKpis { scope: "firm" | "me"; kpis: Kpi[] }
+export interface HomeKpis { scope: "firm" | "branch" | "me"; kpis: Kpi[] }
 export function useBusinessKpis() {
   return useQuery({
+    // Same cache entry as Home's, so the same fetch + the same normalising.
     queryKey: ["dashboard-home"],
     queryFn: () => api.get<HomeKpis>("/api/dashboard/home"),
+    select: (raw: unknown): HomeKpis => { const h = normalizeHome(raw); return { scope: h.scope, kpis: h.kpis }; },
     staleTime: 60_000,
   });
 }
@@ -72,10 +75,34 @@ export interface PortfolioIntel {
   concentratedClients: { id: string; name: string; reason: string; pct: number; aum: number }[];
   scope: string; canFirm: boolean;
 }
+const slice = (x: any): PiSlice => ({ label: typeof x?.label === "string" && x.label ? x.label : "Other", value: toNumber(x?.value), pct: Math.max(0, Math.min(100, toNumber(x?.pct))) });
+
+/** Lists always arrays, figures always finite numbers (a bar width of "NaN%"
+ *  is a layout error on Android). */
+export function normalizePortfolioIntel(raw: any): PortfolioIntel {
+  const r = raw && typeof raw === "object" ? raw : {};
+  return {
+    ...r,
+    totalAum: toNumber(r.totalAum),
+    folioCount: toNumber(r.folioCount),
+    investorCount: toNumber(r.investorCount),
+    byClass: arr(r.byClass).filter((x) => x && typeof x === "object").map(slice),
+    byAmc: arr(r.byAmc).filter((x) => x && typeof x === "object").map(slice),
+    topSchemes: arr(r.topSchemes).filter((x) => x && typeof x === "object"),
+    warnings: arr(r.warnings).filter((w: any) => w && typeof w.text === "string"),
+    directPlanPct: toNumber(r.directPlanPct),
+    coveragePct: toNumber(r.coveragePct),
+    concentratedClients: arr(r.concentratedClients).filter((x) => x && typeof x === "object"),
+    scope: typeof r.scope === "string" ? r.scope : "mine",
+    canFirm: r.canFirm === true,
+  };
+}
+
 export function usePortfolioIntel() {
   return useQuery({
     queryKey: ["portfolio-intel"],
     queryFn: () => api.get<PortfolioIntel>("/api/portfolio-intelligence"),
+    select: normalizePortfolioIntel,
     staleTime: 120_000,
     retry: false,
   });
@@ -95,7 +122,8 @@ export function useEfforts(period: string) {
 
 /** Previous month as YYYY-MM. */
 export function prevPeriod(period: string): string {
-  const [y, m] = period.split("-").map(Number);
+  const [y, m] = String(period ?? "").split("-").map(Number);
+  if (!y || !m) return currentPeriod();
   const d = new Date(y, m - 2, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }

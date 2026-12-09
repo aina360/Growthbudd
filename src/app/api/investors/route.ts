@@ -14,9 +14,11 @@ import { v4 as uuid } from "uuid";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
-import { assertActiveLicense, assertModuleEnabled, assertInvestorQuota } from "@/lib/auth/license";
+import { assertActiveLicense, assertModuleEnabled, assertInvestorQuota, loadTenantLicense } from "@/lib/auth/license";
+import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { buildInvestorConditions } from "@/lib/investors/list-filters";
 import { investorScopeCondition, investorScopeSql } from "@/lib/investors/access";
@@ -24,8 +26,11 @@ import { existingClientForPan } from "@/lib/investors/client-return";
 import { healthFields } from "@/lib/investors/health";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
+import { syncReferralLinks } from "@/lib/investors/referred-by";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
+import { computeNextReview } from "@/lib/investors/review-cadence";
+import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { applyRiskCategory, RISK_CATEGORIES } from "@/lib/risk-profile/apply";
 import { cleanUccCodes } from "@/lib/investors/ucc";
@@ -81,7 +86,8 @@ const CreateBody = z.object({
   // ── Extended client-master fields (Batch 2) — all optional. ──
   employerName: z.string().optional(), // Company Name
   aadhaarLast4: z.string().max(4).optional(),
-  clientCategory: z.enum(["A", "B", "C", "D"]).optional(),
+  // A code from the firm's Client Categories master (checked below, against its list).
+  clientCategory: z.string().trim().min(1).max(6).optional(),
   kycStatus: z
     .enum(["pending", "registered", "verified", "hold", "rejected", "expired", "re_kyc_required"])
     .optional(),
@@ -221,6 +227,7 @@ export async function POST(req: NextRequest) {
     requireAny(session.roles, ["investor.edit.all", "investor.edit.assigned"], session.permissions);
     const canAssignAnyRm = can(session.roles, "investor.edit.all", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
+    const identityNominees = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[NOMINEE_IDENTITY_FLAG] === true;
     // Plan client-count gate — enforce the maxInvestors the package advertises.
     await assertInvestorQuota(session.tenantId, session.roles, 1);
 
@@ -273,6 +280,7 @@ export async function POST(req: NextRequest) {
       // Sanitize firm custom fields against their definitions before storing.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
       const customFields = sanitizeCustomFields(cfDefs, body.customFields);
+      const clientCategory = body.clientCategory ? await resolveCategory(tx, body.clientCategory) : null;
 
       // Assigned-only callers may only create into their own book, so a
       // supplied rmId is ignored for them. A client created straight into a
@@ -321,7 +329,7 @@ export async function POST(req: NextRequest) {
           employerName: body.employerName || null,
           segmentTag: body.segmentTag,
           investorCategory: body.investorCategory,
-          clientCategory: body.clientCategory ?? null,
+          clientCategory,
           // Nominees — store the array + mirror the first into legacy columns.
           // Only an individual can nominate (lib/investors/client-types.ts).
           nominees: canNominate(body.investorCategory) ? body.nominees ?? [] : [],
@@ -367,7 +375,15 @@ export async function POST(req: NextRequest) {
           // Relationship / review
           reviewFrequency: body.reviewFrequency ?? null,
           lastReviewAt: body.lastReviewAt ? new Date(body.lastReviewAt) : null,
-          nextReviewAt: body.nextReviewAt ? new Date(body.nextReviewAt) : null,
+          // A cadence with no next date typed: one cadence after the last
+          // review, else onboarding, else today — as the client page derives it.
+          nextReviewAt: body.nextReviewAt
+            ? new Date(body.nextReviewAt)
+            : computeNextReview(
+                body.lastReviewAt ? new Date(body.lastReviewAt) : body.onboardedAt ? new Date(body.onboardedAt) : new Date(),
+                body.reviewFrequency ?? null,
+                null,
+              ),
           onboardedAt: body.onboardedAt ? new Date(body.onboardedAt) : new Date(),
           customFields: Object.keys(customFields).length ? customFields : null,
           status: "active",
@@ -380,6 +396,9 @@ export async function POST(req: NextRequest) {
           }),
         } as any)
         .returning();
+
+      // Clients picked under Referrals are referred BY this new client.
+      if (body.referrals?.length) await syncReferralLinks(tx, session, { id, name: body.name }, [], body.referrals);
 
       // Emit outbox event so subscribed workflows can react
       await tx.insert(eventsOutbox).values({
@@ -401,13 +420,23 @@ export async function POST(req: NextRequest) {
         ...clientMeta,
       });
 
+      // Created straight into a family: the head's address and the family's
+      // review frequency are the member's (lib/families/shared-details.ts), as
+      // when a client is mapped into a family.
+      if (body.familyId) {
+        await applyFamilySharedDetails(tx, {
+          tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: [id],
+          actorUserId: session.userId, reason: "mapped_to_family", clientMeta,
+        });
+      }
+
       // A client entered with a date of demise starts Inactive.
       if (body.dateOfDemise) {
         await applyDemise(tx, { tenantId: session.tenantId, investorId: id, actorUserId: session.userId, day: body.dateOfDemise.slice(0, 10) });
       }
 
       // Register each nominee's PAN file as a client document.
-      if (canNominate(body.investorCategory)) await registerNomineePanDocs(tx, session.tenantId, id, body.nominees, session.userId);
+      if (canNominate(body.investorCategory)) await registerNomineePanDocs(tx, session.tenantId, id, body.nominees, session.userId, identityNominees);
 
       // Risk profile chosen on the form → create a risk_profile_responses record
       // + cache it on the investor row (no-op if not provided).

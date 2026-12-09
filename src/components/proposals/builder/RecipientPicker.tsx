@@ -55,7 +55,7 @@ export function RecipientPicker({
       return;
     }
     const t = setTimeout(async () => {
-      const r = await fetch(`/api/search?q=${encodeURIComponent(leadQuery)}`);
+      const r = await fetch(`/api/search?q=${encodeURIComponent(leadQuery)}&modules=leads&limit=20`);
       const j = await r.json().catch(() => ({}));
       setLeadResults(j.leads ?? []);
     }, 220);

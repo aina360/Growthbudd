@@ -194,6 +194,9 @@ export async function submitWebFeedback(tx: Tx, tenantId: string, s: WebFeedback
       ...contact,
     ].join("\n"),
     status: "closed",
+    // Closed on arrival: resolved and responded now, or its TAT keeps growing.
+    resolvedAt: now,
+    respondedAt: now,
     priority: rating <= 6 ? "high" : "normal",
     assignedToUserId: handler,
     csatRating: rating,

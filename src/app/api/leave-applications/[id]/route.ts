@@ -4,8 +4,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  *
  *   PATCH  /api/leave-applications/[id]   — { action: approve | reject | cancel, decisionNotes? }
  *
- * approve/reject: managers only (owner / branch_head). cancel: the applicant or
- * a manager. Decisions notify the applicant + are audited.
+ * approve/reject: managers only (owner / branch_head). cancel: a pending or an
+ * approved leave, by the applicant or a manager (rule in lib/leave/cancel.ts).
+ * Decisions and cancellations notify the other side + are audited.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -16,6 +17,8 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leaveApplications, notifications, users } from "@/db/schema";
+import { leaveCancelCheck } from "@/lib/leave/cancel";
+import { indiaToday } from "@/lib/dashboards/system/period";
 
 export const dynamic = "force-dynamic";
 
@@ -78,17 +81,45 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           meta: { leave_id: id } as any,
         } as any);
       } else {
-        // cancel — applicant or manager; only while not already decided-final.
-        if (before.employeeUserId !== session.userId && !isManager) {
-          return { forbidden: "You can only cancel your own leave." };
-        }
-        if (before.status === "rejected" || before.status === "cancelled") {
-          return { badState: `Request is already ${before.status}.` };
-        }
+        const check = leaveCancelCheck(before, { userId: session.userId, isManager }, indiaToday());
+        if (!check.ok) return check.status === 403 ? { forbidden: check.reason } : { badState: check.reason };
         await tx
           .update(leaveApplications)
           .set({ status: "cancelled", updatedAt: new Date() } as any)
           .where(eq(leaveApplications.id, id));
+
+        // Tell the other side: the applicant when someone else cancelled it;
+        // when the applicant cancels an APPROVED leave, whoever approved it and
+        // their reporting manager, who are still counting on the absence.
+        const ownCancel = before.employeeUserId === session.userId;
+        const leaveText = `${before.leaveType.replace(/_/g, " ")} leave (${before.fromDate}${before.toDate !== before.fromDate ? `–${before.toDate}` : ""})`;
+        let recipients: string[] = ownCancel ? [] : [before.employeeUserId];
+        let applicantName = session.name;
+        if (ownCancel && before.status === "approved") {
+          const [applicant] = await tx
+            .select({ name: users.name, mgr: users.reportingManagerId })
+            .from(users)
+            .where(and(eq(users.id, before.employeeUserId), eq(users.tenantId, session.tenantId)))
+            .limit(1);
+          applicantName = applicant?.name ?? session.name;
+          recipients = [...new Set([before.approverUserId, applicant?.mgr])]
+            .filter((u): u is string => !!u && u !== session.userId);
+        }
+        for (const userId of recipients) {
+          await tx.insert(notifications).values({
+            id: uuid(),
+            tenantId: session.tenantId,
+            userId,
+            kind: "leave.cancelled",
+            title: ownCancel ? `Leave cancelled — ${applicantName}` : "Leave cancelled",
+            body: ownCancel
+              ? `${applicantName} cancelled their approved ${leaveText}.`
+              : `Your ${leaveText} was cancelled by ${session.name}.`,
+            linkUrl: `/dashboard/leave-applications?status=cancelled${ownCancel ? "" : "&mine=1"}`,
+            severity: "warning",
+            meta: { leave_id: id },
+          });
+        }
       }
 
       await recordAudit(tx, {

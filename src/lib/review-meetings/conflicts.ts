@@ -33,7 +33,7 @@ export async function findRmConflicts(
   const exclude = excludeId ? sql` AND m.id <> ${excludeId}::uuid` : sql``;
   const r = await tx.execute(sql`
     SELECT m.id, m.subject, m.meeting_type, m.meeting_date, m.duration_minutes,
-           COALESCE(i.name, l.name) AS name
+           COALESCE(i.name, l.name, m.with_name) AS name
     FROM review_meetings m
     LEFT JOIN investors i ON i.id = m.investor_id
     LEFT JOIN leads l ON l.id = m.lead_id

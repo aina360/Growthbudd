@@ -24,9 +24,11 @@ import { normalizeEmail, normalizePhoneLast10 } from "@/lib/leads/normalize";
 import { ownerKey } from "./contacts";
 import type { ImportActor } from "./run-contacts";
 import { ZohoFileError } from "./workbook";
+import { upsertZohoBrokerageDays } from "@/lib/equity/brokerage-days";
+import { cell as zCell, isoDate as zIsoDate, zohoId as zId } from "./values";
 import {
-  DEFAULT_RISK_BANDS, MODULE_LABEL, brokerageByMonth, categoryFromScore, mapCall, mapLead, mapLineType, mapRiskProfile, mapSipTracking, mapTask,
-  type RiskBand, type ZohoModule, type ZohoRecord,
+  DEFAULT_RISK_BANDS, MODULE_LABEL, brokerageByMonth, categoryFromScore, mapCall, mapLead, mapLineType, mapRiskProfile, mapSipReject, mapSipTracking, mapTask, num,
+  type MappedTask, type RiskBand, type ZohoModule, type ZohoRecord,
 } from "./modules";
 
 export type ModuleImportResult = {
@@ -56,7 +58,19 @@ export async function importZohoModule(
   actor: ImportActor,
   module: ZohoModule,
   records: ZohoRecord[],
-  opts: { dryRun: boolean; unmatchedToMe: boolean; now?: Date; tx?: Tx }
+  opts: {
+    dryRun: boolean;
+    unmatchedToMe: boolean;
+    now?: Date;
+    tx?: Tx;
+    /**
+     * Query_Tracker only — a firm's own task mapping (Investment Options:
+     * io/modules.ts). With it, an unfinished task is judged by its DUE date
+     * (overdue by more than 30 days → closed) and one still ahead keeps its
+     * normal reminders, since Zoho pre-creates recurring reminders for years.
+     */
+    mapTask?: (r: ZohoRecord) => MappedTask;
+  }
 ): Promise<ModuleImportResult> {
   const now = opts.now ?? new Date();
 
@@ -255,33 +269,60 @@ export async function importZohoModule(
     }
 
     if (module === "Query_Tracker") {
-      const mapped = records.map(mapTask);
+      const mapped = records.map(opts.mapTask ?? mapTask);
+      const byDue = !!opts.mapTask;
       for (const m of mapped) {
         noteOwner(m.owner);
         noteOwner(m.assignee);
       }
       finishOwners();
-      const done = new Set(
+      // A task already in the CRM is REFRESHED from Zoho (status, dates, remarks…) —
+      // Zoho stays in use until the cutover — unless a person changed it in the CRM
+      // (a task.update audit row) or it was deleted there; those are left alone.
+      type Existing = {
+        id: string; z: string; status: string; title: string; description: string | null; remarks: string | null;
+        due_at: string | null; assignee_id: string | null; related_investor_id: string | null;
+        zoho_status: string | null; deleted: boolean; edited: boolean;
+      };
+      const existing = new Map(
         ((await tx.execute(sql`
-          SELECT meta->>'zohoId' AS z FROM tasks WHERE tenant_id = ${actor.tenantId}::uuid AND meta ? 'zohoTask'
-        `)).rows as Array<{ z: string }>).map((r) => r.z)
+          SELECT t.id, t.meta->>'zohoId' AS z, t.status, t.title, t.description, t.remarks,
+                 t.due_at, t.assignee_id, t.related_investor_id, t.meta->>'zohoStatus' AS zoho_status,
+                 (t.deleted_at IS NOT NULL) AS deleted,
+                 EXISTS (SELECT 1 FROM audit_log a
+                          WHERE a.tenant_id = t.tenant_id AND a.entity_type = 'task' AND a.entity_id = t.id
+                            AND a.action IN ('task.update', 'task.bulk_delete', 'task.restore')) AS edited
+            FROM tasks t WHERE t.tenant_id = ${actor.tenantId}::uuid AND t.meta ? 'zohoTask'
+        `)).rows as Existing[]).map((r) => [r.z, r])
       );
+      const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : "");
       const rows: Array<typeof tasks.$inferInsert> = [];
       for (const m of mapped) {
         if (!m.zohoId) { skip("No Zoho id"); continue; }
-        if (done.has(m.zohoId)) { result.already++; continue; }
+        const had = existing.get(m.zohoId);
+        if (had && (had.deleted || had.edited)) {
+          result.already++;
+          count(had.deleted ? "Deleted in the CRM — kept as is" : "Changed in the CRM — kept as is");
+          continue;
+        }
         const client = m.clientZohoId ? clientOf.get(m.clientZohoId) : undefined;
         const lead = m.leadZohoId ? leadOf.get(m.leadZohoId) : undefined;
         const created = m.created ?? m.start ?? now;
         // Unfinished work older than 30 days comes in closed (the firm's choice):
         // years-old "open" Zoho tasks would otherwise sit on every dashboard as overdue.
-        const stale = (m.status === "open" || m.status === "in_progress") && now.getTime() - created.getTime() > 30 * DAY;
+        const due = m.end ?? m.start ?? created;
+        const unfinished = m.status === "open" || m.status === "in_progress";
+        const stale = unfinished && now.getTime() - (byDue ? due : created).getTime() > 30 * DAY;
+        // A reminder still ahead (or due in the last 30 days) behaves like every other task.
+        const live = byDue && unfinished && !stale;
         const status = stale ? "cancelled" : m.status;
         const finished = status === "completed" || status === "cancelled";
         const remarks = stale ? [`Closed at the move from Zoho — it was "${m.statusText || "no status"}" there`, m.remarks].filter(Boolean).join(" · ") : m.remarks;
-        count(stale ? `${m.statusText || "(blank)"}, older than 30 days → closed` : `${m.statusText || "(blank)"} → ${status.replace("_", " ")}`);
-        if (m.clientZohoId && !client) count("Client not found (kept, unlinked)");
-        rows.push({
+        if (!had) {
+          count(stale ? `${m.statusText || "(blank)"}, older than 30 days → closed` : `${m.statusText || "(blank)"} → ${status.replace("_", " ")}`);
+          if (m.clientZohoId && !client) count("Client not found (kept, unlinked)");
+        }
+        const row = {
           tenantId: actor.tenantId,
           subjectType: client ? "investor" : lead ? "lead" : "internal",
           subjectId: client?.id ?? lead?.id ?? null,
@@ -301,8 +342,8 @@ export async function importZohoModule(
           startedAt: m.status === "open" ? null : m.start ?? created,
           completedAt: finished ? m.end ?? m.start ?? created : null,
           remindAt: null,
-          reminderFiredAt: finished ? null : now,
-          overdueNotifiedAt: finished ? null : now,
+          reminderFiredAt: finished || (live && due.getTime() > now.getTime()) ? null : now,
+          overdueNotifiedAt: finished || (live && due.getTime() > now.getTime()) ? null : now,
           meta: {
             ...m.meta,
             ...(m.clientZohoId && !client ? { zohoClient: m.clientName } : {}),
@@ -312,8 +353,37 @@ export async function importZohoModule(
           tags: ["zoho"],
           createdAt: created,
           updatedAt: now,
-        } as any);
-        result.created++;
+        };
+        if (!had) {
+          rows.push(row as any);
+          result.created++;
+          continue;
+        }
+        const changed =
+          had.status !== row.status || had.title !== row.title || (had.description ?? null) !== (row.description ?? null) ||
+          (had.remarks ?? null) !== (row.remarks ?? null) || iso(had.due_at) !== iso(row.dueAt) ||
+          had.assignee_id !== row.assigneeId || (had.related_investor_id ?? null) !== (row.relatedInvestorId ?? null) ||
+          (had.zoho_status ?? null) !== (m.statusText || null);
+        if (!changed) { result.already++; continue; }
+        count(had.status !== row.status ? `Refreshed: ${had.status.replace("_", " ")} → ${status.replace("_", " ")}` : "Refreshed: details changed in Zoho");
+        // Quiet, like the import: no event, no notification; a finished task stays finished.
+        await tx.execute(sql`
+          UPDATE tasks SET
+                 subject_type = ${row.subjectType}, subject_id = ${row.subjectId}::uuid,
+                 related_investor_id = ${row.relatedInvestorId}::uuid, related_lead_id = ${row.relatedLeadId}::uuid,
+                 department = ${row.department}, title = ${row.title}, description = ${row.description},
+                 remarks = ${row.remarks}, priority = ${row.priority}, status = ${row.status},
+                 assignee_id = ${row.assigneeId}::uuid,
+                 due_at = ${row.dueAt ? iso(row.dueAt) : null}::timestamptz,
+                 started_at = ${row.startedAt ? iso(row.startedAt) : null}::timestamptz,
+                 completed_at = ${row.completedAt ? iso(row.completedAt) : null}::timestamptz,
+                 reminder_fired_at = ${row.reminderFiredAt ? iso(row.reminderFiredAt) : null}::timestamptz,
+                 overdue_notified_at = ${row.overdueNotifiedAt ? iso(row.overdueNotifiedAt) : null}::timestamptz,
+                 meta = COALESCE(meta, '{}'::jsonb) || ${JSON.stringify(row.meta)}::jsonb,
+                 updated_at = now()
+           WHERE tenant_id = ${actor.tenantId}::uuid AND id = ${had.id}::uuid
+        `);
+        result.updated++;
       }
       await insertAll(tasks, rows);
     }
@@ -404,6 +474,67 @@ export async function importZohoModule(
       await insertAll(sipRejections, rows);
     }
 
+    if (module === "SIP_Reject") {
+      // Every rejected debit, recovered ("Purchase done") or pending, keyed by
+      // the subform row id so a re-sync updates status / remarks instead of
+      // duplicating. Owner = the person responsible (the firm's sheet groups by
+      // it). Stamped escalated: no alert flood for months-old rejections.
+      const lines = records.flatMap(mapSipReject);
+      for (const m of lines) noteOwner(m.owner);
+      finishOwners();
+      const existing = new Map(
+        ((await tx.execute(sql`
+          SELECT id, dedup_key FROM sip_rejections WHERE tenant_id = ${actor.tenantId}::uuid AND dedup_key LIKE 'zoho-sr:%'
+        `)).rows as Array<{ id: string; dedup_key: string }>).map((r) => [r.dedup_key, r.id])
+      );
+      const inserts: Array<typeof sipRejections.$inferInsert> = [];
+      const updates: Array<{ id: string; d: string; a: string; s: string; rd: string | null; rm: string | null; sc: string | null; re: string | null; rs: string }> = [];
+      for (const m of lines) {
+        const client = clientOf.get(m.clientZohoId);
+        if (!client) { skip("Client not in the CRM"); continue; }
+        if (!m.date) { skip("No date"); continue; }
+        if (!(m.amount > 0)) { skip("No amount"); continue; }
+        const key = `zoho-sr:${m.zohoId}`;
+        const status = m.purchaseDone ? "recovered" : "pending";
+        const rm = userId(m.owner) ?? client.rm_id;
+        const reason = m.reason || "Rejected (Zoho SIP Reject)";
+        count(m.date.slice(0, 7));
+        const id = existing.get(key);
+        if (id) {
+          updates.push({ id, d: m.date, a: String(m.amount), s: status, rd: m.purchaseDone ? m.date : null, rm, sc: m.scheme, re: m.remarks || null, rs: reason });
+          result.updated++;
+          continue;
+        }
+        inserts.push({
+          tenantId: actor.tenantId,
+          investorId: client.id,
+          rejectionDate: m.date,
+          rejectionAmount: String(m.amount),
+          rejectionReason: reason,
+          schemeName: m.scheme,
+          assignedRmId: rm,
+          recoveryStatus: status,
+          recoveryDate: m.purchaseDone ? m.date : null,
+          statusChangedAt: now,
+          escalatedAt: now,
+          remarks: m.remarks || null,
+          dedupKey: key,
+        } as any);
+        result.created++;
+      }
+      await insertAll(sipRejections, inserts);
+      for (let i = 0; i < updates.length; i += 500) {
+        await tx.execute(sql`
+          UPDATE sip_rejections r SET rejection_date = v.d, rejection_amount = v.a, recovery_status = v.s, recovery_date = v.rd,
+                 assigned_rm_id = v.rm, scheme_name = v.sc, remarks = v.re, rejection_reason = v.rs, updated_at = now()
+            FROM jsonb_to_recordset(${JSON.stringify(updates.slice(i, i + 500))}::jsonb)
+                 AS v(id uuid, d date, a numeric, s text, rd date, rm uuid, sc text, re text, rs text)
+           WHERE r.id = v.id AND r.tenant_id = ${actor.tenantId}::uuid
+        `);
+      }
+      result.notes.push(`${lines.length} rejected debits in the file: ${inserts.length} added, ${updates.length} refreshed from Zoho.`);
+    }
+
     if (module === "Purchase_and_Redempti_01") {
       // Restore Zoho's own Type and Purchase/Redemption onto the imported lines
       // (the Scheme Master mapping re-derived asset_class from the category).
@@ -481,6 +612,24 @@ export async function importZohoModule(
         count(m.period.slice(0, 4));
       }
       result.notes.push(`${months.length} months of brokerage; a month already in the CRM takes Zoho's total.`);
+      // The Equity desk keeps each trading day (0282): store Zoho's days by record
+      // id, then every touched month is re-summed from its days — the same total.
+      const dayRows = records
+        .map((r) => {
+          const d = zIsoDate(r.Date);
+          const id = zId(r.id ?? r.Record_Id ?? r["Record Id"]);
+          const active = Number(zCell(r.Name).replace(/[^0-9.]/g, ""));
+          return d && id
+            ? { zohoId: id, tradeDate: d, brokerage: num(r.Brokerge_Amount), turnover: zCell(r.Turn_Over) ? num(r.Turn_Over) : null, activeClients: zCell(r.Name) && Number.isFinite(active) ? Math.round(active) : null }
+            : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      if (dayRows.length) {
+        const d = await upsertZohoBrokerageDays(tx, actor.tenantId, dayRows);
+        result.notes.push(`${d.inserted} trading days added and ${d.updated} updated on the Equity desk.`);
+      } else if (records.length) {
+        result.notes.push("No Zoho record ids in the file, so the trading days were not stored — only the month totals.");
+      }
     }
 
     result.skippedByReason = [...skipped.entries()].map(([reason, c]) => ({ reason, count: c })).sort((a, b) => b.count - a.count);

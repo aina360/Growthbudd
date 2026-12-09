@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { queuedPost, queuedPatch } from "../../lib/offlineQueue";
 import type { Tone } from "../../theme";
+import { normalizeActivities, normalizeActivity, normalizeActivityList } from "./normalize";
 
 export interface Activity {
   id: string;
@@ -31,7 +32,8 @@ export interface Activity {
   [key: string]: any;
 }
 
-export interface ActivityStats { total: number; calls_today: number; visits_week: number; followups_due: number }
+/** A count the server did not send is null ("—"), not zero. */
+export interface ActivityStats { total: number | null; calls_today: number | null; visits_week: number | null; followups_due: number | null }
 
 export interface ActivityFilters {
   q?: string;
@@ -57,6 +59,7 @@ export function useActivities(filters: ActivityFilters = {}) {
       status: filters.status || undefined,
       needsNotes: filters.needsNotes || undefined,
     }),
+    select: normalizeActivityList,
   });
 }
 
@@ -65,6 +68,7 @@ export function useActivity(id: string) {
   return useQuery({
     queryKey: ["activity", id],
     queryFn: () => api.get<Activity>(`/api/activities/${id}`),
+    select: normalizeActivity,
     enabled: !!id,
   });
 }
@@ -73,7 +77,8 @@ export function useActivity(id: string) {
 export function useActivityTimeline(subjectType?: string | null, subjectId?: string | null) {
   return useQuery({
     queryKey: ["activity-timeline", subjectType, subjectId],
-    queryFn: () => api.get<{ activities: Activity[] }>("/api/activities", { subjectType: subjectType || undefined, subjectId: subjectId || undefined }).then((r) => r.activities),
+    queryFn: () => api.get<{ activities: Activity[] }>("/api/activities", { subjectType: subjectType || undefined, subjectId: subjectId || undefined }).then((r) => r?.activities ?? []),
+    select: normalizeActivities,
     enabled: !!subjectType && !!subjectId,
     staleTime: 30_000,
   });
@@ -123,7 +128,7 @@ export const ACTIVITY_KINDS: { value: string; label: string; icon: string; tone:
   { value: "sms", label: "SMS", icon: "message-square", tone: "neutral" },
   { value: "other", label: "Other", icon: "activity", tone: "neutral" },
 ];
-export const kindMeta = (k?: string | null) => ACTIVITY_KINDS.find((x) => x.value === k) ?? { value: k ?? "", label: k ? k.replace(/_/g, " ") : "—", icon: "activity", tone: "neutral" as Tone };
+export const kindMeta = (k?: string | null) => ACTIVITY_KINDS.find((x) => x.value === k) ?? { value: k ?? "", label: typeof k === "string" && k ? k.replace(/_/g, " ") : "Activity", icon: "activity", tone: "neutral" as Tone };
 
 export const ACTIVITY_DIRECTIONS = [
   { value: "outbound", label: "Outbound" },
@@ -141,5 +146,5 @@ export const ACTIVITY_OUTCOMES: { value: string; label: string; tone: Tone }[] =
 ];
 export const outcomeBadge = (s?: string | null): { label: string; tone: Tone } => {
   const o = ACTIVITY_OUTCOMES.find((x) => x.value === s);
-  return o ? { label: o.label, tone: o.tone } : { label: s ? s.replace(/_/g, " ") : "", tone: "neutral" };
+  return o ? { label: o.label, tone: o.tone } : { label: typeof s === "string" && s ? s.replace(/_/g, " ") : "", tone: "neutral" };
 };

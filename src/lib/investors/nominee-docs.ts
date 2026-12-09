@@ -17,9 +17,11 @@ export async function registerNomineePanDocs(
   tenantId: string,
   investorId: string,
   nominees: Nominee[] | undefined,
-  uploadedByUserId: string
+  uploadedByUserId: string,
+  /** A firm whose nominee form asks for an Identity Number and one document, not a PAN. */
+  identityNumber = false
 ): Promise<void> {
-  const withDocs = (nominees ?? []).filter((n) => n.panDocKey);
+  const withDocs = (nominees ?? []).filter((n) => n.panDocKey || n.aadhaarDocKey);
   if (!withDocs.length) return;
 
   const existing = await tx
@@ -35,22 +37,42 @@ export async function registerNomineePanDocs(
   const have = new Set<string>(existing.map((r: any) => r.key).filter(Boolean));
 
   for (const n of withDocs) {
-    const key = n.panDocKey!;
-    if (have.has(key)) continue;
-    await tx.insert(complianceDocuments).values({
-      id: uuid(),
-      tenantId,
-      category: "other",
-      name: `Nominee PAN — ${n.name?.trim() || "nominee"}`,
-      description: n.pan ? `Nominee PAN: ${n.pan}` : "Nominee PAN document",
-      storageKey: key,
-      mimeType: n.panDocMime ?? null,
-      sizeBytes: n.panDocSize != null ? String(n.panDocSize) : null,
-      relatedEntityType: "investor",
-      relatedEntityId: investorId,
-      tags: ["client", "nominee"],
-      uploadedByUserId,
-    } as any);
-    have.add(key);
+    const who = n.name?.trim() || "nominee";
+    const files = [
+      {
+        key: n.panDocKey,
+        kind: identityNumber ? "document" : "PAN",
+        detail: identityNumber
+          ? n.pan ? `Nominee ${n.idType ? `${n.idType} number` : "identity number"}: ${n.pan}` : "Nominee document"
+          : n.pan ? `Nominee PAN: ${n.pan}` : "Nominee PAN document",
+        mime: n.panDocMime,
+        size: n.panDocSize,
+      },
+      {
+        key: n.aadhaarDocKey,
+        kind: "Aadhaar",
+        detail: n.aadhaarLast4 ? `Nominee Aadhaar: XXXX XXXX ${n.aadhaarLast4}` : "Nominee Aadhaar document",
+        mime: n.aadhaarDocMime,
+        size: n.aadhaarDocSize,
+      },
+    ];
+    for (const f of files) {
+      if (!f.key || have.has(f.key)) continue;
+      await tx.insert(complianceDocuments).values({
+        id: uuid(),
+        tenantId,
+        category: "other",
+        name: `Nominee ${f.kind} — ${who}`,
+        description: f.detail,
+        storageKey: f.key,
+        mimeType: f.mime ?? null,
+        sizeBytes: f.size != null ? String(f.size) : null,
+        relatedEntityType: "investor",
+        relatedEntityId: investorId,
+        tags: ["client", "nominee"],
+        uploadedByUserId,
+      } as any);
+      have.add(f.key);
+    }
   }
 }

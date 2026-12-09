@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { Screen } from "../../src/components/ui/Screen";
 import { Card } from "../../src/components/ui/Card";
 import { Text } from "../../src/components/ui/Text";
@@ -10,9 +10,9 @@ import { useOfflineQueue, editableQueueFields, type QueuedWrite } from "../../sr
 import { confirmDelete } from "../../src/lib/confirm";
 import { toast } from "../../src/lib/toast";
 import { spacing } from "../../src/theme/tokens";
+import { fmtDateTime } from "../../src/lib/format";
 
 export default function SyncScreen() {
-  const router = useRouter();
   const [editing, setEditing] = React.useState<QueuedWrite | null>(null);
   const [fields, setFields] = React.useState<Record<string, string>>({});
   const [expanded, setExpanded] = React.useState<string | null>(null);
@@ -22,16 +22,16 @@ export default function SyncScreen() {
     <Stack.Screen options={{ headerShown: true, title: "Sync" }} />
     <Screen padded scroll contentStyle={{ paddingVertical: spacing.lg, gap: spacing.md }}>
       <Text variant="title">{items.length} saved {items.length === 1 ? "change" : "changes"}</Text>
-      <Text tone="muted">These changes belong to this account. They remain on this device until the server confirms they were saved. Failed changes need your review.</Text>
+      <Text tone="muted">Kept on this phone until the CRM confirms them.</Text>
       {storageError ? <Text tone="danger">{storageError}</Text> : null}
       {legacyPending ? <Text tone="muted">This device has changes from an older app version without an account identity. They are preserved and will not sync automatically. Contact your administrator for recovery.</Text> : null}
-      <Button label={flushing ? "Syncing…" : "Sync now"} disabled={flushing} onPress={() => run(flush)} />
+      {items.length ? <Button label={flushing ? "Syncing…" : "Sync now"} disabled={flushing} onPress={() => run(flush)} /> : null}
       {items.map((item) => <Card key={item.id} style={{ gap: spacing.sm }}>
-        <Text variant="label">{item.label}</Text>
-        <Text variant="caption" tone="muted">{new Date(item.at).toLocaleString()} · {item.status === "failed" ? "Needs review" : item.attempts ? "Waiting to retry" : "Pending"}</Text>
-        {item.error ? <Text tone="danger">{item.error}</Text> : null}
+        <Text variant="label">{typeof item.label === "string" && item.label ? item.label : "Saved change"}</Text>
+        <Text variant="caption" tone="muted">{fmtDateTime(item.at)} · {item.status === "failed" ? "Needs review" : item.attempts ? "Waiting to retry" : "Pending"}</Text>
+        {item.error ? <Text tone="danger">{String(item.error)}</Text> : null}
         <Button label={expanded === item.id ? "Hide saved details" : "Inspect saved details"} variant="ghost" onPress={() => setExpanded(expanded === item.id ? null : item.id)} />
-        {expanded === item.id ? <View style={{ gap: spacing.xs }}>{Object.entries((item.body ?? {}) as Record<string, unknown>).filter(([key, value]) => ["name", "phone", "email", "subject", "notes", "note", "status", "nextFollowUpAt", "occurredAt"].includes(key) && value != null).map(([key, value]) => <Text selectable key={key} variant="caption">{key.replace(/([A-Z])/g, " $1")}: {String(value)}</Text>)}</View> : null}
+        {expanded === item.id ? <View style={{ gap: spacing.xs }}>{Object.entries((item.body ?? {}) as Record<string, unknown>).filter(([key, value]) => ["name", "phone", "email", "subject", "notes", "note", "status", "nextFollowUpAt", "occurredAt"].includes(key) && value != null).map(([key, value]) => <Text selectable key={key} variant="caption">{key.replace(/([A-Z])/g, " $1")}: {typeof value === "object" ? JSON.stringify(value) : String(value)}</Text>)}</View> : null}
         {editableQueueFields(item).length ? <Button label="Correct details" variant="secondary" disabled={flushing} onPress={() => { setEditing(item); setFields(Object.fromEntries(editableQueueFields(item).map(k => [k, String((item.body as Record<string, unknown>)[k] ?? "")]))); }} /> : null}
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           <Button label="Retry" variant="secondary" disabled={flushing} onPress={() => run(() => retry(item.id))} />
@@ -39,7 +39,6 @@ export default function SyncScreen() {
         </View>
       </Card>)}
       {!items.length ? <Text tone="muted">No changes waiting to sync.</Text> : null}
-      <Button label="Back" variant="secondary" onPress={() => router.back()} />
     </Screen>
     <BottomSheet visible={!!editing} onClose={() => { if (!flushing) setEditing(null); }} title="Correct rejected details">
       {Object.entries(fields).map(([key, value]) => <TextField key={key} label={key.charAt(0).toUpperCase() + key.slice(1)} value={value} onChangeText={v => setFields(f => ({ ...f, [key]: v }))} multiline={["notes", "note"].includes(key)} />)}

@@ -9,11 +9,12 @@
  *    reached from that proposal's versions, never counted twice.
  *  - Each row opens the proposal; the PDF button downloads the document the
  *    client receives.
+ *  - ?leadId= (a lead journey's "Open proposals") lists that lead's only.
  */
 
 import React from "react";
 import { View, Pressable, ScrollView, StyleSheet, ActivityIndicator, Alert } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { Feather } from "@expo/vector-icons";
 import { Card } from "../../../../src/components/ui/Card";
@@ -25,7 +26,7 @@ import { Segmented } from "../../../../src/components/ui/Segmented";
 import { SearchBar } from "../../../../src/components/ui/SearchBar";
 import { BottomSheet } from "../../../../src/components/ui/BottomSheet";
 import { FAB } from "../../../../src/components/ui/FAB";
-import { ErrorState } from "../../../../src/components/states";
+import { ErrorState, EmptyState, SearchEmptyState } from "../../../../src/components/states";
 import { useMe, hasCap } from "../../../../src/api/me";
 import { api } from "../../../../src/api/client";
 import { useTeam } from "../../../../src/features/team/api";
@@ -36,10 +37,13 @@ import { toast } from "../../../../src/lib/toast";
 import { inr, fmtDate, titleCase } from "../../../../src/lib/format";
 import { spacing, palette, radius, fontWeight } from "../../../../src/theme/tokens";
 
-/** The IST calendar day of a moment, YYYY-MM-DD. */
-const istDay = (d: string | number | Date) => new Date(new Date(d).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
+/** The IST calendar day of a moment, YYYY-MM-DD ("" when it is not a date — never a throw). */
+const istDay = (d: string | number | Date) => {
+  const t = new Date(d).getTime();
+  return Number.isFinite(t) ? new Date(t + 5.5 * 3600e3).toISOString().slice(0, 10) : "";
+};
 /** Past its valid-till date on the IST calendar: valid till the 25th is valid all of the 25th. */
-const past = (p: Proposal) => !!p.validUntil && istDay(p.validUntil) < istDay(Date.now());
+const past = (p: Proposal) => { const day = p.validUntil ? istDay(p.validUntil) : ""; return !!day && day < istDay(Date.now()); };
 const OPEN = ["draft", "ready", "sent", "viewed", "changes_requested"];
 
 const TABS: Array<{ key: string; label: string; match: (p: Proposal) => boolean }> = [
@@ -65,9 +69,10 @@ const WEEK_MS = 7 * 864e5;
 
 /** Within a week either side, how long; further out, the valid-till date itself. */
 function validTill(p: Proposal): string {
-  if (!p.validUntil) return "—";
+  const day = p.validUntil ? istDay(p.validUntil) : "";
+  if (!day) return "—";
   // The moment it stops being valid: midnight IST after its last valid day.
-  const lapses = new Date(`${istDay(p.validUntil)}T00:00:00+05:30`).getTime() + 864e5;
+  const lapses = new Date(`${day}T00:00:00+05:30`).getTime() + 864e5;
   const diff = lapses - Date.now();
   if (Math.abs(diff) >= WEEK_MS) return `Valid till ${fmtDate(p.validUntil)}`;
   const d = Math.floor(Math.abs(diff) / 864e5), h = Math.floor(Math.abs(diff) / 3600e3);
@@ -77,7 +82,9 @@ function validTill(p: Proposal): string {
 
 export default function ProposalsList() {
   const router = useRouter();
-  const { data, isLoading, isError, isRefetching, refetch } = useProposals();
+  const params = useLocalSearchParams<{ leadId?: string }>();
+  const [leadId, setLeadId] = React.useState<string | null>(typeof params.leadId === "string" && params.leadId ? params.leadId : null);
+  const { data, isLoading, isError, error, isRefetching, refetch } = useProposals();
   const { data: me } = useMe();
   const team = useTeam();
   const refresh = useRefreshProposals();
@@ -95,14 +102,25 @@ export default function ProposalsList() {
 
   const term = q.trim().toLowerCase();
   const current = (data ?? []).filter((p) => p.status !== "superseded")
+    .filter((p) => !leadId || p.leadId === leadId)
     .filter((p) => !term || [p.proposalNumber, p.title, p.recipientName].some((s) => String(s ?? "").toLowerCase().includes(term)));
   const counts = Object.fromEntries(TABS.map((t) => [t.key, current.filter(t.match).length])) as Record<string, number>;
   const active = TABS.find((t) => t.key === tab)!;
+  const leadName = leadId ? current.find((p) => p.recipientName)?.recipientName ?? "this lead" : null;
+  // One lead's proposals have usually gone out: open on the first tab holding any.
+  const tabPicked = React.useRef(false);
+  React.useEffect(() => {
+    if (!leadId || tabPicked.current || !data) return;
+    tabPicked.current = true;
+    if (!counts[tab]) { const first = TABS.find((t) => counts[t.key] > 0); if (first) setTab(first.key); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leadId, data]);
+  const at = (p: Proposal) => { const t = new Date(p.createdAt).getTime(); return Number.isFinite(t) ? t : 0; };
   const rows = current.filter(active.match).sort((a, b) =>
-    sort === "created_asc" ? +new Date(a.createdAt) - +new Date(b.createdAt)
+    sort === "created_asc" ? at(a) - at(b)
       : sort === "invest_desc" ? num(b.totalInvestment) - num(a.totalInvestment)
         : sort === "invest_asc" ? num(a.totalInvestment) - num(b.totalInvestment)
-          : +new Date(b.createdAt) - +new Date(a.createdAt));
+          : at(b) - at(a));
   const boardRows = current.filter((p) => !["rejected", "expired"].includes(p.status));
   const bt = boardTotals(boardRows);
   const anyProposal = (data ?? []).some((p) => p.status !== "superseded");
@@ -139,6 +157,12 @@ export default function ProposalsList() {
           </Pressable>
         ) : null}
       </View>
+      {leadId ? (
+        <Pressable onPress={() => setLeadId(null)} style={[styles.tab, { alignSelf: "flex-start" }]} accessibilityRole="button" accessibilityLabel="Show every proposal">
+          <Text variant="label" style={{ color: palette.ink70, fontWeight: fontWeight.semibold }}>For {leadName}</Text>
+          <Feather name="x" size={14} color={palette.muted} />
+        </Pressable>
+      ) : null}
       {view === "list" ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
           {TABS.map((t) => {
@@ -154,20 +178,15 @@ export default function ProposalsList() {
         </ScrollView>
       ) : (
         <Text variant="caption" tone="muted">
-          {bt.count} proposal{bt.count === 1 ? "" : "s"} sent · {bt.proposed > 0 ? lakhs(bt.proposed) : "₹0"} proposed · <Text variant="caption" style={{ color: palette.ink, fontWeight: fontWeight.semibold }}>{bt.executed > 0 ? lakhs(bt.executed) : "₹0"} executed</Text> (first-year values: a year of SIPs plus one-time money)
+          {bt.count} proposal{bt.count === 1 ? "" : "s"} sent · {bt.proposed > 0 ? lakhs(bt.proposed) : "—"} proposed · <Text variant="caption" style={{ color: palette.ink, fontWeight: fontWeight.semibold }}>{bt.executed > 0 ? lakhs(bt.executed) : "—"} executed</Text> (first year)
         </Text>
       )}
     </View>
   );
 
-  const empty = !anyProposal ? (
-    <View style={{ alignItems: "center", marginTop: spacing["2xl"], paddingHorizontal: spacing.lg }}>
-      <Feather name="file-text" size={28} color={palette.faint} />
-      <Text variant="body" style={{ marginTop: spacing.sm, fontWeight: fontWeight.semibold, color: palette.ink }}>No proposals yet.</Text>
-      {canCreate ? <Text variant="caption" tone="muted" center style={{ marginTop: spacing.xs }}>Tap New proposal to build a branded MF / Insurance / PMS / AIF proposal you can download as a PDF and send to a client.</Text> : null}
-    </View>
-  ) : (
-    <Text variant="body" tone="muted" center style={{ marginTop: spacing["2xl"] }}>No {active.label.toLowerCase()} proposals{term ? " match this search" : ""}.</Text>
+  const empty = term ? <SearchEmptyState query={term} /> : (
+    <EmptyState icon="file-text" title={anyProposal ? `No ${active.label.toLowerCase()} proposals` : "No proposals yet"}
+      actionLabel={canCreate ? "New proposal" : undefined} onAction={canCreate ? () => router.push("/m/proposals/new" as any) : undefined} />
   );
 
   return (
@@ -176,7 +195,9 @@ export default function ProposalsList() {
       {isLoading ? (
         <View style={{ padding: spacing.lg }}>{controls}<Skeleton width="100%" height={88} /><Skeleton width="100%" height={88} style={{ marginTop: spacing.sm }} /></View>
       ) : isError ? (
-        <ErrorState message="Couldn't load proposals." onRetry={() => refetch()} />
+        (error as any)?.status === 403
+          ? <ErrorState message="You don't have access to proposals." />
+          : <ErrorState message="Couldn't load proposals." onRetry={() => refetch()} />
       ) : view === "board" ? (
         <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}>
           {controls}

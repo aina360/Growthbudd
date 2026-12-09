@@ -8,7 +8,13 @@
  *               action item still without a task, and the next review.
  *   no_show   — a re-engage task for the RM, due tomorrow.
  *
- * The caller has already written the meeting's new status.
+ * The caller has already written the meeting's new status — or has just
+ * inserted the meeting as completed (a meeting logged after it happened, from
+ * the New meeting form or the Excel import): the same automations apply.
+ *
+ * Review dates only move FORWARD: completing (or logging) a meeting older than
+ * the client's last review leaves their review dates as they are, and books
+ * no "next review" from that old date.
  */
 
 import { v4 as uuid } from "uuid";
@@ -16,11 +22,14 @@ import { eq, and, sql } from "drizzle-orm";
 import { propagateReviewToFamily, stampFamilyReview, type FamilyPropagationResult } from "@/lib/reviews/family-propagation";
 import { recomputeFamilyHealth } from "@/lib/families/health-persist";
 import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-advance";
-import { computeNextReview } from "@/lib/investors/review-cadence";
+import { computeNextReview, type ReviewFrequency } from "@/lib/investors/review-cadence";
 import { formatDate } from "@/lib/format";
 import { onOpportunityMeetingCompleted } from "@/lib/opportunities/steps";
-import { reviewMeetings, investors, tasks } from "@/db/schema";
+import { reviewMeetings, investors, tasks, families } from "@/db/schema";
+import { nextFamilyReview } from "@/lib/families/cadence";
 import type { ActionItemIn } from "./sync";
+import { meetingTaskSubject } from "./subject";
+import { getClientHealth } from "@/lib/metrics/health";
 
 type Tx = any;
 type MeetingRow = typeof reviewMeetings.$inferSelect;
@@ -43,40 +52,50 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   const id = before.id;
   // Link spawned tasks to whichever party this meeting is about — a lead
   // meeting must NOT create investor-typed tasks with a null subjectId.
-  const taskSubjectType: "investor" | "lead" = before.leadId ? "lead" : "investor";
-  const taskSubjectId = before.leadId ?? before.investorId;
+  const subject = meetingTaskSubject(before);
   // Next review date: an explicit one from the form wins; otherwise derive
   // it from THIS client's configured review cadence (preset or custom days)
   // so the reminder reflects what the RM actually set. Falls back to 180
   // days only when the client has no cadence configured.
-  let nextReviewDate = args.explicitNextReview;
-  if (!nextReviewDate) {
-    let next: Date | null = null;
-    if (before.investorId) {
-      const [iv] = await tx
-        .select({ rf: investors.reviewFrequency, rfd: investors.reviewFrequencyDays })
+  // A meeting marked done has happened by now: one completed ahead of its
+  // booked time is reviewed today, not on a future date.
+  const reviewed = new Date(Math.min(new Date(reviewedAt).getTime(), Date.now()));
+  const [iv] = before.investorId
+    ? await tx
+        .select({ rf: investors.reviewFrequency, rfd: investors.reviewFrequencyDays, last: investors.lastReviewAt })
         .from(investors)
         .where(and(eq(investors.id, before.investorId), eq(investors.tenantId, tenantId)))
-        .limit(1);
-      next = computeNextReview(new Date(reviewedAt), iv?.rf as any, iv?.rfd as any);
-    }
-    nextReviewDate = (next ?? new Date(Date.now() + 180 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
+        .limit(1)
+    : [];
+  // Is this the client's latest review? An older meeting completed late (or
+  // logged after a newer one) must not pull the last review back in time.
+  const isLatestReview = !!args.explicitNextReview || !iv?.last || new Date(iv.last).getTime() <= reviewed.getTime();
+  let nextReviewDate = args.explicitNextReview;
+  if (!nextReviewDate) {
+    const next = before.investorId ? computeNextReview(reviewed, iv?.rf as ReviewFrequency | null, iv?.rfd) : null;
+    // No cadence: 180 days from the review (it was "from today", which for a
+    // meeting logged late is not what the cadence means).
+    nextReviewDate = (next ?? new Date(reviewed.getTime() + 180 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
   }
 
   // Only update the investor's review cadence if this meeting was
   // actually with an investor. Lead-side meetings don't have a
   // review cycle (leads have a different lifecycle).
   let familyPropagation: FamilyPropagationResult | null = null;
-  if (before.investorId) {
+  if (before.investorId && isLatestReview) {
     await tx
       .update(investors)
       .set({
-        lastReviewAt: new Date(reviewedAt),
+        lastReviewAt: reviewed,
         nextReviewAt: new Date(nextReviewDate),
-        lastContactAt: new Date(),
+        // Contact: the later of what is on record and this meeting.
+        lastContactAt: sql`GREATEST(${investors.lastContactAt}, ${reviewed.toISOString()}::timestamptz)`,
         updatedAt: new Date(),
       } as any)
       .where(and(eq(investors.id, before.investorId), eq(investors.tenantId, tenantId)));
+    // The stored health score reads these dates (the Clients list sorts and
+    // filters on it): re-score now, as logging an activity does. Best-effort.
+    await rescoreHealth(tx, tenantId, before.investorId);
 
     // One sitting reviews the household. Without this, every other member
     // of the family stayed "review overdue" and the RM's due list was
@@ -86,7 +105,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
     familyPropagation = await propagateReviewToFamily(tx, {
       tenantId,
       investorId: before.investorId,
-      reviewedAt: new Date(reviewedAt),
+      reviewedAt: reviewed,
       explicitNextReview: args.explicitNextReview ?? null,
     });
   }
@@ -98,7 +117,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
     await stampFamilyReview(tx, {
       tenantId,
       familyId: reviewedFamilyId,
-      reviewedAt: new Date(reviewedAt),
+      reviewedAt: reviewed,
       explicitNextReview: args.explicitNextReview ?? null,
     });
     await recomputeFamilyHealth(tx, reviewedFamilyId);
@@ -149,8 +168,8 @@ export async function applyMeetingCompleted(tx: Tx, args: {
       id: taskId,
       tenantId,
       assigneeId: it.assigneeId ?? before.rmId ?? actorId,
-      subjectType: taskSubjectType,
-      subjectId: taskSubjectId,
+      subjectType: subject.subjectType,
+      subjectId: subject.subjectId,
       relatedInvestorId: before.investorId ?? null,
       relatedLeadId: before.leadId ?? null,
       relatedMeetingId: id,
@@ -187,7 +206,10 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   // Upcoming + fires its own T-1 reminder — unless a future review is
   // already on this client's calendar. Best-effort (savepoint) so it can
   // never fail the completion itself.
-  if (before.category === "review" && before.investorId) {
+  // Only from the client's latest review, and only for a date still ahead —
+  // an old meeting logged late must not book a "next review" in the past.
+  const nextAhead = new Date(`${nextReviewDate}T11:00:00`).getTime() > Date.now();
+  if (before.category === "review" && before.investorId && isLatestReview && nextAhead) {
     try {
       await tx.transaction(async (sp: Tx) => {
         const existing = await sp.execute(sql`
@@ -249,20 +271,21 @@ export async function applyMeetingCompleted(tx: Tx, args: {
  */
 export async function applyMeetingNoShow(tx: Tx, args: { tenantId: string; actorId: string; before: MeetingRow }) {
   const { tenantId, actorId, before } = args;
-  const reSubjectType: "investor" | "lead" = before.leadId ? "lead" : "investor";
-  const reSubjectId = before.leadId ?? before.investorId;
+  const subject = meetingTaskSubject(before);
+  // "Other": name who did not come — there is no client to call them.
+  const other = subject.subjectId ? null : before.withName ?? "the other party";
   await tx.insert(tasks).values({
     id: uuid(),
     tenantId,
     assigneeId: before.rmId ?? actorId,
-    subjectType: reSubjectType,
-    subjectId: reSubjectId,
+    subjectType: subject.subjectType,
+    subjectId: subject.subjectId,
     relatedInvestorId: before.investorId ?? null,
     relatedLeadId: before.leadId ?? null,
     relatedMeetingId: before.id,
     type: "follow_up",
-    title: "Re-engage — client missed the scheduled meeting",
-    description: "The client didn't attend. Reach out to understand why and reschedule.",
+    title: `Re-engage — ${other ?? "client"} missed the scheduled meeting`,
+    description: `${other ?? "The client"} didn't attend. Reach out to understand why and reschedule.`,
     priority: "high",
     status: "open",
     dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -283,4 +306,134 @@ export async function cancelMeetingReminders(tx: Tx, tenantId: string, meetingId
             AND id IN (${sql.join(meetingIds.map((i) => sql`${i}::uuid`), sql`, `)})
        )
   `);
+}
+
+/** Re-score a client's stored health; never fails the save it follows. */
+async function rescoreHealth(tx: Tx, tenantId: string, investorId: string): Promise<void> {
+  try {
+    await tx.transaction(async (sp: Tx) => {
+      await getClientHealth(sp, tenantId, investorId);
+    });
+  } catch {
+    /* the nightly / on-open refresh catches it */
+  }
+}
+
+/**
+ * The date of a meeting already held was corrected. When that meeting IS the
+ * client's last review (its date is what last_review_at holds), the review
+ * follows the corrected date and the next review is re-derived from the
+ * client's cadence. A review that came from somewhere else is left alone.
+ */
+export async function restampCorrectedReview(tx: Tx, args: {
+  tenantId: string;
+  investorId: string;
+  oldDate: Date;
+  newDate: Date;
+}): Promise<void> {
+  const [iv] = await tx
+    .select({ rf: investors.reviewFrequency, rfd: investors.reviewFrequencyDays, last: investors.lastReviewAt })
+    .from(investors)
+    .where(and(eq(investors.id, args.investorId), eq(investors.tenantId, args.tenantId)))
+    .limit(1);
+  if (!iv?.last || new Date(iv.last).getTime() !== args.oldDate.getTime()) return;
+  const reviewed = new Date(Math.min(args.newDate.getTime(), Date.now()));
+  const next = computeNextReview(reviewed, iv.rf as ReviewFrequency | null, iv.rfd) ?? new Date(reviewed.getTime() + 180 * 24 * 60 * 60 * 1000);
+  await tx
+    .update(investors)
+    .set({ lastReviewAt: reviewed, nextReviewAt: next, updatedAt: new Date() })
+    .where(and(eq(investors.id, args.investorId), eq(investors.tenantId, args.tenantId)));
+  await rescoreHealth(tx, args.tenantId, args.investorId);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A completed meeting undone — cancelled, deleted, or moved back off
+ * "completed" — gives back the review it recorded. Completing it moved the
+ * client's (and the household's, and the family's) last / next review; left
+ * there, a meeting logged by mistake kept the client "reviewed" forever.
+ *
+ * Only a review date this meeting could have written is touched: one between
+ * the day it was logged (a meeting marked done early is reviewed that day) and
+ * its own date. If another completed meeting of the household covers that
+ * window or later, nothing moves. Otherwise the review falls back to the
+ * latest remaining completed meeting, or to none, and the next review is
+ * worked out again from the cadence. Call with the row as it was BEFORE the
+ * change.
+ */
+export async function unwindMeetingReview(tx: Tx, tenantId: string, m: MeetingRow): Promise<void> {
+  if (m.status !== "completed" || (!m.investorId && !m.familyId)) return;
+  const md = new Date(m.meetingDate).getTime();
+  const created = m.createdAt ? new Date(m.createdAt).getTime() : md;
+  const lo = new Date(Math.min(md, created) - DAY_MS);
+  const hi = new Date(md + DAY_MS);
+
+  const [head] = m.investorId
+    ? await tx
+        .select({ familyId: investors.familyId })
+        .from(investors)
+        .where(and(eq(investors.id, m.investorId), eq(investors.tenantId, tenantId)))
+        .limit(1)
+    : [];
+  const familyId = (m.familyId ?? head?.familyId ?? null) as string | null;
+
+  const people = (await tx.execute(sql`
+    SELECT id, last_review_at, review_frequency, review_frequency_days, onboarded_at, created_at
+      FROM investors
+     WHERE tenant_id = ${tenantId}::uuid
+       AND (id = ${m.investorId ?? null}::uuid
+            ${familyId ? sql`OR (family_id = ${familyId}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL)` : sql``})
+  `)).rows as Array<{
+    id: string; last_review_at: string | null; review_frequency: string | null;
+    review_frequency_days: number | null; onboarded_at: string | null; created_at: string;
+  }>;
+  const ids = people.map((p) => p.id);
+
+  // The household's latest completed meeting other than this one.
+  const r = (await tx.execute(sql`
+    SELECT MAX(LEAST(meeting_date, now())) AS last
+      FROM review_meetings
+     WHERE tenant_id = ${tenantId}::uuid
+       AND id <> ${m.id}::uuid
+       AND status = 'completed'
+       AND (${ids.length ? sql`investor_id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql`false`}
+            ${familyId ? sql`OR family_id = ${familyId}::uuid` : sql``})
+  `)).rows[0] as { last: string | null } | undefined;
+  const remaining = r?.last ? new Date(r.last) : null;
+  if (remaining && remaining.getTime() >= lo.getTime()) return;
+
+  const inWindow = (v: string | Date | null) => {
+    if (!v) return false;
+    const t = new Date(v).getTime();
+    return t >= lo.getTime() && t <= hi.getTime();
+  };
+
+  for (const p of people) {
+    if (!inWindow(p.last_review_at)) continue;
+    const base = remaining ?? new Date(p.onboarded_at ?? p.created_at);
+    const next = computeNextReview(base, p.review_frequency as ReviewFrequency | null, p.review_frequency_days)
+      ?? new Date(base.getTime() + 180 * DAY_MS);
+    await tx
+      .update(investors)
+      .set({ lastReviewAt: remaining, nextReviewAt: next, updatedAt: new Date() } as any)
+      .where(and(eq(investors.id, p.id), eq(investors.tenantId, tenantId)));
+    await rescoreHealth(tx, tenantId, p.id);
+  }
+
+  if (familyId) {
+    const [fam] = await tx
+      .select({ rf: families.reviewFrequency, first: families.firstMeetingDate, last: families.lastReviewAt })
+      .from(families)
+      .where(and(eq(families.id, familyId), eq(families.tenantId, tenantId)))
+      .limit(1);
+    if (fam && inWindow(fam.last)) {
+      const next = nextFamilyReview({ frequency: fam.rf, firstMeeting: fam.first, lastReview: remaining, now: new Date() });
+      await tx
+        .update(families)
+        .set({ lastReviewAt: remaining, nextReviewAt: next ?? null, updatedAt: new Date() } as any)
+        .where(and(eq(families.id, familyId), eq(families.tenantId, tenantId)));
+      await recomputeFamilyHealth(tx, familyId);
+    }
+  }
 }

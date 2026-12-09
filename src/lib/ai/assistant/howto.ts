@@ -25,7 +25,7 @@ export const HOWTOS: HowTo[] = [
 3. **Risk-profile them** — [Risk Profile](/dashboard/risk-profiles) → new profile. The client confirms with an email OTP at the end and you get a signed PDF.
 4. **Share a proposal** — [Proposals](/dashboard/proposals) → build it, share it, mark it approved once they agree.
 5. **Collect documents & KYC** — request the docs; KYC must be in order before they can transact.
-6. **Convert** — on the lead, hit **Convert**. **PAN is mandatory** (you can also set segment, category and RM). This:
+6. **Convert** — on the lead, hit **Convert to client** (set segment and category; PAN can be added later). Dragging a lead to **Won** on the board asks for the PAN, except for a minor. This:
    • creates the Client from the lead's name / email / phone / city + the PAN you supply,
    • stamps the lead \`converted\` and links it to the new client,
    • fires your welcome / onboarding automations.
@@ -123,7 +123,7 @@ Ask me *"meetings this week"* or *"overdue review meetings"* any time.`,
     match: /\b(insurance|policy|policies|premium)\b/i,
     body: `**Insurance**
 
-- Add and track policies in [Insurance Policies](/dashboard/insurance) — insurer, plan, premium, sum assured and the next premium due date.
+- Add and track policies in [Life Insurance](/dashboard/insurance/life) or [General Insurance](/dashboard/insurance/general) — insurer, plan, premium, sum assured / insured and the next premium due date.
 - Claims live in [Insurance Claims](/dashboard/insurance-claims).
 - Because due dates are tracked, you can ask me *"renewals due in 30 days"* and I'll list them.`,
   },

@@ -1,19 +1,32 @@
 /**
  * POST /api/me/pay/claims — claim an expense (lib/payroll/claims.ts).
+ * GET  /api/me/pay/claims — the caller's own claims (the mobile app's list):
+ *      loadClaims with the web My pay → Expense claims page's own filter.
  * Self-service: the claim is always the caller's own (session.userId), so no
  * capability applies — listed in scripts/check-require-cap.mjs.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { reimbursementClaims } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { handleApiError, isUniqueViolation } from "@/lib/api/error-handler";
 import { CLAIM_CATEGORIES, claimDedupKey } from "@/lib/payroll/claims";
+import { loadClaims } from "@/lib/payroll/claims-list";
 
 export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const session = await requireSession();
+    const claims = await withTenant(session.tenantId, (tx) => loadClaims(tx, session.tenantId, sql`c.user_id = ${session.userId}::uuid`));
+    return NextResponse.json({ claims, categories: CLAIM_CATEGORIES });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
 
 const today = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 

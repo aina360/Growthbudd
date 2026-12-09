@@ -50,6 +50,7 @@ import { clientIds, clientsWhere, loadBookTargets, num, type BookScope, type Cli
 import { buildBookWindow } from "@/lib/dashboard/my/build-window";
 import { kpiSparks, loadMonthlySummary, loadMyKpis, loadMyTrend, loadTargetMeters, monthLabels, phaseFraction, type MyTrend } from "@/lib/dashboard/my/kpis";
 import { loadClientBook, loadDataQuality, loadReviewDesk, loadRiskDesk } from "@/lib/dashboard/my/clients";
+import { zohoImportEnabled } from "@/lib/imports/zoho/access";
 import {
   loadInsuranceView, loadLeadFunnel, loadMeetingDesk, loadMyQueries, loadMyTasks, loadProposalDesk,
   loadRedemptionWatch, loadSipHealth,
@@ -377,7 +378,7 @@ export async function MyBusinessDashboard({
 
         {/* Row 13 · §23 insurance + §26 risk; Row 14 · §27 data */}
         <Suspense fallback={<Loading order="rest" />}>
-          <RelationshipBand run={run} w={w} />
+          <RelationshipBand run={run} w={w} tenantId={session.tenantId} />
         </Suspense>
 
         {/* §28 onboarding */}
@@ -592,11 +593,13 @@ async function TasksBand({
   );
 }
 
-async function RelationshipBand({ run, w }: { run: Run; w: MyWindow }) {
+async function RelationshipBand({ run, w, tenantId }: { run: Run; w: MyWindow; tenantId: string }) {
+  // We Care (2026-12-04): Category / Profession / Company gaps count heads and individuals only — their flag.
+  const headsOnly = await zohoImportEnabled(tenantId).catch(() => false);
   const [insurance, risk, quality] = await run(async (tx) => [
     await loadInsuranceView(tx, w),
     await loadRiskDesk(tx, w),
-    await loadDataQuality(tx, w),
+    await loadDataQuality(tx, w, { headsAndIndividualsOnly: headsOnly }),
   ] as const);
   return (
     <>

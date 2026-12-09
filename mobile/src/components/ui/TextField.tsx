@@ -5,7 +5,7 @@
 
 import React from "react";
 import { View, TextInput, StyleSheet, type KeyboardTypeOptions } from "react-native";
-import { palette, radius, spacing, fontSize } from "../../theme/tokens";
+import { palette, radius, spacing, fontSize, fontScale } from "../../theme/tokens";
 import { Text } from "./Text";
 
 export function TextField({
@@ -20,6 +20,8 @@ export function TextField({
   autoCapitalize = "sentences",
   secureTextEntry,
   disabled,
+  maxLength,
+  inputRef,
 }: {
   label: string;
   value: string;
@@ -32,6 +34,10 @@ export function TextField({
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
   secureTextEntry?: boolean;
   disabled?: boolean;
+  /** Hard cap on typed characters (match the server's zod .max()). */
+  maxLength?: number;
+  /** The underlying TextInput — the form engine focuses the first field with an error. */
+  inputRef?: React.Ref<TextInput> | ((r: TextInput | null) => void);
 }) {
   return (
     <View style={{ marginBottom: spacing.lg }}>
@@ -40,17 +46,20 @@ export function TextField({
         {required ? <Text style={{ color: palette.danger }}> *</Text> : null}
       </Text>
       <TextInput
-        style={[styles.input, multiline && styles.multiline, error && { borderColor: palette.danger }]}
+        ref={inputRef as any}
+        style={[styles.input, multiline && styles.multiline, error && { borderColor: palette.danger }, disabled && { opacity: 0.6 }]}
         editable={!disabled}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={palette.faint}
+        maxFontSizeMultiplier={fontScale.text}
         multiline={multiline}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
         secureTextEntry={secureTextEntry}
+        maxLength={maxLength}
       />
       {error ? (
         <Text variant="caption" tone="danger" style={{ marginTop: 4 }}>

@@ -29,5 +29,5 @@ export async function downloadAndShare(path: string, filename: string, mimeType 
     throw new Error("Couldn't download the file. Check your connection and try again.");
   }
   if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing isn't available on this device.");
-  await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: safe, UTI: mimeType === "application/pdf" ? "com.adobe.pdf" : undefined });
+  await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: safe, UTI: mimeType === "application/pdf" ? "com.adobe.pdf" : mimeType === "text/calendar" ? "com.apple.ical.ics" : undefined });
 }

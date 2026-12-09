@@ -72,12 +72,18 @@ describe("scoped history and home", () => {
     expect((await history(new Request("https://crm.test/api/mobile/business?from=2026-02-30"))).status).toBe(400);
     expect(mocks.tenant).not.toHaveBeenCalled();
   });
-  it("keeps Branch Head home and agenda scoped to the branch", async () => {
+  it("keeps Branch Head home figures on the branch and the day plan on the person", async () => {
     mocks.session.mockResolvedValue({ tenantId: id, userId: id, branchId: branch, roles: ["branch_head"], mobile: true });
     expect((await (await home()).json()).scope).toBe("branch");
-    expect(queries().every(q => q.params.includes(branch))).toBe(true);
+    // Every figure is the branch's; only the two "has the firm any registrar data" checks are firm-wide.
+    const homeQs = queries().filter(q => !/EXISTS \(SELECT 1 FROM (folios|sips) WHERE/.test(q.sql));
+    expect(homeQs.length).toBeGreaterThan(0);
+    expect(homeQs.every(q => q.params.includes(branch))).toBe(true);
     mocks.execute.mockClear();
     expect((await (await day(new NextRequest("https://crm.test/api/dashboard/my-day?date=2026-09-30"))).json()).scope).toBe("branch");
-    expect(queries().every(q => q.params.includes(branch))).toBe(true);
+    // The plan is the viewer's own work (2026-12-05); the week's birthdays stay the branch's book.
+    const dayQs = queries();
+    expect(dayQs.every(q => q.params.includes(id))).toBe(true);
+    expect(dayQs.some(q => /birthday/.test(q.sql) && q.params.includes(branch))).toBe(true);
   });
 });

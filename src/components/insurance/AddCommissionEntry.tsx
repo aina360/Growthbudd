@@ -6,6 +6,7 @@ import { Plus, Loader2, X } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
 import { DateField } from "@/components/ui/DateField";
+import type { Segment } from "@/lib/insurance/segment";
 
 export const COMMISSION_TYPE_LABELS: Record<string, string> = {
   first_year: "First-year",
@@ -17,7 +18,10 @@ export const COMMISSION_TYPE_LABELS: Record<string, string> = {
 };
 
 /** Button + modal to record a manual commission receipt. */
-export function AddCommissionEntry() {
+export function AddCommissionEntry({ segment = null }: {
+  /** The side (Life / General) the page is on; remembered on the entry. */
+  segment?: Segment | null;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -70,6 +74,7 @@ export function AddCommissionEntry() {
           referenceNo: f.referenceNo || undefined,
           policyNumber: f.policyNumber || undefined,
           notes: f.notes || undefined,
+          segment: segment ?? undefined,
         }),
       });
       const j = await res.json().catch(() => ({}));

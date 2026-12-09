@@ -27,7 +27,7 @@ type Row = {
   status: string;
   party_name: string | null;
   party_avatar_url: string | null;
-  party_kind: "investor" | "lead" | null;
+  party_kind: "investor" | "lead" | "other" | null;
   rm_name: string | null;
 };
 
@@ -162,7 +162,7 @@ export function MeetingsKanban({ meetings }: { meetings: Row[] }) {
                               : "bg-secondary text-muted-foreground border-border"
                         }`}
                       >
-                        {m.party_kind === "lead" ? "Lead" : m.party_kind === "investor" ? "Client" : "Unlinked"}
+                        {m.party_kind === "lead" ? "Lead" : m.party_kind === "investor" ? "Client" : m.party_kind === "other" ? "Other" : "Unlinked"}
                       </span>
                     </div>
                     <div className="mt-1.5 text-xs text-muted-foreground truncate">
@@ -172,7 +172,7 @@ export function MeetingsKanban({ meetings }: { meetings: Row[] }) {
                       <span className="tabular-nums">
                         {formatDate(new Date(m.meeting_date), "dayMonth")}
                         {" · "}
-                        {new Date(m.meeting_date).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+                        {formatDate(m.meeting_date, "time")}
                       </span>
                       <span className="chip bg-secondary text-2xs">{MODE_LABEL[m.meeting_mode] ?? m.meeting_mode}</span>
                     </div>

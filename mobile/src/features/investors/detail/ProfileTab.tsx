@@ -11,9 +11,13 @@
 
 import React from "react";
 import { View, StyleSheet } from "react-native";
+import { useRouter } from "expo-router";
+import { useMe } from "../../../api/me";
+import { NOMINEE_IDENTITY_FLAG } from "../client-form";
 import { Text } from "../../../components/ui/Text";
 import { palette, radius, spacing, fontWeight } from "../../../theme/tokens";
-import { inr, fmtDate, titleCase } from "../../../lib/format";
+import { inr, fmtDate } from "../../../lib/format";
+import { asArray, asObject, numOrNull, safeTitle, textOf } from "../safe";
 import { Section, FieldRow, FieldGroup, Empty } from "./primitives";
 import {
   canNominate, clientKind, clientTypeDef, clientTypeLabel, hasAdultDetails, hasPersonalDetails, majorityDate, ownPan,
@@ -23,22 +27,30 @@ import {
 const optLabel = (list: { value: string; label: string }[], v?: string | null) => (v ? list.find((o) => o.value === v)?.label ?? v : null);
 
 export function ProfileTab({ d }: { d: any }) {
-  const i = d.investor ?? {};
-  const addr = i.address ?? {};
-  const nominees: any[] = i.nominees?.length ? i.nominees : i.nomineeName ? [{ name: i.nomineeName, relation: i.nomineeRelation, dob: i.nomineeDob }] : [];
-  const referrals: any[] = i.referrals ?? [];
-  const banks: any[] = i.bankAccounts?.length ? i.bankAccounts : i.bankName ? [{ bankName: i.bankName, accountMasked: i.bankAccountNumberMasked, ifsc: i.bankIfsc }] : [];
-  const kycData = i.kycData && typeof i.kycData === "object" ? Object.entries(i.kycData) : [];
-  const comp = d.completeness ?? {};
-  const compScore = Math.max(0, Math.min(100, Number(comp.score ?? comp.pct ?? 0)));
+  // jsonb blocks (address, nominees, referrals, bank accounts, type details)
+  // are read through asArray / asObject: an import can leave any of them in
+  // the wrong shape, and a .map on an object takes the whole screen down.
+  const i = asObject(d.investor);
+  const addr = asObject(i.address);
+  const nomineeList = asArray(i.nominees).filter((n) => typeof n === "object");
+  const nominees: any[] = nomineeList.length ? nomineeList : i.nomineeName ? [{ name: i.nomineeName, relation: i.nomineeRelation, dob: i.nomineeDob }] : [];
+  const referrals: any[] = asArray(i.referrals).filter((r) => typeof r === "object");
+  const bankList = asArray(i.bankAccounts).filter((b) => typeof b === "object");
+  const banks: any[] = bankList.length ? bankList : i.bankName ? [{ bankName: i.bankName, accountMasked: i.bankAccountNumberMasked, ifsc: i.bankIfsc }] : [];
+  const kycData = Object.entries(asObject(i.kycData));
+  const comp = asObject(d.completeness);
+  const compScore = Math.round(Math.max(0, Math.min(100, numOrNull(comp.score ?? comp.pct) ?? 0)));
   const compColor = compScore >= 90 ? palette.success : compScore >= 70 ? palette.warning : palette.danger;
-  const compMissing: string[] = (comp.missing ?? []).map((m: any) => (typeof m === "string" ? m : m?.label ?? m?.key)).filter(Boolean);
-  const type = i.investorCategory as string | undefined;
+  const compMissing: string[] = [...new Set(asArray(comp.missing).map((m: any) => (typeof m === "string" ? m : textOf(m?.label ?? m?.key))).filter(Boolean))];
+  const type = textOf(i.investorCategory) || undefined;
   const kind = clientKind(type);
-  const td = i.typeDetails ?? {};
+  const td = asObject(i.typeDetails);
   const personal = hasPersonalDetails(type);
   const adult = hasAdultDetails(type);
   const keep = (rows: [string, any, boolean?][]) => rows.filter((r) => r[2] !== false).map(([l, v]) => [l, v] as [string, any]);
+  const router = useRouter();
+  // A firm on the nominee Identity Number layout (web NomineeSection): Identity Type + Number, no Aadhaar.
+  const identity = useMe().data?.license?.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true;
 
   return (
     <View>
@@ -48,11 +60,16 @@ export function ProfileTab({ d }: { d: any }) {
         {td.nominationOptOut && nominees.length === 0 ? <Empty text="The client chose not to nominate." /> : nominees.length === 0 ? <Empty text="No nominees on record." /> : nominees.map((n, idx) => (
           <View key={idx} style={idx > 0 ? styles.sep : undefined}>
             <FieldRow label="Name" value={n.name} />
-            <FieldRow label="Relation" value={titleCase(n.relation)} />
+            <FieldRow label="Relation" value={safeTitle(n.relation)} />
             {n.dob ? <FieldRow label="DOB" value={fmtDate(n.dob)} /> : null}
             {n.mobile ? <FieldRow label="Mobile" value={n.mobile} /> : null}
-            {n.pan ? <FieldRow label="PAN" value={n.pan} /> : null}
+            {identity && n.idType ? <FieldRow label="Identity Type" value={n.idType} /> : null}
+            {n.pan ? <FieldRow label={identity ? "Identity Number" : "PAN"} value={n.pan} /> : null}
+            {!identity && n.aadhaarLast4 ? <FieldRow label="Aadhaar" value={`XXXX XXXX ${n.aadhaarLast4}`} /> : null}
             {n.sharePct != null ? <FieldRow label="Share %" value={`${n.sharePct}%`} /> : null}
+            {n.panDocKey || (!identity && n.aadhaarDocKey) ? (
+              <FieldRow label="On file" value={identity ? "Document" : [n.panDocKey ? "PAN document" : null, n.aadhaarDocKey ? "Aadhaar document" : null].filter(Boolean).join(", ")} />
+            ) : null}
           </View>
         ))}
       </Section>
@@ -65,7 +82,13 @@ export function ProfileTab({ d }: { d: any }) {
         {referrals.length === 0 ? <Empty text="No referrals recorded." /> : referrals.map((r, idx) => (
           <View key={idx} style={idx > 0 ? styles.sep : undefined}>
             <FieldRow label="Name" value={r.name} />
-            <FieldRow label="Relation" value={titleCase(r.relation)} />
+            {r.refId && (r.kind === "client" || r.kind === "lead") ? (
+              <View style={styles.refLink}>
+                <Text variant="secondary" style={{ flex: 1 }}>{r.kind === "client" ? "Client in CRM" : "Lead in CRM"}</Text>
+                <Text variant="secondary" tone="brand" onPress={() => router.push((r.kind === "client" ? `/m/investors/${r.refId}` : `/m/leads/${r.refId}`) as any)} accessibilityRole="link">Open</Text>
+              </View>
+            ) : null}
+            <FieldRow label="Relation" value={safeTitle(r.relation)} />
             {r.mobile ? <FieldRow label="Mobile" value={r.mobile} /> : null}
             {r.email ? <FieldRow label="Email" value={r.email} /> : null}
             {r.note ? <FieldRow label="Note" value={r.note} /> : null}
@@ -84,7 +107,7 @@ export function ProfileTab({ d }: { d: any }) {
           ["Name as per PAN", i.nameAsPerPan],
           ["Date of birth", fmtDate(i.dob), personal],
           ["Gender", i.gender === "M" ? "Male" : i.gender === "F" ? "Female" : i.gender === "O" ? "Other" : "—", personal],
-          ["Marital status", titleCase(i.maritalStatus), adult],
+          ["Marital status", safeTitle(i.maritalStatus), adult],
           ["Mother's name", i.motherName, personal],
           ["Place of birth", i.birthPlace, personal],
           ["Aadhaar (last 4)", i.aadhaarLast4, personal],
@@ -98,7 +121,7 @@ export function ProfileTab({ d }: { d: any }) {
           ["Email", i.email],
           ["Email belongs to", i.emailRelation],
           ["WhatsApp", i.whatsappPhone],
-          ["Address", [addr.line1, addr.city, addr.state, addr.pincode, addr.country].filter(Boolean).join(", ")],
+          ["Address", [addr.line1, addr.line2, addr.city, addr.state, addr.pincode, addr.country].map((x) => textOf(x)).filter(Boolean).join(", ")],
         ]} />
         <FieldGroup title="Profile" rows={keep([
           ["Occupation", i.occupation, adult],
@@ -114,20 +137,20 @@ export function ProfileTab({ d }: { d: any }) {
           ["Family group", d.family?.familyName ?? d.family?.headName],
         ])} />
         <FieldGroup title="Compliance" rows={keep([
-          ["KYC status", titleCase(i.kycStatus)],
-          ["Residential status", titleCase(i.residencyStatus)],
+          ["KYC status", safeTitle(i.kycStatus)],
+          ["Residential status", safeTitle(i.residencyStatus)],
           ["Tax status", i.taxStatus],
-          ["PAN–Aadhaar link", titleCase(i.panAadhaarLinkStatus), adult],
+          ["PAN–Aadhaar link", safeTitle(i.panAadhaarLinkStatus), adult],
           ["CKYC number", i.ckycNumber],
           ["KYC validated", fmtDate(i.kycValidatedAt)],
           ["KRA", i.kraName],
-          ["FATCA status", titleCase(i.fatcaStatus)],
-          ["Risk profile", kind === "minor" ? `${titleCase(i.riskProfile) || "—"} (the guardian's)` : titleCase(i.riskProfile)],
+          ["FATCA status", safeTitle(i.fatcaStatus)],
+          ["Risk profile", kind === "minor" ? `${safeTitle(i.riskProfile) || "—"} (the guardian's)` : safeTitle(i.riskProfile)],
           ["BSE UCC", i.bseUccCode],
           ["NSE CAN", i.nseCanCode],
-          ["Mandate status", titleCase(i.mandateStatus)],
+          ["Mandate status", safeTitle(i.mandateStatus)],
           ["Mandate ref", i.mandateRefNo],
-          ["Mandate amount", i.mandateAmount != null ? inr(i.mandateAmount) : null],
+          ["Mandate amount", numOrNull(i.mandateAmount) != null ? inr(i.mandateAmount) : null],
         ])} />
         {banks.length > 0 && (
           <FieldGroup title="Bank" rows={banks.flatMap((b, idx) => [
@@ -143,7 +166,7 @@ export function ProfileTab({ d }: { d: any }) {
             ["Company", i.secondHolderCompanyName],
             ["Birth place", i.secondHolderBirthPlace],
             ["Mother's name", i.secondHolderMotherName],
-            ["Marital status", titleCase(i.secondHolderMaritalStatus)],
+            ["Marital status", safeTitle(i.secondHolderMaritalStatus)],
           ]} />
         )}
         {i.notes ? (
@@ -163,7 +186,7 @@ export function ProfileTab({ d }: { d: any }) {
           <View style={styles.compTrack}><View style={[styles.compFill, { width: `${compScore}%`, backgroundColor: compColor }]} /></View>
         </View>
         <Text variant="caption" tone="muted" style={{ marginBottom: spacing.xs }}>
-          {compScore >= 90 ? "Complete" : compScore >= 70 ? "Mostly there" : "Incomplete"}{comp.total ? ` · ${comp.filled ?? 0} of ${comp.total} fields` : ""}
+          {compScore >= 90 ? "Complete" : compScore >= 70 ? "Mostly there" : "Incomplete"}{numOrNull(comp.total) ? ` · ${numOrNull(comp.filled) ?? 0} of ${numOrNull(comp.total)} fields` : ""}
         </Text>
         {compMissing.length > 0 ? (
           <View style={styles.missingWrap}>
@@ -177,17 +200,17 @@ export function ProfileTab({ d }: { d: any }) {
       {/* KYC data */}
       {kycData.length > 0 && (
         <Section title="Captured KYC data" icon="database">
-          {kycData.map(([k, v]) => <FieldRow key={k} label={titleCase(k)} value={typeof v === "object" ? JSON.stringify(v) : String(v)} />)}
+          {kycData.map(([k, v]) => <FieldRow key={k} label={safeTitle(k)} value={v == null ? null : typeof v === "object" ? JSON.stringify(v) : String(v)} />)}
         </Section>
       )}
 
       {/* Risk history */}
       <Section title="Risk profile history" icon="activity">
-        {(d.riskHistory ?? []).length === 0 ? <Empty text="No risk profile history." /> : (d.riskHistory ?? []).map((r: any, idx: number) => (
+        {asArray(d.riskHistory).length === 0 ? <Empty text="No risk profile history." /> : asArray(d.riskHistory).map((r: any, idx: number) => (
           <View key={r.id ?? idx} style={idx > 0 ? styles.sep : undefined}>
             <FieldRow label="Profiled" value={fmtDate(r.profileDate ?? r.signedAt)} />
-            <FieldRow label="Category" value={titleCase(r.finalCategory)} />
-            <FieldRow label="Score" value={r.totalScore != null ? String(r.totalScore) : "—"} />
+            <FieldRow label="Category" value={safeTitle(r.finalCategory)} />
+            <FieldRow label="Score" value={numOrNull(r.totalScore)} />
             {r.signedByName ? <FieldRow label="Signed by" value={r.signedByName} /> : null}
             {r.rmRemarks ? <FieldRow label="RM remarks" value={r.rmRemarks} /> : null}
           </View>
@@ -198,11 +221,11 @@ export function ProfileTab({ d }: { d: any }) {
 }
 
 /** The client type's own details — what the CRM's client page shows per type. */
-function TypeCard({ type, td, dob }: { type?: string; td: any; dob?: string | null }) {
+function TypeCard({ type, td, dob }: { type?: string; td: any; dob?: unknown }) {
   const kind = clientKind(type);
   const def = clientTypeDef(type);
   if (kind === "minor") {
-    const g = td.guardian ?? {};
+    const g = asObject(td.guardian);
     return (
       <Section title="Guardian" icon="shield">
         <FieldRow label="Name" value={g.name} />
@@ -211,16 +234,16 @@ function TypeCard({ type, td, dob }: { type?: string; td: any; dob?: string | nu
         <FieldRow label="Date of birth" value={fmtDate(g.dob)} />
         <FieldRow label="Mobile" value={g.mobile} />
         <FieldRow label="Email" value={g.email} />
-        <FieldRow label="Turns 18 on" value={fmtDate(majorityDate(dob))} />
+        <FieldRow label="Turns 18 on" value={fmtDate(majorityDate(typeof dob === "string" ? dob : null))} />
       </Section>
     );
   }
   if (kind === "huf") {
-    const k = td.karta ?? {};
-    const cops: any[] = td.coparceners ?? [];
+    const k = asObject(td.karta);
+    const cops: any[] = asArray(td.coparceners);
     return (
       <Section title="Karta & coparceners" icon="users">
-        <FieldRow label="Date formed" value={fmtDate(td.entity?.formedOn)} />
+        <FieldRow label="Date formed" value={fmtDate(asObject(td.entity).formedOn)} />
         <FieldRow label="Karta" value={k.name} />
         <FieldRow label="Karta's PAN" value={k.pan} />
         <FieldRow label="Karta's mobile" value={k.mobile} />
@@ -230,16 +253,16 @@ function TypeCard({ type, td, dob }: { type?: string; td: any; dob?: string | nu
     );
   }
   if (kind === "entity") {
-    const e = td.entity ?? {};
-    const sigs: any[] = td.signatories ?? [];
-    const ubos: any[] = td.ubos ?? [];
+    const e = asObject(td.entity);
+    const sigs: any[] = asArray(td.signatories);
+    const ubos: any[] = asArray(td.ubos);
     return (
       <Section title="Entity" icon="briefcase">
         <FieldRow label={def.formedLabel ?? "Date formed"} value={fmtDate(e.formedOn)} />
         <FieldRow label={def.registrationLabel ?? "Registration no."} value={e.registrationNo} />
         <FieldRow label="Place of incorporation" value={e.placeOfIncorporation} />
         <FieldRow label="Nature of business" value={e.natureOfBusiness} />
-        <FieldRow label="Net worth" value={e.netWorth != null && e.netWorth !== "" ? `${inr(e.netWorth)}${e.netWorthAsOn ? ` (as on ${fmtDate(e.netWorthAsOn)})` : ""}` : null} />
+        <FieldRow label="Net worth" value={numOrNull(e.netWorth) != null ? `${inr(e.netWorth)}${e.netWorthAsOn ? ` (as on ${fmtDate(e.netWorthAsOn)})` : ""}` : null} />
         <FieldRow label="FATCA / CRS" value={optLabel(FATCA_ENTITY_CLASSES, e.fatcaClass)} />
         {e.giin ? <FieldRow label="GIIN" value={e.giin} /> : null}
         {sigs.map((x, idx) => <FieldRow key={`s${idx}`} label={`Signatory ${idx + 1}`} value={[x.name, x.designation].filter(Boolean).join(" · ")} />)}
@@ -248,7 +271,7 @@ function TypeCard({ type, td, dob }: { type?: string; td: any; dob?: string | nu
     );
   }
   if (type === "nri") {
-    const n = td.nri ?? {};
+    const n = asObject(td.nri);
     return (
       <Section title="Overseas details" icon="globe">
         <FieldRow label="Country of residence" value={n.countryOfResidence} />
@@ -266,6 +289,7 @@ function TypeCard({ type, td, dob }: { type?: string; td: any; dob?: string | nu
 }
 
 const styles = StyleSheet.create({
+  refLink: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.lineSoft },
   missingWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   missingChip: { borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 2, backgroundColor: palette.warning + "14" },
   sep: { marginTop: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: palette.line },

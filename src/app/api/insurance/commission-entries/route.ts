@@ -16,6 +16,7 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insuranceCommissionEntries, COMMISSION_TYPES } from "@/db/schema";
+import { SEGMENTS } from "@/lib/insurance/segment";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,9 @@ const Body = z.object({
   periodLabel: z.string().max(60).optional(),
   referenceNo: z.string().max(120).optional(),
   notes: z.string().max(2000).optional(),
+  /** Recorded from the Life or General Insurance commission page. It decides the
+   *  entry's side only when no policy it names does (segment-sql.ts). */
+  segment: z.enum(SEGMENTS).optional(),
 });
 
 export async function GET() {
@@ -96,6 +100,7 @@ export async function POST(req: NextRequest) {
         periodLabel: b.periodLabel ?? null,
         referenceNo: b.referenceNo ?? null,
         notes: b.notes ?? null,
+        meta: b.segment ? { segment: b.segment } : {},
         recordedByUserId: session.userId,
       } as any);
       await recordAudit(tx, {

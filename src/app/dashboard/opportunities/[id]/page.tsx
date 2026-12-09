@@ -2,7 +2,8 @@
  * One opportunity — where its journey runs. The journey card (shared with the
  * client page) moves it on, checks the gates, records a needs analysis,
  * creates the proposal and sets the next follow-up; beside it, the details,
- * the client, the tasks it put on people's lists, and its history.
+ * the client, the tasks it put on people's lists, and its history. View
+ * Timeline lists every change to it (lib/opportunities/history.ts).
  */
 
 import Link from "next/link";
@@ -20,9 +21,12 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { OpportunityDetailsCard, OpportunityJourney } from "@/components/opportunities/OpportunityWorkspace";
+import { DeleteOpportunityButton } from "@/components/opportunities/DeleteOpportunityButton";
+import { OpportunityTimelineButton } from "@/components/opportunities/OpportunityTimelineButton";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { isPastDue } from "@/lib/tasks/due";
 
 export const dynamic = "force-dynamic";
 
@@ -83,7 +87,13 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
       <PageHeaderCard
         title={<>{o.productLabel} <span className="font-normal text-muted-foreground">— {client.name}</span></>}
         breadcrumb={[{ label: "Opportunities", href: "/dashboard/opportunities" }, { label: `${o.productLabel} — ${client.name}` }]}
-        actions={<Link href={`/dashboard/investors/${client.id}`} className={buttonClass("secondary")}>Open client</Link>}
+        actions={
+          <div className="flex items-center gap-2">
+            <OpportunityTimelineButton id={id} />
+            <Link href={`/dashboard/investors/${client.id}`} className={buttonClass("secondary")}>Open client</Link>
+            {canWork && <DeleteOpportunityButton id={id} label={`${o.productLabel} — ${client.name}`} />}
+          </div>
+        }
       >
         {o.status === "won" ? <Badge tone="success" raw>Won</Badge>
           : o.status === "lost" ? <Badge tone="neutral" raw>Lost</Badge>
@@ -145,7 +155,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
               <ul className="mt-3 divide-y divide-border/60">
                 {tasks.map((t) => {
                   const open = ["open", "in_progress", "blocked"].includes(t.status);
-                  const overdue = open && t.due_at && new Date(t.due_at).getTime() < nowMs;
+                  const overdue = open && isPastDue(t.due_at, new Date(nowMs));
                   return (
                     <li key={t.id} className="py-2 text-sm">
                       <Link href={`/dashboard/tasks/${t.id}`} className={cn("font-medium hover:underline", open ? "text-foreground" : "text-muted-foreground line-through")}>

@@ -75,6 +75,8 @@ export async function loadSifStatus(tx: Tx, fiscalYear: string): Promise<SifStat
        AND be.status IN ('confirmed','emailed')
        AND be.business_date >= ${start} AND be.business_date < ${end}
        AND bel.txn_type NOT IN ('redemption','swp','sip_stop')
+       -- A line rejected in Zoho is kept on the entry but never counts.
+       AND COALESCE(bel.type_label, '') NOT LIKE '%(rejected)'
      GROUP BY u.branch_id, u.desk_id
   `);
 

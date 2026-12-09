@@ -40,6 +40,9 @@ import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedLeadExtraKeys, leadExtraOptions, loadLeadExtra } from "@/lib/list-columns/lead-fields";
 import { leadFieldFilterConds, leadFieldFilterDefs, loadLeadFilterOptions } from "@/lib/leads/field-filters";
+import { leadChipHref, leadTeamStripEnabled } from "@/lib/leads/team-strip";
+import { teamChips, type TeamPerson } from "@/lib/team-strip";
+import { TeamStrip } from "@/components/common/TeamStrip";
 
 /**
  * Kanban columns and stage filter options — the six-step pipeline from
@@ -163,6 +166,8 @@ export default async function LeadsPage({
   const filtering = !!q || stageFilter.length > 0 || sourceFilter.length > 0 || ownerFilter.length > 0
     || branchFilter.length > 0 || includeWon || followupDue || !!createdFrom || !!createdTo
     || Object.values(qf).some(Boolean);
+  // "By team member" — the Owner / Admin of a firm with the switch.
+  const showTeam = await leadTeamStripEnabled(session);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // The whole book in scope, before any filter: tenant, not soft-deleted
@@ -207,9 +212,10 @@ export default async function LeadsPage({
     // (lib/metrics leadWhere): branch = captured in the branch or, where no
     // capture branch was recorded, owned by someone in it. Only narrows;
     // leadScopeSql above still applies.
-    if (sourceFilter.length || ownerFilter.length || branchFilter.length) {
+    // The owner (RM) half is applied last, below.
+    if (sourceFilter.length || branchFilter.length) {
       conds.push(leadWhere({
-        tenantId: session.tenantId, rmIds: ownerFilter, branchIds: branchFilter, leadSources: sourceFilter,
+        tenantId: session.tenantId, branchIds: branchFilter, leadSources: sourceFilter,
       }, "leads"));
     }
     // followup_due=1 — the dashboard's "need follow-up today" (getOpenLeads):
@@ -247,6 +253,10 @@ export default async function LeadsPage({
     if (createdFrom || createdTo) {
       conds.push(leadCreatedInSql({ from: createdFrom || "1900-01-01", to: createdTo || "9999-12-31" }, "leads"));
     }
+    // owner — the RM filter. Last, so the "By team member" counts can be taken
+    // over everything else.
+    const beforeOwner = [...conds];
+    if (ownerFilter.length) conds.push(leadWhere({ tenantId: session.tenantId, rmIds: ownerFilter }, "leads"));
 
     const whereClause: any = sql.join(conds, sql` AND `);
 
@@ -310,7 +320,25 @@ export default async function LeadsPage({
     const extraAllowed = allowedLeadExtraKeys(extraOptions);
     const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
     const extraValues: Record<string, Record<string, string>> = isTable ? await loadLeadExtra(tx, rows.map((r) => r.lead.id), extraKeys, extraAllowed) : {};
-    return { rows, rms: rmRows.rows, total, view, customDefs, filterOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
+    // Each person's count: the board's / list's own conditions, the RM filter aside.
+    let team: ReturnType<typeof teamChips> = [];
+    if (showTeam) {
+      const perPerson = await tx
+        .select({ id: leads.ownerId, n: sql<number>`count(*)::int` })
+        .from(leads)
+        .leftJoin(users, eq(users.id, leads.ownerId))
+        .where(sql.join(beforeOwner, sql` AND `) as any)
+        .groupBy(leads.ownerId);
+      const people = await tx.execute(sql`
+        SELECT id, name, CASE WHEN deleted_at IS NULL THEN status::text ELSE 'deleted' END AS status, roles
+          FROM users WHERE tenant_id = ${session.tenantId}::uuid
+      `);
+      team = teamChips(
+        people.rows as unknown as TeamPerson[],
+        new Map(perPerson.flatMap((r) => (r.id ? [[r.id, Number(r.n)] as const] : []))),
+      );
+    }
+    return { team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -475,6 +503,11 @@ export default async function LeadsPage({
       <LeadQuickFilters sources={LEAD_SOURCE_OPTIONS} rms={rmOptions} />
       </div>
 
+      {/* Not on a brand-new firm's "add your first lead" screen. */}
+      {showTeam && (data.rows.length > 0 || anyFiltering) && (
+        <TeamStrip label="Leads by team member" chips={data.team} selected={ownerFilter} hrefFor={(id) => leadChipHref(sp, id)} />
+      )}
+
       {/* Kanban — drag-and-drop enabled. Show a friendly empty-state when
           there are no leads yet AND no filters are active, so a brand-new
           tenant sees a clear "Add your first lead" path. */}
@@ -529,6 +562,7 @@ export default async function LeadsPage({
                   : null,
                 intendedAmount: r.lead.intendedAmount ?? null,
                 convertedInvestorId: r.lead.convertedInvestorId ?? null,
+                leadType: r.lead.leadType ?? null,
                 utmParams: r.lead.utmParams ?? null,
               },
               owner: r.owner ?? null,

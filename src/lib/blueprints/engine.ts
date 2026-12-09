@@ -158,6 +158,21 @@ export async function ensureInstance(tx: Tx, tenantId: string, leadId: string) {
     .limit(1);
   if (!firstStage) throw new Error("Blueprint has no stages");
 
+  // Start where the lead already is. A lead whose stage was written without
+  // the journey (an import, an older record) used to get a journey at "New"
+  // while the board showed its real stage — and the next forward-only step
+  // then pulled leads.stage back from New.
+  const [lead] = await tx.select({ stage: leads.stage }).from(leads).where(eq(leads.id, leadId)).limit(1);
+  const [atStage] = lead?.stage && lead.stage !== firstStage.stageKey
+    ? await tx
+        .select()
+        .from(blueprintStages)
+        .where(and(eq(blueprintStages.blueprintId, def.id), eq(blueprintStages.stageKey, lead.stage)))
+        .limit(1)
+    : [];
+  const startStage = atStage ?? firstStage;
+  const startDisposition = atStage ? stageDisposition(atStage.stageKey) : null;
+
   const now = new Date();
   // Race-safe create: two near-simultaneous first-touch events (e.g. the
   // lead-detail GET racing a call-outcome auto-advance) both pass the SELECT
@@ -170,8 +185,9 @@ export async function ensureInstance(tx: Tx, tenantId: string, leadId: string) {
       tenantId,
       leadId,
       blueprintId: def.id,
-      currentStageKey: firstStage.stageKey,
-      status: "in_progress",
+      currentStageKey: startStage.stageKey,
+      status: startDisposition === "completed" ? "completed" : startDisposition === "lost" ? "lost" : "in_progress",
+      ...(startDisposition === "completed" ? { completedAt: now } : {}),
       startedAt: now,
       stageEnteredAt: now,
     })
@@ -192,7 +208,7 @@ export async function ensureInstance(tx: Tx, tenantId: string, leadId: string) {
     tenantId,
     leadId,
     instanceId: inst.id,
-    stageKey: firstStage.stageKey,
+    stageKey: startStage.stageKey,
     enteredAt: now,
   });
 

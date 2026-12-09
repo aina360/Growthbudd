@@ -71,7 +71,7 @@ export function TaskRelatedEntities({ taskId, onChanged }: { taskId: string; onC
     const t = setTimeout(async () => {
       setSearching(true);
       try {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}&limit=15`);
         const j = await r.json().catch(() => ({}));
         if (cancelled) return;
         const out: Hit[] = [

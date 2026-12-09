@@ -14,16 +14,24 @@ import { handleApiError } from "@/lib/api/error-handler";
  * in anything OVERDUE (flagged `overdue`) — what an RM owes doesn't disappear at
  * midnight. Future/past days are strictly day-scoped.
  *
- * Scope mirrors the other surfaces: firm-wide for managers, own-book for RMs.
- * Each block fails soft to [] so one schema difference never 500s the home screen.
+ * The plan is PERSONAL for every role (2026-12-05): the tasks I work on (assignee,
+ * collaborator or a sub-task's owner — the Tasks tab's "To me"), the leads I own
+ * and the meetings I own or attend. An owner's view of the team is Team today,
+ * not their Home. `overdueTasks` is the true count (the rows stop at 50), so
+ * Home's number is the one the Tasks tab shows under To me · Overdue.
+ * Touchpoints keep the viewer's book. Each block fails soft to [] so one schema
+ * difference never 500s the home screen.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { mobileFirmAccess, mobileOwnerScope, mobileTaskScope, mobileMeetingScope } from "@/lib/mobile/access";
+import { mobileFirmAccess, mobileOwnerScope } from "@/lib/mobile/access";
 import { can } from "@/lib/auth/rbac";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { subTaskAssignedToSql } from "@/lib/tasks/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +56,9 @@ export async function GET(req: NextRequest) {
           try { return (await tx.execute(q)).rows as any[]; } catch { return []; }
         };
         // A meeting is on my plan when I own it or attend it (CRM rule of 2026-10-01).
-        const rmScope = seesAll ? sql`` : sql` AND ${mobileMeetingScope(session, "m")}`;
-        const ownerScope = session.mobile ? sql` AND ${mobileOwnerScope(session, "l.owner_id")}` : seesAll ? sql`` : sql` AND l.owner_id = ${uid}::uuid`;
+        const rmScope = sql` AND (m.rm_id = ${uid}::uuid OR COALESCE(m.attendees, '[]'::jsonb) @> ${JSON.stringify([{ kind: "user", refId: uid }])}::jsonb)`;
+        const ownerScope = sql` AND l.owner_id = ${uid}::uuid`;
+        const myTask = sql`(${worksOnSql(uid, "t")} OR ${subTaskAssignedToSql(sql`t.meta`, uid)})`;
         const invScope = (a: string) => session.mobile ? sql` AND ${mobileOwnerScope(session, `${a}.rm_id`)}` : seesAll ? sql`` : sql` AND ${sql.raw(a)}.rm_id = ${uid}::uuid`;
 
         // The selected day [dayStart, dayEnd) and whether it is today.
@@ -59,10 +68,10 @@ export async function GET(req: NextRequest) {
         // On today, sweep in everything still owed; other days are day-scoped.
         const owedFrom = sql`(CASE WHEN ${isToday} THEN '-infinity'::timestamptz ELSE ${dayStart}::timestamptz END)`;
 
-        const [meetings, followups, tasks, touchpoints, agenda] = await Promise.all([
+        const [meetings, followups, tasks, touchpoints, agenda, overdueRow] = await Promise.all([
           rows(sql`
             SELECT m.id, m.meeting_date AS at, m.subject, m.meeting_type, m.meeting_mode, m.status,
-                   COALESCE(i.name, l.name) AS client_name,
+                   COALESCE(i.name, l.name, m.with_name) AS client_name,
                    COALESCE(i.phone, l.phone) AS phone,
                    m.investor_id, m.lead_id
             FROM review_meetings m
@@ -90,14 +99,14 @@ export async function GET(req: NextRequest) {
           `),
           rows(sql`
             SELECT t.id, t.title, t.due_at, t.priority,
-                   (t.due_at < current_date) AS overdue
+                   (t.due_at < ${TASK_TODAY_START}) AS overdue
             FROM tasks t
             WHERE t.tenant_id = ${session.tenantId}::uuid
               AND t.status IN ('open','in_progress','blocked')
               AND t.deleted_at IS NULL
               AND t.due_at >= ${owedFrom}
               AND t.due_at < ${dayEnd}
-              AND ${session.mobile ? mobileTaskScope(session, "t") : sql`(t.assignee_id = ${uid}::uuid OR ${seesAll})`}
+              AND ${myTask}
             ORDER BY t.due_at ASC
             LIMIT 50
           `),
@@ -144,14 +153,22 @@ export async function GET(req: NextRequest) {
                    AND t.deleted_at IS NULL
                    AND t.due_at >= (CASE WHEN d::date = current_date THEN '-infinity'::timestamptz ELSE d END)
                    AND t.due_at < d + interval '1 day'
-                   AND ${session.mobile ? mobileTaskScope(session, "t") : sql`(t.assignee_id = ${uid}::uuid OR ${seesAll})`}
+                   AND ${myTask}
               )::int AS tasks
             FROM generate_series(date_trunc('day', now()), date_trunc('day', now()) + interval '13 days', interval '1 day') d
             ORDER BY d ASC
           `),
+          rows(sql`
+            SELECT count(*)::int AS n FROM tasks t
+            WHERE t.tenant_id = ${session.tenantId}::uuid
+              AND t.status IN ('open','in_progress','blocked')
+              AND t.deleted_at IS NULL
+              AND t.due_at < ${TASK_TODAY_START}
+              AND ${myTask}
+          `),
         ]);
 
-        return { meetings, followups, tasks, touchpoints, agenda };
+        return { meetings, followups, tasks, touchpoints, agenda, overdueTasks: Number(overdueRow[0]?.n ?? 0) };
       },
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );

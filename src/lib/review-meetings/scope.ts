@@ -21,6 +21,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
+import { displayPan } from "@/lib/investors/pan-display";
 import { attendeeIs } from "./attendees";
 
 export function canManageAllMeetings(session: SessionUser) {
@@ -72,7 +73,12 @@ export async function canSeeMeeting(tx: any, session: SessionUser, id: string): 
 export async function loadMeetingSubjects(
   tx: any,
   session: SessionUser,
-  opts: { familyId?: string | null; only?: { investorId?: string; leadId?: string } } = {},
+  opts: {
+    familyId?: string | null;
+    only?: { investorId?: string; leadId?: string };
+    /** The picker's typed search: one kind, matched on the whole book the viewer may see. */
+    search?: { kind: "client" | "lead" | "family"; q: string };
+  } = {},
 ) {
   const cap = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
   const invAllowed = cap("investor.view.all") || cap("investor.view.assigned");
@@ -90,10 +96,51 @@ export async function loadMeetingSubjects(
     return { investors: r.rows as any[], leads: [] as any[], families: [] as any[] };
   }
 
+  if (opts.search) {
+    const q = opts.search.q.trim();
+    const like = `%${q}%`;
+    const prefix = `${q}%`;
+    const none = { investors: [] as Row[], leads: [] as Row[], families: [] as Row[] };
+    if (!q) return none;
+    if (opts.search.kind === "client") {
+      const r = await tx.execute(sql`
+        SELECT id, name, pan, segment_tag, status
+          FROM investors
+         WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL AND ${invScope}
+           AND (name ILIKE ${like} OR pan ILIKE ${like.toUpperCase()} OR phone ILIKE ${like} OR email ILIKE ${like})
+         ORDER BY (name ILIKE ${prefix}) DESC, name
+         LIMIT ${SEARCH_LIMIT}
+      `);
+      return { ...none, investors: maskPans(r.rows as Row[]) };
+    }
+    if (opts.search.kind === "lead") {
+      const r = await tx.execute(sql`
+        SELECT id, name, phone, stage
+          FROM leads
+         WHERE tenant_id = ${session.tenantId}::uuid AND converted_investor_id IS NULL
+           AND lost_reason IS DISTINCT FROM '__deleted__' AND ${leadScope}
+           AND (name ILIKE ${like} OR phone ILIKE ${like} OR email ILIKE ${like})
+         ORDER BY (name ILIKE ${prefix}) DESC, name
+         LIMIT ${SEARCH_LIMIT}
+      `);
+      return { ...none, leads: r.rows as Row[] };
+    }
+    const r = await tx.execute(sql`
+      SELECT f.id, COALESCE(f.family_name, f.head_name) AS family_name, f.primary_investor_id, i.name AS primary_name
+        FROM families f
+        JOIN investors i ON i.id = f.primary_investor_id
+       WHERE f.tenant_id = ${session.tenantId}::uuid AND f.primary_investor_id IS NOT NULL AND ${famScope}
+         AND (f.family_name ILIKE ${like} OR f.head_name ILIKE ${like} OR f.family_code ILIKE ${like} OR i.name ILIKE ${like})
+       ORDER BY (COALESCE(f.family_name, f.head_name) ILIKE ${prefix}) DESC, f.family_name
+       LIMIT ${SEARCH_LIMIT}
+    `);
+    return { ...none, families: r.rows as Row[] };
+  }
+
   const familyId = opts.familyId ?? null;
   const [invRes, leadRes, famRes] = await Promise.all([
     tx.execute(sql`
-      SELECT id, name, pan, segment_tag, last_review_at, next_review_at
+      SELECT id, name, pan, segment_tag, status, last_review_at, next_review_at
       FROM investors
       WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' AND deleted_at IS NULL AND ${invScope}
       ORDER BY (next_review_at IS NULL) DESC, next_review_at ASC NULLS FIRST, name
@@ -118,5 +165,15 @@ export async function loadMeetingSubjects(
       LIMIT 300
     `),
   ]);
-  return { investors: invRes.rows as any[], leads: leadRes.rows as any[], families: famRes.rows as any[] };
+  return { investors: maskPans(invRes.rows as Row[]), leads: leadRes.rows as any[], families: famRes.rows as any[] };
+}
+
+/** The most a picker's typed search returns. The list that opens first is only a starting point. */
+export const SEARCH_LIMIT = 50;
+
+/** The pan column can hold an import key (MINOR:<guardian PAN>:<NAME>): what leaves the server is the masked PAN. */
+type Row = Record<string, unknown>;
+
+function maskPans(rows: Row[]): Row[] {
+  return rows.map((r) => ({ ...r, pan: displayPan(r.pan as string | null) ?? "" }));
 }

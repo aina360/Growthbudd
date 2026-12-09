@@ -55,6 +55,14 @@ export interface InvestorFilters {
   created_to?: string;
   sort?: string; // aum | created | name | sip | health | review
   dir?: "asc" | "desc";
+  /** "1" — the list's default view: a client who left (Closed / Exited) is
+   *  kept, not deleted, and stays out of the list until shown (web
+   *  /dashboard/investors: hidden unless a status is picked, a name is
+   *  searched, or "show" is tapped). */
+  live?: string;
+  /** A Clients KPI tile's filter (tier_a / reviews_due / kyc_expiring /
+   *  no_nominee / dormant) — the server's quick-filter of the same name. */
+  quick?: string;
 }
 
 export function useInvestors(filters: InvestorFilters) {
@@ -74,12 +82,16 @@ export function useInvestors(filters: InvestorFilters) {
         created_to: filters.created_to || undefined,
         sort: filters.sort || undefined,
         dir: filters.dir || undefined,
+        live: filters.live || undefined,
+        ...(filters.quick ? { [filters.quick]: "1" } : {}),
         page: pageParam,
         limit: PAGE_SIZE,
       }),
     getNextPageParam: (last, all) => {
-      const loaded = all.reduce((n, p) => n + p.rows.length, 0);
-      return loaded < last.total ? last.page + 1 : undefined;
+      const loaded = all.reduce((n, p) => n + (p.rows?.length ?? 0), 0);
+      // A page that came back empty ends the list, whatever the total says.
+      if (!last.rows?.length) return undefined;
+      return loaded < Number(last.total ?? 0) ? Number(last.page ?? 0) + 1 : undefined;
     },
   });
 }
@@ -107,8 +119,21 @@ export function useInvestorBoard(filters: InvestorFilters, enabled: boolean) {
         created_to: filters.created_to || undefined,
         sort: filters.sort || undefined,
         dir: filters.dir || undefined,
+        live: filters.live || undefined,
+        ...(filters.quick ? { [filters.quick]: "1" } : {}),
         limit: 200,
       }),
+  });
+}
+
+/** How many clients have left (Closed / Exited) — the list's "N exited clients
+ *  are hidden — show" line. The status filter "closed" counts exited too. */
+export function useExitedCount(enabled: boolean) {
+  return useQuery({
+    queryKey: ["investors", "exited-count"],
+    enabled,
+    staleTime: 60_000,
+    queryFn: () => api.get<ListResponse>("/api/investors", { status: "closed", limit: 1 }).then((r) => Number(r.total ?? 0)),
   });
 }
 
@@ -133,7 +158,13 @@ export function useMoveClientStage() {
 /** Flatten infinite-query pages into one row array + the reported total. */
 export function flattenInvestors(data?: { pages: ListResponse[] }): { rows: Investor[]; total: number } {
   if (!data) return { rows: [], total: 0 };
-  return { rows: data.pages.flatMap((p) => p.rows), total: data.pages[0]?.total ?? 0 };
+  // A row without an id cannot be keyed or opened — never rendered.
+  // A client that moved between pages while scrolling is listed once.
+  const seen = new Set<string>();
+  const rows = data.pages
+    .flatMap((p) => (Array.isArray(p?.rows) ? p.rows : []))
+    .filter((r) => r && r.id && !seen.has(r.id) && !!seen.add(r.id));
+  return { rows, total: Number(data.pages[0]?.total ?? 0) || 0 };
 }
 
 export interface InvestorKpis {

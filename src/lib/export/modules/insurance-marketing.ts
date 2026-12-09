@@ -26,6 +26,8 @@ import {
   STATUS_ISSUED_EXCLUDED, typesOfGroups, typesOfLine, type Line,
 } from "@/lib/insurance/book";
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
+import { parseSegment } from "@/lib/insurance/segment";
+import { claimSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
 import { clientRecordWhere, uuidList } from "@/lib/metrics";
 import { canOpenVault, vaultScopeFragment } from "@/lib/compliance/document-access";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
@@ -128,6 +130,8 @@ export const insurancePoliciesExport: ExportModule = {
     const p = sp(params);
     const conds: SQL[] = [sql`p.tenant_id = ${session.tenantId}::uuid`, sql`(i.id IS NULL OR i.deleted_at IS NULL)`];
     if (!seesWholeInsuranceBook(session)) conds.push(sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
+    // Life Insurance / General Insurance export their own side.
+    conds.push(segmentTypeSql(sql`p.policy_type`, parseSegment(p.segment)));
 
     const q = (p.q ?? "").trim();
     if (q) {
@@ -242,6 +246,7 @@ export const insuranceRenewalsExport: ExportModule = {
       sql`p.status = 'active'`,
       sql`p.next_premium_due_date IS NOT NULL`,
       sql`(${BUCKET_SQL[bucket]})`,
+      segmentTypeSql(sql`p.policy_type`, parseSegment(params.get("segment"))),
       ...(seesAll ? [] : [sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`]),
     ];
   },
@@ -275,7 +280,8 @@ export const insuranceClaimsExport: ExportModule = {
     LEFT JOIN insurance_policies p ON p.id = c.policy_id`,
   // Mirrors /dashboard/insurance-claims: firm-wide for insurance.view.
   async where(_tx, session, params) {
-    const conds: SQL[] = [sql`c.tenant_id = ${session.tenantId}::uuid`];
+    const conds: SQL[] = [sql`c.tenant_id = ${session.tenantId}::uuid`,
+      claimSegmentSql(sql`c.policy_id`, session.tenantId, parseSegment(params.get("segment")))];
     const status = params.get("status") ?? "";
     const mode = params.get("mode") ?? "";
     if (mode && CLAIM_MODE_LABEL[mode]) conds.push(sql`c.claim_mode = ${mode}`);

@@ -15,6 +15,7 @@ import { DateField } from "../../components/form/DateField";
 import { palette, spacing, fontWeight } from "../../theme/tokens";
 import { titleCase } from "../../lib/format";
 import { MEETING_STATUSES, MEETING_MODES, MEETING_CATEGORIES, MEETING_TYPES } from "./api";
+import { MEETING_STATUS_LABEL } from "./status-choices";
 
 export interface UiMeetingFilters {
   category: string[];
@@ -70,7 +71,7 @@ export function MeetingFilters({
         </Group>
 
         <ChipGroup title="Category" opts={MEETING_CATEGORIES.map((c) => ({ v: c.value, l: c.label }))} selected={draft.category} onToggle={(v) => toggle("category", v)} />
-        <ChipGroup title="Status" opts={MEETING_STATUSES.map((s) => ({ v: s, l: titleCase(s) }))} selected={draft.status} onToggle={(v) => toggle("status", v)} />
+        <ChipGroup title="Status" opts={MEETING_STATUSES.map((s) => ({ v: s, l: MEETING_STATUS_LABEL[s] ?? titleCase(s) }))} selected={draft.status} onToggle={(v) => toggle("status", v)} />
         <ChipGroup title="Mode" opts={MEETING_MODES.map((m) => ({ v: m, l: titleCase(m) }))} selected={draft.mode} onToggle={(v) => toggle("mode", v)} />
         <ChipGroup title="Meeting type" opts={MEETING_TYPES.map((t) => ({ v: t, l: titleCase(t) }))} selected={draft.type} onToggle={(v) => toggle("type", v)} />
         {rmOptions.length > 0 && (

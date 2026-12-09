@@ -1,7 +1,7 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
-import { Plus, LifeBuoy } from "lucide-react";
+import { FileUp, Plus, LifeBuoy } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
@@ -164,6 +164,8 @@ export default async function ServiceRequestsPage({
              CASE WHEN ${clientVisible} THEN i.name END AS investor_name,
              CASE WHEN ${clientVisible} THEN i.avatar_url END AS investor_avatar_url,
              CASE WHEN ${clientVisible} THEN sr.investor_id END AS investor_id,
+             -- Who asked, when no client record is linked (the public form).
+             CASE WHEN sr.investor_id IS NULL THEN sr.requester_name END AS requester_name,
              u.name AS assignee_name,
              CASE
                WHEN sr.resolved_at IS NOT NULL
@@ -243,6 +245,11 @@ export default async function ServiceRequestsPage({
           {canManageRequests && <CloseEmailRequestsButton />}
           {canSeeServiceForm && <ServiceFormShareButton />}
           <ExportButton module="service-requests" />
+          {canManageRequests && (
+            <Link href="/dashboard/service-requests/import" className={buttonClass("secondary")}>
+              <FileUp className="size-4" /> Import
+            </Link>
+          )}
           <Link href="/dashboard/service-requests/new" className={buttonClass("primary")}>
             <Plus className="size-4" /> New request
           </Link>

@@ -125,6 +125,14 @@ describe("Zoho Contacts → client", () => {
     expect(odd.custom.cf_zoho_review_type).toBe("As needed");
   });
 
+  it("keeps Zoho's PAN text when it is not a PAN, and only then", () => {
+    expect(mapZohoContact(base, NOW).custom.cf_zoho_pan_text).toBeUndefined();
+    const na = mapZohoContact({ ...base, "Pan Card No": "Minor" }, NOW);
+    expect(na.pan).toBeNull();
+    expect(na.custom.cf_zoho_pan_text).toBe("Minor");
+    expect(mapZohoContact({ ...base, "Pan Card No": "" }, NOW).custom.cf_zoho_pan_text).toBeUndefined();
+  });
+
   it("never imports Zoho's money figures", () => {
     const m = mapZohoContact(base, NOW) as any;
     expect(JSON.stringify(m)).not.toContain("5000000");
@@ -238,6 +246,20 @@ describe("Zoho Meetings → review meeting", () => {
     expect(m.skip).toBe("Linked to a lead or deal, not a contact");
   });
 
+  it("parity: keeps a past Scheduled meeting scheduled and takes lead / no-contact meetings", () => {
+    const past = mapZohoMeeting({ ...base, "Meeting Status": "Scheduled" }, NOW, { parity: true });
+    expect(past.status).toBe("scheduled");
+    expect(past.closedAsPast).toBe(false);
+    const lead = mapZohoMeeting({ ...base, "Contact Name.id": "", "Contact Name": "", "Related To": "Some Lead", "Related To.id": "zcrm_77" }, NOW, { parity: true });
+    expect(lead.skip).toBeNull();
+    expect(lead.noContact).toBe("Linked to a lead or deal, not a contact");
+    expect(lead.relatedZohoId).toBe("77");
+    expect(lead.relatedName).toBe("Some Lead");
+    const nobody = mapZohoMeeting({ ...base, "Contact Name.id": "", "Contact Name": "" }, NOW, { parity: true });
+    expect(nobody.skip).toBeNull();
+    expect(nobody.noContact).toBe("No contact on the meeting");
+  });
+
   it("puts an all-day meeting at 10:00 IST for an hour", () => {
     const m = mapZohoMeeting({ ...base, From: "2026-03-15", To: "2026-03-15", "All day": "true" }, NOW);
     expect(m.start?.toISOString()).toBe("2026-03-15T04:30:00.000Z");
@@ -337,6 +359,9 @@ describe("Zoho MF Transactions → Business Entries", () => {
     expect(mapPurchaseRow(pr("M1", { "Purchase/Redemption": "Switch In Our Code", "Purchase Amount": 9000 })).line).toMatchObject({ txnType: "switch", typeLabel: "Switch In Our Code" });
     expect(mapPurchaseRow(pr("M1", { "Purchase/Redemption": "Purchase", "Purchase Amount": 1000, Type: "Liquid" })).line).toMatchObject({ txnType: "lumpsum", assetClass: "liquid" });
     expect(mapPurchaseRow(pr("M1", { "Purchase/Redemption": "SIF", "Purchase Amount": 1e6 })).product).toBe("sif");
+    const sifOut = mapPurchaseRow(pr("M1", { "Purchase/Redemption": "SIF Redemption", "Redemption Amount": 990900 }));
+    expect(sifOut.product).toBe("sif");
+    expect(sifOut.line).toMatchObject({ txnType: "redemption", amount: 990900 });
   });
 
   it("STP and switch go from the source scheme into the To Scheme", () => {

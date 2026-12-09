@@ -11,6 +11,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ClientDetailsForm, type ClientFamilyContext } from "@/components/investors/ClientDetailsForm";
 import { sql } from "drizzle-orm";
 import { familySharedDetails } from "@/lib/families/shared-details";
+import { loadClientCategories } from "@/lib/investors/client-categories-server";
 
 export const dynamic = "force-dynamic";
 
@@ -53,10 +54,11 @@ export default async function EditClientDetailsPage({ params }: { params: Promis
         SELECT id, name, risk_profile FROM investors WHERE id = ${(inv as any).guardianInvestorId}::uuid AND tenant_id = ${session.tenantId}::uuid LIMIT 1`)).rows[0] as { id: string; name: string; risk_profile: string | null } | undefined;
       if (g) guardian = { id: g.id, name: g.name, riskProfile: g.risk_profile };
     }
-    return { inv, family, guardian };
+    const categories = await loadClientCategories(tx, (inv as any).clientCategory);
+    return { inv, family, guardian, categories };
   }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   if (!loaded) notFound();
-  const { inv, family, guardian } = loaded;
+  const { inv, family, guardian, categories } = loaded;
   if (!editsAll) {
     const branchScoped = !session.roles.includes("owner") && session.roles.includes("branch_head") && !!session.branchId;
     if (branchScoped ? inv.branchId !== session.branchId : inv.rmId !== session.userId) redirect(clientHref);
@@ -89,7 +91,7 @@ export default async function EditClientDetailsPage({ params }: { params: Promis
         subtitle={inv.name}
         breadcrumb={[{ label: "Clients", href: "/dashboard/investors" }, { label: inv.name, href: clientHref }, { label: "Edit" }]}
       />
-      <ClientDetailsForm investor={JSON.parse(JSON.stringify(inv))} flags={flags} family={family} guardian={guardian} />
+      <ClientDetailsForm investor={JSON.parse(JSON.stringify(inv))} flags={flags} family={family} guardian={guardian} categoryOptions={categories.options} />
     </div>
   );
 }

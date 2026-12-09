@@ -14,6 +14,8 @@ import type { Nominee } from "@/lib/investors/nominee";
 import { DateField } from "@/components/ui/DateField";
 import { SelectField } from "@/components/ui/SelectField";
 import { NOMINEE_RELATIONS, withCurrent } from "@/lib/investors/client-types";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { NOMINEE_IDENTITY_FLAG, NOMINEE_ID_TYPES, nomineeWords } from "@/lib/investors/nominee-identity";
 
 export function NomineesField({
   value,
@@ -22,8 +24,11 @@ export function NomineesField({
   value: Nominee[];
   onChange: (n: Nominee[]) => void;
 }) {
-  const [uploading, setUploading] = useState<number | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // A firm on the Identity Number layout: one number, one document, no Aadhaar.
+  const identity = useFirmFlag(NOMINEE_IDENTITY_FLAG);
+  const words = nomineeWords(identity);
 
   function update(i: number, patch: Partial<Nominee>) {
     onChange(value.map((n, idx) => (idx === i ? { ...n, ...patch } : n)));
@@ -35,26 +40,27 @@ export function NomineesField({
     onChange(value.filter((_, idx) => idx !== i));
   }
 
-  async function uploadPan(i: number, file: File) {
+  async function uploadDoc(i: number, file: File, which: "pan" | "aadhaar") {
     setErr(null);
-    setUploading(i);
+    setUploading(`${which}:${i}`);
     try {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("kind", "kyc");
-      fd.append("docType", "nominee-pan");
+      fd.append("docType", which === "pan" ? "nominee-pan" : "nominee-aadhaar");
       const res = await fetch("/api/compliance/upload", { method: "POST", body: fd });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErr(j.error ?? "Upload failed");
         return;
       }
-      update(i, {
-        panDocKey: j.key,
-        panDocName: file.name,
-        panDocMime: j.contentType ?? file.type,
-        panDocSize: j.sizeBytes ?? file.size,
-      });
+      const meta = { key: j.key, name: file.name, mime: j.contentType ?? file.type, size: j.sizeBytes ?? file.size };
+      update(
+        i,
+        which === "pan"
+          ? { panDocKey: meta.key, panDocName: meta.name, panDocMime: meta.mime, panDocSize: meta.size }
+          : { aadhaarDocKey: meta.key, aadhaarDocName: meta.name, aadhaarDocMime: meta.mime, aadhaarDocSize: meta.size },
+      );
     } catch (e: any) {
       setErr(e?.message ?? "Upload failed");
     } finally {
@@ -94,11 +100,20 @@ export function NomineesField({
               onChange={(v) => update(i, { mobile: v })}
               placeholder="+919XXXXXXXXX"
             />
+            {identity && (
+              <label className="block">
+                <div className="text-xs font-medium mb-1">Identity Type</div>
+                <SelectField value={n.idType ?? ""} onChange={(e) => update(i, { idType: e.target.value as Nominee["idType"] })} className="w-full" placeholder="Select">
+                  <option value="">Select</option>
+                  {withCurrent([...NOMINEE_ID_TYPES], n.idType).map((t) => <option key={t} value={t}>{t}</option>)}
+                </SelectField>
+              </label>
+            )}
             <Inp
-              label="PAN no"
+              label={words.idLabel}
               value={n.pan ?? ""}
               onChange={(v) => update(i, { pan: v.toUpperCase() })}
-              placeholder="ABCDE1234F"
+              placeholder={words.idPlaceholder}
             />
             <Inp label="Date of birth" type="date" value={n.dob ?? ""} onChange={(v) => update(i, { dob: v })} />
             <label className="block">
@@ -109,47 +124,35 @@ export function NomineesField({
               </SelectField>
             </label>
 
-            {/* PAN document upload */}
-            <label className="block">
-              <div className="text-xs font-medium mb-1">PAN document</div>
-              {n.panDocKey ? (
-                <div className="flex items-center gap-2 text-xs h-[34px]">
-                  <FileText className="size-3.5 text-emerald-600 shrink-0" />
-                  <span className="truncate max-w-[150px]" title={n.panDocName ?? "Uploaded"}>
-                    {n.panDocName ?? "Uploaded"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      update(i, {
-                        panDocKey: undefined,
-                        panDocName: undefined,
-                        panDocMime: undefined,
-                        panDocSize: undefined,
-                      })
-                    }
-                    className="text-rose-600 underline shrink-0"
-                  >
-                    remove
-                  </button>
-                </div>
-              ) : (
-                <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs hover:bg-secondary h-[34px]">
-                  {uploading === i ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-                  {uploading === i ? "Uploading…" : "Upload PAN"}
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void uploadPan(i, f);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              )}
-            </label>
+            <DocUpload
+              label={words.docLabel}
+              button={words.docButton}
+              name={n.panDocKey ? n.panDocName ?? "Uploaded" : null}
+              uploading={uploading === `pan:${i}`}
+              onFile={(f) => void uploadDoc(i, f, "pan")}
+              onRemove={() => update(i, { panDocKey: undefined, panDocName: undefined, panDocMime: undefined, panDocSize: undefined })}
+            />
+
+            {!identity && (
+              <>
+                <Inp
+                  label="Aadhaar no"
+                  value={n.aadhaarLast4 ?? ""}
+                  onChange={(v) => update(i, { aadhaarLast4: v.replace(/\D/g, "").slice(0, 4) })}
+                  placeholder="last 4 digits only"
+                />
+                <DocUpload
+                  label="Aadhaar document"
+                  button="Upload Aadhaar"
+                  name={n.aadhaarDocKey ? n.aadhaarDocName ?? "Uploaded" : null}
+                  uploading={uploading === `aadhaar:${i}`}
+                  onFile={(f) => void uploadDoc(i, f, "aadhaar")}
+                  onRemove={() =>
+                    update(i, { aadhaarDocKey: undefined, aadhaarDocName: undefined, aadhaarDocMime: undefined, aadhaarDocSize: undefined })
+                  }
+                />
+              </>
+            )}
           </div>
         </div>
       ))}
@@ -164,6 +167,55 @@ export function NomineesField({
         <Plus className="size-3.5" /> Add nominee
       </button>
     </div>
+  );
+}
+
+function DocUpload({
+  label,
+  button,
+  name,
+  uploading,
+  onFile,
+  onRemove,
+}: {
+  label: string;
+  button: string;
+  /** The uploaded file's name, or null when none. */
+  name: string | null;
+  uploading: boolean;
+  onFile: (f: File) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <label className="block">
+      <div className="text-xs font-medium mb-1">{label}</div>
+      {name ? (
+        <div className="flex items-center gap-2 text-xs h-[34px]">
+          <FileText className="size-3.5 text-emerald-600 shrink-0" />
+          <span className="truncate max-w-[150px]" title={name}>
+            {name}
+          </span>
+          <button type="button" onClick={onRemove} className="text-rose-600 underline shrink-0">
+            remove
+          </button>
+        </div>
+      ) : (
+        <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs hover:bg-secondary h-[34px]">
+          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+          {uploading ? "Uploading…" : button}
+          <input
+            type="file"
+            accept="image/*,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onFile(f);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
+    </label>
   );
 }
 

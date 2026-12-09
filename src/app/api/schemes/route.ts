@@ -12,13 +12,15 @@ import { handleApiError, isUniqueViolation } from "@/lib/api/error-handler";
 
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
-import { desc, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { schemeMaster } from "@/db/schema";
+import { isRegularGrowth, regularGrowthMasterSql, REGULAR_GROWTH_REFUSAL } from "@/lib/schemes/regular-growth";
+import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,7 @@ const Body = z.object({
   minSip: z.string().max(40).optional(),
   exitLoad: z.string().max(200).optional(),
   riskCategory: z.string().max(40).optional(),
+  benchmark: z.string().trim().max(200).optional(),
   isActive: z.boolean().default(true),
   isClosed: z.boolean().default(false),
 });
@@ -42,8 +45,14 @@ const Body = z.object({
 export async function GET() {
   try {
     const session = await requireSession();
+    const onlyRegularGrowth = await regularGrowthOnly(session);
     const rows = await withTenant(session.tenantId, async (tx) =>
-      (await tx.select().from(schemeMaster).orderBy(desc(schemeMaster.updatedAt)).limit(500))
+      (await tx
+        .select()
+        .from(schemeMaster)
+        .where(and(eq(schemeMaster.tenantId, session.tenantId), onlyRegularGrowth ? regularGrowthMasterSql("scheme_master") : undefined))
+        .orderBy(desc(schemeMaster.updatedAt))
+        .limit(500))
     );
     return NextResponse.json({ schemes: rows });
   } catch (err: any) {
@@ -58,6 +67,9 @@ export async function POST(req: NextRequest) {
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const b = parse.data;
+    if ((await regularGrowthOnly(session)) && !isRegularGrowth(b)) {
+      return NextResponse.json({ error: REGULAR_GROWTH_REFUSAL }, { status: 400 });
+    }
     const meta = clientMetaFromHeaders(req.headers);
     const id = uuid();
     try {
@@ -77,6 +89,7 @@ export async function POST(req: NextRequest) {
           minSip: b.minSip ?? null,
           exitLoad: b.exitLoad ?? null,
           riskCategory: b.riskCategory ?? null,
+          benchmark: b.benchmark || null,
           isActive: b.isActive,
           isClosed: b.isClosed,
         } as any);

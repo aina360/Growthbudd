@@ -19,7 +19,7 @@ export function ClientFixedDeposits({ investorId, name }: { investorId: string; 
   const router = useRouter();
   const q = useFds({ investorId, status: "all" });
   const [showAll, setShowAll] = useState(false);
-  const rows = q.data?.rows ?? [];
+  const rows = (Array.isArray(q.data?.rows) ? q.data!.rows : []).filter((r) => r && r.id);
   const live = rows.filter((r) => isLive(r.status));
   const rest = rows.filter((r) => !isLive(r.status));
   const livePrincipal = live.reduce((s, r) => s + Number(r.principal || 0), 0);
@@ -30,7 +30,7 @@ export function ClientFixedDeposits({ investorId, name }: { investorId: string; 
       icon="lock"
       right={<Text variant="caption" tone="brand" onPress={() => router.push(`/m/fixed-deposits/new?investorId=${investorId}${name ? `&name=${encodeURIComponent(name)}` : ""}` as any)}>Add FD</Text>}
     >
-      {q.isLoading ? <Text variant="caption" tone="muted">Loading…</Text> : live.length === 0 ? <Empty text="No live fixed deposits." /> : null}
+      {q.isLoading ? <Text variant="caption" tone="muted">Loading…</Text> : q.isError && !q.data ? <Text variant="caption" tone="muted" onPress={() => q.refetch()}>Couldn't load fixed deposits. Tap to retry.</Text> : live.length === 0 ? <Empty text="No live fixed deposits." /> : null}
       {live.map((r) => <FdRowCard key={r.id} r={r} onPress={() => open(r.id)} />)}
       {rest.length ? (
         <Pressable onPress={() => setShowAll((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 36 }} accessibilityRole="button">

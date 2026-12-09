@@ -17,6 +17,7 @@
 # path), so anything the new path does not account for still has room, and the
 # volume (40 GB) never goes above ~85% during a deploy.
 # Override with DISK_GATE_HEADROOM_BYTES only with a reason in the deploy log.
+# A refusal is fixed by freeing space on the server, then deploying again (2026-12-08: 0.17 GB short).
 set -uo pipefail
 IMG=""; ART=""; P="/"; DRY=0; HEAD="${DISK_GATE_HEADROOM_BYTES:-5905580032}"   # 5.5 GiB
 while [ $# -gt 0 ]; do case "$1" in

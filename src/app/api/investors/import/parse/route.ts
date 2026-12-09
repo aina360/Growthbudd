@@ -57,7 +57,7 @@ const FIELD_DEFS: FieldDef[] = [
   // Classification
   { key: "investorCategory", label: "Investor Category (entity type)", group: "Classification" },
   { key: "segmentTag", label: "Segment", group: "Classification" },
-  { key: "clientCategory", label: "Client Category (A–D)", group: "Classification" },
+  { key: "clientCategory", label: "Client Category", group: "Classification" },
   { key: "status", label: "Client Status (active/dormant/inactive/redemption_risk/closed)", group: "Classification" },
   { key: "riskProfile", label: "Risk Profile (conservative/moderate/aggressive/very_aggressive)", group: "Classification" },
   { key: "householdType", label: "Family or Individual (household type)", group: "Classification" },

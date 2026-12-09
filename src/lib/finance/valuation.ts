@@ -21,6 +21,12 @@ export type SchemeHolding = {
   latestNav: number | null; navDate: string | null; currentValue: number | null;
   /** Unrealised gain on remaining units. */
   gain: number | null; xirr: number | null;
+  /**
+   * The dated amounts `xirr` is solved from, as [epoch ms, amount], today's value
+   * included. Null when the scheme has no XIRR basis (incomplete history or no
+   * price). Kept so a total XIRR can be solved over any set of schemes.
+   */
+  cashFlows: Array<[number, number]> | null;
   kind: "sip" | "lumpsum" | "mixed" | null; priced: boolean;
   startDate: string | null; avgDays: number | null;
   realisedGain: number | null; dividend: number | null; hasTxns: boolean;
@@ -40,6 +46,11 @@ export type InvestorValuation = {
   investedEstimate: number | null;
   /** Lifetime account gain, including fully redeemed holdings. */
   gain: number | null; absoluteReturn: number | null; xirr: number | null;
+  /**
+   * XIRR over the holdings whose history is complete and which are priced, for a book whose own XIRR is
+   * not known (some holding has an unknown cost). Null when the book's XIRR is known, or none qualifies.
+   */
+  xirrPartial: number | null;
   asOf: string | null; holdings: SchemeHolding[]; unpricedSchemes: number;
   dataQuality: {
     pricedHoldings: number; openHoldings: number; unknownCostHoldings: number;
@@ -338,7 +349,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     schemeCode: r.scheme_code ?? null, schemeName: r.scheme_name ?? null, amcName: r.amc_name ?? null,
     folioNumber: r.folio_number ?? null, folioNumbers: r.folio_number ? [r.folio_number] : [], folioId: r.folio_id ?? null,
     netUnits: 0, investedNet: null, investedEstimate: null, latestNav: null, navDate: null, currentValue: null,
-    gain: null, xirr: null, kind: null, priced: false, startDate: null, avgDays: null,
+    gain: null, xirr: null, cashFlows: null, kind: null, priced: false, startDate: null, avgDays: null,
     realisedGain: null, dividend: null, hasTxns: false, historyCoverage: "snapshot_only", snapshotDate: null,
   });
   for (const r of rows) {
@@ -447,6 +458,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
   const quality: InvestorValuation["dataQuality"] = { pricedHoldings: 0, openHoldings: 0, unknownCostHoldings: 0,
     unknownCostValue: 0, incompleteHistoryHoldings: 0, undatedPrices: 0, oldestNavDate: null,
     unmatchedRedemptionUnits: 0, closedPositions: 0 };
+  let knownValue = 0; // current value of the holdings whose history is complete and priced
   let currentValue = 0, unpricedSchemes = 0, unpricedInvested = 0, net = 0, pricedNet = 0, bought = 0, latest: string | null = null;
   let complete = true;
   // Cost of today's holdings, exact or estimated (see investedEstimate).
@@ -510,8 +522,10 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     if (known && p) {
       net += p.net;
       if (h.currentValue != null) {
-        pricedNet += p.net; bought += p.bought; flows.push(...p.flows);
-        h.xirr = xirr([...p.flows, ...(h.currentValue > 0 ? [{ date: now, amount: h.currentValue }] : [])]);
+        pricedNet += p.net; bought += p.bought; flows.push(...p.flows); knownValue += h.currentValue;
+        const own = [...p.flows, ...(h.currentValue > 0 ? [{ date: now, amount: h.currentValue }] : [])];
+        h.xirr = xirr(own);
+        h.cashFlows = own.map((f) => [f.date.getTime(), f.amount]);
       }
     }
     const ownName = bestName(h.schemeCode, h.schemeName);
@@ -526,6 +540,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     unpricedInvested, investedEstimate: !complete && costHeldKnown && costHeldEstimated ? costHeld : null,
     gain, absoluteReturn: gain != null && bought > 0 ? gain / bought : null,
     xirr: complete ? xirr([...flows, ...(currentValue > 0 ? [{ date: now, amount: currentValue }] : [])]) : null,
+    xirrPartial: complete || flows.length === 0 ? null : xirr([...flows, ...(knownValue > 0 ? [{ date: now, amount: knownValue }] : [])]),
     asOf: latest, holdings: holdings.sort((a, b) => (b.currentValue ?? 0) - (a.currentValue ?? 0)), unpricedSchemes, dataQuality: quality };
 }
 const valuationCache = new Map<string, { at: number; data: InvestorValuation }>();

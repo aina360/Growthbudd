@@ -98,7 +98,7 @@ describe("CRM process knowledge (how-to)", () => {
   it("routes the lead→client question to the conversion guide (not a lead count)", () => {
     const g = findHowTo("so i want to create an lead and then convert to client, how should i do this, can you please give me step by step process?");
     expect(g?.id).toBe("lead_to_client");
-    expect(g?.body).toMatch(/PAN is mandatory/i);
+    expect(g?.body).toMatch(/asks for the PAN, except for a minor/i);
     expect(g?.body).toContain("converted");
   });
 

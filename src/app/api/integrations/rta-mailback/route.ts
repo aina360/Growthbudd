@@ -19,12 +19,15 @@ import { withTenant } from "@/db/client";
 import { rtaForwardAddresses } from "@/db/schema/rta_forward_addresses";
 import { rtaFileImports } from "@/db/schema/rta_imports";
 import {
+  MAX_PASSWORD_ENTRIES,
   appendMailbackPassword,
+  clearRetiredPasswords,
   ensureForwardAddress,
   getMailbackPasswords,
   getSourceAddresses,
   listPasswordEntries,
   removeMailbackPasswordAt,
+  retiredEntries,
   saveMailbackPasswords,
   setSourceAddresses,
 } from "@/lib/rta/mailback-config";
@@ -94,6 +97,9 @@ export async function GET() {
       camsPasswords: listPasswordEntries(pw, "cams").map((e) => ({ label: e.label })),
       kfintechPasswords: listPasswordEntries(pw, "kfintech").map((e) => ({ label: e.label })),
       // Kept for older clients; equivalent to camsPasswords.length > 0.
+      // How many removed passwords are still tried on files nothing else opens (a count — never the passwords).
+      camsRetired: retiredEntries(pw, "cams").length,
+      kfintechRetired: retiredEntries(pw, "kfintech").length,
       hasCamsPassword: !!pw.camsPassword || !!pw.camsPasswords?.length,
       hasKfintechPassword: !!pw.kfintechPassword || !!pw.kfintechPasswords?.length,
       verifiedAt: row?.verifiedAt ?? null,
@@ -117,8 +123,8 @@ const Body = z.object({
   // Explicit list form — replaces the source's WHOLE list. Kept for bulk edits
   // (e.g. a future admin tool); the settings UI itself uses append/remove below
   // so the browser never has to round-trip a previously-saved plaintext.
-  camsPasswords: z.array(PasswordEntry).max(8).optional(),
-  kfintechPasswords: z.array(PasswordEntry).max(8).optional(),
+  camsPasswords: z.array(PasswordEntry).max(MAX_PASSWORD_ENTRIES).optional(),
+  kfintechPasswords: z.array(PasswordEntry).max(MAX_PASSWORD_ENTRIES).optional(),
   // Append ONE labelled password — a firm registering a second ARN's mailback
   // subscription adds its password here without touching what's already saved.
   camsPasswordsAppend: z.array(PasswordEntry).max(1).optional(),
@@ -126,6 +132,8 @@ const Body = z.object({
   // Remove one saved password by its 0-based position (the order the UI shows).
   camsPasswordsRemoveIndex: z.number().int().min(0).optional(),
   kfintechPasswordsRemoveIndex: z.number().int().min(0).optional(),
+  /** Forget a registrar's RETIRED passwords for good (removing a password only retires it). */
+  forgetRetired: z.enum(["cams", "kfintech"]).optional(),
   /** Mailboxes this firm forwards FROM — enables the shared rta@ address. */
   sourceAddresses: z.array(z.string().max(200)).max(10).optional(),
 });
@@ -153,6 +161,7 @@ export async function POST(req: NextRequest) {
     if (d.kfintechPasswordsAppend?.[0]) await appendMailbackPassword(tx, session.tenantId, "kfintech", d.kfintechPasswordsAppend[0]);
     if (d.camsPasswordsRemoveIndex !== undefined) await removeMailbackPasswordAt(tx, session.tenantId, "cams", d.camsPasswordsRemoveIndex);
     if (d.kfintechPasswordsRemoveIndex !== undefined) await removeMailbackPasswordAt(tx, session.tenantId, "kfintech", d.kfintechPasswordsRemoveIndex);
+    if (d.forgetRetired) await clearRetiredPasswords(tx, session.tenantId, d.forgetRetired);
     await ensureForwardAddress(tx, session.tenantId);
     if (d.sourceAddresses) {
       return setSourceAddresses(tx, session.tenantId, d.sourceAddresses);

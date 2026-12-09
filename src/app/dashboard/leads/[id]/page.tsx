@@ -208,6 +208,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 leadPhone={l.phone}
                 currentStage={l.stage}
                 alreadyConvertedInvestorId={l.convertedInvestorId ?? null}
+                leadType={l.leadType ?? null}
               />
               <SendTemplateButtons type="lead" id={l.id} name={l.name} email={l.email} phone={l.phone} />
               <RecordMenu>

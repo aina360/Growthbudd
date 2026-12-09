@@ -1,0 +1,100 @@
+/**
+ * The request table on New task (2026-12-07): what each request's row asks, and
+ * the redemption route a flagged firm must give.
+ */
+import { describe, expect, it } from "vitest";
+import { POLICY_TYPES } from "@/db/schema/insurance";
+import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, oldNewLabels, redemptionRouteProblem } from "@/lib/tasks/request-table-rules";
+import { lineColumns } from "@/lib/tasks/request-lines";
+import { REQUEST_TYPE_BY_KEY, requestTypesFor } from "@/lib/tasks/request-types";
+
+describe("each non-financial request's columns", () => {
+  it("follows the request picked", () => {
+    expect(Object.fromEntries(requestTypesFor("non_financial").map((r) => [r.key, [...lineColumns(r)].sort().join(" ")]))).toEqual({
+      kyc_renewal: "mode",
+      nominee_update: "folio",
+      bank_change: "folio",
+      contact_change: "folio",
+      folio_consolidation: "folio",
+      account_statement: "folio",
+      collect_document: "",
+      onboarding: "",
+      service_other: "folio",
+    });
+  });
+
+  it("asks old and new details of a bank or address change only", () => {
+    expect(requestTypesFor("non_financial").filter((r) => asksOldNewDetails(r.key)).map((r) => r.key)).toEqual(["bank_change", "contact_change"]);
+    expect(oldNewLabels("bank_change")).toEqual({ old: "Old bank details", new: "New bank details" });
+    expect(oldNewLabels("contact_change").new).toBe("New address / contact");
+  });
+});
+
+describe("each financial request's columns", () => {
+  const cols = (key: string) => [...lineColumns(REQUEST_TYPE_BY_KEY[key])].sort().join(" ");
+
+  it("follows the request picked", () => {
+    const plain = "amount folio mode scheme";
+    const dated = "amount folio frequency mode scheme sipDay";
+    expect(Object.fromEntries(requestTypesFor("financial").map((r) => [r.key, cols(r.key)]))).toEqual({
+      purchase: plain,
+      additional_purchase: plain,
+      redemption: "amount folio mode scheme units",
+      switch: "amount folio fromScheme mode scheme units",
+      sip_registration: dated,
+      sip_modification: dated,
+      sip_stop: plain,
+      stp: "amount folio frequency fromScheme mode scheme sipDay",
+      swp: dated,
+      mandate_create: "amount mode",
+      mandate_renewal: "amount mode",
+      sip_rejection_followup: "amount folio scheme",
+      pms: "amount mode scheme",
+      aif: "amount mode scheme",
+    });
+  });
+});
+
+describe("each insurance request's columns", () => {
+  it("follows the request picked", () => {
+    const all = "amount folio mode";
+    const money = "amount folio";
+    expect(Object.fromEntries(requestTypesFor("insurance").map((r) => [r.key, [...lineColumns(r)].sort().join(" ")]))).toEqual({
+      ins_quote: "amount",
+      ins_new_policy: "amount mode",
+      ins_renewal: all,
+      ins_premium_collection: all,
+      ins_payment: all,
+      ins_endorsement: "folio",
+      ins_policy_entry: money,
+      ins_claim_intimation: money,
+      ins_claim_followup: money,
+      ins_pre_post_claim: "folio",
+      ins_life_service: money,
+      ins_other: "folio",
+    });
+  });
+});
+
+describe("the insurance type column", () => {
+  it("is asked on a quote, a proposal and a policy entry only", () => {
+    expect(requestTypesFor("insurance").filter((r) => asksInsuranceType(r.key)).map((r) => r.key)).toEqual([
+      "ins_quote",
+      "ins_new_policy",
+      "ins_policy_entry",
+    ]);
+  });
+
+  it("offers every policy type once", () => {
+    const offered = INSURANCE_TYPE_GROUPS.flatMap((g) => g.options.map(([k]) => k));
+    expect([...offered].sort()).toEqual([...POLICY_TYPES].sort());
+  });
+});
+
+describe("the redemption route", () => {
+  it("is asked of redemption rows only", () => {
+    expect(redemptionRouteProblem({ requestKey: "redemption" }, 1)).toBe("Row 2: choose Online or Offline for the redemption.");
+    expect(redemptionRouteProblem({ requestKey: "redemption", mode: "offline" }, 0)).toBeNull();
+    expect(redemptionRouteProblem({ requestKey: "purchase" }, 0)).toBeNull();
+  });
+});

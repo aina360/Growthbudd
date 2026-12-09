@@ -12,10 +12,10 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
  */
 import Link from "next/link";
 import { sql } from "drizzle-orm";
-import { FileText, CheckCircle2, AlertTriangle, Clock, ArrowRight } from "lucide-react";
+import { FileText, CheckCircle2, AlertTriangle, Clock, ArrowRight, Inbox } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { formatDate, formatRelative } from "@/lib/utils";
+import { formatDate, formatRelative, formatINR } from "@/lib/utils";
 import {
   RTA_FILE_TYPES,
   RTA_FILE_TYPE_BY_KIND,
@@ -23,9 +23,11 @@ import {
   daysLate,
   cadenceLabel,
 } from "@/lib/rta/file-types";
-import { RtaUploadButton, RtaMailboxSyncButton, RtaUploadStep } from "./client";
+import { RtaUploadButton, RtaBulkUploadButton, RtaMailboxSyncButton, RtaUploadStep } from "./client";
 import { RtaImportsTable } from "@/components/rta/RtaImportsTable";
+import { buttonClass } from "@/components/ui/button-class";
 import { rtaQueueDepth } from "@/lib/rta/queue-status";
+import { loadBookBreakdown, bookBreakdownNotes, type BookBreakdown } from "@/lib/metrics/book-breakdown";
 
 export const dynamic = "force-dynamic";
 
@@ -42,18 +44,24 @@ export default async function RtaImportsPage() {
       ORDER BY kind, period_end DESC, created_at DESC
     `);
 
-    // Recent history (last 30 imports across all kinds)
+    // Recent history (last 100 imports across all kinds — a firm asking for 14 reports gets that many a day)
     const recent = await tx.execute(sql`
       SELECT
         rfi.id, rfi.source, rfi.kind, rfi.period_start, rfi.period_end,
         rfi.file_name, rfi.status, rfi.rows_total, rfi.rows_imported,
         rfi.rows_skipped, rfi.rows_failed, rfi.created_at, rfi.parsed_at, rfi.remarks, (rfi.file_key IS NOT NULL AND rfi.file_key <> '') AS has_file,
+        -- A SIP register explains its left-out rows in the first one or two entries of errors (row 0). Only those two are read, so a long errors list costs nothing.
+        CASE WHEN rfi.kind = 'monthly_sip_book' THEN
+          NULLIF(CONCAT_WS(' ',
+            CASE WHEN rfi.errors->0->>'row' = '0' THEN rfi.errors->0->>'reason' END,
+            CASE WHEN rfi.errors->1->>'row' = '0' THEN rfi.errors->1->>'reason' END), '')
+        END AS note,
         u.name AS uploaded_by_name
       FROM rta_file_imports rfi
       LEFT JOIN users u ON u.id = rfi.uploaded_by
       WHERE rfi.deleted_at IS NULL
       ORDER BY rfi.created_at DESC
-      LIMIT 30
+      LIMIT 100
     `);
 
     // Trash — soft-deleted import records, recoverable.
@@ -70,7 +78,38 @@ export default async function RtaImportsPage() {
       LIMIT 20
     `);
 
+    // How many files arrived by mail in the last 14 days and were NOT imported. The list itself lives on
+    // /dashboard/rta-imports/received (every file, imported or not); here only the number, on its button.
+    let notImportedByMail = 0;
+    try {
+      await tx.execute(sql`SAVEPOINT rta_skipped`);
+      const r = await tx.execute(sql`
+        SELECT count(*)::int AS n
+          FROM rta_inbound_messages m, jsonb_array_elements(COALESCE(m.attachments, '[]'::jsonb)) a
+         WHERE m.created_at > now() - interval '14 days'
+           AND a->>'outcome' IN ('unrecognised', 'error')
+      `);
+      notImportedByMail = Number((r.rows[0] as { n: number } | undefined)?.n ?? 0);
+      await tx.execute(sql`RELEASE SAVEPOINT rta_skipped`);
+    } catch {
+      await tx.execute(sql`ROLLBACK TO SAVEPOINT rta_skipped`);
+    }
+
+    // What the imports built: clients / AUM / SIPs by record state, so a firm comparing the dashboard with the
+    // registrar's own totals can see which of the usual reasons applies. A read that fails never hides the page.
+    let breakdown: BookBreakdown | null = null;
+    try {
+      await tx.execute(sql`SAVEPOINT rta_breakdown`);
+      breakdown = await loadBookBreakdown(tx, session.tenantId);
+      await tx.execute(sql`RELEASE SAVEPOINT rta_breakdown`);
+    } catch (err) {
+      await tx.execute(sql`ROLLBACK TO SAVEPOINT rta_breakdown`);
+      console.error("[rta-imports] book breakdown failed", { tenantId: session.tenantId, err });
+    }
+
     return {
+      notImportedByMail,
+      breakdown,
       latestByKind: new Map((latest.rows as any[]).map((r) => [r.kind, r])),
       recent: recent.rows as any[],
       trashed: trashed.rows as any[],
@@ -139,7 +178,16 @@ export default async function RtaImportsPage() {
   return (
     <div className="space-y-6 max-w-7xl">
       <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> RTA File Imports</>} actions={<><div className="flex items-center gap-2 flex-wrap">
+          <Link href="/dashboard/rta-imports/received" className={buttonClass("secondary")}>
+            <Inbox className="size-4" /> Files received by mail
+            {data.notImportedByMail > 0 && (
+              <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-2xs font-semibold text-amber-800 tabular-nums" title="Received in the last 14 days and not imported">
+                {data.notImportedByMail}
+              </span>
+            )}
+          </Link>
           <RtaMailboxSyncButton />
+          <RtaBulkUploadButton />
           <RtaUploadButton />
         </div></>} />
 
@@ -246,7 +294,63 @@ export default async function RtaImportsPage() {
 
       {/* Recent uploads + Trash (select / select-all / move-to-trash / recover /
           delete permanently) — client-side table. */}
+      {data.breakdown && <BookBreakdownCard b={data.breakdown} />}
+
       <RtaImportsTable recent={data.recent as any[]} trashed={data.trashed as any[]} />
+    </div>
+  );
+}
+
+function BookBreakdownCard({ b }: { b: BookBreakdown }) {
+  const notes = bookBreakdownNotes(b);
+  const rows: Array<{ label: string; r: { clients: number; aum: number; sip: number }; counted: boolean }> = [
+    { label: "Live clients (counted on the dashboards)", r: b.live, counted: true },
+    { label: "Closed / exited", r: b.closedOrExited, counted: false },
+    { label: "In the Trash", r: b.inTrash, counted: false },
+    { label: "Merged into another client", r: b.mergedAway, counted: false },
+  ];
+  return (
+    <div className="card-surface p-4 space-y-3">
+      <div>
+        <h2 className="text-sm font-semibold">What these imports built — check against the registrar&apos;s totals</h2>
+        <p className="text-sm text-muted-foreground">
+          If the registrar&apos;s own AUM, SIP or client totals differ from the dashboard, this shows where each client, rupee of AUM and SIP is
+          held. Only live clients are counted on the dashboards.
+        </p>
+      </div>
+      <div className="table-scroll">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-muted-foreground">
+              <th className="py-1 pr-3 font-medium">Records</th>
+              <th className="py-1 pr-3 font-medium text-right">Clients</th>
+              <th className="py-1 pr-3 font-medium text-right">AUM</th>
+              <th className="py-1 font-medium text-right">Active SIPs / month</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.label} className={x.counted ? "font-medium" : "text-muted-foreground"}>
+                <td className="py-1 pr-3">{x.label}</td>
+                <td className="py-1 pr-3 text-right tabular-nums">{x.r.clients.toLocaleString("en-IN")}</td>
+                <td className="py-1 pr-3 text-right tabular-nums">{formatINR(x.r.aum)}</td>
+                <td className="py-1 text-right tabular-nums">{formatINR(x.r.sip)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {b.live.funded.toLocaleString("en-IN")} live clients hold money · {b.folios.total.toLocaleString("en-IN")} folios ({b.folios.unvalued.toLocaleString("en-IN")} without a value) ·{" "}
+        {b.sips.active.toLocaleString("en-IN")} active SIP registrations · {b.sips.ended.toLocaleString("en-IN")} stopped / completed / rejected
+      </p>
+      {notes.length > 0 ? (
+        <ul className="text-sm list-disc pl-5 space-y-1">
+          {notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">Every record is live, funded, valued and unique.</p>
+      )}
     </div>
   );
 }

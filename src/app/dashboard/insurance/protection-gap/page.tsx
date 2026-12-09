@@ -8,7 +8,8 @@ import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { formatINR } from "@/lib/utils";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
-import { ModuleTabs, INSURANCE_TABS } from "@/components/common/ModuleTabs";
+import { ModuleTabs } from "@/components/common/ModuleTabs";
+import { insuranceTabs, parseSegment, segmentTitle, withSegment } from "@/lib/insurance/segment";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,10 @@ export default async function ProtectionGapPage({ searchParams }: { searchParams
   const canFirm = can(session.roles, "dashboard.view.owner", (session as any).permissions);
   const sp = await searchParams;
   const mine = sp.mine === "1" || !canFirm;
-  const gap = sp.gap === "life" || sp.gap === "health" ? sp.gap : "";
+  // Life Insurance shows life gaps; General Insurance shows health gaps.
+  const segment = parseSegment(sp.segment);
+  const sideGap = segment === "life" ? "life" : segment === "general" ? "health" : null;
+  const gap = sideGap ?? (sp.gap === "life" || sp.gap === "health" ? sp.gap : "");
 
   const data = await withTenant(
     session.tenantId,
@@ -51,7 +55,10 @@ export default async function ProtectionGapPage({ searchParams }: { searchParams
       // Health floater: HNI/NRI/Corp ₹10L, else ₹5L.
       const lifeFloor = sql`(CASE g.segment_tag WHEN 'HNI' THEN 20000000 WHEN 'Corporate' THEN 20000000 WHEN 'NRI' THEN 10000000 WHEN 'Affluent' THEN 10000000 ELSE 5000000 END)`;
       const healthFloor = sql`(CASE WHEN g.segment_tag IN ('HNI','NRI','Corporate') THEN 1000000 ELSE 500000 END)`;
-      const coverNeeded = sql`((CASE WHEN g.life_gap THEN ${lifeFloor} ELSE 0 END) + (CASE WHEN g.health_gap THEN ${healthFloor} ELSE 0 END))`;
+      // On a side, only that side's gap counts towards the cover needed.
+      const lifeNeed = sideGap === "health" ? sql`0` : sql`(CASE WHEN g.life_gap THEN ${lifeFloor} ELSE 0 END)`;
+      const healthNeed = sideGap === "life" ? sql`0` : sql`(CASE WHEN g.health_gap THEN ${healthFloor} ELSE 0 END)`;
+      const coverNeeded = sql`(${lifeNeed} + ${healthNeed})`;
       const rows = (await tx.execute(sql`
         SELECT g.*, ${coverNeeded}::numeric AS cover_needed FROM (${base}) g
         WHERE (g.life_gap OR g.health_gap)
@@ -68,27 +75,39 @@ export default async function ProtectionGapPage({ searchParams }: { searchParams
   );
   const s = data.stats ?? {};
 
+  /** This page with the side kept: `gap` filters, `own` is "My book". */
+  const hrefFor = (v: string, own: boolean) => {
+    const q = new URLSearchParams();
+    if (v && !sideGap) q.set("gap", v);
+    if (own) q.set("mine", "1");
+    const s = q.toString();
+    return withSegment(`/dashboard/insurance/protection-gap${s ? `?${s}` : ""}`, segment);
+  };
   const tab = (v: string, label: string, count: number) => (
-    <Link href={v ? `/dashboard/insurance/protection-gap?gap=${v}${mine ? "&mine=1" : ""}` : `/dashboard/insurance/protection-gap${mine ? "?mine=1" : ""}`}
+    <Link href={hrefFor(v, mine)}
       className={`chip ${gap === v ? "bg-brand-cyan text-white" : "bg-secondary"}`}>{label} <strong className="ml-1">{count}</strong></Link>
   );
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <PageHeaderCard title={<><ShieldAlert className="size-6 text-muted-foreground" /> Protection-Gap Radar</>} actions={<>{canFirm && (
+      <PageHeaderCard title={<><ShieldAlert className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Protection Gap", "Protection-Gap Radar")}</>} actions={<>{canFirm && (
           <div className="inline-flex rounded-lg border bg-secondary/40 p-0.5 gap-0.5 text-xs">
-            <Link href="/dashboard/insurance/protection-gap" className={`px-2.5 py-1 rounded-md font-medium ${!mine ? "bg-card shadow-sm" : "text-muted-foreground"}`}>Firm-wide</Link>
-            <Link href="/dashboard/insurance/protection-gap?mine=1" className={`px-2.5 py-1 rounded-md font-medium ${mine ? "bg-card shadow-sm" : "text-muted-foreground"}`}>My book</Link>
+            <Link href={hrefFor("", false)} className={`px-2.5 py-1 rounded-md font-medium ${!mine ? "bg-card shadow-sm" : "text-muted-foreground"}`}>Firm-wide</Link>
+            <Link href={hrefFor("", true)} className={`px-2.5 py-1 rounded-md font-medium ${mine ? "bg-card shadow-sm" : "text-muted-foreground"}`}>My book</Link>
           </div>
         )}</>} />
 
-      <ModuleTabs tabs={INSURANCE_TABS} />
+      <ModuleTabs tabs={insuranceTabs(segment)} />
 
-      <div className="flex flex-wrap gap-1.5">{tab("", "All gaps", data.rows.length)}{tab("life", "Life gap", Number(s.life ?? 0))}{tab("health", "Health gap", Number(s.health ?? 0))}</div>
+      <div className="flex flex-wrap gap-1.5">
+        {!sideGap && tab("", "All gaps", data.rows.length)}
+        {sideGap !== "health" && tab("life", "Life gap", Number(s.life ?? 0))}
+        {sideGap !== "life" && tab("health", "Health gap", Number(s.health ?? 0))}
+      </div>
 
       <div className="card-surface table-scroll">
         {data.rows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">No protection gaps {mine ? "in your book" : ""}. Every client is covered. 🛡️</div>
+          <div className="p-12 text-center text-sm text-muted-foreground">No {sideGap ? `${sideGap} cover` : "protection"} gaps{mine ? " in your book" : ""}. Every client is covered. 🛡️</div>
         ) : (
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground border-b sticky top-0 z-10 bg-card"><tr><th className="text-left px-4 py-2 font-medium">Client</th><th className="text-left py-2 font-medium">Gaps</th><th className="text-right py-2 font-medium">Cover needed</th><th className="text-right py-2 font-medium">AUM</th><th className="text-right py-2 font-medium pr-4">Act</th></tr></thead>
@@ -100,8 +119,8 @@ export default async function ProtectionGapPage({ searchParams }: { searchParams
                     <td className="px-4 py-2.5"><Link href={`/dashboard/investors/${r.id}`} className="font-medium hover:underline">{r.name}</Link>{r.segment_tag && <span className="ml-2 chip text-2xs bg-violet-50 text-violet-700">{r.segment_tag}</span>}</td>
                     <td className="py-2.5">
                       <div className="flex gap-1">
-                        {r.life_gap && <span className="chip text-2xs bg-rose-50 text-rose-700">No life</span>}
-                        {r.health_gap && <span className="chip text-2xs bg-amber-50 text-amber-700">No health</span>}
+                        {sideGap !== "health" && r.life_gap && <span className="chip text-2xs bg-rose-50 text-rose-700">No life</span>}
+                        {sideGap !== "life" && r.health_gap && <span className="chip text-2xs bg-amber-50 text-amber-700">No health</span>}
                       </div>
                     </td>
                     <td className="py-2.5 text-right tabular-nums font-medium" title="Indicative recommended cover — segment-based estimate">{Number(r.cover_needed) > 0 ? `~${formatINR(Number(r.cover_needed))}` : "—"}</td>

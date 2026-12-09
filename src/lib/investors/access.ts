@@ -33,7 +33,54 @@ import type { SessionUser } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
 // Session-level helper — its canonical home is the leads access module (its
 // first caller). Branch scoping is identical for clients and leads.
-import { isBranchScoped } from "@/lib/leads/access";
+import { isClientBranchScoped } from "@/lib/leads/access";
+import { loadTenantLicense } from "@/lib/auth/license";
+
+/**
+ * Desk heads (We Care, 2026-11-21): with the firm's "deskHeadAccess" switch on,
+ * someone people report to (users.reporting_manager_id, any depth) sees their
+ * own clients AND their reports' clients wherever the "own book" rule applies.
+ * Off — every other firm — the own book is exactly the viewer's own clients.
+ */
+export const DESK_HEAD_FLAG = "deskHeadAccess";
+
+/** The viewer plus everyone who reports to them (any depth), when the firm has desk heads; else just the viewer. */
+export async function ownBookRmIds(tx: any, session: SessionUser): Promise<string[]> {
+  const lic = await loadTenantLicense(session.tenantId, session.roles);
+  if (lic.featureFlags?.[DESK_HEAD_FLAG] !== true) return [session.userId];
+  const r = await tx.execute(sql`
+    WITH RECURSIVE team AS (
+      SELECT id FROM users WHERE tenant_id = ${session.tenantId}::uuid AND reporting_manager_id = ${session.userId}::uuid
+      UNION
+      SELECT u.id FROM users u JOIN team t ON u.reporting_manager_id = t.id WHERE u.tenant_id = ${session.tenantId}::uuid
+    )
+    SELECT id FROM team
+  `);
+  const ids = (r.rows as Array<{ id: string }>).map((x) => x.id).filter((id) => id !== session.userId);
+  return [session.userId, ...ids];
+}
+
+/**
+ * One shared client book (Investment Options, 2026-11-25): with the firm's
+ * "sharedClientBook" switch on, the mobile app no longer narrows an RM to
+ * their own clients and a branch head to their branch — they see the whole
+ * book there too, as they do on the web with the data wall off.
+ */
+export const SHARED_CLIENT_BOOK_FLAG = "sharedClientBook";
+
+/** Does the mobile app's own-book / own-branch rule narrow this viewer? */
+export async function mobileOwnBookApplies(session: SessionUser): Promise<boolean> {
+  if (!session.mobile || session.roles.some((r) => ["owner", "ops", "back_office"].includes(r))) return false;
+  const lic = await loadTenantLicense(session.tenantId, session.roles);
+  return lic.featureFlags?.[SHARED_CLIENT_BOOK_FLAG] !== true;
+}
+
+/** `<alias>.rm_id` is in the viewer's own book (see ownBookRmIds). */
+async function ownBookSql(tx: any, session: SessionUser, alias: string) {
+  const ids = await ownBookRmIds(tx, session);
+  if (ids.length === 1) return sql`${sql.raw(`${alias}.rm_id`)} = ${session.userId}::uuid`;
+  return sql`${sql.raw(`${alias}.rm_id`)} IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid)`;
+}
 
 /** Throws 403 when the caller has no client visibility at all. */
 export function requireInvestorView(session: SessionUser) {
@@ -107,9 +154,8 @@ export async function dataWallAppliesFor(session: SessionUser): Promise<boolean>
 export async function clientScopeNarrows(tx: any, session: SessionUser): Promise<boolean> {
   if (!(await dataWallApplies(tx, session))) return false;
   if (!can(session.roles, "investor.view.all", session.permissions) && !can(session.roles, "investor.view.assigned", session.permissions)) return true;
-  if (session.mobile && !session.roles.some(r => ["owner", "ops", "back_office"].includes(r))
-    && (session.roles.includes("branch_head") || session.roles.includes("rm"))) return true;
-  if (isBranchScoped(session)) return true;
+  if ((session.roles.includes("branch_head") || session.roles.includes("rm")) && (await mobileOwnBookApplies(session))) return true;
+  if (isClientBranchScoped(session)) return true;
   return !canViewAllInvestors(session);
 }
 
@@ -121,14 +167,14 @@ export async function clientScopeNarrows(tx: any, session: SessionUser): Promise
  */
 export async function investorScopeCondition(tx: any, session: SessionUser) {
   requireInvestorView(session);
-  if (session.mobile && !session.roles.some(r => ["owner", "ops", "back_office"].includes(r))) {
+  if (await mobileOwnBookApplies(session)) {
     if (session.roles.includes("branch_head")) return session.branchId ? eq(investors.branchId, session.branchId) : sql`FALSE`;
-    if (session.roles.includes("rm")) return eq(investors.rmId, session.userId);
+    if (session.roles.includes("rm")) return ownBookSql(tx, session, "investors");
   }
   if (!(await isDataScopeRestricted(tx, session.tenantId, session))) return undefined;
-  if (isBranchScoped(session)) return eq(investors.branchId, session.branchId!);
+  if (isClientBranchScoped(session)) return eq(investors.branchId, session.branchId!);
   if (canViewAllInvestors(session)) return undefined;
-  return eq(investors.rmId, session.userId);
+  return ownBookSql(tx, session, "investors");
 }
 
 /**
@@ -138,16 +184,16 @@ export async function investorScopeCondition(tx: any, session: SessionUser) {
  */
 export async function investorScopeSql(tx: any, session: SessionUser, alias = "investors") {
   requireInvestorView(session);
-  if (session.mobile && !session.roles.some(r => ["owner", "ops", "back_office"].includes(r))) {
+  if (await mobileOwnBookApplies(session)) {
     if (session.roles.includes("branch_head")) return session.branchId ? sql`${sql.raw(`${alias}.branch_id`)} = ${session.branchId}::uuid` : sql`FALSE`;
-    if (session.roles.includes("rm")) return sql`${sql.raw(`${alias}.rm_id`)} = ${session.userId}::uuid`;
+    if (session.roles.includes("rm")) return ownBookSql(tx, session, alias);
   }
   if (!(await isDataScopeRestricted(tx, session.tenantId, session))) return sql`TRUE`;
-  if (isBranchScoped(session)) {
+  if (isClientBranchScoped(session)) {
     return sql`${sql.raw(`${alias}.branch_id`)} = ${session.branchId}::uuid`;
   }
   if (canViewAllInvestors(session)) return sql`TRUE`;
-  return sql`${sql.raw(`${alias}.rm_id`)} = ${session.userId}::uuid`;
+  return ownBookSql(tx, session, alias);
 }
 
 /** Authorize the parent before returning any child records or private files. */

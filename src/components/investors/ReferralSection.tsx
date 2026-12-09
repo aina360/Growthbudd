@@ -21,8 +21,9 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 
 /**
- * A lead that names this client as its referrer (`leads.referred_by_investor_id`).
- * Derived, never edited here — the link is owned by the lead record.
+ * A lead that names this client as its referrer (`leads.referred_by_investor_id`),
+ * or (`direct`) a client whose own "Referred By" names them. Derived, never edited
+ * here — the link is owned by that record.
  */
 export type ReferredLead = {
   id: string;
@@ -33,6 +34,7 @@ export type ReferredLead = {
   convertedInvestorId: string | null;
   convertedName: string | null;
   convertedAum: number | null;
+  direct?: boolean;
 };
 
 /** "23 Apr 2026" — matches the date style used elsewhere on the 360 page. */
@@ -61,7 +63,7 @@ export function ReferralSection({
   canEdit?: boolean;
 }) {
   const seed: Referral[] = referrals && referrals.length ? referrals : [];
-  const converted = referredLeads.filter((l) => l.convertedInvestorId);
+  const converted = referredLeads.filter((l) => l.convertedInvestorId && !l.direct);
   const total = seed.length + referredLeads.length;
 
   const router = useRouter();
@@ -137,7 +139,7 @@ export function ReferralSection({
       {referredLeads.length > 0 && (
         <div className={seed.length > 0 ? "mb-5" : ""}>
           <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground mb-2">
-            Leads referred by this client ({referredLeads.length})
+            Referred by this client ({referredLeads.length})
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {referredLeads.map((l) => {
@@ -167,7 +169,8 @@ export function ReferralSection({
                   <div className="mt-1.5 text-2xs text-muted-foreground">
                     {isConverted ? (
                       <>
-                        Converted{l.convertedAt ? ` ${fmtDate(l.convertedAt)}` : ""}
+                        {l.direct ? "Mapped on their record" : "Converted"}
+                        {l.convertedAt ? ` ${fmtDate(l.convertedAt)}` : ""}
                         {l.convertedAum != null && l.convertedAum > 0 ? ` · ${fmtInr(l.convertedAum)} AUM` : ""}
                       </>
                     ) : (
@@ -208,7 +211,20 @@ export function ReferralSection({
                   Referral {i + 1}
                 </span>
               </div>
-              <div className="text-sm font-semibold">{n.name || "—"}</div>
+              <div className="text-sm font-semibold">
+                {n.refId && n.kind ? (
+                  <Link href={n.kind === "client" ? `/dashboard/investors/${n.refId}` : `/dashboard/leads/${n.refId}`} className="hover:underline">
+                    {n.name || "—"}
+                  </Link>
+                ) : (
+                  n.name || "—"
+                )}
+                {n.kind && (
+                  <span className={`chip text-2xs ml-2 align-middle ${n.kind === "client" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                    {n.kind === "client" ? "Client" : "Lead"}
+                  </span>
+                )}
+              </div>
               <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                 <RefKV label="Relation" value={n.relation} cap />
                 <RefKV label="Mobile" value={n.mobile} mono />
@@ -234,7 +250,7 @@ export function ReferralSection({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto scrollbar-thin p-4">
-              <ReferralsField value={draft} onChange={setDraft} />
+              <ReferralsField value={draft} onChange={setDraft} excludeInvestorId={investorId} />
             </div>
             <div className="px-4 py-3 border-t border-border flex justify-end gap-2 shrink-0">
               <button

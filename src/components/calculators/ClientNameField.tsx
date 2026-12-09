@@ -41,9 +41,9 @@ export function ClientNameField({
     }
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/search?q=${encodeURIComponent(value)}`);
+        const r = await fetch(`/api/search?q=${encodeURIComponent(value)}&modules=investors&limit=20`);
         const j = await r.json();
-        setResults(((j.investors ?? []) as Hit[]).slice(0, 8));
+        setResults(((j.investors ?? []) as Hit[]).slice(0, 20));
       } catch {
         setResults([]);
       }

@@ -7,6 +7,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *   DELETE /api/activities/[id]  — remove a mis-logged activity
  *
  * Authors can edit their own; managers (owner/branch_head) can edit any.
+ * Rewriting a lead's note also rewrites its copy in the lead's text log.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -20,6 +21,7 @@ import { mobileActivityScope } from "@/lib/mobile/access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { ACTIVITY_DIRECTIONS, ACTIVITY_STATUSES, activities } from "@/db/schema";
 import { activityScopeSql } from "@/lib/activities/scope";
+import { rewriteLeadNoteBlock, safeNoteText } from "@/lib/notes/lead-note-blocks";
 
 export const dynamic = "force-dynamic";
 
@@ -86,7 +88,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           throw Object.assign(new Error("Call notes changed while you were saving. Review the latest notes and try again; your summary draft is preserved."), { status: 409 });
         }
         if (d.subject !== undefined) patch.subject = d.subject;
-        if (d.notes !== undefined) patch.notes = d.notes;
+        if (d.notes !== undefined) {
+          patch.notes = before.subjectType === "lead" && d.notes ? safeNoteText(d.notes) : d.notes;
+        }
         if (d.status !== undefined) patch.status = d.status;
         if (d.direction !== undefined) patch.direction = d.direction;
         if (d.durationSec !== undefined) patch.durationSec = d.durationSec;
@@ -98,12 +102,37 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           .set(patch)
           .where(and(eq(activities.id, id), eq(activities.tenantId, session.tenantId)))
           .returning();
+        // The lead's text log holds a copy of the same note; left as it was, the
+        // old text would show again as a second note.
+        const was = before.notes?.trim();
+        if (before.subjectType === "lead" && was && d.notes !== undefined && d.notes !== before.notes) {
+          const row = (await tx.execute(sql`
+            SELECT follow_up_notes FROM leads
+             WHERE id = ${before.subjectId}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE
+          `)).rows[0] as { follow_up_notes: string | null } | undefined;
+          const loggedAt = new Date(before.occurredAt).getTime();
+          const copy = rewriteLeadNoteBlock(
+            row?.follow_up_notes,
+            (b) => b.body === was && Math.abs(b.at - loggedAt) < 120_000,
+            patch.notes ?? "",
+          );
+          if (copy) {
+            await tx.execute(sql`
+              UPDATE leads SET follow_up_notes = ${copy.log || null}, updated_at = now()
+               WHERE id = ${before.subjectId}::uuid AND tenant_id = ${session.tenantId}::uuid
+            `);
+          }
+        }
         await recordAudit(tx, {
           tenantId: session.tenantId,
           actorUserId: session.userId,
           action: "activity.update",
           entityType: "activity",
           entityId: id,
+          // Old text kept: a rewritten note must not lose what it first said.
+          ...(d.notes !== undefined && d.notes !== before.notes && before.notes?.trim()
+            ? { before: { notes: before.notes }, meta: { notesRewritten: true } }
+            : {}),
           after: d as any,
           ...meta,
         });

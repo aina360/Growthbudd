@@ -40,9 +40,11 @@ import { FormActions } from "@/components/ui/FormActions";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { usePincodeAutofill } from "@/components/investors/usePincodeAutofill";
 import { PincodeHint } from "@/components/investors/PincodeHint";
+import { useClientCategoryOptions } from "@/lib/investors/use-client-categories";
 
 function NewInvestorPageInner() {
   const router = useRouter();
+  const categoryChoices = useClientCategoryOptions();
   const sp = useSearchParams();
   const familyId = sp.get("familyId");
   const familyRole = sp.get("familyRole") ?? "";
@@ -426,7 +428,7 @@ function NewInvestorPageInner() {
           <SelectField label="Household type" value={form.householdType} onChange={(v) => set("householdType", v)} options={["", ...HOUSEHOLD_TYPES]} />
           <Field label="Family owner" value={form.familyOwnerName} onChange={(v) => set("familyOwnerName", v)} placeholder="head of family (if part of one)" />
           <SelectField label="Segment" value={form.segmentTag} onChange={(v) => set("segmentTag", v)} options={["HNI", "Affluent", "Retail", "NRI", "Corporate"]} />
-          <SelectField label="Client category" value={form.clientCategory} onChange={(v) => set("clientCategory", v)} options={[{ value: "", label: "Select" }, { value: "A", label: "A" }, { value: "B", label: "B" }, { value: "C", label: "C" }, { value: "D", label: "D" }]} />
+          <SelectField label="Client category" value={form.clientCategory} onChange={(v) => set("clientCategory", v)} options={[{ value: "", label: "Select" }, ...categoryChoices]} />
           <Field label="Referral client name" value={form.referralClientName} onChange={(v) => set("referralClientName", v)} />
           {singleOnly ? (
             <SelectField label="Mode of holding" value="Single" onChange={() => {}} options={["Single"]} />

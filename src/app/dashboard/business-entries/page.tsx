@@ -7,6 +7,7 @@ import { Plus, Briefcase, LayoutDashboard, Droplets } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { businessEntries, users, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import { visibleClientOrOwnSql } from "@/lib/transactions/client-scope";
 import { formatINR } from "@/lib/utils";
@@ -34,6 +35,7 @@ export default async function BusinessEntriesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const showLines = (await loadTenantLicense(session.tenantId)).featureFlags?.businessEntryPhysical === true;
   if (!session.roles.some((r) => MANAGE_ROLES.includes(r))) redirect("/dashboard");
   // RMs see only their own bookings + their own revenue KPIs; managers/ops see
   // the whole firm.
@@ -81,6 +83,9 @@ export default async function BusinessEntriesPage({
         totalAmount: businessEntries.totalAmount,
         rmName: users.name,
         lineCount: sql<number>`(SELECT count(*)::int FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
+        // Each line's type and amount, for the Schemes column (businessEntryPhysical).
+        lines: sql<{ t: string; a: string }[] | null>`(SELECT json_agg(json_build_object('t', COALESCE(NULLIF(l.type_label, ''), l.txn_type), 'a', l.amount) ORDER BY l.sort_order)
+          FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
         rta: sql<Record<string, number> | null>`(SELECT json_object_agg(x.s, x.n) FROM (
           SELECT l.rta_status AS s, count(*)::int AS n FROM business_entry_lines l
            WHERE l.entry_id = ${businessEntries.id} GROUP BY l.rta_status) x)`,
@@ -146,7 +151,7 @@ export default async function BusinessEntriesPage({
         </div>
       ) : (
         <div className="card-surface">
-          <BusinessEntriesTable rows={rows as any} rmOptions={rmOptions} />
+          <BusinessEntriesTable rows={rows as any} rmOptions={rmOptions} showLines={showLines} />
         </div>
       )}
     </div>

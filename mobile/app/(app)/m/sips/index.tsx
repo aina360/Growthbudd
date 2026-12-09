@@ -5,6 +5,8 @@
  * high-priority recovery task) or open the client.
  */
 
+import { StatusHero } from "../../../../src/components/ui/StatusHero";
+import { EmptyState } from "../../../../src/components/states";
 import React from "react";
 import { View, Pressable, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
@@ -20,6 +22,7 @@ import { BottomSheet } from "../../../../src/components/ui/BottomSheet";
 import { TextField } from "../../../../src/components/ui/TextField";
 import { useSips, useDefendSip, bucketSips, sumAmount, isAtRisk, failureCount, type Sip } from "../../../../src/features/sips/api";
 import { AssignOpsSheet } from "../../../../src/features/tasks/AssignOpsSheet";
+import { LoadError } from "../../../../src/features/investors/LoadError";
 import { toast } from "../../../../src/lib/toast";
 import { inr, fmtDate, titleCase } from "../../../../src/lib/format";
 import { spacing, palette, radius, fontWeight } from "../../../../src/theme/tokens";
@@ -35,7 +38,7 @@ const TABS: { key: Bucket; label: string }[] = [
 
 export default function SipTracker() {
   const router = useRouter();
-  const { data, isLoading, isRefetching, refetch } = useSips();
+  const { data, isLoading, isError, error, isRefetching, refetch } = useSips();
   const [tab, setTab] = React.useState<Bucket>("atRisk");
   const [sheet, setSheet] = React.useState<Sip | null>(null);
   const [opsFor, setOpsFor] = React.useState<Sip | null>(null);
@@ -47,15 +50,15 @@ export default function SipTracker() {
   const header = (
     <View style={{ paddingBottom: spacing.sm }}>
       {/* Money at stake — the reason this screen exists */}
-      <Card style={{ marginBottom: spacing.md, borderLeftWidth: 3, borderLeftColor: b.atRisk.length ? toneColors("danger").fg : palette.line }}>
-        <Text variant="caption" tone="faint">AT RISK — BOUNCED MANDATES</Text>
-        <Text style={styles.hero}>{b.atRisk.length ? inr(atRiskValue) : "All clear"}</Text>
-        <Text variant="caption" tone="muted">
-          {b.atRisk.length
-            ? `${b.atRisk.length} SIP${b.atRisk.length === 1 ? "" : "s"} bouncing · ${b.live.length} live`
-            : `${b.live.length} live SIP${b.live.length === 1 ? "" : "s"} · nothing bouncing`}
-        </Text>
-      </Card>
+      <StatusHero
+        label="At risk — bounced mandates"
+        value={b.atRisk.length ? inr(atRiskValue) : "All clear"}
+        tone={b.atRisk.length ? "danger" : "success"}
+        icon={b.atRisk.length ? "alert-triangle" : "check-circle"}
+        sub={b.atRisk.length
+          ? `${b.atRisk.length} SIP${b.atRisk.length === 1 ? "" : "s"} bouncing · ${b.live.length} live`
+          : `${b.live.length} live SIP${b.live.length === 1 ? "" : "s"} · nothing bouncing`}
+      />
       <View style={styles.chips}>
         {TABS.map((t) => (
           <Chip key={t.key} label={`${t.label} (${b[t.key].length})`} selected={tab === t.key} onPress={() => setTab(t.key)} />
@@ -66,8 +69,11 @@ export default function SipTracker() {
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
-      <ScreenHeader title="SIP Tracker" subtitle={`${b.all.length} SIPs`} />
-      {isLoading ? (
+      <ScreenHeader title="SIP Tracker" subtitle={data ? `${b.all.length} SIP${b.all.length === 1 ? "" : "s"}` : undefined} />
+      {/* A failed load is never "All clear": the hero would read nothing bouncing. */}
+      {isError && !data ? (
+        <LoadError error={error} onRetry={() => refetch()} />
+      ) : isLoading ? (
         <View style={{ padding: spacing.lg }}>
           {header}
           <Skeleton width="100%" height={72} style={{ marginTop: spacing.sm }} />
@@ -82,10 +88,7 @@ export default function SipTracker() {
           refreshing={isRefetching}
           onRefresh={() => refetch()}
           ListEmptyComponent={
-            <View style={{ alignItems: "center", paddingTop: spacing["2xl"], gap: spacing.md }}>
-              <Feather name={tab === "atRisk" ? "check-circle" : "repeat"} size={22} color={palette.faint} />
-              <Text variant="body" tone="muted">{tab === "atRisk" ? "No bounced SIPs — nice." : "Nothing here."}</Text>
-            </View>
+            <EmptyState icon={tab === "atRisk" ? "check-circle" : "repeat"} title={tab === "atRisk" ? "No bounced SIPs" : "No SIPs here"} />
           }
           renderItem={({ item }) => <SipRow s={item} onPress={() => setSheet(item)} />}
         />
@@ -128,6 +131,7 @@ function SipRow({ s, onPress }: { s: Sip; onPress: () => void }) {
           <View style={styles.reasonRow}>
             <Feather name="alert-triangle" size={12} color={toneColors("danger").fg} />
             <Text variant="caption" style={{ color: toneColors("danger").fg, flex: 1 }} numberOfLines={1}>{s.lastFailureReason}</Text>
+            {s.lastFailureAt ? <Text variant="caption" tone="faint">{fmtDate(s.lastFailureAt)}</Text> : null}
           </View>
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.sm }}>
@@ -152,8 +156,8 @@ function SipSheet({ sip, onClose, onOpenClient, onAssignOps }: { sip: Sip | null
     defend.mutate(
       { id: sip.id, note: note.trim() || undefined },
       {
+        // A failure is toasted once, by the app-wide mutation handler.
         onSuccess: (r) => { toast.success(r?.deduped ? "Recovery task already open" : "Recovery task created"); onClose(); },
-        onError: (e: any) => toast.error(e?.body?.error || "Couldn't create the task"),
       }
     );
   };
@@ -168,7 +172,7 @@ function SipSheet({ sip, onClose, onOpenClient, onAssignOps }: { sip: Sip | null
       </View>
       {risk && sip.lastFailureReason ? (
         <View style={[styles.reasonBox, { backgroundColor: toneColors("danger").bg }]}>
-          <Text variant="caption" style={{ color: toneColors("danger").fg, fontWeight: fontWeight.semibold }}>Why it bounced</Text>
+          <Text variant="caption" style={{ color: toneColors("danger").fg, fontWeight: fontWeight.semibold }}>Why it bounced{sip.lastFailureAt ? ` · ${fmtDate(sip.lastFailureAt)}` : ""}</Text>
           <Text variant="body" style={{ color: palette.ink, marginTop: 2 }}>{sip.lastFailureReason}</Text>
         </View>
       ) : null}

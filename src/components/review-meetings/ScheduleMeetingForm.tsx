@@ -2,11 +2,13 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Loader2, Save, Users, Sparkles, Home, ChevronsUpDown, Video, AlertTriangle } from "lucide-react";
+import { Calendar, Loader2, Save, Users, Sparkles, Home, PenLine, ChevronsUpDown, Video, AlertTriangle } from "lucide-react";
 import { RmSelector } from "@/components/common/RmSelector";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
+import { MEETING_INITIAL_STATUS_CHOICES, statusOptions } from "@/lib/review-meetings/status-choices";
+import { formatDate as formatIst } from "@/lib/format";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
 const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -51,10 +53,20 @@ function labelType(t: string): string {
   return t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-type InvestorOpt = { id: string; name: string; pan: string; segment_tag: string | null };
+type InvestorOpt = { id: string; name: string; pan: string; segment_tag: string | null; status?: string | null };
+type Opt = { value: string; label: string; sub?: string };
+
+const investorOpt = (i: InvestorOpt): Opt => ({
+  value: i.id,
+  label: i.name,
+  sub: [i.pan, i.segment_tag, i.status && i.status !== "active" ? i.status : null].filter(Boolean).join(" · "),
+});
+const leadOpt = (l: LeadOpt): Opt => ({ value: l.id, label: l.name, sub: `${l.phone ? l.phone + " · " : ""}${l.stage.replace(/_/g, " ")}` });
+const familyOpt = (f: FamilyOpt): Opt => ({ value: f.id, label: f.family_name, sub: `Head: ${f.primary_name}` });
 type LeadOpt = { id: string; name: string; phone: string | null; stage: string };
 type FamilyOpt = { id: string; family_name: string; primary_investor_id: string; primary_name: string };
-type Kind = "client" | "lead" | "family";
+/** "other" = someone who is not a client, lead or family: the name is typed. */
+type Kind = "client" | "lead" | "family" | "other";
 type MeetingConflict = {
   id: string;
   subject: string | null;
@@ -65,10 +77,11 @@ type MeetingConflict = {
 };
 
 /**
- * Schedule-meeting form. MFDs meet clients, pre-conversion leads, and whole
- * families — a Client | Lead | Family toggle swaps the (searchable) subject
- * picker. A family meeting attaches to the family's primary investor + familyId
- * and defaults to the Family Review type.
+ * Schedule-meeting form. MFDs meet clients, pre-conversion leads, whole
+ * families and others — a Client | Lead | Family | Other toggle swaps the
+ * (searchable) subject picker, or a text box for Other. A family meeting
+ * attaches to the family's primary investor + familyId and defaults to the
+ * Family Review type.
  */
 export function ScheduleMeetingForm({
   investors,
@@ -78,6 +91,7 @@ export function ScheduleMeetingForm({
   preselectedLeadId,
   preselectedFamilyId,
   preselectedCategory,
+  preselectedDate,
   onSuccess,
   defaultSubject,
 }: {
@@ -105,6 +119,8 @@ export function ScheduleMeetingForm({
   defaultSubject?: string;
   /** "new" | "review" | "follow_up" — defaults the Meeting type dropdown. */
   preselectedCategory?: string;
+  /** YYYY-MM-DD — the day picked on the calendar ("+ Meeting"). */
+  preselectedDate?: string;
 }) {
   const router = useRouter();
   const [subjectKind, setSubjectKind] = useState<Kind>(
@@ -115,9 +131,10 @@ export function ScheduleMeetingForm({
     investorId: preselectedInvestorId ?? "",
     leadId: preselectedLeadId ?? "",
     familyId: preselectedFamilyId ?? "",
+    withName: "",
     subject: defaultSubject ?? "",
     category: (["new", "review", "follow_up"].includes(preselectedCategory ?? "") ? preselectedCategory! : "review"),
-    meetingDay: def.day,
+    meetingDay: preselectedDate && /^\d{4}-\d{2}-\d{2}$/.test(preselectedDate) ? preselectedDate : def.day,
     meetingTime: def.time,
     durationMinutes: "30",
     meetingMode: "online",
@@ -138,10 +155,25 @@ export function ScheduleMeetingForm({
     setForm((s) => ({ ...s, [k]: v }));
   }
 
+  // Set when picking Other moved the type off Review, to put it back on leaving.
+  const movedOffReview = useRef(false);
+
   function pickKind(k: Kind) {
     setSubjectKind(k);
+    let category = form.category;
+    if (k !== "other" && movedOffReview.current) {
+      category = "review";
+      movedOffReview.current = false;
+    }
+    // Review meetings count toward review targets, so one with an outsider is a
+    // New Meeting unless the user says otherwise.
+    if (k === "other" && category === "review") {
+      category = "new";
+      movedOffReview.current = true;
+    }
     // Family meetings are reviews.
-    if (k === "family" && form.category !== "review") set("category", "review");
+    if (k === "family") category = "review";
+    if (category !== form.category) set("category", category);
   }
 
   /** Generate a ready-to-use video room (Jitsi — no account/setup needed). */
@@ -174,6 +206,7 @@ export function ScheduleMeetingForm({
       };
       if (subjectKind === "client") body.investorId = form.investorId;
       else if (subjectKind === "lead") body.leadId = form.leadId;
+      else if (subjectKind === "other") body.withName = form.withName.trim();
       else {
         // Family → attach to the primary investor + the familyId.
         const fam = families.find((f) => f.id === form.familyId);
@@ -214,13 +247,14 @@ export function ScheduleMeetingForm({
 
   const canSave =
     !!form.meetingDay && !!form.meetingTime &&
-    (subjectKind === "client" ? !!form.investorId : subjectKind === "lead" ? !!form.leadId : !!form.familyId);
+    !!{ client: form.investorId, lead: form.leadId, family: form.familyId, other: form.withName.trim() }[subjectKind];
   const subjectLocked = !!(preselectedInvestorId || preselectedLeadId || preselectedFamilyId);
 
   const TABS: Array<{ k: Kind; label: string; Icon: any }> = [
     { k: "client", label: "Client", Icon: Users },
     { k: "lead", label: "Lead", Icon: Sparkles },
     { k: "family", label: "Family", Icon: Home },
+    { k: "other", label: "Other", Icon: PenLine },
   ];
 
   return (
@@ -237,7 +271,7 @@ export function ScheduleMeetingForm({
         />
       </Field>
 
-      {/* Subject toggle — Client | Lead | Family */}
+      {/* Subject toggle — Client | Lead | Family | Other */}
       <div>
         <div className="text-xs font-semibold text-foreground/80 mb-1.5">Who is the meeting with?</div>
         <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-1 gap-1">
@@ -262,7 +296,8 @@ export function ScheduleMeetingForm({
       {subjectKind === "client" && (
         <Field label="Client">
           <SearchSelect
-            options={investors.map((i) => ({ value: i.id, label: i.name, sub: `${i.pan}${i.segment_tag ? " · " + i.segment_tag : ""}` }))}
+            options={investors.map(investorOpt)}
+            remote={{ kind: "client", map: (j) => (j.investors ?? []).map(investorOpt) }}
             value={form.investorId}
             onChange={(v) => set("investorId", v)}
             placeholder="Search a client by name or PAN…"
@@ -272,7 +307,8 @@ export function ScheduleMeetingForm({
       {subjectKind === "lead" && (
         <Field label="Lead">
           <SearchSelect
-            options={leads.map((l) => ({ value: l.id, label: l.name, sub: `${l.phone ? l.phone + " · " : ""}${l.stage.replace(/_/g, " ")}` }))}
+            options={leads.map(leadOpt)}
+            remote={{ kind: "lead", map: (j) => (j.leads ?? []).map(leadOpt) }}
             value={form.leadId}
             onChange={(v) => set("leadId", v)}
             placeholder="Search a lead by name or phone…"
@@ -288,7 +324,8 @@ export function ScheduleMeetingForm({
       {subjectKind === "family" && (
         <Field label="Family">
           <SearchSelect
-            options={families.map((f) => ({ value: f.id, label: f.family_name, sub: `Head: ${f.primary_name}` }))}
+            options={families.map(familyOpt)}
+            remote={{ kind: "family", map: (j) => (j.families ?? []).map(familyOpt) }}
             value={form.familyId}
             onChange={(v) => set("familyId", v)}
             placeholder="Search a family group…"
@@ -302,9 +339,22 @@ export function ScheduleMeetingForm({
         </Field>
       )}
 
+      {subjectKind === "other" && (
+        <Field label="Meeting with">
+          <input
+            autoFocus
+            value={form.withName}
+            onChange={(e) => set("withName", e.target.value)}
+            maxLength={200}
+            placeholder="Name of the person or company"
+            className="input-base"
+          />
+        </Field>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         <Field label="Meeting type">
-          <SelectField value={form.category} onChange={(e) => set("category", e.target.value)} className="w-full">
+          <SelectField value={form.category} onChange={(e) => { movedOffReview.current = false; set("category", e.target.value); }} className="w-full">
             {CATEGORY_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </SelectField>
         </Field>
@@ -326,8 +376,9 @@ export function ScheduleMeetingForm({
         </Field>
         <Field label="Initial status">
           <SelectField value={form.status} onChange={(e) => set("status", e.target.value)} className="w-full">
-            <option value="scheduled">Scheduled</option>
-            <option value="confirmed">Confirmed</option>
+            {statusOptions(MEETING_INITIAL_STATUS_CHOICES).map(([k, l]) => (
+              <option key={k} value={k}>{l}</option>
+            ))}
           </SelectField>
         </Field>
 
@@ -335,7 +386,7 @@ export function ScheduleMeetingForm({
           <RmSelector
             value={form.rmId || null}
             onChange={(id) => set("rmId", id ?? "")}
-            placeholder={subjectKind === "lead" ? "Use the lead's owner" : "Use the client's RM"}
+            placeholder={subjectKind === "lead" ? "Use the lead's owner" : subjectKind === "other" ? "Yourself" : "Use the client's RM"}
           />
         </Field>
       </div>
@@ -406,7 +457,7 @@ export function ScheduleMeetingForm({
               <li key={c.id}>
                 • {c.subject || labelType(c.meeting_type)}
                 {c.name ? ` with ${c.name}` : ""} —{" "}
-                {new Date(c.meeting_date).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                {formatIst(c.meeting_date, "dateTime")}
                 {" "}({c.duration_minutes || "30"} min)
               </li>
             ))}
@@ -438,8 +489,8 @@ export function ScheduleMeetingForm({
 
       <p className="text-2xs text-muted-foreground leading-relaxed pt-2 border-t border-border flex items-start gap-1.5">
         <Calendar className="size-3.5 mt-0.5 flex-shrink-0" />
-        A reminder task auto-fires the day before. After completion, action items become tasks and the{" "}
-        {subjectKind === "lead" ? "lead's last-contact date" : "client's next review date"} gets updated.
+        A reminder task auto-fires the day before. After completion, action items become tasks
+        {subjectKind === "other" ? "." : ` and the ${subjectKind === "lead" ? "lead's last-contact date" : "client's next review date"} gets updated.`}
       </p>
     </div>
   );
@@ -451,18 +502,59 @@ function SearchSelect({
   value,
   onChange,
   placeholder,
+  remote,
 }: {
-  options: Array<{ value: string; label: string; sub?: string }>;
+  /** The list that opens first — a starting point, not the whole book. */
+  options: Opt[];
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  /** Typing searches the whole book the viewer may see on the server (the first
+   *  list is capped), instead of filtering only what was loaded. */
+  remote?: { kind: Exclude<Kind, "other">; map: (j: any) => Opt[] };
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const selected = options.find((o) => o.value === value);
+  // What the server found for the typed text; null = nothing typed or not answered yet.
+  const [found, setFound] = useState<{ q: string; rows: Opt[] } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // A pick from a search result is not in `options`, so it is remembered.
+  const [picked, setPicked] = useState<Opt | null>(null);
+  const selected = options.find((o) => o.value === value) ?? (picked?.value === value ? picked : undefined);
   const needle = q.trim().toLowerCase();
-  const filtered = (needle ? options.filter((o) => `${o.label} ${o.sub ?? ""}`.toLowerCase().includes(needle)) : options).slice(0, 50);
+  const local = needle ? options.filter((o) => `${o.label} ${o.sub ?? ""}`.toLowerCase().includes(needle)) : options;
+  const answered = remote && needle && found?.q === needle;
+  const filtered = (answered ? found!.rows : local).slice(0, 50);
+
+  useEffect(() => {
+    if (!remote || !needle) {
+      setFound(null);
+      setSearching(false);
+      setFailed(false);
+      return;
+    }
+    setSearching(true);
+    setFailed(false);
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/review-meetings/subjects?kind=${remote.kind}&q=${encodeURIComponent(needle)}`, { signal: ctl.signal });
+        if (!r.ok) throw new Error(String(r.status));
+        setFound({ q: needle, rows: remote.map(await r.json()) });
+      } catch {
+        if (!ctl.signal.aborted) setFailed(true);
+      } finally {
+        if (!ctl.signal.aborted) setSearching(false);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needle, remote?.kind]);
 
   // Close on outside click / Escape. (The old version used a full-screen
   // overlay div, but because this control sits inside a <label>, clicking the
@@ -506,12 +598,16 @@ function SearchSelect({
             className="w-full px-3 py-2 text-sm border-b border-border bg-transparent outline-none"
           />
           <ul className="max-h-60 overflow-y-auto py-1">
-            {filtered.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">No matches</li>}
+            {filtered.length === 0 && (
+              <li className="px-3 py-2 text-xs text-muted-foreground">
+                {searching ? "Searching…" : failed && remote ? "Search failed — try again" : "No matches"}
+              </li>
+            )}
             {filtered.map((o) => (
               <li key={o.value}>
                 <button
                   type="button"
-                  onClick={() => { onChange(o.value); setOpen(false); setQ(""); }}
+                  onClick={() => { setPicked(o); onChange(o.value); setOpen(false); setQ(""); }}
                   className={`w-full text-left px-3 py-1.5 text-sm hover:bg-accent ${o.value === value ? "bg-accent/50 font-medium" : ""}`}
                 >
                   {o.label}
@@ -520,8 +616,14 @@ function SearchSelect({
               </li>
             ))}
           </ul>
-          {options.length > 50 && (
-            <div className="px-3 py-1.5 text-2xs text-muted-foreground border-t border-border">Showing 50 — refine your search.</div>
+          {(answered ? found!.rows.length >= 50 : !remote && options.length > 50) && (
+            <div className="px-3 py-1.5 text-2xs text-muted-foreground border-t border-border">Showing 50 — type more to narrow it down.</div>
+          )}
+          {!needle && remote && (
+            <div className="px-3 py-1.5 text-2xs text-muted-foreground border-t border-border">Type a name, PAN or phone to search everyone.</div>
+          )}
+          {searching && filtered.length > 0 && (
+            <div className="px-3 py-1.5 text-2xs text-muted-foreground border-t border-border">Searching…</div>
           )}
         </div>
       )}

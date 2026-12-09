@@ -45,6 +45,8 @@ export function InvestorLookup({
   required,
   includeLeads,
   displayKind,
+  initialQuery,
+  onCreate,
 }: {
   value?: string | null;
   displayName?: string | null;
@@ -57,9 +59,15 @@ export function InvestorLookup({
   includeLeads?: boolean;
   /** Subtitle on the picked-state pill — reflects whether a lead or client was chosen. */
   displayKind?: Kind;
+  /** Text the search box opens with. */
+  initialQuery?: string;
+  /** Offered when nothing matches: add the typed name as a new record. */
+  onCreate?: (q: string) => void;
 }) {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery ?? "");
   const [results, setResults] = useState<Investor[]>([]);
+  /** How many clients (and leads) match in all, when more than the list shows. */
+  const [moreMatches, setMoreMatches] = useState(0);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   /** The record just picked, so the pill can say who it is (PAN · mobile · RM), not only the name. */
@@ -86,11 +94,13 @@ export function InvestorLookup({
     const t = setTimeout(async () => {
       setBusy(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&modules=investors,leads&limit=20`);
         const j = await res.json();
         const invs = ((j.investors ?? []) as Investor[]).map((r) => ({ ...r, kind: "investor" as const }));
         const lds = includeLeads ? ((j.leads ?? []) as Investor[]).map((r) => ({ ...r, kind: "lead" as const })) : [];
         setResults([...invs, ...lds]);
+        const all = Number(j.investors?.[0]?.total ?? 0) + (includeLeads ? Number(j.leads?.[0]?.total ?? 0) : 0);
+        setMoreMatches(Math.max(0, all - invs.length - lds.length));
         setOpen(true);
       } finally {
         setBusy(false);
@@ -167,6 +177,11 @@ export function InvestorLookup({
               <div className="mt-1 text-2xs">
                 Try searching by PAN, mobile, or email.
               </div>
+              {onCreate && (
+                <button type="button" onClick={() => onCreate(q.trim())} className="mt-2 text-brand-cyan-deep hover:underline font-medium">
+                  Add “{q.trim()}” as a new client
+                </button>
+              )}
             </div>
           ) : (
             <ul className="py-1.5">
@@ -213,6 +228,11 @@ export function InvestorLookup({
                 </li>
               ))}
             </ul>
+          )}
+          {moreMatches > 0 && results.length > 0 && (
+            <div className="px-3 py-1.5 text-2xs text-muted-foreground border-t border-border">
+              {moreMatches} more match — type more of the name, PAN or mobile to narrow it down.
+            </div>
           )}
         </div>
       )}

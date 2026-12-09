@@ -10,9 +10,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, Pencil, Power, UserMinus, Trash2, Loader2, X, Mail, Phone, Building2, ShieldCheck, Users } from "lucide-react";
+import { Eye, Pencil, Power, UserMinus, Trash2, Loader2, X, Mail, Phone, Building2, ShieldCheck, Users, KeyRound, LockKeyhole } from "lucide-react";
+import { SetPasswordDialog } from "@/components/common/SetPasswordDialog";
 import { useToast } from "@/components/ui/Toast";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { isUsernameLogin, loginLabel, realEmail } from "@/lib/auth/username-login";
 
 export type EmployeeRow = {
   id: string;
@@ -45,7 +47,9 @@ export function EmployeeRowActions({ employee }: { employee: EmployeeRow }) {
   const router = useRouter();
   const toast = useToast();
   const [info, setInfo] = useState(false);
-  const [busy, setBusy] = useState<null | "deactivate" | "offboard" | "trash">(null);
+  const [busy, setBusy] = useState<null | "deactivate" | "offboard" | "trash" | "reset">(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [settingPw, setSettingPw] = useState(false);
   const [confirmOffboard, setConfirmOffboard] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
 
@@ -73,6 +77,25 @@ export function EmployeeRowActions({ employee }: { employee: EmployeeRow }) {
       router.refresh();
     } catch (e: any) {
       toast.error(e?.message ?? "Network error", "Action failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendReset() {
+    setBusy("reset");
+    try {
+      const res = await fetch(`/api/employees/${employee.id}/reset-password`, { method: "POST" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(j.error ?? `Failed (${res.status})`, "Couldn't send the reset link");
+        return;
+      }
+      if (j.emailSent === false) toast.error(`The link was created but the email to ${j.sentTo} could not be sent — the CRM's own outgoing email failed. Ask AINA support to check it, or ask them to set a password for this person.`, "Email not sent");
+      else toast.success(`Reset link sent to ${j.sentTo} — it works for 1 hour`);
+      setConfirmReset(false);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Network error", "Couldn't send the reset link");
     } finally {
       setBusy(null);
     }
@@ -116,6 +139,28 @@ export function EmployeeRowActions({ employee }: { employee: EmployeeRow }) {
           {busy === "deactivate" ? <Loader2 className="size-4 animate-spin" /> : <Power className="size-4" />}
         </button>
       )}
+      {employee.status === "active" && realEmail(employee.email) && (
+        <button
+          onClick={() => setConfirmReset(true)}
+          disabled={busy !== null}
+          title="Send a password reset link"
+          aria-label="Send a password reset link"
+          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-50"
+        >
+          {busy === "reset" ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+        </button>
+      )}
+      {employee.status === "active" && (
+        <button
+          onClick={() => setSettingPw(true)}
+          disabled={busy !== null}
+          title="Set a new password yourself and share it"
+          aria-label="Set a new password"
+          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-50"
+        >
+          <LockKeyhole className="size-4" />
+        </button>
+      )}
       {!isGone && (
         <button
           onClick={() => setConfirmOffboard(true)}
@@ -153,7 +198,7 @@ export function EmployeeRowActions({ employee }: { employee: EmployeeRow }) {
               <button onClick={() => setInfo(false)} className="text-muted-foreground hover:text-foreground" aria-label="Close"><X className="size-5" /></button>
             </div>
             <div className="p-5 space-y-2.5 text-sm">
-              <Row icon={Mail} label="Email" value={employee.email} />
+              <Row icon={Mail} label={isUsernameLogin(employee.email) ? "Username" : "Email"} value={loginLabel(employee.email)} />
               <Row icon={Phone} label="Phone" value={employee.phone} />
               <Row icon={Building2} label="Department" value={employee.department ? employee.department.replace(/_/g, " ") : null} />
               <Row icon={Users} label="Manager" value={employee.managerName} />
@@ -180,6 +225,18 @@ export function EmployeeRowActions({ employee }: { employee: EmployeeRow }) {
         onConfirm={() => patchStatus("offboarded", "offboard")}
         onCancel={() => setConfirmOffboard(false)}
       />
+
+      <ConfirmDialog
+        open={confirmReset}
+        title={`Reset ${employee.name}'s password?`}
+        message={`We'll email ${employee.email ?? "them"} a link to set a new password. It works for 1 hour. Their current password keeps working until they set the new one, and setting it signs them out everywhere. You won't see the link or the password.`}
+        confirmLabel="Send reset link"
+        busy={busy === "reset"}
+        onConfirm={sendReset}
+        onCancel={() => setConfirmReset(false)}
+      />
+
+      {settingPw && <SetPasswordDialog url={`/api/employees/${employee.id}/set-password`} name={employee.name} onClose={() => setSettingPw(false)} />}
 
       <ConfirmDialog
         open={confirmTrash}

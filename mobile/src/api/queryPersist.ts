@@ -19,10 +19,17 @@ type PersistableQuery = { state: { status: string }; queryKey: readonly unknown[
 
 export const CACHE_MAX_AGE_MS = 24 * 60 * 60_000;
 
+/** Bump whenever cached SHAPES change (e.g. queryFn normalisers added): a copy
+ *  saved by an older build is then dropped on first open instead of being
+ *  painted raw. The app version alone is not enough — builds of one version
+ *  share it. */
+export const CACHE_SCHEMA = "2026-12-04.normalised";
+
 /** Query families that must never be restored from disk. */
 const NEVER_PERSIST = new Set<string>([
   "search",       // typed-ahead results — stale and large
-  "notifications" // must reflect the server, not a snapshot
+  "notifications", // must reflect the server, not a snapshot
+  "my-pay"        // salary, loans, tax: never written to the phone's disk
 ]);
 
 export const createQueryPersister = (owner: string) => createAsyncStoragePersister({

@@ -21,6 +21,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { categoryCode } from "@/lib/investors/client-categories";
+import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -49,7 +51,6 @@ const Body = z.object({
 
 const TIERS = new Set(["A", "B", "C"]);
 const SEGMENTS = new Set(["HNI", "Affluent", "Retail", "NRI", "Corporate"]);
-const CATEGORIES = new Set(["A", "B", "C", "D"]);
 
 export async function POST(req: NextRequest) {
   try {
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
         const result = await withTenant(session.tenantId, async (tx) => {
           const visible = await inScope(tx, ids ?? []);
           if (visible.length === 0) throw new BulkFieldError("None of the selected clients are in your book.");
-          const r = await applyBulkField(tx, { tenantId: session.tenantId, ids: visible, field: parsed.data.field!, value });
+          const r = await applyBulkField(tx, { tenantId: session.tenantId, ids: visible, field: parsed.data.field!, value, actorUserId: session.userId });
           await recordAudit(tx, {
             tenantId: session.tenantId,
             actorUserId: session.userId,
@@ -143,12 +144,14 @@ export async function POST(req: NextRequest) {
             // Every client's previous value, so a mistaken mass update can be
             // traced and put back.
             before: { field: parsed.data.field, values: r.before },
-            after: { field: parsed.data.field, value: r.value, count: r.updated, ids: ids ?? [] },
+            after: { field: parsed.data.field, value: r.value, count: r.updated, skippedFamilyOwned: r.skipped, ids: ids ?? [] },
             ...meta,
           });
           return r;
         });
-        return NextResponse.json({ ok: true, updated: result.updated });
+        // `skipped`: family members whose family owns the field (its review
+        // frequency, the head's address) — left as the family has them.
+        return NextResponse.json({ ok: true, updated: result.updated, skipped: result.skipped });
       } catch (e) {
         if (e instanceof BulkFieldError) return NextResponse.json({ error: e.message }, { status: 400 });
         throw e;
@@ -195,10 +198,11 @@ export async function POST(req: NextRequest) {
         patch.segmentTag = value;
         break;
       case "category":
-        if (!value || !CATEGORIES.has(value)) {
-          return NextResponse.json({ error: "value must be A, B, C or D" }, { status: 400 });
+        // Checked against the firm's own list (Master settings) inside the transaction below.
+        if (!value || !categoryCode(value)) {
+          return NextResponse.json({ error: "Choose a client category." }, { status: 400 });
         }
-        patch.clientCategory = value;
+        patch.clientCategory = categoryCode(value);
         break;
       case "delete":
         // Soft delete → Trash bin (recoverable). Stamped in the tx below; the
@@ -209,6 +213,7 @@ export async function POST(req: NextRequest) {
 
     let kept: MoneyHolder[] = [];
     const count = await withTenant(session.tenantId, async (tx) => {
+      if (action === "category") patch.clientCategory = await resolveCategory(tx, patch.clientCategory);
       // A client who still holds money with the registrar is not deleted
       // (lib/investors/holds-money.ts) — the rest of the selection is.
       let targets = ids ?? [];

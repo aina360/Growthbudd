@@ -57,19 +57,25 @@
  * (or, later, by named automations).
  */
 
+import { cancelOpportunityInflow } from "./inflow";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { clientOpportunities, eventsOutbox, tasks, type ClientOpportunity, type NeedsAnalysis } from "@/db/schema";
 import { blueprintStageHistory } from "@/db/schema";
 import { ensureInstanceFor, transitionPoly } from "@/lib/blueprints/poly-engine";
 import { recordAudit } from "@/lib/audit";
+import { actAs } from "@/lib/tasks/history";
 import { isMinorClient } from "@/lib/investors/type-rules";
 import { createNotification } from "@/lib/notifications/create";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   isCrossSellProduct, productLabel, productPipeline, proposalTypesFor, type OpportunityPipeline, type OpportunitySource,
 } from "./products";
-import { AFTER_ACCEPTED, isClosedStage, nextStage, OPPORTUNITY_PATHS, stageName, type OpportunityStageKey } from "./stages";
+import {
+  AFTER_ACCEPTED, INSURANCE_JOURNEYS_FLAG, insuranceJourneyFor, isClosedStage, journeyOf, nextFor, pathOf, previousFor, stageName,
+  type InsuranceJourney, type OpportunityStageKey,
+} from "./stages";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { resumeOpportunity } from "./later";
 import { INFLOW_SOURCE_LABELS, type InflowSourceType } from "@/db/schema";
 
@@ -96,6 +102,8 @@ const PROPOSAL_ACCEPTED = new Set(["accepted", "partially_approved", "executed"]
 /** History remark that marks a rejected transaction (read back by loadFacts). */
 const TXN_REJECTED_PREFIX = "Transaction rejected";
 const POLICY_ISSUED = new Set(["active", "claim_filed", "claim_settled"]);
+/** Life cover — the life insurance journey's policies. */
+export const LIFE_TYPES = new Set(["term", "ulip", "endowment", "money_back", "life_other"]);
 
 /* ─────────────────────────────── facts ─────────────────────────────── */
 
@@ -116,6 +124,8 @@ export type Facts = {
   fixedDeposit: { id: string; status: string; issuer: string } | null;
   /** MF only: the "RTA data check" task created when the transaction was approved. */
   rtaCheck?: { id: string; status: string } | null;
+  /** Insurance journeys: refund tasks still open (meta.refundOf). */
+  openRefunds?: number;
 };
 
 /** Everything the gates and skips read, in one round of queries. */
@@ -204,6 +214,15 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
     if (r) rtaCheck = r;
   }
 
+  let openRefunds = 0;
+  if (journeyOf(opp)) {
+    const r = (await tx.execute(sql`
+      SELECT count(*)::int AS n FROM tasks
+       WHERE tenant_id = ${opp.tenantId}::uuid AND meta ->> 'refundOf' = ${opp.id} AND ${OPEN_TASK}
+    `)).rows[0] as { n: number } | undefined;
+    openRefunds = r?.n ?? 0;
+  }
+
   const signed = inv?.risk_profile_signed_at ? new Date(inv.risk_profile_signed_at) : null;
   const yearAgo = new Date(Date.now() - 365 * 864e5);
   const riskState: Facts["riskState"] = inv?.risk_profile_provisional
@@ -216,6 +235,7 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
     kycVerified: inv?.kyc_status === "verified",
     hasUcc: !!(inv?.bse_ucc_code || inv?.nse_can_code || uccCodes.some((c) => c && c.trim())),
     rtaCheck,
+    openRefunds,
     mandateStatus: inv?.mandate_status ?? null,
     mandateAmount: inv?.mandate_amount == null ? null : Number(inv.mandate_amount),
     riskState,
@@ -279,6 +299,14 @@ export function gateFor(target: string, opp: ClientOpportunity, f: Facts): Prere
       completeTaskId: f.rtaCheck && f.rtaCheck.status !== "completed" && f.rtaCheck.status !== "cancelled" ? f.rtaCheck.id : undefined,
     });
   }
+  if (target === "won" && journeyOf(opp) && (f.openRefunds ?? 0) > 0) {
+    out.push({
+      label: "Refunds to the client are settled",
+      satisfied: false,
+      hint: `${f.openRefunds} refund task${f.openRefunds === 1 ? " is" : "s are"} still open — complete ${f.openRefunds === 1 ? "it" : "them"} first.`,
+      cta: { href: "/dashboard/tasks?status=open", label: "Open tasks" },
+    });
+  }
   // KYC, UCC and mandate are client onboarding, not steps here — but no
   // order is placed without them.
   if (target === "mf_transaction") {
@@ -337,6 +365,14 @@ export function skipReason(stage: string, opp: ClientOpportunity, f: Facts): Ski
       return f.policy && f.policy.status !== "proposed" ? { kind: "evidence", reason: "past underwriting" } : null;
     case "ins_issued":
       return f.policy && POLICY_ISSUED.has(f.policy.status) ? { kind: "evidence", reason: "policy issued" } : null;
+    case "gi_insurer":
+    case "li_decision": {
+      // A policy recorded on the client by hand (the register) since it opened —
+      // of the journey's own kind: life for the life journey, else not life.
+      if (!f.policy || !POLICY_ISSUED.has(f.policy.status)) return null;
+      const life = LIFE_TYPES.has(f.policy.policyType ?? "");
+      return (journeyOf(opp) === "ins_life") === life ? { kind: "evidence", reason: "policy recorded on the client" } : null;
+    }
     case "gen_executed":
       return f.fixedDeposit ? { kind: "evidence", reason: `fixed deposit with ${f.fixedDeposit.issuer} recorded` } : null;
     default:
@@ -392,6 +428,14 @@ export async function createOpportunity(
 
   const pipeline = productPipeline(input.product);
   const ownerId = input.ownerId || inv.rm_id || actor.userId;
+  // The firm's insurance journeys (stages.ts): the opportunity keeps the one it opened on.
+  let stepDetails: Record<string, Record<string, unknown>> = {};
+  if (pipeline === "insurance") {
+    const lic = await loadTenantLicense(actor.tenantId).catch(() => null);
+    if (lic?.featureFlags?.[INSURANCE_JOURNEYS_FLAG] === true) {
+      stepDetails = { _journey: { variant: insuranceJourneyFor(input.product) } };
+    }
+  }
   const [opp] = await tx.insert(clientOpportunities).values({
     tenantId: actor.tenantId,
     investorId: input.investorId,
@@ -405,6 +449,7 @@ export async function createOpportunity(
     sourceLeadId: input.sourceLeadId || null,
     notes: input.notes?.trim() || null,
     createdBy: actor.userId,
+    stepDetails,
   }).returning();
 
   await ensureInstanceFor(tx, actor.tenantId, "opportunity", opp.id);
@@ -518,10 +563,10 @@ export async function advanceOpportunity(tx: Tx, actor: Actor, id: string, input
   if (current === "txn_review") {
     return { ok: false, error: "Approve or reject the transaction — approving sends it to the RTA data check.", status: 409 };
   }
-  const target = input.to ?? nextStage(opp.pipeline as OpportunityPipeline, current);
+  const target = input.to ?? nextFor(opp, current);
   if (!target) return { ok: false, error: "This journey has no next step.", status: 409 };
-  if (target !== nextStage(opp.pipeline as OpportunityPipeline, current)) {
-    return { ok: false, error: `The next step from "${stageName(current)}" is "${stageName(nextStage(opp.pipeline as OpportunityPipeline, current) ?? "")}".`, status: 400 };
+  if (target !== nextFor(opp, current)) {
+    return { ok: false, error: `The next step from "${stageName(current)}" is "${stageName(nextFor(opp, current) ?? "")}".`, status: 400 };
   }
 
   const facts = await loadFacts(tx, opp);
@@ -646,7 +691,7 @@ async function autoSkip(tx: Tx, actor: Actor, opp: ClientOpportunity, facts: Fac
   for (let guard = 0; guard < 12 && !isClosedStage(cur); guard++) {
     const skip = skipReason(cur, opp, facts);
     if (!skip) break;
-    const nxt = nextStage(opp.pipeline as OpportunityPipeline, cur);
+    const nxt = nextFor(opp, cur);
     if (!nxt) break;
     if (gateFor(nxt, opp, facts).some((p) => !p.satisfied)) break;
     const r = await transitionPoly(tx, opp.tenantId, "opportunity", opp.id, nxt, {
@@ -697,6 +742,10 @@ async function closeOpportunity(
        AND (meta ->> 'opportunityId' = ${opp.id} OR meta ->> 'opportunityStepOf' = ${opp.id})
        AND status IN ('open', 'in_progress', 'blocked')
   `);
+
+  // Lost: the money it waited for is no longer expected (a won opportunity
+  // keeps it — the money may still arrive and be invested).
+  if (outcome === "lost") await cancelOpportunityInflow(tx, opp.tenantId, opp.expectedInflowId);
 
   if (outcome === "lost" && extra.revisitOn) {
     const inv = (await tx.execute(sql`SELECT name FROM investors WHERE id = ${opp.investorId}::uuid`)).rows[0] as { name: string } | undefined;
@@ -771,6 +820,8 @@ export async function onProposalEvent(
   }
   if (!opp || opp.status !== "open") return null;
   const actor: Actor = { tenantId, userId: actorUserId ?? opp.ownerId ?? opp.createdBy ?? "" };
+  // Only who really did it: a client approving a proposal is not the owner.
+  await actAs(tx, actorUserId);
 
   if (event === "declined") {
     await tx.insert(tasks).values({
@@ -791,7 +842,7 @@ export async function onProposalEvent(
   let cur = inst.currentStageKey;
   for (const step of ["identified", "discussion"] as const) {
     if (cur !== step) continue;
-    const nxt = nextStage(opp.pipeline as OpportunityPipeline, cur)!;
+    const nxt = nextFor(opp, cur)!;
     const r = await transitionPoly(tx, tenantId, "opportunity", opp.id, nxt, {
       actorUserId: actor.userId || undefined, remarks: "Done automatically — proposal shared", systemBypass: true,
       finalStatus: "in_progress",
@@ -853,6 +904,12 @@ export type OpportunityView = {
   meeting: { id: string; at: string; status: string; mode: string | null } | null;
   /** Steps handed to operations and still open (steps.ts assign_ops). */
   stepTasks: Array<{ stage: string; title: string; assigneeName: string | null; dueAt: string | null }>;
+  /** The insurance journey it was opened on (stages.ts), else null. */
+  journey: InsuranceJourney | null;
+  /** Insurance journeys: the step "Move back" returns to. */
+  previous: { key: string; name: string } | null;
+  /** What earlier steps recorded (quotes, the chosen quote, the policy …), by stage key. */
+  stepDetails: Record<string, Record<string, unknown>>;
 };
 
 export async function listOpportunities(
@@ -930,7 +987,7 @@ export async function listOpportunities(
       SELECT sla_days FROM blueprint_stages WHERE blueprint_id = ${inst.blueprintId}::uuid AND stage_key = ${inst.currentStageKey} LIMIT 1
     `)).rows[0] as { sla_days: number | null } | undefined;
 
-    const path = OPPORTUNITY_PATHS[opp.pipeline as OpportunityPipeline] as string[];
+    const path = pathOf(opp) as string[];
     const cur = inst.currentStageKey;
     const curIdx = cur === "lost" ? path.length : path.indexOf(cur);
     const lastRemark = new Map<string, string | null>();
@@ -947,7 +1004,7 @@ export async function listOpportunities(
       return { key, name: stageName(key), status: "upcoming" as const };
     });
 
-    const next = opp.status === "open" ? nextStage(opp.pipeline as OpportunityPipeline, cur) : null;
+    const next = opp.status === "open" ? nextFor(opp, cur) : null;
     let gate: Prerequisite[] = [];
     let canSync = false;
     if (opp.status === "open") {
@@ -1008,6 +1065,12 @@ export async function listOpportunities(
       canSync,
       meeting: opp.status === "open" && opp.meetingId ? meetings.get(opp.meetingId) ?? null : null,
       stepTasks: opp.status === "open" ? (stepTasks.get(opp.id) ?? []).filter((t) => t.stage === cur) : [],
+      journey: journeyOf(opp),
+      previous: (() => {
+        const p = opp.status === "open" ? previousFor(opp, cur) : null;
+        return p ? { key: p, name: stageName(p) } : null;
+      })(),
+      stepDetails: (opp.stepDetails ?? {}) as Record<string, Record<string, unknown>>,
     });
   }
   return out;

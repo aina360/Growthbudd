@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/SelectField";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { notify } from "@/components/ui/Toast";
+import { SuitabilityDetailsDialog, useManualSuitability } from "@/components/comms/SuitabilityDetailsDialog";
 
 type Channel = "email" | "whatsapp";
 type TemplateVar = { key: string; type?: string; required?: boolean };
@@ -37,6 +38,7 @@ type TemplateInfo = {
   variables: TemplateVar[] | null;
   isMetaTemplate?: boolean;
   mediaBroken?: boolean;
+  quotesExposure?: boolean;
 };
 
 const NO_SEND_PERMISSION =
@@ -124,6 +126,8 @@ function SendDialog({
   }, [api, type, id, loadTick]);
 
   const selected = useMemo(() => templates?.find((t) => t.key === key) ?? null, [templates, key]);
+  // A suitability note for a client with no portfolio value is typed by hand.
+  const manual = useManualSuitability(type, id, isMail && !!selected?.quotesExposure);
   // Email asks only for bare custom fields; WhatsApp for every parameter.
   const asked = useMemo(
     () => (selected?.variables ?? []).filter((v) => (isMail ? !v.key.includes(".") : true)),
@@ -176,6 +180,21 @@ function SendDialog({
   }
 
   const noRecipient = !to;
+
+  if (manual.info && selected) {
+    return (
+      <SuitabilityDetailsDialog
+        investorId={id}
+        template={selected}
+        name={name}
+        to={to}
+        info={manual.info}
+        onBack={() => setKey("")}
+        onClose={onClose}
+        onSent={(message) => { notify.success(message); onClose(); router.refresh(); }}
+      />
+    );
+  }
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
@@ -296,7 +315,7 @@ function SendDialog({
           <Button
             variant="primary"
             onClick={send}
-            disabled={busy || !selected || noRecipient || outsideWindow}
+            disabled={busy || manual.checking || !selected || noRecipient || outsideWindow}
             icon={busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
           >
             {busy ? "Sending…" : isMail ? "Send mail" : "Send WhatsApp"}

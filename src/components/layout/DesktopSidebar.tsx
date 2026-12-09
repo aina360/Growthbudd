@@ -36,7 +36,7 @@ export function DesktopSidebar({ children }: { children: React.ReactNode }) {
     <aside
       aria-label="Workspace navigation"
       style={{ width: expanded ? "16rem" : "4rem" }}
-      className={`hidden lg:flex relative z-30 shrink-0 h-full flex-col bg-card border-r border-border transition-[width] duration-200 print:hidden ${expanded ? "" : "sidebar-collapsed"}`}
+      className={`sidebar-brand hidden lg:flex relative z-30 shrink-0 h-full flex-col bg-card border-r border-border transition-[width] duration-200 print:hidden ${expanded ? "" : "sidebar-collapsed"}`}
     >
       <button
         type="button"

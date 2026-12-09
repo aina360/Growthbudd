@@ -298,6 +298,11 @@ export function buildInvestorConditions(
       case "pan":
         conditions.push(sql`(${investors.pan} IS NULL OR ${investors.pan} = '')`);
         break;
+      case "pan_zoho":
+        // We Care's data-quality card: no PAN, and nothing written in Zoho's PAN either.
+        conditions.push(sql`(${investors.pan} IS NULL OR ${investors.pan} = '')
+          AND COALESCE(btrim(${investors.customFields}->>'cf_zoho_pan_text'), '') = ''`);
+        break;
       case "phone":
         conditions.push(sql`(${investors.phone} IS NULL OR ${investors.phone} = '')`);
         break;

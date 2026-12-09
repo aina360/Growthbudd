@@ -22,6 +22,7 @@
  * (journey.ts) — so the board's follow-up dates and overdue counts include it.
  */
 
+import { cancelOpportunityInflow } from "./inflow";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/db/client";
@@ -141,6 +142,7 @@ export async function parkOpportunity(tx: Tx, actor: Actor, opp: ClientOpportuni
     } as any).returning({ id: tasks.id });
     taskId = t?.id ?? null;
     // A date this time: it no longer waits for the money it waited for before.
+    await cancelOpportunityInflow(tx, opp.tenantId, opp.expectedInflowId);
     inflowId = null;
   }
 

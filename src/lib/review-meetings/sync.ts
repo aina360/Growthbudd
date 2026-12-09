@@ -17,6 +17,7 @@ import { tasks } from "@/db/schema";
 import { createNotification } from "@/lib/notifications/create";
 import { formatDate } from "@/lib/format";
 import { roleForKind, type MeetingAttendee } from "./attendees";
+import { meetingTaskSubject } from "./subject";
 
 type Tx = any;
 
@@ -127,8 +128,7 @@ export async function syncActionItemTasks(tx: Tx, args: {
     `);
   }
 
-  const subjectType: "investor" | "lead" = meeting.leadId ? "lead" : "investor";
-  const subjectId = meeting.leadId ?? meeting.investorId;
+  const { subjectType, subjectId } = meetingTaskSubject(meeting);
   const prevById = new Map(prev.filter((p) => p.taskId).map((p) => [p.taskId!, p]));
   const out: ActionItemIn[] = [];
   const notify: Array<{ userId: string; title: string; taskId: string }> = [];

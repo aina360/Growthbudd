@@ -27,6 +27,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { normalizeProposal, normalizeProposals, normalizeSnapshot } from "./normalize";
 
 /** The AMFI riskometer's six levels (a scheme pick fills it). */
 export type Riskometer = "low" | "low_to_moderate" | "moderate" | "moderately_high" | "high" | "very_high";
@@ -135,12 +136,12 @@ export const REVISABLE = new Set<ProposalStatus>(["sent", "viewed", "changes_req
 export const isDraft = (s: ProposalStatus) => s === "draft" || s === "ready";
 /** Cancelled from the list is a soft reject with this reason. */
 export const isCancelled = (p: Pick<Proposal, "status" | "rejectionReason">) => p.status === "rejected" && p.rejectionReason === "deleted";
-export const pastValidity = (p: Pick<Proposal, "validUntil">) => !!p.validUntil && new Date(p.validUntil).getTime() < Date.now();
+export const pastValidity = (p: Pick<Proposal, "validUntil">) => { const t = p.validUntil ? new Date(p.validUntil).getTime() : NaN; return Number.isFinite(t) && t < Date.now(); };
 
 export function useProposals() {
   return useQuery({
     queryKey: ["proposals"],
-    queryFn: () => api.get<{ proposals: Proposal[] }>("/api/proposals").then((r) => r.proposals),
+    queryFn: () => api.get<{ proposals?: unknown }>("/api/proposals").then((r) => normalizeProposals(r?.proposals)),
     staleTime: 30_000,
   });
 }
@@ -148,7 +149,7 @@ export function useProposals() {
 export function useProposal(id: string) {
   return useQuery({
     queryKey: ["proposal", id],
-    queryFn: () => api.get<Proposal>(`/api/proposals/${id}`),
+    queryFn: () => api.get<unknown>(`/api/proposals/${id}`).then(normalizeProposal),
     enabled: !!id,
   });
 }
@@ -255,7 +256,7 @@ export function useRecipientSnapshot(who: { investorId?: string | null; leadId?:
   return useQuery({
     queryKey: ["proposal-snapshot", params],
     enabled: !!params && !!(params.investorId || params.leadId || params.familyId),
-    queryFn: () => api.get<ProposalSnapshot>("/api/proposals/snapshot", params!),
+    queryFn: () => api.get<unknown>("/api/proposals/snapshot", params!).then(normalizeSnapshot),
     staleTime: 60_000,
   });
 }
@@ -270,7 +271,7 @@ export function useFamilySearch(q: string, enabled: boolean) {
     enabled,
     queryFn: () =>
       api.get<{ families: any[] }>("/api/families", { q: term || undefined, limit: 30 }).then((r) =>
-        (r.families ?? []).map((f): FamilyHit => {
+        (Array.isArray(r?.families) ? r.families : []).filter((f: any) => f && typeof f.id === "string").map((f): FamilyHit => {
           const head = f.head_name ?? f.headName ?? null;
           return { id: f.id, name: f.family_name ?? f.familyName ?? (head ? `${head} Family` : "Family"), head };
         })
@@ -292,14 +293,15 @@ export function useFamilyMembers(familyId: string | null) {
         return {
           name: (f.familyName ?? f.family_name ?? (head ? `${head} Family` : "Family")) as string,
           primaryId: (j?.primary?.id ?? null) as string | null,
-          members: (j?.members ?? []) as FamilyMember[],
+          members: ((Array.isArray(j?.members) ? j.members : []) as any[]).filter((m: any) => m && typeof m.id === "string")
+            .map((m: any): FamilyMember => ({ ...m, id: m.id, name: typeof m.name === "string" && m.name.trim() ? m.name : "—", familyRole: m.familyRole ?? m.family_role ?? null })) as FamilyMember[],
         };
       }),
     staleTime: 60_000,
   });
 }
 /** The risk profile is good enough to send a mutual fund proposal. */
-export const riskReady = (s?: RecipientSnapshot) => !!s && (s.riskExempt || s.risk.status === "Completed");
+export const riskReady = (s?: RecipientSnapshot | null) => !!s && (s.riskExempt || s.risk?.status === "Completed");
 
 // ── The firm's Scheme Master (every MF scheme / AMC picks from it) ──
 export interface SchemeHit { schemeCode: string; schemeName: string; amc: string | null; category: string | null; nav: number | null; navDate: string | null; risk: { band: number; label: string; tone: string } | null; plan?: string | null }
@@ -309,7 +311,8 @@ export function useSchemeSearch(q: string, amc?: string | null, opts: { regularO
   const regular = opts.regularOnly !== false;
   return useQuery({
     queryKey: ["mf-schemes", term, amc ?? "", regular],
-    queryFn: () => api.get<{ schemes: SchemeHit[]; masterEmpty?: boolean }>("/api/mf/schemes", { q: term, limit: "20", plan: regular ? "regular" : undefined, amc: amc || undefined }),
+    queryFn: () => api.get<{ schemes?: SchemeHit[]; masterEmpty?: boolean }>("/api/mf/schemes", { q: term, limit: "20", plan: regular ? "regular" : undefined, amc: amc || undefined })
+      .then((r) => ({ ...r, schemes: (Array.isArray(r?.schemes) ? r.schemes : []).filter((x) => x && typeof x.schemeCode === "string" && typeof x.schemeName === "string") })),
     enabled: term.length >= 2 || !!amc,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
@@ -319,7 +322,12 @@ export function useSchemeSearch(q: string, amc?: string | null, opts: { regularO
 export function useAmcs() {
   return useQuery({
     queryKey: ["mf-amcs"],
-    queryFn: () => api.get<{ amcs: Array<{ code: string; name: string; schemes?: number }>; masterEmpty?: boolean }>("/api/mf/amcs"),
+    queryFn: () => api.get<{ amcs?: Array<{ code: string; name: string; schemes?: number }>; masterEmpty?: boolean }>("/api/mf/amcs")
+      .then((r) => ({
+        ...r,
+        amcs: (Array.isArray(r?.amcs) ? r.amcs : []).filter((a) => a && typeof a.code === "string" && a.code)
+          .map((a) => ({ ...a, name: typeof a.name === "string" && a.name.trim() ? a.name : a.code })),
+      })),
     staleTime: 10 * 60_000,
   });
 }
@@ -329,22 +337,24 @@ export const num = (v: unknown): number => { const n = Number(v ?? 0); return is
 
 /** Investment a line contributes — the server's lineItemInvestment (lib/proposals/projections). */
 export function lineAmount(l: ProposalLine): number {
-  switch (l.kind) {
+  switch (l?.kind) {
     case "mf": return num(l.lumpsum) + (l.monthlyAmount && l.sipTermYears ? num(l.monthlyAmount) * 12 * num(l.sipTermYears) : 0);
     case "insurance": return num(l.annualPremium);
     case "pms": return num(l.proposedAmount);
     case "aif": return num(l.proposedAmount);
     case "other": return num(l.amount);
+    default: return 0;
   }
 }
 
 export function lineTitle(l: ProposalLine): string {
-  switch (l.kind) {
+  switch (l?.kind) {
     case "mf": return l.schemeName;
     case "insurance": return l.policyName;
     case "pms": return l.strategyName;
     case "aif": return l.fundName;
     case "other": return l.productName;
+    default: return "Recommendation";
   }
 }
 

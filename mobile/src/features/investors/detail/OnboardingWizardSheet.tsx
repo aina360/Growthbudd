@@ -27,7 +27,11 @@ export function OnboardingWizardSheet({ id, visible, onClose, investor }: { id: 
   const [step, setStep] = useState(0);
   const [f, setF] = useState<Record<string, any>>({});
   const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
-  const val = (k: string, fallback = "") => (f[k] !== undefined ? f[k] : investor?.[k] ?? fallback);
+  // A text input needs a string: a value on file in another shape starts blank.
+  const val = (k: string, fallback = "") => {
+    const v = f[k] !== undefined ? f[k] : investor?.[k];
+    return typeof v === "string" ? v : typeof v === "number" ? String(v) : fallback;
+  };
 
   const ALL_STEPS = [
     {
@@ -88,8 +92,9 @@ export function OnboardingWizardSheet({ id, visible, onClose, investor }: { id: 
   const type = investor?.investorCategory;
   const STEPS = ALL_STEPS.filter((st) => (st.title !== "Nominee" || canNominate(type)) && (st.title !== "Risk" || clientKind(type) !== "minor"));
 
-  const last = step === STEPS.length - 1;
-  const cur = STEPS[step];
+  const at = Math.min(step, STEPS.length - 1);
+  const last = at === STEPS.length - 1;
+  const cur = STEPS[at];
   const close = () => { setStep(0); setF({}); onClose(); };
   const next = () => {
     save.mutate(cur.patch(), {
@@ -100,12 +105,12 @@ export function OnboardingWizardSheet({ id, visible, onClose, investor }: { id: 
   return (
     <BottomSheet visible={visible} onClose={close} title={`Onboarding · ${cur.title}`}>
       <View style={styles.progress}>
-        {STEPS.map((_, i) => <View key={i} style={[styles.seg, { backgroundColor: i <= step ? palette.brand : palette.surfaceSunken }]} />)}
+        {STEPS.map((_, i) => <View key={i} style={[styles.seg, { backgroundColor: i <= at ? palette.brand : palette.surfaceSunken }]} />)}
       </View>
-      <Text variant="caption" tone="muted" style={{ marginBottom: spacing.md }}>Step {step + 1} of {STEPS.length}</Text>
+      <Text variant="caption" tone="muted" style={{ marginBottom: spacing.md }}>Step {at + 1} of {STEPS.length}</Text>
       {cur.body}
       <View style={styles.nav}>
-        <Button label="Back" variant="secondary" disabled={step === 0} onPress={() => setStep((s) => Math.max(0, s - 1))} style={{ flex: 1 }} />
+        <Button label="Back" variant="secondary" disabled={at === 0} onPress={() => setStep((s) => Math.max(0, s - 1))} style={{ flex: 1 }} />
         <Button label={last ? "Finish" : "Save & next"} loading={save.isPending} onPress={next} style={{ flex: 1 }} />
       </View>
     </BottomSheet>

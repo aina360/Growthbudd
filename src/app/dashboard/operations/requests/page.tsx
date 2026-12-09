@@ -19,7 +19,7 @@ import { opsAccess } from "@/lib/dashboard/ops/access";
 import { mayUseRoleDashboard } from "@/lib/dashboards/open-system";
 import { istToday, parseOpsFilter, parseOpsPeriod, parseRupees } from "@/lib/dashboard/ops/params";
 import { KIND_LABEL, STATUS_LABEL, type OpsWindow } from "@/lib/dashboard/ops/window";
-import { SLA_LABEL, SLA_TONE, STATUS_TONE, fmtHours, fmtIstDateTime, fmtIstDay } from "@/lib/dashboard/ops/fmt";
+import { SLA_LABEL, SLA_TONE, STATUS_TONE, fmtHours, fmtIstDay, fmtIstDue } from "@/lib/dashboard/ops/fmt";
 import { OPS_LIST_VIEWS, isOpsListView, loadOpsRequestList } from "@/lib/dashboard/ops/request-list";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Badge } from "@/components/ui/Badge";
@@ -127,7 +127,7 @@ export default async function OpsRequestsPage({ searchParams }: { searchParams: 
                         <>
                           <Badge tone={SLA_TONE[r.slaState] ?? "neutral"}>{SLA_LABEL[r.slaState] ?? r.slaState}</Badge>
                           {(r.slaDueAt ?? r.dueAt) && (
-                            <span className="ml-1.5 text-xs text-muted-foreground">{fmtIstDateTime(r.slaDueAt ?? r.dueAt)}</span>
+                            <span className="ml-1.5 text-xs text-muted-foreground">{fmtIstDue(r.slaDueAt ?? r.dueAt)}</span>
                           )}
                         </>
                       )}

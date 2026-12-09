@@ -24,7 +24,7 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
-import { complianceDocuments, investors } from "@/db/schema";
+import { complianceDocuments, investors, users } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/s3";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 
@@ -53,8 +53,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     requireCap(session.roles, "document.view", session.permissions);
     const rows = await withTenant(session.tenantId, async (tx) =>
       tx
-        .select()
+        .select({ d: complianceDocuments, uploaderName: users.name })
         .from(complianceDocuments)
+        .leftJoin(users, eq(users.id, complianceDocuments.uploadedByUserId))
         .where(
           and(
             eq(complianceDocuments.tenantId, session.tenantId),
@@ -66,7 +67,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .orderBy(desc(complianceDocuments.createdAt))
     );
     return NextResponse.json({
-      documents: rows.map((d) => ({
+      documents: rows.map(({ d, uploaderName }) => ({
         id: d.id,
         name: d.name,
         category: d.category,
@@ -76,6 +77,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         tags: d.tags ?? [],
         clientUploaded: Array.isArray(d.tags) && (d.tags as string[]).includes("client_uploaded"),
         createdAt: d.createdAt,
+        uploaderName: uploaderName ?? null,
       })),
     });
   } catch (err: any) {

@@ -6,8 +6,9 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Upload, RefreshCw, Loader2, Mail, CheckCircle2 } from "lucide-react";
+import { Upload, RefreshCw, Loader2, Mail, CheckCircle2, Files } from "lucide-react";
 import { UploadDialog } from "@/components/rta/UploadDialog";
+import { BulkUploadDialog } from "@/components/rta/BulkUploadDialog";
 import { buttonClass } from "@/components/ui/button-class";
 
 /** The page's one primary action. */
@@ -19,6 +20,19 @@ export function RtaUploadButton() {
         <Upload className="size-4" /> Upload file
       </button>
       <UploadDialog open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/** Upload many files at once; each is recognised by its name (see BulkUploadDialog). */
+export function RtaBulkUploadButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass("secondary")}>
+        <Files className="size-4" /> Upload many files
+      </button>
+      <BulkUploadDialog open={open} onClose={() => setOpen(false)} />
     </>
   );
 }

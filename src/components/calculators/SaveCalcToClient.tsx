@@ -75,11 +75,11 @@ export function SaveCalcToClient({
     setSearching(true);
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/investors?q=${encodeURIComponent(q.trim())}&limit=8`);
+        const r = await fetch(`/api/investors?q=${encodeURIComponent(q.trim())}&limit=20`);
         const j = await r.json().catch(() => ({}));
         if (!active) return;
         const rows = (Array.isArray(j.rows) ? j.rows : []) as Hit[];
-        setHits(rows.slice(0, 8).map((x) => ({ id: x.id, name: x.name, pan: x.pan ?? null })));
+        setHits(rows.slice(0, 20).map((x) => ({ id: x.id, name: x.name, pan: x.pan ?? null })));
       } catch {
         if (active) setHits([]);
       } finally {

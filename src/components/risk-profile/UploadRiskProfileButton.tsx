@@ -98,7 +98,7 @@ export function UploadRiskProfileButton({
     let cancelled = false;
     setSearching(true);
     const t = setTimeout(() => {
-      fetch(`/api/investors?limit=8&q=${encodeURIComponent(q)}`)
+      fetch(`/api/investors?limit=20&q=${encodeURIComponent(q)}`)
         .then((r) => (r.ok ? r.json() : { rows: [] }))
         .then((j) => { if (!cancelled) setResults((j.rows ?? []).map((r: any) => ({ id: r.id, name: r.name, pan: r.pan }))); })
         .catch(() => { if (!cancelled) setResults([]); })

@@ -13,7 +13,8 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
-import { savedReports, REPORT_SUBJECTS, REPORT_TYPES, REPORT_SHARE_SCOPES } from "@/db/schema";
+import { branches, desks, savedReports, REPORT_SUBJECTS, REPORT_TYPES, REPORT_SHARE_SCOPES } from "@/db/schema";
+import { branchField, clientPickFields, deskField } from "@/lib/filter/catalog";
 import { FilterASTSchema } from "@/lib/filter/ast";
 import { assertValidReport } from "@/lib/reports/run";
 import { assertValidCategories, type CategoryColumn } from "@/lib/reports/categories";
@@ -55,12 +56,26 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const session = await requireSession();
     requireCap(session.roles, "reports.manage", session.permissions);
-    const row = await withTenant(session.tenantId, async (tx) =>
-      (await tx.select().from(savedReports).where(and(eq(savedReports.id, id), eq(savedReports.tenantId, session.tenantId))).limit(1))[0]
-    );
+    const { row, branchNames, deskList } = await withTenant(session.tenantId, async (tx) => {
+      const row = (await tx.select().from(savedReports).where(and(eq(savedReports.id, id), eq(savedReports.tenantId, session.tenantId))).limit(1))[0];
+      // The report page's Branch picker: the firm's branch names, when this subject can be filtered by branch.
+      const branchNames = row && branchField(row.subject)
+        ? (await tx.select({ name: branches.name }).from(branches).where(eq(branches.tenantId, session.tenantId))).map((b) => b.name).sort((a, b) => a.localeCompare(b))
+        : [];
+      // …and its desks (Anand 1 …), listed under their branch, when the subject has a desk field.
+      const deskList = row && deskField(row.subject)
+        ? (await tx.select({ name: desks.name, branch: branches.name }).from(desks).innerJoin(branches, eq(branches.id, desks.branchId)).where(eq(desks.tenantId, session.tenantId)))
+            .sort((a, b) => a.name.localeCompare(b.name))
+        : [];
+      return { row, branchNames, deskList };
+    });
     if (!row || !canSeeSavedReport(session, row)) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json({
       ...row,
+      branches: branchNames,
+      desks: deskList,
+      // The bar's "Clients" picker: which of its options this subject supports.
+      clientPick: { family: !!clientPickFields(row.subject).family, category: !!clientPickFields(row.subject).category },
       isMine: mayChange(session, row),
       starred: ((row.starredBy as string[] | null) ?? []).includes(session.userId),
     });
@@ -79,7 +94,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const body = parse.data;
     // Meetings / Business Entry line reports: only a firm with the Zoho import flag (We Care, 2026-11-19).
-    if ((body.subject === "review_meeting" || body.subject === "business_line") && !(await zohoImportEnabled(session.tenantId, session.roles))) {
+    if ((body.subject === "review_meeting" || body.subject === "business_line" || body.subject === "equity_brokerage" || body.subject === "equity_dmat" || body.subject === "new_client" || body.subject === "sip_rejection" || body.subject === "client_gap") && !(await zohoImportEnabled(session.tenantId, session.roles))) {
       return NextResponse.json({ error: "This report module is not available for this firm." }, { status: 403 });
     }
     const clientMeta = clientMetaFromHeaders(req.headers);

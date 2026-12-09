@@ -62,6 +62,8 @@ const PUBLIC_PATHS = new Set([
   "/terms",
   "/privacy",
   "/refund",
+  // Google Play's account-deletion page for the Android app — must open signed out.
+  "/account-deletion",
   // "Get pricing" — the public quote and online purchase (lib/billing/aum-pricing.ts).
   "/pricing",
   // Public Knowledge Base hub (the KAIZEN series). Individual articles are

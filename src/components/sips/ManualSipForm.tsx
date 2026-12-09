@@ -170,7 +170,7 @@ function ClientField({ value, onPick, onText }: { value: string; onPick: (c: { i
     const id = ++reqId.current; setBusy(true);
     setTimeout(async () => {
       try {
-        const j = await fetch(`/api/investors?q=${encodeURIComponent(query)}&limit=8`).then((r) => r.json()).catch(() => ({}));
+        const j = await fetch(`/api/investors?q=${encodeURIComponent(query)}&limit=20`).then((r) => r.json()).catch(() => ({}));
         const list = (j.investors ?? j.rows ?? j.data ?? []) as any[];
         if (id === reqId.current) setResults(list.map((x) => ({ id: x.id, name: x.name, email: x.email })));
       } finally {

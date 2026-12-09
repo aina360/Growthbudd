@@ -18,7 +18,7 @@ import { Card } from "../../../../src/components/ui/Card";
 import { Text } from "../../../../src/components/ui/Text";
 import { Button } from "../../../../src/components/ui/Button";
 import { StatusPill } from "../../../../src/components/ui/StatusPill";
-import { LoadingState, ErrorState } from "../../../../src/components/states";
+import { LoadingState } from "../../../../src/components/states";
 import { ApiError } from "../../../../src/api/client";
 import { useMe, hasCap, hasAnyCap, type Me } from "../../../../src/api/me";
 import { openWhatsApp } from "../../../../src/features/activities/whatsapp";
@@ -27,6 +27,8 @@ import {
   type Discovery, type DiscoveryResponse, type ShareResult,
 } from "../../../../src/features/discovery/api";
 import { computeDiscovery, type DiscoveryData } from "../../../../src/features/discovery/calc";
+import { normalizeDiscoveryData } from "../../../../src/features/discovery/normalize";
+import { LoadError } from "../../../../src/features/investors/LoadError";
 import { checkDiscovery } from "../../../../src/features/discovery/checks";
 import { DiscoveryForm, SECTIONS, filledSections, sectionOfError, upgradeIncome, type SectionKey } from "../../../../src/features/discovery/DiscoveryForm";
 import { HealthSnapshot, scoreColor } from "../../../../src/features/discovery/HealthSnapshot";
@@ -38,7 +40,7 @@ import { titleCase } from "../../../../src/lib/format";
 import { palette, radius, spacing, fontWeight } from "../../../../src/theme/tokens";
 
 const seed = (d: DiscoveryData | null | undefined): DiscoveryData => {
-  const data = (d ?? {}) as DiscoveryData;
+  const data = normalizeDiscoveryData(d);
   return { ...data, income: upgradeIncome(data.income) };
 };
 
@@ -72,7 +74,7 @@ export default function DiscoveryEditorScreen() {
   const q = useDiscovery(id);
   const disc = q.data?.discovery;
   if (q.isLoading) return <View style={styles.page}><ScreenHeader title="Discovery" /><LoadingState /></View>;
-  if (q.isError || !disc) return <View style={styles.page}><ScreenHeader title="Discovery" /><ErrorState onRetry={q.refetch} /></View>;
+  if (q.isError || !disc) return <View style={styles.page}><ScreenHeader title="Discovery" /><LoadError error={q.error} onRetry={q.refetch} what="fact-find" /></View>;
   return <Editor key={disc.id} disc={disc} response={q.data!} refetch={q.refetch} />;
 }
 

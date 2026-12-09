@@ -13,8 +13,9 @@ export interface Badge {
 }
 
 function map(dict: Record<string, Badge>, value?: string | null, fallbackTone: Tone = "neutral"): Badge {
-  if (!value) return { label: "—", tone: "neutral" };
-  return dict[value] ?? { label: titleCase(value), tone: fallbackTone };
+  if (!value || typeof value !== "string") return { label: "—", tone: "neutral" };
+  // Own keys only: a value like "constructor" must not read Object.prototype.
+  return (Object.prototype.hasOwnProperty.call(dict, value) ? dict[value] : null) ?? { label: titleCase(value), tone: fallbackTone };
 }
 
 const INVESTOR_STATUS: Record<string, Badge> = {
@@ -62,11 +63,11 @@ const TASK_STATUS: Record<string, Badge> = {
 const MEETING_STATUS: Record<string, Badge> = {
   scheduled: { label: "Scheduled", tone: "info" },
   confirmed: { label: "Confirmed", tone: "brand" },
-  in_progress: { label: "In Progress", tone: "brand" },
+  in_progress: { label: "In progress", tone: "brand" },
   completed: { label: "Completed", tone: "success" },
   rescheduled: { label: "Rescheduled", tone: "warning" },
   cancelled: { label: "Cancelled", tone: "neutral" },
-  no_show: { label: "No Show", tone: "danger" },
+  no_show: { label: "No-show", tone: "danger" },
 };
 
 const ENTRY_STATUS: Record<string, Badge> = {
@@ -134,6 +135,6 @@ export const taskStatusBadge = (v?: string | null) => map(TASK_STATUS, v, "info"
 
 /** Lead stages are ~50 values; color the notable ones, title-case the rest. */
 export function leadStageBadge(v?: string | null): Badge {
-  if (!v) return { label: "—", tone: "neutral" };
-  return { label: titleCase(v), tone: LEAD_STAGE_TONE[v] ?? "brand" };
+  if (!v || typeof v !== "string") return { label: "—", tone: "neutral" };
+  return { label: titleCase(v), tone: (Object.prototype.hasOwnProperty.call(LEAD_STAGE_TONE, v) ? LEAD_STAGE_TONE[v] : null) ?? "brand" };
 }

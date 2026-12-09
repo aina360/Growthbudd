@@ -13,6 +13,9 @@ export const ReferralSchema = z.object({
   email: z.string().max(160).optional(),
   /** Free note — context, status, or what they're interested in. */
   note: z.string().max(500).optional(),
+  /** Set when the person was picked from the CRM (Clients or Leads) rather than typed. */
+  kind: z.enum(["client", "lead"]).optional(),
+  refId: z.string().uuid().optional(),
 });
 
 export type Referral = z.infer<typeof ReferralSchema>;

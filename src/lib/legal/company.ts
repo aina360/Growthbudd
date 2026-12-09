@@ -40,8 +40,8 @@ export const LEGAL = {
   gstValidFrom: configured("LEGAL_GST_VALID_FROM", "18-03-2026"),
   /** CIN, if a company. */
   cin: configured("LEGAL_CIN", ""),
-  /** LLPIN — an LLP's registration number. The owner must supply it (LEGAL_LLPIN). */
-  llpin: configured("LEGAL_LLPIN", ""),
+  /** LLPIN — the LLP's registration number (Form 16, certificate of incorporation dated 8 July 2025). */
+  llpin: configured("LEGAL_LLPIN", "ACP-7849"),
   /** Prefix of the tax invoice number: <prefix>/<FY>/<sequence>. */
   invoicePrefix: configured("LEGAL_INVOICE_PREFIX", "AINA"),
   /**

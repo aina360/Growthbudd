@@ -13,6 +13,10 @@ import { Card } from "../../../../src/components/ui/Card";
 import { Text } from "../../../../src/components/ui/Text";
 import { SearchBar } from "../../../../src/components/ui/SearchBar";
 import { ScreenHeader } from "../../../../src/components/ui/ScreenHeader";
+import { SectionHeading } from "../../../../src/components/ui/SectionHeading";
+import { SearchEmptyState } from "../../../../src/components/states";
+import { sectionLook } from "../../../../src/theme/sectionLook";
+import { toneColors } from "../../../../src/theme";
 import { CALCULATORS, CALC_GROUPS } from "../../../../src/features/calculators/registry";
 import { spacing, palette, radius, fontWeight } from "../../../../src/theme/tokens";
 
@@ -34,22 +38,26 @@ export default function CalculatorsGallery() {
       </View>
       <Screen scroll padded contentStyle={{ paddingTop: spacing.sm, paddingBottom: spacing["3xl"] }}>
         {groups.length === 0 ? (
-          <Text variant="body" tone="muted" style={{ textAlign: "center", marginTop: spacing["2xl"] }}>No calculators match "{q}".</Text>
+          <SearchEmptyState query={q} />
         ) : (
-          groups.map((g) => (
+          groups.map((g) => {
+            const look = sectionLook(g.title);
+            const tc = toneColors(look.tone);
+            return (
             <View key={g.title} style={{ marginBottom: spacing.xl }}>
-              <Text variant="caption" tone="faint" style={styles.groupLabel}>{g.title.toUpperCase()}</Text>
+              <SectionHeading text={g.title} icon={look.icon} tone={look.tone} style={{ marginBottom: spacing.sm }} />
               <View style={styles.grid}>
                 {g.items.map((c) => (
-                  <Pressable key={c.key} style={styles.tile} onPress={() => router.push(`/m/calculators/${c.key}` as any)}>
-                    <View style={styles.tileIcon}><Feather name={c.icon} size={18} color={palette.brand} /></View>
+                  <Pressable key={c.key} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.85 }]} onPress={() => router.push(`/m/calculators/${c.key}` as any)}>
+                    <View style={[styles.tileIcon, { backgroundColor: tc.bg }]}><Feather name={c.icon} size={18} color={tc.fg} /></View>
                     <Text variant="label" numberOfLines={2} style={{ color: palette.ink }}>{c.name}</Text>
                     <Text variant="caption" tone="faint" numberOfLines={2}>{c.desc}</Text>
                   </Pressable>
                 ))}
               </View>
             </View>
-          ))
+            );
+          })
         )}
       </Screen>
     </View>

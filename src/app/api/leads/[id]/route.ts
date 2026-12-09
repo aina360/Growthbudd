@@ -17,6 +17,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leads, eventsOutbox, users } from "@/db/schema";
 import { canEditAllLeads, loadEditableLead, loadViewableLead } from "@/lib/leads/access";
 import { scoreFields } from "@/lib/leads/score";
+import { transitionTo } from "@/lib/blueprints/engine";
 import {
   normalizeEmail,
   normalizeLeadSource,
@@ -24,11 +25,13 @@ import {
   normalizePan,
   normalizePhoneLast10,
 } from "@/lib/leads/normalize";
+import { LEAD_TYPE_KEYS } from "@/lib/leads/conversion";
 
 export const dynamic = "force-dynamic";
 
 const Patch = z.object({
   name: z.string().min(2).max(120).optional(),
+  leadType: z.enum(LEAD_TYPE_KEYS).nullable().optional(),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
   pan: z.string().optional(),
@@ -101,7 +104,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       if (Object.prototype.hasOwnProperty.call(patch, "stage")) {
         patch.stage = normalizeLeadStage(patch.stage);
-        patch.stageChangedAt = new Date();
+        if (patch.stage === before.stage) {
+          delete patch.stage;
+        } else {
+          // Through the journey, as the board and the bulk change do — a raw
+          // write left the journey card and leads.stage disagreeing.
+          const moved = await transitionTo(tx, session.tenantId, id, patch.stage, {
+            actorUserId: session.userId,
+            actorRoles: session.roles ?? [],
+            remarks: "Stage changed on the lead.",
+            systemBypass: true,
+            ...clientMeta,
+          });
+          if (!moved.ok) throw Object.assign(new Error(moved.reason ?? "The journey cannot move to that stage."), { status: 409 });
+          patch.stageChangedAt = new Date();
+        }
       }
       if (Object.prototype.hasOwnProperty.call(patch, "nextFollowUpAt")) {
         patch.nextFollowUpAt = patch.nextFollowUpAt ? new Date(patch.nextFollowUpAt) : null;

@@ -7,6 +7,8 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { claimClientScopeSql } from "@/lib/insurance/register-access";
 import { formatINR } from "@/lib/utils";
 import { loadAgingBuckets, loadInsurerScorecard, type AgingBucket } from "@/lib/insurance/claims-analytics";
+import { parseSegment, segmentTitle } from "@/lib/insurance/segment";
+import { claimSegmentSql } from "@/lib/insurance/segment-sql";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +19,15 @@ const AGING_TONE = [
   "text-rose-600",
 ];
 
-export default async function ClaimsScorecardPage() {
+export default async function ClaimsScorecardPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
   requireCap(session.roles, "insurance.view", session.permissions);
+  const segment = parseSegment((await searchParams).segment);
 
   const { aging, scorecard } = await withTenant(session.tenantId, async (tx) => {
     // Only claims whose client is in the viewer's scope (as on the register).
-    const scope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
+    const clientScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
+    const scope = sql`${clientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
     const [aging, scorecard] = await Promise.all([
       loadAgingBuckets(tx, session.tenantId, scope),
       loadInsurerScorecard(tx, session.tenantId, scope),
@@ -33,7 +37,7 @@ export default async function ClaimsScorecardPage() {
 
   return (
     <div className="space-y-5 max-w-7xl">
-      <PageHeaderCard title={<><Clock className="size-6 text-muted-foreground" /> Settlement Scorecard</>} />
+      <PageHeaderCard title={<><Clock className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Settlement Scorecard", "Settlement Scorecard")}</>} />
 
       {/* Aging buckets */}
       <div>

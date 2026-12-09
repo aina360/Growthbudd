@@ -29,8 +29,9 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
-import { isBranchScoped } from "@/lib/leads/access";
+import { isClientBranchScoped } from "@/lib/leads/access";
 import { recordAudit } from "@/lib/audit";
+import { hasMinorKey, panConflict } from "@/lib/investors/pan-conflict";
 import { recomputeInvestorAum } from "@/lib/finance/aum-persist";
 import { recomputeInvestorHealth } from "@/lib/investors/health-persist";
 
@@ -44,7 +45,7 @@ export type MergeSource = "manual" | "system" | "import";
  */
 export async function mergeScopeSql(tx: Tx, session: SessionUser, alias = "i"): Promise<SQL> {
   const scope = await investorScopeSql(tx, session, alias);
-  if (!isBranchScoped(session)) return scope;
+  if (!isClientBranchScoped(session)) return scope;
   return sql`(${scope} AND ${sql.raw(`${alias}.branch_id`)} = ${session.branchId}::uuid)`;
 }
 
@@ -148,7 +149,7 @@ export const FIELD_LABELS = Object.fromEntries(MERGE_FIELDS.map((f) => [f.key, f
  * by a migration, but a merge must never fail on one that a lagging database
  * lacks — it simply isn't reconciled there.
  */
-async function presentMergeFields(tx: Tx) {
+export async function presentMergeFields(tx: Tx) {
   const r = await tx.execute(sql`
     SELECT column_name FROM information_schema.columns
      WHERE table_schema = 'public' AND table_name = 'investors'
@@ -158,7 +159,7 @@ async function presentMergeFields(tx: Tx) {
 }
 
 /** SQL: is column `col` of row alias `a` blank (null, empty text, empty json)? */
-function blankSql(a: string, f: { key: string; kind: MergeFieldKind }): SQL {
+export function blankSql(a: string, f: { key: string; kind: MergeFieldKind }): SQL {
   const c = sql.raw(`${a}."${f.key}"`);
   if (f.kind === "text") return sql`NULLIF(trim(${c}), '') IS NULL`;
   if (f.kind === "json") return sql`(${c} IS NULL OR ${c} = 'null'::jsonb OR ${c} = '{}'::jsonb OR ${c} = '[]'::jsonb)`;
@@ -238,7 +239,7 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   if (survivorId === loserId) return { error: "survivor and loser must differ" };
 
   const both = await tx.execute(sql`
-    SELECT id, name, merged_into_id, status, upper(nullif(trim(pan), '')) AS pan,
+    SELECT id, name, merged_into_id, status, upper(nullif(trim(pan), '')) AS pan, to_char(dob, 'YYYY-MM-DD') AS dob,
            COALESCE(aum::numeric, 0) AS aum,
            COALESCE(active_sip_amount::numeric, 0) AS sip
       FROM investors
@@ -250,11 +251,12 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   // A PAN is one legal person in India. Two records holding DIFFERENT PANs are
   // two different people, and folding one into the other moves their folios and
   // transactions onto a stranger — the one mistake this tool must not make
-  // quietly. Refuse unless the caller has explicitly acknowledged it.
-  const survivorPan = (both.rows as any[]).find((r) => String(r.id) === survivorId)?.pan ?? null;
-  const loserPanValue = (both.rows as any[]).find((r) => String(r.id) === loserId)?.pan ?? null;
-  if (survivorPan && loserPanValue && survivorPan !== loserPanValue && !input.allowPanMismatch) {
-    return { error: "different PAN", survivorPan, loserPan: loserPanValue };
+  // quietly. Refuse unless the caller has explicitly acknowledged it. A minor's
+  // import key is not a PAN (see panConflict).
+  const survivorKept = (both.rows as any[]).find((r) => String(r.id) === survivorId);
+  const loserFound = (both.rows as any[]).find((r) => String(r.id) === loserId);
+  if (!input.allowPanMismatch && panConflict(survivorKept, loserFound)) {
+    return { error: "different PAN", survivorPan: survivorKept.pan, loserPan: loserFound.pan };
   }
 
   // Snapshot the loser as it stands — its aum / sip are zeroed below, so
@@ -373,6 +375,40 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
     `);
   }
 
+  // Who referred whom. A record is never its own referrer; a kept record with
+  // none takes the merged one's; clients the merged one referred are the kept one's.
+  await tx.execute(sql`
+    UPDATE investors SET referred_by_investor_id = NULL, referral_client_name = NULL
+     WHERE id = ${survivorId}::uuid AND referred_by_investor_id = ${loserId}::uuid`);
+  await tx.execute(sql`
+    UPDATE investors s
+       SET referred_by_investor_id = l.referred_by_investor_id, referral_client_name = l.referral_client_name
+      FROM investors l
+     WHERE s.id = ${survivorId}::uuid AND l.id = ${loserId}::uuid AND s.referred_by_investor_id IS NULL
+       AND NULLIF(btrim(l.referral_client_name), '') IS NOT NULL
+       AND (NULLIF(btrim(s.referral_client_name), '') IS NULL OR btrim(s.referral_client_name) = btrim(l.referral_client_name))
+       AND l.referred_by_investor_id IS DISTINCT FROM s.id`);
+  await tx.execute(sql`
+    UPDATE investors SET referred_by_investor_id = ${survivorId}::uuid
+     WHERE referred_by_investor_id = ${loserId}::uuid AND id <> ${survivorId}::uuid${tf("investors")}`);
+
+  // Contact and review dates: the same person, so the kept record holds the
+  // later of each, and the next review goes with the later review. Without
+  // this a client whose latest meeting sat on the merged record read
+  // "review due" / "no contact" after the merge. (The meetings and
+  // activities themselves moved above.)
+  await tx.execute(sql`
+    UPDATE investors s
+       SET last_contact_at = GREATEST(s.last_contact_at, l.last_contact_at),
+           next_review_at = CASE
+             WHEN l.last_review_at IS NOT NULL AND (s.last_review_at IS NULL OR l.last_review_at > s.last_review_at)
+               THEN COALESCE(l.next_review_at, s.next_review_at)
+             ELSE COALESCE(s.next_review_at, l.next_review_at)
+           END,
+           last_review_at = GREATEST(s.last_review_at, l.last_review_at)
+      FROM investors l
+     WHERE s.id = ${survivorId}::uuid AND l.id = ${loserId}::uuid`);
+
   // Retire the loser and ZERO its cached headline figures — its folios and SIPs
   // now belong to the survivor, so leaving them would double-count the money.
   await tx.execute(sql`
@@ -463,8 +499,10 @@ export type MergePreview = {
     survivorValue: string | null;
     loserValues: Array<{ id: string; name: string; value: string }>;
   }>;
-  /** Non-empty PANs that differ — almost always two different people. */
+  /** PANs that say these are different people (see panConflict). */
   panMismatch: boolean;
+  /** The mismatch involves a minor's import key, not two real PANs. */
+  minorKey: boolean;
   totals: { moving: number; staying: number };
 };
 
@@ -487,7 +525,7 @@ export async function previewMerge(
   const fieldDefs = await presentMergeFields(tx);
   const keyList = sql.join(fieldDefs.map((f) => sql`${f.key}`), sql`, `);
   const people = await tx.execute(sql`
-    SELECT i.id, i.name, upper(nullif(trim(i.pan), '')) AS pan,
+    SELECT i.id, i.name, upper(nullif(trim(i.pan), '')) AS pan, to_char(i.dob, 'YYYY-MM-DD') AS dob,
            (SELECT jsonb_object_agg(k, v) FROM jsonb_each(to_jsonb(i)) AS e(k, v) WHERE k IN (${keyList})) AS fields
       FROM investors i
      WHERE i.tenant_id = ${tenantId}::uuid
@@ -580,10 +618,9 @@ export async function previewMerge(
     .filter((c) => c.loserValues.length > 0);
 
   const survivorPan = survivorRow.pan ?? null;
-  const panMismatch = loserIds.some((id) => {
-    const p = byId.get(id)?.pan ?? null;
-    return !!survivorPan && !!p && p !== survivorPan;
-  });
+  const clashing = loserIds.filter((id) => panConflict(survivorRow, byId.get(id)));
+  const panMismatch = clashing.length > 0;
+  const minorKey = panMismatch && hasMinorKey(survivorPan, ...clashing.map((id) => byId.get(id)?.pan ?? null));
 
   return {
     survivor: { id: survivorId, name: String(survivorRow.name ?? "—"), pan: survivorPan },
@@ -597,6 +634,7 @@ export async function previewMerge(
     fields,
     conflicts,
     panMismatch,
+    minorKey,
     totals: {
       moving: moves.reduce((n, m) => n + m.count, 0),
       staying: stays.reduce((n, m) => n + m.count, 0),

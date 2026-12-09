@@ -12,7 +12,9 @@ import { formatINR } from "@/lib/utils";
 import { claimTatDays, claimAgeDays, OPEN_CLAIM_STATUSES } from "@/lib/insurance/claim-status";
 import { Pager } from "@/components/common/Pager";
 import { Avatar } from "@/components/ui/Avatar";
-import { ModuleTabs, INSURANCE_TABS } from "@/components/common/ModuleTabs";
+import { ModuleTabs } from "@/components/common/ModuleTabs";
+import { insuranceTabs, parseSegment, segmentTitle, withSegment } from "@/lib/insurance/segment";
+import { claimSegmentSql } from "@/lib/insurance/segment-sql";
 import { CLAIM_OPEN } from "@/lib/insurance/book";
 import { clientRecordWhere } from "@/lib/metrics";
 
@@ -45,6 +47,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   // from the status pipeline. Only one of status/mode is active at a time.
   const mode = sp.mode && (CLAIM_MODES as readonly string[]).includes(sp.mode) ? sp.mode : "";
   const q = (sp.q ?? "").trim();
+  // Life or General (by the linked policy's type; no linked policy is General).
+  const segment = parseSegment(sp.segment);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // open_over=N — the dashboard's "insurance claims open over N days": open
   // claims (CLAIM_OPEN) intimated — else created — more than N days before
@@ -61,8 +65,11 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     // Only claims whose client is in the viewer's scope (firm switch /
     // customised "assigned only" / branch) — the list, its count and the chips.
     const scope = await claimClientScopeSql(tx, session, sql`${insuranceClaims.investorId}`, sql`${insuranceClaims.rmId}`);
-    const bareScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
-    const conds: any[] = [eq(insuranceClaims.tenantId, session.tenantId), scope];
+    const bareClientScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
+    // The chips and headline figures cover the same side as the list.
+    const bareScope = sql`${bareClientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
+    const conds: any[] = [eq(insuranceClaims.tenantId, session.tenantId), scope,
+      claimSegmentSql(sql`${insuranceClaims.policyId}`, session.tenantId, segment)];
     // status — one value, any CLAIM_STATUSES key ("empty" included): the
     // dashboard's Claims card links each of its status rows here.
     if (mode) conds.push(eq(insuranceClaims.claimMode, mode as any));
@@ -85,7 +92,10 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       .leftJoin(insurancePolicies, eq(insurancePolicies.id, insuranceClaims.policyId))
       .leftJoin(users, eq(users.id, insuranceClaims.rmId))
       .where(where as any)
-      .orderBy(desc(insuranceClaims.updatedAt))
+      // A tie-breaker: claims imported together share one updated_at, and without
+      // it Postgres may return them in a different order on each page — some
+      // claims then appear twice and others never (2026-12-02).
+      .orderBy(desc(insuranceClaims.updatedAt), sql`${insuranceClaims.intimationDate} DESC NULLS LAST`, desc(insuranceClaims.id))
       .limit(PAGE_SIZE)
       .offset((page - 1) * PAGE_SIZE);
 
@@ -120,6 +130,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const qp = (next: Record<string, string>) => {
     const u = new URLSearchParams();
     if (q) u.set("q", q);
+    if (segment) u.set("segment", segment);
     Object.entries(next).forEach(([k, v]) => (v ? u.set(k, v) : u.delete(k)));
     const s = u.toString();
     return s ? `?${s}` : "";
@@ -127,13 +138,13 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="space-y-5 max-w-7xl">
-      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> Insurance Claims</>} actions={<><div className="flex items-center gap-2">
-          <ExportButton module="insurance-claims" />
-          <Link href="/dashboard/insurance-claims/scorecard" className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
-          <Link href="/dashboard/insurance-claims/new" className="btn-primary"><Plus className="size-4" /> New claim</Link>
+      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2">
+          <ExportButton module="insurance-claims" params={segment ? { segment } : undefined} />
+          <Link href={withSegment("/dashboard/insurance-claims/scorecard", segment)} className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
+          <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="btn-primary"><Plus className="size-4" /> New claim</Link>
         </div></>} />
 
-      <ModuleTabs tabs={INSURANCE_TABS} />
+      <ModuleTabs tabs={insuranceTabs(segment)} />
 
       {/* Status pipeline + claim-mode filters — one uniform set of chips on a
           single row that scrolls horizontally with a HIDDEN scrollbar. */}
@@ -154,12 +165,13 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       {openOver != null && (
         <p className="text-xs text-muted-foreground">
           Open claims intimated more than {openOver} days ago ·{" "}
-          <Link href="/dashboard/insurance-claims" className="text-primary hover:underline">Clear</Link>
+          <Link href={withSegment("/dashboard/insurance-claims", segment)} className="text-primary hover:underline">Clear</Link>
         </p>
       )}
 
       {/* Search */}
       <form className="max-w-sm">
+        {segment && <input type="hidden" name="segment" value={segment} />}
         {status && <input type="hidden" name="status" value={status} />}
         {mode && <input type="hidden" name="mode" value={mode} />}
         {openOver != null && <input type="hidden" name="open_over" value={openOver} />}
@@ -173,7 +185,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
           <div className="p-12 text-center text-sm text-muted-foreground">
             <FileText className="size-8 mx-auto text-muted-foreground/40" />
             <div className="mt-2 font-medium">No claims{mode ? ` — ${mode.charAt(0).toUpperCase() + mode.slice(1)}` : status ? ` in "${STATUS_META[status].label}"` : ""}.</div>
-            <Link href="/dashboard/insurance-claims/new" className="text-brand-cyan-deep hover:underline text-xs mt-1 inline-block">+ Log a claim</Link>
+            <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="text-brand-cyan-deep hover:underline text-xs mt-1 inline-block">+ Log a claim</Link>
           </div>
         ) : (
           <div className="table-scroll">
@@ -199,7 +211,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
                         <div className="flex items-center gap-2">
                           <Avatar src={investorAvatarUrl && investorId ? `/api/investors/${investorId}/avatar` : null} name={investorName ?? c.proposerName} size={26} />
                           <div>
-                            <Link href={`/dashboard/insurance-claims/${c.id}`} className="font-medium hover:underline">{c.proposerName}</Link>
+                            <Link href={withSegment(`/dashboard/insurance-claims/${c.id}`, segment)} className="font-medium hover:underline">{c.proposerName}</Link>
                             {investorName && <div className="text-2xs text-muted-foreground">{investorName}</div>}
                           </div>
                         </div>

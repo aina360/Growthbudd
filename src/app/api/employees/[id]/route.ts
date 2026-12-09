@@ -21,6 +21,8 @@ import { knownNavKeys } from "@/config/nav-access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { offboardUser, type OffboardSummary } from "@/lib/offboarding";
 import { clearSessionRevocationCache, clearDeviceSessionCache } from "@/lib/auth/revocation";
+import { aliveClient } from "@/lib/metrics/scope";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
 export const dynamic = "force-dynamic";
 
@@ -108,10 +110,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const stats = await tx.execute(sql`
       SELECT
         (SELECT COUNT(*)::int FROM investors WHERE rm_id = ${id}::uuid AND status = 'active') AS active_clients,
-        (SELECT COALESCE(SUM(aum::numeric),0)::numeric FROM investors WHERE rm_id = ${id}::uuid AND status = 'active') AS my_aum,
-        (SELECT COALESCE(SUM(active_sip_amount::numeric),0)::numeric FROM investors WHERE rm_id = ${id}::uuid AND status = 'active') AS my_sip,
+        (SELECT COALESCE(SUM(aum::numeric),0)::numeric FROM investors e WHERE e.rm_id = ${id}::uuid AND ${aliveClient("e")}) AS my_aum,
+        (SELECT COALESCE(SUM(active_sip_amount::numeric),0)::numeric FROM investors e WHERE e.rm_id = ${id}::uuid AND ${aliveClient("e")}) AS my_sip,
         (SELECT COUNT(*)::int FROM tasks WHERE assignee_id = ${id}::uuid AND status IN ('open','in_progress')) AS open_tasks,
-        (SELECT COUNT(*)::int FROM tasks WHERE assignee_id = ${id}::uuid AND status IN ('open','in_progress') AND due_at < now()) AS overdue_tasks,
+        (SELECT COUNT(*)::int FROM tasks WHERE assignee_id = ${id}::uuid AND status IN ('open','in_progress') AND due_at < ${TASK_TODAY_START}) AS overdue_tasks,
         (SELECT COUNT(*)::int FROM review_meetings WHERE rm_id = ${id}::uuid AND status IN ('scheduled','confirmed') AND meeting_date >= now()) AS upcoming_meetings
     `);
     return { user: u, stats: stats.rows[0] };
@@ -201,7 +203,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (body.dscSubmitted !== undefined) patch.dscSubmitted = body.dscSubmitted;
       if (body.dscLastSubmittedAt !== undefined) patch.dscLastSubmittedAt = body.dscLastSubmittedAt;
       if (body.dscExpiryAt !== undefined) patch.dscExpiryAt = body.dscExpiryAt;
+      // A desk belongs to one branch, so a move to another branch takes the
+      // person off their old desk (they are put on a desk of the new branch on
+      // Settings → Desks).
+      const branchChanged = body.branchId !== undefined && (body.branchId ?? null) !== (existing.branchId ?? null);
       if (body.branchId !== undefined) patch.branchId = body.branchId;
+      if (branchChanged) patch.deskId = null;
       if (body.permissions !== undefined) patch.permissions = body.permissions;
       if (body.enabledModules !== undefined) patch.enabledModules = body.enabledModules;
       if (body.customLeaveEntitlements !== undefined) patch.customLeaveEntitlements = body.customLeaveEntitlements;
@@ -215,6 +222,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         JSON.stringify(Array.isArray(a) ? [...a].sort() : a ?? null) ===
         JSON.stringify(Array.isArray(b) ? [...b].sort() : b ?? null);
       const accessChanged =
+        // The branch is in the session token too (a branch head's lock, the
+        // branch scopes): a moved person sees their new branch on next sign-in.
+        branchChanged ||
         (body.permissions !== undefined && !sameList(body.permissions, (existing as any).permissions)) ||
         (body.roles !== undefined && !sameList(body.roles, (existing as any).roles)) ||
         // Stale keys never granted anything, so cleaning them up is not an access change.

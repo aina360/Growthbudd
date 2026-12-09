@@ -60,6 +60,7 @@ import { checkRtaFeedHealth } from "@/lib/rta/feed-health";
 import { waitForAumRefresh } from "./aum-refresh";
 import { matchBookedBusiness } from "@/lib/business/rta-match";
 import { retireEmptyPlaceholders } from "@/lib/rta/placeholder-sweep";
+import { backfillEntrySips } from "@/lib/business/create-entry";
 import { purgeDeletedReports } from "@/lib/reports/trash";
 import { holdsMoneySql, restoreTrashedHolders } from "@/lib/investors/holds-money";
 import { syncRtaJourneys } from "@/lib/blueprints/rta-route";
@@ -1257,6 +1258,16 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
     result.rtaLinesFlagged = m.not_found + m.rejected + m.mismatch;
   } catch (e) {
     console.error("[daily-ops] matching booked business failed for", tenantId, (e as Error)?.message);
+  }
+
+  // ── Counted entries whose SIPs never reached the SIP book (confirmed outside
+  // their task before every path registered them). Once per entry; SIPs the
+  // registrar already brought in are not added twice.
+  try {
+    const b = await withTenant(tenantId, (tx) => backfillEntrySips(tx, tenantId), { roles: ["system"] });
+    if (b.sips) console.log("[daily-ops] entry SIPs added to the book for", tenantId, b);
+  } catch (e) {
+    console.error("[daily-ops] entry SIP backfill failed for", tenantId, (e as Error)?.message);
   }
 
   // ── Registrar placeholders left holding nothing go to the Trash, so a client

@@ -13,7 +13,7 @@
 import Link from "next/link";
 import type { Tx } from "@/db/client";
 import { getOpportunityPipeline, getServiceRequestBreakdown } from "@/lib/metrics";
-import { BOARD_COLUMNS } from "@/lib/opportunities/board-columns";
+import { BOARD_COLUMNS, INSURANCE_COLUMN_KEYS } from "@/lib/opportunities/board-columns";
 import { formatCount, formatMoney, formatPercent, humanise } from "@/lib/format";
 import type { WidgetCtx, WidgetImpl } from "../types";
 import { opportunitiesHref, serviceRequestsHref } from "../links";
@@ -32,7 +32,7 @@ async function opportunityPipeline(tx: Tx, ctx: WidgetCtx) {
     body: (
       <div className="space-y-3">
         <ul className="space-y-0.5">
-          {OPEN_COLUMN_KEYS.map((col) => {
+          {OPEN_COLUMN_KEYS.filter((col) => !INSURANCE_COLUMN_KEYS.has(col.key) || (m.byColumn[col.key]?.n ?? 0) > 0).map((col) => {
             const n = m.byColumn[col.key]?.n ?? 0;
             return (
               <li key={col.key}>

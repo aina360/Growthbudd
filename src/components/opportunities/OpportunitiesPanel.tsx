@@ -71,7 +71,7 @@ export function OpportunitiesPanel({ investorId, investorName }: { investorId: s
   const [assignees, setAssignees] = useState<{ list: Staff[]; me: string | null }>({ list: [], me: null });
   const [canWork, setCanWork] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState<{ product: string } | null>(null);
+  const [creating, setCreating] = useState<{ product: string; fromEnquiry?: boolean } | null>(null);
   const [showClosed, setShowClosed] = useState(false);
 
   const load = useCallback(async () => {
@@ -110,10 +110,11 @@ export function OpportunitiesPanel({ investorId, investorName }: { investorId: s
   useEffect(() => {
     if (params.get("opportunity") === "new") {
       const p = params.get("product");
-      setCreating({ product: p && OPPORTUNITY_PRODUCTS.some((x) => x.key === p) ? p : "" });
+      setCreating({ product: p && OPPORTUNITY_PRODUCTS.some((x) => x.key === p) ? p : "", fromEnquiry: params.get("from") === "enquiry" });
       const q = new URLSearchParams(params.toString());
       q.delete("opportunity");
       q.delete("product");
+      q.delete("from");
       router.replace(`${pathname}${q.toString() ? `?${q}` : ""}`, { scroll: false });
     }
   }, [params, pathname, router]);
@@ -193,6 +194,7 @@ export function OpportunitiesPanel({ investorId, investorName }: { investorId: s
           investorId={investorId}
           investorName={investorName}
           initialProduct={creating.product}
+          fromEnquiry={creating.fromEnquiry}
           openProducts={openProducts}
           staff={staff}
           assignees={assignees}
@@ -534,10 +536,12 @@ function StageRail({ stages }: { stages: OpportunityView["stages"] }) {
 
 /* ─────────────────────────────── dialogs ─────────────────────────────── */
 
-export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName: fixedInvestorName, initialProduct, openProducts: fixedOpen, staff: fixedStaff, assignees: fixedAssignees, onClose, onCreated }: {
+export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName: fixedInvestorName, initialProduct, fromEnquiry, openProducts: fixedOpen, staff: fixedStaff, assignees: fixedAssignees, onClose, onCreated }: {
   /** The client — omitted in the Opportunities module, where the dialog picks one. */
   investorId?: string; investorName?: string;
-  initialProduct: string; openProducts?: Set<string>; staff?: Staff[];
+  initialProduct: string;
+  /** Opened from the new-lead form, for someone who is already a client. */
+  fromEnquiry?: boolean; openProducts?: Set<string>; staff?: Staff[];
   /** Who it may be assigned to (GET …/opportunities `assignees`), and the viewer — the default. */
   assignees?: { list: Staff[]; me: string | null };
   onClose: () => void; onCreated: (opportunity?: OpportunityView) => void;
@@ -603,7 +607,7 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
           ownerId,
           coOwnerId: coOwnerId && coOwnerId !== ownerId ? coOwnerId : null,
           notes: notes.trim() || null,
-          source: initialProduct ? "cross_sell" : "manual",
+          source: fromEnquiry ? "lead_match" : initialProduct ? "cross_sell" : "manual",
           followUpOn: when === "now" ? followUpOn || null : null,
           later: when === "later" ? laterPayload(later) : null,
         }),

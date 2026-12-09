@@ -31,7 +31,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { reviewMeetings, users } from "@/db/schema";
 import { REVIEW_MEETING_STATUSES } from "@/db/schema/review_meetings";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
-import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders } from "@/lib/review-meetings/complete";
+import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, unwindMeetingReview } from "@/lib/review-meetings/complete";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +93,12 @@ export async function POST(req: NextRequest) {
           ? await tx.select().from(reviewMeetings).where(and(...conds, ne(reviewMeetings.status, patch.status)))
           : [];
 
+      // Completed meetings moved to another status give back their review.
+      const leaving =
+        patch.status && patch.status !== "completed"
+          ? await tx.select().from(reviewMeetings).where(and(...conds, eq(reviewMeetings.status, "completed")))
+          : [];
+
       const upd = await tx
         .update(reviewMeetings)
         .set(patch)
@@ -103,6 +109,7 @@ export async function POST(req: NextRequest) {
       if (patch.status === "cancelled") {
         await cancelMeetingReminders(tx, session.tenantId, updIds);
       }
+      for (const m of leaving) await unwindMeetingReview(tx, session.tenantId, m);
       if (patch.status === "completed" && entering.length > 0) {
         await tx
           .update(reviewMeetings)

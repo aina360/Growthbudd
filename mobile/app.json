@@ -3,10 +3,10 @@
     "name": "Aina CRM",
     "slug": "growth-os-mobile",
     "scheme": "growthos",
-    "version": "1.4.0",
+    "version": "1.7.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "in.ainatech.growthos"
@@ -40,7 +40,11 @@
           "image": "./assets/android-icon-foreground.png",
           "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#FFFFFF"
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "./assets/android-icon-foreground.png",
+            "backgroundColor": "#131C2E"
+          }
         }
       ],
       "expo-secure-store",

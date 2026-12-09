@@ -27,7 +27,7 @@ const PROFILE_MENU: { icon: string; label: string; route: string }[] = [
   { icon: "briefcase", label: "Firm profile", route: "/m/firm-profile" },
 ];
 
-export function HeaderProfileButton() {
+export function HeaderProfileButton({ onBrand = false }: { onBrand?: boolean } = {}) {
   const router = useRouter();
   const { brand, brandLight } = useBrand();
   const { data: me } = useMe();
@@ -49,10 +49,10 @@ export function HeaderProfileButton() {
     <>
       <Pressable onPress={() => setOpen(true)} hitSlop={8} style={styles.btn} accessibilityRole="button" accessibilityLabel="Profile menu">
         {photo ? (
-          <Image source={{ uri: photo }} style={styles.avatar} />
+          <Image source={{ uri: photo }} style={[styles.avatar, onBrand && { borderWidth: 2, borderColor: palette.white }]} />
         ) : (
-          <View style={[styles.avatar, { backgroundColor: brand }]}>
-            <Text style={{ color: palette.white, fontWeight: fontWeight.bold, fontSize: 13 }}>
+          <View style={[styles.avatar, { backgroundColor: onBrand ? palette.white : brand }]}>
+            <Text style={{ color: onBrand ? brand : palette.white, fontWeight: fontWeight.bold, fontSize: 13 }}>
               {initials(me?.user.name) || "?"}
             </Text>
           </View>

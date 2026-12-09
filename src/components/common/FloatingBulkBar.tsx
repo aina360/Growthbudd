@@ -19,6 +19,7 @@ import {
 import { RmSelector } from "@/components/common/RmSelector";
 import { LEAD_PIPELINE } from "@/lib/leads/stages";
 import { DateField } from "@/components/ui/DateField";
+import { useClientCategoryOptions } from "@/lib/investors/use-client-categories";
 
 export type BulkActionType =
   | "assign"
@@ -47,6 +48,8 @@ export function FloatingBulkBar({
   showSegment = true,
   showReview = true,
   showStage = false,
+  showDelete = true,
+  noun = "clients",
 }: {
   selectedCount: number;
   totalMatching?: number;
@@ -54,7 +57,8 @@ export function FloatingBulkBar({
   allMatchingSelected?: boolean;
   onSelectAllMatching?: () => void;
   onClear: () => void;
-  onApplyAction: (action: string, payload: Record<string, any>) => Promise<void>;
+  /** Resolve `false` to keep the pop-up open (a failed update shows its error there). */
+  onApplyAction: (action: string, payload: Record<string, any>) => Promise<void | boolean>;
   busy?: boolean;
   error?: string | null;
   customActions?: ReactNode;
@@ -63,6 +67,10 @@ export function FloatingBulkBar({
   showSegment?: boolean;
   showReview?: boolean;
   showStage?: boolean;
+  /** The red bin button. Off where a record can't simply be deleted (Families). */
+  showDelete?: boolean;
+  /** What the selected records are called in the pop-ups ("clients", "families"). */
+  noun?: string;
 }) {
   const [activeModal, setActiveModal] = useState<BulkActionType | null>(null);
   const [assignRm, setAssignRm] = useState<string | null>(null);
@@ -70,13 +78,16 @@ export function FloatingBulkBar({
   const [tierVal, setTierVal] = useState("A");
   const [segmentVal, setSegmentVal] = useState("HNI");
   const [categoryVal, setCategoryVal] = useState("A");
+  const categoryChoices = useClientCategoryOptions();
+  // The first choice stands in when the one picked first (A) has been switched off.
+  const categoryPicked = categoryChoices.some((c) => c.value === categoryVal) ? categoryVal : categoryChoices[0]?.value ?? categoryVal;
   const [stageVal, setStageVal] = useState("call_done");
 
   if (selectedCount === 0) return null;
 
   const handleApply = async (action: string, payload: Record<string, any> = {}) => {
-    await onApplyAction(action, payload);
-    setActiveModal(null);
+    const ok = await onApplyAction(action, payload);
+    if (ok !== false) setActiveModal(null);
   };
 
   const barContent = (
@@ -168,14 +179,16 @@ export function FloatingBulkBar({
 
           {customActions}
 
-          <button
-            type="button"
-            onClick={() => setActiveModal("delete")}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/15 transition-colors"
-            title="Delete selected"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+          {showDelete && (
+            <button
+              type="button"
+              onClick={() => setActiveModal("delete")}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/15 transition-colors"
+              title="Delete selected"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
         </div>
 
         <button
@@ -241,7 +254,7 @@ export function FloatingBulkBar({
 
           {activeModal === "review" && (
             <div className="space-y-3">
-              <p className="text-muted-foreground">Set next scheduled review date for {selectedCount} clients:</p>
+              <p className="text-muted-foreground">Set next scheduled review date for {selectedCount} {noun}:</p>
               <DateField
                 value={reviewDate}
                 onChange={(e) => setReviewDate(e.target.value)}
@@ -337,13 +350,13 @@ export function FloatingBulkBar({
             <div className="space-y-3">
               <p className="text-muted-foreground">Assign client category to {selectedCount} clients:</p>
               <select
-                value={categoryVal}
+                value={categoryPicked}
                 onChange={(e) => setCategoryVal(e.target.value)}
                 className="input-base text-xs w-full"
               >
-                {["A", "B", "C", "D"].map((c) => (
-                  <option key={c} value={c}>
-                    Category {c}
+                {categoryChoices.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
                   </option>
                 ))}
               </select>
@@ -358,7 +371,7 @@ export function FloatingBulkBar({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => handleApply("category", { clientCategory: categoryVal })}
+                  onClick={() => handleApply("category", { clientCategory: categoryPicked })}
                   className="btn-primary text-xs inline-flex items-center gap-1.5 px-3 py-1.5"
                 >
                   {busy && <Loader2 className="size-3 animate-spin" />} Apply Category

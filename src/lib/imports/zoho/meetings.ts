@@ -25,6 +25,9 @@ export type MappedMeeting = {
   hostText: string;
   contactZohoId: string;
   contactName: string;
+  /** Zoho "Related To" — the lead (or deal) a meeting is with when it has no contact. */
+  relatedZohoId: string;
+  relatedName: string;
   subject: string | null;
   start: Date | null;
   durationMinutes: number;
@@ -41,7 +44,17 @@ export type MappedMeeting = {
   zohoStatus: string;
   /** Why this row is not imported, if it is not. */
   skip: string | null;
+  /** Set when the meeting has no contact (a lead's, a deal's, or nobody's). Imported only with `parity`. */
+  noContact: string | null;
 };
+
+/**
+ * `parity` (We Care, 2026-12-04: "meetings must match Zoho"): keep Zoho's own
+ * status — a past meeting Zoho still calls Scheduled stays scheduled, since
+ * Zoho's reports count only Completed ones — and keep meetings with no contact
+ * (run-meetings links them to the lead, or records who they were with).
+ */
+export type MapMeetingOptions = { parity?: boolean };
 
 const TYPE_RULES: Array<[RegExp, MeetingType]> = [
   [/goal/i, "goal_review"],
@@ -86,7 +99,7 @@ function statusFromZoho(raw: string, checkedIn: string): Exclude<ImportedMeeting
 }
 
 /** Map one Meetings row. `now` decides which "scheduled" meetings are already past. */
-export function mapZohoMeeting(row: Record<string, unknown>, now: Date = new Date()): MappedMeeting {
+export function mapZohoMeeting(row: Record<string, unknown>, now: Date = new Date(), opts: MapMeetingOptions = {}): MappedMeeting {
   const g = (col: string) => cell(row[col]);
   const contactZohoId = zohoId(row["Contact Name.id"]);
   const allDay = yesNo(row["All day"]) === true;
@@ -102,7 +115,7 @@ export function mapZohoMeeting(row: Record<string, unknown>, now: Date = new Dat
   const zohoStatus = g("Meeting Status");
   let status: ImportedMeetingStatus = statusFromZoho(zohoStatus, g("Checked In Status"));
   let closedAsPast = false;
-  if (status === "scheduled" && start && start.getTime() < now.getTime()) {
+  if (!opts.parity && status === "scheduled" && start && start.getTime() < now.getTime()) {
     status = "completed";
     closedAsPast = true;
   }
@@ -112,7 +125,8 @@ export function mapZohoMeeting(row: Record<string, unknown>, now: Date = new Dat
   const title = g("Title");
 
   let skip: string | null = null;
-  if (!contactZohoId) skip = g("Related To") ? "Linked to a lead or deal, not a contact" : "No contact on the meeting";
+  const noContact = contactZohoId ? null : g("Related To") ? "Linked to a lead or deal, not a contact" : "No contact on the meeting";
+  if (noContact && !opts.parity) skip = noContact;
   else if (!start) skip = `Meeting date "${g("From")}" could not be read`;
 
   return {
@@ -120,6 +134,8 @@ export function mapZohoMeeting(row: Record<string, unknown>, now: Date = new Dat
     hostText: g("Host"),
     contactZohoId,
     contactName: g("Contact Name"),
+    relatedZohoId: zohoId(row["Related To.id"]),
+    relatedName: g("Related To"),
     subject: title ? title.slice(0, 300) : null,
     start,
     durationMinutes: Math.max(durationMinutes, 5),
@@ -138,5 +154,6 @@ export function mapZohoMeeting(row: Record<string, unknown>, now: Date = new Dat
     zohoType: g("Meeting Type"),
     zohoStatus,
     skip,
+    noContact,
   };
 }

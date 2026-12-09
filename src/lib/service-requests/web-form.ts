@@ -15,14 +15,18 @@
  * Rules worth knowing before changing this:
  *   - The public side only ever sees the firm's display branding. Nothing
  *     about the firm's clients goes back to the browser.
- *   - A request is LINKED to a client only when the email or mobile typed
- *     matches exactly one live client. The acknowledgement is sent only when
- *     it was the EMAIL that matched — it goes to the address the person typed —
- *     so the form can never make the firm write to a third party.
+ *   - A request is LINKED to a live client by the mobile or email typed, else
+ *     by the full name (match-client.ts). Ambiguous stays unlinked. The
+ *     acknowledgement is sent only when it was the EMAIL that matched — it goes
+ *     to the address the person typed — so the form can never make the firm
+ *     write to a third party. A link made by name alone says so on the ticket
+ *     and to whoever is notified.
  *   - It goes to the linked client's relationship manager, else the firm's
  *     owner, who gets a notification.
  *   - Pressing Submit twice does not open two tickets: a linked client's open
- *     request of the same type from the last day is returned instead.
+ *     request of the same type from the last day is returned instead. By name
+ *     alone, only an identical resend is: anyone can type a name, and must not
+ *     be shown another person's service ID.
  */
 
 import { randomBytes } from "node:crypto";
@@ -31,6 +35,8 @@ import { withSystem, type Tx } from "@/db/client";
 import { tenants } from "@/db/schema";
 import { openServiceRequest } from "@/lib/service-requests/open";
 import { createNotification } from "@/lib/notifications/create";
+import { nameMatchKey } from "@/lib/rta/client-match";
+import { pickFormClient, type FormMatch, type MatchCandidate } from "./match-client";
 import { serviceLabel, type ServiceSubmission } from "./web-submission";
 
 /** 18 random bytes → 24 URL-safe characters. */
@@ -99,28 +105,29 @@ export async function setServiceFormEnabled(tx: Tx, tenantId: string, enabled: b
   await tx.update(tenants).set({ serviceFormEnabled: enabled, updatedAt: new Date() } as any).where(eq(tenants.id, tenantId));
 }
 
-type Client = { id: string; rmId: string | null; byEmail: boolean };
+/** The live client this form is from, or null (match-client.ts decides). */
+async function matchClient(tx: Tx, tenantId: string, s: Pick<ServiceSubmission, "name" | "email" | "phoneLast10">): Promise<FormMatch | null> {
+  const byEmail = s.email ? sql`COALESCE(lower(trim(email)) = ${s.email}, false)` : sql`false`;
+  const byPhone = s.phoneLast10
+    ? sql`EXISTS (SELECT 1 FROM unnest(ARRAY[phone, whatsapp_phone, alternate_phone]) AS p(n)
+                   WHERE right(regexp_replace(p.n, '[^0-9]', '', 'g'), 10) = ${s.phoneLast10})`
+    : sql`false`;
+  // Everyone whose name holds every word typed; the exact comparison is in code.
+  const words = nameMatchKey(s.name).split(" ").filter(Boolean);
+  const holds = (column: ReturnType<typeof sql.raw>) =>
+    sql.join(words.map((w) => sql`upper(coalesce(${column}, '')) LIKE ${"%" + w + "%"}`), sql` AND `);
+  const byName = words.length ? sql`(${holds(sql.raw("name"))}) OR (${holds(sql.raw("name_as_per_pan"))})` : sql`false`;
 
-/** The ONE live client whose email or mobile is the one typed — none, or more than one, is no match. */
-async function matchClient(tx: Tx, tenantId: string, s: Pick<ServiceSubmission, "email" | "phoneLast10">): Promise<Client | null> {
-  if (!s.email && !s.phoneLast10) return null;
   const r = await tx.execute(sql`
-    SELECT id, rm_id AS "rmId",
-           (${s.email}::text IS NOT NULL AND lower(trim(email)) = ${s.email}::text) AS "byEmail"
+    SELECT id::text AS id, rm_id::text AS "rmId", name, name_as_per_pan AS "nameAsPerPan",
+           ${byEmail} AS "byEmail", ${byPhone} AS "byPhone"
     FROM investors
     WHERE tenant_id = ${tenantId}::uuid
       AND deleted_at IS NULL
       AND merged_into_id IS NULL
-      AND (
-        (${s.email}::text IS NOT NULL AND lower(trim(email)) = ${s.email}::text)
-        OR (${s.phoneLast10}::text IS NOT NULL
-            AND right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 10) = ${s.phoneLast10}::text)
-      )
-    LIMIT 2
+      AND (${byEmail} OR ${byPhone} OR ${byName})
   `);
-  if (r.rows.length !== 1) return null;
-  const row = r.rows[0] as { id: string; rmId: string | null; byEmail: boolean };
-  return { id: row.id, rmId: row.rmId, byEmail: row.byEmail === true };
+  return pickFormClient(r.rows as unknown as MatchCandidate[], s.name);
 }
 
 /** The firm's owner — who hears about a request nobody owns yet. */
@@ -151,6 +158,7 @@ export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: Servi
   for (const type of s.services) {
     const label = serviceLabel(type);
     const typed = type === "other" ? s.otherText : null;
+    const description = [typed ? `Request: ${typed}` : `${label} requested.`, ...(s.details ? ["", s.details] : []), "", ...contact].join("\n");
 
     if (client) {
       const dup = (
@@ -159,6 +167,7 @@ export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: Servi
           WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${client.id}::uuid AND type = ${type}
             AND channel = 'form' AND status IN ('open', 'in_progress', 'waiting_customer', 'escalated')
             AND created_at > now() - interval '1 day'
+            ${client.nameOnly ? sql`AND description = ${description}` : sql``}
           ORDER BY created_at DESC LIMIT 1
         `)
       ).rows[0] as { id: string; ticketNo: string; respondBy: string | Date } | undefined;
@@ -173,13 +182,16 @@ export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: Servi
       type: type as any,
       channel: "form",
       subject: (typed ? `Other: ${typed} — ${s.name}` : `${label} — ${s.name}`).slice(0, 300),
-      description: [typed ? `Request: ${typed}` : `${label} requested.`, ...(s.details ? ["", s.details] : []), "", ...contact].join(
-        "\n",
-      ),
+      description,
       investorId: client?.id ?? null,
       requesterName: s.name,
       assignedToUserId: client?.rmId ?? null,
-      createdBy: { by: "website", note: "Received through the firm's service request form." },
+      createdBy: {
+        by: "website",
+        note: client?.nameOnly
+          ? "Received through the firm's service request form. Linked to the client by name only: the mobile and email typed are not on their record, so check it is the same person."
+          : "Received through the firm's service request form.",
+      },
       eventMeta: { source: "public_service_form" },
       acknowledge: client?.byEmail === true,
     });
@@ -191,7 +203,7 @@ export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: Servi
         userId: ownerId,
         kind: "service_request.form",
         title: "New service request from your form",
-        body: `${sr.ticketNo} · ${s.name} · ${label}`,
+        body: `${sr.ticketNo} · ${s.name} · ${label}${client?.nameOnly ? " · matched by name only, please check" : ""}`,
         linkUrl: `/dashboard/service-requests/${sr.id}`,
         severity: "info",
       });

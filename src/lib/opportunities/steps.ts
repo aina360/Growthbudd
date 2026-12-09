@@ -23,23 +23,49 @@
  *                     closes (meta.opportunityStepOf — not the follow-up)
  *   any step          move: done on a date, then the next step
  *
+ * Insurance journeys (flag "insuranceJourneys", stages.ts / insurance-steps.ts):
+ *   gi/li_documents   docs_requested (the upload link was sent; stays) · docs_received
+ *   gi_quotation      quotes_ready (one to three insurer quotes)
+ *   gi_review         quote_chosen (the client picks one of them)
+ *   gi_boe            proposal_ready
+ *   gi_payment        payment_collected (mode, amount, date — required)
+ *   gi_insurer        policy_issued (the policy is recorded on the client) · declined
+ *   gi_verify         policy_verified (an excess premium → a refund task)
+ *   gi_sent           policy_sent (the policy PDF uploaded to the client's documents) → won
+ *   li_quotation      quote_eligibility
+ *   li_submitted      proposal_submitted (LIC online / offline or the private insurer)
+ *   li_medicals       medicals_done
+ *   li_decision       policy_issued · declined (refund task) · withdrawn · postponed (Later)
+ *   li_post_issue     post_issue_done (data entry, app registration) → won
+ *   any of them       move_back: one step back, logged
+ *
  * No notes box on any of them (the firm's rule for journey pop-ups).
  */
 
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { clientOpportunities, tasks, type ClientOpportunity } from "@/db/schema";
+import { clientOpportunities, reviewMeetings, tasks, type ClientOpportunity } from "@/db/schema";
+import { getClientHealth } from "@/lib/metrics/health";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
 import { recordAudit } from "@/lib/audit";
+import { actAs } from "@/lib/tasks/history";
 import { formatDate, formatMoney } from "@/lib/format";
 import { productLabel } from "./products";
-import { stageName } from "./stages";
+import { journeyOf, previousFor, stageName } from "./stages";
 import { advanceOpportunity, setFollowUp, type Actor, type Prerequisite } from "./journey";
+import { transitionPoly } from "@/lib/blueprints/poly-engine";
+import { createRefundTask, recordJourneyPolicy } from "./insurance-steps";
+import { parkOpportunity } from "./later";
+import { POST_ISSUE_CHECKS, POST_ISSUE_REQUIRED, VERIFY_CHECKS } from "./insurance-journey-data";
 
 export const STEP_ACTIONS = [
   "log_call", "schedule_meeting", "reschedule_meeting", "meeting_done", "quote_shared", "record_acceptance",
   "assign_ops", "order_placed",
   "form_submitted", "underwriting_cleared", "policy_issued", "executed", "move",
+  // Insurance journeys
+  "docs_requested", "docs_received", "quotes_ready", "quote_chosen", "proposal_ready", "payment_collected",
+  "policy_verified", "policy_sent", "quote_eligibility", "proposal_submitted", "medicals_done",
+  "declined", "withdrawn", "postponed", "post_issue_done", "move_back",
 ] as const;
 export type StepAction = (typeof STEP_ACTIONS)[number];
 
@@ -57,6 +83,31 @@ export type StepInput = {
   policyNo?: string | null;
   /** YYYY-MM-DD — the next follow-up, when the opportunity stays open. */
   followUpOn?: string | null;
+  // ── Insurance journeys ──
+  /** How the document link went out (the card sends it, then records this). */
+  channel?: "whatsapp" | "email" | "both" | "self" | null;
+  quotes?: Array<{ insurer: string; plan?: string | null; premium?: number | null; sumAssured?: number | null }> | null;
+  quoteIndex?: number | null;
+  insurer?: string | null;
+  plan?: string | null;
+  policyType?: string | null;
+  premium?: number | null;
+  sumAssured?: number | null;
+  frequency?: string | null;
+  startOn?: string | null;
+  renewalOn?: string | null;
+  maturityOn?: string | null;
+  termYears?: number | null;
+  payTermYears?: number | null;
+  payMode?: "cash" | "online" | "cheque" | "ecs" | null;
+  reference?: string | null;
+  route?: "lic_online" | "lic_offline" | "private" | null;
+  tests?: string[] | null;
+  checks?: string[] | null;
+  refundAmount?: number | null;
+  reason?: string | null;
+  revisitOn?: string | null;
+  documentId?: string | null;
 };
 
 export type StepResult =
@@ -69,10 +120,18 @@ export const OPS_STEPS: Record<string, string> = {
   ins_proposal_form: "Submit the proposal form",
   ins_underwriting: "Track underwriting / medicals",
   gen_executed: "Execute the investment",
+  gi_quotation: "Prepare the quotation",
+  gi_boe: "Fill the proposal",
+  gi_insurer: "Follow the insurer",
+  gi_verify: "Verify the policy",
+  li_submitted: "Submit the proposal",
+  li_medicals: "Arrange the medicals",
+  li_decision: "Follow the insurer",
+  li_post_issue: "Data entry & app registration",
 };
 
 /** Which stage each action belongs to (`move` and `assign_ops` are checked apart). */
-const ACTION_STAGES: Record<Exclude<StepAction, "move" | "assign_ops">, string[]> = {
+const ACTION_STAGES: Record<Exclude<StepAction, "move" | "assign_ops" | "move_back">, string[]> = {
   log_call: ["identified", "discussion"],
   schedule_meeting: ["identified", "discussion"],
   reschedule_meeting: ["discussion"],
@@ -82,9 +141,28 @@ const ACTION_STAGES: Record<Exclude<StepAction, "move" | "assign_ops">, string[]
   order_placed: ["mf_transaction"],
   form_submitted: ["ins_proposal_form"],
   underwriting_cleared: ["ins_underwriting"],
-  policy_issued: ["ins_issued"],
+  policy_issued: ["ins_issued", "gi_insurer", "li_decision"],
   executed: ["gen_executed"],
+  docs_requested: ["gi_documents", "li_documents"],
+  docs_received: ["gi_documents", "li_documents"],
+  quotes_ready: ["gi_quotation"],
+  quote_chosen: ["gi_review"],
+  proposal_ready: ["gi_boe"],
+  payment_collected: ["gi_payment"],
+  policy_verified: ["gi_verify"],
+  policy_sent: ["gi_sent"],
+  quote_eligibility: ["li_quotation"],
+  proposal_submitted: ["li_submitted"],
+  medicals_done: ["li_medicals"],
+  declined: ["gi_insurer", "li_decision"],
+  withdrawn: ["li_decision"],
+  postponed: ["li_decision"],
+  post_issue_done: ["li_post_issue"],
 };
+
+const PAY_MODES: Record<string, string> = { cash: "cash", online: "online", cheque: "cheque", ecs: "ECS / auto-debit" };
+const ROUTES: Record<string, string> = { lic_online: "LIC — online", lic_offline: "LIC — offline", private: "private insurer's software" };
+const money = (n: number | null | undefined) => (n != null && n > 0 ? formatMoney(n) : null);
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const istToday = () => new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10);
@@ -132,6 +210,8 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
   }
   if (input.action === "assign_ops") {
     if (!OPS_STEPS[stage]) return fail(`"${stageName(stage)}" is not a step to hand to operations.`, 409);
+  } else if (input.action === "move_back") {
+    if (!previousFor(opp, stage)) return fail(`There is no step to go back to from "${stageName(stage)}".`, 409);
   } else if (input.action !== "move" && !ACTION_STAGES[input.action].includes(stage)) {
     return fail(`That is not something to do at "${stageName(stage)}".`, 409);
   }
@@ -170,6 +250,9 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
         if (!input.followUpOn) return fail("Pick when to try again.");
         return stay({ on, outcome: "no_answer" }, "call_no_answer");
       }
+      // Spoke to the client: that IS their last contact (as logging the call
+      // in Activities is). Never moves the date backwards.
+      await stampClientContact(tx, opp.tenantId, opp.investorId, on);
       if (stage === "discussion") return stay({ on, outcome: "spoke" }, "call_logged");
       return move(`Spoke to the client on the call, ${formatDate(on)}`, { outcome: "spoke" });
     }
@@ -197,14 +280,11 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
     }
 
     case "meeting_done": {
-      if (opp.meetingId) {
-        await tx.execute(sql`
-          UPDATE review_meetings SET status = 'completed', updated_at = now()
-           WHERE id = ${opp.meetingId}::uuid AND tenant_id = ${opp.tenantId}::uuid
-             AND status IN ('scheduled', 'confirmed', 'in_progress', 'rescheduled')
-        `);
-      }
-      return move(`Meeting held on ${formatDate(on)}`, { meetingId: opp.meetingId ?? null });
+      // Move first: completing the meeting also nudges an opportunity still on
+      // "discussion" (onOpportunityMeetingCompleted), which must not run twice.
+      const r = await move(`Meeting held on ${formatDate(on)}`, { meetingId: opp.meetingId ?? null });
+      if (r.ok && opp.meetingId) await completeOpportunityMeeting(tx, actor, opp.meetingId, on);
+      return r;
     }
 
     case "quote_shared":
@@ -248,7 +328,144 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
     case "policy_issued": {
       const no = (input.policyNo ?? "").trim();
       if (!no) return fail("Enter the policy number.");
-      return move(`Policy ${no} issued on ${formatDate(on)}`, { policyNo: no });
+      if (!journeyOf(opp)) return move(`Policy ${no} issued on ${formatDate(on)}`, { policyNo: no });
+      // The insurance journeys record the policy on the client (insurance-steps.ts).
+      const chosen = chosenQuote(opp);
+      const pol = await recordJourneyPolicy(tx, actor, opp, {
+        policyNo: no,
+        insurer: (input.insurer ?? chosen?.insurer ?? "").trim(),
+        plan: input.plan ?? chosen?.plan ?? null,
+        policyType: input.policyType ?? "",
+        premium: input.premium ?? chosen?.premium ?? null,
+        sumAssured: input.sumAssured ?? chosen?.sumAssured ?? null,
+        frequency: input.frequency ?? null,
+        startOn: input.startOn ?? on,
+        renewalOn: input.renewalOn ?? null,
+        maturityOn: input.maturityOn ?? null,
+        termYears: input.termYears ?? null,
+        payTermYears: input.payTermYears ?? null,
+      });
+      return move(`Policy ${no} issued on ${formatDate(on)}${pol.created ? " — recorded on the client" : " — already on the client"}`,
+        { policyNo: no, policyId: pol.id, insurer: input.insurer ?? chosen?.insurer ?? null, policyType: input.policyType ?? null });
+    }
+
+    case "docs_requested":
+      // The card sent the upload link (or the RM shared it); this records when and how.
+      return stay({ on, channel: input.channel ?? "self" }, "documents_requested");
+
+    case "docs_received":
+      return move(`Documents received on ${formatDate(on)}`);
+
+    case "quotes_ready": {
+      const quotes = (input.quotes ?? [])
+        .map((q) => ({ insurer: (q.insurer ?? "").trim(), plan: q.plan?.trim() || null, premium: q.premium ?? null, sumAssured: q.sumAssured ?? null }))
+        .filter((q) => q.insurer);
+      if (!quotes.length) return fail("Enter at least one quote: the insurer and the premium.");
+      if (quotes.some((q) => !(Number(q.premium) > 0))) return fail("Enter the premium of each quote.");
+      return move(`${quotes.length} quote${quotes.length === 1 ? "" : "s"} prepared: ${quotes.map((q) => `${q.insurer} ${formatMoney(q.premium)}`).join(", ")}`,
+        { quotes });
+    }
+
+    case "quote_chosen": {
+      const quotes = quotesOf(opp);
+      const q = input.quoteIndex != null ? quotes[input.quoteIndex] : null;
+      if (!q) return fail("Pick the quote the client chose.");
+      return move(`Client chose ${q.insurer}${q.plan ? ` — ${q.plan}` : ""}, ${formatMoney(q.premium)}`, { chosen: q });
+    }
+
+    case "proposal_ready":
+      return move(`Proposal filled by the back office on ${formatDate(on)}`);
+
+    case "payment_collected": {
+      if (!(input.amount != null && input.amount > 0)) return fail("Enter the amount collected.");
+      if (!input.payMode || !PAY_MODES[input.payMode]) return fail("Pick how the client paid.");
+      const ref = (input.reference ?? "").trim();
+      return move(`${formatMoney(input.amount)} collected by ${PAY_MODES[input.payMode]} on ${formatDate(on)}${ref ? `, ref. ${ref}` : ""}`,
+        { amount: input.amount, payMode: input.payMode, reference: ref || null });
+    }
+
+    case "policy_verified": {
+      const checks = (input.checks ?? []).filter((c) => VERIFY_CHECKS.some(([k]) => k === c));
+      if (checks.length < VERIFY_CHECKS.length) return fail("Tick every check before marking the policy verified.");
+      const refund = input.refundAmount != null && input.refundAmount > 0 ? input.refundAmount : null;
+      if (refund) await createRefundTask(tx, actor, opp, client, refund, "excess premium");
+      return move(`Policy verified on ${formatDate(on)}${refund ? `; excess ${formatMoney(refund)} to refund` : ""}`, { checks, refundAmount: refund });
+    }
+
+    case "policy_sent": {
+      if (!input.documentId) return fail("Upload the policy PDF first.");
+      const doc = (await tx.execute(sql`
+        SELECT id, name FROM compliance_documents
+         WHERE id = ${input.documentId}::uuid AND tenant_id = ${opp.tenantId}::uuid
+           AND related_entity_type = 'investor' AND related_entity_id = ${opp.investorId}::uuid
+      `)).rows[0] as { id: string; name: string } | undefined;
+      if (!doc) return fail("That document is not on this client.", 404);
+      return move(`Policy sent to the client on ${formatDate(on)} (${doc.name})`, { documentId: doc.id });
+    }
+
+    case "quote_eligibility": {
+      const insurer = (input.insurer ?? "").trim();
+      if (!insurer) return fail("Enter the insurer.");
+      if (!(input.premium != null && input.premium > 0)) return fail("Enter the premium.");
+      const q = { insurer, plan: input.plan?.trim() || null, premium: input.premium, sumAssured: input.sumAssured ?? null };
+      return move(`Quotation: ${insurer}${q.plan ? ` — ${q.plan}` : ""}, ${formatMoney(q.premium)}${money(q.sumAssured) ? `, cover ${money(q.sumAssured)}` : ""}; eligible`,
+        { chosen: q, quotes: [q] });
+    }
+
+    case "proposal_submitted": {
+      if (!input.route || !ROUTES[input.route]) return fail("Pick LIC online, LIC offline or the private insurer.");
+      const no = (input.formNo ?? "").trim();
+      return move(`Proposal submitted (${ROUTES[input.route]}) on ${formatDate(on)}${no ? `, no. ${no}` : ""}`, { route: input.route, formNo: no || null });
+    }
+
+    case "medicals_done": {
+      const tests = (input.tests ?? []).map((t) => String(t).trim()).filter(Boolean).slice(0, 12);
+      if (!tests.length) return fail("Pick the tests done, or \"Not required\".");
+      return move(`Medicals done on ${formatDate(on)}: ${tests.join(", ")}`, { tests });
+    }
+
+    case "declined":
+    case "withdrawn": {
+      const reason = (input.reason ?? "").trim() || (input.action === "declined" ? "Declined by the insurer" : "Client withdrew");
+      const refund = input.refundAmount != null && input.refundAmount > 0 ? input.refundAmount : null;
+      await remember(tx, opp, stage, { action: input.action, on, reason, refundAmount: refund }, actor);
+      if (refund) await createRefundTask(tx, actor, opp, client, refund, input.action === "declined" ? "proposal declined" : "proposal withdrawn");
+      const r = await advanceOpportunity(tx, actor, opp.id, { to: "lost", lostReason: reason, revisitOn: input.revisitOn ?? null });
+      if (!r.ok) return r;
+      return { ok: true, stage: "lost", moved: true, skipped: [] };
+    }
+
+    case "postponed": {
+      if (!input.revisitOn) return fail("Pick when to take it up again.");
+      try {
+        await parkOpportunity(tx, actor, opp, { revisitOn: input.revisitOn, reason: (input.reason ?? "").trim() || "Proposal postponed by the insurer" });
+      } catch (e) {
+        return fail((e as Error).message, (e as { status?: number }).status ?? 400);
+      }
+      await remember(tx, opp, stage, { action: "postponed", on, revisitOn: input.revisitOn }, actor);
+      return { ok: true, stage, moved: false, skipped: [] };
+    }
+
+    case "post_issue_done": {
+      const checks = (input.checks ?? []).filter((c) => POST_ISSUE_CHECKS.some(([k]) => k === c));
+      if (POST_ISSUE_REQUIRED.some((k) => !checks.includes(k))) {
+        return fail("Data entry and the policy with the client must be done.");
+      }
+      const labels = POST_ISSUE_CHECKS.filter(([k]) => checks.includes(k)).map(([, l]) => l.toLowerCase());
+      return move(`Post-issue done on ${formatDate(on)}: ${labels.join(", ")}`, { checks });
+    }
+
+    case "move_back": {
+      const back = previousFor(opp, stage)!;
+      const r = await transitionPoly(tx, opp.tenantId, "opportunity", opp.id, back, {
+        actorUserId: actor.userId, remarks: `Moved back from ${stageName(stage)}`, finalStatus: "in_progress",
+      });
+      if (!r.ok) return fail((r as { reason?: string }).reason ?? "Could not move back", 409);
+      await recordAudit(tx, {
+        tenantId: opp.tenantId, actorUserId: actor.userId, action: "opportunity.move_back",
+        entityType: "opportunity", entityId: opp.id, after: { from: stage, to: back },
+      });
+      return { ok: true, stage: back, moved: true, skipped: [] };
     }
 
     case "executed":
@@ -257,6 +474,21 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
     case "move":
       return move(`Done on ${formatDate(on)}`);
   }
+}
+
+type Quote = { insurer: string; plan: string | null; premium: number | null; sumAssured: number | null };
+
+/** The quotes "Quotation prepared" recorded. */
+function quotesOf(opp: ClientOpportunity): Quote[] {
+  const d = (opp.stepDetails as Record<string, Record<string, unknown>> | null)?.gi_quotation?.quotes;
+  return Array.isArray(d) ? (d as Quote[]) : [];
+}
+
+/** The quote the client chose (general) or the quotation (life). */
+function chosenQuote(opp: ClientOpportunity): Quote | null {
+  const sd = (opp.stepDetails ?? {}) as Record<string, Record<string, unknown>>;
+  const c = (sd.gi_review?.chosen ?? sd.li_quotation?.chosen) as Quote | undefined;
+  return c && typeof c === "object" ? c : null;
 }
 
 /**
@@ -269,9 +501,55 @@ export async function onOpportunityMeetingCompleted(tx: Tx, actor: Actor, meetin
     SELECT id FROM client_opportunities
      WHERE tenant_id = ${actor.tenantId}::uuid AND meeting_id = ${meetingId}::uuid AND status = 'open'
   `)).rows as Array<{ id: string }>;
+  // The Meetings routes open a plain transaction: credit the Timeline's lines to who completed it.
+  if (rows.length) await actAs(tx, actor.userId);
   for (const r of rows) {
     const inst = await ensureInstanceFor(tx, actor.tenantId, "opportunity", r.id);
     if (inst.currentStageKey !== "discussion") continue;
     await advanceOpportunity(tx, actor, r.id, { remarks: `Meeting completed in Meetings, ${formatDate(istToday())}` });
   }
+}
+
+/** Noon-ish in India on a picked day; now when the day is today. */
+function heldAt(day: string): Date {
+  return day === istToday() ? new Date() : new Date(`${day}T11:00:00+05:30`);
+}
+
+/** A conversation with the client on `day`: their last contact, forward only. */
+async function stampClientContact(tx: Tx, tenantId: string, investorId: string | null, day: string): Promise<void> {
+  if (!investorId) return;
+  const at = heldAt(day).toISOString();
+  await tx.execute(sql`
+    UPDATE investors SET last_contact_at = GREATEST(COALESCE(last_contact_at, ${at}::timestamptz), ${at}::timestamptz)
+     WHERE id = ${investorId}::uuid AND tenant_id = ${tenantId}::uuid`);
+  try {
+    await tx.transaction(async (sp: Tx) => { await getClientHealth(sp, tenantId, investorId); });
+  } catch {
+    /* best-effort: the daily refresh catches it */
+  }
+}
+
+/**
+ * "Meeting done" on the opportunity completes the linked meeting the way the
+ * Meetings page does (applyMeetingCompleted): the client's last / next review,
+ * their contact date, the family's review, the next review booking. It was a
+ * bare status flip, so the client stayed "review due" after the meeting.
+ */
+async function completeOpportunityMeeting(tx: Tx, actor: Actor, meetingId: string, day: string): Promise<void> {
+  const [row] = await tx
+    .select()
+    .from(reviewMeetings)
+    .where(and(eq(reviewMeetings.id, meetingId), eq(reviewMeetings.tenantId, actor.tenantId)))
+    .limit(1);
+  if (!row || !["scheduled", "confirmed", "in_progress", "rescheduled"].includes(row.status)) return;
+  // Held on the meeting's own day keeps its time; another day is that day.
+  const bookedDay = new Date(new Date(row.meetingDate).getTime() + 5.5 * 36e5).toISOString().slice(0, 10);
+  const held = bookedDay === day ? new Date(row.meetingDate) : heldAt(day);
+  await tx
+    .update(reviewMeetings)
+    .set({ status: "completed" as const, meetingDate: held, actualEndAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(reviewMeetings.id, meetingId), eq(reviewMeetings.tenantId, actor.tenantId)));
+  // Imported here, not at the top: complete.ts imports this module.
+  const { applyMeetingCompleted } = await import("@/lib/review-meetings/complete");
+  await applyMeetingCompleted(tx, { tenantId: actor.tenantId, actorId: actor.userId, before: row, reviewedAt: held });
 }

@@ -13,9 +13,14 @@ import { dateRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
+import { POLICY_TYPE_LABEL } from "@/lib/insurance/book";
 import { INFLOW_SOURCE_LABELS } from "@/db/schema";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
 import type { ExportModule } from "../types";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
 
 // ── shared bits ────────────────────────────────────────────────────────────
 
@@ -45,7 +50,8 @@ const TASK_TYPE_LABEL: Record<string, string> = Object.fromEntries(REQUEST_TYPES
 const OPEN_TASK = sql`tasks.status IN ('open', 'in_progress', 'blocked')`;
 const IST_TODAY = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const DUE_DAY = sql`(tasks.due_at AT TIME ZONE 'Asia/Kolkata')::date`;
-const reqRows = jarr(sql`tasks.meta->'request'->'rows'`);
+// The request table stores `lines`; a single-request task stores `rows`.
+const reqRows = jarr(sql`COALESCE(tasks.meta->'request'->'lines', tasks.meta->'request'->'rows')`);
 
 export const tasksExport: ExportModule = {
   key: "tasks",
@@ -63,12 +69,21 @@ export const tasksExport: ExportModule = {
     const conds: SQL[] = [sql`tasks.tenant_id = ${session.tenantId}::uuid`, sql`tasks.deleted_at IS NULL`];
     // Same rule as the list: firm-wide with task.view.all, else what I'm
     // assigned or created.
-    if (!canViewAll) conds.push(sql`(tasks.assignee_id = ${session.userId}::uuid OR tasks.created_by_id = ${session.userId}::uuid)`);
+    if (!canViewAll) conds.push(sql`(${worksOnSql(session.userId)} OR tasks.created_by_id = ${session.userId}::uuid)`);
 
-    const rawView = sp.view ?? "";
+    // Same defaults as the list page: tasksDefaultMine opens on "to me"
+    // (view=all is everyone's), and the advanced filter (?adv=) narrows.
+    const firmFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
+    const adv = firmFlags[ADVANCED_LIST_FILTER_FLAG] === true
+      ? advancedFilterSql(sp.adv, "task", session.tenantId, sql`tasks.id`)
+      : null;
+    if (adv) conds.push(adv);
+    const rawView = sp.view === "assigned_to_me" ? "to_me"
+      : sp.view === "all" ? ""
+      : sp.view ?? (firmFlags.tasksDefaultMine === true ? "to_me" : "");
     const isKanban = rawView === "kanban" || sp.layout === "kanban";
     const view = rawView === "kanban" ? "" : rawView;
-    if (view === "to_me") conds.push(sql`tasks.assignee_id = ${session.userId}::uuid`);
+    if (view === "to_me") conds.push(worksOnSql(session.userId));
     else if (view === "by_me") conds.push(sql`tasks.created_by_id = ${session.userId}::uuid`);
 
     const statusFilter = csv(params, "status");
@@ -79,7 +94,7 @@ export const tasksExport: ExportModule = {
       if (tab === "completed") conds.push(sql`tasks.status = 'completed'`);
       else if (tab === "overdue") conds.push(overdueTaskSql("tasks"));
       else if (tab) conds.push(OPEN_TASK);
-      if (tab === "today") conds.push(sql`tasks.due_at >= now() AND ${DUE_DAY} = ${IST_TODAY}`);
+      if (tab === "today") conds.push(sql`${DUE_DAY} = ${IST_TODAY}`);
       if (tab === "upcoming") conds.push(sql`${DUE_DAY} > ${IST_TODAY}`);
       if (statusFilter.length) conds.push(...inFilter(statusFilter.join(","), sql`tasks.status`));
       else if (!tab && !approval && !state) conds.push(OPEN_TASK);
@@ -116,14 +131,14 @@ export const tasksExport: ExportModule = {
     const due = csv(params, "due");
     const dueConds: SQL[] = [];
     if (due.includes("today")) dueConds.push(sql`tasks.due_at::date = current_date`);
-    if (due.includes("overdue")) dueConds.push(sql`tasks.due_at < now()`);
+    if (due.includes("overdue")) dueConds.push(sql`tasks.due_at < ${TASK_TODAY_START}`);
     if (due.includes("sla_risk")) dueConds.push(sql`(tasks.sla_due_at IS NOT NULL AND tasks.sla_due_at < now() + interval '24 hours')`);
     if (dueConds.length) conds.push(sql`(${sql.join(dueConds, sql` OR `)})`);
     const createdDr = dateRangeCond(sp, "created", "(tasks.created_at AT TIME ZONE 'Asia/Kolkata')::date");
     if (createdDr) conds.push(createdDr);
     return conds;
   },
-  orderBy: sql`CASE WHEN tasks.due_at < now() AND tasks.status IN ('open','in_progress','blocked') THEN 0 ELSE 1 END, tasks.due_at ASC NULLS LAST, tasks.created_at DESC`,
+  orderBy: sql`CASE WHEN tasks.due_at < ${TASK_TODAY_START} AND tasks.status IN ('open','in_progress','blocked') THEN 0 ELSE 1 END, tasks.due_at ASC NULLS LAST, tasks.created_at DESC`,
   columns: [
     { key: "title", label: "Title", group: "Task", sql: t("title"), default: true },
     { key: "type", label: "Type", group: "Task", sql: labelled(t("type"), TASK_TYPE_LABEL), default: true },
@@ -131,7 +146,7 @@ export const tasksExport: ExportModule = {
     { key: "department", label: "Department", group: "Task", sql: human(t("department")) },
     { key: "priority", label: "Priority", group: "Task", sql: human(t("priority")), default: true },
     { key: "status", label: "Status", group: "Task", sql: human(t("status")), default: true },
-    { key: "overdue", label: "Overdue", group: "Task", sql: sql`(${OPEN_TASK} AND tasks.due_at < now())`, kind: "bool" },
+    { key: "overdue", label: "Overdue", group: "Task", sql: sql`(${OPEN_TASK} AND tasks.due_at < ${TASK_TODAY_START})`, kind: "bool" },
     { key: "description", label: "Description", group: "Task", sql: t("description") },
     { key: "remarks", label: "Remarks", group: "Task", sql: t("remarks") },
     { key: "tags", label: "Tags", group: "Task", sql: sql`(SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(${jarr(sql`tasks.tags`)}) x)` },
@@ -152,6 +167,7 @@ export const tasksExport: ExportModule = {
     { key: "completed", label: "Completed on", group: "Dates", sql: dt(t("completed_at")), kind: "datetime" },
 
     { key: "req_schemes", label: "Schemes", group: "Request details", sql: sql`COALESCE((SELECT string_agg(r->>'schemeName', '; ') FROM jsonb_array_elements(${reqRows}) r), tasks.meta->'request'->>'scheme')` },
+    { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: human(sql`tasks.meta->>'boChannel'`) },
@@ -209,7 +225,7 @@ export const meetingsExport: ExportModule = {
     }
     const q = (sp.q ?? "").trim();
     if (q) {
-      conds.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
+      conds.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
     }
     conds.push(...inFilter(params.get("category"), sql`m.category`));
     conds.push(...inFilter(params.get("status"), sql`m.status`));
@@ -235,8 +251,8 @@ export const meetingsExport: ExportModule = {
     { key: "reschedules", label: "Times rescheduled", group: "Meeting", sql: m("reschedule_count"), kind: "number" },
     { key: "reschedule_reason", label: "Reschedule reason", group: "Meeting", sql: m("reschedule_reason") },
 
-    { key: "party", label: "Client / lead", group: "With", sql: sql`COALESCE(i.name, l.name)`, default: true },
-    { key: "party_kind", label: "Client or lead", group: "With", sql: sql`CASE WHEN i.id IS NOT NULL THEN 'Client' WHEN l.id IS NOT NULL THEN 'Lead' END` },
+    { key: "party", label: "Client / lead", group: "With", sql: sql`COALESCE(i.name, l.name, m.with_name)`, default: true },
+    { key: "party_kind", label: "Client or lead", group: "With", sql: sql`CASE WHEN i.id IS NOT NULL THEN 'Client' WHEN l.id IS NOT NULL THEN 'Lead' WHEN m.with_name IS NOT NULL THEN 'Other' END` },
     { key: "client_phone", label: "Client mobile", group: "With", sql: sql`i.phone`, pii: "phone" },
     { key: "family", label: "Family", group: "With", sql: sql`(SELECT COALESCE(f.family_name, f.head_name) FROM families f WHERE f.id = m.family_id)` },
     { key: "rm", label: "RM", group: "With", sql: sql`u.name`, default: true },

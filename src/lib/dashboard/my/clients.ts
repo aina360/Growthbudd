@@ -37,6 +37,7 @@ import {
   taskIsAbout,
 } from "./window";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql } from "@/lib/investors/type-rules";
+import { ZOHO_PAN_TEXT_KEY } from "@/lib/imports/zoho/contacts";
 
 /* ────────────────────────── §5 + §6 the book ────────────────────────── */
 
@@ -487,26 +488,40 @@ export type DataQuality = {
  * mandate, no category blocks the whole segmentation the rest of this page
  * rests on.
  */
-export async function loadDataQuality(tx: Tx, w: MyWindow): Promise<DataQuality> {
+export async function loadDataQuality(
+  tx: Tx, w: MyWindow, opts: { headsAndIndividualsOnly?: boolean } = {},
+): Promise<DataQuality> {
+  // We Care (2026-12-04, the firm's rule, as in Zoho): Category, Profession and
+  // Company are asked of a family head or an individual, never of a member.
+  const own = opts.headsAndIndividualsOnly
+    ? sql` AND (family_id IS NULL OR EXISTS (SELECT 1 FROM families f WHERE f.id = investors.family_id AND f.primary_investor_id = investors.id))`
+    : sql``;
+  const ownQs = opts.headsAndIndividualsOnly ? "&ctype=head,individual" : "";
+  // ...and, as in Zoho, a PAN is missing only when nothing at all was written:
+  // "NA", "Minor" or a passport number kept from Zoho counts as filled.
+  const noPan = opts.headsAndIndividualsOnly
+    ? sql`(pan IS NULL OR btrim(pan) = '') AND COALESCE(btrim(custom_fields->>${ZOHO_PAN_TEXT_KEY}), '') = ''`
+    : sql`(pan IS NULL OR btrim(pan) = '')`;
+  const panQs = opts.headsAndIndividualsOnly ? "gaps=pan_zoho" : "gaps=pan";
   const r = (await tx.execute(sql`
     SELECT COUNT(*)::int AS clients,
-      COUNT(*) FILTER (WHERE pan IS NULL OR btrim(pan) = '')::int                        AS no_pan,
+      COUNT(*) FILTER (WHERE ${noPan})::int AS no_pan,
       COUNT(*) FILTER (WHERE ${missingDobSql("")})::int                                   AS no_dob,
       COUNT(*) FILTER (WHERE email IS NULL OR btrim(email) = '')::int                      AS no_email,
       COUNT(*) FILTER (WHERE phone IS NULL OR btrim(phone) = '')::int                      AS no_phone,
-      COUNT(*) FILTER (WHERE client_category IS NULL OR btrim(client_category) = '')::int  AS no_category,
+      COUNT(*) FILTER (WHERE (client_category IS NULL OR btrim(client_category) = '')${own})::int AS no_category,
       COUNT(*) FILTER (WHERE family_id IS NULL)::int                                       AS no_family,
       COUNT(*) FILTER (WHERE kyc_status IS NULL OR kyc_status NOT IN ('validated','registered','verified'))::int AS kyc_gap,
       COUNT(*) FILTER (WHERE ${needsNomineeSql("")})::int                                 AS no_nominee,
-      COUNT(*) FILTER (WHERE ${missingAdultTextSql("", "occupation")})::int               AS no_profession,
-      COUNT(*) FILTER (WHERE ${missingAdultTextSql("", "employer_name")})::int            AS no_company,
+      COUNT(*) FILTER (WHERE ${missingAdultTextSql("", "occupation")}${own})::int              AS no_profession,
+      COUNT(*) FILTER (WHERE ${missingAdultTextSql("", "employer_name")}${own})::int           AS no_company,
       COUNT(*) FILTER (WHERE risk_profile IS NULL)::int                                    AS no_risk,
       COUNT(*) FILTER (WHERE notes IS NULL OR btrim(notes) = '')::int                    AS no_remarks,
-      COUNT(*) FILTER (WHERE (pan IS NOT NULL AND btrim(pan) <> '')
+      COUNT(*) FILTER (WHERE NOT (${noPan})
                          AND NOT ${missingDobSql("")}
                          AND (email IS NOT NULL AND btrim(email) <> '')
                          AND (phone IS NOT NULL AND btrim(phone) <> '')
-                         AND (client_category IS NOT NULL AND btrim(client_category) <> ''))::int AS complete
+                         AND NOT ((client_category IS NULL OR btrim(client_category) = '')${own}))::int AS complete
       FROM investors
      WHERE ${clientsWhere(w.scope)}
   `)).rows[0] as Row | undefined;
@@ -521,11 +536,11 @@ export async function loadDataQuality(tx: Tx, w: MyWindow): Promise<DataQuality>
     // No clients means no score, not 100%.
     completePct: clients > 0 ? num(r?.complete) / clients : null,
     gaps: [
-      gap("pan", "PAN", num(r?.no_pan), "gaps=pan"),
+      gap("pan", "PAN", num(r?.no_pan), panQs),
       gap("mobile", "Mobile", num(r?.no_phone), "gaps=phone"),
       gap("email", "Email", num(r?.no_email), "gaps=email"),
       gap("dob", "Date of birth", num(r?.no_dob), "gaps=dob"),
-      gap("category", "Category", num(r?.no_category), "category=none"),
+      gap("category", "Category", num(r?.no_category), `category=none${ownQs}`),
       gap("family", "Family mapping", num(r?.no_family), "unmapped=1"),
       gap("kyc", "KYC not validated", num(r?.kyc_gap), "gaps=kyc"),
       gap("nominee", "Nominee", num(r?.no_nominee), "gaps=nominee"),
@@ -534,8 +549,8 @@ export async function loadDataQuality(tx: Tx, w: MyWindow): Promise<DataQuality>
       // otherwise every firm's score falls for data nobody is obliged to hold.
       // Both briefs list these; they are optional in this schema, so they are
       // shown for follow-up but kept OUT of the completeness score.
-      { ...gap("profession", "Profession missing", num(r?.no_profession), "gaps=occupation"), optional: true },
-      { ...gap("company", "Company missing", num(r?.no_company), "gaps=employer"), optional: true },
+      { ...gap("profession", "Profession missing", num(r?.no_profession), `gaps=occupation${ownQs}`), optional: true },
+      { ...gap("company", "Company missing", num(r?.no_company), `gaps=employer${ownQs}`), optional: true },
       { ...gap("risk", "Risk profile pending", num(r?.no_risk), "gaps=risk_pending"), optional: true },
       { ...gap("remarks", "No remarks on record", num(r?.no_remarks), "gaps=notes"), optional: true },
     ].filter((g) => g.missing > 0),

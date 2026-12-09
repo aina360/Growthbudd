@@ -70,3 +70,12 @@ export function fromLeadProduct(v: string): string {
 
 export const OPPORTUNITY_SOURCES = ["manual", "cross_sell", "lead_match", "review", "automation"] as const;
 export type OpportunitySource = (typeof OPPORTUNITY_SOURCES)[number];
+
+/** "Came from" — on the details card and the Timeline's opening line. */
+export const OPPORTUNITY_SOURCE_LABELS: Record<OpportunitySource, string> = {
+  manual: "Added by hand",
+  cross_sell: "Cross-sell card",
+  lead_match: "A new enquiry",
+  review: "A review meeting",
+  automation: "An automation",
+};

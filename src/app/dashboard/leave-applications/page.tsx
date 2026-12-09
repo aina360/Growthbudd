@@ -10,6 +10,7 @@ import { LeaveTable } from "@/components/leave/LeaveTable";
 import { LeaveTimeline } from "@/components/leave/LeaveTimeline";
 import { LEAVE_TYPE_LABELS } from "@/lib/leave/policy";
 import { ExportButton } from "@/components/export/ExportButton";
+import { indiaToday } from "@/lib/dashboards/system/period";
 
 export const dynamic = "force-dynamic";
 
@@ -106,12 +107,13 @@ export default async function LeaveApplicationsPage({
 
   const s = data.stats;
 
-  // Pending (n) · Approved · Rejected — each tab is one status; other filters
-  // (search, type, mine) carry across.
+  // Pending (n) · Approved · Rejected · Cancelled — each tab is one status;
+  // other filters (search, type, mine) carry across.
   const TABS = [
     { status: "requested", label: "Pending", count: Number(s?.pending ?? 0) },
     { status: "approved", label: "Approved" },
     { status: "rejected", label: "Rejected" },
+    { status: "cancelled", label: "Cancelled" },
   ] as const;
   const activeTab = statusFilter.length === 1 ? statusFilter[0] : null;
   const tabHref = (status: string) => {
@@ -127,6 +129,7 @@ export default async function LeaveApplicationsPage({
     requested: ["Nothing waiting for a decision.", ""],
     approved: ["No approved leave yet.", ""],
     rejected: ["No rejected requests.", ""],
+    cancelled: ["No cancelled leave.", ""],
   };
 
   const getToggleUrl = (targetView: string) => {
@@ -245,6 +248,7 @@ export default async function LeaveApplicationsPage({
             rows={data.rows || []}
             canApprove={canApprove}
             currentUserId={session.userId}
+            today={indiaToday()}
             emptyTitle={activeTab && EMPTY[activeTab] ? EMPTY[activeTab][0] : undefined}
             emptyHint={activeTab && EMPTY[activeTab] ? EMPTY[activeTab][1] : undefined}
           />

@@ -24,6 +24,7 @@ import { investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
 import { captureError } from "@/lib/observability/capture";
 import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,9 @@ export async function GET(req: NextRequest) {
     const modulesParam = url.searchParams.get("modules");
     const only = modulesParam ? new Set(modulesParam.split(",").map((m) => m.trim()).filter(Boolean)) : null;
     const wants = (name: string) => !only || only.has(name);
+    // `limit` (1–25, default 5) is how many clients and leads come back: the palette shows 5
+    // and a "See all"; a picker that must find one person among thousands asks for more.
+    const lim = Math.min(25, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 5));
 
     const like = `%${q}%`;
     const likeUpper = `%${q.toUpperCase()}%`;
@@ -91,17 +95,17 @@ export async function GET(req: NextRequest) {
             AND (investors.name ILIKE ${like} OR investors.pan ILIKE ${likeUpper}
              OR investors.phone ILIKE ${like} OR investors.email ILIKE ${like})
           ORDER BY (investors.name ILIKE ${prefix}) DESC, investors.aum DESC NULLS LAST, investors.name
-          LIMIT 5
+          LIMIT ${lim}
         `);
       const leads = await group("leads", sql`
-          SELECT leads.id, leads.name, leads.phone, leads.email, leads.stage, leads.source, u.name AS owner_name,
+          SELECT leads.id, leads.name, leads.phone, leads.email, leads.pan, leads.stage, leads.source, u.name AS owner_name,
                  COUNT(*) OVER () AS total
           FROM leads LEFT JOIN users u ON u.id = leads.owner_id
           WHERE leads.tenant_id = ${session.tenantId}::uuid AND ${leadScope} AND leads.lost_reason IS DISTINCT FROM '__deleted__'
-            AND (leads.name ILIKE ${like} OR leads.phone ILIKE ${like} OR leads.email ILIKE ${like})
+            AND (leads.name ILIKE ${like} OR leads.phone ILIKE ${like} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper})
             AND leads.converted_investor_id IS NULL
           ORDER BY (leads.name ILIKE ${prefix}) DESC, leads.created_at DESC
-          LIMIT 5
+          LIMIT ${lim}
         `);
       const folios = await group("folios", sql`
           SELECT f.id, f.folio_number, f.amc_name, f.aum, i.name AS investor_name, i.id AS investor_id, COUNT(*) OVER () AS total
@@ -158,7 +162,7 @@ export async function GET(req: NextRequest) {
       const taskScope = cap("task.view.all")
         ? sql`TRUE`
         : cap("task.view.assigned")
-          ? sql`(t.assignee_id = ${session.userId} OR t.created_by_id = ${session.userId})`
+          ? sql`(${worksOnSql(session.userId, "t")} OR t.created_by_id = ${session.userId})`
           : sql`FALSE`;
       // A task about a client / lead outside the caller's book still shows (task
       // scope is the tasks module's), but never that person's name — and is not
@@ -192,7 +196,7 @@ export async function GET(req: NextRequest) {
       // (the same client and lead scopes as those lists).
       const meetings = await group("meetings", sql`
           SELECT m.id, m.subject, m.category, m.meeting_type, m.status, m.meeting_date,
-                 COALESCE(i.name, leads.name) AS person_name, u.name AS rm_name,
+                 COALESCE(i.name, leads.name, m.with_name) AS person_name, u.name AS rm_name,
                  COUNT(*) OVER () AS total
           FROM review_meetings m
           LEFT JOIN investors i ON i.id = m.investor_id AND i.deleted_at IS NULL
@@ -202,7 +206,7 @@ export async function GET(req: NextRequest) {
             AND (m.rm_id = ${session.userId}::uuid
                  OR (i.id IS NOT NULL AND ${invScope})
                  OR (leads.id IS NOT NULL AND ${leadScope}))
-            AND (i.name ILIKE ${like} OR leads.name ILIKE ${like} OR m.subject ILIKE ${like})
+            AND (i.name ILIKE ${like} OR leads.name ILIKE ${like} OR m.with_name ILIKE ${like} OR m.subject ILIKE ${like})
           ORDER BY (m.meeting_date >= now()) DESC,
                    CASE WHEN m.meeting_date >= now() THEN m.meeting_date END ASC,
                    m.meeting_date DESC
@@ -218,7 +222,10 @@ export async function GET(req: NextRequest) {
         ...r, pan: displayPan(pan as string | null), pan_display: displayPan(pan as string | null), minor: isMinorKey(pan as string | null),
       }));
 
-      return { investors: investorsOut, leads, families, folios, sips, policies, tasks, meetings, serviceRequests, documents };
+      // A lead's PAN leaves the server masked too (it is matched on, never shown whole).
+      const leadsOut = (leads as Array<Record<string, unknown>>).map(({ pan, ...r }) => ({ ...r, pan: displayPan(pan as string | null) }));
+
+      return { investors: investorsOut, leads: leadsOut, families, folios, sips, policies, tasks, meetings, serviceRequests, documents };
     });
 
     return NextResponse.json({ q, ...results });

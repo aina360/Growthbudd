@@ -42,6 +42,7 @@ import { getTenantIntegration } from "./integrations";
 import { resolveEmailSender } from "./sender";
 import { consumeRateLimit } from "./rate-limit";
 import { loadClientLinkTokens, wantsClientLinkTokens } from "@/lib/comms/client-links";
+import { EQUITY_FIELD, OMIT_EQUITY_FIELD, withoutEquityRows } from "@/lib/comms/suitability-email";
 import { checkMonthlyQuota } from "./usage";
 import { durableDelivery } from "./durable-delivery";
 import { firmIntroTokens, readFirmEmailIntro } from "@/lib/firm/email-intro";
@@ -49,6 +50,7 @@ import { leadSubject } from "@/lib/comms/lead-subject";
 import { privacyContact, privacyNoticePath } from "@/lib/privacy/notice";
 import { MINOR_MARKETING_REASON, isMinorRecord } from "@/lib/privacy/minors";
 import { recordNoticeSentOnce } from "@/lib/privacy/consent";
+import { realEmail } from "@/lib/auth/username-login";
 
 
 export type DispatchChannel = "whatsapp" | "email" | "sms";
@@ -228,6 +230,8 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
       // actually work it out (no profile, or too little of the book has a known
       // asset class). Sending would put a made-up figure in front of a client.
       let unstatableExposure: string | null = null;
+      // Set when the sender could give no figure: send without that row.
+      let omitEquity = false;
       try {
         // Test the declared variable KEYS too, not just the body: a template can
         // declare `risk.category` while the body renders it only via the subject.
@@ -252,8 +256,17 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
           for (const [k, val] of Object.entries(auto)) {
             if (val && String(val).trim() !== "") clientLinkTokens[k] = val;
           }
-          if (subjectType === "investor" && bodyStr.includes("suitability.equity_pct") && auto["suitability.status"] === "unknown") {
-            unstatableExposure = auto["suitability.summary"] || "This client's equity exposure cannot be worked out yet.";
+          // For a client with no portfolio value the sender (SuitabilityDetailsDialog)
+          // gives the share worked out from the schemes, or asks for its row to be
+          // left out. Only with a risk profile on record: the note states it.
+          const given = (key: string) =>
+            String((input.variables as Record<string, unknown> | undefined)?.[key] ?? "").trim() !== "";
+          if (subjectType === "investor" && bodyStr.includes(EQUITY_FIELD) && auto["suitability.status"] === "unknown") {
+            const hasProfile = !!auto["suitability.band"];
+            omitEquity = hasProfile && !given(EQUITY_FIELD) && given(OMIT_EQUITY_FIELD);
+            if (!hasProfile || (!given(EQUITY_FIELD) && !omitEquity)) {
+              unstatableExposure = auto["suitability.summary"] || "This client's equity exposure cannot be worked out yet.";
+            }
           }
         }
       } catch (e) {
@@ -264,6 +277,16 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
           new Error(`Not sent — this email quotes the client's equity exposure, which the CRM can't work out yet. ${unstatableExposure}`),
           { status: 422 }
         );
+      }
+      if (omitEquity) {
+        const body = withoutEquityRows(version.body);
+        if (!body) {
+          throw Object.assign(
+            new Error("Not sent — this template states the equity share outside the comparison table, so it can't be left out. Pick every scheme from the Scheme Master and give its amount."),
+            { status: 422 }
+          );
+        }
+        version = { ...version, body, variables: ((version.variables ?? []) as VariableDef[]).filter((d) => d.key !== EQUITY_FIELD) };
       }
 
       const tokens = resolveTokens(version.variables as VariableDef[], {
@@ -976,7 +999,7 @@ async function loadInvestor(tx: Tx, id: string) {
       .from(users)
       .where(eq(users.id, (i as any).rmId));
     enriched.rm_name = rm?.name ?? "";
-    enriched.rm_email = rm?.email ?? "";
+    enriched.rm_email = realEmail(rm?.email) ?? "";
     enriched.rm_phone = rm?.phone ?? "";
     enriched.rm_designation = CLIENT_FACING_DESIGNATION;
     // Relative keys must be absolute for Gmail/Outlook, same as the firm logo.

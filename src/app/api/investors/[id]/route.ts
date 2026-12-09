@@ -18,10 +18,12 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
+import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
+import { isGrownUp, isGuardiansPan } from "@/lib/investors/minor-pan";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
 import { applyFamilySharedDetails, familyHeadedBy, familySharedDetails } from "@/lib/families/shared-details";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -29,7 +31,10 @@ import { healthFields } from "@/lib/investors/health";
 import { computeNextReview } from "@/lib/investors/review-cadence";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
+import { moveReferrerOnSourceLeads, referredByEdit, syncReferralLinks } from "@/lib/investors/referred-by";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { recomputeFamilyHealthForInvestor } from "@/lib/families/health-persist";
 import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-advance";
 import { getClientHealth } from "@/lib/metrics/health";
@@ -103,6 +108,9 @@ const Patch = z.object({
   /** A minor's guardian, when the guardian is a client too. Their risk
    *  profile becomes the minor's (migration 0234). */
   guardianInvestorId: z.string().uuid().nullable().optional(),
+  /** Who referred this client: another client, or a name alone (lib/investors/referred-by.ts). */
+  referredByInvestorId: z.string().uuid().nullable().optional(),
+  referralClientName: z.string().max(200).nullable().optional(),
   rmId: z.string().uuid().optional(),
   // Client-service preferences
   statementCadence: z.enum(["off", "monthly", "quarterly"]).optional(),
@@ -174,7 +182,8 @@ const Patch = z.object({
     .nullable()
     .optional(),
   serviceTier: z.enum(["A", "B", "C"]).nullable().optional(),
-  clientCategory: z.enum(["A", "B", "C", "D"]).nullable().optional(),
+  // A code from the firm's Client Categories master (checked in the handler, against its list).
+  clientCategory: z.string().trim().min(1).max(6).nullable().optional(),
   bseUccCode: z.string().max(40).nullable().optional(),
   nseCanCode: z.string().max(40).nullable().optional(),
   uccCodes: z.array(z.string()).nullable().optional(),
@@ -310,11 +319,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success)
       return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
 
+    const identityNominees = parse.data.nominees
+      ? (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[NOMINEE_IDENTITY_FLAG] === true
+      : false;
     const result = await withIdempotentMutation(session, req, parse.data, async (tx) => {
       // Data scope: a client outside the viewer's book reads as not found.
       const scope = await investorScopeCondition(tx, session);
       const before = (await tx.select().from(investors).where(and(eq(investors.id, id), eq(investors.tenantId, session.tenantId), scope)).limit(1))[0];
       if (!before) return null;
+
+      // The category must be one the firm has (Master settings). Saving the one the client
+      // already holds is always fine, even if the firm has since switched it off.
+      if (parse.data.clientCategory && parse.data.clientCategory.toUpperCase() !== String(before.clientCategory ?? "").toUpperCase()) {
+        parse.data.clientCategory = await resolveCategory(tx, parse.data.clientCategory);
+      }
 
       // Row scope. PATCH used to require investor.edit.all, a firm-wide
       // capability, so it never needed a per-row check. Now that an
@@ -361,11 +379,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // outside the editor's book).
       const { pan: typedPan, ...fields } = parse.data;
       const panPatch: { pan?: string } = {};
+      // Set when a client filed as a minor takes their own PAN at 18 or older:
+      // the key they were filed under, remembered for the registrar import.
+      let leftMinorKey: string | null = null;
       const pan = (typedPan ?? "").replace(/\s+/g, "").toUpperCase();
       if (pan && pan !== ownPan(before.pan)) {
         if (!PAN_RE.test(pan)) return "bad_pan" as const;
-        const minor = isMinorKey(before.pan);
+        const minorKey = isMinorKey(before.pan);
+        const grownUp = isGrownUp(parse.data.dob !== undefined ? parse.data.dob : before.dob);
+        const minor = minorKey && !grownUp;
         if (minor && !ownPan(before.pan)) return "pan_locked" as const;
+        if (minorKey && grownUp) {
+          if (isGuardiansPan(pan, before.pan, before.typeDetails as { guardian?: { pan?: string } } | null)) return "pan_guardian" as const;
+          leftMinorKey = before.pan;
+        }
         const next = minor ? `MINOR:${pan}` : pan;
         if ((before as any).dedupPan !== false) {
           const clash = await tx.execute(sql`
@@ -411,7 +438,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // a minor, an HUF or an entity a nominee list is not written — and what
       // is already on file is left alone, not deleted. A minor is flagged as
       // one, and a type that cannot hold jointly holds singly.
-      const nextType = (parse.data.investorCategory ?? (before as any).investorCategory ?? "individual") as string;
+      const askedType = (parse.data.investorCategory ?? (before as any).investorCategory ?? "individual") as string;
+      const nextType = leftMinorKey && askedType === "minor" ? "individual" : askedType;
       const nominating = canNominate(nextType);
       if (!nominating) {
         for (const k of ["nominees", "nomineeName", "nomineeRelation", "nomineeDob"] as const) {
@@ -427,6 +455,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (parse.data.investorCategory !== undefined) {
         typePatch.isMinor = nextType === "minor";
         if (singleHoldingOnly(nextType)) typePatch.modeOfHolding = "Single";
+      }
+      // An adult with their own PAN is not a minor, whatever the record said.
+      if (leftMinorKey) {
+        typePatch.isMinor = false;
+        if (nextType !== askedType) {
+          typePatch.investorCategory = nextType;
+          typePatch.typeDetails = cleanTypeDetails(nextType, (parse.data.typeDetails ?? (before as any).typeDetails) as any);
+        }
       }
 
       // A minor's guardian as a client: the one picked, else the client whose
@@ -466,6 +502,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           }
         }
       }
+
+      delete (fields as { referredByInvestorId?: unknown }).referredByInvestorId;
+      delete (fields as { referralClientName?: unknown }).referralClientName;
+      const referredBy = await referredByEdit(tx, session, id, before.referredByInvestorId, parse.data);
+      if (referredBy === "self") return "referrer_self" as const;
+      if (referredBy === "not_found") return "referrer_not_found" as const;
 
       const merged = { ...before, ...fields, ...panPatch, ...mirror, ...typePatch };
       const health = healthFields(merged as any);
@@ -524,6 +566,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           ...datePatch,
           ...mirror,
           ...typePatch,
+          ...(referredBy ?? {}),
           ...(parse.data.uccCodes !== undefined ? { uccCodes: cleanUccCodes(parse.data.uccCodes) } : {}),
           updatedAt: new Date(),
           ...(touchingKyc
@@ -537,6 +580,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // Re-score with the full inputs (the open-SR-breach flag included), so the
       // stored score equals what the client page and the drawer show.
       await getClientHealth(tx, session.tenantId, id);
+
+      if (referredBy) await moveReferrerOnSourceLeads(tx, session.tenantId, id, referredBy);
+      // Clients picked under Referrals are referred BY this client (and un-tagged when taken off).
+      if (parse.data.referrals !== undefined) {
+        await syncReferralLinks(tx, session, { id, name: String((after[0] as any)?.name ?? before.name) }, (before as any).referrals, parse.data.referrals);
+      }
+      if (leftMinorKey) {
+        await tx.execute(sql`UPDATE investors SET rta_minor_key = ${leftMinorKey} WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid`);
+      }
 
       // A family head's new address is every member's new address.
       if ((fields as any).address !== undefined) {
@@ -615,7 +667,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       });
 
       // Register any newly-uploaded nominee PAN files as client documents.
-      if (nominating) await registerNomineePanDocs(tx, session.tenantId, id, parse.data.nominees, session.userId);
+      if (nominating) await registerNomineePanDocs(tx, session.tenantId, id, parse.data.nominees, session.userId, identityNominees);
 
       // A member's KYC/nominee/risk/etc. feeds its family's health too —
       // re-score the family this investor belongs to (no-op if unlinked).
@@ -650,8 +702,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result === "bad_rm") return NextResponse.json({ error: "selected RM is not a user in this firm" }, { status: 400 });
     if (result === "bad_pan") return NextResponse.json({ error: "PAN should look like ABCDE1234F.", field: "pan" }, { status: 400 });
     if (result === "pan_locked")
-      return NextResponse.json({ error: "This minor is filed under the guardian's PAN by the RTA import, so the PAN can't be changed here.", field: "pan" }, { status: 400 });
+      return NextResponse.json({ error: "This client is filed under the guardian's PAN. Their own PAN can be entered once the date of birth shows they are 18.", field: "pan" }, { status: 400 });
+    if (result === "pan_guardian")
+      return NextResponse.json({ error: "That is the guardian's PAN. Enter the client's own PAN.", field: "pan" }, { status: 400 });
     if (result === "pan_taken") return NextResponse.json({ error: PAN_TAKEN, field: "pan" }, { status: 409 });
+    if (result === "referrer_self") return NextResponse.json({ error: "A client cannot be their own referrer.", field: "referredByInvestorId" }, { status: 400 });
+    if (result === "referrer_not_found") return NextResponse.json({ error: "That client was not found in your book.", field: "referredByInvestorId" }, { status: 400 });
     if (result === "stale") return NextResponse.json({ error: "This client was changed by someone else since you opened it. Reload and re-apply your edits." }, { status: 409 });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(result);

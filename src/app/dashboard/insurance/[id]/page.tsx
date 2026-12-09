@@ -22,6 +22,12 @@ import { loadViewablePolicy } from "@/lib/insurance/register-access";
 import { formatDate, formatINR } from "@/lib/utils";
 import { eachPeriod, installmentOf } from "@/lib/insurance/premium";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
+import { cellText, policyDetailLines, policyDetailTables } from "@/lib/insurance/extra-fields";
+import { insuranceExtraFieldsOn } from "@/lib/insurance/extra-fields-server";
+import { registerHref, SEGMENT_LABEL, segmentOfType, withSegment } from "@/lib/insurance/segment";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, usesPremiumYears } from "@/lib/insurance/premium-years";
+import { asksPolicyBasis, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis } from "@/lib/insurance/policy-basis";
 
 const TYPE_LABEL: Record<string, string> = {
   term: "Term Life",
@@ -77,9 +83,40 @@ export default async function InsuranceDetailPage({
   });
   if (!data) notFound();
   const { p, inv, fam } = data;
+  // The firm's extra per-line fields (insuranceExtraFields): the policy's details, readable here.
+  const extra = await insuranceExtraFieldsOn(session.tenantId, session.roles);
+  const pd = (p.details ?? {}) as Record<string, unknown>;
+  const detailLines = extra ? policyDetailLines(p.policyType, pd) : [];
+  const license = await loadTenantLicense(session.tenantId, session.roles);
+  // "Individual / Floater Policy": an Individual policy lists each member's sum insured.
+  const asksBasis = asksPolicyBasis(license.featureFlags?.[POLICY_BASIS_FLAG] === true, p.policyType);
+  const basis = asksBasis ? policyBasis(pd) : "";
+  const memberSums = {
+    key: "insuredMembers",
+    label: "Insured members",
+    columns: [
+      { key: "name", label: "Name" },
+      { key: "relation", label: "Relation" },
+      { key: "sumInsured", label: "Sum insured (₹)" },
+    ],
+  };
+  // The extra-fields firm's members table already carries the column.
+  const tables = extra ? policyDetailTables(p.policyType) : basis === "individual" ? [memberSums] : [];
+  const detailTables = tables
+    .map((t) => {
+      const rows = (Array.isArray(pd[t.key]) ? (pd[t.key] as Record<string, unknown>[]) : []).filter((r) =>
+        t.columns.some((c) => cellText(r?.[c.key]).trim() !== ""),
+      );
+      // Only the columns some row fills.
+      const columns = t.columns.filter((c) => rows.some((r) => cellText(r[c.key]).trim() !== ""));
+      return { ...t, rows, columns };
+    })
+    .filter((t) => t.rows.length > 0);
   let familyLink = false;
   try { requireFamilyView(session); familyLink = true; } catch { /* no access to the Families pages: show the name only */ }
   const familyName = fam ? (fam.name || (fam.head ? `${fam.head} Family` : "Family")) : null;
+  const side = segmentOfType(p.policyType);
+  const premiumYears = usesPremiumYears(license.featureFlags?.[PREMIUM_YEARS_FLAG] === true, p.policyType);
   const dueSoon =
     p.status === "active" &&
     p.nextPremiumDueDate &&
@@ -89,13 +126,13 @@ export default async function InsuranceDetailPage({
     <div className="space-y-6 max-w-5xl">
       <div className="flex items-center justify-between flex-wrap">
         <Link
-          href="/dashboard/insurance"
+          href={registerHref(side)}
           className="text-sm text-muted-foreground hover:underline hover:text-foreground flex items-center gap-1 transition-colors"
         >
-          <ChevronLeft className="size-4" /> Back to policies
+          <ChevronLeft className="size-4" /> Back to {SEGMENT_LABEL[side]}
         </Link>
         <Link
-          href={`/dashboard/insurance/new?edit=${p.id}`}
+          href={withSegment(`/dashboard/insurance/new?edit=${p.id}`, side)}
           className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
         >
           <Pencil className="size-3.5" /> Edit Policy
@@ -160,7 +197,7 @@ export default async function InsuranceDetailPage({
       <div className="grid grid-cols-4 gap-3">
         <Tile
           icon={IndianRupee}
-          label="Sum assured"
+          label={side === "life" ? "Sum assured" : "Sum insured"}
           value={p.sumAssured ? formatINR(Number(p.sumAssured)) : "—"}
           accent="cyan"
         />
@@ -212,7 +249,7 @@ export default async function InsuranceDetailPage({
         <div className="grid grid-cols-4 gap-3 text-xs">
           <KV label="Policy start" value={p.policyStartDate ? formatDate(p.policyStartDate) : "—"} />
           <KV
-            label="Policy term"
+            label={premiumYears ? PREMIUM_YEARS_LABEL : "Policy term"}
             value={p.policyTermYears != null ? `${p.policyTermYears} yrs` : "—"}
           />
           <KV
@@ -225,7 +262,7 @@ export default async function InsuranceDetailPage({
             label="Premium frequency"
             value={String(p.premiumFrequency).replace(/_/g, " ")}
           />
-          <KV label="Maturity" value={p.maturityDate ? formatDate(p.maturityDate) : "—"} />
+          <KV label={side === "life" ? "Maturity" : "Expiry"} value={p.maturityDate ? formatDate(p.maturityDate) : "—"} />
           <KV
             label="Last premium"
             value={p.lastPremiumDate ? formatDate(p.lastPremiumDate) : "—"}
@@ -235,8 +272,76 @@ export default async function InsuranceDetailPage({
             value={p.nextPremiumDueDate ? formatDate(p.nextPremiumDueDate) : "—"}
           />
           <KV label="Grace period" value={`${p.gracePeriodDays ?? 30} days`} />
+          {asksBasis && (
+            <KV label={POLICY_BASIS_LABEL} value={basis === "" ? "—" : basis} />
+          )}
         </div>
       </div>
+
+      {/* Cover details — the policy's own fields per line (insuranceExtraFields) */}
+      {detailLines.length > 0 && (
+        <div className="card-surface p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Shield className="size-4 text-muted-foreground" />
+            <h2 className="section-title">Cover details</h2>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            {detailLines.map((l) => (
+              <KV
+                key={l.label}
+                label={l.label}
+                value={
+                  // A date or a ₹ figure reads as one, whichever block the key came from.
+                  /^\d{4}-\d{2}-\d{2}$/.test(l.value)
+                    ? formatDate(l.value)
+                    : /₹/.test(l.label) && l.value.trim() !== "" && Number.isFinite(Number(l.value))
+                      ? formatINR(Number(l.value))
+                      : l.value
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {detailTables.map((t) => (
+        <div key={t.key} className="card-surface p-5">
+          <h2 className="section-title mb-3">
+            {t.label} ({t.rows.length})
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr>
+                  {t.columns.map((c) => (
+                    <th key={c.key} className="text-left">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {t.rows.map((r, i) => (
+                  <tr key={i}>
+                    {t.columns.map((c) => {
+                      const v = cellText(r[c.key]);
+                      return (
+                        <td key={c.key} className={/₹/.test(c.label) ? "tabular-nums" : undefined}>
+                          {/₹/.test(c.label) && v !== "" && Number.isFinite(Number(v))
+                            ? formatINR(Number(v))
+                            : /^\d{4}-\d{2}-\d{2}$/.test(v)
+                              ? formatDate(v)
+                              : v || "—"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
 
       {/* Nominee */}
       {(p.nomineeName || p.nomineeRelation) && (

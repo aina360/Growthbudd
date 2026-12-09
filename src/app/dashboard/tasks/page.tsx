@@ -1,13 +1,16 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Plus, ListChecks } from "lucide-react";
+import { FileUp, Plus, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { withTenant } from "@/db/client";
 import { tasks, users, investors, leads } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
+import { AdvancedListFilter } from "@/components/filter/AdvancedListFilter";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
@@ -19,8 +22,13 @@ import { TaskKanban } from "./TaskKanban";
 import { buttonClass } from "@/components/ui/button-class";
 import { overdueTaskSql, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES } from "@/lib/dashboard/my/window";
-import { taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
+import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { collaboratorsOf } from "@/lib/tasks/collaborators";
+import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
+import { TeamTaskStrip } from "./TeamTaskStrip";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +90,13 @@ export default async function TasksPage({
   //   ?layout= "" (list) | "kanban"
   // Legacy `?view=kanban` links (bookmarks, saved views) still work: they map
   // to the all-tasks scope on the board layout.
-  const rawView = sp.view ?? "";
+  // Notifications link to `view=assigned_to_me` — the same tab as `to_me`.
+  // tasksDefaultMine: the page opens on "Assigned to me"; "All tasks" is
+  // then ?view=all (Investment Options, 2026-12-07).
+  const tenantFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
+  const mineDefault = tenantFlags.tasksDefaultMine === true;
+  const advancedOn = tenantFlags[ADVANCED_LIST_FILTER_FLAG] === true;
+  const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
   const layout = legacyKanban || sp.layout === "kanban" ? "kanban" : "list";
@@ -103,6 +117,9 @@ export default async function TasksPage({
   // member) sees only what they're assigned to or created — matching the
   // matrix (and the subtitle promise).
   const canViewAll = can(session.roles, "task.view.all", session.permissions);
+  // "By team member" — the Owner / Admin of a firm with the switch; the list only,
+  // since the tabs its counts follow are not on the board.
+  const showTeam = !isKanban && (await teamStripEnabled(session));
 
   const result = await withTenant(session.tenantId, async (tx) => {
     // Tenant predicate is mandatory under the superuser/RLS-bypass model.
@@ -110,8 +127,11 @@ export default async function TasksPage({
     const conds: any[] = [eq(tasks.tenantId, session.tenantId), isNull(tasks.deletedAt)];
     if (!canViewAll) {
       conds.push(or(
-        eq(tasks.assigneeId, session.userId),
+        // Assigned to me, or shared with me as a collaborator.
+        worksOnSql(session.userId),
         eq(tasks.createdById, session.userId),
+        // A sub-task of it delegated to me.
+        subTaskAssignedToSql(sql`${tasks.meta}`, session.userId),
         // A teammate's "Need information" question waiting on me.
         sql`${tasks.meta}->'infoRequest'->>'askedToId' = ${session.userId}`,
         // An overdue task the escalation ladder brought to me.
@@ -124,36 +144,50 @@ export default async function TasksPage({
     }
 
     // View-tab scope: tasks assigned TO me, or tasks I assigned (created).
-    if (view === "to_me") conds.push(eq(tasks.assigneeId, session.userId));
+    // "Assigned to me" includes a task whose sub-task was delegated to me.
+    if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
     else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
+    // advancedListFilter: the Zoho-style condition builder (?adv=) only narrows.
+    const adv = advancedOn ? advancedFilterSql(sp.adv, "task", session.tenantId, sql`${tasks.id}`) : null;
+    if (adv) conds.push(adv);
 
     // Status and the quick tabs apply to the LIST only — the KANBAN's columns
     // ARE the status dimension, so it must show every status (otherwise a
     // lingering status=open from a stat-card click collapses the board to one
-    // column). The tab conditions are kept apart so the Overdue count can be
+    // column). They are kept apart from `conds` so each tab's count can be
     // taken over everything else the user has filtered by.
-    const tabConds: any[] = [];
+    //
+    // What each tab means — ONE definition for its rows and its count.
+    // "" (All open) is everything still open — in progress and blocked included,
+    // they are work too — except when filtering by approval or the dashboard's
+    // state, where pending tasks are usually in progress.
+    // Overdue is the dashboard's overdue-tasks count and the sidebar badge:
+    // not deleted, still to do, due before now (lib/metrics overdueTaskSql).
+    const isOpen = inArray(tasks.status, [...OPEN_STATUSES]);
+    const tabCond: Record<Tab, any> = {
+      "": !approval && !state ? isOpen : sql`true`,
+      overdue: overdueTaskSql("tasks"),
+      today: and(isOpen, sql`${DUE_DAY} = ${IST_TODAY}`),
+      upcoming: and(isOpen, sql`${DUE_DAY} > ${IST_TODAY}`),
+      completed: eq(tasks.status, "completed"),
+    };
+    // The dashboard drill-down's state — set aside while a Status filter is on.
+    const stateCond =
+      state === "pending" ? sql`tasks.status IN ('open', 'in_progress') AND NOT ${taskAwaitingSql("tasks")}`
+      : state === "awaiting" ? taskAwaitingSql("tasks")
+      : state === "completed" ? eq(tasks.status, "completed")
+      : null;
+    // What narrows the list shown now but is cleared by clicking a tab (the
+    // Status and Due filters) — see goTab in TaskViewSelect.
+    const listConds: any[] = [];
     if (!isKanban) {
-      if (tab === "completed") tabConds.push(eq(tasks.status, "completed"));
-      // Overdue — the dashboard's overdue-tasks count and the sidebar badge:
-      // not deleted, still to do, due before now (lib/metrics overdueTaskSql).
-      else if (tab === "overdue") tabConds.push(overdueTaskSql("tasks"));
-      else if (tab) tabConds.push(inArray(tasks.status, [...OPEN_STATUSES]));
-      if (tab === "today") tabConds.push(sql`${tasks.dueAt} >= now() AND ${DUE_DAY} = ${IST_TODAY}`);
-      if (tab === "upcoming") tabConds.push(sql`${DUE_DAY} > ${IST_TODAY}`);
       if (statusFilter.length) {
-        conds.push(inArray(tasks.status, statusFilter as any));
-      } else if (!tab && !approval && !state) {
-        // Default: everything still open — in progress and blocked included,
-        // they are work too (this used to mean status = 'open' only). Not when
-        // filtering by approval, where pending tasks are usually in progress.
-        conds.push(inArray(tasks.status, [...OPEN_STATUSES]));
+        listConds.push(inArray(tasks.status, statusFilter as any));
+        if (tab) listConds.push(tabCond[tab]);
+      } else {
+        listConds.push(tabCond[tab]);
+        if (stateCond) listConds.push(stateCond);
       }
-    }
-    if (!isKanban && !statusFilter.length) {
-      if (state === "pending") conds.push(sql`tasks.status IN ('open', 'in_progress') AND NOT ${taskAwaitingSql("tasks")}`);
-      else if (state === "awaiting") conds.push(taskAwaitingSql("tasks"));
-      else if (state === "completed") conds.push(eq(tasks.status, "completed"));
     }
     if (fin === "1") conds.push(inArray(tasks.type, [...FINANCIAL_TASK_TYPES] as any));
     else if (fin === "0") conds.push(sql`(tasks.type IS NULL OR tasks.type NOT IN (${sql.join(FINANCIAL_TASK_TYPES.map((t) => sql`${t}`), sql`, `)}))`);
@@ -171,8 +205,6 @@ export default async function TasksPage({
     if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
     if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
     if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
-    // assignee — user ids, comma-separated (the dashboard's RM filter).
-    if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
     if (branchFilter.length) {
       conds.push(staffWhere({ tenantId: session.tenantId, branchIds: branchFilter }, sql`${tasks.assigneeId}`));
     }
@@ -192,25 +224,36 @@ export default async function TasksPage({
     if (dueFilter.length) {
       const dueConds: any[] = [];
       if (dueFilter.includes("today")) dueConds.push(sql`due_at::date = current_date`);
-      if (dueFilter.includes("overdue")) dueConds.push(sql`due_at < now()`);
+      if (dueFilter.includes("overdue")) dueConds.push(sql`due_at < ${TASK_TODAY_START}`);
       if (dueFilter.includes("sla_risk")) dueConds.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
-      if (dueConds.length) conds.push(dueConds.length === 1 ? dueConds[0] : or(...dueConds)!);
+      if (dueConds.length) listConds.push(dueConds.length === 1 ? dueConds[0] : or(...dueConds)!);
     }
     // On the India date, as the dashboard counts "created in the period"
     // (lib/metrics/work-summary.ts) — a task keyed at 00:30 IST is that day's.
     const dr = dateRangeCond(sp, "created", "(tasks.created_at AT TIME ZONE 'Asia/Kolkata')::date");
     if (dr) conds.push(dr);
 
-    // Overdue (n) on its tab: every other filter the user set, tab aside.
-    const overdueRow = await tx
-      .select({ c: sql<number>`count(*)::int` })
+    // assignee — user ids, comma-separated (the dashboard's RM filter). Applied
+    // last, so the "By team member" counts can be taken over everything else.
+    const beforeAssignee = [...conds];
+    if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+
+    // The (n) on each tab: what clicking it will list — every other filter the
+    // user set, tab, Status and Due aside. One query for all five.
+    const countOf = (t: Tab) => sql<number>`count(*) FILTER (WHERE ${tabCond[t]})::int`;
+    const [tabRow] = await tx
+      .select({
+        all: countOf(""),
+        overdue: countOf("overdue"),
+        today: countOf("today"),
+        upcoming: countOf("upcoming"),
+        completed: countOf("completed"),
+      })
       .from(tasks)
       .leftJoin(users, eq(users.id, tasks.assigneeId))
-      .where(and(...conds, overdueTaskSql("tasks")) as any);
-    const overdueCount = Number(overdueRow[0]?.c ?? 0);
+      .where(and(...conds, !isKanban && stateCond ? stateCond : undefined) as any);
 
-    conds.push(...tabConds);
-    const where = conds.length ? and(...conds) : undefined;
+    const where = and(...conds, ...listConds);
 
     // Sort: soonest-due first with undated last (the natural "what's next"), or
     // by priority, or newest-created. Default fixed `due_at DESC` floated undated
@@ -219,7 +262,7 @@ export default async function TasksPage({
       sortKey === "smart"
         ? tab === "completed"
           ? sql`${tasks.completedAt} desc nulls last, ${tasks.updatedAt} desc` // most recently finished first
-          : sql`case when ${tasks.dueAt} < now() and ${tasks.status} in ('open','in_progress','blocked') then 0 else 1 end asc, ${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`
+          : sql`case when ${tasks.dueAt} < ${TASK_TODAY_START} and ${tasks.status} in ('open','in_progress','blocked') then 0 else 1 end asc, ${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`
         : sortKey === "priority"
         ? sql`case ${tasks.priority} when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end asc, ${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`
         : sortKey === "created"
@@ -292,7 +335,42 @@ export default async function TasksPage({
       ORDER BY tag ASC
       LIMIT 100
     `);
-    return { rows, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], overdueCount };
+    // The tab being shown reads the same as its list (a Status / Due filter
+    // added on top of it narrows both).
+    const tabCounts: Record<Tab, number> = {
+      "": Number(tabRow?.all ?? 0),
+      overdue: Number(tabRow?.overdue ?? 0),
+      today: Number(tabRow?.today ?? 0),
+      upcoming: Number(tabRow?.upcoming ?? 0),
+      completed: Number(tabRow?.completed ?? 0),
+    };
+    if (!isKanban) tabCounts[tab] = total;
+
+    // Each person's count: the list's own conditions, the Assignee filter aside.
+    let team: ReturnType<typeof teamChips> = [];
+    if (showTeam) {
+      const perPerson = await tx
+        .select({ id: tasks.assigneeId, n: sql<number>`count(*)::int` })
+        .from(tasks)
+        .leftJoin(users, eq(users.id, tasks.assigneeId))
+        .where(and(...beforeAssignee, ...listConds) as any)
+        .groupBy(tasks.assigneeId);
+      const people = await tx.execute(sql`
+        SELECT id, name, CASE WHEN deleted_at IS NULL THEN status::text ELSE 'deleted' END AS status, roles
+          FROM users WHERE tenant_id = ${session.tenantId}::uuid
+      `);
+      team = teamChips(
+        people.rows as unknown as TeamPerson[],
+        new Map(perPerson.flatMap((r) => (r.id ? [[r.id, Number(r.n)] as const] : []))),
+      );
+    }
+    // The roster above lists active people only, which is who a name is shown for.
+    const nameOf = new Map((rmRows.rows as any[]).map((r) => [String(r.id), String(r.name ?? "—")]));
+    const withNames = rows.map((r) => ({
+      ...r,
+      collaborators: collaboratorsOf(r.task).map((id) => nameOf.get(id) ?? "A former colleague"),
+    }));
+    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team };
   });
 
   const rmOptions = (result.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -305,6 +383,11 @@ export default async function TasksPage({
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href="/dashboard/tasks/qa" className={buttonClass("secondary")}>QA queue</Link>
+            {can(session.roles, "task.edit.all", session.permissions) && (
+              <Link href="/dashboard/tasks/import" className={buttonClass("secondary")}>
+                <FileUp className="size-4" /> Import
+              </Link>
+            )}
             <Link href="/dashboard/tasks/new" className={buttonClass("primary")}>
               <Plus className="size-4" /> New task
             </Link>
@@ -313,7 +396,15 @@ export default async function TasksPage({
       />
 
       {/* When (quick tabs) · whose (dropdown) · how (List / Board). */}
-      <TaskViewSelect current={view} layout={layout} tab={tab} overdueCount={result.overdueCount} />
+      <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} />
+
+      {showTeam && <TeamTaskStrip chips={result.team} selected={assigneeFilter} params={sp} />}
+
+      {advancedOn && (
+        <div className="flex justify-end">
+          <AdvancedListFilter subject="task" />
+        </div>
+      )}
 
       {/* Search + filter + sort + view — rendered inside the table header (list)
           or above the board (kanban). */}

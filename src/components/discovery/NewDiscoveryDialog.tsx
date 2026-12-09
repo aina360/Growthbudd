@@ -65,13 +65,13 @@ export function NewDiscoveryDialog() {
     setBusy(true);
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(term)}&modules=investors,leads&limit=15`);
         const j = res.ok ? await res.json() : {};
         if (mine !== seq.current) return;
-        const clients: Hit[] = (j.investors ?? []).slice(0, 8).map((h: any) => ({
+        const clients: Hit[] = (j.investors ?? []).slice(0, 15).map((h: any) => ({
           id: h.id, name: h.name, type: "investor", pan: h.pan, phone: h.phone, email: h.email, tag: h.segment_tag,
         }));
-        const leads: Hit[] = (j.leads ?? []).slice(0, 6).map((h: any) => ({
+        const leads: Hit[] = (j.leads ?? []).slice(0, 15).map((h: any) => ({
           id: h.id, name: h.name, type: "lead", phone: h.phone, email: h.email, tag: h.stage ? humanise(String(h.stage)) : null,
         }));
         setHits([...clients, ...leads]);

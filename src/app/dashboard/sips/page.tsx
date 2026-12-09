@@ -2,12 +2,13 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import { TrendingUp, AlertTriangle, CheckCircle2, Calendar, ShieldAlert, Plus } from "lucide-react";
+import { TrendingUp, AlertTriangle, CheckCircle2, Calendar, ShieldAlert, Plus, FileSpreadsheet } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { sips, investors, mandates, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, can } from "@/lib/auth/rbac";
 import { formatINR, formatDate } from "@/lib/utils";
+import { summaryHeadline, summaryNotes } from "@/lib/rta/sip-register-summary";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
@@ -17,6 +18,7 @@ import { ModuleTabs, SIP_TABS } from "@/components/common/ModuleTabs";
 import { sipNextDue, indiaToday } from "@/lib/sips/next-due";
 import { clientWhere, sipMonthlySql, textList, type MetricScope } from "@/lib/metrics";
 import { visibleClientSql } from "@/lib/transactions/client-scope";
+import { loadSipReconciliation, reconciliationNotes, type SipReconciliation } from "@/lib/metrics/sip-reconcile";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { readColumnPrefs } from "@/lib/list-columns/server";
@@ -122,6 +124,8 @@ export default async function SipsPage({
   // data (PAN, email, mobile) is offered only when the licence allows it.
   const colPrefs = await readColumnPrefs("sips");
   const license = await loadTenantLicense(session.tenantId, session.roles);
+  const systematicSheet = license.featureFlags?.systematicSheet === true;
+  const systematicRecon = license.featureFlags?.systematicRecon === true;
   const extraOptions = sipExtraOptions((f) => isFieldAllowed(license, "investor", f));
   const extraAllowed = allowedSipExtraKeys(extraOptions);
   const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
@@ -139,6 +143,7 @@ export default async function SipsPage({
         COUNT(*) FILTER (WHERE s.status = 'active')::int AS active_sips,
         COALESCE(SUM(${sipMonthlySql("s")}) FILTER (WHERE s.status = 'active'), 0) AS active_amount,
         COUNT(*) FILTER (WHERE s.status = 'active' AND s.created_at >= date_trunc('month', now()))::int AS added_mtd,
+        COUNT(*) FILTER (WHERE s.status IN ('stopped', 'rejected', 'completed', 'expired'))::int AS stopped_all,
         COUNT(*) FILTER (WHERE s.status IN ('stopped', 'rejected') AND s.updated_at >= date_trunc('month', now()))::int AS lost_mtd,
         COUNT(*) FILTER (WHERE s.status = 'active' AND s.end_date IS NOT NULL
           AND s.end_date >= current_date
@@ -212,12 +217,27 @@ export default async function SipsPage({
     // Values of the fields added as columns, for the rows on this page only.
     const extraValues = await loadSipExtra(tx, rows.map((r) => r.s.id), extraKeys, extraAllowed);
 
+    // The book against the registrar's own SIP debits — firm-wide viewers only, and never fatal.
+    let recon: SipReconciliation | null = null;
+    if (seesAll) {
+      await tx.execute(sql`SAVEPOINT sip_recon`);
+      try {
+        recon = await loadSipReconciliation(tx, session.tenantId);
+        await tx.execute(sql`RELEASE SAVEPOINT sip_recon`);
+      } catch (err) {
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT sip_recon`);
+        console.error("[sips] reconciliation failed", session.tenantId, err);
+      }
+    }
+
     return {
+      recon,
       extraValues,
       activeSips: Number(s.active_sips),
       activeAmount: Number(s.active_amount),
       addedMtd: Number(s.added_mtd),
       lostMtd: Number(s.lost_mtd),
+      stoppedAll: Number(s.stopped_all),
       expiringSoon: Number(s.expiring_soon),
       rows,
       filteredTotal: Number(cnt[0]?.c ?? 0),
@@ -248,13 +268,23 @@ export default async function SipsPage({
           <Link href="/dashboard/sips/new-watch" className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <ShieldAlert className="size-4" /> SIP payment watch
           </Link>
+          {systematicSheet && (
+            <Link href="/dashboard/reports/systematic-sheet" className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <FileSpreadsheet className="size-4" /> Monthly SIP / STP / SWP sheet
+            </Link>
+          )}
+          {systematicRecon && (
+            <Link href="/dashboard/reports/systematic-recon" className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <FileSpreadsheet className="size-4" /> SIP / STP / SWP reconciliation
+            </Link>
+          )}
           <ExportButton module="sips" />
         </div></>} />
 
       <ModuleTabs tabs={SIP_TABS} />
 
       {/* Neutral ink throughout: these are counts, not statuses. */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Stat icon={CheckCircle2} label="Active SIPs" value={data.activeSips.toLocaleString("en-IN")} />
         <Stat
           icon={TrendingUp}
@@ -264,8 +294,11 @@ export default async function SipsPage({
         />
         <Stat icon={Plus} label="Added this month" value={data.addedMtd.toLocaleString("en-IN")} hint="Active SIPs added since the 1st of this month." />
         <Stat icon={AlertTriangle} label="Stopped this month" value={data.lostMtd.toLocaleString("en-IN")} hint="SIPs stopped or rejected since the 1st of this month." />
+        <Stat icon={AlertTriangle} label="Stopped SIPs" value={data.stoppedAll.toLocaleString("en-IN")} hint="Every SIP the registrar shows as stopped, terminated, rejected or ended. They are not in the Active SIPs count or the Monthly SIP book." />
         <Stat icon={Calendar} label="Expiring (90 days)" value={data.expiringSoon.toLocaleString("en-IN")} hint="Active SIPs whose end date falls in the next 90 days." />
       </div>
+
+      {data.recon && <SipReconCard recon={data.recon} book={data.activeAmount} today={today} />}
 
       <CompactFilterBar
         totalCount={data.filteredTotal}
@@ -518,6 +551,49 @@ function Stat({
         {Icon && <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
       </div>
       <div className="text-2xl font-bold mt-1 tabular-nums text-foreground">{value}</div>
+    </div>
+  );
+}
+
+/** How the book compares with what the registrar actually debited, and why they can differ. */
+function SipReconCard({ recon, book, today }: { recon: SipReconciliation; book: number; today: string }) {
+  const notes = reconciliationNotes(recon, today);
+  const regLine = recon.registers
+    .map((g) => `${g.source === "cams" ? "CAMS" : "KFintech"}: ${g.lastImportedAt ? `last SIP register imported ${formatDate(g.lastImportedAt)}` : "no SIP register imported yet"}`)
+    .join(" · ");
+  return (
+    <div className="card-surface p-4 space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold">Check against the registrar</h2>
+        <span className="text-xs text-muted-foreground">{regLine}</span>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        The SIP book comes only from the registrar&apos;s SIP registration report (CAMS WBR49, KFintech MFSD243) — not from the
+        folio or transaction files that build AUM. In the last 45 days the registrar debited{" "}
+        <span className="text-foreground font-medium">{recon.debited.sips.toLocaleString("en-IN")} monthly SIPs</span> worth{" "}
+        <span className="text-foreground font-medium">{formatINR(recon.debited.amount)}</span>; the book holds{" "}
+        <span className="text-foreground font-medium">{formatINR(book)}</span> a month.
+      </p>
+      {recon.registers.filter((g) => g.summary).map((g) => (
+        <div key={g.source} className="rounded-md bg-secondary/70 p-3 space-y-1">
+          <p className="text-sm font-medium">
+            {g.source === "cams" ? "CAMS" : "KFintech"} register{g.fileName ? ` · ${g.fileName}` : ""}
+          </p>
+          <p className="text-sm">{summaryHeadline(g.summary!)}</p>
+          {summaryNotes(g.summary!).length > 0 && (
+            <ul className="text-sm list-disc pl-5 space-y-1 text-muted-foreground">
+              {summaryNotes(g.summary!).map((n) => <li key={n}>{n}</li>)}
+            </ul>
+          )}
+        </div>
+      ))}
+      {notes.length > 0 ? (
+        <ul className="text-sm list-disc pl-5 space-y-1">
+          {notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">The book and the registrar&apos;s debits agree.</p>
+      )}
     </div>
   );
 }

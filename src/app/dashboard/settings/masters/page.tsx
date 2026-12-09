@@ -7,7 +7,7 @@ const MASTER_TYPES = [
   { type: "campaign_type", label: "Campaign Types", desc: "Campaign categories used in marketing module." },
   { type: "service_request_type", label: "Service Request Types", desc: "Each type carries an SLA in hours." },
   { type: "task_priority", label: "Task Priority Levels", desc: "Low / Normal / High / Urgent." },
-  { type: "client_category", label: "Client Categories", desc: "Individual / HUF / NRI / Corporate / Trust / Minor." },
+  { type: "client_category", label: "Client Categories", desc: "Category A / B / C / D on a client — rename, add or remove them." },
   { type: "goal_type", label: "Goal Types", desc: "Retirement, Child Education, House, etc." },
   { type: "risk_profile_level", label: "Risk Profile Levels", desc: "Conservative → Very Aggressive." },
   { type: "ddq_checklist_item", label: "DDQ Checklist Items", desc: "Items scored in DDQ readiness." },

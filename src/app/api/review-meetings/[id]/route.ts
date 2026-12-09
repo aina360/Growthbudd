@@ -34,7 +34,7 @@ import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { ATTENDEE_KINDS, hasUserAttendee } from "@/lib/review-meetings/attendees";
 import { cleanAttendees, notifyAddedTeam, syncActionItemTasks, type ActionItemIn } from "@/lib/review-meetings/sync";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
-import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders } from "@/lib/review-meetings/complete";
+import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, restampCorrectedReview, unwindMeetingReview } from "@/lib/review-meetings/complete";
 import {
   reviewMeetings,
   leads,
@@ -63,7 +63,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       session.tenantId,
       async (tx) => {
         const r = await tx.execute(sql`
-          SELECT m.*, COALESCE(i.name, l.name) AS investor_name, l.name AS lead_name,
+          SELECT m.*, COALESCE(i.name, l.name, m.with_name) AS investor_name, l.name AS lead_name,
                  i.segment_tag, i.pan AS investor_pan, u.name AS rm_name
           FROM review_meetings m
           LEFT JOIN investors i ON i.id = m.investor_id
@@ -108,7 +108,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       ...m,
       prep: data.prep,
       subject_name: m.investor_name ?? m.lead_name ?? "Subject",
-      subject_kind: m.lead_id ? "lead" : "client",
+      subject_kind: m.lead_id ? "lead" : m.investor_id ? "client" : "other",
     });
   } catch (err: any) {
     return handleApiError(err);
@@ -223,10 +223,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // bump the counter and move the existing T-1 reminder task to the new
       // date instead of leaving a stale "meeting tomorrow" nag.
       const newDate = body.meetingDate ? new Date(body.meetingDate) : null;
-      const dateChanged =
-        !becomingCompleted &&
-        newDate != null &&
-        newDate.getTime() !== new Date(before.meetingDate).getTime();
+      const dateMoved = newDate != null && newDate.getTime() !== new Date(before.meetingDate).getTime();
+      // Correcting the date of a meeting already held is not a reschedule:
+      // no counter, and its finished T-1 reminder is not reopened.
+      const stillCompleted = before.status === "completed" && (body.status ?? "completed") === "completed";
+      const dateChanged = !becomingCompleted && !stillCompleted && dateMoved;
+      if (stillCompleted && dateMoved && before.investorId) {
+        await restampCorrectedReview(tx, {
+          tenantId: session.tenantId,
+          investorId: before.investorId,
+          oldDate: new Date(before.meetingDate),
+          newDate: newDate!,
+        });
+      }
       // "Rescheduled" with a new date (the Activity tab) is a reschedule like
       // the editor's: the meeting is on again at the new time, so it stays
       // scheduled — every upcoming view counts only scheduled / confirmed.
@@ -249,6 +258,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // Called off here rather than by DELETE: its T-1 reminder goes with it.
       if (body.status === "cancelled" && before.status !== "cancelled") {
         await cancelMeetingReminders(tx, session.tenantId, [id]);
+      }
+      // Taken off "completed": the review it recorded goes with it.
+      if (before.status === "completed" && body.status && body.status !== "completed") {
+        await unwindMeetingReview(tx, session.tenantId, before);
       }
 
       if (cleanedAttendees) {
@@ -363,6 +376,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         .update(reviewMeetings)
         .set({ status: "cancelled", updatedAt: new Date() } as any)
         .where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId)));
+      await unwindMeetingReview(tx, session.tenantId, before);
 
       // Cancel the dangling T-1 reminder task so the RM isn't nagged about a
       // meeting that's no longer happening.

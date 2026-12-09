@@ -19,24 +19,29 @@ export const TAX_FORM_LABELS: Record<string, string> = { none: "Not submitted", 
 export const STATUS_LABELS: Record<string, string> = {
   applied: "Applied", active: "Active", matured: "Matured", renewed: "Renewed", closed_early: "Closed early", cancelled: "Cancelled",
 };
-export const isLive = (s: string) => s === "applied" || s === "active";
+export const isLive = (s: string | null | undefined) => s === "applied" || s === "active";
 
 export const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 
 const PER_YEAR: Record<string, number> = { monthly: 12, quarterly: 4, half_yearly: 2, yearly: 1 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-function utc(d: string): number {
-  const [y, m, day] = d.split("-").map(Number);
-  return Date.UTC(y, m - 1, day);
+// App-side guard (not in the CRM file): a blank or timestamped date reads as
+// its day, and an unreadable one as NaN — never a RangeError from toISOString.
+function utc(d: string | null | undefined): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d ?? "").trim());
+  if (!m) return NaN;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
-const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const iso = (ms: number) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "");
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / 864e5);
 
 /** Deposit date + tenure → maturity date. Month arithmetic clamps to month end. */
 export function maturityDateFor(depositDate: string, months: number, days: number): string {
-  const [y, m, d] = depositDate.split("-").map(Number);
+  const base = utc(depositDate);
+  if (!Number.isFinite(base)) return "";
+  const [y, m, d] = String(depositDate).slice(0, 10).split("-").map(Number);
   const totalMonths = m - 1 + Math.max(0, months || 0);
   const ty = y + Math.floor(totalMonths / 12);
   const tm = totalMonths % 12;
@@ -44,16 +49,31 @@ export function maturityDateFor(depositDate: string, months: number, days: numbe
   return iso(Date.UTC(ty, tm, Math.min(d, lastDay)) + Math.max(0, days || 0) * 864e5);
 }
 
+/**
+ * The first interest date of a payout FD: one period after the deposit (monthly
+ * +1 month … yearly +12), never later than maturity. A cumulative FD pays with
+ * the principal, so its payout date is the maturity date.
+ */
+export function firstPayoutDate(depositDate: string, maturityDate: string, payout: string): string {
+  if (!depositDate) return "";
+  const months = ({ monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 } as Record<string, number>)[payout];
+  if (!months) return maturityDate || "";
+  const first = maturityDateFor(depositDate, months, 0);
+  return maturityDate && first > maturityDate ? maturityDate : first;
+}
+
 /** The tenure between two dates, as whole months plus the remaining days. */
 export function tenureBetween(depositDate: string, maturityDate: string): { months: number; days: number } {
-  if (utc(maturityDate) <= utc(depositDate)) return { months: 0, days: 0 };
+  const from = utc(depositDate), to = utc(maturityDate);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return { months: 0, days: 0 };
   let months = 0;
-  while (utc(maturityDateFor(depositDate, months + 1, 0)) <= utc(maturityDate)) months++;
+  // Bounded: no deposit runs past 100 years.
+  while (months < 1200 && utc(maturityDateFor(depositDate, months + 1, 0)) <= to) months++;
   return { months, days: daysBetween(maturityDateFor(depositDate, months, 0), maturityDate) };
 }
 
-export function tenureLabel(months?: number | null, days?: number | null): string {
-  const m = months ?? 0, d = days ?? 0, y = Math.floor(m / 12), rm = m % 12;
+export function tenureLabel(months?: number | string | null, days?: number | string | null): string {
+  const m = Math.max(0, Math.floor(Number(months) || 0)), d = Math.max(0, Math.floor(Number(days) || 0)), y = Math.floor(m / 12), rm = m % 12;
   const parts: string[] = [];
   if (y) parts.push(`${y} yr${y > 1 ? "s" : ""}`);
   if (rm) parts.push(`${rm} mo`);
@@ -75,6 +95,9 @@ export function computeMaturity(i: { principal: number; rate: number; depositDat
   const per = PER_YEAR[i.payout] ?? 4;
   return { maturityAmount: round2(P), interest: round2((P * r * days) / 36500), periodicInterest: round2((P * r) / (100 * per)), days };
 }
+
+/** Days until maturity from `today` (India date); negative once past. */
+export const daysToMaturity = (maturityDate: string, today: string) => daysBetween(today, maturityDate);
 
 /** Today as an India (IST) yyyy-mm-dd. */
 export const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);

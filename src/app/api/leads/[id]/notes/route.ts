@@ -13,6 +13,10 @@ import { handleApiError } from "@/lib/api/error-handler";
  * engagement score read. Before this, a call logged from the lead page counted
  * for the blueprint but for nothing else, and the page offered a second
  * "Log call / visit" button that did the opposite. One button, both stores.
+ *
+ * PATCH /api/leads/[id]/notes — rewrite an entry that is only in the text log.
+ * Body: { at, notes, expectedNotes }. By its author or a firm-wide manager. (A
+ * note that is also an activity is saved with PATCH /api/activities/[id].)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -25,7 +29,10 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { leads, eventsOutbox, activities, type ActivityKind } from "@/db/schema";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { loadEditableLead, loadViewableLead } from "@/lib/leads/access";
-import { loadRecordNotes } from "@/lib/notes/record-notes";
+import { loadRecordNotes, withEditState } from "@/lib/notes/record-notes";
+import { rewriteLeadNoteBlock, safeNoteText } from "@/lib/notes/lead-note-blocks";
+import { can } from "@/lib/auth/rbac";
+import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +50,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const notes = await withTenant(session.tenantId, async (tx) => {
       const lead = await loadViewableLead(tx, session, id);
       if (!lead) return null;
-      return loadRecordNotes(tx, session.tenantId, { type: "lead", id }, lead.followUpNotes);
+      const list = await loadRecordNotes(tx, session.tenantId, { type: "lead", id }, lead.followUpNotes);
+      const canEdit = await loadEditableLead(tx, session, id).then(() => true, () => false);
+      return withEditState(tx, session.tenantId, list, {
+        userId: session.userId,
+        canEditAny: can(session.roles, "dashboard.view.owner", session.permissions),
+        lead: { id, userName: session.name ?? null, canEdit },
+      });
     });
     if (!notes) return NextResponse.json({ error: "lead not found" }, { status: 404 });
     return NextResponse.json({ notes });
@@ -128,15 +141,69 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // Other types (email, whatsapp, note) just refresh the lastContactAt
       // without moving the funnel.
       if (parse.data.activityType === "call") {
+        // forwardOnly: a call logged on a lead already at Meeting Done or
+        // Proposal Sent must not move it back to Contacted.
         await autoAdvance(tx, session.tenantId, id, "call.logged", {
           remarks: `Auto: call logged on ${formatDate(ts)} — "${parse.data.note.slice(0, 60)}".`,
+          forwardOnly: true,
         });
       } else if (parse.data.activityType === "meeting") {
         await autoAdvance(tx, session.tenantId, id, "meeting.completed", {
           remarks: `Auto: past meeting logged — "${parse.data.note.slice(0, 60)}".`,
+          forwardOnly: true,
         });
       }
 
+      return { ok: true };
+    });
+    return NextResponse.json(result);
+  } catch (err: any) {
+    return handleApiError(err);
+  }
+}
+
+const EditBody = z.object({
+  at: z.string().datetime(),
+  notes: z.string().trim().min(1).max(4000),
+  expectedNotes: z.string().max(20000),
+});
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  try {
+    const session = await requireSession();
+    await assertActiveLicense(session.tenantId, session.roles);
+    const parse = EditBody.safeParse(await req.json().catch(() => ({})));
+    if (!parse.success) return NextResponse.json({ error: "Write the note (up to 4,000 characters)." }, { status: 400 });
+    const d = parse.data;
+    const clientMeta = clientMetaFromHeaders(req.headers);
+    const isManager = can(session.roles, "dashboard.view.owner", session.permissions);
+
+    const result = await withIdempotentMutation(session, req, d, async (tx) => {
+      await loadEditableLead(tx, session, id);
+      const [lead] = await tx.select({ log: leads.followUpNotes }).from(leads).where(eq(leads.id, id)).for("update");
+      const at = Date.parse(d.at);
+      const text = safeNoteText(d.notes);
+      const edit = rewriteLeadNoteBlock(lead?.log, (b) => b.at === at && b.body === d.expectedNotes.trim(), text);
+      if (!edit) {
+        throw Object.assign(new Error("This note changed while you were editing it."), { status: 409 });
+      }
+      // Nobody rewrites another person's words, except a firm-wide manager.
+      if (!isManager && edit.block.author !== session.userId && edit.block.author !== session.name) {
+        throw Object.assign(new Error("You can only edit your own notes."), { status: 403 });
+      }
+      await tx.update(leads).set({ followUpNotes: edit.log, updatedAt: new Date() }).where(eq(leads.id, id));
+      await recordAudit(tx, {
+        tenantId: session.tenantId,
+        actorUserId: session.userId,
+        action: "lead.note_edit",
+        entityType: "lead",
+        entityId: id,
+        before: { notes: edit.block.body },
+        after: { notes: text },
+        meta: { notesRewritten: true, blockAt: new Date(at).toISOString() },
+        ...clientMeta,
+      });
       return { ok: true };
     });
     return NextResponse.json(result);

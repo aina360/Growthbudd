@@ -30,6 +30,8 @@ import { v4 as uuid } from "uuid";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { categoryKeys } from "@/lib/investors/client-categories";
+import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
@@ -40,7 +42,10 @@ import { parseUccCell } from "@/lib/investors/ucc";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { applyRiskCategory, normalizeRiskCategory } from "@/lib/risk-profile/apply";
 import { investors } from "@/db/schema";
-import { CLIENT_TYPE_KEYS, clientTypeFromTaxStatus } from "@/lib/investors/client-types";
+import { CLIENT_TYPE_KEYS, canNominate, cleanTypeDetails, clientTypeFromTaxStatus, singleHoldingOnly } from "@/lib/investors/client-types";
+import { computeNextReview } from "@/lib/investors/review-cadence";
+import { applyFamilySharedDetails, familyHeadedBy, familySharedDetails } from "@/lib/families/shared-details";
+import { setFamilyRmFromClient } from "@/lib/families/head-rm";
 
 export const dynamic = "force-dynamic";
 
@@ -157,6 +162,8 @@ export async function POST(req: NextRequest) {
     await withTenant(session.tenantId, async (tx) => {
       // Firm custom-field definitions — any mapped cf_* column is sanitized + stored.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
+      // The firm's client categories (Master settings): a cell outside them is left blank, as before.
+      const categories = categoryKeys(await loadCategoryRows(tx));
 
       // For update/both/skip we need to look existing clients up by the chosen
       // key. Load the lightweight identity columns (+ address & custom fields,
@@ -228,14 +235,8 @@ export async function POST(req: NextRequest) {
           }
           try {
             await tx.transaction(async (sp) => {
-              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined);
-              if (Object.keys(set).length > 1) {
-                // (>1 because updatedAt is always present)
-                await sp
-                  .update(investors)
-                  .set(set as any)
-                  .where(and(eq(investors.id, existing.id), eq(investors.tenantId, session.tenantId)));
-              }
+              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined, categories);
+              await updateClient(sp, session.tenantId, session.userId, existing.id, set);
             });
             updated++;
           } catch (err: any) {
@@ -251,13 +252,8 @@ export async function POST(req: NextRequest) {
           }
           try {
             await tx.transaction(async (sp) => {
-              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined);
-              if (Object.keys(set).length > 1) {
-                await sp
-                  .update(investors)
-                  .set(set as any)
-                  .where(and(eq(investors.id, existing.id), eq(investors.tenantId, session.tenantId)));
-              }
+              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined, categories);
+              await updateClient(sp, session.tenantId, session.userId, existing.id, set);
               // Risk category → new risk_profile_responses record when it changed.
               const rowRisk = reverse.riskProfile ? normalizeRiskCategory(pick(row, reverse.riskProfile)) : null;
               if (rowRisk) {
@@ -348,7 +344,7 @@ export async function POST(req: NextRequest) {
           // A type key, else the registrar-style text ("Partnership Firm", "LLP").
           investorCategory: (enumize(p("investorCategory"), [...CLIENT_TYPE_KEYS], null) ?? clientTypeFromTaxStatus(p("investorCategory"))) as any,
           segmentTag: enumize(p("segmentTag"), ["HNI", "Affluent", "Retail", "NRI", "Corporate"], null) as any,
-          clientCategory: enumize(p("clientCategory"), ["A", "B", "C", "D"], null) as any,
+          clientCategory: enumize(p("clientCategory"), categories, null) as any,
           householdType: p("householdType"),
           familyOwnerName: p("familyOwnerName"),
           referralClientName: p("referralClientName"),
@@ -393,6 +389,11 @@ export async function POST(req: NextRequest) {
           const newId = uuid();
           const cleanCf = rowCustomFields(row);
           const rowRisk = reverse.riskProfile ? normalizeRiskCategory(pick(row, reverse.riskProfile)) : null;
+          // No date in the file means "an existing client we did not record
+          // the start of", never "onboarded today": defaulting to today made
+          // every imported record count as a NEW client this month
+          // (lib/metrics/new-clients.ts).
+          const onboardedAt = parseTimestamp(pick(row, reverse.onboardedAt)) ?? null;
           await tx.transaction(async (sp) => {
             await sp.insert(investors).values({
               id: newId,
@@ -401,12 +402,13 @@ export async function POST(req: NextRequest) {
               pan,
               dedupPan: false,
               ...core,
+              ...typeRulesOnCreate(core.investorCategory as string),
+              // A cadence with no next date in the file: one cadence after the
+              // last review, else onboarding, else today (as the client page).
+              nextReviewAt: core.nextReviewAt
+                ?? computeNextReview(core.lastReviewAt ?? onboardedAt ?? new Date(), core.reviewFrequency ?? null, null),
               customFields: Object.keys(cleanCf).length ? cleanCf : null,
-              // No date in the file means "an existing client we did not record
-              // the start of", never "onboarded today": defaulting to today made
-              // every imported record count as a NEW client this month
-              // (lib/metrics/new-clients.ts).
-              onboardedAt: parseTimestamp(pick(row, reverse.onboardedAt)) ?? null,
+              onboardedAt,
               rmId: (reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : null) ?? session.userId,
               status: enumize(pick(row, reverse.status), ["active", "dormant", "inactive", "redemption_risk", "closed"], "active") ?? "active",
               ...h,
@@ -454,6 +456,80 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/**
+ * What the client type allows (lib/investors/client-types.ts), as the Add
+ * client form saves it: a minor is flagged, a type that cannot hold jointly
+ * holds singly, and only an individual nominates.
+ */
+function typeRulesOnCreate(type: string): Record<string, unknown> {
+  return {
+    typeDetails: cleanTypeDetails(type, undefined),
+    isMinor: type === "minor",
+    ...(singleHoldingOnly(type) ? { modeOfHolding: "Single" } : {}),
+    ...(canNominate(type) ? {} : { nomineeName: null, nomineeRelation: null, nomineeDob: null, nominees: [] }),
+  };
+}
+
+/**
+ * Write an import row onto an existing client with the client page's rules
+ * (investors/[id] PATCH):
+ *  - what the family owns stays the family's — a member's address is the
+ *    head's, everyone's review frequency the family's (lib/families/shared-details);
+ *  - a new type cleans the type's details, flags a minor and holds singly
+ *    where joint is not allowed; only an individual takes nominees, and
+ *    nominees already on file are never removed;
+ *  - the last review only moves forward, and a new last review or cadence
+ *    re-derives the next review unless the file gives one;
+ *  - a new RM is the whole family's RM; a head's new address is the members'.
+ */
+async function updateClient(sp: any, tenantId: string, actorUserId: string, id: string, set: Record<string, any>): Promise<void> {
+  if (Object.keys(set).length <= 1) return; // only updatedAt
+  const cur = (await sp.execute(sql`
+    SELECT family_id, rm_id, investor_category, type_details, last_review_at, onboarded_at,
+           review_frequency, review_frequency_days
+      FROM investors WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid`)).rows[0] as any;
+  if (!cur) return;
+
+  if (cur.family_id) {
+    const shared = await familySharedDetails(sp, cur.family_id);
+    if (shared.address && shared.headId !== id) delete set.address;
+    if (shared.reviewFrequency) delete set.reviewFrequency;
+  }
+
+  const type = (set.investorCategory ?? cur.investor_category ?? "individual") as string;
+  if (set.investorCategory !== undefined && set.investorCategory !== cur.investor_category) {
+    set.typeDetails = cleanTypeDetails(type, cur.type_details ?? undefined);
+    set.isMinor = type === "minor";
+    if (singleHoldingOnly(type)) set.modeOfHolding = "Single";
+  }
+  if (!canNominate(type)) {
+    for (const k of ["nominees", "nomineeName", "nomineeRelation", "nomineeDob"]) delete set[k];
+  }
+
+  const last = cur.last_review_at ? new Date(cur.last_review_at) : null;
+  if (set.lastReviewAt instanceof Date && last && set.lastReviewAt.getTime() < last.getTime()) delete set.lastReviewAt;
+  if (set.lastReviewAt === null) delete set.lastReviewAt; // a blank cell never clears a review held
+  const cadenceChanged = set.reviewFrequency !== undefined && set.reviewFrequency !== cur.review_frequency;
+  if (cadenceChanged) set.reviewFrequencyDays = null; // a preset replaces custom days, as the bulk edit does
+  if (!(set.nextReviewAt instanceof Date) && (set.lastReviewAt instanceof Date || cadenceChanged)) {
+    const base = set.lastReviewAt ?? last ?? (cur.onboarded_at ? new Date(cur.onboarded_at) : new Date());
+    const rf = set.reviewFrequency !== undefined ? set.reviewFrequency : cur.review_frequency;
+    const rfd = cadenceChanged ? null : cur.review_frequency_days;
+    set.nextReviewAt = computeNextReview(base, rf ?? null, rfd ?? null);
+  }
+
+  if (Object.keys(set).length <= 1) return;
+  await sp.update(investors).set(set as any).where(and(eq(investors.id, id), eq(investors.tenantId, tenantId)));
+
+  if (set.rmId && set.rmId !== cur.rm_id) {
+    await setFamilyRmFromClient(sp, { tenantId, investorId: id, rmId: set.rmId, actorUserId });
+  }
+  if (set.address !== undefined) {
+    const headed = await familyHeadedBy(sp, tenantId, id);
+    if (headed) await applyFamilySharedDetails(sp, { tenantId, familyId: headed, actorUserId, reason: "head_address_changed" });
+  }
+}
+
 /** Columns on `investors` that are NOT NULL — never set them to null on update. */
 const NEVER_NULL = new Set(["name", "kycStatus", "investorCategory", "status"]);
 
@@ -470,7 +546,8 @@ function buildUpdateSet(
   existingAddress: any,
   cleanCustomFields: Record<string, any> = {},
   existingCustomFields: any = {},
-  rmResolved?: string | null
+  rmResolved?: string | null,
+  categories: string[] = ["A", "B", "C", "D"],
 ): Record<string, any> {
   const set: Record<string, any> = {};
 
@@ -505,7 +582,7 @@ function buildUpdateSet(
     { field: "aadhaarLast4", col: "aadhaarLast4", parse: (s) => s.replace(/\D/g, "").slice(-4) || null },
     { field: "investorCategory", col: "investorCategory", parse: (s) => enumize(s, [...CLIENT_TYPE_KEYS], null) ?? (String(s ?? "").trim() ? clientTypeFromTaxStatus(s) : null) },
     { field: "segmentTag", col: "segmentTag", parse: (s) => enumize(s, ["HNI", "Affluent", "Retail", "NRI", "Corporate"], null) },
-    { field: "clientCategory", col: "clientCategory", parse: (s) => enumize(s, ["A", "B", "C", "D"], null) },
+    { field: "clientCategory", col: "clientCategory", parse: (s) => enumize(s, categories, null) },
     { field: "householdType", col: "householdType" },
     { field: "familyOwnerName", col: "familyOwnerName" },
     { field: "referralClientName", col: "referralClientName" },

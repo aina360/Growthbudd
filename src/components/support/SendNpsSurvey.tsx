@@ -54,7 +54,7 @@ export function SendNpsSurvey({ label = "Send NPS survey", className }: { label?
     let live = true;
     const t = setTimeout(async () => {
       try {
-        const j = await (await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`)).json();
+        const j = await (await fetch(`/api/search?q=${encodeURIComponent(q.trim())}&modules=investors&limit=20`)).json();
         if (live)
           setHits(
             (j.investors ?? []).map((r: any) => ({

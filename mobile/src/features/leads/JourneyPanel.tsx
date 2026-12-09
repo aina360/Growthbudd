@@ -7,6 +7,7 @@
  * (asking for the next follow-up on a call loop and the reason on a close).
  */
 
+import { celebrate } from "../../components/Celebration";
 import React, { useState } from "react";
 import { View, Pressable, Alert, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
@@ -23,8 +24,10 @@ import { api } from "../../api/client";
 import { toast } from "../../lib/toast";
 import { fmtDate, titleCase } from "../../lib/format";
 import { palette, radius, spacing, fontWeight } from "../../theme/tokens";
+import { leadSourceLabel } from "./api";
+import { istToIso } from "../../components/form/due";
 import {
-  LEAD_JOURNEY, LEAD_PHASE, NEXT_TOUCH_STAGES, LOST_REASONS, LEAD_PRODUCTS,
+  LEAD_JOURNEY, LEAD_PHASE, NEXT_TOUCH_STAGES, LOST_REASONS, LEAD_PRODUCTS, journeyStage,
   useLeadBlueprint, useLeadProposal, useRefreshLead, canAdvance, advanceLead, markLeadWon, proposalAware, ctaToMobile,
   type JourneyAction, type Prereq, type MissingField,
 } from "./journey";
@@ -41,7 +44,9 @@ export function JourneyPanel({ leadId, leadStage, onLog }: {
 }) {
   const router = useRouter();
   const bp = useLeadBlueprint(leadId);
-  const stage = bp.data?.current?.key ?? leadStage ?? "new";
+  // The blueprint's own step; until it arrives, the lead's stored stage read
+  // through the legacy aliases ("contacted" IS Contacted).
+  const stage = journeyStage(bp.data?.current?.key ?? leadStage);
   const pipeline = bp.data?.pipeline ?? "mf";
   const hasProposalStep = (LEAD_JOURNEY[stage] ?? []).some((a) => a.behaviour.kind === "proposal");
   const proposal = useLeadProposal(leadId, hasProposalStep);
@@ -53,11 +58,21 @@ export function JourneyPanel({ leadId, leadStage, onLog }: {
   const [wonOpen, setWonOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
 
+  // The pipeline (MF / insurance) decides which Won actions show, so don't
+  // offer buttons for a guessed one while the journey is still loading.
+  if (bp.isLoading) {
+    return (
+      <Section title="Next step" icon="zap">
+        <Text variant="caption" tone="muted">Loading…</Text>
+      </Section>
+    );
+  }
+
   // After Won the journey is client onboarding — run in the CRM.
   if (!LEAD_PHASE.has(stage)) {
     return (
       <Section title="Next step" icon="zap">
-        <Text variant="body" style={{ fontWeight: fontWeight.semibold }}>{bp.data?.current?.name ?? titleCase(stage)}</Text>
+        <Text variant="body" style={{ fontWeight: fontWeight.semibold }}>{typeof bp.data?.current?.name === "string" && bp.data.current.name ? bp.data.current.name : titleCase(stage)}</Text>
         <Text variant="caption" tone="muted" style={{ marginTop: 2 }}>Client onboarding continues in the CRM.</Text>
       </Section>
     );
@@ -65,6 +80,9 @@ export function JourneyPanel({ leadId, leadStage, onLog }: {
 
   const actions = (LEAD_JOURNEY[stage] ?? [])
     .filter((a) => !a.pipelines || a.pipelines.includes(pipeline))
+    // "View Proposal" needs a proposal to open (web GuidedStageActions) — with
+    // none it used to start a brand-new one.
+    .filter((a) => !(a.behaviour.kind === "proposal" && a.behaviour.step === "open" && !proposal.data))
     .map((a) => proposalAware(a, proposal.data));
 
   const scheduleMeeting = () => router.push(`/m/review-meetings/new?leadId=${leadId}` as any);
@@ -104,6 +122,7 @@ export function JourneyPanel({ leadId, leadStage, onLog }: {
           try {
             await api.patch(`/api/proposals/${p.id}`, { status: "accepted" });
             toast.success("Lead won");
+            celebrate();
             refresh();
           } catch (e) {
             toast.error(errMsg(e, "Could not mark the proposal approved."));
@@ -174,7 +193,7 @@ export function JourneyPanel({ leadId, leadStage, onLog }: {
     <Section title="Next step" icon="zap">
       {current ? (
         <View style={styles.current}>
-          <Text style={{ fontWeight: fontWeight.semibold, flex: 1 }}>{current.name}</Text>
+          <Text style={{ fontWeight: fontWeight.semibold, flex: 1 }}>{typeof current.name === "string" && current.name ? current.name : titleCase(stage)}</Text>
           {current.isDelayed ? <Text variant="caption" style={{ color: palette.danger, fontWeight: fontWeight.semibold }}>Overdue</Text> : null}
         </View>
       ) : null}
@@ -221,7 +240,11 @@ function NeedsSheet({ needs, leadId, onClose, onGo }: { needs: { label: string; 
               <Text variant="caption" style={{ fontWeight: fontWeight.medium }}>{p.label}</Text>
               {p.hint && !p.satisfied ? <Text variant="caption" tone="muted">{p.hint}</Text> : null}
             </View>
-            {!p.satisfied && p.cta && href ? <Text variant="caption" tone="brand" onPress={() => onGo(href)}>{p.cta.label}</Text> : null}
+            {!p.satisfied && p.cta && href ? (
+              <Pressable onPress={() => onGo(href)} accessibilityRole="link" hitSlop={6} style={styles.cta}>
+                <Text variant="caption" tone="brand" style={{ fontWeight: fontWeight.semibold }}>{p.cta.label}</Text>
+              </Pressable>
+            ) : null}
           </View>
         );
       })}
@@ -248,7 +271,9 @@ function TransitionSheet({ leadId, transition, onClose, onDone }: { leadId: stri
     for (const f of transition.missing) {
       if (!vals[f.key]?.trim()) { toast.error(`Please fill in ${f.label}`); return; }
     }
-    const when = callBackAt ? new Date(callBackAt) : null;
+    // The picked time is India time on any phone (not the phone's own zone).
+    const iso = callBackAt ? istToIso(callBackAt) : undefined;
+    const when = iso ? new Date(iso) : null;
     if (needsNextTouch && (!when || !Number.isFinite(when.getTime()))) { toast.error("Pick when to follow up — you'll be reminded then."); return; }
     if (closing && !reason) { toast.error("Pick why this lead is being closed."); return; }
     setSaving(true);
@@ -272,7 +297,10 @@ function TransitionSheet({ leadId, transition, onClose, onDone }: { leadId: stri
     <BottomSheet visible={!!transition} onClose={close} title={transition?.action.label ?? ""}>
       {transition?.missing.map((f) =>
         f.options?.length ? (
-          <SelectField key={f.key} label={f.label} value={vals[f.key] ?? null} options={f.options.map((o) => ({ value: o, label: titleCase(o) }))} onChange={(v) => setVals((s) => ({ ...s, [f.key]: v }))} />
+          <SelectField key={f.key} label={f.label} value={vals[f.key] ?? null}
+            // A source reads as the web names it; "existing_client" is a second Client Referral (retired).
+            options={(f.key === "source" ? f.options.filter((o) => o !== "existing_client") : f.options).map((o) => ({ value: o, label: f.key === "source" ? leadSourceLabel(o) : titleCase(o) }))}
+            onChange={(v) => setVals((s) => ({ ...s, [f.key]: v }))} />
         ) : (
           <TextField key={f.key} label={f.label} value={vals[f.key] ?? ""} onChangeText={(v) => setVals((s) => ({ ...s, [f.key]: v }))}
             keyboardType={f.type === "number" || f.type === "currency" ? "numeric" : f.type === "email" ? "email-address" : f.type === "phone" ? "phone-pad" : "default"} />
@@ -307,6 +335,7 @@ function WonProductSheet({ leadId, visible, onClose, onDone }: { leadId: string;
     try {
       await markLeadWon(leadId, picked, picked[0]);
       toast.success("Lead won");
+      celebrate();
       setPicked([]);
       onDone();
     } catch (e) {
@@ -339,7 +368,7 @@ function WonProductSheet({ leadId, visible, onClose, onDone }: { leadId: string;
 function CompleteMeetingSheet({ leadId, visible, onClose, onLog, onDone }: { leadId: string; visible: boolean; onClose: () => void; onLog: () => void; onDone: () => void }) {
   const q = useQuery({
     queryKey: ["lead-meetings", leadId],
-    queryFn: () => api.get<{ meetings: any[] }>("/api/review-meetings", { leadId }).then((r) => r.meetings ?? []),
+    queryFn: () => api.get<{ meetings?: any[] }>("/api/review-meetings", { leadId }).then((r) => (Array.isArray(r?.meetings) ? r.meetings : []).filter((m) => m && m.id)),
     enabled: visible,
   });
   const [saving, setSaving] = useState<string | null>(null);
@@ -349,6 +378,7 @@ function CompleteMeetingSheet({ leadId, visible, onClose, onLog, onDone }: { lea
     try {
       await api.patch(`/api/review-meetings/${id}`, { status: "completed" });
       toast.success("Meeting completed");
+      celebrate();
       onDone();
     } catch (e) {
       toast.error(errMsg(e, "Could not mark completed."));
@@ -358,13 +388,18 @@ function CompleteMeetingSheet({ leadId, visible, onClose, onLog, onDone }: { lea
   };
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Complete the meeting">
-      {q.isLoading ? <Text variant="caption" tone="muted">Loading meetings…</Text> : open.length === 0 ? (
+      {q.isLoading ? <Text variant="caption" tone="muted">Loading meetings…</Text> : q.isError ? (
+        <View style={{ gap: spacing.sm }}>
+          <Text variant="caption" style={{ color: palette.danger }}>Couldn't load this lead's meetings.</Text>
+          <Button label="Retry" size="sm" variant="secondary" onPress={() => q.refetch()} style={{ alignSelf: "flex-start" }} />
+        </View>
+      ) : open.length === 0 ? (
         <Empty text="No scheduled meeting with this lead." />
       ) : open.map((m) => (
         <View key={m.id} style={styles.prereq}>
           <Feather name="calendar" size={15} color={palette.brand} />
           <View style={{ flex: 1 }}>
-            <Text variant="caption" style={{ fontWeight: fontWeight.medium }}>{titleCase(m.meeting_type ?? m.meetingType) || "Meeting"}</Text>
+            <Text variant="caption" style={{ fontWeight: fontWeight.medium }}>{titleCase(String(m.meeting_type ?? m.meetingType ?? "")) || "Meeting"}</Text>
             <Text variant="caption" tone="muted">{fmtDate(m.meeting_date ?? m.meetingDate)}</Text>
           </View>
           <Button label="Mark completed" size="sm" loading={saving === m.id} disabled={!!saving} onPress={() => complete(m.id)} />
@@ -378,6 +413,7 @@ function CompleteMeetingSheet({ leadId, visible, onClose, onLog, onDone }: { lea
 
 const styles = StyleSheet.create({
   current: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm, paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.lineSoft },
+  cta: { minHeight: 36, justifyContent: "center", paddingHorizontal: spacing.xs },
   prereq: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.lineSoft },
   option: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.lineSoft, borderRadius: radius.sm },
 });

@@ -27,6 +27,15 @@ export async function GET(req: NextRequest) {
     // lead-blueprint modal), fetch ONLY that row — skip the 300×3 lists so the
     // popup opens instantly. Every list goes through the viewer's client /
     // lead scope (lib/review-meetings/scope.ts).
+    // ?kind=client|lead|family&q=… — the picker's typed search: matches across
+    // the whole book the viewer may see, not just the list that opened first.
+    const kind = req.nextUrl.searchParams.get("kind");
+    const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
+    if (kind === "client" || kind === "lead" || kind === "family") {
+      const found = await withTenant(session.tenantId, (tx) => loadMeetingSubjects(tx, session, { search: { kind, q: q.slice(0, 80) } }));
+      return NextResponse.json(found);
+    }
+
     const leadId = req.nextUrl.searchParams.get("leadId");
     const investorId = req.nextUrl.searchParams.get("investorId");
     const only = leadId && UUID.test(leadId) ? { leadId }

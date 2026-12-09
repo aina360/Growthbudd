@@ -178,10 +178,16 @@ export function ServiceRequestsTable({
         return (
           <td data-col="client" className="py-3 whitespace-nowrap">
             <div className="flex items-center gap-2">
-              <Avatar src={sr.investor_id && sr.investor_avatar_url ? `/api/investors/${sr.investor_id}/avatar` : null} name={sr.investor_name} size={26} />
+              <Avatar src={sr.investor_id && sr.investor_avatar_url ? `/api/investors/${sr.investor_id}/avatar` : null} name={sr.investor_name ?? sr.requester_name} size={26} />
               {sr.investor_id ? (
                 <Link href={`/dashboard/investors/${sr.investor_id}`} className="hover:underline">{sr.investor_name}</Link>
-              ) : (<span>{sr.investor_name ?? "—"}</span>)}
+              ) : sr.investor_name || !sr.requester_name ? (
+                <span>{sr.investor_name ?? "—"}</span>
+              ) : (
+                <span title="No client record is linked to this request">
+                  {sr.requester_name} <span className="text-xs text-muted-foreground">(not linked)</span>
+                </span>
+              )}
             </div>
           </td>
         );

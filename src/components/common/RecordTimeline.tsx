@@ -18,7 +18,7 @@
  * clicks on its own controls (the title link, the status menu) stay theirs.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -70,15 +70,40 @@ export function RecordTimeline({
 }) {
   const router = useRouter();
   const [all, setAll] = useState(false);
+  const [order, setOrder] = useState<"latest" | "oldest">("latest");
   const [opened, setOpened] = useState<TimelineItem | null>(null);
-  const shown = all ? items : items.slice(0, INITIAL);
+  // The page hands items newest first; "oldest first" is the same list turned
+  // round (by time, so the order never depends on how the page built it).
+  const ordered = useMemo(() => {
+    const byTime = [...items].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    return order === "latest" ? byTime : byTime.reverse();
+  }, [items, order]);
+  const shown = all ? ordered : ordered.slice(0, INITIAL);
   const open = (it: TimelineItem) => (it.href ? router.push(it.href) : setOpened(it));
 
   return (
     <Card>
       <CardHeader
         title={title}
-        action={<span className="text-xs tabular-nums text-muted-foreground">{items.length}</span>}
+        action={
+          <span className="flex items-center gap-3">
+            {items.length > 1 && (
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="sr-only sm:not-sr-only">Sort</span>
+                <select
+                  value={order}
+                  onChange={(e) => setOrder(e.target.value as "latest" | "oldest")}
+                  aria-label="Sort activity"
+                  className="rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground"
+                >
+                  <option value="latest">Latest to oldest</option>
+                  <option value="oldest">Oldest to latest</option>
+                </select>
+              </label>
+            )}
+            <span className="text-xs tabular-nums text-muted-foreground">{items.length}</span>
+          </span>
+        }
       />
       <CardBody>
         {items.length === 0 ? (
@@ -136,7 +161,7 @@ export function RecordTimeline({
                         )}
                       </div>
                       <div className="mt-0.5 text-xs text-muted-foreground">
-                        <time dateTime={it.at} title={when}>{formatRelative(it.at)}</time>
+                        <time dateTime={it.at} title={formatRelative(it.at)}>{when}</time>
                         {it.meta && <span> · {it.meta}</span>}
                       </div>
                       {it.body && (

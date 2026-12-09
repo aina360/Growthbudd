@@ -61,6 +61,12 @@
     --brand-violet: 250 45% 53%;
     --nav-active-bg: var(--primary);
     --nav-active-fg: var(--primary-deep);
+    /* The sidebar: a deep shade of the brand (lib/branding/theme.ts derives
+       the same four for a branded firm from its own colour). */
+    --sidebar-bg: 221 75% 28%;
+    --sidebar-raised: 221 65% 36%;
+    --sidebar-line: 221 50% 40%;
+    --sidebar-muted: 221 50% 84%;
 
     /* ── Data palettes — two, on purpose ───────────────────────────────────
        `--metric-*` is INK: it sits as text and icons on a white tile, so every
@@ -1517,4 +1523,61 @@ a:hover > .dash-tile {
 }
 .font-brand em {
   font-style: normal;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Brand sidebar (2026-12-04, the firm's choice of four samples): the sidebar
+   is a deep shade of the firm's own colour with light text, so it no longer
+   blends into the page. It re-points the neutral tokens INSIDE the sidebar,
+   so every utility in it (bg-card, bg-secondary, text-foreground,
+   text-muted-foreground, border-border…) turns light-on-dark without touching
+   the components. The active module is a solid white pill in the brand shade.
+   PLAIN top-level CSS: bare single-class rules inside @layer get tree-shaken.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.sidebar-brand {
+  --background: var(--sidebar-bg);
+  --card: var(--sidebar-bg);
+  --card-foreground: 0 0% 100%;
+  --foreground: 0 0% 100%;
+  --muted: var(--sidebar-raised);
+  --muted-foreground: var(--sidebar-muted);
+  --secondary: var(--sidebar-raised);
+  --secondary-foreground: 0 0% 100%;
+  --accent: var(--sidebar-raised);
+  --accent-foreground: 0 0% 100%;
+  --border: var(--sidebar-line);
+  --input: var(--sidebar-line);
+  --primary: 0 0% 100%;
+  --primary-foreground: var(--sidebar-bg);
+  --ring: 0 0% 100%;
+  --brand-cyan-light: var(--sidebar-raised);
+  --brand-cyan-deep: 0 0% 100%;
+  --nav-active-bg: 0 0% 100%;
+  --nav-active-fg: 0 0% 100%;
+  background-color: hsl(var(--sidebar-bg));
+  color: hsl(var(--foreground));
+}
+.sidebar-brand .nav-link-active,
+.sidebar-brand .nav-link-active:hover {
+  background-color: #fff;
+  color: hsl(var(--sidebar-bg));
+}
+.sidebar-brand .nav-link-active .nav-link-icon,
+.sidebar-brand .nav-link-active:hover .nav-link-icon,
+.sidebar-brand .nav-link-active button {
+  color: hsl(var(--sidebar-bg));
+}
+.sidebar-brand .nav-group-chip {
+  background-color: hsl(0 0% 100% / 0.12);
+  color: #fff;
+}
+.sidebar-brand .nav-group-chip-active {
+  background-color: #fff;
+  color: hsl(var(--sidebar-bg));
+}
+.sidebar-brand .nav-sec-nested {
+  border-left-color: hsl(0 0% 100% / 0.22);
+}
+.sidebar-brand input::placeholder {
+  color: hsl(var(--sidebar-muted));
 }

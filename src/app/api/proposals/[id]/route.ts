@@ -14,7 +14,7 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, can } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
-import { proposals } from "@/db/schema";
+import { proposals, eventsOutbox } from "@/db/schema";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
 import { proposalOwnerId } from "@/lib/proposals/public-link";
@@ -176,6 +176,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           await advanceJourneyForProposal(tx, after, "proposal.sent", `Proposal ${before.proposalNumber} marked sent.`, session.userId);
         } else if (patch.status === "accepted" || patch.status === "partially_approved") {
           const leadId = await advanceJourneyForProposal(tx, after, "proposal.accepted", `Proposal ${before.proposalNumber} marked ${patch.status === "accepted" ? "accepted" : "partly accepted"} by ${session.userId === before.preparedByUserId ? "its RM" : "a colleague"}.`, session.userId);
+          // The same event the client's own acceptance writes: firm workflows
+          // and the request-documents recipe listen for it, and onboarding
+          // stands aside for that recipe — without the event nothing went out.
+          await tx.insert(eventsOutbox).values({
+            tenantId: session.tenantId,
+            kind: "proposal.accepted",
+            entityType: "proposal",
+            entityId: id,
+            after: { leadId: before.leadId ?? null, acceptedItems: (after as { acceptedItems?: unknown }).acceptedItems ?? null, partial: patch.status === "partially_approved", recordedBy: session.userId },
+            meta: { source: "crm" },
+          });
           journey.onboard = {
             ownerId: (await proposalOwnerId(tx, after)) ?? session.userId,
             leadId: leadId ?? (await journeyLeadId(tx, after)),

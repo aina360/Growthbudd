@@ -5,6 +5,7 @@
  * interaction timeline (every activity for this client) right below.
  */
 
+import { SectionHeading } from "../../../../src/components/ui/SectionHeading";
 import React from "react";
 import { View, Pressable, Linking, StyleSheet } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -16,7 +17,8 @@ import { StatusPill } from "../../../../src/components/ui/StatusPill";
 import { Skeleton } from "../../../../src/components/ui/Skeleton";
 import { ScreenHeader } from "../../../../src/components/ui/ScreenHeader";
 import { TextField } from "../../../../src/components/ui/TextField";
-import { Segmented } from "../../../../src/components/ui/Segmented";
+import { SelectField } from "../../../../src/components/ui/SelectField";
+import { ErrorState } from "../../../../src/components/states";
 import { BottomSheet } from "../../../../src/components/ui/BottomSheet";
 import {
   useActivity, useActivityTimeline, useUpdateActivity, useDeleteActivity,
@@ -27,7 +29,7 @@ import { CallSummary } from "../../../../src/features/activities/CallSummary";
 import { openWhatsApp } from "../../../../src/features/activities/whatsapp";
 import { confirmDelete } from "../../../../src/lib/confirm";
 import { toast } from "../../../../src/lib/toast";
-import { fmtDate, timeAgo, titleCase } from "../../../../src/lib/format";
+import { fmtDate, fmtDateTime, timeAgo, titleCase } from "../../../../src/lib/format";
 import { spacing, palette, radius, fontWeight } from "../../../../src/theme/tokens";
 import { toneColors } from "../../../../src/theme";
 import { asIcon } from "../../../../src/lib/icons";
@@ -35,14 +37,15 @@ import { asIcon } from "../../../../src/lib/icons";
 /** Opens WhatsApp and records the touch against the same client. */
 const openWa = (p?: string | null, subject?: { type: "investor" | "lead" | "family"; id: string | null; name?: string | null }) =>
   openWhatsApp({ phone: p, subjectType: subject?.type, subjectId: subject?.id, name: subject?.name });
-function whenLabel(at?: string | null): string { if (!at) return "—"; const d = new Date(at); return isNaN(d.getTime()) ? "—" : d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }); }
+/** India time, whatever zone the phone is in; Postgres text dates parse too. */
+function whenLabel(at?: string | null): string { return fmtDateTime(at) || "—"; }
 function durationLabel(sec?: number | null): string | null { if (!sec || sec <= 0) return null; const m = Math.floor(sec / 60), s = sec % 60; return m > 0 ? `${m}m ${s}s` : `${s}s`; }
 
 export default function ActivityDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const aid = String(id);
-  const { data: a, isLoading } = useActivity(aid);
+  const { data: a, isLoading, isError, error, refetch } = useActivity(aid);
   const update = useUpdateActivity(aid);
   const del = useDeleteActivity();
   const timeline = useActivityTimeline(a?.subject_type, a?.subject_id);
@@ -55,7 +58,10 @@ export default function ActivityDetail() {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
         <ScreenHeader title="Activity" />
-        <View style={{ padding: spacing.lg }}><Skeleton width="100%" height={120} /><Skeleton width="100%" height={80} style={{ marginTop: spacing.md }} /></View>
+        {/* A deleted / out-of-scope entry (404) used to leave the skeleton up for good. */}
+        {isError || !isLoading ? <ErrorState message={(error as any)?.message ?? "This activity could not be loaded."} onRetry={() => refetch()} /> : (
+          <View style={{ padding: spacing.lg }}><Skeleton width="100%" height={120} /><Skeleton width="100%" height={80} style={{ marginTop: spacing.md }} /></View>
+        )}
       </View>
     );
   }
@@ -70,12 +76,17 @@ export default function ActivityDetail() {
     else if (a.subject_type === "lead" && a.subject_id) router.push(`/m/leads/${a.subject_id}` as any);
   };
 
+  // expectedNotes: the server refuses (409) when the notes changed since this
+  // screen read them (an after-call summary saved meanwhile), instead of this
+  // edit silently writing over them.
   const saveEdit = () => {
     update.mutate(
-      { notes: notesVal, status: outcomeVal || null },
-      { onSuccess: (saved) => { if (saved !== null) toast.success("Activity updated"); setEditOpen(false); } }
+      { notes: notesVal, status: outcomeVal || null, expectedNotes: a.notes ?? null },
+      { onSuccess: (saved) => { if (saved !== null) toast.success("Activity updated"); closeEdit(); } }
     );
   };
+  /** Closing without saving drops the unsaved edits (they showed as if saved). */
+  const closeEdit = () => { setEditOpen(false); setNotes(null); setOutcome(null); };
   const remove = () => {
     confirmDelete({ title: "Delete activity?", message: "Removes this log entry.", confirmLabel: "Delete" }, () => {
       del.mutate(aid, { onSuccess: () => { toast.success("Activity deleted"); router.back(); } });
@@ -98,7 +109,7 @@ export default function ActivityDetail() {
             <View style={[styles.kindIcon, { backgroundColor: toneColors(meta.tone).bg }]}><Feather name={asIcon(meta.icon)} size={18} color={toneColors(meta.tone).fg} /></View>
             <Pressable style={{ flex: 1 }} onPress={openClient}>
               <Text variant="body" style={{ fontWeight: fontWeight.semibold }} numberOfLines={1}>{a.subject_name ?? "—"}</Text>
-              <Text variant="caption" tone="muted">{a.subject_type ? titleCase(a.subject_type) : ""}{a.direction ? ` · ${titleCase(a.direction)}` : ""}</Text>
+              <Text variant="caption" tone="muted">{[a.subject_type ? titleCase(a.subject_type) : null, a.direction ? titleCase(a.direction) : null].filter(Boolean).join(" · ")}</Text>
             </Pressable>
             {a.status ? <StatusPill label={badge.label} tone={badge.tone} size="sm" /> : null}
           </View>
@@ -167,14 +178,16 @@ export default function ActivityDetail() {
       </Screen>
 
       {/* Edit sheet */}
-      <BottomSheet visible={editOpen} onClose={() => setEditOpen(false)} title="Edit activity">
-        <Text variant="label" tone="muted" style={{ marginBottom: spacing.xs }}>Outcome</Text>
-        <Segmented
-          options={ACTIVITY_OUTCOMES.slice(0, 4).map((o) => ({ key: o.value, label: o.label }))}
-          value={outcomeVal || "completed"}
+      <BottomSheet visible={editOpen} onClose={closeEdit} title="Edit activity">
+        {/* Every outcome, and "Not set" — it used to show "Completed" picked for
+            an entry with none (and then saved none), and could not show
+            Left voicemail / No-show / Failed at all. */}
+        <SelectField
+          label="Outcome"
+          value={outcomeVal}
+          options={[{ value: "", label: "— Not set —" }, ...ACTIVITY_OUTCOMES.map((o) => ({ value: o.value, label: o.label }))]}
           onChange={(v) => setOutcome(v)}
         />
-        <View style={{ height: spacing.lg }} />
         <TextField label="Discussion notes" value={notesVal} onChangeText={setNotes} multiline placeholder="What was discussed…" />
         <Pressable style={[styles.actBtn, { backgroundColor: palette.brand }]} onPress={saveEdit} disabled={update.isPending}>
           <Text style={styles.actTxt}>{update.isPending ? "Saving…" : "Save"}</Text>
@@ -202,7 +215,7 @@ function Meta({ icon, text }: { icon: any; text: string }) {
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Feather name={icon} size={12} color={palette.muted} /><Text variant="caption" tone="muted">{text}</Text></View>;
 }
 function SectionLabel({ text }: { text: string }) {
-  return <Text variant="caption" tone="faint" style={{ letterSpacing: 0.6, marginTop: spacing.xl, marginBottom: spacing.sm }}>{text}</Text>;
+  return <SectionHeading text={text} />;
 }
 
 const styles = StyleSheet.create({

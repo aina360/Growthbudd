@@ -20,7 +20,8 @@ import { ScreenHeader } from "../../../../src/components/ui/ScreenHeader";
 import { SearchBar } from "../../../../src/components/ui/SearchBar";
 import { BottomSheet } from "../../../../src/components/ui/BottomSheet";
 import { FAB } from "../../../../src/components/ui/FAB";
-import { ErrorState, PermissionDeniedState } from "../../../../src/components/states";
+import { PermissionDeniedState, EmptyState, SearchEmptyState } from "../../../../src/components/states";
+import { LoadError } from "../../../../src/features/investors/LoadError";
 import { useRiskRegister, useRiskCaps } from "../../../../src/features/risk-profiles/api";
 import { RISK_BUCKETS, parseRiskBucket, type RiskBucket } from "../../../../src/features/risk-profiles/rules";
 import { RiskRowCard } from "../../../../src/features/risk-profiles/RiskRowCard";
@@ -37,7 +38,7 @@ const EMPTY: Record<RiskBucket, string> = {
   awaiting: "No suggested profile is waiting for a client to confirm it.",
 };
 
-const n = (v: number) => v.toLocaleString("en-IN");
+const n = (v: unknown) => (Number(v) || 0).toLocaleString("en-IN");
 
 export default function RiskProfilesList() {
   const router = useRouter();
@@ -66,17 +67,17 @@ export default function RiskProfilesList() {
   const counts = book.counts;
   // "Send to all not profiled (N)" — the server's audience ignores a search.
   const notProfiledAll = book.notProfiledAll;
-  const rows = book.rows ?? [];
+  const rows = (book.rows ?? []).filter((r) => r && r.id);
 
   const header = (
     <View>
       <SearchBar value={search} onChangeText={setSearch} placeholder="Search client name or PAN…" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
         {combined ? (
-          <Chip label={tabs.map((k) => RISK_BUCKETS.find((b) => b.key === k)?.label).join(" + ")} count={tabs.reduce((s, k) => s + counts[k], 0)} selected />
+          <Chip label={tabs.map((k) => RISK_BUCKETS.find((b) => b.key === k)?.label).join(" + ")} count={tabs.reduce((s, k) => s + (Number(counts[k]) || 0), 0)} selected />
         ) : null}
         {RISK_BUCKETS.map((b) => (
-          <Chip key={b.key} label={b.label} count={counts[b.key]} selected={!combined && tabs[0] === b.key} onPress={() => setTabs([b.key])} />
+          <Chip key={b.key} label={b.label} count={Number(counts[b.key]) || 0} selected={!combined && tabs[0] === b.key} onPress={() => setTabs([b.key])} />
         ))}
       </ScrollView>
     </View>
@@ -96,7 +97,7 @@ export default function RiskProfilesList() {
     <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
       <ScreenHeader title="Risk Profiles" right={right} />
       {!book.loading && !book.canView ? <PermissionDeniedState /> : book.isError && !book.rows ? (
-        <ErrorState message={(book.error as any)?.message} onRetry={book.refetch} />
+        <LoadError error={book.error} onRetry={() => book.refetch()} />
       ) : book.loading ? (
         <View style={{ padding: spacing.lg }}>
           {progressLabel ? <Text variant="caption" tone="muted" style={{ marginBottom: spacing.sm }}>{progressLabel}</Text> : null}
@@ -116,9 +117,7 @@ export default function RiskProfilesList() {
           onEndReached={book.loadMore}
           onEndReachedThreshold={0.4}
           ListEmptyComponent={
-            <Text variant="body" tone="muted" style={{ textAlign: "center", marginTop: spacing["2xl"] }}>
-              {q ? `No client matching “${q}” in this list.` : combined ? "No client here." : EMPTY[tabs[0]]}
-            </Text>
+            q ? <SearchEmptyState query={q} /> : <EmptyState icon="shield" title={combined ? "No client here" : "All clear"} message={combined ? undefined : EMPTY[tabs[0]]} />
           }
           renderItem={({ item }) => <RiskRowCard r={item} onPress={() => router.push(`/m/risk-profiles/${item.id}` as any)} />}
         />
@@ -128,7 +127,7 @@ export default function RiskProfilesList() {
       <BottomSheet visible={menu} onClose={() => setMenu(false)} title="Risk profiles">
         <MenuRow icon="upload" label="Upload risk profile" onPress={() => { setMenu(false); router.push("/m/risk-profiles/upload" as any); }} />
         <MenuRow icon="users" label="Suggest from age" onPress={() => { setMenu(false); setByAge(true); }} />
-        <MenuRow icon="mail" label={`Send link to all not profiled (${n(notProfiledAll)})`} disabled={notProfiledAll === 0} onPress={() => { setMenu(false); setBulkSend(true); }} />
+        <MenuRow icon="mail" label={`Send link to all not profiled (${n(notProfiledAll)})`} disabled={!Number(notProfiledAll)} onPress={() => { setMenu(false); setBulkSend(true); }} />
       </BottomSheet>
       <BulkSendSheet visible={bulkSend} onClose={() => setBulkSend(false)} />
       <SuggestByAgeSheet visible={byAge} onClose={() => setByAge(false)} />

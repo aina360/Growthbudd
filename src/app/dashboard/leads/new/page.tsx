@@ -305,7 +305,7 @@ export default function NewLeadPage() {
                       </div>
                     </div>
                     <Link
-                      href={`/dashboard/investors/${m.id}?opportunity=new${form.interestProducts[0] ? `&product=${fromLeadProduct(form.interestProducts[0])}` : ""}#opportunities`}
+                      href={`/dashboard/investors/${m.id}?opportunity=new&from=enquiry${form.interestProducts[0] ? `&product=${fromLeadProduct(form.interestProducts[0])}` : ""}#opportunities`}
                       className="btn-primary !px-2.5 !py-1 text-xs whitespace-nowrap"
                     >
                       Start opportunity

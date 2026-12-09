@@ -32,6 +32,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { formatDate } from "@/lib/format";
+import { isDateOnly, momentLabel } from "@/lib/tasks/due-label";
 import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { findAtRiskSips, type AtRiskSip } from "@/lib/finance/sip-defense";
@@ -487,7 +488,7 @@ export type WorkItem = {
   /** ISO date or timestamp the action falls due. */
   due: string | null;
   hasTime: boolean;
-  /** "3 days overdue" · "11:30 AM" · "Today" · "Tomorrow 10:00 AM" — formatted here, in India time. */
+  /** "3 days overdue" · "11:30 AM" · "Reminder 4 Dec, 10:00 AM" · "Today" — formatted here, in India time. */
   dueText: string;
   bucket: "overdue" | "today" | "tomorrow";
   daysOverdue: number;
@@ -525,7 +526,7 @@ export async function loadWorklist(
 
   const meetings = (await tx.execute(sql`
     SELECT m.id, m.meeting_date AS due, m.category AS mcat, m.meeting_type, m.status, m.subject,
-           i.id AS client_id, COALESCE(i.name, l.name, m.subject, 'Untitled') AS client,
+           i.id AS client_id, COALESCE(i.name, l.name, m.with_name, m.subject, 'Untitled') AS client,
            upper(NULLIF(btrim(i.client_category), '')) AS category, i.aum::numeric AS aum,
            COALESCE(i.phone, l.phone) AS phone, COALESCE(i.email, l.email) AS email,
            COALESCE(i.last_contact_at, l.last_contact_at) AS last_touch, l.id AS lead_id
@@ -580,7 +581,7 @@ export async function loadWorklist(
   const own = sql`i.id IN ${clientIds({ ...w.scope, filter: undefined })}`;
   const ownLead = sql`(lt.id IS NOT NULL AND ${leadsMatch(w, "lt")})`;
   const tasks = (await tx.execute(sql`
-    SELECT tk.id, tk.title, tk.type, tk.priority, tk.status, tk.due_at AS due, tk.sla_due_at,
+    SELECT tk.id, tk.title, tk.type, tk.priority, tk.status, tk.due_at AS due, tk.sla_due_at, tk.remind_at,
            COALESCE(i.name, lt.name)                                                  AS client,
            CASE WHEN ${own} THEN i.id END                                             AS client_id,
            CASE WHEN ${own} THEN upper(NULLIF(btrim(i.client_category), '')) END      AS category,
@@ -650,9 +651,12 @@ export async function loadWorklist(
   const base = (x: Row, kind: WorkKind, activity: WorkItem["activity"], id: string, due: string | null, hasTime: boolean) => {
     const bucket = bucketOf(due);
     const daysOverdue = bucket === "overdue" && due ? daysBetween(due, w.today) : 0;
-    const clock = hasTime && due && hasClock(due) ? timeIST(due) : null;
+    // A date picked without a time has no clock to print; a task shows its reminder instead.
+    const dateOnly = kind !== "meeting" && isDateOnly(due);
+    const clock = hasTime && due && !dateOnly && hasClock(due) ? timeIST(due) : null;
+    const reminder = dateOnly && x.remind_at ? `Reminder ${momentLabel(String(x.remind_at))}` : null;
     const dueText = bucket === "overdue" ? `${daysOverdue} day${daysOverdue === 1 ? "" : "s"} overdue`
-      : bucket === "today" ? clock ?? "Today" : clock ? `Tomorrow ${clock}` : "Tomorrow";
+      : bucket === "today" ? clock ?? reminder ?? "Today" : clock ? `Tomorrow ${clock}` : reminder ?? "Tomorrow";
     return {
       key: `${kind}:${id}`, kind, activity,
       clientId: str(x.client_id), leadId: str(x.lead_id),
@@ -788,6 +792,8 @@ export type UpcomingItem = {
   key: string;
   date: string;
   time: string | null;
+  /** A task due on a date with no time: the reminder set on it, shown where the time would be. */
+  remindAt: string | null;
   kind: "meeting" | "review" | "follow_up" | "task" | "renewal" | "occasion";
   title: string;
   client: string | null;
@@ -803,36 +809,36 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
     SELECT * FROM (
       SELECT 'meeting' AS kind, m.id::text AS id, m.meeting_date AS at, true AS timed,
              CASE WHEN m.category = 'review' THEN 'Review meeting' ELSE COALESCE(NULLIF(m.subject, ''), 'Meeting') END AS title,
-             COALESCE(i.name, l.name) AS client, i.id::text AS client_id
+             COALESCE(i.name, l.name, m.with_name) AS client, i.id::text AS client_id, NULL::timestamptz AS remind
         FROM review_meetings m
         LEFT JOIN investors i ON i.id = m.investor_id LEFT JOIN leads l ON l.id = m.lead_id
        WHERE (${staffMatch("rm_id", w, "m")} OR ${attendeeIsAnyUser(w.staff)}) AND m.status IN (${UPCOMING})
          AND m.meeting_date >= ${w.today}::date AND m.meeting_date < (${end}::date + 1)
       UNION ALL
-      SELECT 'review', i.id::text, i.next_review_at, false, 'Review due', i.name, i.id::text
+      SELECT 'review', i.id::text, i.next_review_at, false, 'Review due', i.name, i.id::text, NULL::timestamptz
         FROM investors i
        WHERE ${clientsWhereOn("i", w.scope)} AND i.next_review_at::date BETWEEN ${w.today}::date AND ${end}::date
       UNION ALL
-      SELECT 'follow_up', l.id::text, l.next_follow_up_at, true, 'Lead follow-up', l.name, NULL
+      SELECT 'follow_up', l.id::text, l.next_follow_up_at, true, 'Lead follow-up', l.name, NULL, NULL::timestamptz
         FROM leads l
        WHERE ${leadsMatch(w, "l")} AND l.converted_investor_id IS NULL
          AND lower(btrim(COALESCE(l.stage,''))) NOT IN (${CLOSED_LEAD})
          AND l.next_follow_up_at::date BETWEEN ${w.today}::date AND ${end}::date
       UNION ALL
-      SELECT 'follow_up', x.subject_id::text, x.next_followup_at, true, COALESCE(NULLIF(x.subject, ''), 'Client follow-up'), i.name, i.id::text
+      SELECT 'follow_up', x.subject_id::text, x.next_followup_at, true, COALESCE(NULLIF(x.subject, ''), 'Client follow-up'), i.name, i.id::text, NULL::timestamptz
         FROM (SELECT DISTINCT ON (a.subject_id) a.subject_id, a.subject, a.next_followup_at FROM activities a
                WHERE a.subject_type = 'investor' AND ${staffMatch("owner_user_id", w, "a")} AND a.subject_id IN ${MINE}
                ORDER BY a.subject_id, a.occurred_at DESC) x
         JOIN investors i ON i.id = x.subject_id
        WHERE x.next_followup_at::date BETWEEN ${w.today}::date AND ${end}::date
       UNION ALL
-      SELECT 'task', tk.id::text, tk.due_at, true, tk.title, i.name, i.id::text
+      SELECT 'task', tk.id::text, tk.due_at, true, tk.title, i.name, i.id::text, tk.remind_at
         FROM tasks tk LEFT JOIN investors i ON i.id = ${taskInvestor("tk")}
        WHERE ${staffMatch("assignee_id", w, "tk")} AND tk.deleted_at IS NULL AND tk.status NOT IN (${DEAD_TASK})
          AND tk.due_at::date BETWEEN ${w.today}::date AND ${end}::date
       UNION ALL
       SELECT 'renewal', p.id::text, p.next_premium_due_date::timestamp, false,
-             'Premium due' || COALESCE(' — ' || p.insurer, ''), i.name, i.id::text
+             'Premium due' || COALESCE(' — ' || p.insurer, ''), i.name, i.id::text, NULL::timestamptz
         FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
        WHERE p.investor_id IN ${MINE} AND p.status = 'active'
          AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${end}::date
@@ -867,7 +873,8 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
     return {
       key: `${kind}:${r.id}:${at}`,
       date: localDate(at),
-      time: r.timed === true && hasClock(at) ? timeIST(at) : null,
+      time: r.timed === true && !(kind !== "meeting" && isDateOnly(at)) && hasClock(at) ? timeIST(at) : null,
+      remindAt: kind === "task" && isDateOnly(at) ? str(r.remind) : null,
       kind,
       title: String(r.title ?? ""),
       client: str(r.client),
@@ -881,6 +888,7 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
       key: `occasion:${o.id}:${o.kind}`,
       date: String(o.next_on).slice(0, 10),
       time: null,
+      remindAt: null,
       kind: "occasion",
       title: String(o.kind),
       client: str(o.name),

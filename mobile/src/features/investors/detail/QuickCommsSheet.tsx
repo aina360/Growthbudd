@@ -22,6 +22,8 @@ import { asIcon } from "../../../lib/icons";
 
 interface TVar { key: string; type: string; required?: boolean }
 interface Template { id: string; key: string; channel: string; name: string; description?: string; category?: string; variables?: TVar[] }
+/** A template's declared variables — a list of { key }; anything else is none. */
+const varsOf = (t: Template | null): TVar[] => (Array.isArray(t?.variables) ? t!.variables.filter((v) => v && typeof v.key === "string") : []);
 const chIcon = (c: string) => (c === "whatsapp" ? "message-circle" : c === "email" ? "mail" : "message-square");
 
 export function QuickCommsSheet({
@@ -38,9 +40,10 @@ export function QuickCommsSheet({
   const [selected, setSelected] = useState<Template | null>(null);
   const [vars, setVars] = useState<Record<string, any>>({});
 
-  const templates: Template[] = Array.isArray(data) ? data : data?.templates ?? [];
+  const raw = Array.isArray(data) ? data : data?.templates;
+  const templates: Template[] = (Array.isArray(raw) ? raw : []).filter((t: any) => t && (t.id || t.key));
   const missingRequired = useMemo(
-    () => (selected?.variables ?? []).some((v) => v.required && !String(vars[v.key] ?? "").trim()),
+    () => varsOf(selected).some((v) => v.required && !String(vars[v.key] ?? "").trim()),
     [selected, vars]
   );
 
@@ -49,7 +52,7 @@ export function QuickCommsSheet({
   const pick = (t: Template) => {
     setSelected(t);
     const init: Record<string, any> = {};
-    (t.variables ?? []).forEach((v) => { init[v.key] = v.type === "boolean" ? false : ""; });
+    varsOf(t).forEach((v) => { init[v.key] = v.type === "boolean" ? false : ""; });
     setVars(init);
   };
   const send = () => {
@@ -82,7 +85,7 @@ export function QuickCommsSheet({
             <Pressable key={t.id ?? t.key} style={styles.tRow} onPress={() => pick(t)}>
               <Feather name={asIcon(chIcon(t.channel))} size={16} color={palette.brand} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{t.name}</Text>
+                <Text style={{ fontWeight: fontWeight.medium }} numberOfLines={1}>{t.name || t.key}</Text>
                 <Text variant="caption" tone="muted" numberOfLines={1}>{[titleCase(t.channel), titleCase(t.category)].filter(Boolean).join(" · ")}</Text>
               </View>
               <Feather name="chevron-right" size={18} color={palette.faint} />
@@ -91,13 +94,13 @@ export function QuickCommsSheet({
         ) : (
           <View>
             <Pressable onPress={() => setSelected(null)} style={styles.back}><Feather name="chevron-left" size={16} color={palette.brand} /><Text variant="caption" style={{ color: palette.brand }}>All templates</Text></Pressable>
-            {(selected.variables ?? []).length === 0 ? (
+            {varsOf(selected).length === 0 ? (
               <Text variant="caption" tone="muted" style={{ marginBottom: spacing.md }}>No variables — ready to send.</Text>
-            ) : (selected.variables ?? []).map((v) => (
+            ) : varsOf(selected).map((v) => (
               <VarInput key={v.key} v={v} value={vars[v.key]} onChange={(val) => setVars((s) => ({ ...s, [v.key]: val }))} />
             ))}
             <View style={{ height: spacing.md }} />
-            <Button label={`Send ${titleCase(selected.channel)}`} full loading={dispatch.isPending} disabled={missingRequired} onPress={send} icon={<Feather name="send" size={15} color="#fff" />} />
+            <Button label={`Send ${titleCase(selected.channel)}`} full loading={dispatch.isPending} disabled={missingRequired} onPress={send} icon={<Feather name="send" size={15} color={palette.white} />} />
             {dispatch.isError || notSent ? <Text variant="caption" style={{ color: palette.danger, marginTop: spacing.sm }}>{notSent ?? (dispatch.error as any)?.message ?? "Send failed."}</Text> : null}
           </View>
         )}

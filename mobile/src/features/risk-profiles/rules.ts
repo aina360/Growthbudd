@@ -225,6 +225,8 @@ export function indiaToday(now = new Date()): string {
 /** "very_aggressive" → "Very aggressive"; a firm's own category passes through readable. */
 export function categoryLabel(c: string | null | undefined): string {
   if (!c) return "—";
+  // App-side: a category in another shape is shown, never thrown on.
+  if (typeof c !== "string") c = String(c);
   return CATEGORY_LABEL[c as RiskCategory] ?? c.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase());
 }
 

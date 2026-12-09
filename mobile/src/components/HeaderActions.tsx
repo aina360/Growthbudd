@@ -8,17 +8,24 @@
 import React, { useState } from "react";
 import { View, Pressable, Text, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { palette, TOUCH_MIN } from "../theme/tokens";
 import { HeaderProfileButton } from "./HeaderProfileButton";
 import { NotificationsSheet } from "../features/notifications/NotificationsSheet";
-import { useNotifications, isUnread } from "../features/notifications/api";
+import { useNotifications, unreadCount } from "../features/notifications/api";
+import { BirthdaysSheet, useAnniversaries } from "../features/birthdays/BirthdaysSheet";
+import { useBirthdays } from "../features/birthdays/api";
 
-export function HeaderActions() {
+export function HeaderActions({ onBrand = false }: { onBrand?: boolean } = {}) {
   const router = useRouter();
+  const ink = onBrand ? palette.white : palette.ink;
   const { data } = useNotifications();
-  const unread = (data?.notifications ?? []).filter(isUnread).length;
+  const unread = unreadCount(data);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [bdayOpen, setBdayOpen] = useState(false);
+  const bdays = useBirthdays();
+  const annivToday = useAnniversaries().filter((t) => t.days_until === 0).length;
+  const bdayToday = (bdays.data?.today.length ?? 0) + annivToday;
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       <Pressable
@@ -28,7 +35,21 @@ export function HeaderActions() {
         accessibilityLabel="Search"
         style={styles.btn}
       >
-        <Feather name="search" size={20} color={palette.ink} />
+        <Feather name="search" size={20} color={ink} />
+      </Pressable>
+      <Pressable
+        onPress={() => setBdayOpen(true)}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={bdayToday ? `Birthdays and anniversaries, ${bdayToday} today` : "Birthdays and anniversaries"}
+        style={styles.btn}
+      >
+        <MaterialCommunityIcons name="cake-variant-outline" size={22} color={ink} />
+        {bdayToday > 0 ? (
+          <View style={[styles.badge, onBrand ? { backgroundColor: palette.white } : { backgroundColor: palette.brand }]}>
+            <Text style={[styles.badgeTxt, onBrand && { color: palette.brand }]} allowFontScaling={false}>{bdayToday > 9 ? "9+" : bdayToday}</Text>
+          </View>
+        ) : null}
       </Pressable>
       <Pressable
         onPress={() => setNotifOpen(true)}
@@ -37,15 +58,17 @@ export function HeaderActions() {
         accessibilityLabel={unread ? `Notifications, ${unread} unread` : "Notifications"}
         style={styles.btn}
       >
-        <Feather name="bell" size={20} color={palette.ink} />
+        <Feather name="bell" size={20} color={ink} />
         {unread > 0 ? (
           <View style={styles.badge}>
-            <Text style={styles.badgeTxt}>{unread > 9 ? "9+" : unread}</Text>
+            {/* A fixed 16px bubble: its digits must not grow with the font setting. */}
+            <Text style={styles.badgeTxt} allowFontScaling={false}>{unread > 9 ? "9+" : unread}</Text>
           </View>
         ) : null}
       </Pressable>
-      <HeaderProfileButton />
+      <HeaderProfileButton onBrand={onBrand} />
       <NotificationsSheet visible={notifOpen} onClose={() => setNotifOpen(false)} />
+      <BirthdaysSheet visible={bdayOpen} onClose={() => setBdayOpen(false)} />
     </View>
   );
 }

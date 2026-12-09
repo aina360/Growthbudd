@@ -26,6 +26,7 @@ type Doc = {
   tags: string[];
   clientUploaded: boolean;
   createdAt: string;
+  uploaderName?: string | null;
 };
 
 function fmtSize(b?: string | null): string {
@@ -55,6 +56,14 @@ export function InvestorDocumentsSection({ investorId, investorName, investorPho
   // Resolved in an effect because `window` isn't available during SSR.
   const [native, setNative] = useState(false);
   useEffect(() => setNative(isNativeApp()), []);
+  // attachmentsTable: the Zoho layout — File name · Attached by · Date · Size.
+  const [asTable, setAsTable] = useState(false);
+  useEffect(() => {
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setAsTable(j?.license?.featureFlags?.attachmentsTable === true))
+      .catch(() => {});
+  }, []);
 
   // ── KYC completeness (received vs required for the client type) ──
   type CompItem = { key: string; label: string; required: boolean; received: boolean };
@@ -540,6 +549,7 @@ export function InvestorDocumentsSection({ investorId, investorName, investorPho
               onView={view}
               onDownload={download}
               onDelete={(id) => setConfirmId(id)}
+              asTable={asTable}
             />
           )}
           <DocGroup
@@ -551,6 +561,7 @@ export function InvestorDocumentsSection({ investorId, investorName, investorPho
             onView={view}
             onDownload={download}
             onDelete={(id) => setConfirmId(id)}
+            asTable={asTable}
           />
         </div>
       )}
@@ -580,7 +591,9 @@ function DocGroup({
   onView,
   onDownload,
   onDelete,
+  asTable = false,
 }: {
+  asTable?: boolean;
   title: string;
   icon: any;
   docs: Doc[];
@@ -607,8 +620,47 @@ function DocGroup({
         <div className="overflow-hidden pb-0.5">
           {emptyHint ? (
             <div className="text-xs text-muted-foreground/70 px-1 py-2">{emptyHint}</div>
+          ) : asTable ? (
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className="text-left px-3 py-2 font-medium">File name</th>
+                    <th className="text-left px-3 py-2 font-medium">Type</th>
+                    <th className="text-left px-3 py-2 font-medium">Attached by</th>
+                    <th className="text-left px-3 py-2 font-medium">Date</th>
+                    <th className="text-right px-3 py-2 font-medium">Size</th>
+                    <th className="relative px-3 py-2"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {docs.map((d) => (
+                    <tr key={d.id}>
+                      <td className="px-3 py-2 max-w-xs">
+                        <button type="button" onClick={() => onView(d)} className="block truncate text-left font-medium text-brand-cyan-deep hover:underline" title={d.name}>
+                          {d.name}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2 text-xs capitalize whitespace-nowrap">{d.category === "kyd" ? "KYC" : d.category.replace(/_/g, " ")}</td>
+                      <td className="px-3 py-2 text-xs whitespace-nowrap">{d.clientUploaded ? "Client" : d.uploaderName ?? "—"}</td>
+                      <td className="px-3 py-2 text-xs whitespace-nowrap">{fmtDate(d.createdAt) || "—"}</td>
+                      <td className="px-3 py-2 text-xs text-right whitespace-nowrap tabular-nums">{fmtSize(d.sizeBytes) || "—"}</td>
+                      <td className="px-1 py-1 text-right whitespace-nowrap">
+                        <button type="button" onClick={() => onDownload(d)} disabled={busyId === d.id} className="btn-icon text-muted-foreground hover:text-foreground" aria-label="Download">
+                          {busyId === d.id ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                        </button>
+                        <button type="button" onClick={() => onDelete(d.id)} disabled={busyId === d.id} className="btn-icon text-muted-foreground hover:text-rose-600" aria-label="Delete">
+                          <Trash2 className="size-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
+
           {docs.map((d) => (
             <li key={d.id} className="flex items-center gap-3 px-3 py-2.5 hover:bg-brand-cyan-light/20 transition-colors">
               <FileText className="size-4 text-muted-foreground shrink-0" />

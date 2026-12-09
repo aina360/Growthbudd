@@ -85,12 +85,15 @@ export const reviewMeetings = pgTable(
     id,
     tenantId,
     /**
-     * Subject of the meeting — exactly one of investorId / leadId is set.
-     * MFDs frequently meet leads pre-conversion (discovery, proposal review),
-     * so we accept either. A DB CHECK constraint enforces XOR.
+     * Subject of the meeting — one of investorId / leadId, or neither with
+     * `withName` for someone outside the CRM. MFDs frequently meet leads
+     * pre-conversion (discovery, proposal review), so we accept either. A DB
+     * CHECK constraint enforces it (0313).
      */
     investorId: uuid("investor_id"),
     leadId: uuid("lead_id"),
+    /** "Other": who the meeting is with, typed — not a client, lead or family. */
+    withName: text("with_name"),
     /** Family-level review (when set, investorId points at the primary). */
     familyId: uuid("family_id"),
     rmId: uuid("rm_id"),

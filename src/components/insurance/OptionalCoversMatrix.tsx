@@ -13,59 +13,11 @@ import { Plus, Trash2, X } from "lucide-react";
  * shape and the table renders whatever covers the document had.
  */
 
+import {
+  coverCell as cell, coverColumns, coverRowMember as memberOf, normalizeCovers as normalize,
+} from "@/lib/insurance/optional-covers";
+
 type Row = Record<string, any>;
-
-const MEMBER_KEYS = new Set(["member", "memberName"]);
-const cell = (v: any): string => (v == null ? "" : typeof v === "object" ? String(v.value ?? "") : String(v));
-const memberOf = (r: Row) => cell(r.member ?? r.memberName);
-
-const LONG_VALUE_KEYS = ["sumInsured", "sum_insured", "value", "amount"];
-
-function coverColumns(rows: Row[]): string[] {
-  const seen: string[] = [];
-  for (const r of rows) for (const k of Object.keys(r)) if (!MEMBER_KEYS.has(k) && !seen.includes(k)) seen.push(k);
-  return seen;
-}
-
-/**
- * Accept BOTH shapes and always present the member×cover matrix:
- *   - matrix already: { member, [coverName]: value }  → used as-is
- *   - long format: { cover, member|memberName, sumInsured, notes }  → pivoted so
- *     each cover becomes a column and each member a row. A member cell that
- *     lists several people ("1. Harshad 2. Neha 3. Keval") is split into rows.
- */
-function normalize(rows: Row[]): Row[] {
-  if (!rows.length) return rows;
-  const looksLong = rows.every((r) => "cover" in r || "Cover" in r);
-  if (!looksLong) return rows;
-
-  const order: string[] = [];
-  const byMember: Record<string, Row> = {};
-  for (const r of rows) {
-    const coverName = cell(r.cover ?? r.Cover) || "Cover";
-    const valueKey = LONG_VALUE_KEYS.find((k) => k in r);
-    const value = valueKey ? cell(r[valueKey]) : "";
-    const raw = memberOf(r);
-    const members = raw
-      .split(/\s*\d+[.)]\s*|\s*[,;/]\s*|\s*\n\s*/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const list = members.length ? members : [raw || "All members"];
-    for (const m of list) {
-      if (!byMember[m]) { byMember[m] = { member: m }; order.push(m); }
-      byMember[m][coverName] = value;
-    }
-  }
-  // Ensure every member row carries every cover key (blank where absent).
-  const covers = order.length ? Object.keys(byMember[order[0]]).filter((k) => !MEMBER_KEYS.has(k)) : [];
-  const allCovers = new Set<string>(covers);
-  for (const m of order) for (const k of Object.keys(byMember[m])) if (!MEMBER_KEYS.has(k)) allCovers.add(k);
-  return order.map((m) => {
-    const row: Row = { member: m };
-    for (const c of allCovers) row[c] = byMember[m][c] ?? "";
-    return row;
-  });
-}
 
 export function OptionalCoversMatrix({ rows: rawRows, onChange }: { rows: Row[]; onChange: (rows: Row[]) => void }) {
   const rows = normalize(rawRows);

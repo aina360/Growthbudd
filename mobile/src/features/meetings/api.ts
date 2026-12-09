@@ -13,6 +13,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Tone } from "../../theme";
+import { normalizeMeeting, normalizeMeetingList, normalizeMeetingTeam } from "./normalize";
 
 export interface Meeting {
   id: string;
@@ -45,7 +46,7 @@ export interface Meeting {
   investor_pan?: string | null;
   rm_name?: string | null;
   subject_name?: string | null;
-  subject_kind?: "client" | "lead" | null;
+  subject_kind?: "client" | "lead" | "other" | null;
   prep?: any | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -87,6 +88,8 @@ export function useMeetings(filters: MeetingFilters = {}) {
         meeting_to: filters.meeting_to || undefined,
         sort: filters.sort || undefined,
       }),
+    // Raw SQL rows (and any older persisted cache) are made safe to render here.
+    select: normalizeMeetingList,
   });
 }
 
@@ -95,6 +98,7 @@ export function useMeeting(id?: string) {
     queryKey: ["meeting", id],
     enabled: !!id,
     queryFn: () => api.get<Meeting>(`/api/review-meetings/${id}`),
+    select: normalizeMeeting,
     staleTime: 15_000,
   });
 }
@@ -102,6 +106,9 @@ export function useMeeting(id?: string) {
 function invalidateMeeting(qc: ReturnType<typeof useQueryClient>, id: string) {
   qc.invalidateQueries({ queryKey: ["meeting", id] });
   qc.invalidateQueries({ queryKey: ["meetings"] });
+  // Action items are tasks and a move shifts the calendar.
+  qc.invalidateQueries({ queryKey: ["calendar"] });
+  qc.invalidateQueries({ queryKey: ["tasks"] });
 }
 
 /** PATCH a meeting — status / notes / discussion / action items / attendees /
@@ -114,16 +121,41 @@ export function useUpdateMeeting(id: string) {
   });
 }
 
-/** Cancel a meeting (status → cancelled). */
+/** Cancel a meeting (status → cancelled; its T-1 reminder task goes with it). */
 export function useCancelMeeting(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.del(`/api/review-meetings/${id}`),
-    onSuccess: () => invalidateMeeting(qc, id),
+    onSuccess: () => { invalidateMeeting(qc, id); invalidateAround(qc); },
   });
 }
 
+/**
+ * Cancel whichever meeting is passed — for a list, where the row is chosen in a
+ * sheet that closes first. (useCancelMeeting(rowId) read the id at render, so
+ * by the time the confirm fired the sheet had closed, the id was "" and the
+ * DELETE went to /api/review-meetings/.)
+ */
+export function useCancelMeetingById() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/review-meetings/${id}`),
+    onSuccess: (_r, id) => { invalidateMeeting(qc, id); invalidateAround(qc); },
+  });
+}
+
+/** Its reminder task counts on the task KPIs, and Home shows the day's meetings. */
+function invalidateAround(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of ["task-kpis", "command-center"]) qc.invalidateQueries({ queryKey: [key] });
+}
+
+/** May this viewer cancel the meeting? DELETE is the owner's (its RM) or a manage.all user's — an attendee may edit, not cancel. */
+export const canCancelMeeting = (m: Pick<Meeting, "rm_id"> | null | undefined, myId: string | null | undefined, manageAll: boolean) =>
+  manageAll || (!!m && !!myId && m.rm_id === myId);
+
 // ── Enums (mirror src/db/schema/review_meetings.ts) ──
+/** Every value a meeting can carry (filters, the board's columns). What a
+ *  person may PICK is narrower — status-choices.ts (CRM 2026-12-02). */
 export const MEETING_STATUSES = ["scheduled", "confirmed", "in_progress", "completed", "rescheduled", "cancelled", "no_show"];
 
 export const MEETING_MODES = ["office", "client_place", "online", "phone"];
@@ -174,7 +206,9 @@ export function useAttendeeSearch(q: string) {
   const term = q.trim();
   return useQuery({
     queryKey: ["attendee-search", term],
-    queryFn: () => api.get<{ hits: AttendeeHit[] }>("/api/review-meetings/attendee-search", { q: term }).then((r) => r.hits ?? []),
+    queryFn: () => api.get<{ hits: AttendeeHit[] }>("/api/review-meetings/attendee-search", { q: term })
+      .then((r) => (Array.isArray(r?.hits) ? r.hits : []).filter((h) => h && typeof h.id === "string" && (h.kind === "client" || h.kind === "lead" || h.kind === "user"))
+        .map((h) => ({ ...h, name: typeof h.name === "string" && h.name.trim() ? h.name : "—", detail: typeof h.detail === "string" ? h.detail : null }))),
     enabled: term.length >= 2,
     staleTime: 30_000,
     placeholderData: (prev) => prev,
@@ -186,6 +220,7 @@ export function useMeetingTeam() {
   return useQuery({
     queryKey: ["meeting-team"],
     queryFn: () => api.get<{ team: { id: string; name: string }[]; me: string }>("/api/review-meetings/team"),
+    select: normalizeMeetingTeam,
     staleTime: 5 * 60_000,
   });
 }

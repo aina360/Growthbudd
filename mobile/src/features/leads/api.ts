@@ -4,10 +4,11 @@
  * convert-to-client, edit (via the form engine's PATCH), delete.
  */
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { queuedPost } from "../../lib/offlineQueue";
 import type { Tone } from "../../theme";
+import { normalizeLead, normalizeLeadFull, normalizeLeadPage } from "./normalize";
 
 export interface Lead {
   id: string;
@@ -61,33 +62,72 @@ export interface LeadFilters {
   new_week?: string;
 }
 
-export function useLeads(filters: LeadFilters) {
+/** The query string GET /api/leads reads, from the screen's filters. */
+function leadParams(filters: LeadFilters) {
+  return {
+    q: filters.q || undefined,
+    stage: filters.stage || undefined,
+    source: filters.source || undefined,
+    owner: filters.owner || undefined,
+    created_from: filters.created_from || undefined,
+    created_to: filters.created_to || undefined,
+    sort: filters.sort || undefined,
+    dir: filters.dir || undefined,
+    mine: filters.mine || undefined,
+    unassigned: filters.unassigned || undefined,
+    hot: filters.hot || undefined,
+    stuck: filters.stuck || undefined,
+    followup_today: filters.followup_today || undefined,
+    followup_overdue: filters.followup_overdue || undefined,
+    new_week: filters.new_week || undefined,
+  };
+}
+
+interface LeadPage { leads: Lead[]; total: number; page?: number; limit?: number }
+
+/** The most one request may ask for (the server's cap): the board loads this many. */
+export const LEAD_BOARD_CAP = 400;
+export const LEAD_PAGE_SIZE = 50;
+
+/** One capped read — the Board view (a column board cannot page). */
+export function useLeads(filters: LeadFilters, opts: { enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: ["leads", filters],
-    queryFn: () =>
-      api.get<{ leads: Lead[]; total: number }>("/api/leads", {
-        q: filters.q || undefined,
-        stage: filters.stage || undefined,
-        source: filters.source || undefined,
-        owner: filters.owner || undefined,
-        created_from: filters.created_from || undefined,
-        created_to: filters.created_to || undefined,
-        sort: filters.sort || undefined,
-        dir: filters.dir || undefined,
-        mine: filters.mine || undefined,
-        unassigned: filters.unassigned || undefined,
-        hot: filters.hot || undefined,
-        stuck: filters.stuck || undefined,
-        followup_today: filters.followup_today || undefined,
-        followup_overdue: filters.followup_overdue || undefined,
-        new_week: filters.new_week || undefined,
-        limit: 400,
-      }),
+    queryKey: ["leads", "board", filters],
+    enabled: opts.enabled ?? true,
+    queryFn: () => api.get<unknown>("/api/leads", { ...leadParams(filters), limit: LEAD_BOARD_CAP }).then(normalizeLeadPage),
   });
 }
 
+/** The List view: page after page, as the list scrolls (GET /api/leads ?page&limit). */
+export function useLeadsPaged(filters: LeadFilters, opts: { enabled?: boolean } = {}) {
+  return useInfiniteQuery({
+    queryKey: ["leads", "list", filters],
+    enabled: opts.enabled ?? true,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api.get<unknown>("/api/leads", { ...leadParams(filters), page: pageParam, limit: LEAD_PAGE_SIZE }).then(normalizeLeadPage),
+    getNextPageParam: (last, all, lastParam) => nextLeadPage(last, all, lastParam),
+  });
+}
+
+/** The page after this one, or undefined once every lead the total counts is in (or a page came back empty). */
+export function nextLeadPage(last: LeadPage, all: LeadPage[], lastParam: number): number | undefined {
+  if (!last?.leads?.length) return undefined;
+  const loaded = all.reduce((n, p) => n + (p?.leads?.length ?? 0), 0);
+  return loaded < (last.total ?? 0) ? lastParam + 1 : undefined;
+}
+
+/** The pages as one list. A lead can shift between pages while they load (the
+ *  order is by score), so a repeat is dropped rather than drawn twice. */
+export function flattenLeads(data?: { pages: LeadPage[] }): { leads: Lead[]; total: number } {
+  if (!data?.pages?.length) return { leads: [], total: 0 };
+  const seen = new Set<string>();
+  const leads: Lead[] = [];
+  for (const p of data.pages) for (const l of p?.leads ?? []) if (l?.id && !seen.has(l.id)) { seen.add(l.id); leads.push(l); }
+  return { leads, total: data.pages[data.pages.length - 1]?.total ?? data.pages[0]?.total ?? 0 };
+}
+
 export function useLead(id?: string) {
-  return useQuery({ queryKey: ["lead", id], enabled: !!id, queryFn: () => api.get<Lead>(`/api/leads/${id}`) });
+  return useQuery({ queryKey: ["lead", id], enabled: !!id, queryFn: () => api.get<unknown>(`/api/leads/${id}`).then(normalizeLead) });
 }
 
 /** The bundled detail payload (lead + owner + tasks + comms + risk + proposal + stats). */
@@ -95,7 +135,7 @@ export function useLeadFull(id?: string) {
   return useQuery({
     queryKey: ["lead-full", id],
     enabled: !!id,
-    queryFn: () => api.get<any>(`/api/leads/${id}/full`),
+    queryFn: () => api.get<unknown>(`/api/leads/${id}/full`).then(normalizeLeadFull),
     staleTime: 20_000,
   });
 }
@@ -135,7 +175,11 @@ export function useDeleteLead() {
 // ── Stages: the CRM's Leads pipeline (src/lib/leads/stages.ts LEAD_PIPELINE) ──
 // Seven columns. The call-loop stages (call back later / not connected / contact
 // in future) live in Contacted and show as a TAG, and a tentative meeting lives
-// in Meeting Scheduled — exactly as on the web board. Legacy values fold in.
+// in Meeting Scheduled — exactly as on the web board. Legacy values fold in:
+// the web adds every LEAD_STAGE_ALIASES value (lib/leads/normalize) that folds
+// onto a member, so "proposal_shared" sits in Proposal Sent and
+// "risk_profiled" in Meeting Done there too — without them such a lead got a
+// stray column of its own here and slipped past the stage filter.
 export interface LeadColumn { key: string; label: string; tone: Tone; members: readonly string[] }
 export const LEAD_STAGES: LeadColumn[] = [
   { key: "new", label: "New", tone: "info", members: ["new"] },
@@ -143,11 +187,34 @@ export const LEAD_STAGES: LeadColumn[] = [
     members: ["call_done", "call_back_later", "call_not_connected", "contact_in_future", "contacted", "first_call_pending", "follow_up"] },
   { key: "meeting_scheduled", label: "Meeting Scheduled", tone: "warning",
     members: ["meeting_scheduled", "meeting_pending", "appointment_scheduled", "qualified"] },
-  { key: "meeting_done", label: "Meeting Done", tone: "violet", members: ["meeting_done"] },
-  { key: "proposal_sent", label: "Proposal Sent", tone: "violet", members: ["proposal_sent"] },
-  { key: "won_lead", label: "Won", tone: "success", members: ["won_lead", "converted", "post_meeting_qualified"] },
+  { key: "meeting_done", label: "Meeting Done", tone: "violet", members: ["meeting_done", "risk_profile_sent", "risk_profiled"] },
+  { key: "proposal_sent", label: "Proposal Sent", tone: "violet", members: ["proposal_sent", "proposal_shared", "proposal_drafted"] },
+  { key: "won_lead", label: "Won", tone: "success", members: ["won_lead", "converted", "post_meeting_qualified", "proposal_approved"] },
   { key: "not_qualified", label: "Lost", tone: "danger", members: ["not_qualified", "lost", "not_interested", "cold"] },
 ];
+
+/** The web's lead sources (lib/leads/sources LEAD_SOURCE_OPTIONS), in its order. */
+export const LEAD_SOURCE_OPTIONS: { value: string; label: string }[] = [
+  { value: "referral", label: "Client Referral" },
+  { value: "website", label: "Website" },
+  { value: "social_media", label: "Social Media" },
+  { value: "webinar", label: "Webinar" },
+  { value: "seminar", label: "Seminar" },
+  { value: "walk_in", label: "Walk-in" },
+  { value: "google", label: "Google" },
+  { value: "cold_call", label: "Cold Call" },
+  { value: "manual", label: "Manual entry" },
+  { value: "other", label: "Other" },
+];
+/** A source as the web reads it (leadSourceLabel): "existing_client" is a Client Referral. */
+export function leadSourceLabel(source?: string | null): string {
+  if (!source) return "—";
+  const s = source === "existing_client" ? "referral" : source;
+  const hit = LEAD_SOURCE_OPTIONS.find((o) => o.value === s);
+  if (hit) return hit.label;
+  const words = s.replace(/_/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "—";
+}
 
 /** The outcome a loop stage stands for, shown as a tag (web LEAD_STAGE_TAG). */
 export const LEAD_STAGE_TAG: Record<string, string> = {
@@ -187,9 +254,11 @@ export function groupByStage(leads: Lead[]): { key: string; label: string; tone:
     .sort((a, b) => (STAGE_INDEX.get(a.key) ?? 99) - (STAGE_INDEX.get(b.key) ?? 99));
 }
 
-/** Client-side search fallback (name/phone/email/city). */
+/** Client-side search fallback (name/phone/email/city/RM). The server's search
+ *  also matches the owner's name, so this must too — or searching an RM's name
+ *  fetched their leads and then hid every one of them. */
 export function filterLeads(leads: Lead[], q: string): Lead[] {
-  const s = q.trim().toLowerCase();
+  const s = String(q ?? "").trim().toLowerCase();
   if (!s) return leads;
-  return leads.filter((l) => `${l.name ?? ""} ${l.phone ?? ""} ${l.email ?? ""} ${l.city ?? ""}`.toLowerCase().includes(s));
+  return leads.filter((l) => `${l.name ?? ""} ${l.phone ?? ""} ${l.email ?? ""} ${l.city ?? ""} ${l.ownerName ?? ""}`.toLowerCase().includes(s));
 }

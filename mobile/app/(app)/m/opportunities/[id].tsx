@@ -15,13 +15,17 @@ import { palette, spacing } from "../../../../src/theme/tokens";
 
 export default function OpportunityDetail() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
-  const { data: o, isLoading, isError, refetch, isRefetching } = useOpportunity(id);
+  const { data: o, isLoading, isError, error, refetch, isRefetching } = useOpportunity(id);
+  const status = (error as any)?.status;
+  const gone = status === 404 || status === 403;
   const client = useClientOpportunities(o?.investorId);
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
       <ScreenHeader title={o?.productLabel ?? "Opportunity"} subtitle={name || undefined} />
-      {isLoading ? <LoadingState /> : isError || !o ? <ErrorState onRetry={refetch} /> : (
+      {isLoading ? <LoadingState /> : isError || !o ? (
+        <ErrorState message={status === 404 ? "This opportunity was removed, or its client isn't in your book." : status === 403 ? "You don't have access to this opportunity." : undefined} onRetry={gone ? undefined : refetch} />
+      ) : (
         <ScrollView
           contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing["3xl"] }}
           refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => { refetch(); client.refetch(); }} tintColor={palette.brand} />}

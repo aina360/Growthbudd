@@ -176,11 +176,11 @@ function SubjectPicker({ value, onChange }: { value: Subject | null; onChange: (
     timer.current = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(v.trim())}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(v.trim())}&modules=investors,leads&limit=15`);
         const j = await res.json().catch(() => ({}));
         const inv: Subject[] = (j.investors ?? []).map((r: any) => ({ type: "investor", id: r.id, name: r.name, phone: r.phone }));
         const lead: Subject[] = (j.leads ?? []).map((r: any) => ({ type: "lead", id: r.id, name: r.name, phone: r.phone }));
-        setResults([...inv, ...lead].slice(0, 8));
+        setResults([...inv, ...lead].slice(0, 30));
       } finally { setLoading(false); }
     }, 250);
   }

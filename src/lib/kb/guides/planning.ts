@@ -118,27 +118,38 @@ Only blanks are filled in; whatever you type stays. You can also start from a co
   {
     slug: "guide-insurance-policies",
     folder: "guide-planning",
-    title: "Insurance — policies register",
-    hook: "Record every life, health and general policy a client holds, with sum assured, premium and due dates.",
+    title: "Insurance — Life and General policies",
+    hook: "Keep life policies and general policies (health, motor, fire and the rest) in their own registers, with cover, premium and due dates.",
     minutes: 3,
-    shots: [{ file: "insurance", caption: "The policy register with tabs for Policies, Renewals, Claims, Protection gap and Commission." }, { file: "nav-insurance", caption: "Find it: the highlighted item opens this page." }],
-    body: `The Insurance module is one register for every policy you place or service. Its tabs cover the whole insurance process.
+    shots: [{ file: "insurance", caption: "The policy register and its tabs. This picture is from before the split: Life Insurance and General Insurance each have this layout, with their own policies." }, { file: "nav-insurance", caption: "Find it: Life Insurance and General Insurance are where this older picture shows Insurance." }],
+    body: `Insurance has two parts, **Life Insurance** and **General Insurance**. Each has its own policy register and its own tabs.
 
-![Policies](shot:1)
+![The policy register and its tabs. This picture is from before the split: Life Insurance and General Insurance each have this layout, with their own policies.](shot:1)
+
+## Life or General
+
+The **policy type** decides where a policy is listed:
+
+- **Life Insurance** — Term Life, ULIP, Endowment, Money-back and Life — Other.
+- **General Insurance** — every other type: Health, Critical Illness, Personal Accident, Motor, Travel, Home, Fire / Property, Marine, Burglary, Workmen Comp, Group Personal Accident, Group Health and General — Other.
 
 ## Add a policy
 
-![Find it: the highlighted item opens this page.](shot:2)
+![Find it: Life Insurance and General Insurance are where this older picture shows Insurance.](shot:2)
 
-1. Open **Planning Tools → Insurance** and click **New policy**, or **Import** a list.
-2. Choose the client, insurer and plan, the type (term life, health, motor…), sum assured, premium and frequency, and the start date.
+1. Open **Planning Tools → Life Insurance** or **General Insurance** (some firms have them in an **Insurance** menu group). Click **New life policy** or **New general policy**, or **Import** a list.
+2. Choose the client, insurer and plan, the policy type, the sum assured (life) or sum insured (general), the premium and frequency, and the start date.
 3. Save. The policy appears with its status.
+
+The switch at the top of the form moves between Life and General, and the policy types and sections follow it. A life policy asks for a **Maturity date**, a general policy for an **Expiry date**. If a document you upload belongs to the other side, the form says so and offers to switch. An imported row is listed by its policy type.
 
 ## Read the register
 
-Columns include plan and insurer, type, client, sum assured, premium, frequency, start, maturity, next due, nominee and status. Search by policy number, plan, insurer or client, and filter or export.
+Columns include plan and insurer, type, client, premium, frequency, start, nominee and status. Life Insurance shows **Sum assured**, **Maturity** and **Next due**; General Insurance shows **Sum insured**, **Expiry** and **Renewal due**. Search by policy number, plan, insurer or client, and filter or export. The counts, filters and export cover the side you are on.
 
 ## Other tabs
+
+The tabs stay on the side you are on.
 
 - **Renewals** — see the [renewals guide](/knowledge-base/guide-insurance-renewals).
 - **Claims** — see the [claims guide](/knowledge-base/guide-insurance-claims).
@@ -151,20 +162,20 @@ Columns include plan and insurer, type, client, sum assured, premium, frequency,
     title: "Insurance renewals — never let a policy lapse",
     hook: "See what is overdue, due this week or due within 30 days, and chase it in time.",
     minutes: 2,
-    shots: [{ file: "insurance-renewals", caption: "Renewals counts: overdue (in grace), due this week, due in 30 days, lapsing." }, { file: "nav-insurance-renewals", caption: "Find it: the highlighted item opens this page." }],
-    body: `The Renewals tab lists policies by how close the premium is.
+    shots: [{ file: "insurance-renewals", caption: "Renewals counts: overdue (in grace), due this week, due in 30 days, lapsing (picture from before the Life / General split)." }, { file: "nav-insurance-renewals", caption: "Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Renewals." }],
+    body: `The Renewals tab lists policies by how close the premium is. Life Insurance and General Insurance each list their own.
 
-![Insurance renewals](shot:1)
+![Renewals counts: overdue (in grace), due this week, due in 30 days, lapsing (picture from before the Life / General split).](shot:1)
 
 ## Work the renewals
 
-![Find it: the highlighted item opens this page.](shot:2)
+![Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Renewals.](shot:2)
 
-1. Open **Planning Tools → Insurance** and choose the **Renewals** tab.
+1. Open **Planning Tools → Life Insurance** or **General Insurance** and choose the **Renewals** tab.
 2. Read the four counts: **Overdue (in grace)**, **Due this week**, **Due in 30 days**, **Lapsing (past grace)**.
 3. Click a count to list those policies, contact the client, and mark the policy renewed when the premium is paid.
 
-Use **Export** to download the list.`,
+Use **Export** to download the list for the side you are on.`,
   },
   {
     slug: "guide-insurance-claims",
@@ -172,18 +183,20 @@ Use **Export** to download the list.`,
     title: "Insurance claims — log and follow through",
     hook: "Record a claim, move it through each stage and keep the claim's documents in order.",
     minutes: 3,
-    shots: [{ file: "insurance-claims", caption: "Claims by stage, from Claim Intimated to Settled." }, { file: "nav-insurance-claims", caption: "Find it: the highlighted item opens this page." }],
+    shots: [{ file: "insurance-claims", caption: "Claims by stage, from Claim Intimated to Settled (picture from before the Life / General split)." }, { file: "nav-insurance-claims", caption: "Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Claims." }],
     body: `The Claims tab tracks a claim from intimation to settlement.
 
-![Insurance claims](shot:1)
+![Claims by stage, from Claim Intimated to Settled (picture from before the Life / General split).](shot:1)
 
 ## Log a claim
 
-![Find it: the highlighted item opens this page.](shot:2)
+![Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Claims.](shot:2)
 
-1. Open **Planning Tools → Insurance → Claims** and click **New claim** (or **Log a claim** on an empty list).
-2. Pick the policy and record the claim details.
+1. Open **Planning Tools → Life Insurance** or **General Insurance**, choose the **Claims** tab and click **New claim** (or **Log a claim** on an empty list).
+2. Pick the policy and record the claim details. The list of policies holds the side you came from.
 3. Save. The claim starts at **Claim Intimated**.
+
+A claim is listed on the side of the policy it is linked to. A claim with **no linked policy is listed under General Insurance**, so pick the policy when you log a life claim.
 
 ## Move it forward
 
@@ -193,7 +206,7 @@ The stage strip lists **Claim Intimated**, **File Awaited**, **File Received**, 
 
 Each claim has a document checklist that follows the product. A claim's next action is a task, so nothing is left without a follow-up.
 
-**Settlement scorecard** opens the settlement performance view. **Export** downloads the list.`,
+**Settlement scorecard** opens the settlement performance view. The counts, the scorecard and **Export** cover the side you are on.`,
   },
   {
     slug: "guide-protection-gap",
@@ -201,19 +214,19 @@ Each claim has a document checklist that follows the product. A claim's next act
     title: "Protection-gap radar",
     hook: "Find clients with no life or health cover, and see an indicative cover needed.",
     minutes: 2,
-    shots: [{ file: "protection-gap", caption: "Clients with no life or health cover, with indicative cover needed and AUM." }, { file: "nav-protection-gap", caption: "Find it: the highlighted item opens this page." }],
-    body: `Use this to find the conversations worth having about protection.
+    shots: [{ file: "protection-gap", caption: "Clients with a cover gap, with indicative cover needed and AUM (picture from before the Life / General split)." }, { file: "nav-protection-gap", caption: "Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Protection gap." }],
+    body: `Use this to find the conversations worth having about protection. Under **Life Insurance** it shows clients with no life cover; under **General Insurance**, clients with no health cover.
 
-![Protection-gap radar](shot:1)
+![Clients with a cover gap, with indicative cover needed and AUM (picture from before the Life / General split).](shot:1)
 
 ## Read the radar
 
-![Find it: the highlighted item opens this page.](shot:2)
+![Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Protection gap.](shot:2)
 
-1. Open **Planning Tools → Insurance → Protection gap**. Choose **Firm-wide** or **My book**.
-2. Filter by **All gaps**, **Life gap** or **Health gap**.
-3. A row shows the client, the gap (**No life**, **No health**), an indicative **Cover needed** and the client's AUM.
-4. Use the icons at the end of a row to message, call or open the client.
+1. Open **Planning Tools → Life Insurance** or **General Insurance** and choose the **Protection gap** tab. Choose **Firm-wide** or **My book**.
+2. The count at the top is the **Life gap** or the **Health gap** for that side.
+3. A row shows the client, the gap (**No life** or **No health**), an indicative **Cover needed** for that gap and the client's AUM.
+4. Use the icons at the end of a row to message or call the client, or to draft an insurance proposal.
 
 A gap means no active or in-progress policy of that type for the client or anyone in their family. **Cover needed** is an indicative estimate by client segment, not a precise Human Life Value — confirm it with a needs analysis. Update the policy register to clear a gap.`,
   },
@@ -223,18 +236,20 @@ A gap means no active or in-progress policy of that type for the client or anyon
     title: "Insurance commission",
     hook: "Premium book by insurer, commission received net of TDS and an estimate of renewal income.",
     minutes: 2,
-    shots: [{ file: "insurance-commission", caption: "Commission by insurer, and the payouts you have recorded." }, { file: "nav-insurance-commission", caption: "Find it: the highlighted item opens this page." }],
-    body: `The Commission tab shows what the insurance book earns.
+    shots: [{ file: "insurance-commission", caption: "Commission by insurer, and the payouts you have recorded (picture from before the Life / General split)." }, { file: "nav-insurance-commission", caption: "Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Commission." }],
+    body: `The Commission tab shows what the insurance book earns, for Life Insurance and General Insurance separately.
 
-![Insurance commission](shot:1)
+![Commission by insurer, and the payouts you have recorded (picture from before the Life / General split).](shot:1)
 
 ## Record a payout
 
-![Find it: the highlighted item opens this page.](shot:2)
+![Find it: open Life Insurance or General Insurance, where this older picture shows Insurance, then Commission.](shot:2)
 
-1. Open **Planning Tools → Insurance → Commission**.
-2. Click **Add commission** and enter the insurer, amount, TDS and date of the receipt.
+1. Open **Planning Tools → Life Insurance** or **General Insurance** and choose the **Commission** tab.
+2. Click **Add commission** and enter the date, insurer, amount, TDS and, if you have it, the policy number.
 3. Save. It appears under **Commission received**, with the year-to-date net.
+
+A payout is listed on the side of the policy whose number you enter. With no matching policy it stays on the side you added it from; older payouts that match no policy are under General Insurance.
 
 ## Read the table
 

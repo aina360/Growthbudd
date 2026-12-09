@@ -7,6 +7,7 @@
  */
 
 import { formatDate } from "@/lib/format";
+import { isDateOnly } from "@/lib/tasks/due-label";
 
 /** Hours as the operations team reads them: "5.2 h" up to a day, then days. */
 export function fmtHours(h: number | null | undefined): string {
@@ -26,6 +27,11 @@ export function fmtDays(d: number | null | undefined): string {
 /** Date and time in India time: "28 Sep 2026, 10:45 AM". */
 export function fmtIstDateTime(iso: string | null | undefined): string {
   return formatDate(iso, "dateTime");
+}
+
+/** A due or SLA moment: the date alone when it was picked without a time (never a false 5:30 AM). */
+export function fmtIstDue(iso: string | null | undefined): string {
+  return formatDate(iso, isDateOnly(iso) ? "date" : "dateTime");
 }
 
 /** Short date in India time: "28 Sep". A bare yyyy-mm-dd is read as that calendar day. */

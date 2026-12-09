@@ -14,6 +14,8 @@ import { StatusPill } from "./ui/StatusPill";
 import { LoadingState, ErrorState } from "./states";
 import { palette, spacing } from "../theme/tokens";
 import type { Tone } from "../theme";
+import { text } from "../lib/format";
+import { SafeSection } from "./ErrorBoundaries";
 
 export interface DetailBadge {
   label: string;
@@ -90,7 +92,7 @@ export function DetailScaffold({
               ) : null}
               {badges?.length ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: heroValue ? spacing.md : 0 }}>
-                  {badges.map((b, i) => (
+                  {badges.filter(Boolean).map((b, i) => (
                     <StatusPill key={i} label={b.label} tone={b.tone} dot={b.dot} />
                   ))}
                 </View>
@@ -100,20 +102,20 @@ export function DetailScaffold({
 
           {fields?.length ? (
             <Card flat style={{ padding: 0, marginTop: spacing.lg }}>
-              {fields.map((f, i) => (
-                <View key={i} style={[styles.field, i < fields.length - 1 && styles.divider]}>
-                  <Text variant="label" tone="muted">
-                    {f.label}
+              {fields.filter(Boolean).map((f, i, all) => (
+                <View key={i} style={[styles.field, i < all.length - 1 && styles.divider]}>
+                  <Text variant="label" tone="muted" style={{ flexShrink: 1, maxWidth: "45%" }}>
+                    {text(f.label, "")}
                   </Text>
                   <Text variant="body" style={{ color: palette.ink, flexShrink: 1, textAlign: "right" }}>
-                    {f.value || "—"}
+                    {text(f.value)}
                   </Text>
                 </View>
               ))}
             </Card>
           ) : null}
 
-          {sections?.filter((s) => s.body).map((s, i) => (
+          {sections?.filter((s) => s && typeof s.body === "string" && s.body.trim()).map((s, i) => (
             <Card key={i} style={{ marginTop: spacing.lg }}>
               <Text variant="caption" tone="faint">
                 {s.title}
@@ -124,7 +126,7 @@ export function DetailScaffold({
             </Card>
           ))}
 
-          {children}
+          {children ? <SafeSection>{children}</SafeSection> : null}
         </Animated.View>
       </ScrollView>
     </View>

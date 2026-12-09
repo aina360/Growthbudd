@@ -26,6 +26,8 @@ import { dispatch } from "@/lib/comms/pipeline";
 import { composeAndSendEmail } from "@/lib/comms/compose";
 import { findUndeclaredPlaceholders } from "@/lib/comms/tokens";
 import { assertThreadAccess } from "@/lib/comms/inbox-scope";
+import { quotesEquityExposure, RETIRED_TEMPLATE_KEY } from "@/lib/comms/suitability-email";
+import { realEmail } from "@/lib/auth/username-login";
 
 export const dynamic = "force-dynamic";
 
@@ -148,7 +150,7 @@ export async function GET(req: NextRequest) {
     // the compose modal. Scanning the body JSON catches them; each template thus
     // prompts for its OWN fields. findUndeclaredPlaceholders drops system/footer
     // tokens (logo, ARN, address) and positional params for us.
-    const templatesOut = data.tmplRows.map((t) => {
+    const templatesOut = data.tmplRows.filter((t) => t.key !== RETIRED_TEMPLATE_KEY).map((t) => {
       const declared = Array.isArray(t.variables) ? (t.variables as any[]) : [];
       const declaredKeys = declared.map((v) => v.key);
       const extraKeys = findUndeclaredPlaceholders(JSON.stringify(t.body ?? {}), declaredKeys);
@@ -160,6 +162,8 @@ export async function GET(req: NextRequest) {
         category: t.category,
         status: t.status,
         variables: [...declared, ...extra],
+        // Tells the send dialog it may have to ask for the equity share and schemes.
+        quotesExposure: quotesEquityExposure(t.body),
       };
     });
 
@@ -245,7 +249,7 @@ export async function POST(req: NextRequest) {
           actorUserId: session.userId,
           threadId: data.threadId ?? null,
           inReplyTo: data.inReplyTo ?? null,
-          replyTo: me?.email ?? null,
+          replyTo: realEmail(me?.email),
         });
       });
       return NextResponse.json(result);

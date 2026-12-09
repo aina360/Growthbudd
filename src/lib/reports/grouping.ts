@@ -34,6 +34,8 @@ export type GroupField = {
   grain: DateGrain | null;
   /** How a value of this group reads ("2026-04" → "Apr 2026"; a band code → its label). */
   labelOf: (value: string) => string;
+  /** The field's own row order (FieldDef.ordered): its values in this order, anything else after. */
+  order?: string[];
 };
 const asIs = (v: string) => v;
 
@@ -66,7 +68,7 @@ export function groupField(subject: string, key: string, categories?: CategoryCo
   }
   const at = key.indexOf("@");
   const def = getField(subject, at < 0 ? key : key.slice(0, at));
-  if (at < 0) return { key, label: def.label, sql: def.sql, type: def.type, grain: null, labelOf: asIs };
+  if (at < 0) return { key, label: def.label, sql: def.sql, type: def.type, grain: null, labelOf: asIs, ...(def.ordered && def.enumValues ? { order: def.enumValues } : {}) };
   const grain = key.slice(at + 1);
   if (!isDateGrain(grain)) throw new Error(`unknown date grouping "${grain}"`);
   if (!isDateType(def.type)) throw new Error(`${def.label} is not a date, so it cannot be grouped by ${DATE_GRAIN_LABEL[grain].toLowerCase()}`);

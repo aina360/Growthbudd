@@ -130,6 +130,9 @@ export const leadSourceOptions = (existing: readonly string[], fileValues: reado
 export const ZOHO_ID_FIELD: ZohoCustomField = { key: "cf_zoho_record_id", label: "Zoho Record ID", type: "text", column: "Record Id" };
 
 /** Every custom field the import may create, in display order. */
+/** Zoho's PAN text when it is not a valid PAN — read by the data-quality card (lib/dashboard/my/clients.ts). */
+export const ZOHO_PAN_TEXT_KEY = "cf_zoho_pan_text";
+
 export const CONTACT_CUSTOM_FIELDS: ZohoCustomField[] = [
   ZOHO_ID_FIELD,
   LEAD_SOURCE_FIELD,
@@ -141,6 +144,9 @@ export const CONTACT_CUSTOM_FIELDS: ZohoCustomField[] = [
   { key: "cf_zoho_review_type", label: "Review Type (Zoho)", type: "text", column: "Review Type" },
   { key: "cf_zoho_guardian_name", label: "Guardian Name (Zoho)", type: "text", column: "Guardian Name" },
   { key: "cf_zoho_family_or_individual", label: "Family or Individual (Zoho)", type: "text", column: "Family or Individual" },
+  // What Zoho holds in PAN when it is not a PAN ("NA", "Minor", a passport no.).
+  // We Care counts a PAN as missing only when Zoho has nothing at all (2026-12-04).
+  { key: ZOHO_PAN_TEXT_KEY, label: "PAN as written in Zoho", type: "text", column: "Pan Card No" },
   ...PRODUCT_COLUMNS.map((p) => ({ key: p.key, label: p.column, type: "checkbox" as const, column: p.column })),
 ];
 
@@ -198,6 +204,54 @@ export type MappedContact = {
   referralName: string;
   /** Things the preview should tell the user about this row. */
   warnings: string[];
+  /**
+   * More client columns a firm's own Zoho mapping fills (Investment Options,
+   * io/contacts.ts): written on a new client, and on an existing one only where
+   * the CRM field is blank.
+   */
+  extra?: InvestorExtra;
+};
+
+/** The client columns a firm-specific Zoho mapping may add (Drizzle keys of `investors`). */
+export type InvestorExtra = Partial<{
+  maritalStatus: string;
+  incomeRange: string;
+  taxStatus: string;
+  residencyStatus: "indian_resident" | "nri" | "oci" | "pio" | "foreign_national";
+  anniversaryDate: string;
+  birthPlace: string;
+  motherName: string;
+  mobileRelation: string;
+  emailRelation: string;
+  alternatePhone: string;
+  dateOfDemise: string;
+  modeOfHolding: string;
+  bankName: string;
+  bankIfsc: string;
+  bankAccountNumberMasked: string;
+  bankAccounts: Array<{ bankName: string; accountMasked?: string; ifsc?: string }>;
+  kycStatus: "verified" | "registered" | "rejected";
+  panAadhaarLinkStatus: "linked" | "not_linked";
+}>;
+
+/** InvestorExtra key → its column (text and date columns; bank_accounts and kyc_status are handled on their own). */
+export const EXTRA_COLUMNS: Record<Exclude<keyof InvestorExtra, "bankAccounts" | "kycStatus">, { column: string; cast?: "date" }> = {
+  maritalStatus: { column: "marital_status" },
+  incomeRange: { column: "income_range" },
+  taxStatus: { column: "tax_status" },
+  residencyStatus: { column: "residency_status" },
+  anniversaryDate: { column: "anniversary_date", cast: "date" },
+  birthPlace: { column: "birth_place" },
+  motherName: { column: "mother_name" },
+  mobileRelation: { column: "mobile_relation" },
+  emailRelation: { column: "email_relation" },
+  alternatePhone: { column: "alternate_phone" },
+  dateOfDemise: { column: "date_of_demise", cast: "date" },
+  modeOfHolding: { column: "mode_of_holding" },
+  bankName: { column: "bank_name" },
+  bankIfsc: { column: "bank_ifsc" },
+  bankAccountNumberMasked: { column: "bank_account_masked" },
+  panAadhaarLinkStatus: { column: "pan_aadhaar_link_status" },
 };
 
 const RISK_SYNONYMS: Array<[RegExp, RiskCategory]> = [
@@ -283,6 +337,7 @@ export function mapZohoContact(row: Record<string, unknown>, now: Date = new Dat
   if (leadSource) custom[LEAD_SOURCE_FIELD.key] = leadSource.slice(0, 100);
   if (salutation) custom[SALUTATION_FIELD.key] = salutation.slice(0, 100);
   if (famType && !householdType) custom.cf_zoho_family_or_individual = famType;
+  if (rawPan && !p) custom[ZOHO_PAN_TEXT_KEY] = rawPan.slice(0, 100);
   if (riskRaw && !risk) custom.cf_zoho_risk_profile = riskRaw;
   if (catRaw && !grade && !segment) custom.cf_zoho_client_category = catRaw;
   if (reviewRaw && !reviewFrequency) custom.cf_zoho_review_type = reviewRaw;

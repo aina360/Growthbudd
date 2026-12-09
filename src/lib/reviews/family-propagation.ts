@@ -82,6 +82,7 @@ export async function propagateReviewToFamily(
       name: investors.name,
       rf: investors.reviewFrequency,
       rfd: investors.reviewFrequencyDays,
+      last: investors.lastReviewAt,
     })
     .from(investors)
     .where(
@@ -92,12 +93,14 @@ export async function propagateReviewToFamily(
         isNull(investors.deletedAt),
         isNull(investors.mergedIntoId)
       )
-    )) as Array<{ id: string; name: string; rf: string | null; rfd: number | null }>;
+    )) as Array<{ id: string; name: string; rf: string | null; rfd: number | null; last: Date | string | null }>;
 
   if (members.length === 0) return { familyId, updated: 0, members: [] };
 
   const updated: FamilyPropagationResult["members"] = [];
   for (const m of members) {
+    // Never pull a member's review back: one reviewed more recently keeps theirs.
+    if (!opts.explicitNextReview && m.last && new Date(m.last).getTime() > opts.reviewedAt.getTime()) continue;
     const next =
       opts.explicitNextReview
         ? new Date(opts.explicitNextReview)
@@ -132,11 +135,13 @@ export async function stampFamilyReview(
   opts: { tenantId: string; familyId: string; reviewedAt: Date; explicitNextReview?: string | null }
 ): Promise<void> {
   const [fam] = await tx
-    .select({ rf: families.reviewFrequency, first: families.firstMeetingDate })
+    .select({ rf: families.reviewFrequency, first: families.firstMeetingDate, last: families.lastReviewAt })
     .from(families)
     .where(and(eq(families.id, opts.familyId), eq(families.tenantId, opts.tenantId)))
     .limit(1);
   if (!fam) return;
+  // Forward only: an older review does not replace a newer one.
+  if (!opts.explicitNextReview && fam.last && new Date(fam.last).getTime() > opts.reviewedAt.getTime()) return;
   const next = opts.explicitNextReview
     ? new Date(opts.explicitNextReview)
     : nextFamilyReview({ frequency: fam.rf, firstMeeting: fam.first, lastReview: opts.reviewedAt, now: opts.reviewedAt });

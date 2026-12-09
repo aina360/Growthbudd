@@ -48,9 +48,21 @@ export type MailbackPasswords = {
   camsPasswords?: PasswordEntry[];
   /** Every ZIP password this firm has told us about for KFintech. See camsPasswords. */
   kfintechPasswords?: PasswordEntry[];
+  /**
+   * Passwords the firm REMOVED (or pushed out of a full list) — kept, encrypted, and tried LAST on any archive
+   * nothing else opens. A registrar's old schedule keeps sending with the password it was made with for ever,
+   * so a removed password is not a wrong one: deleting it used to turn every file of that schedule into a
+   * refusal with no way back (Attitude Financial, 86 files). Forgetting one for good is an explicit act
+   * (`clearRetiredPasswords`).
+   */
+  camsRetired?: PasswordEntry[];
+  kfintechRetired?: PasswordEntry[];
 };
 
-const MAX_PASSWORD_ENTRIES = 8;
+/** Passwords a firm can keep per registrar. Each file is tried against all of them, so the cost is small. */
+export const MAX_PASSWORD_ENTRIES = 25;
+/** Retired ones kept per registrar; the oldest fall away first. */
+const MAX_RETIRED_ENTRIES = 60;
 
 /**
  * Every candidate password for a source, de-duplicated, newest-labelled-first
@@ -89,10 +101,20 @@ export function passwordsToTry(pw: MailbackPasswords, source: string): string[] 
   const other = source === "cams" ? "kfintech" : "cams";
   return [
     ...new Set([
+      // The firm's current passwords first (a file opens on the first that fits)…
       ...passwordCandidates(pw, source).map((e) => e.password),
       ...passwordCandidates(pw, other).map((e) => e.password),
+      // …then the ones it retired: the last chance for a file from an old schedule.
+      ...retiredEntries(pw, source).map((e) => e.password),
+      ...retiredEntries(pw, other).map((e) => e.password),
     ]),
   ];
+}
+
+/** The passwords a firm removed, newest first. Empty for a source that is neither CAMS nor KFintech. */
+export function retiredEntries(pw: MailbackPasswords, source: string): PasswordEntry[] {
+  if (source !== "cams" && source !== "kfintech") return [];
+  return (source === "cams" ? pw.camsRetired : pw.kfintechRetired)?.filter((e) => e?.password) ?? [];
 }
 
 /**
@@ -190,6 +212,7 @@ function cleanEntryList(arr: PasswordEntryInput[] | undefined): PasswordEntry[] 
 export async function saveMailbackPasswords(tx: Tx, tenantId: string, input: MailbackPasswordsInput): Promise<void> {
   const existing = await readPwRow(tx, tenantId);
   const merged: MailbackPasswords = { ...(existing?.cfg ?? {}) };
+  const before = existing?.cfg ?? {};
 
   if (input.camsPasswords !== undefined) {
     merged.camsPasswords = cleanEntryList(input.camsPasswords);
@@ -207,6 +230,20 @@ export async function saveMailbackPasswords(tx: Tx, tenantId: string, input: Mai
     const one = cleanTypedPassword(input.kfintechPassword);
     merged.kfintechPasswords = one.trim() ? [{ label: "Primary", password: one }] : [];
     delete merged.kfintechPassword;
+  }
+
+  // A password this save drops is RETIRED, not erased (see MailbackPasswords.camsRetired).
+  for (const src of ["cams", "kfintech"] as const) {
+    const kept = new Set(listPasswordEntries(merged, src).map((e) => e.password));
+    const dropped = listPasswordEntries(before, src).filter((e) => !kept.has(e.password));
+    const key = src === "cams" ? "camsRetired" : "kfintechRetired";
+    const all = retiredEntries(merged, src);
+    // A retired password saved as a current one again leaves the retired list.
+    const already = all.filter((e) => !kept.has(e.password));
+    if (!dropped.length && already.length === all.length) continue;
+    const have = new Set([...kept, ...already.map((e) => e.password)]);
+    const add = dropped.filter((e) => !have.has(e.password)).map((e) => ({ label: `Was: ${e.label}`.slice(0, 60), password: e.password }));
+    merged[key] = [...add, ...already].slice(0, MAX_RETIRED_ENTRIES);
   }
 
   const encryptedConfig = encrypt(JSON.stringify(merged));
@@ -251,7 +288,10 @@ export async function appendMailbackPassword(
   // Only skip an EXACT duplicate (same label AND password) — i.e. a double-click
   // or re-submit. Same password under a different label is a legitimate second ARN.
   if (current.some((e) => e.password === password && e.label === label)) return current;
-  const next = [...current, { label, password }].slice(0, MAX_PASSWORD_ENTRIES);
+  // A full list keeps the NEWEST: the oldest is pushed out — and retired by saveMailbackPasswords, so it is still tried.
+  // (It used to cut the new password off the end, silently: the one just typed was the one lost.)
+  const grown = [...current, { label, password }];
+  const next = grown.slice(Math.max(0, grown.length - MAX_PASSWORD_ENTRIES));
   await saveMailbackPasswords(tx, tenantId, source === "cams" ? { camsPasswords: next } : { kfintechPasswords: next });
   return next;
 }
@@ -274,6 +314,22 @@ export async function removeMailbackPasswordAt(
   const next = current.filter((_, i) => i !== index);
   await saveMailbackPasswords(tx, tenantId, source === "cams" ? { camsPasswords: next } : { kfintechPasswords: next });
   return next;
+}
+
+/** Forget a registrar's retired passwords for good. The only way one leaves the store. */
+export async function clearRetiredPasswords(tx: Tx, tenantId: string, source: "cams" | "kfintech"): Promise<number> {
+  const read = await readPwRow(tx, tenantId);
+  if (!read) return 0;
+  const key = source === "cams" ? "camsRetired" : "kfintechRetired";
+  const n = retiredEntries(read.cfg, source).length;
+  if (!n) return 0;
+  const next: MailbackPasswords = { ...read.cfg };
+  delete next[key];
+  await tx
+    .update(tenantIntegrations)
+    .set({ encryptedConfig: encrypt(JSON.stringify(next)), updatedAt: new Date() })
+    .where(eq(tenantIntegrations.id, read.rowId));
+  return n;
 }
 
 // ── Forwarding address (rta_forward_addresses) ──────────────────────────────

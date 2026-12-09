@@ -14,6 +14,7 @@
  */
 
 import type { FilterOperator } from "./ast";
+import { CLIENT_TYPE_KEYS, clientTypeDef } from "@/lib/investors/client-types";
 
 export type FieldType =
   | "string"
@@ -41,6 +42,20 @@ export interface FieldDef {
   table?: string;
   /** Help text shown in the UI */
   help?: string;
+  /**
+   * The value is a team member's NAME (the SQL compares users.name): the filter
+   * builder offers a dropdown of the firm's people instead of a text box, so a
+   * typed "rajesh chauhan" can never silently match nothing (We Care, 2026-11-20).
+   * "user_id": the value is the person's id — the dropdown shows names, stores ids.
+   * Shown only where the page asks for it (FilterBuilder teamLookup).
+   */
+  lookup?: "user" | "user_id";
+  /** The NAME of the branch a row belongs to — what the report page's Branch filter matches (2026-11-21). One per subject. */
+  branch?: true;
+  /** The NAME of the desk a row belongs to (a sub-team inside a branch, e.g. Anand 1) — the Branch picker lists desks too. One per subject. */
+  desk?: true;
+  /** A report grouped by this enum lists its rows in `enumValues` order, not A–Z (a sheet's fixed row order). */
+  ordered?: true;
 }
 
 export interface SubjectCatalog {
@@ -58,7 +73,12 @@ export interface SubjectCatalog {
     | "claim"
     | "review_meeting"
     | "business_entry"
-    | "business_line";
+    | "business_line"
+    | "equity_brokerage"
+    | "equity_dmat"
+    | "new_client"
+    | "sip_rejection"
+    | "client_gap";
   /** Primary table + alias used in compiled SQL. */
   table: string;
   alias: string;
@@ -125,6 +145,17 @@ const COMMON_DATE_OPS: FilterOperator[] = [
 
 const COMMON_ENUM_OPS: FilterOperator[] = ["eq", "ne", "in", "not_in", "is_null", "is_not_null"];
 
+/** A client's place in a family (We Care, 2026-11-27): the family's head (families.primary_investor_id),
+ *  a member, or an individual in no family. The report bar's "Clients" picker filters on it. */
+const familyRoleDef = (a: string): FieldDef => ({
+  key: "family_role",
+  label: "Family role",
+  type: "enum",
+  sql: `(CASE WHEN ${a}.family_id IS NULL THEN 'individual' WHEN EXISTS (SELECT 1 FROM families f WHERE f.id = ${a}.family_id AND f.primary_investor_id = ${a}.id) THEN 'head' ELSE 'member' END)`,
+  ops: COMMON_ENUM_OPS,
+  enumValues: ["head", "member", "individual"],
+});
+
 export const investorCatalog: SubjectCatalog = {
   subject: "investor",
   table: "investors",
@@ -167,6 +198,7 @@ export const investorCatalog: SubjectCatalog = {
       writable: true,
       help: "Manually-assigned A/B/C/D client grade.",
     },
+    familyRoleDef("inv"),
     {
       key: "status",
       label: "Status",
@@ -259,11 +291,11 @@ export const investorCatalog: SubjectCatalog = {
       ops: COMMON_DATE_OPS,
     },
 
-    { key: "rm_id", label: "Relationship manager", type: "uuid", sql: "inv.rm_id", ops: COMMON_ENUM_OPS },
+    { key: "rm_id", label: "Relationship manager", type: "uuid", sql: "inv.rm_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "branch_id", label: "Branch", type: "uuid", sql: "inv.branch_id", ops: COMMON_ENUM_OPS },
     // Names for reports — "clients by RM / by branch" (the ids above stay for filters).
-    { key: "rm_name", label: "RM name", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = inv.rm_id)", ops: COMMON_STRING_OPS },
-    { key: "branch_name", label: "Branch name", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = inv.branch_id)", ops: COMMON_STRING_OPS },
+    { key: "rm_name", label: "RM name", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = inv.rm_id)", ops: COMMON_STRING_OPS, lookup: "user" },
+    { key: "branch_name", label: "Branch name", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = inv.branch_id)", ops: COMMON_STRING_OPS, branch: true },
 
     {
       key: "nominee_name",
@@ -326,6 +358,7 @@ export const investorCatalog: SubjectCatalog = {
         "(EXISTS (SELECT 1 FROM mandates m WHERE m.investor_id = inv.id AND m.tenant_id = inv.tenant_id AND m.status = 'active'))",
       ops: ["is_true", "is_false"],
     },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = inv.rm_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {
     transactions: {
@@ -410,7 +443,7 @@ export const leadCatalog: SubjectCatalog = {
       sql: "ld.next_follow_up_at",
       ops: COMMON_DATE_OPS,
     },
-    { key: "owner_id", label: "Owner", type: "uuid", sql: "ld.owner_id", ops: COMMON_ENUM_OPS, writable: true },
+    { key: "owner_id", label: "Owner", type: "uuid", sql: "ld.owner_id", ops: COMMON_ENUM_OPS, writable: true, lookup: "user_id" },
     {
       key: "days_in_stage",
       label: "Days in current stage",
@@ -418,6 +451,8 @@ export const leadCatalog: SubjectCatalog = {
       sql: "(now()::date - ld.stage_changed_at::date)",
       ops: COMMON_NUMBER_OPS,
     },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = ld.owner_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = ld.owner_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -445,7 +480,7 @@ export const taskCatalog: SubjectCatalog = {
       ops: COMMON_ENUM_OPS,
       enumValues: ["low", "normal", "high", "urgent"],
     },
-    { key: "assignee_id", label: "Assignee", type: "uuid", sql: "tk.assignee_id", ops: COMMON_ENUM_OPS },
+    { key: "assignee_id", label: "Assignee", type: "uuid", sql: "tk.assignee_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "due_at", label: "Due date", type: "datetime", sql: "tk.due_at", ops: COMMON_DATE_OPS },
     { key: "sla_due_at", label: "SLA due", type: "datetime", sql: "tk.sla_due_at", ops: COMMON_DATE_OPS },
     {
@@ -455,6 +490,28 @@ export const taskCatalog: SubjectCatalog = {
       sql: "GREATEST(0, (now()::date - tk.due_at::date))",
       ops: COMMON_NUMBER_OPS,
     },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = tk.assignee_id)", ops: COMMON_STRING_OPS, branch: true },
+    // Zoho Task Tracker's own request fields, kept in tasks.meta by the import (We Care Back Office report, 2026-11-21).
+    { key: "request_for", label: "Request for", type: "string", sql: "NULLIF(btrim(tk.meta->>'zohoRequest'), '')", ops: COMMON_STRING_OPS },
+    { key: "request_type", label: "Request type", type: "string", sql: "NULLIF(btrim(tk.meta->>'zohoType'), '')", ops: COMMON_STRING_OPS },
+    // The rows of We Care's "BACK-OFFICE Work - Other Services" sheet, in the sheet's order (2026-12-04):
+    // Zoho Task Tracker's "Request for" values gathered under each row. Any other request reads blank.
+    {
+      key: "back_office_service",
+      label: "Back-office service",
+      type: "enum",
+      sql: "(SELECT CASE WHEN r = 'ucc/iin' THEN 'No. of IIN' WHEN r = 'can' THEN 'No. of CAN' WHEN r IN ('bank details change', 'bank details change & add') THEN 'Bank Change' WHEN r = 'name change' THEN 'Name Change' WHEN r = 'email change' THEN 'Email Change' WHEN r = 'mobile change' THEN 'Mobile Change' WHEN r = 'switch' THEN 'Switch' WHEN r = 'swp' THEN 'SWP' WHEN r = 'swp stop' THEN 'SWP Stop' WHEN r IN ('nominee change', 'nominee update', 'nomination') THEN 'Nominee Change' WHEN r = 'physical kyc' THEN 'Physical KYC' WHEN r = 'video kyc' THEN 'Video KYC' WHEN r = 'file' THEN 'File' WHEN r IN ('stp', 'normal weekly stp', 'flex weekly stp', 'normal fortnightly stp', 'flex fortnightly stp') THEN 'STP' WHEN r = 'stp stop' THEN 'STP Stop' WHEN r = 'e-mandate - nse' THEN 'E-Mandate-NSE' WHEN r = 'e-mandate - mfu' THEN 'E-Mandate-MFU' WHEN r IN ('transmission', 'transmission case (death)') THEN 'Transmission' WHEN r = 'outside sip stop' THEN 'Outside SIP Stop' WHEN r = 'outside bank add' THEN 'Outside Bank Add' WHEN r = 'outside redemption' THEN 'Outside Redemption' WHEN r = 'outside switch' THEN 'Outside Switch' WHEN r IN ('minor to major.', 'minor to major') THEN 'Minor To Major' WHEN r = 'sip pause' THEN 'SIP Pause' WHEN r = 'tax status change' THEN 'Tax Status Change' END FROM (SELECT lower(btrim(tk.meta->>'zohoRequest')) AS r) q)",
+      ops: COMMON_ENUM_OPS,
+      enumValues: ["No. of IIN", "No. of CAN", "Bank Change", "Name Change", "Email Change", "Mobile Change", "Switch", "SWP", "SWP Stop", "Nominee Change", "Physical KYC", "Video KYC", "File", "STP", "STP Stop", "E-Mandate-NSE", "E-Mandate-MFU", "Transmission", "Outside SIP Stop", "Outside Bank Add", "Outside Redemption", "Outside Switch", "Minor To Major", "SIP Pause", "Tax Status Change"],
+      ordered: true,
+    },
+    { key: "request_count", label: "Number of (request)", type: "number", sql: "(CASE WHEN tk.meta->>'count' ~ '^[0-9]+([.][0-9]+)?$' THEN (tk.meta->>'count')::numeric END)", ops: COMMON_NUMBER_OPS },
+    { key: "created_on", label: "Created on", type: "date", sql: "(tk.created_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
+    { key: "completed_on", label: "Completed on", type: "date", sql: "(tk.completed_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
+    { key: "client_name", label: "Client", type: "string", sql: "(SELECT i.name FROM investors i WHERE i.id = COALESCE(tk.related_investor_id, CASE WHEN tk.subject_type = 'investor' THEN tk.subject_id END))", ops: COMMON_STRING_OPS },
+    { key: "client_branch", label: "Client's branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = COALESCE(tk.related_investor_id, CASE WHEN tk.subject_type = 'investor' THEN tk.subject_id END))", ops: COMMON_STRING_OPS },
+    { key: "raised_by_branch", label: "Raised by — branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = tk.created_by_id)", ops: COMMON_STRING_OPS },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = tk.assignee_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -476,6 +533,8 @@ export const userCatalog: SubjectCatalog = {
     },
     { key: "nism_expiry_at", label: "NISM expiry", type: "date", sql: "usr.nism_expiry_at", ops: COMMON_DATE_OPS },
     { key: "euin", label: "EUIN", type: "string", sql: "usr.euin", ops: COMMON_STRING_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = usr.branch_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM desks d WHERE d.id = usr.desk_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -498,6 +557,8 @@ export const transactionCatalog: SubjectCatalog = {
     { key: "source_feed", label: "Source", type: "enum", sql: "tx.source_feed", ops: COMMON_ENUM_OPS, enumValues: ["manual", "cams", "kfintech", "nse", "mfu", "other", "bse", "import"] },
     { key: "investor_id", label: "Client (id)", type: "uuid", sql: "tx.investor_id", ops: COMMON_ENUM_OPS },
     { key: "created_at", label: "Created", type: "datetime", sql: "tx.created_at", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = tx.investor_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM investors i JOIN users u ON u.id = i.rm_id JOIN desks d ON d.id = u.desk_id WHERE i.id = tx.investor_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -518,6 +579,8 @@ export const sipCatalog: SubjectCatalog = {
     { key: "next_installment_at", label: "Next due", type: "date", sql: "s.next_installment_at", ops: COMMON_DATE_OPS },
     { key: "investor_id", label: "Client (id)", type: "uuid", sql: "s.investor_id", ops: COMMON_ENUM_OPS },
     { key: "created_at", label: "Created", type: "datetime", sql: "s.created_at", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = s.investor_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM investors i JOIN users u ON u.id = i.rm_id JOIN desks d ON d.id = u.desk_id WHERE i.id = s.investor_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -540,6 +603,8 @@ export const insuranceCatalog: SubjectCatalog = {
     { key: "next_premium_due_date", label: "Next premium due", type: "date", sql: "ip.next_premium_due_date", ops: COMMON_DATE_OPS },
     { key: "investor_id", label: "Client (id)", type: "uuid", sql: "ip.investor_id", ops: COMMON_ENUM_OPS },
     { key: "created_at", label: "Created", type: "datetime", sql: "ip.created_at", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = ip.investor_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM investors i JOIN users u ON u.id = i.rm_id JOIN desks d ON d.id = u.desk_id WHERE i.id = ip.investor_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -560,6 +625,8 @@ export const goalCatalog: SubjectCatalog = {
     { key: "next_review_at", label: "Next review", type: "datetime", sql: "g.next_review_at", ops: COMMON_DATE_OPS },
     { key: "investor_id", label: "Client (id)", type: "uuid", sql: "g.investor_id", ops: COMMON_ENUM_OPS },
     { key: "created_at", label: "Created", type: "datetime", sql: "g.created_at", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = g.investor_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM investors i JOIN users u ON u.id = i.rm_id JOIN desks d ON d.id = u.desk_id WHERE i.id = g.investor_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -579,6 +646,8 @@ export const serviceRequestCatalog: SubjectCatalog = {
     { key: "resolved_at", label: "Resolved at", type: "datetime", sql: "sr.resolved_at", ops: COMMON_DATE_OPS },
     { key: "investor_id", label: "Client (id)", type: "uuid", sql: "sr.investor_id", ops: COMMON_ENUM_OPS },
     { key: "created_at", label: "Created", type: "datetime", sql: "sr.created_at", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = sr.investor_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM investors i JOIN users u ON u.id = i.rm_id JOIN desks d ON d.id = u.desk_id WHERE i.id = sr.investor_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -601,8 +670,10 @@ export const claimCatalog: SubjectCatalog = {
     { key: "submission_date", label: "Submission date", type: "date", sql: "icl.submission_date", ops: COMMON_DATE_OPS },
     { key: "settlement_date", label: "Settlement date", type: "date", sql: "icl.settlement_date", ops: COMMON_DATE_OPS },
     { key: "investor_id", label: "Client (id)", type: "uuid", sql: "icl.investor_id", ops: COMMON_ENUM_OPS },
-    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "icl.rm_id", ops: COMMON_ENUM_OPS },
+    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "icl.rm_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "created_at", label: "Created", type: "datetime", sql: "icl.created_at", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = icl.investor_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM investors i JOIN users u ON u.id = i.rm_id JOIN desks d ON d.id = u.desk_id WHERE i.id = icl.investor_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -619,8 +690,8 @@ export const reviewMeetingCatalog: SubjectCatalog = {
     { key: "meeting_mode", label: "Mode", type: "enum", sql: "mtg.meeting_mode", ops: COMMON_ENUM_OPS, enumValues: ["office", "client_place", "online", "phone"] },
     { key: "status", label: "Status", type: "enum", sql: "mtg.status", ops: COMMON_ENUM_OPS, enumValues: ["scheduled", "confirmed", "in_progress", "completed", "rescheduled", "cancelled", "no_show"] },
     { key: "outcome", label: "Outcome", type: "enum", sql: "mtg.outcome", ops: COMMON_ENUM_OPS },
-    { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = mtg.rm_id)", ops: COMMON_STRING_OPS },
-    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "mtg.rm_id", ops: COMMON_ENUM_OPS },
+    { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = mtg.rm_id)", ops: COMMON_STRING_OPS, lookup: "user" },
+    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "mtg.rm_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "client_name", label: "Client / lead", type: "string", sql: "COALESCE((SELECT i.name FROM investors i WHERE i.id = mtg.investor_id), (SELECT l.name FROM leads l WHERE l.id = mtg.lead_id))", ops: COMMON_STRING_OPS },
     { key: "meeting_kind", label: "Meeting type (New / Existing)", type: "string", sql: "(CASE mtg.category WHEN 'new' THEN 'New' WHEN 'review' THEN 'Existing' ELSE 'Follow-up' END)", ops: COMMON_STRING_OPS },
     { key: "title", label: "Title", type: "string", sql: "mtg.subject", ops: COMMON_STRING_OPS },
@@ -629,6 +700,8 @@ export const reviewMeetingCatalog: SubjectCatalog = {
     { key: "created_at", label: "Created", type: "datetime", sql: "mtg.created_at", ops: COMMON_DATE_OPS },
     { key: "reschedule_count", label: "Reschedules", type: "integer", sql: "mtg.reschedule_count", ops: COMMON_NUMBER_OPS },
     { key: "duration_minutes", label: "Duration (min)", type: "integer", sql: "NULLIF(regexp_replace(COALESCE(mtg.duration_minutes,''), '[^0-9]', '', 'g'), '')::int", ops: COMMON_NUMBER_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = mtg.rm_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = mtg.rm_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -645,11 +718,13 @@ export const businessEntryCatalog: SubjectCatalog = {
     { key: "client_name", label: "Client", type: "string", sql: "bze.client_name", ops: COMMON_STRING_OPS },
     { key: "amc_name", label: "AMC", type: "string", sql: "bze.amc_name", ops: COMMON_STRING_OPS },
     { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = bze.rm_id)", ops: COMMON_STRING_OPS },
-    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "bze.rm_id", ops: COMMON_ENUM_OPS },
+    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "bze.rm_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "business_date", label: "Business date", type: "date", sql: "bze.business_date", ops: COMMON_DATE_OPS },
     { key: "created_at", label: "Created", type: "datetime", sql: "bze.created_at", ops: COMMON_DATE_OPS },
     { key: "total_amount", label: "Total business (₹)", type: "currency", sql: "bze.total_amount", ops: COMMON_NUMBER_OPS },
     { key: "liquid_net", label: "Liquid net (₹)", type: "currency", sql: "bze.liquid_net", ops: COMMON_NUMBER_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = bze.rm_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = bze.rm_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
   relations: {},
 };
@@ -663,9 +738,11 @@ export const businessLineCatalog: SubjectCatalog = {
   table: "business_entry_lines",
   alias: "bl",
   fields: [
-    { key: "owner_name", label: "Owner / RM", type: "string", sql: "(SELECT u.name FROM business_entries e JOIN users u ON u.id = e.rm_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
+    { key: "owner_name", label: "Owner / RM", type: "string", sql: "(SELECT u.name FROM business_entries e JOIN users u ON u.id = e.rm_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS, lookup: "user" },
     { key: "associate", label: "Associate", type: "string", sql: "(SELECT NULLIF(btrim(substring(e.notes from 'Associate: ([^·]+)')), '') FROM business_entries e WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
     { key: "client_name", label: "Client", type: "string", sql: "(SELECT e.client_name FROM business_entries e WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
+    // Zoho's "Contact Owner": the CLIENT's RM, which can differ from the transaction's owner (Redemption Done By Client report, 2026-11-20).
+    { key: "client_rm", label: "Contact Owner (client's RM)", type: "string", sql: "(SELECT u.name FROM business_entries e JOIN investors i ON i.id = e.investor_id JOIN users u ON u.id = i.rm_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS, lookup: "user" },
     { key: "entry_ref", label: "Zoho MF Transaction", type: "string", sql: "(SELECT substring(e.notes from 'Zoho (MFT[^ ·]*)') FROM business_entries e WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
     { key: "business_date", label: "Date", type: "date", sql: "(SELECT e.business_date FROM business_entries e WHERE e.id = bl.entry_id)", ops: COMMON_DATE_OPS },
     { key: "entry_status", label: "Entry status", type: "enum", sql: "(SELECT e.status FROM business_entries e WHERE e.id = bl.entry_id)", ops: COMMON_ENUM_OPS, enumValues: ["draft", "confirmed", "emailed", "cancelled"] },
@@ -687,6 +764,155 @@ export const businessLineCatalog: SubjectCatalog = {
     // old Mutual Fund module (MFT-OLD-…), another Zoho module, or the CRM.
     { key: "entry_source", label: "Recorded in", type: "string", sql: "(SELECT CASE WHEN e.notes ~ '^Zoho MFT-OLD-' THEN 'Zoho Mutual Fund (old module)' WHEN e.notes ~ '^Zoho MFT[0-9]' THEN 'Zoho MF Transaction' WHEN e.notes ~ '^Zoho ' THEN 'Zoho (other module)' ELSE 'CRM' END FROM business_entries e WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
     { key: "amount", label: "Amount (₹)", type: "currency", sql: "bl.amount", ops: COMMON_NUMBER_OPS },
+    // We Care plants ONE tree per MF Transaction that carries a SIP of ₹10,000
+    // or more that was not rejected (2026-11-30, matching Zoho's "Trees"
+    // report: unique MF Transactions, SIP Amount ≥ 10,000, Status not
+    // Rejected). Only the entry's first such line counts 1, so summing the
+    // field over lines gives the number of transactions.
+    { key: "trees", label: "Trees (1 per MF Transaction with a SIP of ₹10,000+)", type: "number", sql: "(CASE WHEN bl.id = (SELECT l2.id FROM business_entry_lines l2 WHERE l2.entry_id = bl.entry_id AND l2.txn_type = 'sip' AND l2.amount >= 10000 AND COALESCE(l2.type_label, '') NOT LIKE '%(rejected)' ORDER BY l2.sort_order, l2.id LIMIT 1) THEN 1 ELSE 0 END)", ops: COMMON_NUMBER_OPS },
+    { key: "client_pan", label: "Client PAN", type: "string", sql: "(SELECT i.pan FROM business_entries e JOIN investors i ON i.id = e.investor_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
+    { key: "client_phone", label: "Client phone", type: "string", sql: "(SELECT i.phone FROM business_entries e JOIN investors i ON i.id = e.investor_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
+    { key: "client_email", label: "Client email", type: "string", sql: "(SELECT i.email FROM business_entries e JOIN investors i ON i.id = e.investor_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
+    { key: "client_city", label: "Client city", type: "string", sql: "(SELECT i.address->>'city' FROM business_entries e JOIN investors i ON i.id = e.investor_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM business_entries e JOIN users u ON u.id = e.rm_id JOIN branches b ON b.id = u.branch_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM business_entries e JOIN users u ON u.id = e.rm_id JOIN desks d ON d.id = u.desk_id WHERE e.id = bl.entry_id)", ops: COMMON_STRING_OPS, desk: true },
+  ],
+  relations: {},
+};
+
+/**
+ * Monthly equity brokerage — one row per firm per month ('YYYY-MM'), the figure
+ * the Equity Team MIS reads; We Care's Zoho "Equity" module lands here
+ * (2026-11-20, Equity Brokerage MoM report). Report-only, behind zohoImport.
+ */
+export const equityBrokerageCatalog: SubjectCatalog = {
+  subject: "equity_brokerage",
+  table: "equity_brokerage",
+  alias: "ebk",
+  fields: [
+    { key: "month", label: "Month", type: "date", sql: "to_date(ebk.period || '-01', 'YYYY-MM-DD')", ops: COMMON_DATE_OPS },
+    { key: "brokerage", label: "Brokerage (₹)", type: "currency", sql: "ebk.amount", ops: COMMON_NUMBER_OPS },
+    { key: "trading_days", label: "Trading days", type: "integer", sql: "(substring(ebk.notes from '([0-9]+) days?'))::int", ops: COMMON_NUMBER_OPS },
+    { key: "notes", label: "Notes", type: "string", sql: "ebk.notes", ops: COMMON_STRING_OPS },
+  ],
+  relations: {},
+};
+
+/** DMAT accounts the equity desk opened (equity_dmat_accounts) — New DMAT MoM (2026-11-20). */
+export const equityDmatCatalog: SubjectCatalog = {
+  subject: "equity_dmat",
+  table: "equity_dmat_accounts",
+  alias: "edm",
+  fields: [
+    { key: "opened_date", label: "Opened on", type: "date", sql: "edm.opened_date", ops: COMMON_DATE_OPS },
+    { key: "client_name", label: "Client", type: "string", sql: "edm.client_name", ops: COMMON_STRING_OPS },
+    { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = edm.rm_id)", ops: COMMON_STRING_OPS, lookup: "user" },
+    { key: "broker", label: "Broker / DP", type: "string", sql: "edm.broker", ops: COMMON_STRING_OPS },
+    { key: "dmat_number", label: "DP ID / Client ID", type: "string", sql: "edm.dmat_number", ops: COMMON_STRING_OPS },
+    { key: "status", label: "Status", type: "enum", sql: "edm.status", ops: COMMON_ENUM_OPS, enumValues: ["active", "dormant", "closed"] },
+    { key: "closed_date", label: "Closed on", type: "date", sql: "edm.closed_date", ops: COMMON_DATE_OPS },
+    { key: "is_client", label: "CRM client", type: "string", sql: "(CASE WHEN edm.investor_id IS NULL THEN 'No' ELSE 'Yes' END)", ops: COMMON_STRING_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = edm.rm_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = edm.rm_id)", ops: COMMON_STRING_OPS, desk: true },
+  ],
+  relations: {},
+};
+
+/**
+ * New clients (We Care, 2026-11-20 — the firm's monthly "new clients added" sheet):
+ * one row per client, dated by onboarded_at, with where they came from and the
+ * business booked IN THEIR ONBOARDING MONTH (India time). "From whom" is the
+ * referring client when Zoho named one, else the Zoho Lead Source (SELF, Family
+ * Member, Client Referrals …). Rejected lines are txn_type other, so they never count.
+ */
+export const newClientCatalog: SubjectCatalog = {
+  subject: "new_client",
+  table: "investors",
+  alias: "nci",
+  fields: [
+    { key: "onboarded_at", label: "Onboarded on", type: "date", sql: "(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
+    { key: "client_name", label: "Client", type: "string", sql: "nci.name", ops: COMMON_STRING_OPS },
+    familyRoleDef("nci"),
+    { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = nci.rm_id)", ops: COMMON_STRING_OPS, lookup: "user" },
+    { key: "source", label: "Source", type: "string", sql: "NULLIF(btrim(nci.custom_fields->>'cf_zoho_lead_source'), '')", ops: COMMON_STRING_OPS },
+    { key: "referred_by", label: "Referred by (client)", type: "string", sql: "NULLIF(btrim(nci.referral_client_name), '')", ops: COMMON_STRING_OPS },
+    { key: "from_whom", label: "From whom", type: "string", sql: "COALESCE(NULLIF(btrim(nci.referral_client_name), ''), NULLIF(btrim(nci.custom_fields->>'cf_zoho_lead_source'), ''))", ops: COMMON_STRING_OPS },
+    { key: "sip_first_month", label: "SIP (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(l.amount), 0) FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id WHERE e.investor_id = nci.id AND e.status <> 'cancelled' AND l.txn_type IN ('sip', 'sip_topup') AND to_char(e.business_date, 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
+    { key: "lumpsum_first_month", label: "Lumpsum (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(l.amount), 0) FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id WHERE e.investor_id = nci.id AND e.status <> 'cancelled' AND l.txn_type IN ('lumpsum', 'additional_purchase', 'switch', 'stp') AND to_char(e.business_date, 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
+    { key: "insurance_first_month", label: "Insurance premium (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(p.annual_premium), 0) FROM insurance_policies p WHERE p.investor_id = nci.id AND p.status NOT IN ('cancelled', 'proposed') AND to_char(COALESCE(p.risk_cover_start_date, p.policy_start_date), 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
+    { key: "client_status", label: "Client status", type: "string", sql: "(CASE WHEN nci.deleted_at IS NOT NULL OR nci.merged_into_id IS NOT NULL THEN 'removed' ELSE nci.status END)", ops: COMMON_STRING_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = nci.branch_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = nci.rm_id)", ops: COMMON_STRING_OPS, desk: true },
+  ],
+  relations: {},
+};
+
+/**
+ * SIP rejections (We Care, 2026-11-20 — the firm's "SIP Rejection, Pending &
+ * Repurchase" sheet). One row per rejected debit; "Add. purchase" = recovered
+ * (Zoho "Purchase done"), pending = everything else. Branch and desk are the
+ * responsible RM's (users.branch_id / desk_id), as the sheet groups them.
+ */
+export const sipRejectionCatalog: SubjectCatalog = {
+  subject: "sip_rejection",
+  table: "sip_rejections",
+  alias: "srj",
+  fields: [
+    { key: "rejection_date", label: "Rejection date", type: "date", sql: "srj.rejection_date", ops: COMMON_DATE_OPS },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = srj.assigned_rm_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = srj.assigned_rm_id)", ops: COMMON_STRING_OPS, desk: true },
+    { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = srj.assigned_rm_id)", ops: COMMON_STRING_OPS, lookup: "user" },
+    { key: "client_name", label: "Client", type: "string", sql: "(SELECT i.name FROM investors i WHERE i.id = srj.investor_id)", ops: COMMON_STRING_OPS },
+    { key: "scheme_name", label: "Scheme", type: "string", sql: "srj.scheme_name", ops: COMMON_STRING_OPS },
+    { key: "status", label: "Status", type: "enum", sql: "srj.recovery_status", ops: COMMON_ENUM_OPS, enumValues: ["pending", "client_contacted", "bank_issue", "mandate_issue", "reprocessed", "recovered", "not_recoverable"] },
+    { key: "rejection_amount", label: "Rejection value (₹)", type: "currency", sql: "srj.rejection_amount", ops: COMMON_NUMBER_OPS },
+    { key: "purchase_done_amount", label: "Add. purchase value (₹)", type: "currency", sql: "(CASE WHEN srj.recovery_status = 'recovered' THEN srj.rejection_amount ELSE 0 END)", ops: COMMON_NUMBER_OPS },
+    { key: "purchase_done_count", label: "Add. purchase no.", type: "integer", sql: "(CASE WHEN srj.recovery_status = 'recovered' THEN 1 ELSE 0 END)", ops: COMMON_NUMBER_OPS },
+    { key: "pending_amount", label: "Pending value (₹)", type: "currency", sql: "(CASE WHEN srj.recovery_status = 'recovered' THEN 0 ELSE srj.rejection_amount END)", ops: COMMON_NUMBER_OPS },
+    { key: "pending_count", label: "Pending no.", type: "integer", sql: "(CASE WHEN srj.recovery_status = 'recovered' THEN 0 ELSE 1 END)", ops: COMMON_NUMBER_OPS },
+    { key: "without_remarks", label: "Without remarks", type: "integer", sql: "(CASE WHEN COALESCE(btrim(srj.remarks), '') = '' THEN 1 ELSE 0 END)", ops: COMMON_NUMBER_OPS },
+    { key: "remarks", label: "Remarks", type: "string", sql: "srj.remarks", ops: COMMON_STRING_OPS },
+    { key: "reason", label: "Reason", type: "string", sql: "srj.rejection_reason", ops: COMMON_STRING_OPS },
+    { key: "source", label: "Recorded from", type: "string", sql: "(CASE WHEN srj.dedup_key LIKE 'zoho-sr:%' THEN 'Zoho SIP Reject' WHEN srj.dedup_key LIKE 'zoho:%' THEN 'Zoho SIP Tracking' ELSE 'RTA / CRM' END)", ops: COMMON_STRING_OPS },
+  ],
+  relations: {},
+};
+
+/*
+ * Client data gaps (We Care, 2026-11-21 — the firm's "Data Update" sheet): one row
+ * per client, with a 1/0 counter per missing field, summed by RM. Each counter
+ * follows the client type exactly as lib/investors/type-rules.ts does (a company
+ * has no date of birth; profession, company and Aadhaar are an adult
+ * individual's) — built from the same client-type list, never a copied enum.
+ */
+const sqlList = (keys: readonly string[]) => keys.map((k) => `'${k}'`).join(", ");
+const GAP_PERSON = sqlList(CLIENT_TYPE_KEYS.filter((k) => clientTypeDef(k).kind === "person"));
+const GAP_DOB = sqlList(CLIENT_TYPE_KEYS.filter((k) => ["person", "minor"].includes(clientTypeDef(k).kind)));
+const gapType = (list: string) => `COALESCE(cg.investor_category, 'individual') IN (${list})`;
+const gap = (cond: string) => `(CASE WHEN ${cond} THEN 1 ELSE 0 END)`;
+const blank = (col: string) => `COALESCE(btrim(${col}), '') = ''`;
+
+export const clientGapCatalog: SubjectCatalog = {
+  subject: "client_gap",
+  table: "investors",
+  alias: "cg",
+  fields: [
+    { key: "client_name", label: "Client", type: "string", sql: "cg.name", ops: COMMON_STRING_OPS },
+    familyRoleDef("cg"),
+    { key: "rm_name", label: "RM", type: "string", sql: "(SELECT u.name FROM users u WHERE u.id = cg.rm_id)", ops: COMMON_STRING_OPS, lookup: "user" },
+    { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = cg.rm_id)", ops: COMMON_STRING_OPS, desk: true },
+    { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = cg.branch_id)", ops: COMMON_STRING_OPS, branch: true },
+    { key: "live", label: "Live client", type: "string", sql: "(CASE WHEN cg.deleted_at IS NULL AND cg.merged_into_id IS NULL AND COALESCE(cg.status, 'active') NOT IN ('exited', 'closed') THEN 'Yes' ELSE 'No' END)", ops: COMMON_STRING_OPS },
+    { key: "onboarded_at", label: "Onboarded on", type: "date", sql: "(cg.onboarded_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
+    { key: "missing_pan", label: "PAN pending", type: "integer", sql: gap(`${blank("cg.pan")} OR cg.pan LIKE 'NOPAN:%'`), ops: COMMON_NUMBER_OPS },
+    { key: "missing_mobile", label: "Mobile pending", type: "integer", sql: gap(blank("cg.phone")), ops: COMMON_NUMBER_OPS },
+    { key: "missing_email", label: "Email pending", type: "integer", sql: gap(blank("cg.email")), ops: COMMON_NUMBER_OPS },
+    { key: "missing_category", label: "Category pending", type: "integer", sql: gap("cg.client_category IS NULL"), ops: COMMON_NUMBER_OPS },
+    { key: "missing_address", label: "Address pending", type: "integer", sql: gap(`${blank("cg.address->>'line1'")} AND ${blank("cg.address->>'city'")}`), ops: COMMON_NUMBER_OPS },
+    { key: "missing_aadhaar", label: "Aadhaar pending", type: "integer", sql: gap(`${gapType(GAP_PERSON)} AND ${blank("cg.aadhaar_last4")}`), ops: COMMON_NUMBER_OPS },
+    { key: "missing_dob", label: "Date of birth pending", type: "integer", sql: gap(`${gapType(GAP_DOB)} AND cg.dob IS NULL`), ops: COMMON_NUMBER_OPS },
+    { key: "missing_profession", label: "Profession pending", type: "integer", sql: gap(`${gapType(GAP_PERSON)} AND ${blank("cg.occupation")}`), ops: COMMON_NUMBER_OPS },
+    { key: "missing_company", label: "Company name pending", type: "integer", sql: gap(`${gapType(GAP_PERSON)} AND ${blank("cg.employer_name")}`), ops: COMMON_NUMBER_OPS },
   ],
   relations: {},
 };
@@ -705,7 +931,28 @@ export const CATALOGS: Record<string, SubjectCatalog> = {
   review_meeting: reviewMeetingCatalog,
   business_entry: businessEntryCatalog,
   business_line: businessLineCatalog,
+  equity_brokerage: equityBrokerageCatalog,
+  equity_dmat: equityDmatCatalog,
+  new_client: newClientCatalog,
+  sip_rejection: sipRejectionCatalog,
+  client_gap: clientGapCatalog,
 };
+
+/** The field a subject's rows are filtered by for "Branch" on the report page, if it has one. */
+export function branchField(subject: string): FieldDef | null {
+  return CATALOGS[subject]?.fields.find((f) => f.branch) ?? null;
+}
+
+/** The field a subject's rows are filtered by for a desk (Anand 1 …) in the Branch picker, if it has one. */
+export function deskField(subject: string): FieldDef | null {
+  return CATALOGS[subject]?.fields.find((f) => f.desk) ?? null;
+}
+
+/** The report bar's "Clients" picker (family heads / members / individuals / no category), for a subject that has it. */
+export function clientPickFields(subject: string): { family: FieldDef | null; category: FieldDef | null } {
+  const fields = CATALOGS[subject]?.fields ?? [];
+  return { family: fields.find((f) => f.key === "family_role") ?? null, category: fields.find((f) => f.key === "client_category") ?? null };
+}
 
 export function getCatalog(subject: string): SubjectCatalog {
   const cat = CATALOGS[subject];

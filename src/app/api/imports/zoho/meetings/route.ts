@@ -3,7 +3,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  * POST /api/imports/zoho/meetings — multipart: file, dryRun ("1" = preview,
  * nothing saved), unmatchedToMe ("1" = meetings of a host with no user go to
  * the person importing). Only for a firm with the "Zoho CRM import" flag
- * (lib/imports/zoho/access.ts). See lib/imports/zoho/run-meetings.ts.
+ * (lib/imports/zoho/access.ts); parity ("1" = match Zoho: keep its status,
+ * take lead / no-contact meetings, refresh ones already imported). See
+ * lib/imports/zoho/run-meetings.ts.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
@@ -26,7 +28,7 @@ export async function POST(req: NextRequest) {
     const result = await importZohoMeetings(
       { tenantId: session.tenantId, userId: session.userId, branchId: session.branchId ?? null, roles: session.roles },
       rows,
-      { dryRun: form.get("dryRun") === "1", unmatchedHostsToMe: form.get("unmatchedToMe") === "1" }
+      { dryRun: form.get("dryRun") === "1", unmatchedHostsToMe: form.get("unmatchedToMe") === "1", parity: form.get("parity") === "1" }
     );
     return NextResponse.json(result);
   } catch (err) {

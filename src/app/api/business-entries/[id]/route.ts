@@ -2,7 +2,9 @@ import { handleApiError } from "@/lib/api/error-handler";
 /**
  *   GET    /api/business-entries/[id]   — header + scheme sub-form lines
  *   PATCH  /api/business-entries/[id]   — update header + (optionally) replace lines
- *   DELETE /api/business-entries/[id]   — delete (cascades lines)
+ *   DELETE /api/business-entries/[id]?mode=cancel|delete
+ *                                       — cancel (default): mark cancelled, keep the record
+ *                                       — delete: remove it for good (cascades lines)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -11,7 +13,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { can } from "@/lib/auth/rbac";
+import { can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { isClientVisible } from "@/lib/transactions/client-scope";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -22,6 +24,7 @@ import {
 } from "@/db/schema/business_entries";
 import { LineInput, normalizeLine, computeTotals } from "@/lib/business/entry-input";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
+import { onEntryCounted } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +39,8 @@ const PatchInput = z.object({
   clientName: z.string().min(1).max(200).optional(),
   productType: z.enum(PRODUCT_TYPES).optional(),
   platform: z.string().max(80).nullish(),
+  chequeNo: z.string().trim().max(40).nullish(),
+  chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.enum(BUSINESS_ENTRY_STATUSES).optional(),
   rmId: z.string().uuid().nullish(),
@@ -94,7 +99,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         .limit(1);
       if (!before) return "not_found" as const;
       // RMs may only edit their own bookings.
-      if (!seesAllEntries(session) && before.rmId !== session.userId) return "forbidden" as const;
+      if (!seesAllEntries({ ...session, roles: rolesWithoutSharedBook(session.roles) }) && before.rmId !== session.userId) return "forbidden" as const;
       // Viewer scope: their own booking, or one on a client they may see.
       if (before.rmId !== session.userId && !(await isClientVisible(tx, session, before.investorId))) return "not_found" as const;
       // …and it may only be re-pointed at a client they may see.
@@ -105,6 +110,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.clientName !== undefined) set.clientName = b.clientName;
       if (b.productType !== undefined) set.productType = b.productType;
       if (b.platform !== undefined) set.platform = b.platform ?? null;
+      if (b.chequeNo !== undefined) set.chequeNo = b.chequeNo || null;
+      if (b.chequeDate !== undefined) set.chequeDate = b.chequeDate || null;
       if (b.businessDate !== undefined) set.businessDate = b.businessDate;
       if (b.status !== undefined) set.status = b.status;
       if (b.rmId !== undefined) set.rmId = b.rmId;
@@ -175,6 +182,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // Booked or confirmed for a client at the first-investment step moves
       // their onboarding journey (lib/business/journey.ts).
       if (afterRow) await syncJourneyWithEntry(tx, session.tenantId, afterRow);
+      // A task-booked draft confirmed here registers its SIPs, as completing its task would.
+      if (afterRow) await onEntryCounted(tx, { tenantId: session.tenantId, userId: session.userId, clientMeta: meta }, id, before.status, afterRow.status);
 
       await tx.insert(eventsOutbox).values({
         tenantId: session.tenantId,
@@ -214,6 +223,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const session = await requireSession();
     if (!canManage(session.roles)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
     const meta = clientMetaFromHeaders(req.headers);
+    // ?mode=delete removes the entry for good; ?mode=cancel (also the default,
+    // so an older screen that sends neither never deletes by accident) marks it cancelled.
+    const mode = new URL(req.url).searchParams.get("mode") === "delete" ? "delete" : "cancel";
     const outcome = await withTenant(session.tenantId, async (tx) => {
       const [before] = await tx
         .select({ id: businessEntries.id, clientName: businessEntries.clientName, rmId: businessEntries.rmId, status: businessEntries.status, investorId: businessEntries.investorId })
@@ -221,13 +233,34 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         .where(and(eq(businessEntries.id, id), eq(businessEntries.tenantId, session.tenantId)))
         .limit(1);
       if (!before) return "not_found" as const;
-      // RMs may only cancel their own bookings.
-      if (!seesAllEntries(session) && before.rmId !== session.userId) return "forbidden" as const;
+      // RMs may only cancel or delete their own bookings.
+      if (!seesAllEntries({ ...session, roles: rolesWithoutSharedBook(session.roles) }) && before.rmId !== session.userId) return "forbidden" as const;
       // Viewer scope: their own booking, or one on a client they may see.
       if (before.rmId !== session.userId && !(await isClientVisible(tx, session, before.investorId))) return "not_found" as const;
-      // Soft delete: business entries are revenue/AUM records that feed the FY/MTD
-      // book, scorecards and reconciliation — void them (status='cancelled')
-      // rather than hard-deleting the row + its audit trail.
+      if (mode === "delete") {
+        // Really delete: the entry, its scheme lines and their RTA matches go
+        // (ON DELETE CASCADE). What was removed stays in the audit trail.
+        const lines = await tx
+          .select({ id: businessEntryLines.id })
+          .from(businessEntryLines)
+          .where(eq(businessEntryLines.entryId, id));
+        await tx
+          .delete(businessEntries)
+          .where(and(eq(businessEntries.id, id), eq(businessEntries.tenantId, session.tenantId)));
+        await recordAudit(tx, {
+          tenantId: session.tenantId,
+          actorUserId: session.userId,
+          action: "business_entry.delete",
+          entityType: "business_entry",
+          entityId: id,
+          before: { clientName: before.clientName, status: before.status, lines: lines.length } as any,
+          ...meta,
+        });
+        return "ok" as const;
+      }
+      // Mark cancelled: business entries are revenue/AUM records that feed the FY/MTD
+      // book, scorecards and reconciliation — void them (status='cancelled') and
+      // keep the row + its audit trail.
       await tx
         .update(businessEntries)
         .set({ status: "cancelled", updatedAt: new Date() } as any)
@@ -244,8 +277,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       return "ok" as const;
     });
     if (outcome === "not_found") return NextResponse.json({ error: "not found" }, { status: 404 });
-    if (outcome === "forbidden") return NextResponse.json({ error: "you can only cancel entries you booked" }, { status: 403 });
-    return NextResponse.json({ ok: true });
+    if (outcome === "forbidden") return NextResponse.json({ error: `you can only ${mode === "delete" ? "delete" : "cancel"} entries you booked` }, { status: 403 });
+    return NextResponse.json({ ok: true, mode });
   } catch (err: any) {
     return handleApiError(err);
   }

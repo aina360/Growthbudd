@@ -36,14 +36,14 @@ export function AiBriefSheet({ id, visible, onClose, phone }: { id: string; visi
           <View style={styles.center}><Text tone="muted" style={{ textAlign: "center" }}>{(gen.error as any)?.message || "Couldn't generate the brief."}</Text></View>
         ) : brief ? (
           <View>
-            <Block title="Summary"><Text variant="body">{brief.summary}</Text></Block>
+            {typeof brief.summary === "string" && brief.summary ? <Block title="Summary"><Text variant="body">{brief.summary}</Text></Block> : null}
             <ListBlock title="Talking points" items={brief.talkingPoints} icon="message-square" />
             <ListBlock title="Recommended actions" items={brief.recommendedActions} icon="check-circle" tone={palette.success} />
             <ListBlock title="Watch-outs" items={brief.watchouts} icon="alert-triangle" tone={palette.warning} />
-            {brief.suggestedOpener ? (
+            {typeof brief.suggestedOpener === "string" && brief.suggestedOpener ? (
               <Block title="Suggested opener">
                 <View style={styles.opener}><Text variant="caption">{brief.suggestedOpener}</Text></View>
-                {phone ? <Button label="Send on WhatsApp" icon={<Feather name="message-circle" size={15} color="#fff" />} onPress={() => openWhatsApp({ phone, text: brief.suggestedOpener, subjectType: "investor", subjectId: id, purpose: "AI opener" })} full style={{ marginTop: spacing.sm }} /> : null}
+                {phone ? <Button label="Send on WhatsApp" icon={<Feather name="message-circle" size={15} color={palette.white} />} onPress={() => openWhatsApp({ phone, text: brief.suggestedOpener, subjectType: "investor", subjectId: id, purpose: "AI opener" })} full style={{ marginTop: spacing.sm }} /> : null}
               </Block>
             ) : null}
           </View>
@@ -61,8 +61,10 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
     </View>
   );
 }
-function ListBlock({ title, items, icon, tone }: { title: string; items: string[]; icon: string; tone?: string }) {
-  if (!items?.length) return null;
+function ListBlock({ title, items: raw, icon, tone }: { title: string; items: unknown; icon: string; tone?: string }) {
+  // The model's answer is free-form: keep only lines that are text.
+  const items = (Array.isArray(raw) ? raw : []).filter((x): x is string => typeof x === "string" && !!x.trim());
+  if (!items.length) return null;
   return (
     <Block title={title}>
       {items.map((it, i) => (

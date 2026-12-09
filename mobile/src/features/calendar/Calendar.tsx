@@ -3,9 +3,11 @@
  * jump, a kind-filter legend (task / follow-up / review / SIP / campaign /
  * compliance, with counts, tap to toggle), a Month grid (day cells with colored
  * dots) with day-select → that day's agenda, and an Agenda view (day-grouped
- * list). Each row deep-links to its record. Data: GET /api/calendar?month=YYYY-MM.
+ * list). Each row opens its own record (a task or meeting by its id — the feed's
+ * web links point at lists). Data: GET /api/calendar?month=YYYY-MM.
  */
 
+import { router as navRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { View, ScrollView, Pressable, RefreshControl, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
@@ -16,8 +18,9 @@ import { Text } from "../../components/ui/Text";
 import { EmptyState, ErrorState, LoadingState } from "../../components/states";
 import { palette, radius, spacing, fontSize, fontWeight } from "../../theme/tokens";
 import { toMobileRoute } from "../command-center/api";
-import { useCalendar, shiftMonth, currentMonth, kindIcon, kindColor, kindLabel, CALENDAR_KINDS, type CalendarItem } from "./api";
+import { useCalendar, shiftMonth, currentMonth, kindIcon, kindColor, kindLabel, calendarItemRoute, CALENDAR_KINDS, type CalendarItem } from "./api";
 import { asIcon } from "../../lib/icons";
+import { fmtTime, parseDate } from "../../lib/format";
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -25,13 +28,12 @@ const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
 const todayStr = () => { const d = new Date(); return isoOf(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
 
 function dayHeader(date: string): string {
-  const d = new Date(date + "T00:00:00");
-  return d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+  // A calendar day (UTC midnight is the same day in India), never shifted by the phone's zone.
+  const d = parseDate(date.slice(0, 10));
+  return d ? d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : date;
 }
 function timeLabel(at: string | null): string | null {
-  if (!at) return null;
-  const d = new Date(at);
-  return isNaN(d.getTime()) ? null : d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return fmtTime(at) || null;
 }
 
 export function CalendarScreen() {
@@ -77,7 +79,9 @@ export function CalendarScreen() {
   const today = todayStr();
   const toggle = (k: string) => setActive((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
-  const goItem = (it: CalendarItem) => { const r = toMobileRoute(it.href); if (r) router.push(r as any); };
+  const goItem = (it: CalendarItem) => { const r = calendarItemRoute(it, toMobileRoute); if (r) router.push(r as any); };
+  // "Today" lands on today even when this month is already showing.
+  const goToday = () => { setMonth(currentMonth()); setSelected(todayStr()); };
 
   const legend = (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.legend}>
@@ -95,14 +99,15 @@ export function CalendarScreen() {
 
   const ItemRow = ({ it }: { it: CalendarItem }) => {
     const time = timeLabel(it.at);
+    const opens = !!calendarItemRoute(it, toMobileRoute);
     return (
-      <Pressable style={styles.item} onPress={() => goItem(it)}>
+      <Pressable style={styles.item} onPress={() => goItem(it)} disabled={!opens} accessibilityRole={opens ? "button" : undefined}>
         <View style={[styles.dot, { backgroundColor: kindColor(it.kind) }]}><Feather name={asIcon(kindIcon(it.kind))} size={13} color={palette.white} /></View>
         <View style={{ flex: 1 }}>
           <Text variant="body" numberOfLines={2}>{it.title}</Text>
           <Text variant="caption" tone="muted">{time ? `${time} · ` : ""}{kindLabel(it.kind)}</Text>
         </View>
-        <Feather name="chevron-right" size={16} color={palette.faint} />
+        {opens ? <Feather name="chevron-right" size={16} color={palette.faint} /> : null}
       </Pressable>
     );
   };
@@ -114,7 +119,7 @@ export function CalendarScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => setMonth((mm) => shiftMonth(mm, -1))} hitSlop={8} style={styles.navBtn}><Feather name="chevron-left" size={20} color={palette.ink} /></Pressable>
         <Text variant="subtitle">{data?.monthLabel ?? month}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={() => setMonth((mm) => shiftMonth(mm, 1))} hitSlop={8} style={styles.navBtn}><Feather name="chevron-right" size={20} color={palette.ink} /></Pressable>
-        <Pressable onPress={() => setMonth(currentMonth())} hitSlop={8} style={styles.todayBtn}><Text variant="caption" style={{ color: palette.brand, fontWeight: fontWeight.semibold }}>Today</Text></Pressable>
+        <Pressable onPress={goToday} hitSlop={8} style={styles.todayBtn} accessibilityRole="button"><Text variant="caption" style={{ color: palette.brand, fontWeight: fontWeight.semibold }}>Today</Text></Pressable>
       </View>
 
       {isLoading ? (
@@ -166,7 +171,7 @@ export function CalendarScreen() {
               </View>
             </>
           ) : grouped.length === 0 ? (
-            <EmptyState icon="calendar" title="Nothing scheduled" message={`No events in ${data?.monthLabel ?? "this month"}.`} />
+            <EmptyState icon="calendar" title="Nothing scheduled" message={`No events in ${data?.monthLabel ?? "this month"}.`} actionLabel="Schedule a meeting" onAction={() => navRouter.push("/m/review-meetings/new" as any)} />
           ) : (
             grouped.map((g) => (
               <View key={g.date} style={{ marginBottom: spacing.lg }}>

@@ -22,10 +22,13 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications/create";
 import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-advance";
 import { findRmConflicts } from "@/lib/review-meetings/conflicts";
+import { isRecordOnlyStatus } from "@/lib/review-meetings/status-choices";
 import { formatDate } from "@/lib/format";
 import { mobileOwnerScope } from "@/lib/mobile/access";
 import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
+import { meetingTaskSubject } from "@/lib/review-meetings/subject";
+import { applyMeetingCompleted } from "@/lib/review-meetings/complete";
 import { assertMobileAssignee } from "@/lib/mobile/record-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
@@ -44,9 +47,11 @@ export const dynamic = "force-dynamic";
 
 const Body = z
   .object({
-    // Exactly one of these must be set — refined below.
+    // Exactly one of investorId / leadId / withName must be set — refined below.
     investorId: z.string().uuid().optional(),
     leadId: z.string().uuid().optional(),
+    /** "Other": someone who is not a client, lead or family, typed. */
+    withName: z.string().trim().min(1).max(200).optional(),
     familyId: z.string().uuid().optional(),
     rmId: z.string().uuid().optional(),
     /** Colleagues on a joint meeting, besides the RM. Saved as attendees
@@ -63,14 +68,19 @@ const Body = z
     meetingMode: z.enum(REVIEW_MEETING_MODES),
     locationOrLink: z.string().optional(),
     discussionPoints: z.string().optional(),
-    /** Initial status — defaults to scheduled. */
-    status: z.enum(["scheduled", "confirmed"]).default("scheduled"),
+    /** Initial status — defaults to scheduled. Completed / cancelled record a meeting
+     *  that is already over: see isRecordOnlyStatus. */
+    status: z.enum(["scheduled", "confirmed", "completed", "cancelled"]).default("scheduled"),
     /** Override the RM double-booking guard (user clicked "Schedule anyway"). */
     force: z.boolean().default(false),
   })
-  .refine((b) => Boolean(b.investorId) !== Boolean(b.leadId), {
-    message: "Provide exactly one of investorId or leadId",
+  .refine((b) => [b.investorId, b.leadId, b.withName].filter(Boolean).length === 1, {
+    message: "Provide exactly one of investorId, leadId or withName",
     path: ["investorId"],
+  })
+  .refine((b) => !(b.withName && b.familyId), {
+    message: "A meeting with someone else has no family",
+    path: ["familyId"],
   });
 
 export async function GET(req: NextRequest) {
@@ -110,7 +120,7 @@ export async function GET(req: NextRequest) {
         // lead the viewer may see (lib/review-meetings/scope.ts).
         filters.push(await meetingScopeSql(tx, session, "m"));
         if (leadId) filters.push(sql`m.lead_id = ${leadId}::uuid`);
-        if (q) filters.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
+        if (q) filters.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
         if (categoryFilter.length) filters.push(sql`m.category IN (${sql.join(categoryFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (statusFilter.length) filters.push(sql`m.status IN (${sql.join(statusFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (modeFilter.length) filters.push(sql`m.meeting_mode IN (${sql.join(modeFilter.map((v) => sql`${v}`), sql`, `)})`);
@@ -121,7 +131,7 @@ export async function GET(req: NextRequest) {
         const whereSql = sql.join(filters, sql` AND `);
 
         const meetings = await tx.execute(sql`
-          SELECT m.*, COALESCE(i.name, l.name) AS investor_name,
+          SELECT m.*, COALESCE(i.name, l.name, m.with_name) AS investor_name,
                  i.segment_tag, i.pan AS investor_pan,
                  u.name AS rm_name
           FROM review_meetings m
@@ -171,30 +181,29 @@ export async function POST(req: NextRequest) {
     }
     const body = parse.data;
     const clientMeta = clientMetaFromHeaders(req.headers);
+    // Already completed or cancelled: a record, not a booking (no reminder, event, advance or clash check).
+    const recordOnly = isRecordOnlyStatus(body.status);
 
     const result = await withTenant(session.tenantId, async (tx) => {
       // A meeting may only be booked with a client / lead the caller can see.
       if (body.investorId && !await loadViewableInvestor(tx, session, body.investorId)) throw Object.assign(new Error("Client not found"), { status: 404 });
       if (body.leadId && !await loadViewableLead(tx, session, body.leadId)) throw Object.assign(new Error("Lead not found"), { status: 404 });
-      // Resolve the subject — investor OR lead. The XOR was enforced by zod.
+      // Who it is with — investor, lead, or a typed name. Zod allowed exactly one.
       let subjectName = "";
       let subjectRmId: string | null = null;
-      let subjectType: "investor" | "lead" = "investor";
-      let subjectId = "";
-      if (body.investorId) {
+      const { subjectType, subjectId } = meetingTaskSubject(body);
+      if (body.withName) {
+        subjectName = body.withName;
+      } else if (body.investorId) {
         const inv = (await tx.select().from(investors).where(and(eq(investors.id, body.investorId), eq(investors.tenantId, session.tenantId))).limit(1))[0];
         if (!inv) throw Object.assign(new Error("investor not found"), { status: 404 });
         subjectName = inv.name;
         subjectRmId = inv.rmId ?? null;
-        subjectType = "investor";
-        subjectId = body.investorId;
       } else {
         const ld = (await tx.select().from(leads).where(and(eq(leads.id, body.leadId!), eq(leads.tenantId, session.tenantId))).limit(1))[0];
         if (!ld) throw Object.assign(new Error("lead not found"), { status: 404 });
         subjectName = ld.name;
         subjectRmId = (ld as any).ownerId ?? null;
-        subjectType = "lead";
-        subjectId = body.leadId!;
       }
 
       const id = uuid();
@@ -226,7 +235,7 @@ export async function POST(req: NextRequest) {
       // Bail BEFORE any write if this RM already has an overlapping meeting,
       // unless the user explicitly chose "Schedule anyway". Returning here
       // leaves the transaction untouched (no partial reminder/meeting rows).
-      if (!body.force) {
+      if (!body.force && !recordOnly) {
         const conflicts = await findRmConflicts(
           tx,
           session.tenantId,
@@ -238,22 +247,24 @@ export async function POST(req: NextRequest) {
       }
 
       // ─── Automation 1 — reminder task (1 day before) ───────────────
-      const reminderTaskId = uuid();
+      const reminderTaskId = recordOnly ? null : uuid();
       const reminderAt = new Date(meetingDate.getTime() - 24 * 60 * 60 * 1000);
-      await tx.insert(tasks).values({
-        id: reminderTaskId,
-        tenantId: session.tenantId,
-        branchId: session.branchId ?? null,
-        assigneeId: rmId,
-        subjectType,
-        subjectId,
-        type: "review_meeting_reminder",
-        title: `Reminder: ${labelForType(body.meetingType)} with ${subjectName} tomorrow`,
-        description: `Mode: ${labelForMode(body.meetingMode)}${body.locationOrLink ? " · " + body.locationOrLink : ""}.${body.discussionPoints ? " Agenda: " + body.discussionPoints : ""}`,
-        priority: "normal",
-        status: "open",
-        dueAt: reminderAt,
-      } as any);
+      if (reminderTaskId) {
+        await tx.insert(tasks).values({
+          id: reminderTaskId,
+          tenantId: session.tenantId,
+          branchId: session.branchId ?? null,
+          assigneeId: rmId,
+          subjectType,
+          subjectId,
+          type: "review_meeting_reminder",
+          title: `Reminder: ${labelForType(body.meetingType)} with ${subjectName} tomorrow`,
+          description: `Mode: ${labelForMode(body.meetingMode)}${body.locationOrLink ? " · " + body.locationOrLink : ""}.${body.discussionPoints ? " Agenda: " + body.discussionPoints : ""}`,
+          priority: "normal",
+          status: "open",
+          dueAt: reminderAt,
+        } as any);
+      }
 
       await tx.insert(reviewMeetings).values({
         id,
@@ -261,6 +272,7 @@ export async function POST(req: NextRequest) {
         investorId: body.investorId ?? null,
         leadId: body.leadId ?? null,
         familyId: body.familyId ?? null,
+        withName: body.withName ?? null,
         rmId,
         category: body.category,
         parentMeetingId: body.parentMeetingId ?? null,
@@ -274,7 +286,18 @@ export async function POST(req: NextRequest) {
         status: body.status,
         attendees: coAttendees,
         reminderTaskId,
+        // A meeting logged as completed ended when it was due to.
+        ...(body.status === "completed" ? { actualEndAt: new Date(meetingDate.getTime() + body.durationMinutes * 60_000) } : {}),
       } as any);
+
+      // Logged as already completed: the client's last / next review, the
+      // family's review, the lead's Meeting Done and the next review booking —
+      // exactly what completing a scheduled meeting does. Without this the
+      // client stayed "review due" on their page, the dashboards and reports.
+      if (body.status === "completed") {
+        const [row] = await tx.select().from(reviewMeetings).where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId))).limit(1);
+        if (row) await applyMeetingCompleted(tx, { tenantId: session.tenantId, actorId: session.userId, before: row, reviewedAt: meetingDate });
+      }
 
       // Outbox so subscribed workflows can confirm + remind the client. The
       // entity pointer is the *person* (investor/lead) — not the meeting — so a
@@ -282,7 +305,8 @@ export async function POST(req: NextRequest) {
       // message. `reminderAt` (meeting − 1 day, already computed above for the
       // RM reminder task) lets a recipe wait_until_date and fire a day-before
       // reminder. Meeting linkage stays in `after`.
-      await tx.insert(eventsOutbox).values({
+      // No event for "Other": there is no client or lead for a workflow to message.
+      if (!recordOnly && subjectId) await tx.insert(eventsOutbox).values({
         tenantId: session.tenantId,
         kind: "review_meeting.scheduled",
         entityType: subjectType,
@@ -309,6 +333,7 @@ export async function POST(req: NextRequest) {
         after: {
           investorId: body.investorId ?? null,
           leadId: body.leadId ?? null,
+          ...(body.withName ? { withName: body.withName } : {}),
           meetingType: body.meetingType,
           mode: body.meetingMode,
           coAttendees: coAttendees.map((a) => a.refId),
@@ -317,7 +342,7 @@ export async function POST(req: NextRequest) {
       });
 
       // Tell each colleague they are on it (the RM scheduled it or owns it).
-      for (const a of coAttendees) {
+      for (const a of recordOnly ? [] : coAttendees) {
         if (a.refId === session.userId) continue;
         await createNotification(tx, {
           tenantId: session.tenantId,
@@ -333,7 +358,7 @@ export async function POST(req: NextRequest) {
       // If this meeting was scheduled against a lead, push the lead's
       // blueprint to `appointment_scheduled` so the user doesn't have to
       // hop to the lead detail page and click Advance.
-      if (body.leadId) {
+      if (body.leadId && !recordOnly) {
         await autoAdvance(tx, session.tenantId, body.leadId, "meeting.scheduled.lead", {
           remarks: `Auto: ${labelForType(body.meetingType)} scheduled for ${formatDate(meetingDate)}.`,
         });

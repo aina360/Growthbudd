@@ -4,6 +4,7 @@
  * history. Setting up auto-pay stays on the web dashboard.
  */
 
+import { SectionHeading } from "../../components/ui/SectionHeading";
 import React from "react";
 import { View, ScrollView, RefreshControl, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -121,10 +122,7 @@ function Meta({ label, value }: { label: string; value?: string | null }) {
 function Section({ title, icon, children }: { title: string; icon: string; children: React.ReactNode }) {
   return (
     <View style={{ marginTop: spacing.lg }}>
-      <View style={styles.secLabel}>
-        <Feather name={asIcon(icon)} size={13} color={palette.muted} />
-        <Text variant="label" tone="muted" style={{ letterSpacing: 0.6 }}>{title}</Text>
-      </View>
+      <SectionHeading text={title} icon={icon} style={{ marginTop: 0 }} />
       <View style={styles.card}>{children}</View>
     </View>
   );

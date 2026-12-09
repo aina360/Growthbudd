@@ -170,6 +170,13 @@ export function buildThemeVars(primaryHex: string, accentHex: string): Record<st
   const decorative = hslVar(a.h, clamp(a.s, 30, 92), 95);
   const decorativeFg = hslVar(a.h, Math.max(a.s, 40), 30);
 
+  // Sidebar — a deep shade of the brand with light text (the firm's choice,
+  // 2026-12-04), so the menu stands apart from the page. A near-grey brand
+  // keeps its greyness rather than borrowing a meaningless hue.
+  const grey = p.s < 10;
+  const sbS = grey ? p.s : clamp(p.s, 35, 75);
+  const sbSoft = grey ? p.s : clamp(sbS - 25, 15, 50);
+
   return {
     "--primary": navy,
     "--ring": cyan,
@@ -192,6 +199,10 @@ export function buildThemeVars(primaryHex: string, accentHex: string): Record<st
     // blank bar. navyDeep is also what globals.css already uses for firms
     // WITHOUT custom branding (--primary-deep), so this aligns the two.
     "--nav-active-fg": navyDeep,
+    "--sidebar-bg": hslVar(p.h, sbS, 28),
+    "--sidebar-raised": hslVar(p.h, grey ? p.s : clamp(sbS - 10, 25, 65), 36),
+    "--sidebar-line": hslVar(p.h, sbSoft, 40),
+    "--sidebar-muted": hslVar(p.h, sbSoft, 84),
   };
 }
 

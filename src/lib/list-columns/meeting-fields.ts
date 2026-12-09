@@ -40,7 +40,7 @@ export const MEETING_EXTRA_FIELDS: Def[] = [
   { key: "created", label: "Created on", group: "After the meeting", expr: TS("m.created_at") },
   { key: "updated", label: "Last updated", group: "After the meeting", expr: TS("m.updated_at") },
   // The client or lead the meeting is with
-  { key: "party_kind", label: "Client or lead", group: "Client / lead", expr: "CASE WHEN i.id IS NOT NULL THEN 'Client' WHEN l.id IS NOT NULL THEN 'Lead' END" },
+  { key: "party_kind", label: "Client or lead", group: "Client / lead", expr: "CASE WHEN i.id IS NOT NULL THEN 'Client' WHEN l.id IS NOT NULL THEN 'Lead' WHEN m.with_name IS NOT NULL THEN 'Other' END" },
   { key: "email", label: "Client / lead email", group: "Client / lead", expr: "COALESCE(i.email, l.email)", gate: "email" },
   { key: "phone", label: "Client / lead mobile", group: "Client / lead", expr: "COALESCE(i.phone, l.phone)", gate: "phone" },
   { key: "city", label: "City", group: "Client / lead", expr: "COALESCE(i.address->>'city', l.city)" },
