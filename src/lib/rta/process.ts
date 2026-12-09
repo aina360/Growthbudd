@@ -622,8 +622,6 @@ async function processTransactionFeed(
           source_feed = COALESCE(transactions.source_feed, EXCLUDED.source_feed),
           rta_import_id = EXCLUDED.rta_import_id,
           raw_feed_row = EXCLUDED.raw_feed_row,
-          type = CASE WHEN ${systematicLegs} THEN EXCLUDED.type ELSE transactions.type END,
-          direction = CASE WHEN ${systematicLegs} THEN EXCLUDED.direction ELSE transactions.direction END,
           updated_at = now()
         WHERE regexp_replace(upper(COALESCE(transactions.folio_number, '')), '[^A-Z0-9]', '', 'g') = ${fk}
         RETURNING id, (xmax = 0) AS inserted
