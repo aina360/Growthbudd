@@ -549,6 +549,15 @@ and for the last one. A firm with no rows at all reads as the four defaults. The
   written on A–D (+ none). A category added beyond those is stored, shown, filtered and bulk-set on the Clients screens, but has
   no cut of its own on a dashboard. The compact badge in the Clients list, the side peek and exports show the code.
 
+## Custom fields — edit, and sections (2026-12-09)
+
+Settings → Custom fields: a field can be **edited** (label, options / currency, required, section — its type and key stay,
+since stored values hang on them) and put under a **section** (`custom_field_defs.section`, migration 0333; blank = "Custom
+fields"). The client / lead page and the Add forms draw one card per section, titled by its name (`groupBySection`,
+`components/common/CustomFieldInputs.tsx`); the values are still one bag per record. A section exists while a field is in it
+(no separate table); renaming one is `PATCH /api/settings/custom-fields` `{ entity, from, to }`. Sections show in the order their
+first field appears.
+
 ## Referred By — who sent a client (2026-12-08)
 
 `investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in

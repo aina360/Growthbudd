@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save, SlidersHorizontal } from "lucide-react";
-import { CustomFieldInputs, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
+import { CustomFieldInputs, groupBySection, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
 
 type Def = CustomFieldDef;
 
@@ -57,21 +57,27 @@ export function CustomFieldsCard({
     } finally { setBusy(false); }
   }
 
+  // One card per section, named as the firm named it. The values are one bag, so any card's Save
+  // keeps everything on the page (a field changed in another section is not lost).
   return (
-    <div className="border rounded-lg bg-card p-5 space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="font-semibold text-sm flex items-center gap-2"><SlidersHorizontal className="size-4 text-brand-cyan" /> Custom fields</div>
-        <button onClick={save} disabled={busy} className="btn-primary text-xs inline-flex items-center gap-1">
-          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save
-        </button>
-      </div>
-      {err && <div className="text-xs text-destructive bg-destructive/10 border border-destructive/25 rounded-md px-3 py-2">{err}</div>}
-      {saved && <div className="text-xs text-emerald-700 bg-emerald-50 rounded-md px-3 py-1.5">✓ Saved</div>}
-      <CustomFieldInputs
-        defs={defs}
-        values={values}
-        onChange={(next) => { setValues(next); setSaved(false); }}
-      />
+    <div className="space-y-4">
+      {groupBySection(defs).map((g, i) => (
+        <div key={g.title} className="border rounded-lg bg-card p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="font-semibold text-sm flex items-center gap-2"><SlidersHorizontal className="size-4 text-brand-cyan" /> {g.title}</div>
+            <button onClick={save} disabled={busy} className="btn-primary text-xs inline-flex items-center gap-1">
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save
+            </button>
+          </div>
+          {i === 0 && err && <div className="text-xs text-destructive bg-destructive/10 border border-destructive/25 rounded-md px-3 py-2">{err}</div>}
+          {i === 0 && saved && <div className="text-xs text-emerald-700 bg-emerald-50 rounded-md px-3 py-1.5">✓ Saved</div>}
+          <CustomFieldInputs
+            defs={g.defs}
+            values={values}
+            onChange={(next) => { setValues(next); setSaved(false); }}
+          />
+        </div>
+      ))}
     </div>
   );
 }
