@@ -213,6 +213,9 @@ export const investors = pgTable(
           mobile?: string;
           email?: string;
           note?: string;
+          /** Set when picked from the CRM (Clients or Leads) rather than typed. */
+          kind?: "client" | "lead";
+          refId?: string;
         }[]
       >()
       .default([]),
