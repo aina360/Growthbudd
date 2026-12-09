@@ -533,6 +533,22 @@ guardian's) is refused. No guardian is linked at conversion — it is added on t
 **Lead type** (`leads.lead_type`) is shown and edited under the lead's Details ("Lead details"); both web convert dialogs
 start on it, so mark a child's lead Minor there.
 
+## Client categories — the firm's own list (2026-12-09)
+
+A client's **Client category** (`investors.client_category`) is a short CODE from the firm's list. Settings → Master settings →
+**Client Categories** (`master_values`, type `client_category`; key = the code, label = the name shown; migration 0329 gives every
+firm A–D) lets a firm rename, switch off, **add** and **delete** categories. Switching off hides it from pickers (clients keep it,
+and the picker still shows it while a client holds it); delete is refused while any client holds the code (`clientsInCategory`)
+and for the last one. A firm with no rows at all reads as the four defaults. The master used to hold client TYPES that nothing read; 0329 removed them.
+
+- `lib/investors/client-categories.ts` (pure: codes, names, the picker's choices) and `client-categories-server.ts` (the read,
+  `resolveCategory` — what every writer calls to accept a code: client PATCH / POST, bulk "category" and "Update a field", the
+  Excel import). Client components not handed the list use `useClientCategoryOptions()`. A new picker or writer must use these,
+  never a literal `["A","B","C","D"]`.
+- **Limit**: the dashboards' category cuts, the segment / workflow filter catalog (`enumValues`) and the Zoho import are still
+  written on A–D (+ none). A category added beyond those is stored, shown, filtered and bulk-set on the Clients screens, but has
+  no cut of its own on a dashboard. The compact badge in the Clients list, the side peek and exports show the code.
+
 ## Referred By — who sent a client (2026-12-08)
 
 `investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in

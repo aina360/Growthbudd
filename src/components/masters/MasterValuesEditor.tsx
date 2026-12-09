@@ -57,7 +57,7 @@ export function MasterValuesEditor({
   async function toggleActive(v: Value) {
     setBusy(true);
     try {
-      await fetch(`/api/masters/${masterType}?key=${v.key}`, {
+      await fetch(`/api/masters/${masterType}?key=${encodeURIComponent(v.key)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ isActive: !v.isActive }),
@@ -69,30 +69,46 @@ export function MasterValuesEditor({
   }
 
   async function deleteValue(v: Value) {
-    if (!(await confirmDialog(v.isSystemDefault ? "Deactivate this system default?" : `Delete "${v.label}"?`))) return;
+    if (!(await confirmDialog(fixed ? `Delete the category "${v.label}"? Clients cannot be left in it.` : v.isSystemDefault ? "Deactivate this system default?" : `Delete "${v.label}"?`))) return;
     setBusy(true);
+    setErr(null);
     try {
-      await fetch(`/api/masters/${masterType}?key=${v.key}`, { method: "DELETE" });
+      const res = await fetch(`/api/masters/${masterType}?key=${encodeURIComponent(v.key)}`, { method: "DELETE" });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setErr(j.error ?? "Could not delete it");
+        return;
+      }
       router.refresh();
     } finally {
       setBusy(false);
     }
   }
 
-  async function rename(v: Value, newLabel: string) {
+  async function rename(v: Value, newLabel: string, input?: HTMLInputElement) {
     if (newLabel === v.label) return;
     setBusy(true);
+    setErr(null);
     try {
-      await fetch(`/api/masters/${masterType}?key=${v.key}`, {
+      const res = await fetch(`/api/masters/${masterType}?key=${encodeURIComponent(v.key)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ label: newLabel }),
       });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setErr(j.error ?? "Could not save the name");
+        if (input) input.value = v.label;
+        return;
+      }
       router.refresh();
     } finally {
       setBusy(false);
     }
   }
+
+  // Client categories: the key is the short code a client carries (A, B … PLAT), kept upper case.
+  const fixed = masterType === "client_category";
 
   return (
     <div className="border rounded-lg bg-card">
@@ -103,20 +119,20 @@ export function MasterValuesEditor({
             onClick={() => setAdding(true)}
             className="text-xs rounded-md border px-2.5 py-1 flex items-center gap-1 hover:bg-accent"
           >
-            <Plus className="size-3" /> Add value
+            <Plus className="size-3" /> {fixed ? "Add category" : "Add value"}
           </button>
         ) : (
           <div className="flex gap-2">
             <input
               value={newKey}
-              onChange={(e) => setNewKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
-              placeholder="key (lowercase)"
+              onChange={(e) => setNewKey(fixed ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) : e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
+              placeholder={fixed ? "Code, e.g. E" : "key (lowercase)"}
               className="text-xs border rounded px-2 py-1 bg-background font-mono"
             />
             <input
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Label"
+              placeholder={fixed ? "Name, e.g. Gold" : "Label"}
               className="text-xs border rounded px-2 py-1 bg-background"
             />
             <button
@@ -146,7 +162,7 @@ export function MasterValuesEditor({
       <table className="w-full text-sm">
         <thead className="text-xs text-muted-foreground border-b">
           <tr>
-            <th className="text-left px-4 py-2 font-medium">Key</th>
+            <th className="text-left px-4 py-2 font-medium">{fixed ? "Code" : "Key"}</th>
             <th className="text-left py-2 font-medium">Label</th>
             <th className="text-left py-2 font-medium">Source</th>
             <th className="text-left py-2 font-medium">Status</th>
@@ -160,7 +176,7 @@ export function MasterValuesEditor({
               <td className="py-2">
                 <input
                   defaultValue={v.label}
-                  onBlur={(e) => rename(v, e.target.value)}
+                  onBlur={(e) => rename(v, e.target.value, e.target)}
                   className="bg-transparent border-none outline-none focus:bg-background focus:border focus:rounded px-2 py-1 w-full"
                 />
               </td>
@@ -186,7 +202,7 @@ export function MasterValuesEditor({
                   onClick={() => deleteValue(v)}
                   className="text-xs text-rose-600 hover:underline"
                 >
-                  {v.isSystemDefault ? "Disable" : "Delete"}
+                  {fixed || !v.isSystemDefault ? "Delete" : "Disable"}
                 </button>
               </td>
             </tr>

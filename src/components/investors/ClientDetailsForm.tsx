@@ -97,10 +97,12 @@ const MANDATE_STATUSES = ["none", "pending", "active", "expired", "rejected", "c
 const CLIENT_STATUSES = ["active", "dormant", "inactive", "redemption_risk", "closed", "exited"];
 
 export function ClientDetailsForm({
-  investor, flags, family = null, guardian = null,
+  investor, flags, family = null, guardian = null, categoryOptions,
 }: {
   investor: Investor;
   flags: ClientDetailsFlags;
+  /** The firm's client categories (Master settings), in order. */
+  categoryOptions: { value: string; label: string }[];
   family?: ClientFamilyContext | null;
   guardian?: { id: string; name: string; riskProfile: string | null } | null;
 }) {
@@ -560,7 +562,7 @@ export function ClientDetailsForm({
         <Field label="Client category (A–D)">
           {(id) => (
             <SelectField id={id} value={f.clientCategory} onChange={(e) => set("clientCategory", e.target.value)} className="w-full" placeholder="Select">
-              <option value="">Not categorised</option>{["A", "B", "C", "D"].map((c) => <option key={c} value={c}>{`Category ${c}`}</option>)}
+              <option value="">Not categorised</option>{categoryOptions.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </SelectField>
           )}
         </Field>

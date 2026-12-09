@@ -33,6 +33,8 @@ import { CROSS_SELL_PRODUCTS, CROSS_SELL_STATUSES } from "@/lib/investors/cross-
 import { clientTypeLabel } from "@/lib/investors/client-types";
 import { valueInvestor } from "@/lib/finance/valuation";
 import { loadRecordNotes } from "@/lib/notes/record-notes";
+import { loadCategoryRows } from "@/lib/investors/client-categories-server";
+import { categoryLabels, categoryText } from "@/lib/investors/client-categories";
 import type { ClientMasterData, OptionalKey, PdfCell, PdfKv, PdfTable } from "./types";
 
 export * from "./types";
@@ -165,12 +167,13 @@ export async function loadClientMaster(
     ...(showPhone ? [kv("WhatsApp", inv.whatsappPhone)] : []),
     ...(showAddress ? [kv("Address", addrLine || null, 3)] : []),
   ];
+  const categoryNames = categoryLabels(await loadCategoryRows(tx));
   const profile: PdfKv[] = [
     ...(adult ? [kv("Occupation", inv.occupation), kv("Employer", inv.employerName)] : []),
     kv("Income range", inv.incomeRange),
     kv("Client type", inv.investorCategory ? clientTypeLabel(inv.investorCategory) : null),
     kv("Segment", inv.segmentTag),
-    kv("Client category", inv.clientCategory),
+    kv("Client category", inv.clientCategory ? categoryText(inv.clientCategory, categoryNames) : null),
     kv("Mode of holding", inv.modeOfHolding ? words(inv.modeOfHolding) : null),
     kv("Household type", inv.householdType),
     kv("Family head", inv.familyOwnerName),

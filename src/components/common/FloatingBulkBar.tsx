@@ -19,6 +19,7 @@ import {
 import { RmSelector } from "@/components/common/RmSelector";
 import { LEAD_PIPELINE } from "@/lib/leads/stages";
 import { DateField } from "@/components/ui/DateField";
+import { useClientCategoryOptions } from "@/lib/investors/use-client-categories";
 
 export type BulkActionType =
   | "assign"
@@ -77,6 +78,9 @@ export function FloatingBulkBar({
   const [tierVal, setTierVal] = useState("A");
   const [segmentVal, setSegmentVal] = useState("HNI");
   const [categoryVal, setCategoryVal] = useState("A");
+  const categoryChoices = useClientCategoryOptions();
+  // The first choice stands in when the one picked first (A) has been switched off.
+  const categoryPicked = categoryChoices.some((c) => c.value === categoryVal) ? categoryVal : categoryChoices[0]?.value ?? categoryVal;
   const [stageVal, setStageVal] = useState("call_done");
 
   if (selectedCount === 0) return null;
@@ -346,13 +350,13 @@ export function FloatingBulkBar({
             <div className="space-y-3">
               <p className="text-muted-foreground">Assign client category to {selectedCount} clients:</p>
               <select
-                value={categoryVal}
+                value={categoryPicked}
                 onChange={(e) => setCategoryVal(e.target.value)}
                 className="input-base text-xs w-full"
               >
-                {["A", "B", "C", "D"].map((c) => (
-                  <option key={c} value={c}>
-                    Category {c}
+                {categoryChoices.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
                   </option>
                 ))}
               </select>
@@ -367,7 +371,7 @@ export function FloatingBulkBar({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => handleApply("category", { clientCategory: categoryVal })}
+                  onClick={() => handleApply("category", { clientCategory: categoryPicked })}
                   className="btn-primary text-xs inline-flex items-center gap-1.5 px-3 py-1.5"
                 >
                   {busy && <Loader2 className="size-3 animate-spin" />} Apply Category

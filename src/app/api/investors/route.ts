@@ -14,6 +14,7 @@ import { v4 as uuid } from "uuid";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { assertActiveLicense, assertModuleEnabled, assertInvestorQuota, loadTenantLicense } from "@/lib/auth/license";
@@ -82,7 +83,8 @@ const CreateBody = z.object({
   // ── Extended client-master fields (Batch 2) — all optional. ──
   employerName: z.string().optional(), // Company Name
   aadhaarLast4: z.string().max(4).optional(),
-  clientCategory: z.enum(["A", "B", "C", "D"]).optional(),
+  // A code from the firm's Client Categories master (checked below, against its list).
+  clientCategory: z.string().trim().min(1).max(6).optional(),
   kycStatus: z
     .enum(["pending", "registered", "verified", "hold", "rejected", "expired", "re_kyc_required"])
     .optional(),
@@ -275,6 +277,7 @@ export async function POST(req: NextRequest) {
       // Sanitize firm custom fields against their definitions before storing.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
       const customFields = sanitizeCustomFields(cfDefs, body.customFields);
+      const clientCategory = body.clientCategory ? await resolveCategory(tx, body.clientCategory) : null;
 
       // Assigned-only callers may only create into their own book, so a
       // supplied rmId is ignored for them. A client created straight into a
@@ -323,7 +326,7 @@ export async function POST(req: NextRequest) {
           employerName: body.employerName || null,
           segmentTag: body.segmentTag,
           investorCategory: body.investorCategory,
-          clientCategory: body.clientCategory ?? null,
+          clientCategory,
           // Nominees — store the array + mirror the first into legacy columns.
           // Only an individual can nominate (lib/investors/client-types.ts).
           nominees: canNominate(body.investorCategory) ? body.nominees ?? [] : [],

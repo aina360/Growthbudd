@@ -21,6 +21,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { categoryCode } from "@/lib/investors/client-categories";
+import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -49,7 +51,6 @@ const Body = z.object({
 
 const TIERS = new Set(["A", "B", "C"]);
 const SEGMENTS = new Set(["HNI", "Affluent", "Retail", "NRI", "Corporate"]);
-const CATEGORIES = new Set(["A", "B", "C", "D"]);
 
 export async function POST(req: NextRequest) {
   try {
@@ -195,10 +196,11 @@ export async function POST(req: NextRequest) {
         patch.segmentTag = value;
         break;
       case "category":
-        if (!value || !CATEGORIES.has(value)) {
-          return NextResponse.json({ error: "value must be A, B, C or D" }, { status: 400 });
+        // Checked against the firm's own list (Master settings) inside the transaction below.
+        if (!value || !categoryCode(value)) {
+          return NextResponse.json({ error: "Choose a client category." }, { status: 400 });
         }
-        patch.clientCategory = value;
+        patch.clientCategory = categoryCode(value);
         break;
       case "delete":
         // Soft delete → Trash bin (recoverable). Stamped in the tx below; the
@@ -209,6 +211,7 @@ export async function POST(req: NextRequest) {
 
     let kept: MoneyHolder[] = [];
     const count = await withTenant(session.tenantId, async (tx) => {
+      if (action === "category") patch.clientCategory = await resolveCategory(tx, patch.clientCategory);
       // A client who still holds money with the registrar is not deleted
       // (lib/investors/holds-money.ts) — the rest of the selection is.
       let targets = ids ?? [];

@@ -12,6 +12,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { BULK_FIELD_BY_KEY, BULK_TEXT_MAX, type BulkField } from "./bulk-fields";
+import { resolveCategory } from "./client-categories-server";
 
 export class BulkFieldError extends Error {
   status = 400;
@@ -49,6 +50,14 @@ async function normalise(tx: Tx, tenantId: string, f: BulkField, raw: unknown): 
   const v = raw.trim();
   switch (f.kind) {
     case "enum":
+      // The client category is the firm's own list (Master settings), not the registry's four letters.
+      if (f.key === "category") {
+        try {
+          return await resolveCategory(tx, v);
+        } catch (e) {
+          throw new BulkFieldError(e instanceof Error ? e.message : "Choose a client category from the list.");
+        }
+      }
       if (!f.options?.some((o) => o.value === v)) throw new BulkFieldError(`Choose a ${f.label.toLowerCase()} from the list.`);
       return v;
     case "date": {

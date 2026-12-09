@@ -13,6 +13,7 @@ import { Loader2, PencilLine } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { buttonClass } from "@/components/ui/button-class";
 import { BULK_FIELDS, BULK_TEXT_MAX } from "@/lib/investors/bulk-fields";
+import { useClientCategoryOptions } from "@/lib/investors/use-client-categories";
 import { DateField } from "@/components/ui/DateField";
 import { formatDateLabel } from "@/lib/dates/typed-date";
 
@@ -79,12 +80,16 @@ export function MassUpdateDialog({
   }, [open]);
 
   const def = field ? fields.find((f) => f.key === field) : undefined;
+  // The firm's own names for the client categories (Master settings). Families'
+  // field of the same key is a different list, so only the default (Clients) registry.
+  const categoryChoices = useClientCategoryOptions();
   const choices = useMemo(() => {
     if (!def) return [];
     if (def.kind === "branch") return options.branches;
     if (def.kind === "rm") return options.rms;
+    if (def.key === "category" && fields === BULK_FIELDS) return categoryChoices;
     return def.options ?? [];
-  }, [def, options.branches, options.rms]);
+  }, [def, fields, categoryChoices, options.branches, options.rms]);
   const suggestions = def?.master === "occupation" ? options.occupations : def?.master === "income_range" ? options.incomeRanges : [];
 
   const clients = `${count.toLocaleString("en-IN")} ${count === 1 ? noun.one : noun.many}`;

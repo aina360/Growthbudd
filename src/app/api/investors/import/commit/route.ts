@@ -30,6 +30,8 @@ import { v4 as uuid } from "uuid";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { categoryKeys } from "@/lib/investors/client-categories";
+import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
@@ -157,6 +159,8 @@ export async function POST(req: NextRequest) {
     await withTenant(session.tenantId, async (tx) => {
       // Firm custom-field definitions — any mapped cf_* column is sanitized + stored.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
+      // The firm's client categories (Master settings): a cell outside them is left blank, as before.
+      const categories = categoryKeys(await loadCategoryRows(tx));
 
       // For update/both/skip we need to look existing clients up by the chosen
       // key. Load the lightweight identity columns (+ address & custom fields,
@@ -228,7 +232,7 @@ export async function POST(req: NextRequest) {
           }
           try {
             await tx.transaction(async (sp) => {
-              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined);
+              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined, categories);
               if (Object.keys(set).length > 1) {
                 // (>1 because updatedAt is always present)
                 await sp
@@ -251,7 +255,7 @@ export async function POST(req: NextRequest) {
           }
           try {
             await tx.transaction(async (sp) => {
-              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined);
+              const set = buildUpdateSet(row, reverse, dontUpdateEmpty, existing.address, rowCustomFields(row), existing.customFields, reverse.rmId ? resolveRm(pick(row, reverse.rmId)) : undefined, categories);
               if (Object.keys(set).length > 1) {
                 await sp
                   .update(investors)
@@ -348,7 +352,7 @@ export async function POST(req: NextRequest) {
           // A type key, else the registrar-style text ("Partnership Firm", "LLP").
           investorCategory: (enumize(p("investorCategory"), [...CLIENT_TYPE_KEYS], null) ?? clientTypeFromTaxStatus(p("investorCategory"))) as any,
           segmentTag: enumize(p("segmentTag"), ["HNI", "Affluent", "Retail", "NRI", "Corporate"], null) as any,
-          clientCategory: enumize(p("clientCategory"), ["A", "B", "C", "D"], null) as any,
+          clientCategory: enumize(p("clientCategory"), categories, null) as any,
           householdType: p("householdType"),
           familyOwnerName: p("familyOwnerName"),
           referralClientName: p("referralClientName"),
@@ -470,7 +474,8 @@ function buildUpdateSet(
   existingAddress: any,
   cleanCustomFields: Record<string, any> = {},
   existingCustomFields: any = {},
-  rmResolved?: string | null
+  rmResolved?: string | null,
+  categories: string[] = ["A", "B", "C", "D"],
 ): Record<string, any> {
   const set: Record<string, any> = {};
 
@@ -505,7 +510,7 @@ function buildUpdateSet(
     { field: "aadhaarLast4", col: "aadhaarLast4", parse: (s) => s.replace(/\D/g, "").slice(-4) || null },
     { field: "investorCategory", col: "investorCategory", parse: (s) => enumize(s, [...CLIENT_TYPE_KEYS], null) ?? (String(s ?? "").trim() ? clientTypeFromTaxStatus(s) : null) },
     { field: "segmentTag", col: "segmentTag", parse: (s) => enumize(s, ["HNI", "Affluent", "Retail", "NRI", "Corporate"], null) },
-    { field: "clientCategory", col: "clientCategory", parse: (s) => enumize(s, ["A", "B", "C", "D"], null) },
+    { field: "clientCategory", col: "clientCategory", parse: (s) => enumize(s, categories, null) },
     { field: "householdType", col: "householdType" },
     { field: "familyOwnerName", col: "familyOwnerName" },
     { field: "referralClientName", col: "referralClientName" },

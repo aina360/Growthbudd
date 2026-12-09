@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { withTenant } from "@/db/client";
+import { loadClientCategories } from "@/lib/investors/client-categories-server";
+import { categoryText } from "@/lib/investors/client-categories";
 import {
   investors,
   folios,
@@ -444,6 +446,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
     (await withTenant(session.tenantId, (tx) => loadExposureBook(tx, session.tenantId, id, data.valuation))) as any
   );
   const suitability = assessSuitability((inv as any).riskProfile ?? null, exposure.equityPct, exposure.classifiedPct);
+  // The firm's names for the client categories (Master settings), for the picker and the label.
+  const clientCategories = await withTenant(session.tenantId, (tx) => loadClientCategories(tx, (inv as any).clientCategory));
   const isRiskProfileMissing = !inv.riskProfile;
   const isRiskProfileExpired = riskProfileLapsed(inv);
 
@@ -988,7 +992,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           <KV label={personal ? "Income range" : "Gross annual income"} value={inv.incomeRange ?? "—"} edit={{ id: inv.id, field: "incomeRange", value: inv.incomeRange ?? "", nullable: true, placeholder: "e.g. 10–25L" }} />
           <KV label="Client type" value={inv.investorCategory ? clientTypeLabel(inv.investorCategory) : "—"} edit={{ id: inv.id, field: "investorCategory", type: "select", options: ENTITY_OPTS, value: inv.investorCategory ?? "" }} />
           {showSegment && <KV label="Segment" value={inv.segmentTag ?? "—"} edit={{ id: inv.id, field: "segmentTag", type: "select", options: SEGMENT_OPTS, value: inv.segmentTag ?? "" }} />}
-          <KV label="Client category" value={inv.clientCategory ?? "—"} edit={{ id: inv.id, field: "clientCategory", type: "select", options: CATEGORY_OPTS, value: inv.clientCategory ?? "", nullable: true }} />
+          <KV label="Client category" value={categoryText(inv.clientCategory, clientCategories.labels)} edit={{ id: inv.id, field: "clientCategory", type: "select", options: clientCategories.options, value: inv.clientCategory ?? "", nullable: true }} />
           <KV label="Mode of holding" value={singleHoldingOnly(inv.investorCategory) ? "Single" : inv.modeOfHolding ?? "—"} cap />
           <KV label="Household type" value={inv.householdType ?? "—"} />
           <KV label="Family head name" value={inv.familyOwnerName ?? "—"} />
@@ -1459,7 +1463,6 @@ const GENDER_OPTS = [{ value: "M", label: "Male" }, { value: "F", label: "Female
 // The client types and their labels: lib/investors/client-types.ts.
 const ENTITY_OPTS = CLIENT_TYPE_KEYS.map((value) => ({ value, label: clientTypeLabel(value) }));
 const SEGMENT_OPTS = ["HNI", "Affluent", "Retail", "NRI", "Corporate"].map((v) => ({ value: v, label: v }));
-const CATEGORY_OPTS = ["A", "B", "C", "D"].map((v) => ({ value: v, label: `Category ${v}` }));
 const RESIDENCY_OPTS = ([["indian_resident", "Indian resident"], ["nri", "NRI"], ["oci", "OCI"], ["pio", "PIO"], ["foreign_national", "Foreign national"]] as const).map(([value, label]) => ({ value, label }));
 const PAN_AADHAAR_OPTS = ([["linked", "Linked"], ["not_linked", "Not linked"], ["pending", "Pending"], ["not_applicable", "Not applicable"]] as const).map(([value, label]) => ({ value, label }));
 

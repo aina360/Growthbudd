@@ -62,14 +62,13 @@ export const MASTER_SEEDS: Record<string, SeedRow[]> = {
     { key: "urgent", label: "Urgent", sortOrder: 4 },
   ],
 
+  // The four grades a client is given (investors.client_category). The key is the
+  // stored letter; the label is the name a firm may change (2026-12-09).
   client_category: [
-    { key: "individual", label: "Individual" },
-    { key: "huf", label: "HUF" },
-    { key: "nri", label: "NRI" },
-    { key: "corporate", label: "Corporate" },
-    { key: "trust", label: "Trust" },
-    { key: "minor", label: "Minor" },
-    { key: "partnership", label: "Partnership Firm" },
+    { key: "A", label: "Category A", sortOrder: 1 },
+    { key: "B", label: "Category B", sortOrder: 2 },
+    { key: "C", label: "Category C", sortOrder: 3 },
+    { key: "D", label: "Category D", sortOrder: 4 },
   ],
 
   goal_type: [

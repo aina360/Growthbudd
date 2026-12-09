@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Plus, LayoutGrid, List, FileUp, CopyPlus, ArrowRight } from "lucide-react";
 import { and, asc, desc, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { loadCategoryRows } from "@/lib/investors/client-categories-server";
+import { categoryOptions } from "@/lib/investors/client-categories";
 import { customFieldDefs, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
@@ -380,6 +382,10 @@ export default async function InvestorsPage({
     return { rows: r, total: Number(c[0]?.c ?? 0), kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues };
   }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
 
+  // The filter lists every category the firm has, even one it switched off (clients may
+  // still hold it), under the firm's own names (Master settings).
+  const categoryFilterOptions = categoryOptions(await withTenant(session.tenantId, (tx) => loadCategoryRows(tx)), null, true);
+
   const rmOptions = (rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
 
   // The "exited clients hidden — show" switch keeps every other filter.
@@ -527,12 +533,7 @@ export default async function InvestorsPage({
             type: "multi",
             key: "category",
             label: "Client category",
-            options: [
-              { value: "A", label: "Category A" },
-              { value: "B", label: "Category B" },
-              { value: "C", label: "Category C" },
-              { value: "D", label: "Category D" },
-            ],
+            options: categoryFilterOptions,
           },
           {
             type: "multi",

@@ -18,6 +18,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
+import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
@@ -181,7 +182,8 @@ const Patch = z.object({
     .nullable()
     .optional(),
   serviceTier: z.enum(["A", "B", "C"]).nullable().optional(),
-  clientCategory: z.enum(["A", "B", "C", "D"]).nullable().optional(),
+  // A code from the firm's Client Categories master (checked in the handler, against its list).
+  clientCategory: z.string().trim().min(1).max(6).nullable().optional(),
   bseUccCode: z.string().max(40).nullable().optional(),
   nseCanCode: z.string().max(40).nullable().optional(),
   uccCodes: z.array(z.string()).nullable().optional(),
@@ -325,6 +327,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const scope = await investorScopeCondition(tx, session);
       const before = (await tx.select().from(investors).where(and(eq(investors.id, id), eq(investors.tenantId, session.tenantId), scope)).limit(1))[0];
       if (!before) return null;
+
+      // The category must be one the firm has (Master settings). Saving the one the client
+      // already holds is always fine, even if the firm has since switched it off.
+      if (parse.data.clientCategory && parse.data.clientCategory.toUpperCase() !== String(before.clientCategory ?? "").toUpperCase()) {
+        parse.data.clientCategory = await resolveCategory(tx, parse.data.clientCategory);
+      }
 
       // Row scope. PATCH used to require investor.edit.all, a firm-wide
       // capability, so it never needed a per-row check. Now that an
