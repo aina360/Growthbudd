@@ -360,6 +360,10 @@ export const investors = pgTable(
     referralClientName: text("referral_client_name"),
     /** The client who referred them (migration 0323) — lib/investors/referred-by.ts. */
     referredByInvestorId: uuid("referred_by_investor_id"),
+    /** The relationship to the referrer, and — for a referrer who is not a client — their PAN and mobile as typed (migration 0332, lib/investors/referral-details.ts). */
+    referredByRelation: text("referred_by_relation"),
+    referredByPan: text("referred_by_pan"),
+    referredByMobile: text("referred_by_mobile"),
     familyOwnerName: text("family_owner_name"),
     householdType: text("household_type"), // "Family or Individual"
     /** Second / joint holder details. */

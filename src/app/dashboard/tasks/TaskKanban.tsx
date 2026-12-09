@@ -22,6 +22,8 @@ interface TaskRow {
   assignee: string | null;
   collaborators?: string[];
   investorName: string | null;
+  /** The client's own PAN, when the firm shows it (lib/tasks/client-pan.ts). */
+  investorPan?: string | null;
   investorAvatarUrl?: string | null;
   leadName: string | null;
   leadAvatarUrl?: string | null;
@@ -50,7 +52,7 @@ function fmtDue(d: any): string | null {
 }
 
 // A card opens the task as its own page (/dashboard/tasks/[id]).
-export function TaskKanban({ initialRows, currentUserId }: { initialRows: TaskRow[]; currentUserId: string; canManageAll?: boolean }) {
+export function TaskKanban({ initialRows, currentUserId, showPan = false }: { initialRows: TaskRow[]; currentUserId: string; canManageAll?: boolean; showPan?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [rows, setRows] = useState(initialRows);
@@ -201,6 +203,12 @@ export function TaskKanban({ initialRows, currentUserId }: { initialRows: TaskRo
                               </span>
                             )}
                           </div>
+                          {/* The client's PAN, under their name (a firm switch). */}
+                          {showPan && row.investorPan && (
+                            <div className="mt-1 text-2xs tabular-nums tracking-wide text-muted-foreground" title="Client's PAN">
+                              PAN {row.investorPan}
+                            </div>
+                          )}
                           <div className="mt-1.5 flex items-center justify-between text-2xs text-muted-foreground">
                             <span className="inline-flex items-center gap-1 truncate">
                               <User className="size-3 shrink-0" />

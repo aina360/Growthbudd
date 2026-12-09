@@ -28,6 +28,7 @@ import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
+import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { TeamTaskStrip } from "./TeamTaskStrip";
 
 export const dynamic = "force-dynamic";
@@ -120,6 +121,8 @@ export default async function TasksPage({
   // "By team member" — the Owner / Admin of a firm with the switch; the list only,
   // since the tabs its counts follow are not on the board.
   const showTeam = !isKanban && (await teamStripEnabled(session));
+  // The client's PAN beside their name — a firm switch, and only where the licence shows PAN.
+  const showPan = await taskClientPanShown(session);
 
   const result = await withTenant(session.tenantId, async (tx) => {
     // Tenant predicate is mandatory under the superuser/RLS-bypass model.
@@ -299,6 +302,8 @@ export default async function TasksPage({
         // older subject_type / subject_id pair that workflows still write.
         investorId: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.id} END`,
         investorName: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.name} END`,
+        // Read only when it will be shown, and blank with the name when the client is out of view.
+        investorPan: showPan ? sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.pan} END` : sql<string | null>`NULL`,
         investorAvatarUrl: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.avatarUrl} END`,
         leadId: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.id} END`,
         leadName: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.name} END`,
@@ -368,6 +373,8 @@ export default async function TasksPage({
     const nameOf = new Map((rmRows.rows as any[]).map((r) => [String(r.id), String(r.name ?? "—")]));
     const withNames = rows.map((r) => ({
       ...r,
+      // Never the stored value: an import key reads as no PAN (lib/tasks/client-pan.ts).
+      investorPan: taskRowPan(r.investorPan, showPan),
       collaborators: collaboratorsOf(r.task).map((id) => nameOf.get(id) ?? "A former colleague"),
     }));
     return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team };
@@ -523,11 +530,11 @@ export default async function TasksPage({
         return isKanban ? (
           <>
             <div className="card-surface p-2.5">{toolbar}</div>
-            <TaskKanban initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} />
+            <TaskKanban initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} showPan={showPan} />
           </>
         ) : (
           <div>
-            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} />
+            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} />
             <Pager page={page} totalPages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} pageSize={PAGE_SIZE} />
           </div>
         );

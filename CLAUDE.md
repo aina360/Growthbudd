@@ -565,6 +565,22 @@ the client page shows **Referred By** under Referrals (`ReferredBySection`): ano
 - Correcting a client's referrer moves it on the lead they came from. A merge carries both directions; erasing the
   referrer clears the link (foreign key), the name stays.
 
+## Referrals and Referred By — details (2026-12-09, one firm only)
+
+Akshar Invest. Firm switch `referralDetails` (group Clients; on for ARN-110756 by migration 0332); a firm without it keeps
+the screens above as they were. Code `lib/investors/referral-details.ts`, `referral-relations.ts`.
+
+- **Referrals** (the Edit referrals drawer and the cards): Referred client name (searched by name, PAN or mobile), PAN
+  and mobile **read from the person's own CRM record**, never copied, Relationship from a list (`REFERRAL_RELATIONS`; a value
+  already on file is kept and offered as entered), and a direct link to the client's (or lead's) profile. Email and Note stay.
+  A person typed by hand has no PAN, mobile or link until a client is picked.
+- **Referred By** (`ReferredByDetailed.tsx`, button "Add Referred By" / "Edit"): reference person name (search), PAN, mobile,
+  Relationship, **Client / Non-Client**. A client is the link alone (`referred_by_investor_id`; PAN and mobile auto from their
+  record); a non-client is a typed name with the PAN and mobile kept in `referred_by_pan` / `referred_by_mobile`
+  (`referred_by_relation` holds the relationship either way). The PATCH ignores these three fields without the switch.
+- **PANs are masked** (`displayPan`) and withheld from anyone whose licence hides PAN or phone; `loadPeopleDetails` returns
+  nothing for a person the viewer cannot open. A minor's stored key is never a PAN.
+
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
 Akshar Invest. The Leads board AND list show the **Owner / Admin** the Tasks module's "By team member" card
@@ -810,6 +826,17 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 - A click is the ordinary Assignee filter (`?assignee=`): the assignee alone, not collaborators. Unassigned tasks have
   no button. Someone no longer active appears, marked "(inactive)", only while they hold tasks on the tab.
 - Not on the board layout (it has no tabs).
+
+---
+
+## Tasks — the client's PAN (2026-12-09, one firm only)
+
+Akshar Invest. Firm switch `taskClientPan` (group Tasks; on for ARN-110756 by migration 0331): the Tasks board shows the
+client's PAN under their name on a card, and the list adds a **PAN** column after Client / Lead. The WHOLE PAN, the firm's
+choice (every other client list masks it). `lib/tasks/client-pan.ts`: the PAN reaches the browser only when the switch is on,
+the licence does not hide PAN (`isFieldAllowed(…, "investor", "pan")`) and the task's client is in the viewer's scope (it is
+blanked with the client's name, `taskClientVisibleSql`); `ownPan` means a minor's or PAN-less client's stored key shows
+nothing. A lead has no PAN. Not on the task page or the export.
 
 ---
 

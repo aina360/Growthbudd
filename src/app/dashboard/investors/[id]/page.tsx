@@ -53,6 +53,8 @@ import { NomineeSection } from "@/components/investors/NomineeSection";
 import { ReferralSection, type ReferredLead } from "@/components/investors/ReferralSection";
 import { ReferredBySection } from "@/components/investors/ReferredBySection";
 import { loadDirectReferrals, loadReferrer } from "@/lib/investors/referred-by";
+import { REFERRAL_DETAILS_FLAG, loadPeopleDetails } from "@/lib/investors/referral-details";
+import { displayPan } from "@/lib/investors/pan-display";
 import { ClientSipList } from "@/components/investors/ClientSipList";
 import { CustomFieldsCard } from "@/components/common/CustomFieldsCard";
 import { RiskProfilePdfButtons } from "@/components/risk-profile/RiskProfileName";
@@ -213,6 +215,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const showState = isFieldAllowed(license, "investor", "state");
   const showPincode = isFieldAllowed(license, "investor", "pincode");
   const showAddress = isFieldAllowed(license, "investor", "address") || showCity || showState || showPincode;
+  // Referrals / Referred By with PAN, mobile, relationship and a profile link (a firm switch).
+  const referralDetails = license.featureFlags?.[REFERRAL_DETAILS_FLAG] === true;
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showAum = isFieldAllowed(license, "investor", "aum");
@@ -376,6 +380,15 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
     const referrer = await loadReferrer(tx, session.tenantId, inv.referredByInvestorId);
     const directReferrals = await loadDirectReferrals(tx, session.tenantId, id);
+    // The people the Referrals and Referred By cards name: their PAN (masked) and mobile, read from
+    // their own record, only for those the viewer may open and the fields the licence shows.
+    const manual = ((inv.referrals ?? []) as Array<{ kind?: string; refId?: string }>).filter((r) => r.refId);
+    const people = referralDetails
+      ? await loadPeopleDetails(tx, session, {
+          clients: [...manual.filter((r) => r.kind === "client").map((r) => r.refId!), ...(referrer && !referrer.removed ? [referrer.id] : [])],
+          leads: manual.filter((r) => r.kind === "lead").map((r) => r.refId!),
+        }, { pan: showPan, phone: showPhone })
+      : {};
 
     // PII access log (DPDP)
     await tx.insert(auditLog).values({
@@ -408,6 +421,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       reviewMeetings: reviewMeetingsRows,
       riskHistory: riskHistoryRows,
       referrer,
+      people,
       referredLeads: [...referredLeadRows.map((r): ReferredLead => ({
         id: String(r.id),
         name: r.name ?? "Unnamed lead",
@@ -1315,8 +1329,21 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
             investorId={inv.id}
             referrals={((inv.referrals as any[]) ?? []) as any}
             referredLeads={data.referredLeads}
+            details={referralDetails ? data.people : undefined}
           />
-          <ReferredBySection investorId={inv.id} referrer={data.referrer} typedName={inv.referralClientName ?? null} />
+          <ReferredBySection
+            investorId={inv.id}
+            referrer={data.referrer}
+            typedName={inv.referralClientName ?? null}
+            details={referralDetails
+              ? {
+                  relation: inv.referredByRelation ?? null,
+                  // A client's come from their own record; a typed one is kept on this client.
+                  pan: data.referrer && !data.referrer.removed ? (data.people[data.referrer.id]?.pan ?? null) : (showPan ? displayPan(inv.referredByPan) : null),
+                  mobile: data.referrer && !data.referrer.removed ? (data.people[data.referrer.id]?.mobile ?? null) : (showPhone ? inv.referredByMobile ?? null : null),
+                }
+              : undefined}
+          />
         </div>
       </RelatedListSection>
 

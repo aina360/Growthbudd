@@ -14,7 +14,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Share2, Pencil, X, Loader2, Save, UserPlus } from "lucide-react";
+import { Share2, Pencil, X, Loader2, Save, UserPlus, ExternalLink } from "lucide-react";
 import { ReferralsField } from "./ReferralsField";
 import type { Referral } from "@/lib/investors/referral";
 import { useToast } from "@/components/ui/Toast";
@@ -55,13 +55,20 @@ export function ReferralSection({
   referrals,
   referredLeads = [],
   canEdit = true,
+  details,
 }: {
   investorId: string;
   referrals: Referral[];
   /** Leads referred by this client — shown read-only alongside the manual list. */
   referredLeads?: ReferredLead[];
   canEdit?: boolean;
+  /**
+   * Present for a firm with the Referrals details switch: each picked person's PAN (masked) and mobile,
+   * by id, as read on the server. The cards then show PAN, mobile, relationship and a link to the profile.
+   */
+  details?: Record<string, { pan: string | null; mobile: string | null }>;
 }) {
+  const detailed = details !== undefined;
   const seed: Referral[] = referrals && referrals.length ? referrals : [];
   const converted = referredLeads.filter((l) => l.convertedInvestorId && !l.direct);
   const total = seed.length + referredLeads.length;
@@ -225,11 +232,33 @@ export function ReferralSection({
                   </span>
                 )}
               </div>
+              {detailed ? (
+                <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                  <RefKV label="PAN card number" value={n.refId ? details?.[n.refId]?.pan : null} mono />
+                  <RefKV label="Mobile number" value={(n.refId ? details?.[n.refId]?.mobile : null) ?? n.mobile} mono />
+                  <RefKV label="Relationship" value={n.relation} cap />
+                  <div>
+                    <div className="text-2xs text-muted-foreground">Profile</div>
+                    {n.refId && n.kind ? (
+                      <Link
+                        href={n.kind === "client" ? `/dashboard/investors/${n.refId}` : `/dashboard/leads/${n.refId}`}
+                        className="inline-flex items-center gap-1 text-brand-cyan-deep hover:underline"
+                      >
+                        Open {n.kind === "client" ? "client" : "lead"} profile <ExternalLink className="size-3" />
+                      </Link>
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </div>
+                  {n.email && <RefKV label="Email" value={n.email} />}
+                </div>
+              ) : (
               <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                 <RefKV label="Relation" value={n.relation} cap />
                 <RefKV label="Mobile" value={n.mobile} mono />
                 <RefKV label="Email" value={n.email} />
               </div>
+              )}
               {n.note && <div className="mt-2.5 text-2xs text-muted-foreground whitespace-pre-wrap">{n.note}</div>}
             </div>
           ))}
@@ -250,7 +279,7 @@ export function ReferralSection({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto scrollbar-thin p-4">
-              <ReferralsField value={draft} onChange={setDraft} excludeInvestorId={investorId} />
+              <ReferralsField value={draft} onChange={setDraft} excludeInvestorId={investorId} detailed={detailed} details={details} />
             </div>
             <div className="px-4 py-3 border-t border-border flex justify-end gap-2 shrink-0">
               <button
