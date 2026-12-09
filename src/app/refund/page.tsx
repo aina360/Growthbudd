@@ -26,7 +26,7 @@ export default function RefundPage() {
         items={[
           "a platform fee set by your firm's AUM;",
           "a user fee for each user licence you buy; and",
-          "a one-time setup fee, where charged, for setting up your RTA mailback imports, email and WhatsApp automations, and training your team.",
+          "a one-time setup fee, quoted for your firm before you join, for setting up your RTA mailback imports, email and WhatsApp automations, and training your team.",
         ]}
       />
       <P>GST is added at the prevailing rate. Every payment receives a GST tax invoice by email.</P>
