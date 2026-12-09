@@ -109,7 +109,7 @@ export async function sendInvestorStatement(
       `Please find your latest portfolio valuation statement attached. Current value: ${formatINR(valuation.currentValue)}` +
         (valuation.xirr != null ? ` · XIRR ${(valuation.xirr * 100).toFixed(2)}% p.a.` : "") + ".",
     ];
-    const translated = await translateText(bodyLines, lang);
+    const translated = await translateText(bodyLines, lang, [inv.name]);
     const html =
       `<p>${escapeHtml(translated[0])}</p>` +
       `<p>${escapeHtml(translated[1])}</p>` +
@@ -181,7 +181,7 @@ export async function sendInvestorStatement(
         (valuation.xirr != null ? ` (XIRR ${(valuation.xirr * 100).toFixed(1)}% p.a.)` : "") + ".",
       "We've emailed your detailed statement. Reply here if you'd like to review it together.",
     ];
-    const translated = await translateText(summary, lang);
+    const translated = await translateText(summary, lang, [inv.name]);
     const lines = [...translated, "", `— ${tenant?.displayName ?? ""}`, `ARN ${tenant?.arn ?? "—"}`];
     const gate = await gateClientSend(tx, {
       tenantId: args.tenantId, channel: "whatsapp", category: "transactional",

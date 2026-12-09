@@ -154,9 +154,11 @@ export async function disableTenantIntegration(
   opts?: { userId?: string | null }
 ): Promise<void> {
   const userId = opts?.userId ?? null;
+  // Disconnecting erases the saved key / token (the NDA's clause 8.2): only
+  // active rows are ever read, and connecting again asks for them afresh.
   await tx
     .update(tenantIntegrations)
-    .set({ isActive: false, updatedAt: new Date() })
+    .set({ isActive: false, encryptedConfig: encrypt("{}"), updatedAt: new Date() })
     .where(
       and(
         eq(tenantIntegrations.tenantId, tenantId),

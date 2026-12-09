@@ -1389,11 +1389,21 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
   file. Service messages still go.
 - **AI is the firm's choice, and never sees identifiers** (step 4,
   `tenants.ai_enabled`, migration 0258; OFF for a new firm since migration 0330 — the
-  NDA's clause 4.6 promises it, so do not flip the default back). Every call goes through
+  NDA's clause 4.7 promises it, so do not flip the default back). Every call goes through
   `guardedCreate` in `lib/ai/provider.ts`: a firm that switched AI off
   (Settings → Security) is refused (`lib/ai/firm-switch.ts`), and PAN,
-  Aadhaar, Indian mobile numbers and emails become placeholders before the
-  prompt leaves (`lib/ai/pseudonymise.ts`) and are put back in the answer.
+  Aadhaar, Indian mobile numbers, emails, and folio / bank account numbers
+  written after their label become placeholders before the prompt leaves
+  (`lib/ai/pseudonymise.ts`) and are put back in the answer. Names and
+  addresses are masked when the caller says whose they are: `mask: { names }`
+  (the one client a request is about, word by word) or `mask: { fields }`
+  (rows / tool results — `registerFields` masks name, nominee, address-line,
+  folio and account keys; scheme names and staff names stay). The assistant's
+  tool loop (`assistant/runner.ts`, the one other place that calls the SDK)
+  applies the switch and the masking itself. A new AI call that puts a
+  client's record in the prompt must pass `mask`; `tests/nda-commitments.test.ts`
+  pins these promises. An uploaded document the user asks AI to read (policy
+  extraction) is sent as uploaded — reading it is the purpose.
   The firm is known from `lib/tenant-context.ts` — set by `withTenant`
   (before its first await, so the caller sees it) and by `noteTenant` right
   after `requireSession` in every AI route. A new AI route must call
@@ -3565,6 +3575,11 @@ These have clear hooks in the schema and architecture; pick them up in roadmap o
   book is the firm's real data. After every RTA import a firm over its limit is
   told (`lib/billing/client-limit.ts`, each owner once a day,
   `plan.client_limit`) and Billing shows how far over it is.
+- **Disconnecting an integration erases its saved key / token** (NDA clause 8.2):
+  `disableTenantIntegration` writes an empty encrypted config, Zoho drops its
+  client secret and refresh token, NSE its secret and licence key. RTA ZIP
+  passwords are the exception the NDA states: a removed one is kept as
+  "retired" until the firm uses "Forget retired passwords".
 - **Per-firm SMS sender** — Settings → Integrations → MSG91 SMS (owner only):
   the firm's own MSG91 auth key and 6-character DLT header, stored encrypted
   in `tenant_integrations` (provider `msg91`); without it SMS falls back to

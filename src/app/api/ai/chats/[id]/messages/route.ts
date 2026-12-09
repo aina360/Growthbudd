@@ -166,6 +166,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
               model,
               max_tokens: 1400,
               system: assistantSystemPrompt(snapshot),
+              mask: { fields: snapshot },
               messages: history.length ? history : [{ role: "user", content: prompt }],
             });
             answer = res.content.filter((b) => b.type === "text").map((b: any) => b.text).join("\n").trim();
