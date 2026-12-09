@@ -1,24 +1,7 @@
 /**
- * Month report of every firm's RTA (CAMS / KFintech) files — read-only.
- *
- *   docker exec app-worker-1 npx tsx scripts/rta-month-report.ts                 # last calendar month (India)
- *   docker exec app-worker-1 npx tsx scripts/rta-month-report.ts --month 2026-11
- *   docker exec app-worker-1 npx tsx scripts/rta-month-report.ts --from 2026-11-01 --to 2026-11-30
- *   docker exec app-worker-1 npx tsx scripts/rta-month-report.ts --firm "Khushi"  # one firm (name contains)
- *
- * For each firm: every file that reached the CRM in the period, split into
- *   IMPORTED      completed, with the rows it brought in
- *   PARTIAL       some rows in, some left out / failed
- *   NOT IMPORTED  rejected / failed / never processed — with the reason (wrong ZIP password,
- *                 duplicate, unreadable layout …)
- * plus attachments the mailbox poller saw but never made an import of (report not recognised).
- *
- * Each row carries a REQUEST ID: the CAMS "Query Ref + report" (233774790 R9) read from the file
- * names, the registrar's report code (MFSD201 …) and any reference number in the name.
- *
- * Output: a printed summary per firm, and ONE Excel workbook (a Summary sheet + one sheet per firm)
- * uploaded to the CRM's file store, with a download link printed (valid 24 h). The CSV of every row
- * is printed too if the upload is not possible. Nothing is changed. No password is read or printed.
+ * Month report of every firm's RTA files (read-only): imported / partial / not imported, with request IDs.
+ *   docker exec app-worker-1 npx tsx scripts/rta-month-report.ts --month 2026-11   (or --from/--to, --firm "name")
+ * Prints a per-firm summary and uploads one Excel (Summary + a sheet per firm), printing a 24 h download link.
  */
 export {}; // a module, so `main` does not collide with the other scripts' global `main`
 process.env.ALLOW_SYSTEM_TX ||= "1";
@@ -75,7 +58,7 @@ function periodFromArgs(): { from: string; toExclusive: string; label: string } 
   } else {
     const now = istParts(new Date());
     y = now.getUTCFullYear();
-    m = now.getUTCMonth(); // 0-based current month → previous month is m (1-based)
+    m = now.getUTCMonth(); // 0-based current month -> previous month is m (1-based)
     if (m === 0) {
       y -= 1;
       m = 12;
@@ -116,8 +99,8 @@ function whyOf(status: string, remarks: string | null): string {
   if (!remarks) return status === "uploaded" || status === "parsing" ? "waiting in the import queue / stuck" : "";
   const r = remarks.replace(/\s+/g, " ").trim();
   if (/another password|none of the \d+ different passwords|password/i.test(r) && /not opened|rejected|password/i.test(r))
-    return `WRONG ZIP PASSWORD — ${r.slice(0, 200)}`;
-  if (/already imported|duplicate/i.test(r)) return `DUPLICATE — ${r.slice(0, 160)}`;
+    return `WRONG ZIP PASSWORD - ${r.slice(0, 200)}`;
+  if (/already imported|duplicate/i.test(r)) return `DUPLICATE - ${r.slice(0, 160)}`;
   return r.slice(0, 220);
 }
 
@@ -129,7 +112,7 @@ async function main() {
 
   const { from, toExclusive, label } = periodFromArgs();
   const firmFilter = arg("firm")?.toLowerCase();
-  console.log(`RTA month report · ${label} (India time: ${from} up to, not incl., ${toExclusive})\n`);
+  console.log(`RTA month report | ${label} (India time: ${from} up to, not incl., ${toExclusive})\n`);
 
   const data = await withSystem(async (tx) => {
     const imports = (
@@ -208,7 +191,7 @@ async function main() {
       requestId,
       reportCode,
       fileName: String(r.filename ?? ""),
-      why: `${r.reason ?? r.mail_reason ?? "report not recognised"}${r.subject ? ` · mail subject: ${String(r.subject).slice(0, 80)}` : ""}`,
+      why: `${r.reason ?? r.mail_reason ?? "report not recognised"}${r.subject ? ` | mail subject: ${String(r.subject).slice(0, 80)}` : ""}`,
       importId: "",
     });
   }
@@ -219,7 +202,7 @@ async function main() {
     return;
   }
 
-  // ── printed summary ──────────────────────────────────────────────────────────────────────────
+  // -- printed summary --------------------------------------------------------------------------
   const tally = (rows: Entry[]) => {
     const t = { imported: 0, partial: 0, not: 0, notRec: 0, rows: 0 };
     for (const e of rows) {
@@ -244,14 +227,14 @@ async function main() {
   for (const f of firms) {
     const rows = byFirm.get(f)!;
     const bad = rows.filter((e) => e.result !== "IMPORTED");
-    console.log(`── ${f}: ${rows.length} file(s), ${rows.length - bad.length} imported, ${bad.length} not fully imported`);
+    console.log(`-- ${f}: ${rows.length} file(s), ${rows.length - bad.length} imported, ${bad.length} not fully imported`);
     for (const e of bad.slice(0, 40)) {
-      console.log(`   ${e.result.padEnd(20)} ${e.source.padEnd(8)} ${(e.reportCode || e.kind).padEnd(12)} req ${e.requestId || "—"} · ${e.fileName.slice(0, 60)}`);
+      console.log(`   ${e.result.padEnd(20)} ${e.source.padEnd(8)} ${(e.reportCode || e.kind).padEnd(12)} req ${e.requestId || "-"} | ${e.fileName.slice(0, 60)}`);
     }
-    if (bad.length > 40) console.log(`   … and ${bad.length - 40} more (all are in the workbook)`);
+    if (bad.length > 40) console.log(`   ... and ${bad.length - 40} more (all are in the workbook)`);
   }
 
-  // ── workbook ─────────────────────────────────────────────────────────────────────────────────
+  // -- workbook ---------------------------------------------------------------------------------
   const header = [
     "Firm", "Received (IST)", "Registrar", "Report / kind", "Result", "Status", "Rows imported", "Rows in file",
     "Rows skipped", "Rows failed", "Request ID", "Report code", "File name", "Why / remarks", "Import ID",
