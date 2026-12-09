@@ -26,6 +26,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { insuranceClaims, CLAIM_STATUSES } from "@/db/schema";
+import { recordAudit } from "@/lib/audit";
 import { nameMatchKey } from "@/lib/rta/client-match";
 
 type ClaimStatus = (typeof CLAIM_STATUSES)[number];
@@ -102,16 +103,16 @@ export function sheetClaimStatus(text: string | null, openClose: string | null, 
 type Have = {
   id: string; claim_no: string | null; job: string | null; claim_type: string | null; claimed: string | null;
   policy_number: string | null; intimation_date: string | null; investor_id: string | null; policy_id: string | null;
-  insurer: string | null; comments: string | null; details: Record<string, unknown> | null;
+  insurer: string | null; comments: string | null; details: Record<string, unknown> | null; claim_status: string | null;
 };
 
 export type SheetResult = { created: number; updated: number; linkedByPolicy: number; linkedByName: number; noClient: number; byStatus: Record<string, number> };
 
-export async function importClaimSheet(tx: Tx, tenantId: string, rows: SheetClaim[], now: Date): Promise<SheetResult> {
+export async function importClaimSheet(tx: Tx, tenantId: string, rows: SheetClaim[], now: Date, actorUserId: string | null = null): Promise<SheetResult> {
   const out: SheetResult = { created: 0, updated: 0, linkedByPolicy: 0, linkedByName: 0, noClient: 0, byStatus: {} };
   const have = (await tx.execute(sql`
     SELECT id, details->>'claimNo' AS claim_no, details->>'job' AS job, claim_type, claimed_amount::text AS claimed,
-           policy_number, intimation_date::text AS intimation_date, investor_id, policy_id, insurer, comments, details
+           policy_number, intimation_date::text AS intimation_date, investor_id, policy_id, insurer, comments, details, claim_status
       FROM insurance_claims WHERE tenant_id = ${tenantId}::uuid
   `)).rows as Have[];
   const byKey = new Map<string, Have[]>();
@@ -205,6 +206,16 @@ export async function importClaimSheet(tx: Tx, tenantId: string, rows: SheetClai
         details: { ...(match.details ?? {}), ...details },
         updatedAt: now,
       }).where(sql`id = ${match.id}::uuid AND tenant_id = ${tenantId}::uuid`);
+      // A status the register moves is the claim's status history, as on the
+      // claim page: the Claims Dashboard reads it only from these audit rows.
+      if (match.claim_status !== status) {
+        await recordAudit(tx, {
+          tenantId, actorUserId, action: "insurance_claim.update", entityType: "insurance_claim", entityId: match.id,
+          before: { claimStatus: match.claim_status },
+          after: { claimStatus: status, source: "claims_register" },
+        });
+        match.claim_status = status;
+      }
       out.updated++;
       continue;
     }
@@ -244,12 +255,16 @@ export async function importClaimSheet(tx: Tx, tenantId: string, rows: SheetClai
       createdAt: now,
       updatedAt: now,
     }).returning({ id: insuranceClaims.id });
+    await recordAudit(tx, {
+      tenantId, actorUserId, action: "insurance_claim.create", entityType: "insurance_claim", entityId: row.id,
+      after: { proposerName: (client?.name ?? r.member ?? r.head ?? "Claimant").slice(0, 200), policyNumber: r.policyNo, claimStatus: status, claimedAmount: String(r.claimed ?? 0), source: "claims_register" },
+    });
     out.created++;
     // A later row with the same key (the register repeats a claim) updates this one.
     const h: Have = {
       id: row.id, claim_no: r.claimNo, job: details.job as string, claim_type: claimType, claimed: String(r.claimed ?? 0),
       policy_number: r.policyNo, intimation_date: r.intimationDate, investor_id: client?.id ?? null, policy_id: policy?.id ?? null,
-      insurer: r.insurer, comments: null, details,
+      insurer: r.insurer, comments: null, details, claim_status: status,
     };
     index(h);
   }

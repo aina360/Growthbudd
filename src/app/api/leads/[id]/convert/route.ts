@@ -124,6 +124,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           rmId: body.rmId ?? lead.ownerId ?? session.userId,
           status: "active",
           onboardedAt: new Date(),
+          // The person was spoken to as a lead: that is their last contact, or
+          // the new client reads "No contact recorded" the day they were met.
+          lastContactAt: lead.lastContactAt ?? null,
           notes: body.notes ?? lead.notes ?? null,
           kycStatus: "pending",
         } as any)

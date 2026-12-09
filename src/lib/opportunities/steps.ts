@@ -44,7 +44,8 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { clientOpportunities, tasks, type ClientOpportunity } from "@/db/schema";
+import { clientOpportunities, reviewMeetings, tasks, type ClientOpportunity } from "@/db/schema";
+import { getClientHealth } from "@/lib/metrics/health";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
 import { recordAudit } from "@/lib/audit";
 import { actAs } from "@/lib/tasks/history";
@@ -249,6 +250,9 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
         if (!input.followUpOn) return fail("Pick when to try again.");
         return stay({ on, outcome: "no_answer" }, "call_no_answer");
       }
+      // Spoke to the client: that IS their last contact (as logging the call
+      // in Activities is). Never moves the date backwards.
+      await stampClientContact(tx, opp.tenantId, opp.investorId, on);
       if (stage === "discussion") return stay({ on, outcome: "spoke" }, "call_logged");
       return move(`Spoke to the client on the call, ${formatDate(on)}`, { outcome: "spoke" });
     }
@@ -276,14 +280,11 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
     }
 
     case "meeting_done": {
-      if (opp.meetingId) {
-        await tx.execute(sql`
-          UPDATE review_meetings SET status = 'completed', updated_at = now()
-           WHERE id = ${opp.meetingId}::uuid AND tenant_id = ${opp.tenantId}::uuid
-             AND status IN ('scheduled', 'confirmed', 'in_progress', 'rescheduled')
-        `);
-      }
-      return move(`Meeting held on ${formatDate(on)}`, { meetingId: opp.meetingId ?? null });
+      // Move first: completing the meeting also nudges an opportunity still on
+      // "discussion" (onOpportunityMeetingCompleted), which must not run twice.
+      const r = await move(`Meeting held on ${formatDate(on)}`, { meetingId: opp.meetingId ?? null });
+      if (r.ok && opp.meetingId) await completeOpportunityMeeting(tx, actor, opp.meetingId, on);
+      return r;
     }
 
     case "quote_shared":
@@ -507,4 +508,48 @@ export async function onOpportunityMeetingCompleted(tx: Tx, actor: Actor, meetin
     if (inst.currentStageKey !== "discussion") continue;
     await advanceOpportunity(tx, actor, r.id, { remarks: `Meeting completed in Meetings, ${formatDate(istToday())}` });
   }
+}
+
+/** Noon-ish in India on a picked day; now when the day is today. */
+function heldAt(day: string): Date {
+  return day === istToday() ? new Date() : new Date(`${day}T11:00:00+05:30`);
+}
+
+/** A conversation with the client on `day`: their last contact, forward only. */
+async function stampClientContact(tx: Tx, tenantId: string, investorId: string | null, day: string): Promise<void> {
+  if (!investorId) return;
+  const at = heldAt(day).toISOString();
+  await tx.execute(sql`
+    UPDATE investors SET last_contact_at = GREATEST(COALESCE(last_contact_at, ${at}::timestamptz), ${at}::timestamptz)
+     WHERE id = ${investorId}::uuid AND tenant_id = ${tenantId}::uuid`);
+  try {
+    await tx.transaction(async (sp: Tx) => { await getClientHealth(sp, tenantId, investorId); });
+  } catch {
+    /* best-effort: the daily refresh catches it */
+  }
+}
+
+/**
+ * "Meeting done" on the opportunity completes the linked meeting the way the
+ * Meetings page does (applyMeetingCompleted): the client's last / next review,
+ * their contact date, the family's review, the next review booking. It was a
+ * bare status flip, so the client stayed "review due" after the meeting.
+ */
+async function completeOpportunityMeeting(tx: Tx, actor: Actor, meetingId: string, day: string): Promise<void> {
+  const [row] = await tx
+    .select()
+    .from(reviewMeetings)
+    .where(and(eq(reviewMeetings.id, meetingId), eq(reviewMeetings.tenantId, actor.tenantId)))
+    .limit(1);
+  if (!row || !["scheduled", "confirmed", "in_progress", "rescheduled"].includes(row.status)) return;
+  // Held on the meeting's own day keeps its time; another day is that day.
+  const bookedDay = new Date(new Date(row.meetingDate).getTime() + 5.5 * 36e5).toISOString().slice(0, 10);
+  const held = bookedDay === day ? new Date(row.meetingDate) : heldAt(day);
+  await tx
+    .update(reviewMeetings)
+    .set({ status: "completed" as const, meetingDate: held, actualEndAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(reviewMeetings.id, meetingId), eq(reviewMeetings.tenantId, actor.tenantId)));
+  // Imported here, not at the top: complete.ts imports this module.
+  const { applyMeetingCompleted } = await import("@/lib/review-meetings/complete");
+  await applyMeetingCompleted(tx, { tenantId: actor.tenantId, actorId: actor.userId, before: row, reviewedAt: held });
 }

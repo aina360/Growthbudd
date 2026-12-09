@@ -26,6 +26,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, eventsOutbox, users } from "@/db/schema";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
+import { onEntryCounted } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
 
@@ -105,8 +106,17 @@ export async function POST(req: NextRequest) {
         if (!u) throw Object.assign(new Error("RM not found in this firm"), { status: 400 });
         patch.rmId = value;
       }
+      // Drafts this status change counts: their SIPs join the SIP book, as
+      // completing the booking task would (onEntryCounted).
+      const counting = action === "status" && (value === "confirmed" || value === "emailed")
+        ? await tx.select({ id: businessEntries.id }).from(businessEntries).where(and(where, eq(businessEntries.status, "draft")))
+        : [];
       const upd = await tx.update(businessEntries).set(patch).where(where).returning({ id: businessEntries.id });
       const n = upd.length;
+      const updated = new Set(upd.map((u) => u.id));
+      for (const d of counting) {
+        if (updated.has(d.id)) await onEntryCounted(tx, { tenantId: session.tenantId, userId: session.userId, clientMeta: meta }, d.id, "draft", value);
+      }
 
       // A status change (incl. a cancel) is a record edit the workflow rules may
       // react to (e.g. draft → confirmed fires the client confirmation). Emit

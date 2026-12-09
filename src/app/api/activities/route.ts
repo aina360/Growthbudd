@@ -23,6 +23,7 @@ import { can } from "@/lib/auth/rbac";
 import { mobileActivityScope, mobileFirmAccess } from "@/lib/mobile/access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { getClientHealth } from "@/lib/metrics/health";
+import { recordLeadContact } from "@/lib/leads/log-contact";
 import {
   ACTIVITY_KINDS,
   ACTIVITY_DIRECTIONS,
@@ -207,6 +208,20 @@ export async function POST(req: NextRequest) {
             UPDATE investors SET last_contact_at = GREATEST(COALESCE(last_contact_at, ${at}), ${at})
              WHERE id = ${b.subjectId}::uuid AND tenant_id = ${session.tenantId}::uuid`);
           await getClientHealth(tx, session.tenantId, b.subjectId);
+        }
+        // The same for a lead, as logging it from the lead's notes does: contact
+        // and follow-up dates, lead.updated, and New → Contacted for a call.
+        if (b.subjectType === "lead") {
+          await recordLeadContact(tx, {
+            tenantId: session.tenantId,
+            leadId: b.subjectId,
+            userId: session.userId,
+            kind: b.kind,
+            status: b.status ?? null,
+            at: b.occurredAt ? new Date(b.occurredAt) : new Date(),
+            nextFollowUpAt: b.nextFollowupAt ? new Date(b.nextFollowupAt) : null,
+            source: "activity",
+          });
         }
 
         await recordAudit(tx, {

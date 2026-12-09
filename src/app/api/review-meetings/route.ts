@@ -28,6 +28,7 @@ import { mobileOwnerScope } from "@/lib/mobile/access";
 import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { meetingTaskSubject } from "@/lib/review-meetings/subject";
+import { applyMeetingCompleted } from "@/lib/review-meetings/complete";
 import { assertMobileAssignee } from "@/lib/mobile/record-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
@@ -285,7 +286,18 @@ export async function POST(req: NextRequest) {
         status: body.status,
         attendees: coAttendees,
         reminderTaskId,
+        // A meeting logged as completed ended when it was due to.
+        ...(body.status === "completed" ? { actualEndAt: new Date(meetingDate.getTime() + body.durationMinutes * 60_000) } : {}),
       } as any);
+
+      // Logged as already completed: the client's last / next review, the
+      // family's review, the lead's Meeting Done and the next review booking —
+      // exactly what completing a scheduled meeting does. Without this the
+      // client stayed "review due" on their page, the dashboards and reports.
+      if (body.status === "completed") {
+        const [row] = await tx.select().from(reviewMeetings).where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId))).limit(1);
+        if (row) await applyMeetingCompleted(tx, { tenantId: session.tenantId, actorId: session.userId, before: row, reviewedAt: meetingDate });
+      }
 
       // Outbox so subscribed workflows can confirm + remind the client. The
       // entity pointer is the *person* (investor/lead) — not the meeting — so a

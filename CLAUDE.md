@@ -1059,6 +1059,15 @@ and still to happen), counts each, and reads 25 rows of each (`upage`, `ppage`; 
 meetings and showed only the first 50 past ones, with no way to see the rest. Today's agenda has its own query (India
 date). A filter change drops both page params, and each table is keyed by its page so a ticked row never follows you.
 
+- **A completed meeting is the client's review, however it is recorded**
+  (2026-12-08). Completing a scheduled meeting, bulk-completing, creating
+  one already "completed" (New meeting form) and the Excel meeting import
+  all run `applyMeetingCompleted` (`lib/review-meetings/complete.ts`): the
+  client's last / next review, the family's, the next review booking. Review
+  dates only move FORWARD (an older meeting never pulls them back) and a
+  meeting marked done ahead of its time counts as today. Migration 0326
+  corrected the clients the create paths had left "review due".
+
 The meeting page has no notes box and no Outcome card (removed at the firm's
 request), so completing a meeting no longer creates a "write up your notes"
 task. The columns and the server's outcome → lead-journey logic are untouched.
@@ -1800,8 +1809,8 @@ decides (pure, `tests/systematic-recon.test.ts`); `systematic-recon.ts` loads.
   REVERSED originals, minus REVERSAL rows — right whether or not the reversal
   found its original.
 - **The stored type is not trusted for the kind**: a SIP / purchase IN row
-  paired with an STP OUT row (same client and folio, ±1 day, ±₹1) is the STP's
-  IN leg (CAMS books it as a SIP); a purchase in a folio and scheme with a SIP
+  paired with an STP OUT row (same client and folio, the OUT up to 7 days
+  before, ±0.1% for stamp duty) is the STP's IN leg; a purchase in a folio and scheme with a SIP
   counts as the instalment only at the SIP's amount — any other purchase there
   is shown as "additional purchase", never counted.
 - **The reason is worked out**: bounced (with the registrar's reason, or the
@@ -1812,6 +1821,14 @@ decides (pure, `tests/systematic-recon.test.ts`); `systematic-recon.ts` loads.
   reaches, because a missing file reads as "missing" rows.
 - **The team's action / remark / task** live in `systematic_recon_notes`, one
   row per (month, row key); the task goes to the client's RM.
+- **STP legs are STPs only with flag `rtaSystematicLegs`** (migration 0325,
+  IO, 2026-12-08). CAMS writes an STP as a switch — source `SO…` "Systematic -
+  To …", target `SI…` "Systematic - From …" — and the plain importer stored
+  BOTH as a SIP coming in (IO: ~36,000 legs). `systematicLegOf`
+  (cams-feed-parser.ts) reads them as STP out / in, plus KFintech's "S T P Out /
+  In" and CAMS's 10-character `TRXN_NATUR` column (the daily dBASE files); with
+  the flag a re-import also rewrites a stored row's type and direction. Other
+  firms still store STP legs as SIPs.
 
 ## RTA imports — which client a registrar row belongs to
 
@@ -3275,6 +3292,22 @@ never raise it.
 - **Compliance is not optional.** Every outbound passes through the gate. No bypass flag exists.
 - **Use the UI primitives.** See "The UI system" above. A new hand-rolled button, table or empty-state string is a regression.
 - **No native dialogs.** `window.confirm` / `window.alert` / `window.prompt` are banned in app code — use `confirmDialog()` / `notify` / `promptDialog()`.
+- **A state change does the same thing on every path** (audit of 2026-12-08).
+  When a status, stage or date has side effects — a meeting completed, a
+  lead's stage, a ticket closed, a client made inactive, an entry confirmed —
+  they live in ONE helper (`applyMeetingCompleted`, `transitionTo`,
+  `applyInactive`, `onEntryCounted`, `onProductBooked`,
+  `cancelOpportunityInflow`, `recordLeadContact`, `afterRuleFieldUpdate`), and
+  every path that makes the change calls it: create-as-done, edit, bulk, the
+  Excel / Zoho / RTA imports, mobile, macros and workflow rules. A raw
+  `UPDATE … SET status` / `SET stage` is how a client stayed "review due" after
+  their meeting. Dates move forward only; a person's choice (a member's RM) is
+  never re-applied by a later import. The undo has a helper too: a completed
+  meeting cancelled, deleted or moved off "completed" gives back the review it
+  recorded (`unwindMeetingReview`). An entry's SIPs are registered once
+  (`registerEntrySips`, audit `business_entry.sips_registered`) and never next
+  to the same SIP already in the book; the nightly scan's `backfillEntrySips`
+  catches entries counted without it.
 - **Never put a backtick inside a `sql\`…\`` template**, including in a `--` comment. It closes the JS literal, and the error you get names a SQL identifier ("Expected `)` but found `follow_up_task_created`"), which sends you looking at the query instead of the quoting. Write the column name bare.
 - **A server component cannot CALL a function exported from a `"use client"` module.** It fails only at runtime, never in `tsc`. Helpers meant for both sides live in a plain module and are re-exported from the client one — `humanise` in `@/lib/format`, `buttonClass` in `@/components/ui/button-class`.
 

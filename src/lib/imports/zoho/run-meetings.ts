@@ -23,6 +23,7 @@ import type { Tx } from "@/db/client";
 import { withTenant } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
 import { reviewMeetings } from "@/db/schema";
+import { refreshClientHealth } from "@/lib/metrics/health";
 import { ownerKey } from "./contacts";
 import { loadClientMatcher, stampZohoIds } from "./client-match";
 import { mapZohoMeeting } from "./meetings";
@@ -274,6 +275,10 @@ export async function importZohoMeetings(
              WHERE id = ${existing.id}::uuid AND tenant_id = ${actor.tenantId}::uuid
           `);
           Object.assign(existing, { status: m.status, category: m.category, meeting_type: m.meetingType, rm_id: rmId });
+          // Now completed: it is the client's review like a new completed row.
+          if (client?.id && m.status === "completed" && m.start) {
+            lastMet.set(client.id, Math.max(lastMet.get(client.id) ?? 0, m.start.getTime()));
+          }
           result.updated++;
         }
         continue;
@@ -318,15 +323,36 @@ export async function importZohoMeetings(
     result.matchedById = matcher.matchedById();
     result.matchedByName = matcher.matchedByName();
 
+    // A completed meeting is the client's review: last review, the next one a
+    // cadence later (custom days, else the preset, else 180 days — as
+    // completing a meeting does) and their last contact. Forward only; a
+    // meeting dated ahead counts from today.
+    const moved: string[] = [];
     for (const [investorId, t] of lastMet) {
+      const at = new Date(Math.min(t, Date.now())).toISOString();
       const r = await tx.execute(sql`
-        UPDATE investors SET last_review_at = ${new Date(t).toISOString()}::timestamptz, updated_at = now()
+        UPDATE investors
+           SET last_review_at = ${at}::timestamptz,
+               next_review_at = CASE
+                 WHEN review_frequency_days > 0 THEN ${at}::timestamptz + make_interval(days => review_frequency_days)
+                 WHEN review_frequency = 'monthly' THEN ${at}::timestamptz + interval '1 month'
+                 WHEN review_frequency = 'quarterly' THEN ${at}::timestamptz + interval '3 months'
+                 WHEN review_frequency = 'half_yearly' THEN ${at}::timestamptz + interval '6 months'
+                 WHEN review_frequency = 'annual' THEN ${at}::timestamptz + interval '12 months'
+                 ELSE ${at}::timestamptz + interval '180 days'
+               END,
+               last_contact_at = GREATEST(last_contact_at, ${at}::timestamptz),
+               updated_at = now()
          WHERE id = ${investorId}::uuid AND tenant_id = ${actor.tenantId}::uuid
-           AND (last_review_at IS NULL OR last_review_at < ${new Date(t).toISOString()}::timestamptz)
+           AND (last_review_at IS NULL OR last_review_at < ${at}::timestamptz)
         RETURNING id
       `);
-      if (r.rows.length) result.clientsLastMeetingMoved++;
+      if (r.rows.length) {
+        result.clientsLastMeetingMoved++;
+        moved.push(investorId);
+      }
     }
+    if (moved.length) await refreshClientHealth(tx, { tenantId: actor.tenantId, investorIds: moved });
 
     result.modes = [...modeCounts.entries()].map(([value, count]) => ({ value: TYPE_LABEL(value), count })).sort((a, b) => b.count - a.count);
     const byReason = new Map<string, number>();

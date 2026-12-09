@@ -299,7 +299,7 @@ export function ClientDetailsForm({
         investorCategory: inSet(f.investorCategory, [...CLIENT_TYPE_KEYS]),
         typeDetails: details,
         segmentTag: inSet(f.segmentTag, ["HNI", "Affluent", "Retail", "NRI", "Corporate"]),
-        clientCategory: inSet(f.clientCategory, ["A", "B", "C", "D"]) ?? null,
+        clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null,
         // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
         // the two is set, so the API's computeNextReview picks the right basis.
         // A family's cadence is the family's — not sent from here.

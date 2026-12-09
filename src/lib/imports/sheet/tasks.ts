@@ -13,7 +13,8 @@ import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { createNotification } from "@/lib/notifications/create";
-import { SLA_HOURS_BY_PRIORITY } from "@/lib/tasks/recurrence";
+import { SLA_HOURS_BY_PRIORITY, spawnNextOccurrence } from "@/lib/tasks/recurrence";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { loadClients, loadLeads, loadUsers, type ClientLookup, type LeadLookup, type UserLookup } from "./lookups";
 import type { ImportModule, Problem } from "./run";
 import { tasksSpec, TASK_DEPARTMENTS, TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES, TASK_TYPE_OPTIONS } from "./specs/tasks";
@@ -142,6 +143,7 @@ export const tasksImport: ImportModule<Prep, Item> = {
     const failed: Problem[] = [];
     const perAssignee = new Map<string, number>();
     let saved = 0;
+    const doneRecurring: string[] = [];
     for (const { n, item: t } of items) {
       const id = uuid();
       const done = t.status === "completed";
@@ -187,9 +189,35 @@ export const tasksImport: ImportModule<Prep, Item> = {
           } as never);
         });
         saved++;
+        if (done && t.recurrence) doneRecurring.push(id);
         if (t.assigneeId !== session.userId) perAssignee.set(t.assigneeId, (perAssignee.get(t.assigneeId) ?? 0) + 1);
       } catch (e) {
         failed.push({ row: n, column: "—", message: `Could not be saved: ${(e as Error).message?.slice(0, 160) ?? "database error"}` });
+      }
+    }
+    // A completed recurring task carries its series on, as completing it in
+    // Tasks does (spawnNextOccurrence) — unless the series already has an
+    // open task (in the CRM or further down this file), which IS its next one.
+    if (doneRecurring.length) {
+      const done = await tx.select().from(tasks).where(and(eq(tasks.tenantId, session.tenantId), inArray(tasks.id, doneRecurring)));
+      for (const t of done) {
+        const [open] = await tx
+          .select({ id: tasks.id })
+          .from(tasks)
+          .where(and(
+            eq(tasks.tenantId, session.tenantId),
+            eq(tasks.title, t.title),
+            eq(tasks.assigneeId, t.assigneeId as string),
+            eq(tasks.recurrence, t.recurrence as never),
+            notInArray(tasks.status, ["completed", "cancelled"]),
+          ))
+          .limit(1);
+        if (open) continue;
+        try {
+          await tx.transaction((sp) => spawnNextOccurrence(sp, t as never, session.userId));
+        } catch {
+          /* the imported task stands; only its next occurrence is missing */
+        }
       }
     }
     for (const [userId, count] of perAssignee) {

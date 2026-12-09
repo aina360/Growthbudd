@@ -36,6 +36,7 @@ import { familyNameForHead } from "@/lib/families/naming";
 import { familyDetailsFromHead } from "@/lib/families/from-head";
 import { nextFamilyCode } from "@/lib/families/code";
 import { applyFamilySharedDetails } from "@/lib/families/shared-details";
+import { applyHeadRmToMembers } from "@/lib/families/head-rm";
 import { recomputeFamilyHealth } from "@/lib/families/health-persist";
 import { onClientFamilyMapped } from "@/lib/families/journey";
 import { HEAD_ROLE } from "@/lib/families/roles";
@@ -334,6 +335,8 @@ export async function importZohoContacts(
       result.families.membersLinked += linked.length;
       result.families.inAnotherFamily += memberIds.length - linked.length;
       if (linked.length) {
+        // The head's RM too (lib/families/head-rm.ts), as every other mapping path.
+        await applyHeadRmToMembers(tx, { tenantId: actor.tenantId, familyId, onlyInvestorIds: linked, actorUserId: actor.userId, reason: "mapped_to_family" });
         await applyFamilySharedDetails(tx, { tenantId: actor.tenantId, familyId, onlyInvestorIds: linked, actorUserId: actor.userId, reason: "mapped_to_family" });
         for (const id of linked) await onClientFamilyMapped(tx, actor.tenantId, id);
       }

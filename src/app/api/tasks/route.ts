@@ -14,6 +14,8 @@ import { assertAssigneeInBranch, assertMobileAssignee, assertMobileSubjects } fr
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { tasks, users, investors, leads, POLICY_TYPES } from "@/db/schema";
 import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-business";
+import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
+import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { REQUEST_TYPE_BY_KEY } from "@/lib/tasks/request-types";
 import { investorScopeSql } from "@/lib/investors/access";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
@@ -194,7 +196,7 @@ export async function GET(req: NextRequest) {
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
     const isKanban = view === "kanban";
-    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "sla"] as const).includes(g("sort") as any) ? g("sort") : "created";
+    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "sla", "smart"] as const).includes(g("sort") as any) ? g("sort") : "created";
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -235,6 +237,8 @@ export async function GET(req: NextRequest) {
         // current_date was off between 00:00 and 05:30 IST.
         if (due === "today") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         else if (due === "overdue") conds.push(sql`due_at < ${TASK_TODAY_START}`);
+        // Upcoming — due after today (India day), the web page's Upcoming tab.
+        else if (due === "upcoming") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date > (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         else if (due === "sla_risk") conds.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
@@ -243,6 +247,12 @@ export async function GET(req: NextRequest) {
         const orderByExpr =
           sortKey === "priority"
             ? sql`case ${tasks.priority} when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end asc, ${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`
+            // The web page's default: overdue first, then by due date (none last),
+            // newest first; a completed list reads most recently closed first.
+            : sortKey === "smart"
+              ? statusFilter.length === 1 && statusFilter[0] === "completed"
+                ? sql`${tasks.completedAt} desc nulls last, ${tasks.createdAt} desc`
+                : sql`case when ${tasks.dueAt} < ${TASK_TODAY_START} then 0 else 1 end asc, ${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`
             : sortKey === "created" ? sql`${tasks.createdAt} desc`
             : sortKey === "created_asc" ? sql`${tasks.createdAt} asc`
             : sortKey === "due_desc" ? sql`${tasks.dueAt} desc nulls last, ${tasks.createdAt} desc`
@@ -489,6 +499,19 @@ export async function POST(req: NextRequest) {
         after: { title: body.title, type: body.type, assigneeId, priority: body.priority } as any,
         ...meta,
       });
+
+      // Created already completed / cancelled: what completing or cancelling it
+      // in Tasks does (tasks/[id] PATCH) — a booked entry is confirmed (its SIPs
+      // join the SIP book) or cancelled, and a recurring task carries its
+      // series on.
+      if (body.status === "completed" || body.status === "cancelled") {
+        const [row] = await tx.select().from(tasks).where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId))).limit(1);
+        if (row) {
+          const ctx = { tenantId: session.tenantId, userId: session.userId, clientMeta: meta };
+          await syncTaskBusinessEntry(tx, ctx, row, body.status);
+          if (body.status === "completed") await spawnNextOccurrence(tx, row, session.userId, meta);
+        }
+      }
 
       // Notify the assignee when someone *else* assigns them a task (no self-ping).
       if (assigneeId !== session.userId) {

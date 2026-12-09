@@ -16,6 +16,9 @@ export type InvestorForHealth = {
   lastContactAt?: Date | string | null;
   lastReviewAt?: Date | string | null;
   nextReviewAt?: Date | string | null;
+  /** The client's review cadence (preset, or custom days which win). */
+  reviewFrequency?: string | null;
+  reviewFrequencyDays?: number | null;
   lastTransactionAt?: Date | string | null;
   kycStatus?: string | null;
   ckycExpiryAt?: Date | string | null;
@@ -53,8 +56,39 @@ function daysUntil(v: Date | string | null | undefined, now = new Date()): numbe
   return Math.floor((d.getTime() - now.getTime()) / 86_400_000);
 }
 
-/** Cadence per service tier in days. A=90 (quarterly), B=180 (half-yearly), C=365 (annual). */
+/** Cadence per service tier in days. A=90 (quarterly), B=180 (half-yearly), C=365 (annual).
+ *  Service tier left the client master on 2026-10-13: only a client with no
+ *  review frequency of its own still falls back to it. */
 const TIER_CADENCE: Record<string, number> = { A: 90, B: 180, C: 365 };
+const FREQUENCY_DAYS: Record<string, number> = { monthly: 30, quarterly: 90, half_yearly: 180, annual: 365 };
+
+/** India calendar day of an instant, as a day number. */
+function istDay(d: Date): number {
+  return Math.floor((d.getTime() + 5.5 * 36e5) / 86_400_000);
+}
+
+/**
+ * The client's review state, from what the CRM actually schedules: the next
+ * review date first (the same column every "review due" count reads, compared
+ * as an India date), else the client's cadence counted from the last review.
+ * `cadence` 0 = no cadence at all, so nothing is expected.
+ */
+function reviewState(inv: InvestorForHealth, now: Date): { cadence: number; overdue: number | null; never: boolean } {
+  const cadence =
+    (inv.reviewFrequencyDays && inv.reviewFrequencyDays > 0 ? inv.reviewFrequencyDays : 0) ||
+    FREQUENCY_DAYS[inv.reviewFrequency ?? ""] ||
+    TIER_CADENCE[inv.serviceTier ?? ""] ||
+    0;
+  const next = toDate(inv.nextReviewAt);
+  if (next && !isNaN(next.getTime())) {
+    const late = istDay(now) - istDay(next);
+    return { cadence, overdue: late > 0 ? late : null, never: false };
+  }
+  if (cadence === 0) return { cadence, overdue: null, never: false };
+  const gap = daysSince(inv.lastReviewAt, now);
+  if (gap == null) return { cadence, overdue: null, never: true };
+  return { cadence, overdue: gap > cadence ? gap - cadence : null, never: false };
+}
 
 export type HealthBreakdown = {
   score: number;
@@ -106,29 +140,27 @@ export function clientHealth(
     score -= 10;
   }
 
-  // 2. Review cadence vs tier
-  const cadence = TIER_CADENCE[inv.serviceTier ?? ""] ?? 0;
-  const reviewGap = daysSince(inv.lastReviewAt, now);
-  if (cadence > 0) {
-    if (reviewGap == null) {
-      factors.push({
-        key: "review",
-        label: `Tier ${inv.serviceTier} — no review yet`,
-        deduction: 15,
-        why: `Tier ${inv.serviceTier} expects a review every ${cadence} days`,
-      });
-      score -= 15;
-    } else if (reviewGap > cadence) {
-      const overdue = reviewGap - cadence;
-      const ded = inv.serviceTier === "A" ? 15 : 10;
-      factors.push({
-        key: "review",
-        label: `Review overdue ${overdue}d (tier ${inv.serviceTier})`,
-        deduction: ded,
-        why: `Tier ${inv.serviceTier} cadence is ${cadence}d`,
-      });
-      score -= ded;
-    }
+  // 2. Review cadence — the client's next review date / review frequency
+  const rv = reviewState(inv, now);
+  // Quarterly or tighter weighs more, as tier A did.
+  const tight = rv.cadence > 0 && rv.cadence <= 90;
+  if (rv.never) {
+    factors.push({
+      key: "review",
+      label: "No review yet",
+      deduction: 15,
+      why: `A review is expected every ${rv.cadence} days`,
+    });
+    score -= 15;
+  } else if (rv.overdue != null) {
+    const ded = tight ? 15 : 10;
+    factors.push({
+      key: "review",
+      label: `Review overdue ${rv.overdue}d`,
+      deduction: ded,
+      why: "The next review date has passed",
+    });
+    score -= ded;
   }
 
   // 3. KYC hygiene
@@ -301,10 +333,8 @@ export function daysSinceReview(inv: InvestorForHealth, now = new Date()): numbe
 }
 
 export function reviewOverdue(inv: InvestorForHealth, now = new Date()): boolean {
-  const cadence = TIER_CADENCE[inv.serviceTier ?? ""] ?? 0;
-  if (cadence === 0) return false;
-  const gap = daysSinceReview(inv, now);
-  return gap == null ? true : gap > cadence;
+  const rv = reviewState(inv, now);
+  return rv.never || rv.overdue != null;
 }
 
 /** Tone classes that match the rest of the platform's palette. */

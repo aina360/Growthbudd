@@ -162,6 +162,45 @@ export function directionFor(
   return "inflow";
 }
 
+/**
+ * Which leg of a systematic transfer a row is, from the registrar's own words
+ * (flag `rtaSystematicLegs`, Investment Options 2026-12-08). Null when the row
+ * is not one — the ordinary classification then stands.
+ *
+ * CAMS writes an STP's two legs as a switch: the source scheme's row has code
+ * `SO…` ("Partial Switch Out") and nature "Systematic - To <target> …", the
+ * target's `SI…` ("Switch In") and "Systematic - From <source> …". The plain
+ * classifier saw "SYSTEMATIC" and booked BOTH as a SIP coming in, so money
+ * leaving the source read as a SIP into it (IO: 36,000 legs, about Rs 26 Cr
+ * each way). Franklin's legs say "Systematic FTI …" with the same codes.
+ * KFintech spells it "S T P In" / "S T P Out" and was booked as a lump sum.
+ *
+ * With no nature at all (a CAMS file whose column the importer could not
+ * name), an `SO…` / `SI…` code still says which way the money went; whether it
+ * was a one-off switch or an STP it cannot say, so it is a switch.
+ */
+export function systematicLegOf(
+  code: string,
+  desc: string,
+  feed: "cams" | "kfin" | string,
+): { type: "stp" | "switch"; direction: "inflow" | "outflow" } | null {
+  const c = (code ?? "").toUpperCase().trim();
+  const d = (desc ?? "").toUpperCase().replace(/\s+/g, " ").trim();
+  const words = d.replace(/\bS T P\b/g, "STP");
+  if (/^STP OUT\b/.test(words)) return { type: "stp", direction: "outflow" };
+  if (/^STP IN\b/.test(words)) return { type: "stp", direction: "inflow" };
+  if (/^SYSTEMATIC\b/.test(d)) {
+    if (/^SO/.test(c) || / - ?TO /.test(d)) return { type: "stp", direction: "outflow" };
+    if ((/^SI/.test(c) && c !== "SIN") || / - ?FROM /.test(d)) return { type: "stp", direction: "inflow" };
+    return null;
+  }
+  if (!d && feed === "cams") {
+    if (/^SO/.test(c)) return { type: "switch", direction: "outflow" };
+    if (/^SI/.test(c) && c !== "SIN") return { type: "switch", direction: "inflow" };
+  }
+  return null;
+}
+
 /** Detect the delimiter of a decoded feed line (decoder emits pipe). */
 export function detectDelimiter(line: string): "|" | "\t" | "," {
   const pipes = (line.match(/\|/g) ?? []).length;
@@ -298,7 +337,13 @@ export function statusWithTypeText(
  * (greatly expanded) alias table, and classify each row by code + description.
  * PAN may be absent (folio-keyed feeds) — the processor resolves by folio then.
  */
-export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTransaction[] {
+export type ReverseFeedOptions = {
+  /** Read systematic-transfer legs as STPs (see systematicLegOf) and CAMS's
+   *  10-character `TRXN_NATUR` column. Flag `rtaSystematicLegs`. */
+  systematicLegs?: boolean;
+};
+
+export function parseReverseFeed(text: string, refPrefix = "feed", opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
   const rows: CanonicalTransaction[] = [];
   const lines = text.split(/\r?\n/);
   if (!lines.length) return rows;
@@ -310,7 +355,12 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
   let indexMap: Record<string, number> = DEFAULT_CAMS_MAP;
   if (looksLikeFeedHeader(lines[0] ?? "")) {
     dataStart = 1;
-    indexMap = buildHeaderIndexMap(split(lines[0]));
+    indexMap = buildHeaderIndexMap(
+      split(lines[0]),
+      // A dBASE file cuts a column name to 10 characters: CAMS's TRXN_NATURE
+      // arrives as TRXN_NATUR, so its rows had no nature at all.
+      opts.systematicLegs ? { ...HEADER_ALIASES, typeDesc: [...HEADER_ALIASES.typeDesc, "TRXN_NATUR"] } : HEADER_ALIASES,
+    );
     // A file whose only scheme column is `SCHEME` (some CAMS layouts put the
     // name there) still gets a name — but only once the precise aliases failed.
     if (indexMap.schemeName === undefined) {
@@ -375,6 +425,13 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
     const isReversal = reversalOf(
       ourType, direction, amountSigned, unitsSigned, `${val("type")} ${val("typeDesc")} ${val("typeSub")}`,
     );
+    // Decided after the reversal check on purpose: a reversed leg is still
+    // recognised by the sign rules of the type it was read as.
+    let rowType = ourType;
+    if (opts.systematicLegs) {
+      const leg = systematicLegOf(val("type"), val("typeDesc"), refPrefix);
+      if (leg) { rowType = leg.type; direction = leg.direction; }
+    }
 
     const orderDate = normalizeDate(val("orderDate"), dateOrder);
     let externalRef = val("externalRef");
@@ -399,7 +456,7 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
       amcCode: val("amcCode"),
       schemeCode: val("schemeCode"),
       schemeName: val("schemeName"),
-      type: ourType,
+      type: rowType,
       direction,
       amount: Math.abs(amountSigned),
       units: unitsSigned,
@@ -430,13 +487,13 @@ export function parseReverseFeed(text: string, refPrefix = "feed"): CanonicalTra
 }
 
 /** CAMS distributor feed — kept for the existing call sites. */
-export function parseCamsFeed(text: string): CanonicalTransaction[] {
-  return parseReverseFeed(text, "cams");
+export function parseCamsFeed(text: string, opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
+  return parseReverseFeed(text, "cams", opts);
 }
 
 /** KFintech distributor feed — same unified path (delimiter auto-detected). */
-export function parseKfintechFeed(text: string): CanonicalTransaction[] {
-  return parseReverseFeed(text, "kfin");
+export function parseKfintechFeed(text: string, opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
+  return parseReverseFeed(text, "kfin", opts);
 }
 
 const MONTHS: Record<string, string> = {

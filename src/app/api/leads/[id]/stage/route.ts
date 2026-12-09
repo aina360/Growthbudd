@@ -17,6 +17,7 @@ import { leads, eventsOutbox } from "@/db/schema";
 import { loadEditableLead } from "@/lib/leads/access";
 import { CANONICAL_LEAD_STAGES, normalizeLeadStage } from "@/lib/leads/normalize";
 import { scoreFields } from "@/lib/leads/score";
+import { transitionTo } from "@/lib/blueprints/engine";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const nextStage = normalizeLeadStage(parse.data.stage);
       if (!CANONICAL_LEAD_STAGES.includes(nextStage)) {
         return null;
+      }
+      // The journey moves first, as the board and bulk change do — otherwise
+      // the journey card and leads.stage disagree and the next automatic step
+      // rewrites the stage from where the journey still is.
+      if (nextStage !== before.stage) {
+        const moved = await transitionTo(tx, session.tenantId, id, nextStage, {
+          actorUserId: session.userId,
+          actorRoles: session.roles ?? [],
+          remarks: "Stage changed.",
+          systemBypass: true,
+          ...clientMeta,
+        });
+        if (!moved.ok) throw Object.assign(new Error(moved.reason ?? "The journey cannot move to that stage."), { status: 409 });
       }
       const stageChangedAt = new Date();
       // Re-score on every stage change — the stage is the strongest funnel

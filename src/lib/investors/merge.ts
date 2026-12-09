@@ -392,6 +392,23 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
     UPDATE investors SET referred_by_investor_id = ${survivorId}::uuid
      WHERE referred_by_investor_id = ${loserId}::uuid AND id <> ${survivorId}::uuid${tf("investors")}`);
 
+  // Contact and review dates: the same person, so the kept record holds the
+  // later of each, and the next review goes with the later review. Without
+  // this a client whose latest meeting sat on the merged record read
+  // "review due" / "no contact" after the merge. (The meetings and
+  // activities themselves moved above.)
+  await tx.execute(sql`
+    UPDATE investors s
+       SET last_contact_at = GREATEST(s.last_contact_at, l.last_contact_at),
+           next_review_at = CASE
+             WHEN l.last_review_at IS NOT NULL AND (s.last_review_at IS NULL OR l.last_review_at > s.last_review_at)
+               THEN COALESCE(l.next_review_at, s.next_review_at)
+             ELSE COALESCE(s.next_review_at, l.next_review_at)
+           END,
+           last_review_at = GREATEST(s.last_review_at, l.last_review_at)
+      FROM investors l
+     WHERE s.id = ${survivorId}::uuid AND l.id = ${loserId}::uuid`);
+
   // Retire the loser and ZERO its cached headline figures — its folios and SIPs
   // now belong to the survivor, so leaving them would double-count the money.
   await tx.execute(sql`

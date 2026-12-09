@@ -13,6 +13,10 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { BULK_FIELD_BY_KEY, BULK_TEXT_MAX, type BulkField } from "./bulk-fields";
 import { resolveCategory } from "./client-categories-server";
+import { cleanTypeDetails, singleHoldingOnly, type ClientTypeDetails } from "./client-types";
+import { applyInactive } from "./demise";
+import { setFamilyRmFromClient } from "@/lib/families/head-rm";
+import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 
 export class BulkFieldError extends Error {
   status = 400;
@@ -128,31 +132,107 @@ function setSql(key: string, v: string | null): SQL {
   throw new BulkFieldError("Unknown field.");
 }
 
+/**
+ * What the family owns is not the member's to edit (the investor PATCH's rule,
+ * lib/families/shared-details.ts): a family with a review frequency sets it for
+ * everyone in it, and a member's address is the head's when the head has one.
+ * Such clients are left out of the bulk update and counted as skipped.
+ */
+function familyOwnsSql(key: string): SQL | null {
+  if (key === "reviewFrequency") {
+    return sql`EXISTS (SELECT 1 FROM families f
+      WHERE f.id = investors.family_id AND f.tenant_id = investors.tenant_id AND f.review_frequency IS NOT NULL)`;
+  }
+  if (ADDRESS_KEYS.has(key)) {
+    return sql`EXISTS (SELECT 1 FROM families f
+      JOIN investors h ON h.id = f.primary_investor_id AND h.tenant_id = f.tenant_id
+                      AND h.deleted_at IS NULL AND h.merged_into_id IS NULL
+     WHERE f.id = investors.family_id AND f.tenant_id = investors.tenant_id
+       AND f.primary_investor_id IS DISTINCT FROM investors.id
+       AND jsonb_typeof(h.address) = 'object'
+       AND EXISTS (SELECT 1 FROM jsonb_each_text(h.address) e WHERE btrim(COALESCE(e.value, '')) <> ''))`;
+  }
+  return null;
+}
+
 export async function applyBulkField(
   tx: Tx,
-  args: { tenantId: string; ids: string[]; field: string; value: unknown }
-): Promise<{ updated: number; value: string | null; before: Record<string, string | null> }> {
+  args: { tenantId: string; ids: string[]; field: string; value: unknown; actorUserId?: string | null }
+): Promise<{ updated: number; skipped: number; value: string | null; before: Record<string, string | null> }> {
   const f = BULK_FIELD_BY_KEY.get(args.field);
   if (!f) throw new BulkFieldError("That field can't be updated in bulk.");
   const value = await normalise(tx, args.tenantId, f, args.value);
+  const actorUserId = args.actorUserId ?? null;
 
   // Tenant predicate as defence-in-depth (RLS already scopes); clients in the
-  // Trash are never touched.
+  // Trash are never touched, nor a member whose family owns the field.
+  const owned = familyOwnsSql(f.key);
   const scope = sql`tenant_id = ${args.tenantId}::uuid AND deleted_at IS NULL
     AND id IN (${sql.join(args.ids.map((id) => sql`${id}::uuid`), sql`, `)})`;
+  const target = owned ? sql`${scope} AND NOT ${owned}` : scope;
 
   const beforeRows = (await tx.execute(sql`
-    SELECT id, ${currentValueSql(f.key)} AS v FROM investors WHERE ${scope}
-  `)).rows as Array<{ id: string; v: string | null }>;
+    SELECT id, ${currentValueSql(f.key)} AS v, status, merged_into_id, type_details FROM investors WHERE ${scope}
+  `)).rows as Array<{ id: string; v: string | null; status: string | null; merged_into_id: string | null; type_details: unknown }>;
 
   const res = await tx.execute(sql`
     UPDATE investors SET ${setSql(f.key, value)}, updated_at = now()
-     WHERE ${scope}
+     WHERE ${target}
     RETURNING id
   `);
+  const updatedIds = (res.rows as Array<{ id: string }>).map((r) => String(r.id));
+  const was = new Map(beforeRows.map((r) => [String(r.id), r]));
+
+  // What the same change does on the client's own record (investors/[id] PATCH):
+  if (f.key === "investorType" && value) {
+    // The type decides what the record holds: its details cleaned to the
+    // type, the minor flag, and single holding where joint is not allowed.
+    // Nominees already on file are left alone, as the PATCH does.
+    for (const id of updatedIds) {
+      const details = cleanTypeDetails(value, (was.get(id)?.type_details ?? null) as ClientTypeDetails | null);
+      await tx.execute(sql`
+        UPDATE investors SET type_details = ${JSON.stringify(details)}::jsonb, is_minor = ${value === "minor"},
+               ${singleHoldingOnly(value) ? sql`mode_of_holding = 'Single',` : sql``} updated_at = now()
+         WHERE id = ${id}::uuid AND tenant_id = ${args.tenantId}::uuid`);
+    }
+  }
+  if (f.key === "status" && value === "inactive") {
+    // Marked Inactive: the client's SIPs stop and pending orders are cancelled.
+    for (const id of updatedIds) {
+      const b = was.get(id);
+      if (b && b.status !== "inactive" && !b.merged_into_id) {
+        await applyInactive(tx, { tenantId: args.tenantId, investorId: id, actorUserId });
+      }
+    }
+  }
+  if (f.key === "rm" && value && updatedIds.length) {
+    // A family has one RM: a new RM on any member is the whole family's
+    // (as bulk "Assign RM" does). Once per family is enough.
+    const perFamily = (await tx.execute(sql`
+      SELECT DISTINCT ON (family_id) id FROM investors
+       WHERE tenant_id = ${args.tenantId}::uuid AND family_id IS NOT NULL
+         AND id IN (${sql.join(updatedIds.map((id) => sql`${id}::uuid`), sql`, `)})
+       ORDER BY family_id, id`)).rows as Array<{ id: string }>;
+    for (const r of perFamily) {
+      await setFamilyRmFromClient(tx, { tenantId: args.tenantId, investorId: String(r.id), rmId: value, actorUserId });
+    }
+  }
+  if (ADDRESS_KEYS.has(f.key) && updatedIds.length) {
+    // A head's new address is every member's new address.
+    const headed = (await tx.execute(sql`
+      SELECT id FROM families
+       WHERE tenant_id = ${args.tenantId}::uuid
+         AND primary_investor_id IN (${sql.join(updatedIds.map((id) => sql`${id}::uuid`), sql`, `)})`)).rows as Array<{ id: string }>;
+    for (const fam of headed) {
+      await applyFamilySharedDetails(tx, {
+        tenantId: args.tenantId, familyId: String(fam.id), actorUserId, reason: "head_address_changed",
+      });
+    }
+  }
 
   return {
-    updated: res.rows.length,
+    updated: updatedIds.length,
+    skipped: beforeRows.length - updatedIds.length,
     value,
     before: Object.fromEntries(beforeRows.map((r) => [String(r.id), r.v ?? null])),
   };

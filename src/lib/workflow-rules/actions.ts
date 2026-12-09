@@ -20,6 +20,7 @@ import crypto from "node:crypto";
 import { sql, eq, and } from "drizzle-orm";
 import { referrerFromLead } from "@/lib/investors/referred-by";
 import { getModule } from "./modules";
+import { afterRuleFieldUpdate, moveLeadStageForRule } from "./after-update";
 import type { Action } from "./types";
 import {
   tasks,
@@ -34,6 +35,8 @@ import {
 } from "@/db/schema";
 import { v4 as uuid } from "uuid";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
+import { recordAudit } from "@/lib/audit";
+import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
 import { renderTemplateText } from "@/lib/comms/tokens";
 
 export interface ActionContext {
@@ -476,20 +479,39 @@ async function runUpdateField(config: Record<string, unknown>, ctx: ActionContex
 
   // Build SET clause safely from catalog-defined writable fields
   const setParts: any[] = [];
+  const written: Record<string, unknown> = {};
+  let leadStage: string | null = null;
   for (const [k, v] of Object.entries(updates)) {
     const field = mod.fields.find((f) => f.key === k);
     if (!field?.writable) continue;
+    // A lead's stage moves through its journey, never past it (after-update.ts).
+    if (mod.table === "leads" && k === "stage") { leadStage = String(v ?? ""); continue; }
     setParts.push(sql`${sql.identifier(k)} = ${v}`);
+    written[k] = v;
   }
-  if (!setParts.length) {
+  if (!setParts.length && !leadStage) {
     return { type: "update_field", status: "skipped", detail: "no writable fields in updates" };
   }
-  setParts.push(sql`updated_at = now()`);
-
-  await ctx.tx.execute(
-    sql`UPDATE ${sql.identifier(mod.table)} SET ${sql.join(setParts, sql`, `)} WHERE id = ${ctx.subjectId} AND tenant_id = ${ctx.tenantId}::uuid`
-  );
-  return { type: "update_field", status: "succeeded" };
+  const notes: string[] = [];
+  if (leadStage) {
+    const moved = await moveLeadStageForRule(ctx.tx, ctx.tenantId, ctx.subjectId, leadStage, "Workflow rule: update field.");
+    notes.push(moved.detail);
+    if (!moved.ok && !setParts.length) return { type: "update_field", status: "failed", error: moved.detail };
+  }
+  if (setParts.length) {
+    // The row as it was, for the automations the screens run on the same change.
+    const before = ((await ctx.tx.execute(
+      sql`SELECT * FROM ${sql.identifier(mod.table)} WHERE id = ${ctx.subjectId} AND tenant_id = ${ctx.tenantId}::uuid`
+    )).rows?.[0] ?? {}) as Record<string, unknown>;
+    setParts.push(sql`updated_at = now()`);
+    await ctx.tx.execute(
+      sql`UPDATE ${sql.identifier(mod.table)} SET ${sql.join(setParts, sql`, `)} WHERE id = ${ctx.subjectId} AND tenant_id = ${ctx.tenantId}::uuid`
+    );
+    notes.push(...(await afterRuleFieldUpdate(ctx.tx, {
+      tenantId: ctx.tenantId, table: mod.table, id: ctx.subjectId, before, updates: written,
+    })));
+  }
+  return { type: "update_field", status: "succeeded", ...(notes.length ? { detail: notes.join("; ") } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -667,6 +689,17 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
     }
 
     const investorId = uuid();
+    // As the convert route: a minor's PAN is filed MINOR:<pan>, and a PAN
+    // another client already holds is the guardian's, not the child's.
+    const investorCategory = (config?.investorCategory as any) ?? "individual";
+    const minor = investorCategory === "minor";
+    const panUp = pan.toUpperCase();
+    if (minor) {
+      const held = await tx.execute(sql`SELECT 1 FROM investors WHERE tenant_id = ${tenantId}::uuid AND pan = ${panUp} LIMIT 1`);
+      if (held.rows.length) {
+        return { type: "convert_lead", status: "skipped", detail: "This PAN already belongs to a client — for a minor use only their own PAN." };
+      }
+    }
 
     // 1. Create investor
     const inserted = await tx
@@ -676,18 +709,21 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
         tenantId,
         branchId: lead.branchId,
         name: lead.name,
-        pan: pan.toUpperCase(),
+        pan: minor ? `MINOR:${panUp}` : panUp,
+        ...(minor ? { isMinor: true, modeOfHolding: "Single" } : {}),
         email: lead.email,
         phone: lead.phone,
         whatsappPhone: lead.phone,
         address: lead.city ? ({ city: lead.city, country: "India" } as any) : null,
         segmentTag: (config?.segmentTag as any) ?? "Retail",
-        investorCategory: (config?.investorCategory as any) ?? "individual",
+        investorCategory,
         // Same carryover as the manual /api/leads/[id]/convert route.
         ...(await referrerFromLead(tx, tenantId, lead)),
         rmId: lead.ownerId,
         status: "active",
         onboardedAt: new Date(),
+        // Spoken to as a lead: that is the new client's last contact.
+        lastContactAt: lead.lastContactAt ?? null,
         notes: lead.notes ?? null,
         kycStatus: "pending",
       } as any)
@@ -705,73 +741,101 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
       } as any)
       .where(and(eq(leads.id, leadId), eq(leads.tenantId, tenantId)));
 
-    // ─── DATA CARRYOVER ──────────────────────────────────────────────
-    // 1. Risk profile responses
-    const carriedRpr = await tx.execute(sql`
-      UPDATE risk_profile_responses
-         SET investor_id = ${investorId}::uuid,
-             updated_at = now()
-       WHERE tenant_id = ${tenantId}::uuid
-         AND investor_id = ${leadId}::uuid
-      RETURNING id, final_category, total_score, signed_at
-    `);
-    const latestRisk = (carriedRpr.rows as any[])[0];
-    if (latestRisk) {
-      const signedAt = latestRisk.signed_at ? new Date(latestRisk.signed_at) : null;
-      await tx
-        .update(investors)
-        .set({
-          riskProfile: latestRisk.final_category as any,
-          riskProfileScore: Number(latestRisk.total_score),
-          riskProfileSignedAt: signedAt,
-          updatedAt: new Date(),
-        } as any)
-        .where(eq(investors.id, investorId));
+    // ─── DATA CARRYOVER (as the convert route) ───────────────────────
+    // In a savepoint: a failed step rolls back only the carryover, never the
+    // client being created (or the rest of the rule's transaction).
+    try {
+      await tx.transaction(async (sp: any) => {
+        // 1. Risk profile responses
+        const carriedRpr = await sp.execute(sql`
+          UPDATE risk_profile_responses
+             SET investor_id = ${investorId}::uuid,
+                 updated_at = now()
+           WHERE tenant_id = ${tenantId}::uuid
+             AND investor_id = ${leadId}::uuid
+          RETURNING id, final_category, total_score, signed_at
+        `);
+        const latestRisk = (carriedRpr.rows as any[])[0];
+        if (latestRisk) {
+          const signedAt = latestRisk.signed_at ? new Date(latestRisk.signed_at) : null;
+          await sp
+            .update(investors)
+            .set({
+              riskProfile: latestRisk.final_category as any,
+              riskProfileScore: Number(latestRisk.total_score),
+              riskProfileSignedAt: signedAt,
+              updatedAt: new Date(),
+            } as any)
+            .where(eq(investors.id, investorId));
+        }
+
+        // 2. Proposals
+        await sp
+          .update(proposals)
+          .set({ investorId, recipientType: "investor" as any, updatedAt: new Date() } as any)
+          .where(and(eq(proposals.leadId, leadId), eq(proposals.tenantId, tenantId)));
+
+        // 3. Compliance documents
+        await sp.execute(sql`
+          UPDATE compliance_documents
+             SET related_entity_type = 'investor',
+                 related_entity_id = ${investorId}::uuid,
+                 updated_at = now()
+           WHERE tenant_id = ${tenantId}::uuid
+             AND related_entity_type = 'lead'
+             AND related_entity_id = ${leadId}::uuid
+        `);
+
+        // 4. Communications
+        await sp
+          .update(communications)
+          .set({ investorId, updatedAt: new Date() } as any)
+          .where(and(eq(communications.leadId, leadId), eq(communications.tenantId, tenantId)));
+
+        // 5. Meetings — a lead's meetings carry lead_id; they become the client's.
+        await sp.execute(sql`
+          UPDATE review_meetings
+             SET investor_id = ${investorId}::uuid,
+                 lead_id = NULL,
+                 updated_at = now()
+           WHERE tenant_id = ${tenantId}::uuid
+             AND lead_id = ${leadId}::uuid
+        `);
+
+        // 6. Open share tokens
+        await sp.execute(sql`
+          UPDATE share_tokens
+             SET subject_type = 'investor',
+                 subject_id = ${investorId}::uuid,
+                 updated_at = now()
+           WHERE tenant_id = ${tenantId}::uuid
+             AND subject_type = 'lead'
+             AND subject_id = ${leadId}::uuid
+             AND used_at IS NULL
+        `);
+
+        // 7. KYC data the client filled on the onboarding link while a lead.
+        const kyc = lead.kycData as Record<string, string> | null;
+        if (kyc && Object.keys(kyc).length > 0) {
+          const base = inserted[0];
+          const upd = mapKycFieldsToInvestorUpdate(kyc, {
+            pan: base?.pan, email: base?.email, phone: base?.phone, whatsappPhone: base?.whatsappPhone,
+            address: base?.address, bankAccounts: base?.bankAccounts, nominees: base?.nominees,
+          }) as Record<string, any>;
+          if (minor && upd.pan) {
+            const held = await sp.execute(sql`SELECT 1 FROM investors WHERE tenant_id = ${tenantId}::uuid AND pan = ${upd.pan} LIMIT 1`);
+            if (held.rows.length) delete upd.pan;
+            else upd.pan = `MINOR:${upd.pan}`;
+          }
+          await sp
+            .update(investors)
+            .set({ ...upd, kycData: kyc, updatedAt: new Date() } as any)
+            .where(eq(investors.id, investorId));
+        }
+      });
+    } catch (carryErr) {
+      console.warn(`[workflow-rule convert_lead] carryover failed for lead ${leadId} (client still created):`, (carryErr as Error)?.message);
     }
-
-    // 2. Proposals
-    await tx
-      .update(proposals)
-      .set({ investorId, recipientType: "investor" as any, updatedAt: new Date() } as any)
-      .where(and(eq(proposals.leadId, leadId), eq(proposals.tenantId, tenantId)));
-
-    // 3. Compliance documents
-    await tx.execute(sql`
-      UPDATE compliance_documents
-         SET related_entity_type = 'investor',
-             related_entity_id = ${investorId}::uuid,
-             updated_at = now()
-       WHERE tenant_id = ${tenantId}::uuid
-         AND related_entity_type = 'lead'
-         AND related_entity_id = ${leadId}::uuid
-    `);
-
-    // 4. Communications
-    await tx
-      .update(communications)
-      .set({ investorId, updatedAt: new Date() } as any)
-      .where(and(eq(communications.leadId, leadId), eq(communications.tenantId, tenantId)));
-
-    // 5. Meetings
-    await tx.execute(sql`
-      UPDATE review_meetings
-         SET investor_id = ${investorId}::uuid,
-             updated_at = now()
-       WHERE tenant_id = ${tenantId}::uuid
-         AND investor_id = ${leadId}::uuid
-    `);
-
-    // 6. Open share tokens
-    await tx.execute(sql`
-      UPDATE share_tokens
-         SET subject_type = 'investor',
-             subject_id = ${investorId}::uuid,
-             updated_at = now()
-       WHERE tenant_id = ${tenantId}::uuid
-         AND subject_type = 'lead'
-         AND subject_id = ${leadId}::uuid
-         AND used_at IS NULL
-    `);
 
     // 3. Emit outbox events
     const investorSnapshot = JSON.parse(JSON.stringify(inserted[0] ?? {}));
@@ -793,6 +857,16 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
         meta: { source: "workflow_rule", leadId } as any,
       },
     ] as any);
+
+    await recordAudit(tx, {
+      tenantId,
+      actorUserId: null,
+      actorType: "workflow",
+      action: "lead.convert",
+      entityType: "lead",
+      entityId: leadId,
+      after: { investorId, leadName: lead.name, source: "workflow_rule" },
+    });
 
     // 4. Blueprint onboarding auto-advance
     await autoAdvance(tx, tenantId, leadId, "client.converted", {

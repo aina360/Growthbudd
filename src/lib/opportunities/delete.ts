@@ -11,6 +11,7 @@
  * what was removed stays in the audit trail.
  */
 
+import { cancelOpportunityInflow } from "./inflow";
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
@@ -53,17 +54,7 @@ export async function deleteOpportunities(
          AND status IN ('open', 'in_progress', 'blocked')
     `);
     // The money it waited for, and that inflow's own reminder.
-    if (opp.expectedInflowId) {
-      await tx.execute(sql`
-        UPDATE tasks SET status = 'cancelled', updated_at = now()
-         WHERE tenant_id = ${tenant}::uuid AND status IN ('open', 'in_progress', 'blocked')
-           AND id = (SELECT reminder_task_id FROM expected_inflows WHERE id = ${opp.expectedInflowId}::uuid AND tenant_id = ${tenant}::uuid)
-      `);
-      await tx.execute(sql`
-        UPDATE expected_inflows SET status = 'cancelled', updated_at = now()
-         WHERE id = ${opp.expectedInflowId}::uuid AND tenant_id = ${tenant}::uuid AND status IN ('expected', 'confirmed')
-      `);
-    }
+    await cancelOpportunityInflow(tx, tenant, opp.expectedInflowId);
     // A proposal made for it stays; it just no longer points at a record that is gone.
     await tx.execute(sql`UPDATE proposals SET opportunity_id = NULL WHERE opportunity_id = ${id}::uuid AND tenant_id = ${tenant}::uuid`);
     // Its journey (stage history goes with the instance).

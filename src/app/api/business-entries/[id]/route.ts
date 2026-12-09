@@ -24,6 +24,7 @@ import {
 } from "@/db/schema/business_entries";
 import { LineInput, normalizeLine, computeTotals } from "@/lib/business/entry-input";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
+import { onEntryCounted } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
 
@@ -181,6 +182,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // Booked or confirmed for a client at the first-investment step moves
       // their onboarding journey (lib/business/journey.ts).
       if (afterRow) await syncJourneyWithEntry(tx, session.tenantId, afterRow);
+      // A task-booked draft confirmed here registers its SIPs, as completing its task would.
+      if (afterRow) await onEntryCounted(tx, { tenantId: session.tenantId, userId: session.userId, clientMeta: meta }, id, before.status, afterRow.status);
 
       await tx.insert(eventsOutbox).values({
         tenantId: session.tenantId,

@@ -16,6 +16,7 @@ import { tasks, users } from "@/db/schema";
 import { taskKpiSelect, taskKpiSelectUnfinished, normalizeTaskKpis } from "@/lib/tasks/kpis";
 import { subTaskAssignedToSql, taskScopeSql } from "@/lib/tasks/scope";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { mobileTaskScope } from "@/lib/mobile/access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -42,7 +43,9 @@ export async function GET(req: NextRequest) {
       session.tenantId,
       async (tx) => {
         const conds: any[] = [eq(tasks.tenantId, session.tenantId), isNull(tasks.deletedAt)];
-        if (!canViewAll) conds.push(or(worksOnSql(session.userId), eq(tasks.createdById, session.userId))!);
+        // The list's scope exactly (api/tasks GET), so a count opens onto its rows.
+        if (session.mobile) conds.push(mobileTaskScope(session));
+        if (!canViewAll) conds.push(or(worksOnSql(session.userId), eq(tasks.createdById, session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
         // view.all reaches other people's tasks only when their client / lead is in scope.
         else conds.push(await taskScopeSql(tx, session, "tasks"));
         if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);

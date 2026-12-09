@@ -28,6 +28,8 @@ import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
+import { computeNextReview } from "@/lib/investors/review-cadence";
+import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { applyRiskCategory, RISK_CATEGORIES } from "@/lib/risk-profile/apply";
 import { cleanUccCodes } from "@/lib/investors/ucc";
@@ -372,7 +374,15 @@ export async function POST(req: NextRequest) {
           // Relationship / review
           reviewFrequency: body.reviewFrequency ?? null,
           lastReviewAt: body.lastReviewAt ? new Date(body.lastReviewAt) : null,
-          nextReviewAt: body.nextReviewAt ? new Date(body.nextReviewAt) : null,
+          // A cadence with no next date typed: one cadence after the last
+          // review, else onboarding, else today — as the client page derives it.
+          nextReviewAt: body.nextReviewAt
+            ? new Date(body.nextReviewAt)
+            : computeNextReview(
+                body.lastReviewAt ? new Date(body.lastReviewAt) : body.onboardedAt ? new Date(body.onboardedAt) : new Date(),
+                body.reviewFrequency ?? null,
+                null,
+              ),
           onboardedAt: body.onboardedAt ? new Date(body.onboardedAt) : new Date(),
           customFields: Object.keys(customFields).length ? customFields : null,
           status: "active",
@@ -405,6 +415,16 @@ export async function POST(req: NextRequest) {
         after: { name: body.name, pan: storedPan, segmentTag: body.segmentTag },
         ...clientMeta,
       });
+
+      // Created straight into a family: the head's address and the family's
+      // review frequency are the member's (lib/families/shared-details.ts), as
+      // when a client is mapped into a family.
+      if (body.familyId) {
+        await applyFamilySharedDetails(tx, {
+          tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: [id],
+          actorUserId: session.userId, reason: "mapped_to_family", clientMeta,
+        });
+      }
 
       // A client entered with a date of demise starts Inactive.
       if (body.dateOfDemise) {

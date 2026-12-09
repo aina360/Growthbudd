@@ -140,6 +140,12 @@ export const serviceRequestsImport: ImportModule<Prep, Item> = {
       }
     } else if (CLOSED.has(status)) resolvedAt = new Date();
 
+    // A complaint is resolved or closed only with resolution notes — the
+    // Complaint Register's rule, held on the ticket, bulk and delete paths too.
+    if (type === "complaint" && CLOSED.has(status) && !row.get("resolutionNotes").trim()) {
+      row.fail("resolutionNotes", "Required for a Resolved or Closed complaint");
+    }
+
     let assignedToUserId = session.userId;
     if (row.get("assignedTo")) {
       const f = prep.users.find(row.get("assignedTo"));
@@ -195,6 +201,11 @@ export const serviceRequestsImport: ImportModule<Prep, Item> = {
             slaResponseAt,
             slaResolutionAt,
             resolvedAt: s.resolvedAt,
+            // Already past "open": it has been responded to, and an escalated
+            // ticket was escalated — else the nightly SLA scan escalates it
+            // again as a missed response, with alerts to the team.
+            ...(s.status !== "open" ? { respondedAt: s.createdAt } : {}),
+            ...(s.status === "escalated" ? { escalatedAt: s.createdAt } : {}),
             sebiCategory: s.sebiCategory ?? undefined,
             sebiSubCategory: s.sebiSubCategory ?? undefined,
             complaintSource: s.complaintSource,

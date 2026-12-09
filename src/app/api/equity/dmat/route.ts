@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     requireAny(session.roles, ["reports.business", "reports.manage"], session.permissions);
     const parsed = CreateBody.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "invalid input", issues: parsed.error.issues }, { status: 400 });
-    const row = await withTenant(session.tenantId, async (tx) => createDmat(tx, session.tenantId, parsed.data));
+    const row = await withTenant(session.tenantId, async (tx) => createDmat(tx, session.tenantId, parsed.data, session.userId));
     return NextResponse.json({ id: row.id }, { status: 201 });
   } catch (err) {
     return handleApiError(err);

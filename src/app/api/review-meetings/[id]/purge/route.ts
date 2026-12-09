@@ -28,6 +28,7 @@ import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { unwindMeetingReview } from "@/lib/review-meetings/complete";
 import { reviewMeetings } from "@/db/schema";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
 
@@ -82,6 +83,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
          WHERE tenant_id = ${session.tenantId}::uuid AND parent_meeting_id = ${id}::uuid
       `);
       await tx.delete(reviewMeetings).where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId)));
+      await unwindMeetingReview(tx, session.tenantId, m);
 
       await recordAudit(tx, {
         tenantId: session.tenantId,
