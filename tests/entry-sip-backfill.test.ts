@@ -86,8 +86,8 @@ describe.skipIf(!TEST_DB)("SIPs of counted business entries", () => {
     expect(r).toEqual({ entries: 1, sips: 1 });
     const book = await sipsInBook();
     expect(book).toHaveLength(2);
-    expect(book.filter((s) => s.scheme.startsWith("Parag"))).toHaveLength(1);
-    expect(book.some((s) => s.scheme.startsWith("HDFC") && Number(s.amount) === 3000)).toBe(true);
+    expect(book.filter((s) => s.scheme?.startsWith("Parag"))).toHaveLength(1);
+    expect(book.some((s) => s.scheme?.startsWith("HDFC") && Number(s.amount) === 3000)).toBe(true);
   });
 
   it("looks at each entry once", async () => {
