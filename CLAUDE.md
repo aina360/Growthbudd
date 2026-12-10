@@ -2661,7 +2661,10 @@ beside it (not a React page; the menu opens it with a full page load). Meetings
 save through `PUT /api/super-admin/plan-fit/meetings/[id]` (validated in
 `lib/plan-fit/meeting.ts`) into `plan_fit_meetings` (migration 0336): platform
 data with no `tenant_id`, whose RLS policy admits only a `withPlatformAdmin`
-transaction. Permission: `platform.sales.meetings`. The page also runs as a
+transaction. Permission: `platform.sales.meetings`. The same page opens with no
+login at `/plan-fit` (the firm's request, 2026-12-10): there it starts in the
+Firm view and saves only in that browser — never give the open link a server
+endpoint, the meetings hold firms' names and phone numbers. It also runs as a
 claude.ai artifact (it then uses the artifact's own database), so keep both
 paths working when editing it. Its jsPDF script is pinned with an integrity
 hash — change the version and the hash together.

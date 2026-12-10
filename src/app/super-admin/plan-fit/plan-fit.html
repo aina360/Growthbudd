@@ -490,7 +490,8 @@ $('plan').addEventListener('click',ev=>{const b=ev.target.closest('[data-plan]')
 $('notes').addEventListener('input',ev=>{st.notes=ev.target.value;keep()});
 function setView(on){document.body&&document.body.classList.toggle('firm',on);$('view').setAttribute('aria-pressed',String(on));try{localStorage.setItem('aina-planfit-view',on?'firm':'aina')}catch(e){}}
 $('view').addEventListener('click',()=>setView($('view').getAttribute('aria-pressed')!=='true'));
-try{setView(localStorage.getItem('aina-planfit-view')==='firm')}catch(e){}
+// The open link (/plan-fit, no login) always starts in the Firm view: anyone may be looking at it.
+try{setView(location.pathname==='/plan-fit'||localStorage.getItem('aina-planfit-view')==='firm')}catch(e){}
 // ----- one question at a time
 const SEG=[{l:'The mirror',s:['s-firm','s-mirror']},{l:'Growth & digital',s:['s-growth']},{l:'Readiness',s:['s-ready','s-custom']},{l:'Service areas',s:['s-areas']},{l:'Plans & record',s:['s-record']}];
 function renderRail(){const all=[...document.querySelectorAll('.step')];$('rail').innerHTML=SEG.map((g,k)=>{const idx=all.map((x,i)=>g.s.includes(x.dataset.sec)?i:-1).filter(i=>i>=0);if(!idx.length)return'';const on=idx.includes(cur),dn=idx.filter(i=>i<cur).length,pct=Math.round((dn+(on?1:0))/idx.length*100);return `<button type="button" class="seg${on?' on':''}${pct===100&&!on?' done':''}" data-seg="${k}" aria-current="${on?'step':'false'}"><span class="sl">${g.l}</span><span class="sb"><i style="width:${pct}%"></i></span></button>`}).join('')}
@@ -576,13 +577,13 @@ $('list').addEventListener('click',ev=>{const b=ev.target.closest('[data-open]')
  st={id:d.id,ans:{...d.ans},svc:JSON.parse(JSON.stringify(d.svc||{})),ack:{...(d.ack||{})},next:d.next||'',plan:d.plan??null,notes:d.notes||'',sample:false};change(true);goTo(0);$('msg').textContent=`Opened the meeting with "${d.firm}". Make any changes and save again.`;scrollTo({top:0,behavior:'smooth'})});
 async function showList(){
  const ids=[...new Set(rows.map(r=>r.by).filter(Boolean))];let ps={};try{if(usr&&ids.length)ps=await usr.profiles(ids)}catch(e){}
- $('lmsg').textContent=rows.length?'':'No meetings saved yet.';
+ $('lmsg').textContent=(rows.length?'':'No meetings saved yet.')+(ON_OPEN?' Meetings saved here stay on this laptop, in this browser.':'');
  $('list').innerHTML=rows.map(d=>`<tr><td data-l="Date" class="num">${esc(d.date)}</td><td data-l="Firm">${esc(d.firm)}</td><td data-l="Recommendation">${esc(d.verdict)}</td><td data-l="Mindset">${esc(d.mind||'—')}</td><td data-l="Firm's choice">${d.plan!=null?esc(PLANS[d.plan]):'—'}</td><td data-l="Next review" class="num">${esc(d.next||'—')}</td><td data-l="Taken by">${esc(d.byName||d.by&&ps[d.by]&&ps[d.by].name||'—')}</td><td><button type="button" data-open="${esc(d.id)}">Open</button></td></tr>`).join('');
 }
 // Where meetings are kept. On crm.ainatech.in (Aina Admin) they go to the CRM through
 // /api/super-admin/plan-fit/meetings, which records who saved each one; inside claude.ai
 // they go to the artifact's own database. Both expose doc(path).set(data).
-const IN_CLAUDE=!!(window.claude&&window.claude.use),ON_CRM=!IN_CLAUDE&&/^https?:$/.test(location.protocol)&&location.pathname.startsWith('/super-admin/');
+const IN_CLAUDE=!!(window.claude&&window.claude.use),ON_CRM=!IN_CLAUDE&&/^https?:$/.test(location.protocol)&&location.pathname.startsWith('/super-admin/'),ON_OPEN=!IN_CLAUDE&&/^https?:$/.test(location.protocol)&&location.pathname==='/plan-fit';
 function crmDb(){
  const API='/api/super-admin/plan-fit/meetings';
  const req=async(url,opt)=>{const r=await fetch(url,{credentials:'same-origin',cache:'no-store',...opt});
@@ -592,10 +593,18 @@ function crmDb(){
  const load=async()=>{const j=await req(API);rows=j.meetings||[];showList()};
  return {load,doc:path=>({set:async d=>{await req(API+'/'+encodeURIComponent(path.split('/')[1]),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(d)});load().catch(()=>{})}})};
 }
+// The open link has no login, so nothing goes to the server: meetings stay in this browser.
+function laptopDb(){
+ const KEY='aina-planfit-meetings-v1';
+ const all=()=>{let a;try{a=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){a=[]}return Array.isArray(a)?a:[]};
+ const load=()=>{rows=all().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));showList()};
+ return {load,doc:path=>({set:async d=>{const id=path.split('/')[1];localStorage.setItem(KEY,JSON.stringify([{...d,id},...all().filter(x=>x.id!==id)]));load()}})};
+}
 buildForm();st=load();change(true);
 {let m='one',c=0;try{m=localStorage.getItem('aina-planfit-mode')||'one';c=+(localStorage.getItem('aina-planfit-step')||0)}catch(e){}cur=c;setMode(m!=='all')}
 (async()=>{
  if(ON_CRM){$('back').hidden=false;db=crmDb();try{await db.load()}catch(e){$('lmsg').textContent='Could not load saved meetings: '+(e&&e.message||'error')}return}
+ if(ON_OPEN){db=laptopDb();db.load();return}
  if(!IN_CLAUDE){$('lmsg').textContent='Saved meetings are not available in this view. Use "Copy summary" to keep a record.';return}
  try{usr=await window.claude.use('user')}catch(e){}
  try{db=await window.claude.use('db')}catch(e){}

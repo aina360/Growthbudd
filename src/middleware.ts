@@ -66,6 +66,8 @@ const PUBLIC_PATHS = new Set([
   "/account-deletion",
   // "Get pricing" — the public quote and online purchase (lib/billing/aum-pricing.ts).
   "/pricing",
+  // The Plan Fit Meeting questionnaire, opened in front of a firm. Saves nothing on the server.
+  "/plan-fit",
   // Public Knowledge Base hub (the KAIZEN series). Individual articles are
   // covered by the "/knowledge-base/" prefix below. The whole KB is public —
   // scenario, walkthrough and screenshots — with no login anywhere.
