@@ -200,7 +200,7 @@ async function dueSubjects(tx: Tx, tenantId: string, limit: number): Promise<Sub
        AND COALESCE(status, 'active') NOT IN ('closed', 'exited')
        AND upper(btrim(pan)) ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'
        AND (kyc_checked_at IS NULL
-            OR kyc_checked_at < now() - CASE WHEN kyc_status = 'verified'
+            OR kyc_checked_at < now() - CASE WHEN kyc_status IN ('verified','validated')
                                              THEN make_interval(days => ${RECHECK_VERIFIED_DAYS}::int)
                                              ELSE make_interval(days => ${RECHECK_UNVERIFIED_DAYS}::int) END)
      ORDER BY kyc_checked_at NULLS FIRST, created_at

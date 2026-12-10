@@ -551,6 +551,7 @@ export default async function InvestorsPage({
             label: "KYC",
             options: [
               { value: "verified", label: "Verified" },
+              { value: "validated", label: "Validated" },
               { value: "pending", label: "Pending" },
               { value: "expired", label: "Expired" },
               { value: "rejected", label: "Rejected" },

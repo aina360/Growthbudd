@@ -142,6 +142,7 @@ const Patch = z.object({
       "pending",
       "registered",
       "verified",
+      "validated",
       "hold",
       "rejected",
       "expired",

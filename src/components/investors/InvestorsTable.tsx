@@ -65,7 +65,7 @@ export type InvestorTableFlags = {
 
 /** A status that is fine reads as plain text; only a problem gets a tint. */
 function kycTone(k: string | null): "neutral" | "warning" | "danger" {
-  if (k === "verified" || k === "registered") return "neutral";
+  if (k === "verified" || k === "validated" || k === "registered") return "neutral";
   if (k === "expired" || k === "rejected" || k === "hold") return "danger";
   return "warning";
 }

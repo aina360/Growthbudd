@@ -1,4 +1,5 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { isKycDone } from "@/lib/kyc/status";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -1019,7 +1020,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         </Group>
 
         <Group title="Compliance status">
-          {showKyc && <Status label="KYC status" value={inv.kycStatus} good={inv.kycStatus === "verified"} />}
+          {showKyc && <Status label="KYC status" value={inv.kycStatus} good={isKycDone(inv.kycStatus)} />}
           {showKyc && (nseKyc || inv.kycCheckedAt) && (
             <KV
               label="KRA check"
@@ -1359,7 +1360,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           once everything is in. */}
       <ClientReadinessStrip
         investorId={inv.id}
-        kyc={showKyc ? inv.kycStatus === "verified" : null}
+        kyc={showKyc ? isKycDone(inv.kycStatus) : null}
         risk={showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null}
         nominee={showNominee && nominates ? !!inv.nomineeName || ((inv.nominees as any[] | null)?.length ?? 0) > 0 || !!typeDetails.nominationOptOut : null}
         bank={showBank ? !!(inv.bankAccountNumberMasked || inv.bankName) : null}

@@ -95,7 +95,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
 
       // null when no PAN supplied — the DB column is nullable (migration 0129).
-      const pan = body.pan && body.pan.trim() ? normalizePan(body.pan) : null;
+      // A PAN typed now wins; else the one already on the lead (2026-12-10).
+      const pan = body.pan && body.pan.trim() ? normalizePan(body.pan) : normalizePan(lead.pan);
       const minor = body.investorCategory === "minor";
       /** Whether a client already holds this PAN as their own — then it is not the child's. */
       const heldByAnother = async (p: string) =>

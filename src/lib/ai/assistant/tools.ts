@@ -88,7 +88,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       properties: {
         query: { type: "string", description: "Optional name or PAN to search for." },
         segment: { type: "string", enum: ["HNI", "Affluent", "Retail", "NRI", "Corporate"], description: "Segment tag filter." },
-        kyc_status: { type: "string", enum: ["verified", "registered", "pending", "hold", "rejected", "expired", "re_kyc_required"], description: "KYC status filter." },
+        kyc_status: { type: "string", enum: ["verified", "validated", "registered", "pending", "hold", "rejected", "expired", "re_kyc_required"], description: "KYC status filter." },
         kyc_pending: { type: "boolean", description: "True to only include clients whose KYC is NOT verified/registered." },
         city: { type: "string", description: "City filter (mailing address)." },
         min_aum: { type: "number", description: "Minimum AUM in ₹." },
@@ -115,7 +115,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
           if (a?.query) conds.push(sql`(name ILIKE ${"%" + String(a.query) + "%"} OR pan ILIKE ${"%" + String(a.query) + "%"})`);
           if (a?.segment) conds.push(sql`segment_tag = ${a.segment}`);
           if (a?.kyc_status) conds.push(sql`kyc_status = ${a.kyc_status}`);
-          if (a?.kyc_pending) conds.push(sql`kyc_status NOT IN ('verified','registered')`);
+          if (a?.kyc_pending) conds.push(sql`kyc_status NOT IN ('verified','validated','registered')`);
           if (a?.city) conds.push(sql`lower(address->>'city') = lower(${String(a.city)})`);
           if (a?.min_aum != null) conds.push(sql`COALESCE(aum,0)::numeric >= ${Number(a.min_aum)}`);
           if (a?.min_sip != null) conds.push(sql`COALESCE(active_sip_amount,0)::numeric >= ${Number(a.min_sip)}`);
@@ -187,7 +187,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
             sc.inv("i"),
           ];
           if (a?.dormant) conds.push(dormantCond(sql`i.last_transaction_at`, ctx));
-          if (a?.kyc_pending) conds.push(sql`i.kyc_status NOT IN ('verified','registered')`);
+          if (a?.kyc_pending) conds.push(sql`i.kyc_status NOT IN ('verified','validated','registered')`);
           if (a?.no_nominee) conds.push(needsNomineeSql("i"));
           const limit = clampLimit(a?.limit, 15, 50);
           const r = await tx.execute(sql`
@@ -525,7 +525,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
           const r = await tx.execute(sql`
             SELECT
               COUNT(*)::int AS total,
-              COUNT(*) FILTER (WHERE kyc_status IS NULL OR kyc_status NOT IN ('verified','registered'))::int AS missing_kyc,
+              COUNT(*) FILTER (WHERE kyc_status IS NULL OR kyc_status NOT IN ('verified','validated','registered'))::int AS missing_kyc,
               COUNT(*) FILTER (WHERE ${needsNomineeSql("")})::int AS missing_nominee,
               COUNT(*) FILTER (WHERE rm_id IS NULL)::int AS missing_rm,
               COUNT(*) FILTER (WHERE NULLIF(address->>'city','') IS NULL)::int AS missing_city,
@@ -662,7 +662,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
               COALESCE(SUM(i.aum::numeric),0)::numeric AS aum,
               COALESCE(SUM(i.active_sip_amount::numeric),0)::numeric AS sip,
               COUNT(*) FILTER (WHERE ${dormantCond(sql`i.last_transaction_at`, ctx)})::int AS dormant,
-              COUNT(*) FILTER (WHERE i.kyc_status IS NULL OR i.kyc_status NOT IN ('verified','registered'))::int AS kyc_pending
+              COUNT(*) FILTER (WHERE i.kyc_status IS NULL OR i.kyc_status NOT IN ('verified','validated','registered'))::int AS kyc_pending
             FROM investors i LEFT JOIN users u ON u.id = i.rm_id
             WHERE i.tenant_id = ${ctx.tenantId}::uuid AND i.deleted_at IS NULL AND i.status <> 'closed' AND i.merged_into_id IS NULL
               AND ${sc.inv("i")}

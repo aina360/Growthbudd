@@ -29,6 +29,7 @@ import { leads, eventsOutbox, tasks } from "@/db/schema";
 import { scoreFields } from "@/lib/leads/score";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
+import { panInput } from "@/lib/leads/pan-field";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,7 @@ const CreateBody = z.object({
   name: z.string().min(2).max(120),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
-  pan: z.string().optional(),
+  pan: panInput,
   city: z.string().optional(),
   // Optional lead photo — storage key (general kind) or URL. Never required.
   avatarUrl: z.string().max(500).optional(),

@@ -58,6 +58,7 @@
  */
 
 import { cancelOpportunityInflow } from "./inflow";
+import { isKycDone } from "@/lib/kyc/status";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { clientOpportunities, eventsOutbox, tasks, type ClientOpportunity, type NeedsAnalysis } from "@/db/schema";
@@ -232,7 +233,7 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
 
   return {
     kycStatus: inv?.kyc_status ?? null,
-    kycVerified: inv?.kyc_status === "verified",
+    kycVerified: isKycDone(inv?.kyc_status),
     hasUcc: !!(inv?.bse_ucc_code || inv?.nse_can_code || uccCodes.some((c) => c && c.trim())),
     rtaCheck,
     openRefunds,
@@ -312,7 +313,7 @@ export function gateFor(target: string, opp: ClientOpportunity, f: Facts): Prere
   if (target === "mf_transaction") {
     out.push(
       { label: "KYC verified", satisfied: f.kycVerified,
-        hint: f.kycStatus && f.kycStatus !== "verified" ? `KYC is ${f.kycStatus.replace(/_/g, " ")}.` : undefined,
+        hint: f.kycStatus && !isKycDone(f.kycStatus) ? `KYC is ${f.kycStatus.replace(/_/g, " ")}.` : undefined,
         cta: { href: `${client}#master`, label: "Open client details" } },
       { label: "A UCC / CAN on record", satisfied: f.hasUcc, cta: { href: `${client}#master`, label: "Open client details" } },
     );

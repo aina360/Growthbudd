@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isKycDone } from "@/lib/kyc/status";
 import { sql } from "drizzle-orm";
 import { Users2 } from "lucide-react";
 import { withTenant } from "@/db/client";
@@ -84,7 +85,7 @@ export async function FamilySnapshot({
         {members.map((m) => {
           const isSelf = m.id === currentInvestorId;
           const isHead = m.id === headId;
-          const kycGap = m.kyc_status !== "verified" || (m.ckyc_expiry_at && new Date(m.ckyc_expiry_at).getTime() <= soon);
+          const kycGap = !isKycDone(m.kyc_status) || (m.ckyc_expiry_at && new Date(m.ckyc_expiry_at).getTime() <= soon);
           const nomineeGap = !(m.nominee_name && String(m.nominee_name).trim()) && !(Array.isArray(m.nominees) && m.nominees.length);
           return (
             <li key={m.id} className={`flex items-center justify-between py-2 text-sm ${isSelf ? "-mx-2 rounded bg-accent px-2" : ""}`}>

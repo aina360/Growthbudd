@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isKycDone } from "@/lib/kyc/status";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -123,7 +124,7 @@ export function InvestorSidePeek({
                     {investor.kycStatus && (
                       <span
                         className={`px-2 py-0.5 rounded-full font-medium ${
-                          investor.kycStatus === "verified"
+                          isKycDone(investor.kycStatus)
                             ? "bg-emerald-50 text-emerald-700"
                             : "bg-amber-50 text-amber-700"
                         }`}

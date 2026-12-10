@@ -22,7 +22,7 @@ const STEPS = [
 ] as const;
 
 const OPTS: Record<string, [string, string][]> = {
-  kycStatus: [["pending", "Pending"], ["registered", "Registered"], ["verified", "Verified"], ["hold", "On hold"], ["rejected", "Rejected"], ["re_kyc_required", "Re-KYC required"]],
+  kycStatus: [["pending", "Pending"], ["registered", "Registered"], ["verified", "Verified"], ["validated", "Validated"], ["hold", "On hold"], ["rejected", "Rejected"], ["re_kyc_required", "Re-KYC required"]],
   panAadhaarLinkStatus: [["linked", "Linked"], ["not_linked", "Not linked"], ["pending", "Pending"], ["not_applicable", "N/A"]],
   riskProfile: [["conservative", "Conservative"], ["moderate", "Moderate"], ["aggressive", "Aggressive"], ["very_aggressive", "Very aggressive"]],
 };

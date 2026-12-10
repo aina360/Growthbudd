@@ -240,7 +240,7 @@ export const investorCatalog: SubjectCatalog = {
       type: "enum",
       sql: "inv.kyc_status",
       ops: COMMON_ENUM_OPS,
-      enumValues: ["pending", "verified", "rejected", "expired"],
+      enumValues: ["pending", "verified", "validated", "rejected", "expired"],
     },
     { key: "ckyc_expiry_at", label: "CKYC expiry", type: "date", sql: "inv.ckyc_expiry_at", ops: COMMON_DATE_OPS },
     { key: "fatca_expiry_at", label: "FATCA expiry", type: "date", sql: "inv.fatca_expiry_at", ops: COMMON_DATE_OPS },

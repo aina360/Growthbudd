@@ -13,6 +13,7 @@ import { SelectField } from "@/components/ui/SelectField";
 import { ThemeDate } from "@/components/ui/ThemeDate";
 import { CustomFieldsSection, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
 import { fromLeadProduct } from "@/lib/opportunities/products";
+import { panProblem } from "@/lib/leads/pan-field";
 
 type DupMatch = {
   id: string;
@@ -63,6 +64,7 @@ export default function NewLeadPage() {
     avatarUrl: "",
     email: "",
     phone: "",
+    pan: "",
     city: "",
     source: "manual",
     /** "Other" source, in the lead's words — saved as source_campaign. */
@@ -169,6 +171,8 @@ export default function NewLeadPage() {
     setBusy(true);
     setErr(null);
     try {
+      const badPan = panProblem(form.pan);
+      if (badPan) { setErr(badPan); setShowAll(true); return; }
       const missCf = missingRequired(cfDefs, customFields);
       if (missCf) { setErr(`${missCf.label} is required.`); return; }
       // Build a clean payload — coerce numbers/dates, omit empties (an empty
@@ -178,6 +182,7 @@ export default function NewLeadPage() {
         avatarUrl: form.avatarUrl || undefined,
         email: form.email || undefined,
         phone: form.phone || undefined,
+        pan: form.pan.trim() ? form.pan.trim().toUpperCase() : undefined,
         city: form.city || undefined,
         source: form.source,
         // An "Other" source says what it was (shown as "Other source" on the lead).
@@ -362,6 +367,20 @@ export default function NewLeadPage() {
         )}
 
         <div className={showAll ? "contents" : "hidden"}>
+          <label className="block">
+            <div className="text-xs font-medium mb-1">PAN <span className="text-muted-foreground font-normal">(optional)</span></div>
+            <input
+              value={form.pan}
+              onChange={(e) => set("pan", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
+              placeholder="ABCDE1234F"
+              maxLength={10}
+              autoCapitalize="characters"
+              spellCheck={false}
+              className="input-base font-mono tracking-wide"
+              aria-invalid={panProblem(form.pan) ? true : undefined}
+            />
+            {panProblem(form.pan) && form.pan.length === 10 && <div className="text-xs text-rose-600 mt-1">{panProblem(form.pan)}</div>}
+          </label>
           <Row label="City" value={form.city} setValue={(v) => set("city", v)} />
         </div>
 

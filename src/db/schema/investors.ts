@@ -121,6 +121,7 @@ export const investors = pgTable(
         "pending",
         "registered", // CERSAI-registered but not validated
         "verified", // CERSAI-validated
+        "validated", // KYC validated (a status of its own beside verified; lib/kyc/status.ts counts both as done)
         "hold", // flagged for manual review
         "rejected",
         "expired",

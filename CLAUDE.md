@@ -524,6 +524,14 @@ the client page's Overview tab.
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
 
+## A lead's PAN (2026-12-10)
+
+`leads.pan` (always existed, indexed) is now typed on New lead (under "Add full details") and shown / edited as **PAN** under Lead
+details. Optional, but one that is typed must be a real PAN (`lib/leads/pan-field.ts`, used by the form, the edit panel and both
+APIs — `normalizePan` alone turned a typo into "no PAN" silently). Blank clears it. Convert uses the PAN typed in the dialog, else the
+one on the lead (`/api/leads/[id]/convert`); the lead page's dialog starts with it. The Leads board does not carry the PAN, so its
+drag-to-Won dialog still asks for it.
+
 ## Lead → client — PAN and minors (2026-12-08)
 
 Dragging a lead to Won asks for the PAN, **except for a minor** (the dialog's Client type, started from the lead's type;
@@ -1269,6 +1277,14 @@ without people skips no number.
 - **The first life-assured row is the client** (Self), once per client and only into an empty table.
 - **Expiry = start + term − 1 day** (`lib/insurance/term.ts` `expiryFromTerm`: 30 years from 17 Nov 2026 ends 16 Nov
   2056). It follows start / term until a date is typed or read off the document; "Auto from start + term" forces it.
+
+## KYC status — "Validated" beside "Verified" (2026-12-10)
+
+`investors.kyc_status` has a value `validated` the client forms offer as **Validated**, next to `verified` (which the KRA check, the
+registrar import and the onboarding step's "KYC Validated" write). They mean the same thing to every rule: **never test
+`kyc_status === "verified"` on its own** — use `isKycDone()` / `KYC_DONE_STATUSES` (`lib/kyc/status.ts`) in code and
+`IN ('verified','validated')` in SQL. The KYC tracker labels them "KYC Verified" and "KYC Validated" and counts both as validated.
+The registrar import and the lead journey never overwrite a Validated client. Text column, so no migration.
 
 ## KYC status from the KRA (NSE MF Invest)
 

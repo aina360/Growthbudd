@@ -123,7 +123,7 @@ export async function GET(req: NextRequest) {
             u.name AS rm_name,
             COUNT(i.id)::int AS member_count,
             COUNT(i.id) FILTER (WHERE ${needsNomineeSql("i")})::int AS nominee_gap_count,
-            COUNT(i.id) FILTER (WHERE i.kyc_status = 'verified')::int AS kyc_verified_count,
+            COUNT(i.id) FILTER (WHERE i.kyc_status IN ('verified','validated'))::int AS kyc_verified_count,
             COALESCE(SUM(i.aum::numeric), 0)::numeric AS family_aum,
             COALESCE(SUM(i.active_sip_amount::numeric), 0)::numeric AS family_sip,
             BOOL_OR(i.segment_tag = 'HNI') AS has_hni

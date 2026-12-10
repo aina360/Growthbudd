@@ -38,7 +38,8 @@ type Row = {
 const KYC_LABELS: Record<string, string> = {
   pending: "Pending",
   registered: "KYC Registered",
-  verified: "KYC Validated",
+  verified: "KYC Verified",
+  validated: "KYC Validated",
   hold: "On Hold",
   rejected: "Rejected",
   expired: "Expired",
@@ -49,6 +50,7 @@ const KYC_TONE: Record<string, string> = {
   pending: "bg-amber-50 text-amber-700",
   registered: "bg-blue-50 text-blue-700",
   verified: "bg-emerald-50 text-emerald-700",
+  validated: "bg-emerald-50 text-emerald-700",
   hold: "bg-amber-50 text-amber-700",
   rejected: "bg-rose-100 text-rose-800",
   expired: "bg-rose-50 text-rose-700",

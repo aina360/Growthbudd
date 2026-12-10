@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isKycDone } from "@/lib/kyc/status";
 import { formatINR } from "@/lib/utils";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
@@ -85,7 +86,7 @@ function MemberNode({ member, isHead }: { member: Member; isHead: boolean }) {
   const sip = Number(member.activeSipAmount ?? 0);
   const closed = member.status === "closed" || member.status === "exited";
   const kycGap =
-    member.kycStatus !== "verified" ||
+    !isKycDone(member.kycStatus) ||
     (member.ckycExpiryAt != null && new Date(member.ckycExpiryAt).getTime() <= Date.now() + 30 * 86_400_000);
   const nomineeGap = needsNominee(member as any);
 
