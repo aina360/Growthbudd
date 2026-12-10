@@ -2728,6 +2728,9 @@ push (`sync.ts`), which would double every client.
   already held differently (an imported meeting's venue, a family address) is
   never pushed because something else on the record was edited. Before the
   switch-on there is no memory, so the preview shows every difference.
+- **A task's Request For** is the firm's word for the request chosen in Aina
+  (`requestFor`: SIP, Equity / Liquid Purchase, Nominee Update …). It is left
+  blank where Aina does not ask which it is (an e-mandate on NSE or MFU).
 - **SIP rejections**: the firm leaves the status blank until the purchase is
   done, so only "Purchase done" is written. A registrar import's rejection (it
   carries a `dedup_key`) stays in Aina. A **call** is looked up by client and
