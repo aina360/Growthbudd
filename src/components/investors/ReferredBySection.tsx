@@ -13,17 +13,36 @@ import { UserCheck, Pencil, Loader2, Save, UserPlus } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { ReferredByDetailed, type ReferredByDetails } from "./ReferredByDetailed";
 
 export function ReferredBySection({
   investorId,
   referrer,
   typedName,
   canEdit = true,
+  details,
 }: {
   investorId: string;
   /** The linked client, when the referrer is one. */
   referrer: { id: string; name: string; removed: boolean } | null;
   /** The referrer's name as stored — all there is for someone who is not a client. */
+  typedName: string | null;
+  canEdit?: boolean;
+  /** Present for a firm with the Referrals details switch: PAN, mobile and relationship (lib/investors/referral-details.ts). */
+  details?: ReferredByDetails;
+}) {
+  if (details) return <ReferredByDetailed investorId={investorId} referrer={referrer} typedName={typedName} details={details} canEdit={canEdit} />;
+  return <PlainReferredBy investorId={investorId} referrer={referrer} typedName={typedName} canEdit={canEdit} />;
+}
+
+function PlainReferredBy({
+  investorId,
+  referrer,
+  typedName,
+  canEdit = true,
+}: {
+  investorId: string;
+  referrer: { id: string; name: string; removed: boolean } | null;
   typedName: string | null;
   canEdit?: boolean;
 }) {

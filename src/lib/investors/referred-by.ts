@@ -92,3 +92,46 @@ export async function loadDirectReferrals(tx: Tx, tenantId: string, referrerId: 
   `)).rows as Array<{ id: string; name: string; aum: string | null }>;
   return rows.map((r) => ({ id: r.id, name: r.name, aum: r.aum != null ? Number(r.aum) : null }));
 }
+
+type ManualReferral = { kind?: string; refId?: string };
+
+const clientRefIds = (list: unknown, self: string): string[] =>
+  Array.from(new Set(
+    (Array.isArray(list) ? (list as ManualReferral[]) : [])
+      .filter((r) => r?.kind === "client" && typeof r.refId === "string" && r.refId !== self)
+      .map((r) => r.refId as string),
+  ));
+
+/**
+ * A client picked in someone's Referrals list is referred BY that someone: the other record's
+ * "Referred By" is set, so opening them shows who sent them. Only a blank "Referred By" is
+ * filled (a referrer already recorded — by a lead, an import or a person — is never replaced),
+ * and only for a client the editor can open. A client taken OFF the list loses the link only
+ * while it still points here.
+ */
+export async function syncReferralLinks(
+  tx: Tx,
+  session: SessionUser,
+  referrer: { id: string; name: string },
+  before: unknown,
+  after: unknown,
+): Promise<void> {
+  const was = clientRefIds(before, referrer.id);
+  const now = clientRefIds(after, referrer.id);
+  for (const id of now) {
+    const target = await loadViewableInvestor(tx, session, id);
+    if (!target) continue;
+    await tx.execute(sql`
+      UPDATE investors
+         SET referred_by_investor_id = ${referrer.id}::uuid, referral_client_name = ${referrer.name}, updated_at = now()
+       WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid AND referred_by_investor_id IS NULL
+    `);
+  }
+  for (const id of was.filter((w) => !now.includes(w))) {
+    await tx.execute(sql`
+      UPDATE investors
+         SET referred_by_investor_id = NULL, referral_client_name = NULL, updated_at = now()
+       WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid AND referred_by_investor_id = ${referrer.id}::uuid
+    `);
+  }
+}

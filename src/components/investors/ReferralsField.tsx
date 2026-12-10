@@ -7,8 +7,10 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Plus, Trash2, UserCheck } from "lucide-react";
+import Link from "next/link";
+import { ExternalLink, Loader2, Plus, Trash2, UserCheck } from "lucide-react";
 import type { Referral } from "@/lib/investors/referral";
+import { relationChoices } from "@/lib/investors/referral-relations";
 
 type Hit = {
   kind: "client" | "lead";
@@ -20,16 +22,30 @@ type Hit = {
   detail: string;
 };
 
+/** PAN (masked) and mobile of a picked person — from the search hit, or the page for one already saved. */
+type Card = { pan: string | null; mobile: string | null };
+
 export function ReferralsField({
   value,
   onChange,
   excludeInvestorId,
+  detailed = false,
+  details,
 }: {
   value: Referral[];
   onChange: (n: Referral[]) => void;
   /** The client the referrals belong to — never offered as their own referral. */
   excludeInvestorId?: string;
+  /**
+   * The detailed form (a firm switch, lib/investors/referral-details.ts): name searched by name, PAN or
+   * mobile, PAN and mobile filled from the person's record, Relationship from a list, a link to the profile.
+   */
+  detailed?: boolean;
+  /** What the page read for the people already saved, by id. */
+  details?: Record<string, Card>;
 }) {
+  // What a pick just brought in, by id, until the page re-reads it after saving.
+  const [fresh, setFresh] = useState<Record<string, Card>>({});
   function update(i: number, patch: Partial<Referral>) {
     onChange(value.map((n, idx) => (idx === i ? { ...n, ...patch } : n)));
   }
@@ -64,6 +80,73 @@ export function ReferralsField({
             </button>
           </div>
 
+          {detailed ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <NameLookup
+                label="Referred client name"
+                value={n.name ?? ""}
+                linked={n.kind ? (n.kind === "client" ? "Client" : "Lead") : null}
+                excludeInvestorId={excludeInvestorId}
+                onType={(v) => update(i, { name: v, kind: undefined, refId: undefined })}
+                onPick={(h) => {
+                  setFresh((f) => ({ ...f, [h.id]: { pan: h.pan, mobile: h.phone } }));
+                  update(i, { name: h.name, kind: h.kind, refId: h.id, mobile: h.phone || n.mobile, email: h.email || n.email });
+                }}
+              />
+              <div>
+                <div className="text-xs font-medium mb-1">PAN card number</div>
+                <input
+                  value={(n.refId && (fresh[n.refId]?.pan ?? details?.[n.refId]?.pan)) || ""}
+                  readOnly
+                  placeholder="Filled when a client is picked"
+                  className="w-full border rounded-md px-2.5 py-1.5 text-sm bg-secondary/40 font-mono"
+                />
+              </div>
+              <Inp
+                label="Mobile number"
+                value={n.refId ? (fresh[n.refId]?.mobile ?? details?.[n.refId]?.mobile ?? n.mobile ?? "") : (n.mobile ?? "")}
+                // A picked person's number is theirs, from their record; a typed person's is typed.
+                readOnly={!!n.refId}
+                onChange={(v) => update(i, { mobile: v })}
+                placeholder="+919XXXXXXXXX"
+              />
+              <label className="block">
+                <div className="text-xs font-medium mb-1">Relationship</div>
+                <select
+                  value={n.relation ?? ""}
+                  onChange={(e) => update(i, { relation: e.target.value || undefined })}
+                  className="w-full border rounded-md px-2.5 py-1.5 text-sm bg-background"
+                >
+                  <option value="">Select…</option>
+                  {relationChoices(n.relation).map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </label>
+              <div className="sm:col-span-2">
+                <div className="text-xs font-medium mb-1">Direct link to profile</div>
+                {n.refId && n.kind ? (
+                  <Link
+                    href={n.kind === "client" ? `/dashboard/investors/${n.refId}` : `/dashboard/leads/${n.refId}`}
+                    className="inline-flex items-center gap-1 text-sm text-brand-cyan-deep hover:underline"
+                  >
+                    Open {n.kind === "client" ? "client" : "lead"} profile <ExternalLink className="size-3.5" />
+                  </Link>
+                ) : (
+                  <span className="text-xs text-muted-foreground">The link appears once a client is picked.</span>
+                )}
+              </div>
+              <Inp label="Email" value={n.email ?? ""} onChange={(v) => update(i, { email: v })} placeholder="name@example.com" />
+              <label className="block">
+                <div className="text-xs font-medium mb-1">Note</div>
+                <textarea
+                  value={n.note ?? ""}
+                  onChange={(e) => update(i, { note: e.target.value })}
+                  rows={2}
+                  placeholder="Context, interest, or status of this referral"
+                  className="w-full border rounded-md px-2.5 py-1.5 text-sm bg-background"
+                />
+              </label>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <NameLookup
               value={n.name ?? ""}
@@ -110,6 +193,7 @@ export function ReferralsField({
               />
             </label>
           </div>
+          )}
         </div>
       ))}
 
@@ -131,12 +215,14 @@ export function ReferralsField({
  * in the CRM can still be typed in whole.
  */
 function NameLookup({
+  label = "Name",
   value,
   linked,
   excludeInvestorId,
   onType,
   onPick,
 }: {
+  label?: string;
   value: string;
   linked: string | null;
   excludeInvestorId?: string;
@@ -217,7 +303,7 @@ function NameLookup({
   return (
     <div className="block relative" ref={box}>
       <div className="text-xs font-medium mb-1 flex items-center gap-1.5">
-        Name
+        {label}
         {linked && (
           <span className="inline-flex items-center gap-1 text-2xs font-normal text-emerald-700">
             <UserCheck className="size-3" /> {linked} in CRM
@@ -281,12 +367,14 @@ function Inp({
   onChange,
   type = "text",
   placeholder,
+  readOnly = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
   placeholder?: string;
+  readOnly?: boolean;
 }) {
   return (
     <label className="block">
@@ -296,7 +384,8 @@ function Inp({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full border rounded-md px-2.5 py-1.5 text-sm bg-background"
+        readOnly={readOnly}
+        className={`w-full border rounded-md px-2.5 py-1.5 text-sm ${readOnly ? "bg-secondary/40" : "bg-background"}`}
       />
     </label>
   );

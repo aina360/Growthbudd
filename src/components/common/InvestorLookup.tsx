@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search, Check, X, Loader2, UserCircle2 } from "lucide-react";
 
 type Kind = "investor" | "lead";
-type Investor = {
+export type Investor = {
   id: string;
   name: string;
   /** Masked PAN the search API returns (the raw `pan` column is never sent). */
@@ -51,7 +51,8 @@ export function InvestorLookup({
   value?: string | null;
   displayName?: string | null;
   /** kind is "investor" unless includeLeads surfaced a lead match. */
-  onSelect: (id: string, name: string, kind?: Kind) => void;
+  /** `record` is the search hit itself (masked PAN, mobile, …) for a caller that fills more than the name. */
+  onSelect: (id: string, name: string, kind?: Kind, record?: Investor) => void;
   onClear?: () => void;
   placeholder?: string;
   required?: boolean;
@@ -191,7 +192,7 @@ export function InvestorLookup({
                     type="button"
                     onClick={() => {
                       setPicked(r);
-                      onSelect(r.id, r.name, r.kind);
+                      onSelect(r.id, r.name, r.kind, r);
                       setQ("");
                       setResults([]);
                       setOpen(false);

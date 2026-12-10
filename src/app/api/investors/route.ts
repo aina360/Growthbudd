@@ -26,6 +26,7 @@ import { existingClientForPan } from "@/lib/investors/client-return";
 import { healthFields } from "@/lib/investors/health";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
+import { syncReferralLinks } from "@/lib/investors/referred-by";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
 import { computeNextReview } from "@/lib/investors/review-cadence";
@@ -395,6 +396,9 @@ export async function POST(req: NextRequest) {
           }),
         } as any)
         .returning();
+
+      // Clients picked under Referrals are referred BY this new client.
+      if (body.referrals?.length) await syncReferralLinks(tx, session, { id, name: body.name }, [], body.referrals);
 
       // Emit outbox event so subscribed workflows can react
       await tx.insert(eventsOutbox).values({

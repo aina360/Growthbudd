@@ -549,6 +549,15 @@ and for the last one. A firm with no rows at all reads as the four defaults. The
   written on A–D (+ none). A category added beyond those is stored, shown, filtered and bulk-set on the Clients screens, but has
   no cut of its own on a dashboard. The compact badge in the Clients list, the side peek and exports show the code.
 
+## Custom fields — edit, and sections (2026-12-09)
+
+Settings → Custom fields: a field can be **edited** (label, options / currency, required, section — its type and key stay,
+since stored values hang on them) and put under a **section** (`custom_field_defs.section`, migration 0333; blank = "Custom
+fields"). The client / lead page and the Add forms draw one card per section, titled by its name (`groupBySection`,
+`components/common/CustomFieldInputs.tsx`); the values are still one bag per record. A section exists while a field is in it
+(no separate table); renaming one is `PATCH /api/settings/custom-fields` `{ entity, from, to }`. Sections show in the order their
+first field appears.
+
 ## Referred By — who sent a client (2026-12-08)
 
 `investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in
@@ -558,8 +567,28 @@ the client page shows **Referred By** under Referrals (`ReferredBySection`): ano
 - A lead's source "Client Referral" stores `leads.referred_by_investor_id`, so it lists under that client's Referrals;
   **both** conversion paths (convert route, workflow `convert_lead`) pass it to the new client (`referrerFromLead`).
 - Referrals also lists clients mapped by hand on their own record (once, even when a lead already shows them).
+- **A client picked under Referrals is referred BY the picker** (2026-12-09, `syncReferralLinks`, run by the client POST / PATCH when
+  `referrals` is saved; migration 0330 backfilled saved picks): the picked client's Referred By is set only while blank (an existing
+  referrer is never replaced) and only for a client the editor can open; taking them off the list clears it while it still points here.
+  Such a client shows once, in the manual list, not again as "Mapped on their record".
 - Correcting a client's referrer moves it on the lead they came from. A merge carries both directions; erasing the
   referrer clears the link (foreign key), the name stays.
+
+## Referrals and Referred By — details (2026-12-09, one firm only)
+
+Akshar Invest. Firm switch `referralDetails` (group Clients; on for ARN-110756 by migration 0332); a firm without it keeps
+the screens above as they were. Code `lib/investors/referral-details.ts`, `referral-relations.ts`.
+
+- **Referrals** (the Edit referrals drawer and the cards): Referred client name (searched by name, PAN or mobile), PAN
+  and mobile **read from the person's own CRM record**, never copied, Relationship from a list (`REFERRAL_RELATIONS`; a value
+  already on file is kept and offered as entered), and a direct link to the client's (or lead's) profile. Email and Note stay.
+  A person typed by hand has no PAN, mobile or link until a client is picked.
+- **Referred By** (`ReferredByDetailed.tsx`, button "Add Referred By" / "Edit"): reference person name (search), PAN, mobile,
+  Relationship, **Client / Non-Client**. A client is the link alone (`referred_by_investor_id`; PAN and mobile auto from their
+  record); a non-client is a typed name with the PAN and mobile kept in `referred_by_pan` / `referred_by_mobile`
+  (`referred_by_relation` holds the relationship either way). The PATCH ignores these three fields without the switch.
+- **PANs are masked** (`displayPan`) and withheld from anyone whose licence hides PAN or phone; `loadPeopleDetails` returns
+  nothing for a person the viewer cannot open. A minor's stored key is never a PAN.
 
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
@@ -806,6 +835,17 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 - A click is the ordinary Assignee filter (`?assignee=`): the assignee alone, not collaborators. Unassigned tasks have
   no button. Someone no longer active appears, marked "(inactive)", only while they hold tasks on the tab.
 - Not on the board layout (it has no tabs).
+
+---
+
+## Tasks — the client's PAN (2026-12-09, one firm only)
+
+Akshar Invest. Firm switch `taskClientPan` (group Tasks; on for ARN-110756 by migration 0331): the Tasks board shows the
+client's PAN under their name on a card, and the list adds a **PAN** column after Client / Lead. The WHOLE PAN, the firm's
+choice (every other client list masks it). `lib/tasks/client-pan.ts`: the PAN reaches the browser only when the switch is on,
+the licence does not hide PAN (`isFieldAllowed(…, "investor", "pan")`) and the task's client is in the viewer's scope (it is
+blanked with the client's name, `taskClientVisibleSql`); `ownPan` means a minor's or PAN-less client's stored key shows
+nothing. A lead has no PAN. Not on the task page or the export.
 
 ---
 
@@ -2213,10 +2253,17 @@ Found for Ahpal, Attitude and Nimesh C Shah, the firms with the biggest files:
   `rta_mailback.password_viewed` (label, never the text), `no-store`, hidden again after 30 s. The list endpoint still returns labels only.
   `scripts/check-mailback-passwords.ts` tells whether the WORKER can decrypt what the web app saved (a different `ENCRYPTION_KEY` makes
   `readPwRow` answer "no passwords" quietly — the automatic import then tries nothing while a typed password still works).
+- **Several guesses at once** (2026-11-19): the stethoscope's box takes candidates separated by `|` (max 20, each kept exactly as typed, duplicates dropped) — for a registrar's default password that is a guess (ARN, PAN, an old password). Matches are named "typed password #K"; a lone one stays "the password you typed now". A password that itself contains `|` cannot be tested this way.
 - **Which saved password opens a file** (2026-11-19): the stethoscope (`POST /api/rta-imports/[id]/diagnose`) now also shows on
   COMPLETED / partial rows that still hold their file (the 14-day keep), and names a match by its Settings label and registrar —
   `saved password "Cams" (under CAMS)` — not by position. Leave the box blank to test only the saved ones. A PDF inside a registrar
   file is named as a PDF (`decodeRtaToText`), not "layout not recognised".
+- **KFintech subscription report codes** (2026-11-19, `tests/rta-kfintech-report-codes.test.ts`): the CRM imports MFSD307 (daily
+  transactions), 310 (client-wise AUM), 311 (investor master), 313 (SIP registrations), 305 / 205 (brokerage) and, new, **314 (SIP
+  Registration Rejection Report → `sip_rejection_report`)**. Its title contains "SIP Registration", which used to file it as the SIP
+  register — rejected registrations would have been read as live SIPs; the rejection title is now matched first. 308 / 309 / 312 /
+  315 / 316 / 331 / 339 / 345 / 352 have no importer and stay unclassified. MFSD314's column layout has not been seen on a real file:
+  check the first one.
 - **CAMS R9C — static details with balance, newer layout** (2026-11-20, `isCamsFile` / `parseCamsFile` in
   `lib/rta/cams.ts`, `tests/rta-cams-r9c-layout.test.ts`): `AMC_CODE, PRODUCT_CODE, FOLIOCHK, INV_NAME … PAN_PEKRN …
   FH_KYC … CLOS_BAL, RUPEE_BAL`, no `SCH_NAME`, dates "9/14/1982  12:00:00 AM" (MONTH first — an AM/PM clock marks
