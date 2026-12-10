@@ -25,6 +25,8 @@ export const customFieldDefs = pgTable(
     required: boolean("required").notNull().default(false),
     // The heading the field sits under on the record page (migration 0331). Null = the default "Custom fields".
     section: text("section"),
+    // Draw the value in the client's page header, beside the PAN (migration 0339). Clients only.
+    showInHeader: boolean("show_in_header").notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

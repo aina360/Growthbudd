@@ -579,6 +579,10 @@ fields"). The client / lead page and the Add forms draw one card per section, ti
 (no separate table); renaming one is `PATCH /api/settings/custom-fields` `{ entity, from, to }`. Sections show in the order their
 first field appears.
 
+**Show in Header** (2026-12-10, migration 0339, `custom_field_defs.show_in_header`, `lib/custom-fields/header.ts`): a CLIENT field ticked in Settings → Custom
+fields has its value drawn in the client page's header beside the PAN (`label: value`, in the firm's field order; a client with no value for it shows nothing).
+Clients only — the box is not offered on the Leads tab and the API ignores it for a lead field; the lead page has no such header row yet.
+
 ## Referred By — who sent a client (2026-12-08)
 
 `investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in

@@ -56,6 +56,7 @@ import { ReferredBySection } from "@/components/investors/ReferredBySection";
 import { loadDirectReferrals, loadReferrer } from "@/lib/investors/referred-by";
 import { REFERRAL_DETAILS_FLAG, loadPeopleDetails } from "@/lib/investors/referral-details";
 import { displayPan } from "@/lib/investors/pan-display";
+import { loadClientHeaderFields } from "@/lib/custom-fields/header";
 import { ClientSipList } from "@/components/investors/ClientSipList";
 import { CustomFieldsCard } from "@/components/common/CustomFieldsCard";
 import { RiskProfilePdfButtons } from "@/components/risk-profile/RiskProfileName";
@@ -466,6 +467,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const suitability = assessSuitability((inv as any).riskProfile ?? null, exposure.equityPct, exposure.classifiedPct);
   // The firm's names for the client categories (Master settings), for the picker and the label.
   const clientCategories = await withTenant(session.tenantId, (tx) => loadClientCategories(tx, (inv as any).clientCategory));
+  // Custom fields the firm ticked "Show in Header" (Settings → Custom fields), drawn beside the PAN.
+  const headerFields = await withTenant(session.tenantId, (tx) => loadClientHeaderFields(tx, session.tenantId, inv.customFields ?? null));
   const isRiskProfileMissing = !inv.riskProfile;
   const isRiskProfileExpired = riskProfileLapsed(inv);
 
@@ -605,6 +608,11 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       >
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
           {showPan && inv.pan && <PanReveal pan={inv.pan} />}
+          {headerFields.map((f) => (
+            <span key={f.label} className="text-xs" title={f.label}>
+              <span className="text-muted-foreground/70">{f.label}:</span> <span className="font-medium text-foreground">{f.value}</span>
+            </span>
+          ))}
           {showSegment && inv.segmentTag && <Badge raw>{inv.segmentTag}</Badge>}
           <span className="text-xs">Client since {inv.onboardedAt ? formatDate(inv.onboardedAt) : "—"}</span>
           <BestTimeBadge session={{ tenantId: session.tenantId, userId: session.userId, branchId: session.branchId, roles: session.roles }} investorId={inv.id} />

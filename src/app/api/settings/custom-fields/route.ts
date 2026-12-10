@@ -30,6 +30,7 @@ const CreateBody = z.object({
   options: z.array(z.string().min(1).max(80)).max(50).optional(),
   required: z.boolean().optional(),
   section: z.string().trim().max(60).nullable().optional(),
+  showInHeader: z.boolean().optional(),
 });
 
 /** Stable snake_case key from a label, prefixed to avoid clashing with real columns. */
@@ -84,6 +85,8 @@ export async function POST(req: NextRequest) {
           options: (CHOICE_TYPES.includes(d.type) || d.type === "currency") ? d.options : null,
           required: !!d.required,
           section: d.section || null,
+          // Only a client field can be shown in the client's header.
+          showInHeader: d.entity === "investor" && !!d.showInHeader,
           sortOrder: existing.length, createdBy: session.userId,
         } as any).returning();
         return r;

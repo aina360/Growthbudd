@@ -11,7 +11,7 @@ import { Check, Loader2, Pencil, Plus, Trash2, SlidersHorizontal, X } from "luci
 import { SelectField } from "@/components/ui/SelectField";
 import { FIELD_TYPES, CHOICE_TYPES, CURRENCIES, DEFAULT_SECTION, groupBySection } from "@/components/common/CustomFieldInputs";
 
-type Def = { id: string; key: string; label: string; type: string; options: string[] | null; required: boolean; section: string | null };
+type Def = { id: string; key: string; label: string; type: string; options: string[] | null; required: boolean; section: string | null; showInHeader?: boolean };
 const typeLabel = (t: string) => FIELD_TYPES.find((x) => x.value === t)?.label ?? t;
 
 const NEW_SECTION = "__new__";
@@ -52,6 +52,7 @@ export function CustomFieldsManager() {
   const [currency, setCurrency] = useState("INR");
   const [required, setRequired] = useState(false);
   const [section, setSection] = useState("");
+  const [showInHeader, setShowInHeader] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -61,6 +62,7 @@ export function CustomFieldsManager() {
   const [eOptions, setEOptions] = useState("");
   const [eCurrency, setECurrency] = useState("INR");
   const [eRequired, setERequired] = useState(false);
+  const [eShowInHeader, setEShowInHeader] = useState(false);
   const [eSection, setESection] = useState("");
   const [eErr, setEErr] = useState<string | null>(null);
 
@@ -83,13 +85,13 @@ export function CustomFieldsManager() {
   async function add() {
     setBusy(true); setErr(null);
     try {
-      const body: any = { entity, label, type, required, section: section.trim() || null };
+      const body: any = { entity, label, type, required, section: section.trim() || null, showInHeader: entity === "investor" && showInHeader };
       if (CHOICE_TYPES.includes(type)) body.options = options.split(",").map((s) => s.trim()).filter(Boolean);
       if (type === "currency") body.options = [currency];
       const res = await fetch("/api/settings/custom-fields", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(j.error ?? "Couldn't add."); return; }
-      setLabel(""); setOptions(""); setType("text"); setCurrency("INR"); setRequired(false);
+      setLabel(""); setOptions(""); setType("text"); setCurrency("INR"); setRequired(false); setShowInHeader(false);
       await load();
     } finally { setBusy(false); }
   }
@@ -105,6 +107,7 @@ export function CustomFieldsManager() {
     setEOptions(CHOICE_TYPES.includes(d.type) ? (d.options ?? []).join(", ") : "");
     setECurrency(d.type === "currency" ? d.options?.[0] ?? "INR" : "INR");
     setERequired(d.required);
+    setEShowInHeader(!!d.showInHeader);
     setESection(d.section ?? "");
   }
 
@@ -112,6 +115,7 @@ export function CustomFieldsManager() {
     setBusy(true); setEErr(null);
     try {
       const body: any = { label: eLabel.trim(), required: eRequired, section: eSection.trim() || null };
+      if (entity === "investor") body.showInHeader = eShowInHeader;
       if (CHOICE_TYPES.includes(d.type)) {
         body.options = eOptions.split(",").map((s) => s.trim()).filter(Boolean);
         if (!body.options.length) { setEErr("This field type needs at least one option."); return; }
@@ -205,6 +209,11 @@ export function CustomFieldsManager() {
                       <label className="flex items-center gap-2 text-sm">
                         <input type="checkbox" checked={eRequired} onChange={(e) => setERequired(e.target.checked)} className="size-4 rounded" /> Required
                       </label>
+                      {entity === "investor" && (
+                        <label className="flex items-center gap-2 text-sm">
+                          <input type="checkbox" checked={eShowInHeader} onChange={(e) => setEShowInHeader(e.target.checked)} className="size-4 rounded" /> Show in Header
+                        </label>
+                      )}
                     </div>
                     <div className="flex gap-2">
                       <button onClick={() => saveEdit(d)} disabled={busy || !eLabel.trim()} className="btn-primary text-xs inline-flex items-center gap-1">
@@ -222,6 +231,7 @@ export function CustomFieldsManager() {
                         {d.type === "currency" && d.options?.[0] ? ` · ${d.options[0]}` : ""}
                         {CHOICE_TYPES.includes(d.type) && d.options?.length ? ` · ${d.options.join(", ")}` : ""}
                         {" · "}<span className="font-mono">{d.key}</span>
+                        {d.showInHeader && " · Shown in header"}
                       </div>
                     </div>
                     <button onClick={() => startEdit(d)} className="text-muted-foreground hover:text-foreground p-1" title="Edit field"><Pencil className="size-4" /></button>
@@ -258,6 +268,11 @@ export function CustomFieldsManager() {
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} className="size-4 rounded" /> Required
           </label>
+          {entity === "investor" && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={showInHeader} onChange={(e) => setShowInHeader(e.target.checked)} className="size-4 rounded" /> Show in Header
+            </label>
+          )}
         </div>
         <button onClick={add} disabled={busy || !label.trim()} className="btn-primary text-xs inline-flex items-center gap-1">
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add field
