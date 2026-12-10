@@ -160,14 +160,14 @@ describe.skipIf(!TEST_DB)("a tick against a fake Zoho", () => {
     config = await import("@/lib/integrations/zoho/writeback/config");
     await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${tenant}::uuid, 'WB Wealth', 'WB Wealth', ${"ARN-WB-" + tenant.slice(0, 6)})`);
     await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${user}::uuid, ${tenant}::uuid, 'disha@wb.test', 'Disha Patel', ARRAY['owner']::text[], 'active')`);
-    await q(sql`INSERT INTO investors (id, tenant_id, name, phone, pan, custom_fields, created_at, updated_at) VALUES
-      (${oldClient}::uuid, ${tenant}::uuid, 'Old Client', '9825000001', 'ABCDE1234F', '{"cf_zoho_record_id":"501"}'::jsonb, ${before}::timestamptz, ${before}::timestamptz),
-      (${rtaClient}::uuid, ${tenant}::uuid, 'Registrar Client', '9825000003', 'ABCDE1234H', '{}'::jsonb, ${before}::timestamptz, ${before}::timestamptz)`);
+    await q(sql`INSERT INTO investors (id, tenant_id, name, phone, pan, address, custom_fields, created_at, updated_at) VALUES
+      (${oldClient}::uuid, ${tenant}::uuid, 'Old Client', '9825000001', 'ABCDE1234F', '{"line1":"Family head address"}'::jsonb, '{"cf_zoho_record_id":"501"}'::jsonb, ${before}::timestamptz, ${before}::timestamptz),
+      (${rtaClient}::uuid, ${tenant}::uuid, 'Registrar Client', '9825000003', 'ABCDE1234H', NULL, '{}'::jsonb, ${before}::timestamptz, ${before}::timestamptz)`);
     await q(sql`INSERT INTO business_entries (id, tenant_id, investor_id, client_name, business_date, product_type, status, notes, rm_id, created_at, updated_at)
       VALUES (${imported}::uuid, ${tenant}::uuid, ${oldClient}::uuid, 'Old Client', '2026-12-01', 'mutual_fund', 'confirmed', 'Zoho MFT100', ${user}::uuid, ${before}::timestamptz, ${before}::timestamptz)`);
     await q(sql`INSERT INTO business_entry_lines (tenant_id, entry_id, scheme_name, txn_type, amount, asset_class, sort_order)
       VALUES (${tenant}::uuid, ${imported}::uuid, 'Alpha Equity Fund', 'lumpsum', 1000, 'equity', 0)`);
-    put("Contacts", { id: "501", Full_Name: "Old Client", First_Name: "Old", Last_Name: "Client", Mobile: "+91 9825000001", Pan_Card_No: "ABCDE1234F", Description: "Zoho's own note" });
+    put("Contacts", { id: "501", Full_Name: "Old Client", First_Name: "Old", Last_Name: "Client", Mobile: "+91 9825000001", Pan_Card_No: "ABCDE1234F", Mailing_Street: "Their own address", Description: "Zoho's own note" });
     put("Scheme_List", { id: "71", Name: "Alpha Equity Fund - Regular Growth" });
     put("Scheme_List", { id: "72", Name: "Beta Liquid Fund" });
     put("MF_Transaction", {
@@ -179,7 +179,7 @@ describe.skipIf(!TEST_DB)("a tick against a fake Zoho", () => {
     });
     await q(sql`INSERT INTO review_meetings (id, tenant_id, investor_id, meeting_type, meeting_date, meeting_mode, created_at, updated_at)
       VALUES (${oldMeeting}::uuid, ${tenant}::uuid, ${oldClient}::uuid, 'review', '2099-01-10T05:00:00Z', 'office', ${before}::timestamptz, ${before}::timestamptz)`);
-    put("Events", { id: "701", Event_Title: "Zoho title", Start_DateTime: "2099-01-10T10:30:00+05:30", Who_Id: { id: "501" }, Meeting_Venue__s: "In-office" });
+    put("Events", { id: "701", Event_Title: "Zoho title", Start_DateTime: "2099-01-10T10:30:00+05:30", Who_Id: { id: "501" }, Meeting_Venue__s: "Client location" });
     await withSystem((tx) => config.switchOn(tx, tenant, user, since));
   }, 60_000);
 
@@ -208,7 +208,7 @@ describe.skipIf(!TEST_DB)("a tick against a fake Zoho", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ method: "PUT", module: "Contacts", trigger: [] });
     expect(Object.keys(writes[0].data[0]).sort()).toEqual(["Email", "id"]);
-    expect(mod("Contacts").get("501")).toMatchObject({ Email: "old@client.test", Description: "Zoho's own note" });
+    expect(mod("Contacts").get("501")).toMatchObject({ Email: "old@client.test", Mailing_Street: "Their own address", Description: "Zoho's own note" });
     // The same state again: nothing to write.
     await bump("investors", oldClient);
     await tick();
@@ -291,7 +291,7 @@ describe.skipIf(!TEST_DB)("a tick against a fake Zoho", () => {
     expect(parent.SIP_Rejection_Details.map((d: any) => d.Amount)).toEqual([5000, 3000, 700]);
     await q(sql`UPDATE sip_rejections SET recovery_status = 'recovered', updated_at = clock_timestamp() WHERE id = ${b}::uuid`);
     await tick();
-    expect(parent.SIP_Rejection_Details.map((d: any) => d.Status)).toEqual(["Purchase not done", "Purchase done", "Purchase not done"]);
+    expect(parent.SIP_Rejection_Details.map((d: any) => d.Status)).toEqual([undefined, "Purchase done", undefined]);
   });
 
   it("meetings, tasks and calls reach Zoho; an automatic reminder does not", async () => {
@@ -317,7 +317,33 @@ describe.skipIf(!TEST_DB)("a tick against a fake Zoho", () => {
     const n = mod("Events").size;
     await tick();
     expect(mod("Events").size).toBe(n);
-    expect(mod("Events").get("701")).toMatchObject({ Start_DateTime: "2099-01-11T11:30:00+05:30", Event_Title: "Zoho title" });
+    expect(mod("Events").get("701")).toMatchObject({ Start_DateTime: "2099-01-11T11:30:00+05:30", Event_Title: "Zoho title", Meeting_Venue__s: "Client location" });
+  });
+
+  it("a field set differently in Aina before the switch-on goes only once it is changed here", async () => {
+    await q(sql`UPDATE investors SET address = '{"line1":"12 New Street"}'::jsonb, updated_at = clock_timestamp() WHERE id = ${oldClient}::uuid`);
+    await audit("investor", oldClient, "investor.update");
+    await tick();
+    expect(mod("Contacts").get("501").Mailing_Street).toContain("12 New Street");
+    // Zoho changed later on its own: an edit of something else leaves it.
+    mod("Contacts").get("501").Mailing_Street = "Corrected in Zoho";
+    await q(sql`UPDATE investors SET email = 'newer@client.test', updated_at = clock_timestamp() WHERE id = ${oldClient}::uuid`);
+    await tick();
+    expect(mod("Contacts").get("501")).toMatchObject({ Email: "newer@client.test", Mailing_Street: "Corrected in Zoho" });
+  });
+
+  it("a registrar's rejection stays in Aina, and a call Zoho already has is linked, not doubled", async () => {
+    const [rej, callId] = [randomUUID(), randomUUID()];
+    const n = mod("SIP_Reject").size;
+    await q(sql`INSERT INTO sip_rejections (id, tenant_id, investor_id, rejection_date, rejection_amount, scheme_name, dedup_key) VALUES (${rej}::uuid, ${tenant}::uuid, ${oldClient}::uuid, '2026-12-09', 900, 'Alpha Equity Fund', ${"tx:" + rej})`);
+    put("Calls", { id: "801", Subject: "Outgoing call to Old Client", Call_Type: "Outbound", Call_Start_Time: "2026-12-09T10:30:00+05:30", Who_Id: { id: "501" } });
+    const calls = mod("Calls").size;
+    await q(sql`INSERT INTO activities (id, tenant_id, kind, subject_type, subject_id, direction, occurred_at, owner_user_id) VALUES (${callId}::uuid, ${tenant}::uuid, 'call', 'investor', ${oldClient}::uuid, 'outbound', '2026-12-09T05:00:00Z', ${user}::uuid)`);
+    await tick();
+    expect(mod("SIP_Reject").size).toBe(n);
+    expect(await link("sip_rejections", rej)).toBeUndefined();
+    expect(mod("Calls").size).toBe(calls);
+    expect((await link("calls", callId)).zoho_id).toBe("801");
   });
 
   it("when Zoho does not answer, nothing is marked failed and everything goes later", async () => {

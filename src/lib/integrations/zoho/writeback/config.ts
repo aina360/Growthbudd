@@ -138,3 +138,12 @@ export async function finishRun(
      WHERE tenant_id = ${tenantId}::uuid
   `);
 }
+
+/** Save one cursor at once, mid-tick. */
+export async function saveCursor(tx: Tx, tenantId: string, key: string, value: string): Promise<void> {
+  await tx.execute(sql`
+    UPDATE zoho_sync_state
+       SET writeback = jsonb_set(writeback, '{cursors}', COALESCE(writeback->'cursors', '{}'::jsonb) || jsonb_build_object(${key}::text, ${value}::text))
+     WHERE tenant_id = ${tenantId}::uuid
+  `);
+}

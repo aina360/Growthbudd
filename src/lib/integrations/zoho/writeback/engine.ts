@@ -15,8 +15,11 @@
  *     after the switch-on is CREATED (a contact / lead after a PAN / mobile
  *     check, so one entered in both places is linked, not doubled); anything
  *     older whose Zoho record cannot be found is skipped and says why.
- *  3. Only what changed — before an update the Zoho record is read and only
- *     the fields whose value differs are sent (maps.ts); nothing is blanked.
+ *  3. Only what changed — at the switch-on every record's state in Aina is
+ *     remembered (takeBaseline), and an edit sends the fields that moved since
+ *     and differ from Zoho's. So a field Aina already held differently (an
+ *     imported meeting's venue, a family address) never overwrites Zoho just
+ *     because something else on the record was edited. Nothing is blanked.
  *  4. Quiet — writes go out with trigger [] (api.ts): Zoho's own workflows,
  *     approvals and blueprints do not fire on them.
  *
@@ -24,11 +27,12 @@
  * the record's own Zoho id field, with raw SQL that leaves updated_at alone
  * so the change tracker does not see its own write).
  */
+import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { ZohoConnection } from "../credentials";
 import { coql, coqlString, getFullRecord, getRecords, insertRecords, listUsers, updateRecords, type ZohoRecord } from "./api";
-import { claimLease, finishRun, moduleOn, WB_MODULES, type WbModule, type WritebackConfig } from "./config";
+import { claimLease, finishRun, moduleOn, saveCursor, WB_MODULES, type WbModule, type WritebackConfig } from "./config";
 import {
   MFT_PRODUCTS,
   mapBrokerageDay,
@@ -41,7 +45,7 @@ import {
   mapRisk,
   mapTask,
   mergeSubform,
-  purchaseDone,
+  mftHead,
   rejectionDetail,
   type MapCtx,
   type BrokerageDayRow,
@@ -272,6 +276,45 @@ async function saveOutcomes(env: Env, module: WbModule, zohoModule: string, list
   });
 }
 
+// ── What Aina held at the last look (so an edit sends only what it changed) ──
+
+/** Field → fingerprint of the value Aina would have sent. */
+type Base = Record<string, string>;
+const BASE_ENTITY = (m: WbModule) => `base_${m}`;
+const print = (v: unknown) => createHash("md5").update(JSON.stringify(v)).digest("hex").slice(0, 12);
+
+function baseOf(mapped: Extract<Mapped, { data: ZohoRecord }>): Base {
+  const out: Base = {};
+  for (const [k, v] of Object.entries(mapped.data)) {
+    if (!k.startsWith("$") && !mapped.createOnly?.includes(k) && !mapped.subforms?.[k]) out[k] = print(v);
+  }
+  return out;
+}
+
+async function loadBase(env: Env, module: WbModule, ids: string[]): Promise<Map<string, Base>> {
+  if (!ids.length) return new Map();
+  const rows = await env.db(async (tx) =>
+    (await tx.execute(sql`
+      SELECT entity_id, meta->'base' AS base FROM zoho_sync_links
+       WHERE tenant_id = ${env.tenantId}::uuid AND entity_type = ${BASE_ENTITY(module)}
+         AND entity_id = ANY(${sql.raw(`ARRAY[${ids.map((x) => `'${uuidOnly(x)}'`).join(",")}]`)}::text[])
+    `)).rows as Array<{ entity_id: string; base: Base | null }>
+  );
+  return new Map(rows.filter((r) => r.base).map((r) => [r.entity_id, r.base!]));
+}
+
+async function saveBase(env: Env, module: WbModule, zohoModule: string, list: Array<{ id: string; base: Base }>) {
+  if (env.dry || !list.length) return;
+  await env.db((tx) =>
+    tx.execute(sql`
+      INSERT INTO zoho_sync_links (tenant_id, entity_type, entity_id, zoho_module, status, meta)
+      SELECT ${env.tenantId}::uuid, ${BASE_ENTITY(module)}, x->>'id', ${zohoModule}, 'synced', jsonb_build_object('base', x->'base')
+        FROM jsonb_array_elements(${JSON.stringify(list)}::jsonb) x
+      ON CONFLICT (tenant_id, entity_type, entity_id) DO UPDATE SET meta = EXCLUDED.meta, updated_at = now()
+    `)
+  );
+}
+
 // ── Module definitions ───────────────────────────────────────────────────
 
 type SimpleDef = {
@@ -366,6 +409,59 @@ async function prelinkMeetings(env: Env): Promise<void> {
       `);
     }
   });
+}
+
+/**
+ * Once per switch-on, before anything is sent: remember what Aina holds on
+ * every record Zoho also has, as it stood at the switch-on (a row edited since
+ * is left out, so that edit still goes). Pages of 500, ~60k rows for We Care.
+ */
+async function takeBaseline(env: Env): Promise<void> {
+  const PAGE = 500;
+  const until = env.since.toISOString();
+  const pages = async (table: string, only: SQL = sql`true`) => {
+    const ids = await env.db(async (tx) =>
+      ((await tx.execute(sql`
+        SELECT id FROM ${sql.raw(table)} e
+         WHERE e.tenant_id = ${env.tenantId}::uuid AND e.updated_at <= ${until}::timestamptz AND ${only}
+      `)).rows as Array<{ id: string }>).map((r) => r.id)
+    );
+    return Array.from({ length: Math.ceil(ids.length / PAGE) }, (_, i) => ids.slice(i * PAGE, (i + 1) * PAGE));
+  };
+  const all: Env = { ...env, needed: true };
+  for (const [m, table] of [
+    ["contacts", "investors"],
+    ["leads", "leads"],
+    ["meetings", "review_meetings"],
+    ["tasks", "tasks"],
+    ["brokerage", "equity_brokerage_days"],
+  ] as const) {
+    const def = DEFS[m];
+    for (const ids of await pages(table)) {
+      const rows = await env.db(async (tx) => (await tx.execute(def.select(all, sql`${sql.raw(ALIAS[m])}.id = ANY(${uuidArray(ids)}) AND ${sql.raw(ALIAS[m])}.updated_at <= ${until}::timestamptz`, PAGE))).rows as Row[]);
+      const refs = rows.map((r) => def.refs?.(r) ?? {});
+      await env.ctx.preload(refs.flatMap((x) => x.investors ?? []), refs.flatMap((x) => x.leads ?? []));
+      const list: Array<{ id: string; base: Base }> = [];
+      for (const r of rows) {
+        // Not in Zoho (no id the import left): there is nothing to protect there.
+        if (def.native && !def.native(r)) continue;
+        const mapped = def.skip?.(r) ? null : def.map(r, env.ctx);
+        if (mapped && isMapped(mapped)) list.push({ id: r.id, base: baseOf(mapped) });
+      }
+      await saveBase(env, m, def.zohoModule, list);
+    }
+  }
+  // Imported MF transactions: the date, client and owner (their lines are always compared row by row).
+  for (const ids of await pages("business_entries", sql`e.notes LIKE 'Zoho MFT%'`)) {
+    const rows = await env.db(async (tx) =>
+      (await tx.execute(sql`
+        SELECT e.id, e.business_date::text AS business_date, e.rm_id, e.investor_id
+          FROM business_entries e
+         WHERE e.tenant_id = ${env.tenantId}::uuid AND e.id = ANY(${uuidArray(ids)}) AND e.updated_at <= ${until}::timestamptz`)).rows as Row[]
+    );
+    await env.ctx.preload(rows.map((r) => r.investor_id), []);
+    await saveBase(env, "business", "MF_Transaction", rows.map((r) => ({ id: r.id, base: baseOf({ data: mftHead(r as unknown as EntryRow, env.ctx) }) })));
+  }
 }
 
 const stampCustomId = (table: "investors" | "leads") => async (tx: Tx, tenantId: string, r: Row, zohoId: string) => {
@@ -489,6 +585,14 @@ const DEFS: Record<Exclude<WbModule, "business" | "sip_rejections">, SimpleDef> 
          AND c.created_at >= ${env.since.toISOString()}::timestamptz
        ORDER BY c.updated_at ${ORD(env)}, c.id ${ORD(env)} LIMIT ${limit}`,
     refs: (r) => (r.subject_type === "investor" ? { investors: [r.subject_id] } : { leads: [r.subject_id] }),
+    // The same call already in Zoho (its phone app logs calls by itself): never a second copy.
+    duplicate: async (env, r) => {
+      const who = r.subject_type === "investor" ? env.ctx.contact(r.subject_id) : undefined;
+      const lead = r.subject_type === "lead" ? env.ctx.lead(r.subject_id) : undefined;
+      const at = zDateTime(r.occurred_at);
+      if (!at || (!who && !lead) || who === NEW_ID || lead === NEW_ID) return undefined;
+      return oneId(env, `select id from Calls where Call_Start_Time = ${coqlString(at)} and ${who ? `Who_Id = ${coqlString(who)}` : `What_Id = ${coqlString(lead!)}`} limit 0, 2`);
+    },
     map: (r, ctx) => mapCall(r as unknown as CallRow, ctx),
     label: (r) => r.subject || r.subject_name || "Call",
   },
@@ -539,14 +643,17 @@ type Plan = {
   row: Row;
   mapped: Extract<Mapped, { data: ZohoRecord }>;
   zohoId?: string;
+  /** What Aina held before this change; absent for a record it has no memory of. */
+  base?: Base;
 };
 
-/** The fields of `ours` that Zoho does not already hold. */
-export function diffFields(theirs: ZohoRecord, mapped: Plan["mapped"]): ZohoRecord {
+/** The fields of `ours` that Zoho does not already hold — of those changed in Aina since `base`, when there is one. */
+export function diffFields(theirs: ZohoRecord, mapped: Plan["mapped"], base?: Base): ZohoRecord {
   const out: ZohoRecord = {};
   const createOnly = new Set(mapped.createOnly ?? []);
   for (const [k, v] of Object.entries(mapped.data)) {
     if (createOnly.has(k) || k.startsWith("$") || mapped.subforms?.[k]) continue;
+    if (base && base[k] === print(v)) continue;
     const same = mapped.same?.[k];
     if (same ? same(theirs, v) : sameValue(k, theirs[k], v)) continue;
     out[k] = v;
@@ -594,7 +701,7 @@ async function execute(
       outcomes.push({ module, entityId: p.entityId, label: p.label, action: "error", zohoId: p.zohoId, reason: "Not found in Zoho (deleted there?)" });
       continue;
     }
-    const diff = diffFields(t, p.mapped);
+    const diff = diffFields(t, p.mapped, p.base);
     if (!Object.keys(diff).length) outcomes.push({ module, entityId: p.entityId, label: p.label, action: "unchanged", zohoId: p.zohoId });
     else toUpdate.push({ plan: p, payload: { id: p.zohoId, ...diff } });
   }
@@ -647,6 +754,8 @@ async function execute(
   // A created record's Zoho id is saved at once, in its own transaction, so a
   // later failure in the tick can never make it be created twice.
   await saveOutcomes(env, module, zohoModule, outcomes);
+  const went = new Set(outcomes.filter((o) => o.action === "create" || o.action === "update" || o.action === "unchanged").map((o) => o.entityId));
+  await saveBase(env, module, zohoModule, plans.filter((p) => went.has(p.entityId)).map((p) => ({ id: p.entityId, base: baseOf(p.mapped) })));
   if (opts.stamp && created.length) {
     await env.db(async (tx) => {
       for (const c of created) await opts.stamp!(tx, env.tenantId, c.plan.row, c.id);
@@ -694,6 +803,7 @@ async function processSimple(env: Env, def: SimpleDef, rows: Row[]): Promise<voi
   if (def.key === "contacts" || def.key === "leads") await env.ctx.preload(inv, lds);
   else await ensureParties(env, inv, lds);
   const links = await loadLinks(env, def.key, rows.map((r) => r.id));
+  const bases = await loadBase(env, def.key, rows.map((r) => r.id));
   const early: Outcome[] = [];
   const plans: Plan[] = [];
   for (const r of rows) {
@@ -733,7 +843,7 @@ async function processSimple(env: Env, def: SimpleDef, rows: Row[]): Promise<voi
         continue;
       }
     }
-    plans.push({ entityId: r.id, label, row: r, mapped, zohoId });
+    plans.push({ entityId: r.id, label, row: r, mapped, zohoId, base: bases.get(r.id) });
   }
   await saveOutcomes(env, def.key, def.zohoModule, early);
   env.out.push(...early);
@@ -808,6 +918,7 @@ async function processBusiness(env: Env, rows: Row[]): Promise<void> {
   await ensureParties(env, rows.filter((r) => r.status !== "cancelled").map((r) => r.investor_id), []);
   const mainOf = (list: Row[]) => list.find((e) => e.product_type === "mutual_fund") ?? [...list].sort((a, b) => a.id.localeCompare(b.id))[0];
   const links = await loadLinks(env, "business", [...groups.values()].map((l) => mainOf(l).id));
+  const bases = await loadBase(env, "business", [...groups.values()].map((l) => mainOf(l).id));
   const early: Outcome[] = [];
   const plans: Plan[] = [];
   for (const [key, list] of groups) {
@@ -841,7 +952,7 @@ async function processBusiness(env: Env, rows: Row[]): Promise<void> {
       }
       zohoId = found;
     }
-    plans.push({ entityId: main.id, label, row: main, mapped, zohoId });
+    plans.push({ entityId: main.id, label, row: main, mapped, zohoId, base: bases.get(main.id) });
   }
   await saveOutcomes(env, "business", "MF_Transaction", early);
   env.out.push(...early);
@@ -850,6 +961,7 @@ async function processBusiness(env: Env, rows: Row[]): Promise<void> {
 
 // ── SIP rejections → SIP Reject + its "SIP Rejection Details" rows ───────
 
+/** The imported ones, and those a person recorded since the switch-on — a registrar import's carry a key of their own and stay here. */
 function rejectionSelect(env: Env, where: SQL, limit: number): SQL {
   return sql`
     SELECT s.id, s.investor_id, i.name AS client_name, s.rejection_date::text AS rejection_date, s.rejection_amount,
@@ -858,7 +970,7 @@ function rejectionSelect(env: Env, where: SQL, limit: number): SQL {
       FROM sip_rejections s
       LEFT JOIN investors i ON i.id = s.investor_id AND i.tenant_id = s.tenant_id
      WHERE s.tenant_id = ${env.tenantId}::uuid AND ${where}
-       AND (s.dedup_key LIKE 'zoho-sr:%' OR s.created_at >= ${env.since.toISOString()}::timestamptz)
+       AND (s.dedup_key LIKE 'zoho-sr:%' OR (s.dedup_key IS NULL AND s.created_at >= ${env.since.toISOString()}::timestamptz))
      ORDER BY s.updated_at ${ORD(env)}, s.id ${ORD(env)} LIMIT ${limit}`;
 }
 
@@ -940,8 +1052,9 @@ async function processRejections(env: Env, rows: Row[]): Promise<void> {
           details.find((d) => (mine.Scheme_Name ? d.Scheme_Name?.id === mine.Scheme_Name.id : true) && Math.abs((Number(d.Amount) || 0) - (mine.Amount ?? 0)) < 0.5);
         if (own) {
           meta.set(r.id, { group, detailId: String(own.id) });
-          const same = norm(own.Status) === norm(mine.Status);
-          await write(r, label, parentId, [...keep(details.filter((d) => d !== own)), { id: String(own.id), Status: mine.Status }], same ? "unchanged" : "update");
+          const status = mine.Status ?? "Purchase not done";
+          const same = norm(own.Status) === norm(status) || (!mine.Status && !norm(own.Status));
+          await write(r, label, parentId, [...keep(details.filter((d) => d !== own)), { id: String(own.id), Status: status }], same ? "unchanged" : "update");
         } else if (!imported) {
           await write(r, label, parentId, [...keep(details), mine], "update");
         } else {
@@ -1059,6 +1172,10 @@ export async function runWriteback(tenantId: string, conn: ZohoConnection, db: R
   const cursors: Record<string, string> = {};
   try {
     env = await makeEnv(tenantId, conn, cfg, db, false);
+    if (cfg.cursors.baseline !== cfg.since) {
+      await takeBaseline(env);
+      await db((tx) => saveCursor(tx, tenantId, "baseline", cfg.since ?? ""));
+    }
     if (moduleOn(cfg, "meetings") && cfg.cursors.meetingsPaired !== cfg.since) {
       await prelinkMeetings(env);
       cursors.meetingsPaired = cfg.since ?? "";

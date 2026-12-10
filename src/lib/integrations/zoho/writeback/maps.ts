@@ -680,6 +680,10 @@ const PLATFORM_TO_ZOHO: Array<[RegExp, string]> = [
 /** Products We Care keeps in MF Transaction. */
 export const MFT_PRODUCTS = ["mutual_fund", "sif", "pms", "aif"];
 
+/** The part of an MF Transaction an edit in Aina may change on the record itself. */
+export const mftHead = (e: Pick<EntryRow, "business_date" | "investor_id" | "rm_id">, ctx: MapCtx): ZohoRecord =>
+  compact({ Date_MF: zDate(e.business_date), Client_Name_MF: ref(ctx.contact(e.investor_id)), Owner: ref(ctx.user(e.rm_id)) });
+
 export function mapMft(entries: EntryRow[], lines: EntryLineRow[], ctx: MapCtx): Mapped {
   const main = entries.find((e) => e.product_type === "mutual_fund") ?? entries[0];
   if (!main) return { skip: "No entry" };
@@ -696,12 +700,10 @@ export function mapMft(entries: EntryRow[], lines: EntryLineRow[], ctx: MapCtx):
   ].filter(Boolean).join("\n");
   return {
     data: compact({
-      Date_MF: zDate(main.business_date),
-      Client_Name_MF: ref(ctx.contact(main.investor_id)),
+      ...mftHead(main, ctx),
       Transaction_Type: physical ? "Physical" : platform ? "Online" : undefined,
       Transact_Through: through,
       Remarks: longText(remarks),
-      Owner: ref(ctx.user(main.rm_id)),
       SIP_and_SIP_Stop_C: sub.sip,
       Purchase_and_Redempti_01: sub.purchase,
     }),
@@ -728,12 +730,12 @@ export type RejectionRow = {
 
 export const purchaseDone = (status: string) => status === "recovered" || status === "reprocessed";
 
-/** One rejected debit → a SIP Rejection Details row. */
+/** One rejected debit → a SIP Rejection Details row. The firm leaves its status blank until the purchase is done. */
 export function rejectionDetail(r: RejectionRow, ctx: MapCtx): ZohoRecord {
   return compact({
     Scheme_Name: ref(ctx.scheme([r.scheme_name])),
     Amount: zNum(r.rejection_amount),
-    Status: purchaseDone(r.recovery_status) ? "Purchase done" : "Purchase not done",
+    Status: purchaseDone(r.recovery_status) ? "Purchase done" : undefined,
   });
 }
 

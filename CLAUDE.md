@@ -2701,6 +2701,16 @@ push (`sync.ts`), which would double every client.
   are never sent, nothing is ever deleted in Zoho. Registrar imports, nightly
   jobs and automatic reminder tasks are not sent. A client an entry needs and
   Zoho lacks is created first (`ensureParties`).
+- **Only the fields that person changed.** The first tick after the switch-on
+  remembers what Aina held on every imported record (`takeBaseline`, links with
+  `entity_type` `base_<module>`), and each send refreshes it. A field Aina
+  already held differently (an imported meeting's venue, a family address) is
+  never pushed because something else on the record was edited. Before the
+  switch-on there is no memory, so the preview shows every difference.
+- **SIP rejections**: the firm leaves the status blank until the purchase is
+  done, so only "Purchase done" is written. A registrar import's rejection (it
+  carries a `dedup_key`) stays in Aina. A **call** is looked up by client and
+  time first: Zoho's phone app logs calls by itself.
 - **Subforms** (`mergeSubform`): the list read never returns their rows (use
   `getFullRecord`), a row left out is KEPT, `_delete: null` removes one, and
   `[]` deletes them all — never send it.
