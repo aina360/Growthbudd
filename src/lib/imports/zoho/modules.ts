@@ -64,7 +64,7 @@ const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Zoho Lead Status → the CRM's lead stage. Product names typed into the
  *  status (Motor, Health …) and blanks are "new"; the Zoho text is kept. */
-const LEAD_STAGE: Record<string, string> = {
+export const LEAD_STAGE: Record<string, string> = {
   "call done": "call_done",
   "meeting done": "meeting_done",
   "documents pending": "documents_pending",
@@ -209,7 +209,7 @@ export function mapLead(r: ZohoRecord): MappedLead {
 /** Zoho's five bands → the CRM's four. Never riskier than Zoho said: a band
  *  between two rounds DOWN (Moderately Conservative → Conservative,
  *  Moderately Aggressive → Moderate). Zoho's own band is kept in the remarks. */
-const RISK_BAND: Record<string, "conservative" | "moderate" | "aggressive"> = {
+export const RISK_BAND: Record<string, "conservative" | "moderate" | "aggressive"> = {
   conservative: "conservative",
   "moderately conservative": "conservative",
   moderate: "moderate",
@@ -271,7 +271,7 @@ export function mapRiskProfile(r: ZohoRecord): MappedRiskProfile {
 
 // ── Task Tracker ─────────────────────────────────────────────────────────
 
-const TASK_STATUS: Record<string, "open" | "in_progress" | "completed" | "cancelled"> = {
+export const TASK_STATUS: Record<string, "open" | "in_progress" | "completed" | "cancelled"> = {
   started: "in_progress",
   "in process": "in_progress",
   "link sent": "in_progress",

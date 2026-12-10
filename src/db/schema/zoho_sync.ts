@@ -1,4 +1,4 @@
-import { bigint, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 
 /**
@@ -25,8 +25,13 @@ export const zohoSyncLinks = pgTable(
     zohoModule: text("zoho_module").notNull(),
     /** The Zoho record id, once the first successful upsert returns it. */
     zohoId: text("zoho_id"),
-    status: text("status", { enum: ["pending", "synced", "error"] }).default("pending").notNull(),
+    /** "skipped": the write-back chose not to send it (see last_error for why). */
+    status: text("status", { enum: ["pending", "synced", "error", "skipped"] }).default("pending").notNull(),
     lastError: text("last_error"),
+    /** Failed pushes in a row — the write-back's retry back-off (0337). */
+    attempts: integer("attempts").notNull().default(0),
+    /** What a later push needs (write-back: last payload sent, a subform row id). */
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -52,6 +57,11 @@ export const zohoSyncState = pgTable(
      * modules (investor, lead) keep using last_outbox_id above.
      */
     moduleCursors: jsonb("module_cursors").$type<Record<string, string>>().notNull().default({}),
+    /**
+     * The firm-specific write-back (lib/integrations/zoho/writeback, 0337):
+     * switch, start date, modules, its own cursors and lease.
+     */
+    writeback: jsonb("writeback").$type<Record<string, unknown>>().notNull().default({}),
     ...timestamps,
   },
   (t) => ({

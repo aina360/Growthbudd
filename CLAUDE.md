@@ -2685,6 +2685,29 @@ claude.ai artifact (it then uses the artifact's own database), so keep both
 paths working when editing it. Its jsPDF script is pinned with an integrity
 hash — change the version and the hash together.
 
+## Zoho write-back (a firm moving off Zoho)
+
+`lib/integrations/zoho/writeback/` (migration 0337, 2026-12-10) copies every
+entry a person makes in Aina to the SAME record in the firm's own Zoho modules,
+so nothing is keyed twice during the changeover. Written for We Care Freedom
+Wealth's Zoho field names; it needs the `zohoWriteBack` feature flag AND the
+switch on Settings → Integrations → Zoho. A flagged firm never runs the generic
+push (`sync.ts`), which would double every client.
+
+- **Which record**: the saved link, else the Zoho id the import left, else a
+  lookup. Made in Aina after the switch-on (`since`) → created, after a PAN /
+  mobile-and-name check; older and not found → "Not sent", with the reason.
+- **Only what a person did** and only what differs: Zoho is read first, blanks
+  are never sent, nothing is ever deleted in Zoho. Registrar imports, nightly
+  jobs and automatic reminder tasks are not sent. A client an entry needs and
+  Zoho lacks is created first (`ensureParties`).
+- **Subforms** (`mergeSubform`): the list read never returns their rows (use
+  `getFullRecord`), a row left out is KEPT, `_delete: null` removes one, and
+  `[]` deletes them all — never send it.
+- Writes carry `trigger: []` so Zoho's own automations stay quiet. If Zoho does
+  not answer, the tick stops without moving a cursor or marking anything failed.
+- Tested against a fake Zoho in `tests/zoho-writeback.test.ts` (DB-backed).
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |
