@@ -539,7 +539,7 @@ the client page's Overview tab.
 
 ## A lead's PAN (2026-12-10)
 
-`leads.pan` (always existed, indexed) is now typed on New lead (under "Add full details") and shown / edited as **PAN** under Lead
+`leads.pan` (always existed, indexed) is now typed on New lead (always visible, right after Email — not under "Add full details") and shown / edited as **PAN** under Lead
 details. Optional, but one that is typed must be a real PAN (`lib/leads/pan-field.ts`, used by the form, the edit panel and both
 APIs — `normalizePan` alone turned a typo into "no PAN" silently). Blank clears it. Convert uses the PAN typed in the dialog, else the
 one on the lead (`/api/leads/[id]/convert`); the lead page's dialog starts with it. The Leads board does not carry the PAN, so its

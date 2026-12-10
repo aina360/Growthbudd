@@ -277,6 +277,20 @@ export default function NewLeadPage() {
           setValue={(v) => set("email", v)}
           type="email"
         />
+        <label className="block">
+          <div className="text-xs font-medium mb-1">PAN <span className="text-muted-foreground font-normal">(optional)</span></div>
+          <input
+            value={form.pan}
+            onChange={(e) => set("pan", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
+            placeholder="ABCDE1234F"
+            maxLength={10}
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="input-base font-mono tracking-wide"
+            aria-invalid={panProblem(form.pan) ? true : undefined}
+          />
+          {panProblem(form.pan) && form.pan.length === 10 && <div className="text-xs text-rose-600 mt-1">{panProblem(form.pan)}</div>}
+        </label>
 
         {/* Already a client — another product is an opportunity on their
             record, not a new lead (a lead would duplicate the person and fail
@@ -367,20 +381,6 @@ export default function NewLeadPage() {
         )}
 
         <div className={showAll ? "contents" : "hidden"}>
-          <label className="block">
-            <div className="text-xs font-medium mb-1">PAN <span className="text-muted-foreground font-normal">(optional)</span></div>
-            <input
-              value={form.pan}
-              onChange={(e) => set("pan", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
-              placeholder="ABCDE1234F"
-              maxLength={10}
-              autoCapitalize="characters"
-              spellCheck={false}
-              className="input-base font-mono tracking-wide"
-              aria-invalid={panProblem(form.pan) ? true : undefined}
-            />
-            {panProblem(form.pan) && form.pan.length === 10 && <div className="text-xs text-rose-600 mt-1">{panProblem(form.pan)}</div>}
-          </label>
           <Row label="City" value={form.city} setValue={(v) => set("city", v)} />
         </div>
 
