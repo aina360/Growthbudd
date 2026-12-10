@@ -65,6 +65,7 @@ import {
 } from "@/lib/insurance/extra-fields";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { ExtractionTimeline } from "@/components/insurance/ExtractionTimeline";
+import { AiDocumentConsentDialog } from "@/components/ai/AiDocumentConsentDialog";
 import {
   removeMemberCovers, renameMemberCovers, splitCoverLines, splitOptionalCovers,
 } from "@/lib/insurance/member-covers";
@@ -233,6 +234,16 @@ function NewInsuranceForm() {
   // ── AI auto-fill state ──────────────────────────────────────────────────
   const fileRef = useRef<HTMLInputElement>(null);
   const [extracting, setExtracting] = useState(false);
+  // The AI reader sends the document as uploaded, so it is asked for first
+  // (NDA clause 4.7): null = not known yet, then whatever GET /api/insurance/extract says.
+  const [aiReader, setAiReader] = useState<boolean | null>(null);
+  const [consentFor, setConsentFor] = useState<File | null>(null);
+  useEffect(() => {
+    fetch("/api/insurance/extract", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setAiReader(j?.ai === true))
+      .catch(() => setAiReader(false));
+  }, []);
   const [progress, setProgress] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [extractMsg, setExtractMsg] = useState<{
@@ -557,7 +568,7 @@ function NewInsuranceForm() {
     }));
   }
 
-  async function onFile(file: File) {
+  function onFile(file: File) {
     setErr(null);
     setExtractMsg(null);
     const okType = ["application/pdf", "image/jpeg", "image/jpg", "image/png"].includes(file.type);
@@ -569,6 +580,16 @@ function NewInsuranceForm() {
       setErr("File too large — maximum is 25MB.");
       return;
     }
+    // Ask before the AI reader gets the document. When it is not known yet the
+    // upload goes without the confirmation and the server answers 428 if needed.
+    if (aiReader) {
+      setConsentFor(file);
+      return;
+    }
+    void extractFile(file, false);
+  }
+
+  async function extractFile(file: File, aiConfirmed: boolean) {
     setExtracting(true);
     setProgress(5);
     // Staged progress — the extract is one opaque request, so ease toward 90%
@@ -579,8 +600,14 @@ function NewInsuranceForm() {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      if (aiConfirmed) fd.append("aiConfirmed", "1");
       const res = await fetch("/api/insurance/extract", { method: "POST", body: fd });
       const j = await res.json();
+      if (res.status === 428 && j?.needsConfirm) {
+        setAiReader(true);
+        setConsentFor(file);
+        return;
+      }
       if (!res.ok) {
         setErr(j.error ?? `Extraction failed (${res.status}).`);
         return;
@@ -868,6 +895,16 @@ function NewInsuranceForm() {
             if (f) onFile(f);
           }}
         >
+          <AiDocumentConsentDialog
+            open={consentFor !== null}
+            fileName={consentFor?.name}
+            onCancel={() => setConsentFor(null)}
+            onConfirm={() => {
+              const f = consentFor;
+              setConsentFor(null);
+              if (f) void extractFile(f, true);
+            }}
+          />
           <input
             ref={fileRef}
             type="file"
@@ -893,6 +930,7 @@ function NewInsuranceForm() {
                 </div>
                 <div className="flex items-center gap-1 text-2xs text-muted-foreground/80">
                   <Lock className="size-3" /> Reviewed before saving · the file isn’t stored.
+                  {aiReader && " · Read by our AI service provider only after you confirm."}
                 </div>
               </>
             )}

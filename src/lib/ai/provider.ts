@@ -19,7 +19,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { pool } from "@/db/client";
 import { currentTenant } from "@/lib/tenant-context";
 import { AiDisabledError, aiEnabledFor } from "./firm-switch";
-import { createPseudonymiser, hideInRequest, revealInResponse } from "./pseudonymise";
+import { createPseudonymiser, hideInRequest, registerFields, registerName, revealInResponse } from "./pseudonymise";
 import { encrypt, decrypt } from "@/lib/crypto";
 
 export type AiProvider = "anthropic" | "google" | "openai";
@@ -193,6 +193,14 @@ type CreateParams = {
    * which prevents the truncated/fenced output that broke our JSON.parse callers.
    */
   responseFormat?: "json";
+  /**
+   * Client identifiers the caller read from the record, masked wherever they
+   * appear in the prompt (lib/ai/pseudonymise.ts): `names` — the client(s)
+   * the request is about (each word of the name too); `fields` — rows or
+   * objects whose name / address / folio / account fields are masked. Never
+   * sent to the provider.
+   */
+  mask?: { names?: Array<string | null | undefined>; fields?: unknown };
 };
 
 type AiResponse = { content: Array<{ type: "text"; text: string }> };
@@ -208,15 +216,20 @@ export function aiMessagesClient() {
 
 /**
  * Every AI call goes through here (DPDP): a firm that switched AI off is
- * refused (lib/ai/firm-switch.ts, by the firm in context), and PAN, Aadhaar,
- * phone and email in the prompt are replaced with placeholders before it
- * leaves the CRM, then put back in the answer (lib/ai/pseudonymise.ts).
+ * refused (lib/ai/firm-switch.ts, by the firm in context), and client
+ * identifiers in the prompt — PAN, Aadhaar, phone, email, folio and account
+ * numbers by their shape, and the names / addresses the caller passes in
+ * `mask` — are replaced with placeholders before it leaves the CRM, then put
+ * back in the answer (lib/ai/pseudonymise.ts).
  */
 async function guardedCreate(input: CreateParams): Promise<AiResponse> {
   const tenantId = currentTenant();
   if (tenantId && !(await aiEnabledFor(tenantId))) throw new AiDisabledError();
   const ps = createPseudonymiser();
-  const res = await rawCreate(hideInRequest(input, ps));
+  const { mask, ...params } = input;
+  for (const name of mask?.names ?? []) registerName(ps, name);
+  if (mask?.fields != null) registerFields(mask.fields, ps);
+  const res = await rawCreate(hideInRequest(params, ps));
   return revealInResponse(res, ps);
 }
 

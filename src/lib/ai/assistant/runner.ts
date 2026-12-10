@@ -18,6 +18,8 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { loadAiConfig } from "@/lib/ai/provider";
 import { firmSnapshot } from "@/lib/ai/firm-snapshot";
+import { AiDisabledError, aiEnabledFor } from "@/lib/ai/firm-switch";
+import { createPseudonymiser, hideInRequest, registerFields, revealInResponse } from "@/lib/ai/pseudonymise";
 import { buildSystemPrompt } from "./instructions";
 import { ANTHROPIC_TOOLS, ctxSession, runAssistantTool, type AssistantCtx } from "./tools";
 
@@ -45,6 +47,14 @@ export async function runAssistant(opts: {
   if (cfg.provider !== "anthropic" || !cfg.apiKey) {
     throw new Error("assistant: not anthropic");
   }
+  // This loop calls the SDK itself (it needs tools), so it applies the two
+  // rules lib/ai/provider.ts applies to every other call: the firm's AI switch,
+  // and no client identifier leaves the CRM (the snapshot's and every tool
+  // result's names, folios, accounts … become placeholders, put back in the answer).
+  if (!(await aiEnabledFor(opts.ctx.tenantId))) throw new AiDisabledError();
+  const ps = createPseudonymiser();
+  type HideReq = Parameters<typeof hideInRequest>[0];
+  type RevealRes = Parameters<typeof revealInResponse>[0];
   const client = new Anthropic({ apiKey: cfg.apiKey });
   // Try the reasoning model first; if it errors (e.g. the key/org can't access
   // that model, or an overload), degrade to the fast model rather than falling
@@ -55,7 +65,9 @@ export async function runAssistant(opts: {
     let lastErr: any;
     for (const model of modelChain) {
       try {
-        return await client.messages.create({ ...params, model } as any);
+        const hidden = hideInRequest(params as unknown as HideReq, ps) as unknown as typeof params;
+        const res = await client.messages.create({ ...hidden, model });
+        return revealInResponse(res as unknown as RevealRes, ps) as unknown as Anthropic.Message;
       } catch (e: any) {
         lastErr = e;
         console.error(`[assistant] model ${model} failed (status=${e?.status ?? "?"}): ${e?.message ?? e}`);
@@ -74,6 +86,7 @@ export async function runAssistant(opts: {
     { userId: opts.ctx.userId, branchId: opts.ctx.branchId ?? undefined, roles: opts.ctx.roles }
   );
 
+  registerFields(snapshot, ps);
   const system = buildSystemPrompt({
     userName: opts.userName,
     firmName,
@@ -115,6 +128,7 @@ export async function runAssistant(opts: {
     for (const tu of toolUses) {
       toolsUsed.push(tu.name);
       const out = await runAssistantTool(opts.ctx, tu.name, tu.input);
+      registerFields(out, ps);
       results.push({
         type: "tool_result",
         tool_use_id: tu.id,
