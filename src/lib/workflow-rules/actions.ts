@@ -94,6 +94,14 @@ export async function executeAction(action: Action, ctx: ActionContext): Promise
 // Comms (delegate to existing comms pipeline via dynamic import)
 // ---------------------------------------------------------------------------
 
+/** Why a send was skipped, in words the run history can show: the code and the pipeline's own sentence. */
+function skipDetail(skipped: { reason: string; detail?: string } | undefined): string | undefined {
+  if (!skipped) return undefined;
+  const why = (skipped.detail ?? "").trim();
+  if (!why) return skipped.reason;
+  return `${skipped.reason}: ${why.length > 240 ? `${why.slice(0, 240)}…` : why}`;
+}
+
 type CommChannel = "email" | "whatsapp" | "sms";
 type ResolvedTarget =
   | { ok: true; recipient: string; investorId?: string; leadId?: string; extraVars: Record<string, string> }
@@ -372,7 +380,7 @@ async function runSendEmail(config: Record<string, unknown>, ctx: ActionContext)
       leadId: target.leadId,
       actorUserId,
     });
-    return { type: "send_email", status: res.status === "skipped" ? "skipped" : "succeeded", externalId: res.externalId, detail: res.skipped?.reason };
+    return { type: "send_email", status: res.status === "skipped" ? "skipped" : "succeeded", externalId: res.externalId, detail: skipDetail(res.skipped) };
   } catch (e: any) {
     return { type: "send_email", status: "failed", error: e?.message ?? String(e) };
   }
@@ -393,7 +401,7 @@ async function runSendWhatsApp(config: Record<string, unknown>, ctx: ActionConte
       investorId: target.investorId,
       leadId: target.leadId,
     });
-    return { type: "send_whatsapp", status: res.status === "skipped" ? "skipped" : "succeeded", externalId: res.externalId, detail: res.skipped?.reason };
+    return { type: "send_whatsapp", status: res.status === "skipped" ? "skipped" : "succeeded", externalId: res.externalId, detail: skipDetail(res.skipped) };
   } catch (e: any) {
     return { type: "send_whatsapp", status: "failed", error: e?.message ?? String(e) };
   }
@@ -414,7 +422,7 @@ async function runSendSms(config: Record<string, unknown>, ctx: ActionContext): 
       investorId: target.investorId,
       leadId: target.leadId,
     });
-    return { type: "send_sms", status: res.status === "skipped" ? "skipped" : "succeeded", externalId: res.externalId, detail: res.skipped?.reason };
+    return { type: "send_sms", status: res.status === "skipped" ? "skipped" : "succeeded", externalId: res.externalId, detail: skipDetail(res.skipped) };
   } catch (e: any) {
     return { type: "send_sms", status: "failed", error: e?.message ?? String(e) };
   }
