@@ -27,6 +27,7 @@ async function main() {
     }
     for (const t of r.changed) console.log(`  ${dry ? "would change" : "changed"}: ${t}`);
     for (const t of r.other) console.log(`  bespoke policy, untouched: ${t}`);
+    for (const t of r.ineligible) console.log(`  tenant_id nullable / no FK to tenants, untouched: ${t}`);
     for (const f of r.failed) console.error(`  FAILED ${f.table}: ${f.error}`);
     process.exit(r.failed.length ? 1 : 0);
   } finally {

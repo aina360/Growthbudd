@@ -14,6 +14,8 @@ export type NormalizeResult = {
   changed: string[];
   alreadyDone: number;
   other: string[];
+  /** tenant_id nullable or without a foreign key to tenants: the new shape could show an admin different rows */
+  ineligible: string[];
   failed: Array<{ table: string; error: string }>;
 };
 
@@ -25,7 +27,7 @@ export async function normalizeTenantPolicies(
 ): Promise<NormalizeResult> {
   const log = opts.log ?? (() => {});
   const toNew = !opts.revert;
-  const out: NormalizeResult = { available: true, changed: [], alreadyDone: 0, other: [], failed: [] };
+  const out: NormalizeResult = { available: true, changed: [], alreadyDone: 0, other: [], ineligible: [], failed: [] };
 
   const has = await client.query(
     "SELECT to_regprocedure('app_set_tenant_policy(regclass,boolean)') IS NOT NULL AS ok"
@@ -52,6 +54,13 @@ export async function normalizeTenantPolicies(
       out.other.push(t);
       continue;
     }
+    if (toNew) {
+      const ok = (await client.query("SELECT app_tenant_policy_eligible($1::regclass) AS ok", [t])).rows[0]?.ok;
+      if (!ok) {
+        out.ineligible.push(t);
+        continue;
+      }
+    }
     if (opts.dry) {
       out.changed.push(t);
       continue;
@@ -76,7 +85,8 @@ export async function normalizeTenantPolicies(
   await client.query("RESET lock_timeout").catch(() => {});
   log(
     `[rls] tenant policies → ${to}: ${out.changed.length} ${opts.dry ? "would change" : "changed"}, ` +
-      `${out.alreadyDone} already ${to}, ${out.other.length} bespoke (left alone), ${out.failed.length} failed`
+      `${out.alreadyDone} already ${to}, ${out.other.length} bespoke + ${out.ineligible.length} without NOT NULL/FK tenant_id (left alone), ` +
+      `${out.failed.length} failed`
   );
   return out;
 }

@@ -80,15 +80,21 @@ try {
     if (has.rows[0]?.ok && process.env.CHECK_RLS_SHAPE !== "0") {
       const shapes = (
         await pool.query(
-          "SELECT t::text AS t, app_tenant_policy_shape(t) AS shape FROM app_tenant_policy_tables() t"
+          "SELECT t::text AS t, app_tenant_policy_shape(t) AS shape, app_tenant_policy_eligible(t) AS eligible " +
+            "FROM app_tenant_policy_tables() t"
         )
       ).rows;
-      const old = shapes.filter((s) => s.shape === "old");
+      // 'old' + not eligible = tenant_id is nullable or has no FK to tenants, so the rewrite could change
+      // what a platform admin sees; the converter leaves those alone on purpose.
+      const old = shapes.filter((s) => s.shape === "old" && s.eligible);
+      const keptOld = shapes.filter((s) => s.shape === "old" && !s.eligible);
       const other = shapes.filter((s) => s.shape === "other");
       console.log(
         `[check-rls] policy shape: ${shapes.filter((s) => s.shape === "new").length} index-friendly, ` +
-          `${other.length} bespoke, ${old.length} still on the old shape`
+          `${other.length} bespoke, ${keptOld.length} old-by-design (tenant_id nullable / no FK to tenants), ` +
+          `${old.length} still to convert`
       );
+      for (const s of keptOld) console.log(`[check-rls]   old-by-design: ${s.t}`);
       if (old.length > 0) {
         console.error(
           "[check-rls] ✗ these tables still use the index-friendly-blocking policy (run `npm run migrate:all`, " +

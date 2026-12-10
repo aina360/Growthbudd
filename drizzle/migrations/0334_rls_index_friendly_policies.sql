@@ -57,6 +57,25 @@ BEGIN
 END
 $$;
 
+-- Is the new shape guaranteed to show a platform admin EXACTLY the rows the old one did? The old shape
+-- let an admin see every row, even one whose tenant_id is NULL or names a firm that no longer exists;
+-- the new shape lists the ids in `tenants`. They are identical only when tenant_id is NOT NULL and has
+-- a foreign key to tenants(id). A table that does not qualify is left on the old shape and reported.
+CREATE OR REPLACE FUNCTION app_tenant_policy_eligible(p_table regclass) RETURNS boolean
+LANGUAGE sql STABLE AS
+$$
+  SELECT COALESCE((
+    SELECT a.attnotnull AND EXISTS (
+      SELECT 1 FROM pg_constraint c
+      WHERE c.conrelid = p_table AND c.contype = 'f'
+        AND c.confrelid = 'public.tenants'::regclass
+        AND c.conkey = ARRAY[a.attnum]::int2[]
+    )
+    FROM pg_attribute a
+    WHERE a.attrelid = p_table AND a.attname = 'tenant_id' AND NOT a.attisdropped
+  ), false)
+$$;
+
 -- Move ONE table to the new (p_new = true) or back to the old shape. Returns whether it changed.
 -- Needs the table owner (the migrate role); the app role cannot run it.
 CREATE OR REPLACE FUNCTION app_set_tenant_policy(p_table regclass, p_new boolean) RETURNS boolean
@@ -67,6 +86,9 @@ DECLARE
   expr text;
 BEGIN
   IF p_new AND shape = 'old' THEN
+    IF NOT app_tenant_policy_eligible(p_table) THEN
+      RETURN false;
+    END IF;
     expr := 'tenant_id = ANY (CASE WHEN app_is_platform_admin() THEN ARRAY(SELECT t.id FROM public.tenants t) ELSE ARRAY[app_tenant_id()] END)';
   ELSIF NOT p_new AND shape = 'new' THEN
     expr := 'tenant_id = app_tenant_id() OR app_is_platform_admin()';
