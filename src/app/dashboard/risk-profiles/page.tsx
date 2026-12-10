@@ -1,7 +1,7 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
-import { ShieldCheck, AlertTriangle, Plus, ArrowRight, Search, X } from "lucide-react";
+import { ShieldCheck, AlertTriangle, Plus, ArrowRight, Search, X, Link2 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny, can } from "@/lib/auth/rbac";
@@ -175,6 +175,11 @@ export default async function RiskProfilesPage({
           <ExportButton module="risk-profiles" />
           {canManage && <BulkAssignByAge initialBands={data.bands} />}
           {canManage && <UploadRiskProfileButton />}
+          {canManage && (
+            <Link href="/dashboard/risk-profiles/general-link" className="btn-secondary">
+              <Link2 className="size-4" /> General link
+            </Link>
+          )}
           <Link href="/dashboard/risk-profiles/new" className="btn-primary">
             <Plus className="size-4" /> New Risk Profile
           </Link>

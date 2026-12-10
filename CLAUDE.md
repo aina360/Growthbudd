@@ -611,6 +611,23 @@ the screens above as they were. Code `lib/investors/referral-details.ts`, `refer
 - **PANs are masked** (`displayPan`) and withheld from anyone whose licence hides PAN or phone; `loadPeopleDetails` returns
   nothing for a person the viewer cannot open. A minor's stored key is never a PAN.
 
+## A general risk-profile link for any client (2026-12-10)
+
+Risk Profiles → **General link** (`/dashboard/risk-profiles/general-link`, `risk_profile.manage`) gives the firm ONE link, `/rp/<token>`
+(`tenants.risk_form_token` / `risk_form_enabled`, migration 0338; switch off or replace it as the complaint link), to send to any
+client. It is only a front door (`lib/risk-profile/general-link.ts`, `POST /api/public/risk-profile/general`, `GeneralRiskLookup`): the client
+types the PAN **and** mobile the firm holds; when both belong to one live client (a merged PAN follows the merge; phone, alternate or WhatsApp
+number) they are handed that client's own 1-day single-use `/r/<token>` questionnaire — the same page, scoring, email code and write-back as a
+link sent from their record. So the answers update the EXISTING record: a first profile for a client with none, a re-profile (version + 1, the old
+response kept in `risk_profile_responses`) for one who has. Nothing is saved at the front door.
+
+- A PAN alone is not a secret: wrong pairs are budgeted per PAN (8 / hour) and per address (20 / hour) and a blocked caller is told to wait; the link
+  itself is capped at 600 lookups an hour (a firm sends it to its whole book). Honeypot as the other public forms. Audited `risk_profile.general_link_opened`
+  (mode only, never the PAN / mobile).
+- A minor is never profiled here (their profile is the guardian's); a non-client is "not found" — leads keep their own per-lead link.
+- `/rp/` is in `PUBLIC_PATH_PREFIXES` and `robots.ts`. The front door shows the privacy-notice link; consent is not ticked because it only finds a record the
+  firm already holds.
+
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
 Akshar Invest. The Leads board AND list show the **Owner / Admin** the Tasks module's "By team member" card

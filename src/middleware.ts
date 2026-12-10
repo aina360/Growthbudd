@@ -103,6 +103,10 @@ const PUBLIC_PATH_PREFIXES = [
   "/privacy/",
   "/preview/",
   "/r/",
+  // /rp/* — the firm's general risk-profile link (any client types PAN + mobile and
+  // is sent on to their own /r/ questionnaire). The per-firm random token only
+  // names the firm; /api/public/risk-profile/general is rate-limited and honeypotted.
+  "/rp/",
   "/lc/",
   "/d/",
   "/p/",
