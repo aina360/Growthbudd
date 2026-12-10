@@ -13,6 +13,7 @@
  * `tx` is already RLS-scoped, so device reads/writes can't cross tenants.
  */
 
+import { pushSafeData, pushSafeText } from "@/lib/push/scrub";
 import { sql } from "drizzle-orm";
 import { boundUuidArray } from "@/lib/sql/bound-array";
 import type { Tx } from "@/db/client";
@@ -84,9 +85,11 @@ export async function sendPushToUsers(
   for (const group of chunk(devices, CHUNK_SIZE)) {
     const messages = group.map((d) => ({
       to: d.expo_push_token,
-      title: payload.title,
-      body: payload.body ?? "",
-      data: payload.data ?? {},
+      // Scrubbed before it reaches Expo (lib/push/scrub.ts): no PAN, Aadhaar,
+      // account / folio numbers, e-mails or rupee amounts on a lock screen.
+      title: pushSafeText(payload.title),
+      body: pushSafeText(payload.body),
+      data: pushSafeData(payload.data as Record<string, unknown> | undefined),
       sound: "default",
     }));
 

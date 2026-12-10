@@ -165,11 +165,32 @@ export type PipelineResult = {
   meta: { docKind: string; pageCount: number; candidateCounts: Record<string, number> };
 };
 
+/** Thrown when the document's own text says it must not go to the AI provider. */
+export class DocumentKeptLocalError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "DocumentKeptLocalError";
+  }
+}
+
 export async function runExtractionPipeline(
   buffer: Buffer,
-  mediaType: "application/pdf" | "image/jpeg" | "image/png"
+  mediaType: "application/pdf" | "image/jpeg" | "image/png",
+  opts: {
+    /**
+     * Read the document's text BEFORE anything is sent to the AI provider; a
+     * returned reason stops the send (DocumentKeptLocalError). Used to keep a
+     * document showing an Aadhaar number off the AI service (lib/ai/document-consent.ts).
+     */
+    keepLocalIf?: (fullText: string) => string | null;
+    /** Awaited after that check and before the first send; a throw stops the send. */
+    beforeSend?: () => Promise<void>;
+  } = {},
 ): Promise<PipelineResult> {
   const doc = await extractDoc(buffer, mediaType); // steps 1-2
+  const keep = opts.keepLocalIf?.(doc.fullText);
+  if (keep) throw new DocumentKeptLocalError(keep);
+  await opts.beforeSend?.();
   const pages = stripBoilerplate(doc.pages);
   const candidates = extractCandidates(pages); // step 3
 

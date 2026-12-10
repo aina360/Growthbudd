@@ -196,6 +196,7 @@ ${JSON.stringify(snapshot, null, 2)}`;
           model: "fast",
           max_tokens: 600,
           system,
+          mask: { fields: snapshot },
           messages: [...history, { role: "user", content: parse.data.question }],
         });
         const text = res.content

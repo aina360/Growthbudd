@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aina Plan Fit Meeting</title>
+<meta name="claude:search" content="A one-to-one meeting questionnaire that an advisory software team works through with a mutual fund distributor before onboarding. It checks the firm's readiness and walks through eleven consulting service areas, from compliance and data quality to marketing, website and IT, ticking the services the firm wants. A live meter shows whether the self-serve plan or the consulting plan fits, with reasons, a price estimate and a signed-off meeting record that can be saved and copied. Like a sales discovery form or client intake sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a calm, honest intake sheet used across the table from an MFD, in Aina's own colours
+   IDEA a consultant's intake form that holds up a mirror: today, the goal, the gap
+   PICTURE the live verdict: a DIY ↔ Growth Partner scale with an Aina-red marker, reasons and the areas list
+   COLOUR Aina red #b71a20 and deep teal #023232 from the logo, on the CRM's cool grey ground
+   TYPE Inter, as in the Aina CRM
+   LAYOUT questions and area cards in one column, verdict sticky at right; phone: stacked, slim verdict bar */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#0e1717);--card:light-dark(#ffffff,#152221);--ink:light-dark(#1f2533,#e8efee);--head:light-dark(#023232,#d9eeeb);--mut:light-dark(#5f6b7b,#9db0ae);--pan:light-dark(#eef1f5,#1b2b2a);--line:light-dark(#dfe3ea,#2b3d3c);--red:light-dark(#b71a20,#ef5a5f);--teal:light-dark(#023232,#7fd6cb);--on-teal:light-dark(#ffffff,#0e1717);--diy:light-dark(#0b6b5f,#6fd3c3);--con:var(--red);--bad:light-dark(#8f1218,#ff8a8a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+h1,h2,h3,h4{color:var(--head)}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.08;letter-spacing:-.02em;margin:0;font-weight:700;text-wrap:balance}
+h2{font-size:20px;margin:0 0 4px;letter-spacing:-.01em;font-weight:700}
+.logo{display:block;height:46px;width:auto;margin:0 0 14px;background:#fff;border-radius:8px;padding:4px 8px}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;border-bottom:3px solid var(--red);padding-bottom:16px}
+.top p{margin:8px 0 0;color:var(--mut);max-width:66ch}
+.top p b{color:var(--head)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;font-weight:500;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--head);cursor:pointer}
+button:hover{border-color:var(--teal)}
+button.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button.pri:hover{filter:brightness(1.08)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.wrap{display:grid;gap:28px;max-width:1240px;margin:0 auto;grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){.wrap{grid-template-columns:minmax(0,1fr) 400px}.side{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}.bar{display:none!important}}
+.note{background:var(--pan);border-radius:10px;padding:10px 14px;font-size:14px;color:var(--mut)}
+.sec{border-top:1px solid var(--line);padding:22px 0 6px}
+.sec>p{margin:0 0 14px;color:var(--mut);font-size:15px}
+.q{margin:0 0 20px}
+.q>label,.q>.ql{display:block;font-weight:600;margin-bottom:8px;color:var(--head)}
+.q small{display:block;color:var(--mut);font-weight:400;font-size:14px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{min-height:44px;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;line-height:1.3;font-weight:400}
+.opt[aria-pressed=true]{border-color:var(--teal);background:var(--teal);color:var(--on-teal);font-weight:500}
+.grid3{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+textarea{min-height:90px}
+.area{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px 16px;margin:0 0 12px}
+.area.want{border-color:var(--red)}.area.must{border-color:var(--bad);box-shadow:inset 4px 0 0 var(--bad)}
+.area h3{margin:0;font-size:17px;display:flex;justify-content:space-between;gap:10px;align-items:start}
+.area .imp{margin:4px 0 10px;font-size:15px}
+.area .diy{margin:10px 0 0;font-size:14px;color:var(--mut)}
+.area .diy b{color:var(--head)}
+details{margin-top:10px}
+summary{cursor:pointer;font-weight:600;font-size:15px;min-height:32px;display:flex;align-items:center;color:var(--head)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{min-height:40px;font-size:14px;font-weight:400;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:20px;padding:6px 12px;line-height:1.25;text-align:left}
+.chip[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.chip i{font-style:normal;font-size:12px;font-weight:600;color:var(--diy);margin-left:6px;white-space:nowrap}
+.chip[aria-pressed=true] i{color:inherit}
+.side{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--red);border-radius:14px;padding:20px;box-shadow:0 8px 24px rgba(2,50,50,.06)}
+.vlab{font-size:14px;color:var(--mut)}
+.verdict{font-size:clamp(28px,3vw,34px);font-weight:700;line-height:1.08;letter-spacing:-.02em;margin:2px 0 12px}
+.scale{position:relative;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--diy),var(--line) 50%,var(--red));margin:10px 0 6px}
+.mark{position:absolute;top:-8px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:var(--red);border:4px solid var(--card);box-shadow:0 0 0 1px var(--red),0 2px 6px rgba(0,0,0,.2);transition:left .35s}
+@media(prefers-reduced-motion:reduce){.mark{transition:none}}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);font-weight:500}
+.box{background:var(--pan);border-radius:10px;padding:12px 14px;margin-top:14px}
+.box h3{font-size:15px;margin:0 0 6px}
+.box ul{margin:0;padding-left:18px}
+.box li{margin:3px 0}
+.row{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid var(--line);font-size:15px}
+.row:last-child{border:0}
+.row span{min-width:0}.row b{flex:none}
+.row b,.num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.box.gp{background:var(--card);border:2px solid var(--red)}
+.bigp{font-size:30px;font-weight:700;color:var(--red);letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.bigp span{font-size:15px;font-weight:500;color:var(--mut);letter-spacing:0}
+.inc{margin:6px 0 8px;font-size:14px}
+.sub{font-weight:600;font-size:13px;color:var(--mut);margin:10px 0 2px}
+.fine{margin:10px 0 0;font-size:13px;color:var(--mut)}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:1px 8px;white-space:nowrap}
+.t-must{background:var(--bad);color:#fff}.t-want{background:var(--red);color:#fff}.t-help{border:1px solid var(--red);color:var(--red)}.t-no{border:1px solid var(--line);color:var(--mut)}
+.ack label{display:flex;gap:10px;align-items:start;margin:8px 0;font-weight:500}
+.ack input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;margin-top:2px;accent-color:var(--teal)}
+.msg{font-size:14px;margin-top:8px;min-height:1.4em;color:var(--head)}
+.mirror{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--red);border-radius:14px;padding:18px 20px;margin:4px 0 8px}
+.mirror h3{margin:0 0 4px;font-size:22px;letter-spacing:-.01em}
+.mirror .head{font-size:18px;line-height:1.35;margin:0 0 12px;font-weight:600;color:var(--head)}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;margin:12px 0}
+.mrow .need{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right;color:var(--red)}
+.track{grid-column:1/-1;height:12px;border-radius:6px;background:var(--pan);border:1px solid var(--line);position:relative;overflow:hidden}
+.track>span{position:absolute;top:0;bottom:0;left:0;background:var(--teal);border-radius:6px}
+.track>i{position:absolute;right:0;top:0;bottom:0;width:6px;background:var(--red)}
+.mirror ul{margin:6px 0 0;padding-left:18px}.mirror li{margin:3px 0}
+.mirror h4{margin:14px 0 2px;font-size:15px}
+.steps{display:flex;flex-wrap:wrap;gap:4px 20px;max-width:1240px;margin:12px auto 0;font-size:15px}
+.steps a{color:var(--head);font-weight:500;text-decoration:none;border-bottom:2px solid var(--line);padding:8px 0}
+.steps a:hover,.steps a:focus-visible{border-color:var(--red);outline:none}
+.steps span{color:var(--mut);font-size:13px;font-weight:400;margin-left:4px}
+.roi{margin:0 0 10px;padding:10px 12px;border-left:6px solid var(--red);background:var(--pan);border-radius:0 8px 8px 0;font-weight:600;line-height:1.4;color:var(--head)}
+.say{margin:14px 0 0;padding:10px 12px;border:1px dashed var(--teal);border-radius:10px;font-size:15px}
+#view[aria-pressed=true]{background:var(--teal);color:var(--on-teal);border-color:var(--teal)}
+body.firm .aina-only{display:none!important}
+.stepbar{position:sticky;top:0;z-index:4;background:var(--bg);padding:10px 0 12px;border-bottom:1px solid var(--line)}
+body:not(.one) .stepbar{display:none}
+.sbtop{display:flex;justify-content:space-between;gap:12px;font-weight:600;color:var(--head)}
+#sbnum{color:var(--mut);font-weight:500;white-space:nowrap}
+.sbtrack{height:6px;border-radius:3px;background:var(--line);margin:8px 0 10px;overflow:hidden}
+.sbtrack span{display:block;height:100%;width:0;background:var(--red);transition:width .25s}
+.sbnav{display:flex;gap:8px;justify-content:space-between}
+.sbnav button{min-width:110px}
+button:disabled{opacity:.45;cursor:default}
+body.one .step:not(.cur){display:none}
+body.one main .sec:not(.keep):not(.cur):not(:has(.cur)){display:none}
+body.one main .sec{border-top:0;padding:0}
+body.one .sec>h2{display:none}
+body.one .step.cur{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,28px);margin-top:14px}
+body.one .step .q>.ql,body.one .step .q>label{font-size:20px;line-height:1.3}
+body.one .step .q:last-child{margin-bottom:0}
+body.one #copy,body.one #pdf,body.one #save{display:none}
+/* ---- redesign: compact top bar, section rail, tiles, checklist, mirror tiles, result screen ---- */
+.topbar{background:var(--card);border-bottom:3px solid var(--red)}
+.tb-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:10px 14px;padding:10px max(4vw,16px);flex-wrap:wrap}
+.topbar .logo{height:34px;margin:0;padding:2px 6px}
+.tt{font-weight:700;font-size:18px;color:var(--head);letter-spacing:-.01em}
+.badge{font-size:12px;font-weight:600;color:var(--red);border:1px solid var(--red);border-radius:999px;padding:2px 9px}
+.tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.tools button{min-height:38px;padding:0 12px;font-size:14px}
+.tools a{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;font-size:14px;color:var(--head);text-decoration:none;border-radius:10px}
+.tools a:hover{text-decoration:underline}.tools a[hidden]{display:none}
+@media(max-width:640px){.tt{font-size:16px}.tools{width:100%;margin-left:0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.tools button{flex:none}}
+.stepbar{padding:14px 0 6px}
+.rail{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.seg{all:unset;box-sizing:border-box;display:block;min-width:0;cursor:pointer;padding:6px 0}
+.seg .sl{display:block;font-size:13px;font-weight:500;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
+.seg.on .sl{color:var(--red);font-weight:700}.seg.done .sl{color:var(--head)}
+.seg .sb{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.seg .sb i{display:block;height:100%;background:var(--red);transition:width .25s}
+.seg.done .sb i{background:var(--teal)}
+.seg:focus-visible .sb{outline:3px solid var(--red);outline-offset:3px}
+.sbtop{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--mut);margin-top:4px}
+#sbsec{color:var(--head);font-weight:600}
+@media(max-width:640px){.seg .sl{display:none}.rail{gap:4px}}
+.stepnav{position:sticky;bottom:0;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0 calc(12px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,var(--bg) 72%,transparent)}
+body:not(.one) .stepnav{display:none}
+.stepnav .hint{font-size:13px;color:var(--mut);text-align:center}
+.stepnav button{min-width:120px}
+@media(max-width:640px){.stepnav .hint{display:none}.stepnav button{flex:1}}
+body.one .side,body.one .bar{display:none!important}
+body.one .wrap{grid-template-columns:minmax(0,820px);justify-content:center}
+body.one .step.cur{box-shadow:0 12px 32px rgba(2,50,50,.07);border-radius:16px;padding:clamp(20px,3.5vw,36px)}
+body.one.anim .step.cur{animation:stepin .22s ease}
+@keyframes stepin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){body.one.anim .step.cur{animation:none}.seg .sb i{transition:none}}
+body.one .step .q>.ql,body.one .step .q>label{font-size:clamp(20px,2.4vw,24px);font-weight:700;line-height:1.25;margin-bottom:16px}
+body.one .step .q small{margin-top:4px;font-size:14px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.opt{display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:54px;border-radius:12px;font-size:15.5px}
+.opt:hover{border-color:var(--teal)}
+.opt .k{flex:none;width:26px;height:26px;border-radius:7px;border:1px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--mut);background:var(--pan)}
+.opt[aria-pressed=true] .k{background:var(--red);border-color:var(--red);color:#fff}
+.seg4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:760px){.seg4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.seg4{grid-template-columns:1fr}}
+.stepnav.last .hint{visibility:hidden}
+.inp{position:relative}.inp input{padding-right:74px}
+.inp .u{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--mut);pointer-events:none}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+body.one .step input{min-height:50px;font-size:17px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:8px;margin-top:10px}
+.chip{display:flex;align-items:center;gap:10px;min-height:44px;border-radius:10px;padding:8px 12px;font-size:14.5px;text-align:left;color:var(--ink);background:var(--card);border:1px solid var(--line)}
+.chip::before{content:"";flex:none;width:18px;height:18px;border-radius:5px;border:1.5px solid color-mix(in srgb,var(--ink) 35%,transparent);background:var(--card)}
+.chip:hover{border-color:var(--teal)}
+.chip[aria-pressed=true]{background:color-mix(in srgb,var(--teal) 9%,var(--card));border-color:var(--teal);color:var(--ink)}
+.chip[aria-pressed=true]::before{background:var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.2 4.8 9 10 3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat;border-color:var(--teal)}
+.chip i{margin-left:auto}.chip[aria-pressed=true] i{color:var(--diy)}
+.area .ah{display:flex;justify-content:space-between;gap:10px;align-items:start}
+body.one .area h3{font-size:clamp(20px,2.4vw,24px)}
+.area summary .ct{margin-left:8px;color:var(--mut);font-weight:500}
+body.one #s-areas>p{display:none}
+.mirror .eyebrow{font-size:14px;font-weight:700;color:var(--red);margin-bottom:4px}
+.mirror .head{font-size:clamp(20px,2.6vw,26px);line-height:1.25;font-weight:700;margin:0 0 16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--pan);border-radius:12px;padding:14px}
+.kl{font-size:13px;color:var(--mut);font-weight:600}
+.kv{font-size:26px;font-weight:700;color:var(--red);line-height:1.15;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.ks{font-size:13.5px;margin-bottom:10px}
+.kpi .track{height:8px;background:var(--card)}
+.mcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 22px}
+.blk li{margin:6px 0}.blk li span{display:block}.blk small{color:var(--diy);font-weight:600;font-size:13px}
+.wants{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;margin:16px 0 0;padding:12px 14px;border-radius:12px;background:var(--pan)}
+.wants span{color:var(--mut);font-size:14px}.wants b{color:var(--head)}
+body.one .step.cur .mirror{border:0;padding:0;margin:0;background:none;box-shadow:none}
+body:not(.one) #result{display:none}
+body.one #s-record.cur{background:none;border:0;box-shadow:none;padding:0}
+.result{margin:6px 0 16px}
+.rhero{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--red);border-radius:16px;padding:clamp(18px,3vw,28px)}
+.rhero .verdict{font-size:clamp(28px,4vw,40px);margin-bottom:14px}
+.rwhy{margin:14px 0 0;padding-left:18px}.rwhy li{margin:4px 0}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:18px}
+.plan{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 18px 16px}
+.plan.rec{border:2px solid var(--red);box-shadow:0 12px 28px rgba(183,26,32,.12)}
+.ribbon{position:absolute;top:-12px;left:16px;background:var(--red);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.plan h3{margin:0 0 6px;font-size:18px}
+.rmind{margin-top:14px}
+.rec-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,26px);margin-top:4px}
+.rec-h{margin:0 0 6px;font-size:18px}
+body:not(.one) .rec-h{display:none}
+body:not(.one) .rec-card{background:none;border:0;padding:0}
+body.one .step .grid3{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 16px}
+body.one .step .grid3 .q>label,body.one #s-record .q>.ql,body.one #s-record .q>label{font-size:16px;font-weight:600;margin-bottom:8px}
+body.one .step .grid3 .q{margin:0}
+#mode[aria-pressed=true]{background:var(--teal);color:var(--on-teal);border-color:var(--teal)}
+@media(prefers-reduced-motion:reduce){.sbtrack span{transition:none}}
+.bar{position:sticky;bottom:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--teal);color:var(--on-teal);padding:10px max(4vw,16px);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mut)}}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="tb-in">
+  <img class="logo" src="data:image/png;base64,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" alt="Aina" width="110" height="46">
+  <span class="tt">Plan Fit Meeting</span>
+  <span class="badge" id="sample" title="A sample meeting with an example firm. Select New meeting to start a real one.">Sample</span>
+  <div class="tools">
+    <a id="back" href="/super-admin" hidden>Aina Admin</a>
+    <button id="view" type="button" aria-pressed="false" title="Hide internal notes, the mindset reading and other firms' meetings while the firm is looking at the screen">Firm view</button>
+    <button id="mode" type="button" aria-pressed="true" title="Show one question at a time">One by one</button>
+    <button id="new" type="button">New meeting</button>
+    <button id="copy" type="button">Copy summary</button>
+    <button id="pdf" type="button">Download PDF</button>
+    <button id="save" class="pri" type="button">Save meeting</button>
+  </div>
+</div></header>
+<div class="band" style="padding-top:0">
+  <div class="wrap">
+    <main>
+      <div class="stepbar" id="stepbar"><div class="rail" id="rail"></div><div class="sbtop"><span id="sbsec"></span><span id="sbnum"></span></div></div>
+      <form id="f" autocomplete="off"></form>
+      <section class="sec" id="s-areas">
+        <h2>Growth Partner service areas</h2>
+        <p><b style="color:var(--diy)">In Aina</b>: already in the CRM · <b style="color:var(--diy)">In DIY</b>: included in DIY</p>
+        <div id="areas"></div>
+      </section>
+      <section class="sec ack step" id="s-record" data-sec="s-record">
+        <h2>Meeting record</h2>
+        <div id="result" class="result" aria-live="polite"></div>
+        <div class="rec-card"><h3 class="rec-h">Meeting record</h3>
+        <div id="acks"></div>
+        <div class="q" style="margin-top:14px"><span class="ql">Plan chosen by the firm</span><div class="opts" id="plan"></div></div>
+        <div class="q" style="max-width:320px"><label for="next">Next review meeting</label><input id="next" type="date"></div>
+        <div class="q"><label for="notes">Notes</label><textarea id="notes" placeholder="Key points, follow-ups, dates…"></textarea></div>
+        <div class="acts" style="margin-top:12px"><button type="button" class="pri" data-act="save">Save meeting</button><button type="button" data-act="pdf">Download PDF</button><button type="button" data-act="copy">Copy summary</button></div>
+        <div class="msg" id="msg" role="status"></div>
+        </div>
+      </section>
+      <div class="stepnav" id="stepnav"><button id="stepPrev" type="button">← Back</button><span class="hint">Enter for next · A, B, C to answer</span><button id="stepNext" type="button" class="pri">Next →</button></div>
+      <section class="sec aina-only">
+        <h2>Previous meetings</h2>
+        <div class="msg" id="lmsg">Loading saved meetings…</div>
+        <div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Firm</th><th>Recommendation</th><th>Mindset</th><th>Firm's choice</th><th>Next review</th><th>Taken by</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+      </section>
+    </main>
+    <aside class="side" aria-live="polite">
+      <div class="vlab">Recommended plan</div>
+      <div class="verdict" id="vd">—</div>
+      <div class="scale"><div class="mark" id="mk" style="left:0%"></div></div>
+      <div class="ends"><span>DIY</span><span id="sc" class="aina-only">Score 0</span><span>Growth Partner</span></div>
+      <div class="box aina-only"><h3>Growth mindset</h3><div id="mind"></div></div>
+      <div class="box"><h3>Why</h3><ul id="why"></ul></div>
+      <div class="box"><h3>The two plans</h3><div class="row"><span><b>Aina Growth Partner</b>: from ₹25,000 a month by AUM, everything included</span></div><div class="row"><span><b>DIY</b>: the Aina CRM with set-up help, CRM training and support</span></div></div>
+      <div class="box"><h3>Growth Partner areas</h3><div id="need"></div></div>
+      <div class="box gp"><h3>Aina Growth Partner</h3><div id="gp"></div></div>
+      <div class="box"><h3>DIY</h3><div id="est"></div></div>
+      <p class="fine">All prices exclude 18% GST.</p>
+      <div class="box"><h3>On DIY, the firm does</h3><ul id="self"></ul></div>
+    </aside>
+  </div>
+</div>
+<div class="bar"><span id="bv">—</span><a href="#vd" style="color:inherit">View recommendation</a></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+{
+// Items starting with * are features already in the Aina CRM; + marks a service included in DIY.
+const A=[
+ {k:'comp',n:'Compliance & DDQ readiness',imp:'Audit-ready records and fewer gaps at AMFI DDQ reviews and AMC empanelment.',diy:'Complaint register, consent records, risk profiles and ARN/NISM expiry alerts are in Aina; the firm maintains them itself.',items:['DDQ requirement guidance','DDQ file preparation','DDQ-related guidance','Reminder calendar of important dates','Monthly compliance checklist','*ARN / EUIN / NISM validity tracker','KYD documentation tracker','*AMC empanelment document folder','*Sub-distributor compliance tracker','*Complaint register set-up','*Client consent record system','*Risk profile record system','Execution-only transaction record support','Marketing material approval tracker','Internal SOP guidelines']},
+ {k:'data',n:'Client data management & data quality',imp:'One clean client master: correct AUM, families and contact details the whole team can trust.',diy:'Merge Clients, data-quality checks and nominee reports are in Aina; the firm does the clean-up itself.',items:['Client master cleaning','*Duplicate client removal','*Family mapping','Daily alert for missing PAN, mobile, email and DOB','*Nominee missing report','*KYC status tracking','*Minor-to-major tracking','*Investor category tagging','*AUM-wise client segmentation','*SIP-wise client segmentation','*Goal-wise client segmentation','Dormant client identification','Inactive SIP client list','*Redemption-prone client list','*Client review due list','*Excel to CRM migration','Data backup process','Data security process']},
+ {k:'crm',n:'CRM & business process system',imp:'Every lead, onboarding and transaction follows one tracked pipeline with a clear owner.',diy:'Pipelines and trackers are in Aina; the firm configures and runs them, with Aina\'s set-up help.',items:['*Lead management system','*Prospect follow-up pipeline','*Client onboarding pipeline','*KYC tracking','*Risk profile tracking','*Goal mapping tracker','*UCC / CAN creation tracker','*Mandate registration tracker','*SIP registration tracker','*Lumpsum transaction tracker','*Redemption tracker','*STP / SWP tracker','*Review meeting tracker','*RM-wise task management','*Branch-wise / team-wise reporting','*Client communication history','*Complaint and service request tracker','*Document upload system','*Birthday / anniversary automation','*Renewal reminders']},
+ {k:'auto',n:'Operations automation',imp:'Routine imports, reminders and alerts run on their own, without manual follow-up.',diy:'Automation tools are in Aina; the firm sets up its own rules and templates, with Aina\'s set-up help.',items:['*Daily transaction import','*SIP rejection automation','*SIP renewal / mandate tracker','Redemption alert','*Client review reminder','*Meeting reminder','*WhatsApp reminder automation','Email newsletter automation','New lead auto-assignment','Missed follow-up alert','*RM task escalation','*Daily business report','Weekly MIS automation','Monthly client service report','Excel report to CRM automation','Microsoft Teams / WhatsApp group reporting','*Document collection automation']},
+ {k:'mkt',sep:1,n:'Marketing & lead generation',imp:'Regular, compliant content that builds trust and brings in new leads.',diy:'Not part of the CRM. On DIY: social media from ₹10,000 a month (8 posts, 4 reels, 2 carousels and daily stories on any two platforms, with scripting, editing, posting and management; Meta ads spend is paid by the firm directly to Meta). Included in Growth Partner.',items:['Social media content calendar','Investor education posts','Reels scripts','YouTube content scripts','WhatsApp creatives','Email newsletters','Festival creatives','Investor awareness campaigns','Webinar promotion','Seminar promotion','Landing page creation','Google Business Profile management','Website blog updates','Lead magnet design','Meta Ads creatives','Google Ads landing pages','Client testimonial format','Event invitation creatives','Post-event follow-up content','Compliance check for every creative']},
+ {k:'web',sep:1,n:'Website, SEO & digital presence',imp:'A professional, compliant website that is found online and captures enquiries.',diy:'Not part of the CRM. On DIY: website ₹35,000 one-time, with 5 business email accounts and 1 year of hosting free; SEO ₹8,000 a month. Included in Growth Partner.',items:['Professional website','Mobile-responsive design','Service pages','Contact form','Lead capture form','WhatsApp button','ARN / EUIN / disclaimer placement','Commission disclosure page','Risk disclosure page','Privacy policy','Terms of use','Blog section','Event landing pages','Campaign landing pages','Google Analytics set-up','Search Console set-up','SEO basics','Website maintenance','Security and backup','Domain and hosting management']},
+ {k:'serv',n:'Client servicing & retention system',imp:'Planned touchpoints that keep clients engaged, reduce redemptions and grow SIPs.',diy:'Review, birthday, KYC and service tools are in Aina; the firm runs its own campaigns.',items:['*Client review calendar','Portfolio review reminder system','*Goal review tracker','SIP top-up campaign','*Inactive client reactivation campaign','Redemption prevention communication','*Market volatility communication','*Service request tracker','*Nomination update campaign','*Bank update campaign','*KYC update campaign','Family member onboarding campaign','Child education / retirement / vacation goal campaigns','Annual client review report','*Birthday / anniversary touchpoints','*Client satisfaction feedback form','*Referral campaign system']},
+ {k:'mis',n:'Reporting & MIS',imp:'Decision-ready numbers for the owner, branches and RMs, without building reports by hand.',diy:'Standard reports and dashboards are in Aina; reports in the firm\'s own format need Growth Partner.',items:['Daily SIP added report','Lumpsum report','Redemption report','Net sales report','SIP stopped report','*SIP rejected report','AUM movement report','*RM-wise business report','*Branch-wise report','*Lead conversion report','Client review pending report','Service request pending report','Goal-wise business report','Campaign-wise lead report','*Monthly business dashboard','AMC-wise business report','Scheme category-wise report','Client segmentation dashboard']},
+ {k:'sop',n:'Team training & SOP development',imp:'A team that follows written processes and uses the CRM fully from the first month.',diy:'CRM training and support are included in DIY, with Aina Academy videos and in-app help. SOP development is part of Growth Partner.',items:['+CRM training for the team','Lead follow-up SOP','Client onboarding SOP','SIP rejection handling SOP','Service request SOP','Complaint handling SOP','Review meeting SOP','Social media communication SOP','DDQ documentation SOP','Data entry SOP','WhatsApp communication SOP','Email communication SOP','RM daily task checklist','Monthly review meeting format','New employee onboarding manual','*In-app help, short videos and FAQs']},
+ {k:'it',n:'Cybersecurity, backup & IT admin',imp:'Secure accounts, reliable backups and clean access removal when staff leave.',diy:'Aina secures and backs up CRM data and offers two-factor sign-in; the firm\'s own IT set-up is not included.',items:['Email set-up','Domain management','Microsoft 365 / Google Workspace set-up','*User access control','Password policy','*Two-factor authentication','Data backup process','*Staff exit access removal checklist','Shared drive structure','Document permission control','Antivirus / device security guidance','Website backup','*CRM backup','Data privacy checklist']},
+ {k:'ai',n:'AI & future technology',imp:'Faster answers and first drafts for the team, so more time goes to clients.',diy:'Aina\'s in-app assistant is included; custom AI tools need Growth Partner.',items:['*AI assistant for CRM queries','Ask-your-data chatbot','WhatsApp query assistant','Email draft assistant','Meeting summary automation','Investor communication draft generator','Lead qualification bot','Internal knowledge base','Campaign idea generator','DDQ checklist assistant','Client review summary generator']}
+];
+const AST=[{l:'In place',p:0},{l:'Partly in place, needs help',p:1,help:1},{l:'Not in place, wants Aina to do it',p:3,want:1},{l:'Not a priority now',p:0}];
+const S=[
+ {t:'Firm details',id:'s-firm',p:'Not scored. Used for the estimate and the meeting record.',qs:[
+  {id:'firm',type:'text',grp:'who',l:'Firm name'},{id:'person',type:'text',grp:'who',l:'Contact person'},{id:'phone',type:'text',grp:'who',l:'Phone or email'},{id:'date',type:'date',grp:'who',l:'Meeting date'},
+  {id:'users',type:'num',u:'people',l:'People who will use the CRM',h:'Billed for a minimum of 3 users'},
+  {id:'br',type:'choice',l:'Number of branches',s:'Branches',o:[{l:'1',c:0},{l:'2–3',c:1},{l:'4 or more',c:2}]}]},
+ {t:'The mirror: where the firm is going',id:'s-mirror',mirror:1,p:'Start here. Ask where the firm is today and where it wants to be in three years. The mirror shows the gap, what stands in the way and where Aina helps.',qs:[
+  {id:'aumNow',type:'num',grp:'aum',u:'₹ Cr',l:'AUM today'},{id:'aumGoal',type:'num',grp:'aum',u:'₹ Cr',l:'AUM goal in 3 years'},
+  {id:'clients',type:'num',grp:'cli',u:'clients',l:'Live clients today',h:'5,000 included on DIY'},{id:'cliGoal',type:'num',grp:'cli',u:'clients',l:'Client goal in 3 years'},
+  {id:'sipNow',type:'num',grp:'sip',u:'₹ lakh',l:'Monthly SIP book today'},{id:'sipGoal',type:'num',grp:'sip',u:'₹ lakh',l:'Monthly SIP book goal in 3 years'},{id:'trail',type:'num',u:'% a year',l:'Average trail income',h:'Optional · % of AUM'},
+  {id:'own',type:'choice',l:'Where does the owner\'s week mostly go?',s:'Owner\'s time',o:[{l:'Mostly operations and admin',c:1,m:'The owner spends most of the week on operations and admin, not on clients and growth.'},{l:'About half and half',c:0,m:'The owner splits the week between operations and clients.'},{l:'Mostly clients and growth',c:0,m:'The owner spends most of the week on clients and growth.'}]},
+  {id:'dbl',type:'choice',l:'If the business doubled next year, could today\'s set-up handle it?',s:'Ready to double',o:[{l:'Yes, comfortably',c:0,m:'Today\'s set-up could handle twice the business.'},{l:'With strain',c:1,m:'Twice the business would strain today\'s set-up.'},{l:'No',c:2,m:'Today\'s set-up could not handle twice the business.'}]},
+  {id:'key',type:'choice',l:'If a key team member left tomorrow, what would happen?',s:'Key-person risk',o:[{l:'Work carries on; it is all documented',c:0,m:'Work is documented and would carry on without one person.'},{l:'Some disruption',c:1,m:'Losing a key person would disrupt work.'},{l:'Clients and work would be at risk',c:2,m:'Losing a key person would put clients and work at risk.'}]},
+  {id:'blk',type:'multi',l:'What stands in the way of that growth today?',h:'Select all that apply.',o:[{l:'Not enough time for clients',a:'auto'},{l:'Hard to find or keep good staff',a:'sop'},{l:'Not enough new leads',a:'mkt'},{l:'Compliance and DDQ paperwork',a:'comp'},{l:'Messy or incomplete client data',a:'data'},{l:'Work depends on people, not processes',a:'crm'},{l:'Too many spreadsheets and tools',a:'crm'},{l:'No clear view of how the business is doing',a:'mis'},{l:'Weak online presence',a:'web'},{l:'Clients leave or stop SIPs',a:'serv'}]},
+  {id:'want',type:'choice',l:'What does the firm want from Aina?',s:'Wants from Aina',o:[{l:'Only the CRM',w:0},{l:'The CRM, plus help in a few areas',w:1,md:1},{l:'A growth partner for the whole business',w:2,md:2}]},
+  {id:'inv',type:'choice',l:'How much is the firm ready to invest each year to reach its goal?',s:'Investment',mind:1,o:[{l:'Nothing beyond the software',md:0},{l:'Up to 5% of revenue',md:1},{l:'5–15% of revenue',md:2},{l:'Whatever a clear plan needs',md:3}]},
+  {id:'dlg',type:'choice',l:'Would the firm hand over work such as marketing or compliance to specialists?',s:'Delegation',mind:1,o:[{l:'No, we do everything ourselves',md:0},{l:'Some of it',md:1},{l:'Yes, wherever it frees our time',md:2}]},
+  {id:'spd',type:'choice',l:'How does the firm usually decide on new tools or services?',s:'Decisions',mind:1,o:[{l:'It takes months',md:0},{l:'Within a few weeks',md:1},{l:'Quickly, once the value is clear',md:2}]}]},
+ {t:'Growth & digital presence',id:'s-growth',p:'Website, SEO and social media are not part of the CRM. On DIY they are available as separate packages; on Growth Partner they are included. These questions show whether the firm is interested.',qs:[
+  {id:'g1',type:'choice',l:'Does the firm have a website today?',s:'Website',o:[{l:'No website',g:{web:2}},{l:'Yes, but outdated or missing disclosures',g:{web:2}},{l:'Yes, up to date and compliant',g:{}}]},
+  {id:'g2',type:'choice',l:'Does the firm want to be found by investors searching on Google?',s:'Google search (SEO)',o:[{l:'Not a priority',g:{}},{l:'Interested',g:{web:1}},{l:'Yes, it is a priority',g:{web:2}}]},
+  {id:'g3',type:'choice',l:'How active is the firm on social media today?',s:'Social media today',o:[{l:'Not active',g:{mkt:1}},{l:'Posts occasionally',g:{mkt:1}},{l:'Posts regularly in-house',g:{}},{l:'Through an agency',g:{mkt:1}}]},
+  {id:'g4',type:'choice',l:'Would the firm like Aina to manage its social media (posts, reels, carousels, daily stories)?',s:'Social media management',o:[{l:'Not now',g:{}},{l:'Interested; send a proposal',g:{mkt:1}},{l:'Yes, wants to start',g:{mkt:2}}]},
+  {id:'g5',type:'choice',l:'Does the firm run, or plan to run, paid ads on Meta or Google?',h:'Ad spend is paid by the firm directly',s:'Paid ads',o:[{l:'No',g:{}},{l:'Planning to',g:{mkt:1}},{l:'Yes, already',g:{mkt:1}}]},
+  {id:'g6',type:'choice',l:'Where do most new clients come from today?',s:'New clients',o:[{l:'Referrals only',g:{mkt:1}},{l:'Referrals and some online',g:{}},{l:'Mostly online',g:{}}]}]},
+ {t:'Readiness',id:'s-ready',p:'On DIY, the firm runs the CRM itself, with Aina\'s set-up help, training and support. These questions show whether it has the data, people and time to do so.',qs:[
+  {id:'d1',type:'choice',l:'Where is client data held today?',s:'Current data',o:[{l:'Spreadsheets, or nowhere yet',c:0,self:'Import clients from Excel or CSV'},{l:'Back-office software (e.g. Investwell, Redvision)',c:1,self:'Import data from CAMS and KFintech files'},{l:'Another CRM, clients only',c:1,self:'Import clients via CSV'},{l:'Another CRM (e.g. Zoho), with full history, notes and tasks',c:3,hard:'data',why:'Migrating full history from another CRM'}]},
+  {id:'d2',type:'choice',l:'How clean is the data?',s:'Data quality',o:[{l:'Clean',c:0},{l:'Some duplicates or missing PANs',c:1,self:'Merge duplicates and fill gaps using Aina\'s data tools'},{l:'Significant issues; AUM does not match the registrar',c:3}]},
+  {id:'p3',type:'choice',l:'Who will administer the CRM within the firm?',s:'CRM administrator',o:[{l:'A dedicated person',c:0,self:'Manage users, roles and settings through an internal administrator'},{l:'The owner, with limited time',c:1},{l:'No one identified',c:3}]},
+  {id:'p4',type:'choice',l:'How comfortable is the team with technology?',s:'Team readiness',o:[{l:'Comfortable',c:0},{l:'Will need training and some help',c:0},{l:'Will need hands-on help every week',c:2}]},
+  {id:'p5',type:'choice',l:'How much time can the team give to set-up in the first four weeks?',s:'Set-up time',o:[{l:'10 or more hours a week',c:0},{l:'3–10 hours a week',c:1},{l:'Under 3 hours a week',c:2}]},
+  {id:'s1',type:'choice',l:'When does the firm want to go live?',s:'Go-live',o:[{l:'At our own pace, in 4–6 weeks',c:0},{l:'Within 2 weeks, fully set up',c:2}]},
+  {id:'s4',type:'choice',l:'What is the firm\'s priority?',s:'Priority',o:[{l:'Lowest cost; we will do the work ourselves',c:-2,self:'Configure automations, templates and reports in-house'},{l:'Value; we want Aina to do the work',c:2}]}]},
+ {t:'Customisation',id:'s-custom',p:'Customisation is available only on the Growth Partner plan. A "yes" to any of these makes Growth Partner a requirement.',qs:[
+  {id:'c1',type:'choice',l:'Are Aina\'s standard reports and dashboards sufficient?',s:'Reports',o:[{l:'Yes',c:0},{l:'To be confirmed after a demo',c:1},{l:'No, we need MIS and reports in our own format',c:3,hard:'mis',why:'Reports and MIS in the firm\'s own format'}]},
+  {id:'c2',type:'choice',l:'Does the firm need additional fields, forms, request types or approval steps?',s:'Custom fields',o:[{l:'No',c:0},{l:'Yes',c:3,hard:'crm',why:'Additional fields, forms or approval steps'}]},
+  {id:'c3',type:'choice',l:'Does Aina need to connect to other software or the firm\'s website?',s:'Integrations',o:[{l:'No',c:0},{l:'Yes',c:3,hard:'auto',why:'Integration with other software or the website'}]},
+  {id:'ddq',type:'choice',l:'Does the firm want help with AMFI\'s Due Diligence Questionnaire (DDQ)?',h:'DIY: ₹25,000 per 8 hours · Growth Partner: included',s:'DDQ',o:[{l:'Not applicable',c:0},{l:'Handled in-house',c:0},{l:'Yes, wants Aina\'s help',c:0,ddq:1}]}]}
+];
+const ACK=[['a1','Explained the two plans: DIY (CRM with set-up help, training and support) and Aina Growth Partner (every service area in one place)'],['a2','Shared the list of tasks the firm must complete itself on DIY'],['a3','Explained that customisation is available only on Growth Partner, and that Growth Partner includes every service area'],['a4','Shared both prices: Growth Partner monthly and DIY first year'],['a5','Explained that marketing, website, SEO and DDQ support are separate on DIY and included in Growth Partner']];
+const PLANS=['DIY','Aina Growth Partner','Will decide later'],PLAN_ORDER=[1,0,2];
+const ADD={mkt:[['Social media (from)','₹10,000 / month']],web:[['Website (incl. 5 emails, 1 year hosting)','₹35,000 one-time'],['SEO','₹8,000 / month']]};
+const GPT=[{l:'Up to ₹200 Cr',max:200,price:25000,users:10,clients:10000,hrs:8},{l:'₹200–500 Cr',max:500,price:30000,users:15,clients:20000,hrs:10},{l:'₹500–1,000 Cr',max:1000,price:35000,users:20,clients:35000,hrs:12},{l:'Above ₹1,000 Cr',max:Infinity,price:45000,users:30,clients:60000,hrs:16}];
+const GP={xu:1250,xc:350,xh:3000};
+const SAMPLE={ans:{firm:'Shree Wealth Partners (example)',person:'Rakesh Mehta',phone:'98200 00000',users:6,br:1,aumNow:150,aumGoal:300,trail:0.8,clients:7400,cliGoal:12000,sipNow:45,sipGoal:90,own:0,dbl:1,key:1,blk:[0,2,4,5],want:1,inv:2,dlg:2,spd:1,d1:1,d2:1,p3:1,p4:1,p5:1,s1:0,s4:1,c1:0,c2:0,c3:0,ddq:2,a_comp:2,a_data:1,a_crm:0,a_auto:1,a_mkt:2,a_web:0,a_serv:1,a_mis:0,a_sop:2,a_it:3,a_ai:3,g1:2,g2:1,g3:1,g4:2,g5:1,g6:0},svc:{comp:[0,1,4,6],data:[0,3],mkt:[0,1,6,19],sop:[0,2,3,14],serv:[3,5]}};
+const FEES=[60000,79000,98000];
+const fmt=n=>(+n).toLocaleString('en-IN',{maximumFractionDigits:2});
+const cagr=(a,b)=>(+a>0&&+b>0)?Math.pow(+b/+a,1/3)-1:null;
+const $=i=>document.getElementById(i);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const nm=s=>s.replace(/^[*+]/,'');
+const QS=S.flatMap(s=>s.qs);
+let st,db=null,usr=null,rows=[];
+const blank=()=>({id:null,ans:{date:today(),blk:[]},svc:{},ack:{},next:'',plan:null,notes:'',sample:false});
+function load(){try{const d=JSON.parse(localStorage.getItem('aina-planfit-draft-v4')||'null');if(d&&d.ans)return d}catch(e){}const s=blank();s.ans={...SAMPLE.ans,date:today()};s.svc=JSON.parse(JSON.stringify(SAMPLE.svc));s.sample=true;return s}
+function keep(){try{localStorage.setItem('aina-planfit-draft-v4',JSON.stringify(st))}catch(e){}}
+function buildForm(){
+ const field=q=>{const inp=`<input id="i-${q.id}" data-q="${q.id}" type="${q.type==='num'?'number':q.type}"${q.type==='num'?' min="0" step="any" inputmode="decimal"':''}>`;return `<div class="q"><label for="i-${q.id}">${q.l}${q.h?`<small>${q.h}</small>`:''}</label>${q.u?`<div class="inp">${inp}<span class="u">${q.u}</span></div>`:inp}</div>`};
+ const choice=q=>`<div class="q"><span class="ql" id="l-${q.id}">${q.l}${q.h?`<small>${q.h}</small>`:''}</span><div class="opts" role="group" aria-labelledby="l-${q.id}">${q.o.map((o,i)=>`<button type="button" class="opt" data-q="${q.id}" data-i="${i}" aria-pressed="false"><span class="k">${'ABCDEFGH'[i]}</span><span>${o.l}</span></button>`).join('')}</div></div>`;
+ const multi=q=>`<div class="q"><span class="ql" id="l-${q.id}">${q.l}${q.h?`<small>${q.h}</small>`:''}</span><div class="chips" role="group" aria-labelledby="l-${q.id}">${q.o.map((o,i)=>`<button type="button" class="chip" data-m="${q.id}" data-i="${i}" aria-pressed="false">${o.l}</button>`).join('')}</div></div>`;
+ $('f').innerHTML=S.map(s=>{let out='',grp=null,buf=[];const flush=()=>{if(buf.length){out+=`<div class="step" data-sec="${s.id}"><div class="grid3">${buf.map(field).join('')}</div></div>`;buf=[]}};
+  for(const q of s.qs){if(q.type==='choice'||q.type==='multi'){flush();grp=null;out+=`<div class="step" data-sec="${s.id}">${q.type==='multi'?multi(q):choice(q)}</div>`}else{const g=q.grp||q.id;if(g!==grp)flush();grp=g;buf.push(q)}}
+  flush();if(s.mirror)out+=`<div class="step" data-sec="${s.id}"><div class="mirror" id="mirror" aria-live="polite"></div></div>`;
+  return `<section class="sec" id="${s.id}"><h2>${s.t}</h2>${out}</section>`}).join('');
+ $('areas').innerHTML=A.map(a=>`<div class="area step" data-sec="s-areas" id="ar-${a.k}"><div class="ah"><h3>${a.n}</h3><span id="tg-${a.k}"></span></div><p class="imp">${a.imp}</p><div class="opts seg4" role="group" aria-label="${a.n}: where is the firm today?">${AST.map((o,i)=>`<button type="button" class="opt" data-a="${a.k}" data-i="${i}" aria-pressed="false"><span class="k">${'ABCD'[i]}</span><span>${o.l}</span></button>`).join('')}</div><details id="dt-${a.k}"><summary>Services the firm wants <span id="ct-${a.k}" class="ct">none selected</span></summary><div class="chips">${a.items.map((it,i)=>`<button type="button" class="chip" data-s="${a.k}" data-i="${i}" aria-pressed="false">${nm(it)}${it[0]==='*'?'<i>In Aina</i>':it[0]==='+'?'<i>In DIY</i>':''}</button>`).join('')}</div></details><p class="diy"><b>On DIY:</b> ${a.diy}</p></div>`).join('');
+ $('acks').innerHTML=ACK.map(([k,l])=>`<label><input type="checkbox" id="${k}">${l}</label>`).join('');
+ $('plan').innerHTML=PLAN_ORDER.map(i=>`<button type="button" class="opt" data-plan="${i}" aria-pressed="false">${PLANS[i]}</button>`).join('');
+}
+function fill(open){
+ for(const q of QS){if(q.type==='multi'){const v=st.ans[q.id]||[];document.querySelectorAll(`[data-m="${q.id}"]`).forEach(b=>b.setAttribute('aria-pressed',String(v.includes(+b.dataset.i))))}else if(q.type==='choice')document.querySelectorAll(`[data-q="${q.id}"]`).forEach(b=>b.setAttribute('aria-pressed',String(st.ans[q.id]===+b.dataset.i)));else{const el=$('i-'+q.id);if(el&&document.activeElement!==el)el.value=st.ans[q.id]??''}}
+ for(const a of A){const v=st.ans['a_'+a.k],sel=st.svc[a.k]||[];
+  document.querySelectorAll(`[data-a="${a.k}"]`).forEach(b=>b.setAttribute('aria-pressed',String(v===+b.dataset.i)));
+  document.querySelectorAll(`[data-s="${a.k}"]`).forEach(b=>b.setAttribute('aria-pressed',String(sel.includes(+b.dataset.i))));
+  $('ct-'+a.k).textContent=sel.length?sel.length+' selected':'none selected';
+  if(open)$('dt-'+a.k).open=sel.length>0||v===1||v===2}
+ for(const [k] of ACK)$(k).checked=!!st.ack[k];if(document.activeElement!==$('next'))$('next').value=st.next||'';
+ document.querySelectorAll('[data-plan]').forEach(b=>b.setAttribute('aria-pressed',String(st.plan===+b.dataset.plan)));
+ if(document.activeElement!==$('notes'))$('notes').value=st.notes||'';
+ $('sample').hidden=!st.sample;
+}
+function calc(){
+ let score=0,md=0,ddq=false,want=null;const hard=new Map(),why=[],self=[],gi={},pain=new Set();
+ for(const q of QS){
+  if(q.type==='multi'){const sel=st.ans[q.id]||[];sel.forEach(i=>q.o[i]&&pain.add(q.o[i].a));score+=Math.min(3,sel.length);continue}
+  if(q.type!=='choice'||st.ans[q.id]==null)continue;const o=q.o[st.ans[q.id]];if(!o)continue;
+  score+=o.c||0;md+=o.md||0;if(o.w!=null)want=o.w;if(o.ddq)ddq=true;for(const [gk,gv] of Object.entries(o.g||{}))gi[gk]=Math.max(gi[gk]||0,gv);
+  if(o.hard){hard.set(o.hard,o.why)}else if((o.c||0)>=2)why.push({t:`${q.s}: ${o.l}`});if(o.self)self.push(o.self)}
+ const g=cagr(st.ans.aumNow,st.ans.aumGoal),amb=g==null?0:g>=.25?2:g>=.12?1:0;md+=amb;
+ const mind={pts:md,label:md>=8?'Growth-focused':md>=4?'Open to growth':'Steady-state'};
+ mind.tip=mind.label==='Growth-focused'?'Lead with Aina Growth Partner: the partner that closes the gap.':mind.label==='Open to growth'?'Walk through the mirror gap, then offer Aina Growth Partner. Keep DIY as a starting point.':'Offer DIY with respect. Keep the mirror and Growth Partner for a later conversation.';
+ const areas=A.map(a=>{const v=st.ans['a_'+a.k],o=v!=null?AST[v]:null,sel=(st.svc[a.k]||[]).map(i=>a.items[i]).filter(Boolean);
+  let stt=hard.has(a.k)?'must':o&&o.want?'want':o&&o.help?'help':v===0?'ok':v===3?'later':'open';if(o)score+=o.p;
+  if(a.sep&&stt!=='must'&&stt!=='later'){if(gi[a.k]===2)stt='want';else if(gi[a.k]===1&&(stt==='open'||stt==='ok'))stt='interest'}
+  if(stt==='open'&&pain.has(a.k))stt='pain';
+  return {...a,stt,sel}});
+ const wants=areas.filter(a=>a.stt==='want'),core=wants.filter(a=>!a.sep),addon=wants.filter(a=>a.sep);
+ let v,cls,m;
+ if(hard.size){v='Growth Partner required';cls='con';m=100;why.unshift(...[...hard.values()].map(t=>({t:t+': customisation is available only on Growth Partner.',h:1})))}
+ else if(want===2){v='Growth Partner recommended';cls='con';m=90;why.unshift({t:'The firm is looking for a growth partner for the whole business. That is exactly what Aina Growth Partner is.',h:1})}
+ else if(want===0){v='DIY, as the firm prefers';cls='diy';m=Math.max(6,Math.min(40,score*3));why.unshift({t:'The firm wants only the CRM. DIY includes set-up help, CRM training and support.',h:1});if(core.length)why.push({t:'The firm also asked Aina to deliver '+core.map(a=>a.n).join(', ')+'. That is part of Growth Partner.'})}
+ else if(core.length){v='Growth Partner recommended';cls='con';m=Math.min(95,62+wants.length*6);why.unshift({t:'The firm wants Aina\'s team to deliver: '+wants.map(a=>a.n).join(', ')+'. Aina Growth Partner includes every service area.',h:1})}
+ else if(mind.label==='Growth-focused'&&amb>=1){v='Growth Partner recommended';cls='con';m=75;why.unshift({t:'A growth-focused firm with an ambitious goal. A growth partner gets it there faster.',h:1})}
+ else if(addon.length){v='DIY with separate services';cls='mid';m=Math.min(60,40+Math.max(0,score)*2);why.unshift({t:'The firm only wants services outside the CRM ('+addon.map(a=>a.n).join(', ')+'). These are available separately on DIY, or included in Growth Partner.',h:1})}
+ else if(score>=6){v='DIY can work; Growth Partner is the better fit';cls='mid';m=Math.min(58,38+(score-6)*3)}
+ else{v='DIY is the right fit';cls='diy';m=Math.max(4,score*5)}
+ if(!why.length)why.push({t:score<6?'The firm has the data, people and time to run the CRM itself, with Aina\'s set-up help, training and support.':'The firm needs help in several areas; see the areas listed.'});
+ if(cls!=='con'&&amb===2)why.push({t:`The mirror shows a goal of ${Math.round(g*100)}% AUM growth a year. Growth Partner is there when the firm is ready.`});
+ const intr=areas.filter(a=>a.stt==='interest');if(intr.length)why.push({t:'Interested in '+intr.map(a=>a.n).join(' and ')+'. Included in Growth Partner, or optional add-ons on DIY.'});
+ const slab=+st.ans.aumNow>0?(+st.ans.aumNow<=100?0:+st.ans.aumNow<=200?1:2):(st.ans.aum!=null?st.ans.aum:null);
+ const u=Math.max(3,+st.ans.users||0),cl=Math.max(0,+st.ans.clients||0),packs=Math.ceil(Math.max(0,cl-5000)/1000);
+ const est={setup:slab!=null?FEES[slab]:null,users:u*15000,u,packs,pk:packs*3999,ddq};est.year=est.users+est.pk;est.first=est.year+(est.setup||0);
+ const aumN=+st.ans.aumNow,tier=aumN>0?GPT.findIndex(t=>aumN<=t.max):null,T=tier!=null?GPT[tier]:null;
+ const gx=T?Math.max(0,(+st.ans.users||0)-T.users):0,gc=T?Math.ceil(Math.max(0,cl-T.clients)/1000):0;
+ est.gp={tier,T,xn:gx,xu:gx*GP.xu,cn:gc,xc:gc*GP.xc};est.gp.month=T?T.price+est.gp.xu+est.gp.xc:null;est.gp.year=T?est.gp.month*12:null;
+ const trNow=(+st.ans.aumNow>0&&+st.ans.trail>0)?(+st.ans.aumNow)*1e7*(+st.ans.trail)/100:0;est.gp.pct=trNow&&T?est.gp.year/trNow*100:null;
+ for(const a of areas)if(a.stt==='ok'||a.stt==='help')for(const it of a.sel)if(it[0]==='*')self.push('Set up '+nm(it).toLowerCase()+' in Aina');
+ const offer=[...addon,...intr],ak=offer.map(a=>a.k),pack=ak.includes('web')?(ak.includes('mkt')?'growth':'presence'):null;
+ return {score,v,cls,m,why,areas,addon,offer,pack,self:[...new Set(self)],est,ddq,mind,g,want};
+}
+function resultHTML(r,gpH,diyH){
+ const rec=r.cls==='con'?'gp':r.cls==='diy'?'diy':null,col=r.cls==='diy'?'var(--diy)':r.cls==='con'?'var(--con)':'var(--head)',rib='<span class="ribbon">Recommended</span>';
+ return `<div class="rhero"><div class="vlab">Recommended plan</div><div class="verdict" style="color:${col}">${esc(r.v)}</div><div class="scale"><div class="mark" style="left:${r.m}%"></div></div><div class="ends"><span>DIY</span><span>Growth Partner</span></div><ul class="rwhy">${r.why.map(w=>`<li>${w.h?'<b>':''}${esc(w.t)}${w.h?'</b>':''}</li>`).join('')}</ul></div>
+ <div class="plans"><div class="plan${rec==='gp'?' rec':''}">${rec==='gp'?rib:''}<h3>Aina Growth Partner</h3>${gpH}</div><div class="plan${rec==='diy'?' rec':''}">${rec==='diy'?rib:''}<h3>DIY</h3><p class="inc">The Aina CRM, with set-up help, CRM training and support.</p>${diyH}</div></div>
+ <p class="fine">All prices exclude 18% GST.</p><div class="box aina-only rmind"><h3>Growth mindset</h3>${$('mind').innerHTML}</div>`;
+}
+function mirrorRows(){const a=st.ans;return [['AUM',a.aumNow,a.aumGoal,x=>'₹'+fmt(x)+' Cr'],['Clients',a.clients,a.cliGoal,x=>fmt(x)],['Monthly SIP book',a.sipNow,a.sipGoal,x=>'₹'+fmt(x)+' lakh']].filter(r=>+r[1]>0&&+r[2]>0).map(([n,now,goal,f])=>{const c=cagr(now,goal);return {n,now,goal,txt:`${f(now)} today → ${f(goal)} goal`,pct:Math.min(100,now/goal*100),need:+goal<=+now?'Goal reached':Math.round(c*100)+'% a year'}})}
+function mirrorText(r){
+ const rows=mirrorRows(),a=st.ans,q=id=>QS.find(x=>x.id===id),pick=id=>{const o=a[id]!=null&&q(id).o[a[id]];return o&&o.m};
+ const aum=rows.find(x=>x.n==='AUM');
+ const head=aum&&r.g>0?`To go from ₹${fmt(aum.now)} Cr to ₹${fmt(aum.goal)} Cr in three years, the firm needs to grow its AUM by ${Math.round(r.g*100)}% every year.`:'';
+ const t=+a.trail;let roi='';
+ if(aum&&t>0&&+aum.goal>+aum.now){const cr=v=>v>=1?'₹'+fmt(Math.round(v*100)/100)+' Cr':'₹'+fmt(Math.round(v*1000)/10)+' lakh',n0=aum.now*t/100,n1=aum.goal*t/100;roi=`At ${fmt(t)}% trail, today's AUM earns about ${cr(n0)} a year. The goal would earn about ${cr(n1)}: ${cr(n1-n0)} more, every year.`}
+ const lines=['own','dbl','key'].map(pick).filter(Boolean);
+ const blk=(a.blk||[]).map(i=>q('blk').o[i]).filter(Boolean);
+ let say='';
+ if(head){say=`So you want to grow AUM by ${Math.round(r.g*100)}% a year`;if(a.own===0)say+=' while most of your week goes to operations';if(blk[0])say+=', and the biggest thing in the way is '+blk[0].l.charAt(0).toLowerCase()+blk[0].l.slice(1);say+='. Shall we look at how to close that gap together?'}
+ return {rows,head,roi,lines,blk,say};
+}
+const TAG={must:'<span class="tag t-must">Required</span>',want:'<span class="tag t-want">Requested</span>',help:'<span class="tag t-help">Needs help</span>',interest:'<span class="tag t-help">Interested</span>',pain:'<span class="tag t-help">Pain point</span>',ok:'<span class="tag t-no">In place</span>',later:'<span class="tag t-no">Not now</span>',open:''};
+function render(){
+ const r=calc();
+ $('vd').textContent=r.v;$('vd').style.color=r.cls==='diy'?'var(--diy)':r.cls==='con'?'var(--con)':'var(--head)';
+ $('mk').style.left=r.m+'%';$('sc').textContent='Score '+r.score;$('bv').textContent=r.v;
+ const mt=mirrorText(r),an=Object.fromEntries(A.map(x=>[x.k,x.n]));
+ $('mirror').innerHTML=(mt.rows.length||mt.lines.length||mt.blk.length)?`<div class="eyebrow">The mirror</div>${mt.head?`<p class="head">${esc(mt.head)}</p>`:''}${mt.rows.length?`<div class="kpis">${mt.rows.map(x=>`<div class="kpi"><div class="kl">${esc(x.n)}</div><div class="kv">${esc(x.need)}</div><div class="ks">${esc(x.txt.replace(' today → ',' → ').replace(/ goal$/,''))}</div><div class="track" aria-hidden="true"><span style="width:${x.pct}%"></span><i></i></div></div>`).join('')}</div>`:''}${mt.roi?`<p class="roi">${esc(mt.roi)}</p>`:''}<div class="mcols">${mt.lines.length?`<div><h4>Today's set-up</h4><ul>${mt.lines.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:''}${mt.blk.length?`<div><h4>What stands in the way</h4><ul class="blk">${mt.blk.map(o=>`<li><span>${esc(o.l)}</span><small>Aina helps: ${esc(an[o.a])}</small></li>`).join('')}</ul></div>`:''}</div>${r.want!=null?`<p class="wants"><span>What the firm wants from Aina</span><b>${esc(QS.find(x=>x.id==='want').o[st.ans.want].l)}</b></p>`:''}${mt.say?`<p class="say aina-only"><b>Say it back:</b> ${esc(mt.say)}</p>`:''}`:'<div class="eyebrow">The mirror</div><p style="margin:0;color:var(--mut)">Enter today\'s numbers and the 3-year goals.</p>';
+ const sig=['inv','dlg','spd'].filter(id=>st.ans[id]!=null).map(id=>{const qq=QS.find(x=>x.id===id);return qq.s+': '+qq.o[st.ans[id]].l});if(r.g!=null)sig.unshift('Ambition: '+(r.g>0?Math.round(r.g*100)+'% AUM growth a year':'no growth goal'));
+ $('mind').innerHTML=`<div class="row"><span><b>${r.mind.label}</b></span><b>${r.mind.pts} / 11</b></div>${sig.map(t=>`<div class="row"><span>${esc(t)}</span></div>`).join('')}<p style="margin:8px 0 0;font-size:14px">${esc(r.mind.tip)}</p>`;
+ $('why').innerHTML=r.why.map(w=>`<li>${w.h?'<b>':''}${esc(w.t)}${w.h?'</b>':''}</li>`).join('');
+ for(const a of r.areas){$('tg-'+a.k).innerHTML=TAG[a.stt];const el=$('ar-'+a.k);el.classList.toggle('must',a.stt==='must');el.classList.toggle('want',['want','interest','pain'].includes(a.stt))}
+ const shown=r.areas.filter(a=>['must','want','help','interest','pain'].includes(a.stt));
+ $('need').innerHTML=shown.length?shown.map(a=>`<div class="row"><span>${a.n}${a.sel.length?` <span style="color:var(--mut)">(${a.sel.length})</span>`:''}</span>${TAG[a.stt]}</div>`).join(''):'<p style="margin:0;color:var(--mut)">No Growth Partner areas needed yet.</p>';
+ const e=r.est;
+ const G=e.gp;
+ const gpH=`<div class="bigp">${G.T?inr(G.month):'From '+inr(GPT[0].price)}<span> / month</span></div><p class="inc">Everything included: the CRM, set-up, all 11 service areas, social media, website, SEO, DDQ support and a dedicated success manager.</p>${GPT.map((t,i)=>`<div class="row"${i===G.tier?' style="font-weight:700;color:var(--red)"':''}><span>${t.l} · ${t.users} users, ${fmt(t.clients)} clients, ${t.hrs} consulting hrs</span><b>${inr(t.price)}</b></div>`).join('')}<p class="fine" style="margin:6px 0 0">Per month beyond the slab: user ₹1,250 · 1,000 clients ₹350 · consulting hour ₹3,000</p>${G.T?'':'<p class="fine" style="margin:6px 0 0">Enter AUM today for this firm\'s price.</p>'}${G.xn?`<div class="row"><span>Extra users: ${G.xn} × ₹1,250</span><b>${inr(G.xu)} / month</b></div>`:''}${G.cn?`<div class="row"><span>Extra clients: ${G.cn} × 1,000 × ₹350</span><b>${inr(G.xc)} / month</b></div>`:''}${G.T?`<div class="row"><span>12-month plan, no set-up fee</span><b>${inr(G.year)} / year</b></div>`:''}${G.pct?`<div class="row"><span>Share of today's trail income</span><b>${Math.round(G.pct*10)/10}%</b></div>`:''}`;
+ const diyH=`<div class="row"><span>Set-up (one-time)</span><b>${e.setup?inr(e.setup):'Enter AUM'}</b></div><div class="row"><span>${e.u} users × ₹15,000 a year</span><b>${inr(e.users)}</b></div>${e.packs?`<div class="row"><span>Extra clients: ${e.packs} × 1,000 × ₹3,999</span><b>${inr(e.pk)}</b></div>`:''}<div class="row"><span><b>First year</b></span><b>${inr(e.first)}</b></div>${r.offer.length||e.ddq?'<div class="sub">Optional add-ons</div>':''}${r.offer.flatMap(a=>ADD[a.k]||[]).map(([l,v])=>`<div class="row"><span>${l}</span><b>${v}</b></div>`).join('')}${e.ddq?'<div class="row"><span>DDQ support</span><b>₹25,000 / 8 hrs</b></div>':''}`;
+ $('gp').innerHTML=gpH;$('est').innerHTML=diyH;$('result').innerHTML=resultHTML(r,gpH,diyH);
+ $('self').innerHTML=(r.self.length?r.self:['Set up users, roles and settings, with Aina\'s help']).map(s=>`<li>${esc(s)}</li>`).join('');
+ return r;
+}
+function summary(){
+ const r=calc(),a=st.ans,e=r.est,L=[`Aina Plan Fit Meeting: ${a.firm||'(firm)'}`,`Date: ${a.date||''} · Contact: ${a.person||''}`,'','Aina Growth Partner (consulting plan): Aina as your growth partner, with every service you need to scale in one place.','DIY: the Aina CRM, with set-up help, CRM training and support.',''];
+ const mt=mirrorText(r);if(mt.rows.length||mt.lines.length||mt.blk.length){L.push('Where the firm is going (today → 3-year goal):',...mt.rows.map(x=>`• ${x.n}: ${x.txt} (${x.need})`),...[mt.head,mt.roi].filter(Boolean).map(t=>'• '+t),...mt.lines.map(t=>'• '+t));if(mt.blk.length)L.push('What stands in the way:',...mt.blk.map(o=>'• '+o.l));if(st.ans.want!=null)L.push('What the firm wants from Aina: '+QS.find(x=>x.id==='want').o[st.ans.want].l);L.push('')}
+ L.push(`Recommendation: ${r.v}`,'Reasons:',...r.why.map(w=>'• '+w.t),'');
+ const lbl={must:'Required',want:'Requested',help:'Needs help',interest:'Interested',pain:'Pain point'};
+ const ar=r.areas.filter(x=>lbl[x.stt]||x.sel.length);
+ if(ar.length){L.push('Service areas discussed:');for(const x of ar){L.push(`• ${x.n}: ${lbl[x.stt]||(x.stt==='ok'?'In place':x.stt==='later'?'Not now':'Discussed')}`);x.sel.forEach(it=>L.push(`   – ${nm(it)}${it[0]==='*'?' (in Aina)':it[0]==='+'?' (included in DIY)':''}`))}L.push('')}
+ const G=e.gp;L.push('Aina Growth Partner (excluding 18% GST):',G.T?`• ${inr(G.month)} a month for AUM ${G.T.l.replace('Up to ','up to ').replace('Above ','above ')}, everything included: the CRM, set-up, all 11 service areas, social media, website, SEO, DDQ support and a dedicated success manager`:`• From ${inr(GPT[0].price)} a month, by AUM, everything included`,...(G.T?[`• Includes up to ${G.T.users} users, ${fmt(G.T.clients)} clients and ${G.T.hrs} consulting hours a month${G.xn||G.cn?'; extra users and clients are in the monthly price above':''}; extra consulting hours ₹3,000 each`,`• 12-month plan, no set-up fee: ${inr(G.year)} a year`]:[]));if(G.pct)L.push(`• About ${Math.round(G.pct*10)/10}% of today's trail income`);
+ L.push('','DIY (excluding 18% GST):',`• Set-up: ${e.setup?inr(e.setup):'based on AUM'}`,`• ${e.u} users × ₹15,000 = ${inr(e.users)} a year`,...(e.packs?[`• Extra clients: ${e.packs} × 1,000 × ₹3,999 = ${inr(e.pk)} a year`]:[]),`• First-year total: ${inr(e.first)}`);
+ if(r.offer.length||e.ddq){L.push('Optional add-ons on DIY:');r.offer.flatMap(x=>ADD[x.k]||[]).forEach(([l,v])=>L.push(`• ${l}: ${v}`));if(r.offer.some(x=>x.k==='mkt'))L.push('• Meta ads spend is paid by the firm directly to Meta')}
+ if(e.ddq)L.push('• DDQ support: ₹25,000 per 8 hours');
+ L.push('','On DIY, the firm will need to (with Aina\'s set-up help and support):',...(r.self.length?r.self:['Set up users, roles and settings, with Aina\'s help']).map(s=>'• '+s),'',`Plan chosen by the firm: ${st.plan!=null?PLANS[st.plan]:'not yet decided'}`);
+ if(st.next)L.push('Next review meeting: '+st.next);
+ if(st.notes)L.push('Notes: '+st.notes);
+ return L.join('\n');
+}
+function change(open){keep();fill(open);render()}
+$('f').addEventListener('click',ev=>{const mb=ev.target.closest('[data-m]');if(mb){const k=mb.dataset.m,i=+mb.dataset.i,v=new Set(st.ans[k]||[]);v.has(i)?v.delete(i):v.add(i);st.ans[k]=[...v].sort((x,y)=>x-y);change();return}const b=ev.target.closest('.opt[data-q]');if(!b)return;const q=b.dataset.q,i=+b.dataset.i;st.ans[q]=st.ans[q]===i?null:i;change();if(ONE&&st.ans[q]===i){const at=cur;setTimeout(()=>{if(cur===at)goTo(cur+1,true)},320)}});
+$('f').addEventListener('input',ev=>{const q=ev.target.dataset.q;if(!q)return;st.ans[q]=ev.target.type==='number'?(ev.target.value===''?'':+ev.target.value):ev.target.value;keep();render()});
+$('areas').addEventListener('click',ev=>{const b=ev.target.closest('[data-a],[data-s]');if(!b)return;const i=+b.dataset.i;
+ if(b.dataset.a){const k='a_'+b.dataset.a;st.ans[k]=st.ans[k]===i?null:i;if(i===1||i===2)$('dt-'+b.dataset.a).open=true;change()}
+ else{const k=b.dataset.s,s=new Set(st.svc[k]||[]);s.has(i)?s.delete(i):s.add(i);st.svc[k]=[...s].sort((x,y)=>x-y);change()}});
+$('acks').addEventListener('change',ev=>{st.ack[ev.target.id]=ev.target.checked;keep()});$('next').addEventListener('input',ev=>{st.next=ev.target.value;keep()});
+$('plan').addEventListener('click',ev=>{const b=ev.target.closest('[data-plan]');if(!b)return;const i=+b.dataset.plan;st.plan=st.plan===i?null:i;keep();fill()});
+$('notes').addEventListener('input',ev=>{st.notes=ev.target.value;keep()});
+function setView(on){document.body&&document.body.classList.toggle('firm',on);$('view').setAttribute('aria-pressed',String(on));try{localStorage.setItem('aina-planfit-view',on?'firm':'aina')}catch(e){}}
+$('view').addEventListener('click',()=>setView($('view').getAttribute('aria-pressed')!=='true'));
+// The open link (/plan-fit, no login) always starts in the Firm view: anyone may be looking at it.
+try{setView(location.pathname==='/plan-fit'||localStorage.getItem('aina-planfit-view')==='firm')}catch(e){}
+// ----- one question at a time
+const SEG=[{l:'The mirror',s:['s-firm','s-mirror']},{l:'Growth & digital',s:['s-growth']},{l:'Readiness',s:['s-ready','s-custom']},{l:'Service areas',s:['s-areas']},{l:'Plans & record',s:['s-record']}];
+function renderRail(){const all=[...document.querySelectorAll('.step')];$('rail').innerHTML=SEG.map((g,k)=>{const idx=all.map((x,i)=>g.s.includes(x.dataset.sec)?i:-1).filter(i=>i>=0);if(!idx.length)return'';const on=idx.includes(cur),dn=idx.filter(i=>i<cur).length,pct=Math.round((dn+(on?1:0))/idx.length*100);return `<button type="button" class="seg${on?' on':''}${pct===100&&!on?' done':''}" data-seg="${k}" aria-current="${on?'step':'false'}"><span class="sl">${g.l}</span><span class="sb"><i style="width:${pct}%"></i></span></button>`}).join('')}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('#rail .seg');if(!b)return;const g=SEG[+b.dataset.seg],i=[...document.querySelectorAll('.step')].findIndex(x=>g.s.includes(x.dataset.sec));if(i>=0)goTo(i,true)});
+document.addEventListener('keydown',ev=>{if(!ONE||ev.ctrlKey||ev.metaKey||ev.altKey)return;const t=ev.target,typing=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);if(typing)return;
+ const k=ev.key;if(k==='ArrowRight'||k==='Enter'&&t.tagName!=='BUTTON'){ev.preventDefault();goTo(cur+1,true);return}if(k==='ArrowLeft'){ev.preventDefault();goTo(cur-1,true);return}
+ if(/^[a-h]$/i.test(k)){const g=document.querySelector('.step.cur .opts');const b=g&&g.querySelectorAll('.opt')[k.toLowerCase().charCodeAt(0)-97];if(b){ev.preventDefault();b.click()}}});
+let ONE=true,cur=0,steps=[];
+const SECN={...Object.fromEntries(S.map(x=>[x.id,x.t.replace(': where the firm is going','')])),'s-areas':'Service areas','s-record':'Plans, record & send'};
+function goTo(i,focus){if(focus&&document.body)document.body.classList.add('anim');steps=[...document.querySelectorAll('.step')];if(!steps.length)return;cur=Math.max(0,Math.min(steps.length-1,i));steps.forEach((el,k)=>el.classList.toggle('cur',k===cur));const el=steps[cur];document.body&&document.body.classList.toggle('end',cur===steps.length-1);
+ $('sbsec').textContent=SECN[el.dataset.sec]||'';$('sbnum').textContent=`Question ${cur+1} of ${steps.length}`;renderRail();if(el.classList.contains('area')){const dt=el.querySelector('details');if(dt)dt.open=true}$('stepPrev').disabled=cur===0;const last=cur===steps.length-1;$('stepNext').textContent=last?'Download PDF':'Next →';$('stepnav').classList.toggle('last',last);
+ try{localStorage.setItem('aina-planfit-step',String(cur))}catch(e){}
+ if(ONE){const sb=$('stepbar');if(sb.getBoundingClientRect&&sb.getBoundingClientRect().top<0)sb.scrollIntoView({block:'start'});if(focus&&el.id!=='s-record'){const f=el.querySelector('input:not([type=checkbox]),textarea');if(f)f.focus({preventScroll:true})}}}
+function setMode(one){ONE=one;document.body&&document.body.classList.toggle('one',one);$('mode').setAttribute('aria-pressed',String(one));try{localStorage.setItem('aina-planfit-mode',one?'one':'all')}catch(e){}goTo(cur)}
+$('stepPrev').addEventListener('click',()=>goTo(cur-1,true));
+$('stepNext').addEventListener('click',()=>{if($('stepnav').classList.contains('last'))$('pdf').click();else goTo(cur+1,true)});
+$('mode').addEventListener('click',()=>setMode(!ONE));
+$('f').addEventListener('keydown',ev=>{if(ONE&&ev.key==='Enter'&&ev.target.tagName==='INPUT'){ev.preventDefault();goTo(cur+1,true)}});
+document.querySelector('.steps')&&document.querySelector('.steps').addEventListener('click',ev=>{const a=ev.target.closest('a');if(!a||!ONE)return;ev.preventDefault();const id=a.getAttribute('href').slice(1);const i=[...document.querySelectorAll('.step')].findIndex(x=>x.dataset.sec===id);if(i>=0)goTo(i,true)});
+$('s-record').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)$(b.dataset.act).click()});
+// ----- PDF to share with the firm (no internal notes: no score, mindset or say-it-back)
+const PDFT=x=>String(x??'').replace(/₹\s?/g,'Rs. ').replace(/→/g,'to').replace(/[−‑]/g,'-').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF–—‘’“”•…·×]/g,'');
+function buildPdf(){
+ const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4'}),W=210,M=16,CW=W-2*M,RED=[183,26,32],TEAL=[2,50,50],INK=[31,37,51],MUT=[95,107,123];
+ const r=calc(),a=st.ans,e=r.est,G=e.gp,mt=mirrorText(r);let y=16;
+ const col=c=>d.setTextColor(...c),font=(w,sz)=>{d.setFont('helvetica',w);d.setFontSize(sz)};
+ const room=h=>{if(y+h>282){d.addPage();y=18}};
+ const para=(t,o={})=>{font(o.b?'bold':'normal',o.sz||10.5);col(o.c||INK);const L=d.splitTextToSize(PDFT(t),o.w||CW);L.forEach(l=>{room(5.4);d.text(l,o.x||M,y);y+=o.lh||5.2})};
+ const bullet=t=>{font('normal',10.5);col(INK);const L=d.splitTextToSize(PDFT(t),CW-6);L.forEach((l,k)=>{room(5.4);if(!k){d.setFillColor(...RED);d.circle(M+1.3,y-1.3,0.8,'F')}d.text(l,M+5,y);y+=5.2})};
+ const head=(t,need=16)=>{room(need);y+=5;font('bold',13);col(TEAL);d.text(PDFT(t),M,y);y+=2.5;d.setDrawColor(223,227,234);d.setLineWidth(0.3);d.line(M,y,W-M,y);y+=6};
+ const pair=(l,v,o={})=>{room(6);font(o.b?'bold':'normal',10.5);col(o.c||INK);d.text(d.splitTextToSize(PDFT(l),CW-45)[0],o.x||M,y);d.text(PDFT(v),(o.r||W-M),y,{align:'right'});y+=5.6};
+ const logo=document.querySelector('.logo');try{if(logo)d.addImage(logo.src,'PNG',M,y,34,14.2)}catch(x){}
+ font('bold',16);col(TEAL);d.text('Plan Fit Summary',W-M,y+6,{align:'right'});font('normal',10);col(MUT);d.text(PDFT(a.date||today()),W-M,y+12,{align:'right'});
+ y+=19;d.setDrawColor(...RED);d.setLineWidth(1);d.line(M,y,W-M,y);y+=10;
+ font('bold',18);col(TEAL);d.text(PDFT(a.firm||'Your firm'),M,y);y+=6;if(a.person){font('normal',10.5);col(MUT);d.text(PDFT('Prepared for '+a.person),M,y);y+=4}
+ if(mt.rows.length||mt.head){head('Where you are going');
+  if(mt.rows.length){font('bold',9.5);col(MUT);const X=[M,M+62,M+104,W-M];d.text('',X[0],y);d.text('Today',X[1],y);d.text('3-year goal',X[2],y);d.text('Growth needed',X[3],y,{align:'right'});y+=5.5;
+   mt.rows.forEach(x=>{room(6);font('normal',10.5);col(INK);const fmtv=v=>x.n==='AUM'?'Rs. '+fmt(v)+' Cr':x.n==='Monthly SIP book'?'Rs. '+fmt(v)+' lakh':fmt(v);d.text(PDFT(x.n),X[0],y);d.text(fmtv(x.now),X[1],y);d.text(fmtv(x.goal),X[2],y);font('bold',10.5);col(RED);d.text(PDFT(x.need),X[3],y,{align:'right'});y+=6});y+=2}
+  if(mt.head)para(mt.head,{b:1,c:TEAL});
+  if(mt.roi){y+=1;const L=d.splitTextToSize(PDFT(mt.roi),CW-8);room(L.length*5.2+6);d.setFillColor(253,236,237);d.rect(M,y-4.5,CW,L.length*5.2+4,'F');d.setFillColor(...RED);d.rect(M,y-4.5,1.6,L.length*5.2+4,'F');font('bold',10.5);col(TEAL);L.forEach(l=>{d.text(l,M+5,y);y+=5.2});y+=2}}
+ if(mt.lines.length){head('Your set-up today');mt.lines.forEach(bullet)}
+ if(mt.blk.length){const an=Object.fromEntries(A.map(x=>[x.k,x.n]));head('What stands in the way, and where Aina helps');mt.blk.forEach(o=>bullet(o.l+': '+an[o.a]))}
+ if(a.want!=null){head('What you want from Aina');para(QS.find(x=>x.id==='want').o[a.want].l)}
+ head('Our recommendation',30);room(10);font('bold',15);col(RED);d.text(PDFT(r.v),M,y);y+=7;r.why.filter(w=>!/^Priority:/.test(w.t)).forEach(w=>bullet(w.t));
+ head('Your two options',75);
+ const box=(draw,border)=>{const y0=y;y+=6;draw();y+=1;d.setDrawColor(...border);d.setLineWidth(border===RED?0.8:0.3);d.roundedRect(M,y0,CW,y-y0,2.5,2.5,'S');y+=6};
+ room(60);box(()=>{const X=M+5,R=W-M-5;font('bold',13);col(TEAL);d.text('Aina Growth Partner',X,y);y+=7;font('bold',17);col(RED);d.text(PDFT(G.T?inr(G.month)+' a month':'From '+inr(GPT[0].price)+' a month'),X,y);if(G.T){font('normal',9.5);col(MUT);d.text(PDFT('for AUM '+G.T.l.replace('Up to','up to').replace('Above','above')),R,y,{align:'right'})}y+=6;
+  para('Everything included: the CRM, set-up, all 11 service areas, social media, website, SEO, DDQ support and a dedicated success manager. Aina works as your growth partner.',{x:X,w:CW-10});
+  if(G.T){pair('Includes up to '+G.T.users+' users, '+fmt(G.T.clients)+' clients and '+G.T.hrs+' consulting hours a month','',{x:X,r:R});if(G.xn)pair('Extra users: '+G.xn+' x Rs. 1,250',inr(G.xu)+' / month',{x:X,r:R});if(G.cn)pair('Extra clients: '+G.cn+' x 1,000 x Rs. 350',inr(G.xc)+' / month',{x:X,r:R});pair('12-month plan, no set-up fee',inr(G.year)+' a year',{x:X,r:R,b:1});if(G.pct)pair("Share of today's trail income",(Math.round(G.pct*10)/10)+'%',{x:X,r:R})}},RED);
+ room(50);box(()=>{const X=M+5,R=W-M-5;font('bold',13);col(TEAL);d.text('DIY',X,y);y+=6;para('The Aina CRM, with set-up help, CRM training and support.',{x:X,w:CW-10});
+  pair('Set-up (one-time)',e.setup?inr(e.setup):'Based on AUM',{x:X,r:R});pair(e.u+' users x Rs. 15,000 a year',inr(e.users),{x:X,r:R});if(e.packs)pair('Extra clients: '+e.packs+' x 1,000 x Rs. 3,999',inr(e.pk),{x:X,r:R});pair('First-year total',inr(e.first),{x:X,r:R,b:1});
+  const add=r.offer.flatMap(o=>ADD[o.k]||[]);if(add.length||e.ddq){y+=1;font('bold',9.5);col(MUT);d.text('Optional add-ons',X,y);y+=5;add.forEach(([l,v])=>pair(l,v,{x:X,r:R}));if(e.ddq)pair('DDQ support','Rs. 25,000 / 8 hrs',{x:X,r:R})}},[223,227,234]);
+ const ar=r.areas.filter(x=>['must','want','help','interest','pain'].includes(x.stt)||x.sel.length);
+ if(ar.length){const lbl={must:'Required',want:'Requested',help:'Needs help',interest:'Interested',pain:'Pain point',ok:'In place',later:'Not now',open:'Discussed'};head('Services we discussed');ar.forEach(x=>{bullet(x.n+': '+lbl[x.stt]+(x.sel.length?' ('+x.sel.map(nm).join(', ')+')':''))})}
+ if(st.next||st.plan!=null){head('Next step');if(st.plan!=null)para('Plan chosen: '+PLANS[st.plan]);if(st.next)para('Next review meeting: '+st.next)}
+ const n=d.getNumberOfPages();for(let k=1;k<=n;k++){d.setPage(k);font('normal',8.5);col(MUT);d.text('All prices exclude 18% GST.  Aina · Automation · Innovation · Navigation · Analytics',M,290);d.text(k+' / '+n,W-M,290,{align:'right'})}
+ return d;
+}
+$('pdf').addEventListener('click',async()=>{
+ const m=$('msg');if(!(window.jspdf&&window.jspdf.jsPDF)){m.textContent='The PDF tool has not loaded yet. Please try again in a moment.';return}
+ let doc;try{doc=buildPdf()}catch(x){m.textContent='Could not build the PDF: '+(x&&x.message||'error');return}
+ const name=('Aina Plan Fit - '+(st.ans.firm||'Firm')+' - '+(st.ans.date||today())).replace(/[^\w .()-]+/g,'').slice(0,120)+'.pdf';
+ if(!IN_CLAUDE){try{doc.save(name);m.textContent='PDF downloaded. Share it with the firm on email or WhatsApp.'}catch(x){m.textContent='Could not download the PDF: '+(x&&x.message||'error')}return}
+ let dl=null;try{dl=await window.claude.use('downloads')}catch(x){}
+ if(!dl){m.textContent='Downloading files is not available in this view. Open the page on claude.ai in a browser.';return}
+ try{await dl.save({filename:name,data:doc.output('arraybuffer')});m.textContent='PDF saved. Share it with the firm on email or WhatsApp.'}
+ catch(x){const c=x&&x.code;m.textContent=c==='declined'?'Download cancelled.':c==='rate_limited'?'A download is already waiting for your answer.':c==='host_unavailable'?'This app cannot save files. Open the page in a browser or on a computer.':'Could not save the PDF ('+(c||'error')+').'}
+});
+$('new').addEventListener('click',()=>{st=blank();change(true);goTo(0,true);$('msg').textContent='New meeting started. Enter the firm name to begin.';$('i-firm').focus()});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(summary());$('msg').textContent='Summary copied. Paste it into an email or WhatsApp message to the firm.'}catch(e){$('msg').textContent='The browser blocked copying. Please try again.'}});
+$('save').addEventListener('click',async()=>{
+ const m=$('msg');
+ if(!(st.ans.firm||'').trim()){m.textContent='Enter the firm name first.';$('i-firm').focus();return}
+ if(st.sample&&/example/i.test(st.ans.firm)){m.textContent='This is the sample meeting. Select "New meeting" to record a real one.';return}
+ if(!db){m.textContent='Saving is not available here. Use "Copy summary" to keep a record.';return}
+ const r=calc();st.id=st.id||('m'+Date.now()+Math.random().toString(36).slice(2,6));st.sample=false;
+ let by=null;try{by=usr?await usr.id():null}catch(e){}
+ const doc={v:2,firm:st.ans.firm,person:st.ans.person||'',date:st.ans.date||today(),ans:st.ans,svc:st.svc,ack:st.ack,next:st.next||'',plan:st.plan,notes:st.notes,verdict:r.v,score:r.score,mind:r.mind.label,at:Date.now(),by};
+ m.textContent='Saving…';
+ try{await db.doc('meetings/'+st.id).set(doc);keep();m.textContent='Meeting saved.'}catch(e){m.textContent='Could not save: '+(e&&e.message||'error')+'. Use "Copy summary" to keep a record.'}
+});
+$('list').addEventListener('click',ev=>{const b=ev.target.closest('[data-open]');if(!b)return;const d=rows.find(x=>x.id===b.dataset.open);if(!d)return;
+ st={id:d.id,ans:{...d.ans},svc:JSON.parse(JSON.stringify(d.svc||{})),ack:{...(d.ack||{})},next:d.next||'',plan:d.plan??null,notes:d.notes||'',sample:false};change(true);goTo(0);$('msg').textContent=`Opened the meeting with "${d.firm}". Make any changes and save again.`;scrollTo({top:0,behavior:'smooth'})});
+async function showList(){
+ const ids=[...new Set(rows.map(r=>r.by).filter(Boolean))];let ps={};try{if(usr&&ids.length)ps=await usr.profiles(ids)}catch(e){}
+ $('lmsg').textContent=(rows.length?'':'No meetings saved yet.')+(ON_OPEN?' Meetings saved here stay on this laptop, in this browser.':'');
+ $('list').innerHTML=rows.map(d=>`<tr><td data-l="Date" class="num">${esc(d.date)}</td><td data-l="Firm">${esc(d.firm)}</td><td data-l="Recommendation">${esc(d.verdict)}</td><td data-l="Mindset">${esc(d.mind||'—')}</td><td data-l="Firm's choice">${d.plan!=null?esc(PLANS[d.plan]):'—'}</td><td data-l="Next review" class="num">${esc(d.next||'—')}</td><td data-l="Taken by">${esc(d.byName||d.by&&ps[d.by]&&ps[d.by].name||'—')}</td><td><button type="button" data-open="${esc(d.id)}">Open</button></td></tr>`).join('');
+}
+// Where meetings are kept. On crm.ainatech.in (Aina Admin) they go to the CRM through
+// /api/super-admin/plan-fit/meetings, which records who saved each one; inside claude.ai
+// they go to the artifact's own database. Both expose doc(path).set(data).
+const IN_CLAUDE=!!(window.claude&&window.claude.use),ON_CRM=!IN_CLAUDE&&/^https?:$/.test(location.protocol)&&location.pathname.startsWith('/super-admin/'),ON_OPEN=!IN_CLAUDE&&/^https?:$/.test(location.protocol)&&location.pathname==='/plan-fit';
+function crmDb(){
+ const API='/api/super-admin/plan-fit/meetings';
+ const req=async(url,opt)=>{const r=await fetch(url,{credentials:'same-origin',cache:'no-store',...opt});
+  if(r.status===401||r.status===403)throw new Error('your Aina Admin sign-in has ended. Sign in again');
+  if(!r.ok){let t='';try{t=(await r.json()).error||''}catch(e){}throw new Error(t||('server error '+r.status))}
+  return r.json()};
+ const load=async()=>{const j=await req(API);rows=j.meetings||[];showList()};
+ return {load,doc:path=>({set:async d=>{await req(API+'/'+encodeURIComponent(path.split('/')[1]),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(d)});load().catch(()=>{})}})};
+}
+// The open link has no login, so nothing goes to the server: meetings stay in this browser.
+function laptopDb(){
+ const KEY='aina-planfit-meetings-v1';
+ const all=()=>{let a;try{a=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){a=[]}return Array.isArray(a)?a:[]};
+ const load=()=>{rows=all().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));showList()};
+ return {load,doc:path=>({set:async d=>{const id=path.split('/')[1];localStorage.setItem(KEY,JSON.stringify([{...d,id},...all().filter(x=>x.id!==id)]));load()}})};
+}
+buildForm();st=load();change(true);
+{let m='one',c=0;try{m=localStorage.getItem('aina-planfit-mode')||'one';c=+(localStorage.getItem('aina-planfit-step')||0)}catch(e){}cur=c;setMode(m!=='all')}
+(async()=>{
+ if(ON_CRM){$('back').hidden=false;db=crmDb();try{await db.load()}catch(e){$('lmsg').textContent='Could not load saved meetings: '+(e&&e.message||'error')}return}
+ if(ON_OPEN){db=laptopDb();db.load();return}
+ if(!IN_CLAUDE){$('lmsg').textContent='Saved meetings are not available in this view. Use "Copy summary" to keep a record.';return}
+ try{usr=await window.claude.use('user')}catch(e){}
+ try{db=await window.claude.use('db')}catch(e){}
+ if(!db){$('lmsg').textContent='Sign in to see saved meetings. Meanwhile, use "Copy summary" to keep a record.';return}
+ const t=setTimeout(()=>{$('lmsg').textContent='Saved meetings are taking longer than usual to load…'},10000);
+ try{db.collection('meetings').orderBy('at','desc').limit(200).onSnapshot(s=>{clearTimeout(t);rows=s.docs.map(x=>({id:x.id,...x.data()}));showList()},e=>{clearTimeout(t);$('lmsg').textContent='Could not load saved meetings: '+(e&&e.message||'error')})}
+ catch(e){clearTimeout(t);$('lmsg').textContent='Could not load saved meetings.'}
+})();
+}
+</script>
+</body>
+</html>

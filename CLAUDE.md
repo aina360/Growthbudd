@@ -120,6 +120,19 @@ System-level operations that legitimately need cross-tenant access (the outbox p
 
 **When you add a new table:** include `ENABLE`/`FORCE ROW LEVEL SECURITY` + a `tenant_isolation` policy in the table's own migration (every migration after 0030 does this — copy the pattern from a recent one). The static `tenant_tables` array in `0001_rls_policies.sql` is **historical/stale** — actual coverage is enforced by the dynamic backfill in `0030_rls_backfill_all_tenant_tables.sql` and verified in CI by `npm run check:rls`, which fails the build if any `tenant_id` table lacks a policy. Don't rely on editing the 0001 array.
 
+**The tenant policy is rewritten automatically — keep copying the OLD form.** The standard
+`tenant_id = app_tenant_id() OR app_is_platform_admin()` blocks Postgres from using `tenant_id` as an
+index condition (a query that leaves the tenant to RLS reads every firm's rows). After every run,
+`migrate:all` converts each standard `tenant_isolation` policy to
+`tenant_id = ANY (CASE WHEN app_is_platform_admin() THEN ARRAY(SELECT t.id FROM public.tenants t) ELSE ARRAY[app_tenant_id()] END)`
+(migration 0335, `scripts/lib/rls-policies.ts`): one table at a time, `lock_timeout` 5 s, never fatal,
+bespoke policies untouched, tables whose `tenant_id` is nullable or has no foreign key to `tenants` untouched
+(the old shape lets a platform admin see rows the new one would hide; declare `tenant_id uuid NOT NULL
+REFERENCES tenants(id)` on a new table), and `npm run check:rls` fails if an eligible one is left on the old shape. Undo with
+`npx tsx scripts/rls-normalize.ts --revert`. Measured: a small firm's date-range query 31 → 0.9 ms,
+a one-client lookup 19 → 0.06 ms (`scripts/rls-planner-probe.sql`, run by the "RLS planner probe"
+workflow). Still name `tenant_id` in hot queries where you can; it is no longer required for speed.
+
 ---
 
 ## The Filter AST — one query language, three consumers
@@ -1444,11 +1457,31 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
   under 18) as `skipped_consent` with the reason, whatever consent is on
   file. Service messages still go.
 - **AI is the firm's choice, and never sees identifiers** (step 4,
-  `tenants.ai_enabled`, migration 0258). Every call goes through
+  `tenants.ai_enabled`, migration 0258; OFF for a new firm since migration 0334 — the
+  NDA's clause 4.7 promises it, so do not flip the default back). Every call goes through
   `guardedCreate` in `lib/ai/provider.ts`: a firm that switched AI off
   (Settings → Security) is refused (`lib/ai/firm-switch.ts`), and PAN,
-  Aadhaar, Indian mobile numbers and emails become placeholders before the
-  prompt leaves (`lib/ai/pseudonymise.ts`) and are put back in the answer.
+  Aadhaar, Indian mobile numbers, emails, and folio / bank account numbers
+  written after their label become placeholders before the prompt leaves
+  (`lib/ai/pseudonymise.ts`) and are put back in the answer. Names and
+  addresses are masked when the caller says whose they are: `mask: { names }`
+  (the one client a request is about, word by word) or `mask: { fields }`
+  (rows / tool results — `registerFields` masks name, nominee, address-line,
+  folio and account keys; scheme names and staff names stay). The assistant's
+  tool loop (`assistant/runner.ts`, the one other place that calls the SDK)
+  applies the switch and the masking itself. A new AI call that puts a
+  client's record in the prompt must pass `mask`; `tests/nda-commitments.test.ts`
+  pins these promises. An uploaded document the user asks AI to read (policy
+  extraction) is sent as uploaded — reading it is the purpose — and so only after the
+  "AI Document Processing" confirmation (NDA v3.1, `lib/ai/document-consent.ts`,
+  `AiDocumentConsentDialog`): the route answers 428 `needsConfirm` without `aiConfirmed=1`,
+  writes `ai.document_processing_confirmed` (user, file name, size, SHA-256) to the audit
+  log BEFORE the send (a failed write sends nothing), and keeps a document whose text shows
+  a full Aadhaar number (Verhoeff-checked) on our own server (`ai.document_kept_local`).
+  A new AI path that sends a document must do the same. Phone pushes (`lib/push/scrub.ts`)
+  and mobile crash reports (`mobile/src/lib/sentry.ts`) are scrubbed of PAN, Aadhaar,
+  e-mails, account / folio / mobile numbers and rupee amounts. Who receives what is
+  `docs/SUBPROCESSOR_REGISTER.md` (Schedule A refers to it; keep it current).
   The firm is known from `lib/tenant-context.ts` — set by `withTenant`
   (before its first await, so the caller sees it) and by `noteTenant` right
   after `requireSession` in every AI route. A new AI route must call
@@ -2635,6 +2668,23 @@ notification pops a Chrome notification and plays a synthesised chime.
   at once → one summary pop-up. Without permission the in-app toast is the
   pop-up. Clicking a pop-up opens its link and marks it read.
 
+## Plan Fit Meeting (Aina Admin)
+
+`/super-admin/plan-fit` — the questionnaire Aina's own team uses with MFD firms
+(DIY plan vs Aina Growth Partner). One self-contained HTML page,
+`src/app/super-admin/plan-fit/plan-fit.html`, served whole by the route handler
+beside it (not a React page; the menu opens it with a full page load). Meetings
+save through `PUT /api/super-admin/plan-fit/meetings/[id]` (validated in
+`lib/plan-fit/meeting.ts`) into `plan_fit_meetings` (migration 0336): platform
+data with no `tenant_id`, whose RLS policy admits only a `withPlatformAdmin`
+transaction. Permission: `platform.sales.meetings`. The same page opens with no
+login at `/plan-fit` (the firm's request, 2026-12-10): there it starts in the
+Firm view and saves only in that browser — never give the open link a server
+endpoint, the meetings hold firms' names and phone numbers. It also runs as a
+claude.ai artifact (it then uses the artifact's own database), so keep both
+paths working when editing it. Its jsPDF script is pinned with an integrity
+hash — change the version and the hash together.
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |
@@ -3627,6 +3677,17 @@ These have clear hooks in the schema and architecture; pick them up in roadmap o
   book is the firm's real data. After every RTA import a firm over its limit is
   told (`lib/billing/client-limit.ts`, each owner once a day,
   `plan.client_limit`) and Billing shows how far over it is.
+- **A cancelled or deleted firm loses every saved credential at once**
+  (`revokeAllTenantCredentials`, NDA v3.1 clause 8.2), RTA ZIP passwords (retired ones
+  too) included. **Viewing a saved RTA ZIP password** asks the viewer's own sign-in
+  password each time (`/api/integrations/rta-mailback/reveal`; a wrong one is audited
+  `rta_mailback.password_view_refused`). `promptDialog({ secret: true })` returns the
+  answer untrimmed.
+- **Disconnecting an integration erases its saved key / token** (NDA clause 8.2):
+  `disableTenantIntegration` writes an empty encrypted config, Zoho drops its
+  client secret and refresh token, NSE its secret and licence key. RTA ZIP
+  passwords are the exception the NDA states: a removed one is kept as
+  "retired" until the firm uses "Forget retired passwords".
 - **Per-firm SMS sender** — Settings → Integrations → MSG91 SMS (owner only):
   the firm's own MSG91 auth key and 6-character DLT header, stored encrypted
   in `tenant_integrations` (provider `msg91`); without it SMS falls back to

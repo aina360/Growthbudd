@@ -14,6 +14,7 @@ import { withPlatformAdmin } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requirePlatform, type PlatformCapability } from "@/lib/auth/rbac";
 import { subscriptions, subscriptionEvents } from "@/db/schema";
+import { revokeAllTenantCredentials } from "@/lib/comms/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -117,6 +118,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
 
       await tx.update(subscriptions).set(patch).where(eq(subscriptions.id, sub.id));
+      // The agreement has ended: the firm's saved keys and passwords go now (NDA 8.2).
+      const credentialsRevoked = action === "cancel" ? await revokeAllTenantCredentials(tx, tenantId) : undefined;
 
       await tx.insert(subscriptionEvents).values({
         subscriptionId: sub.id,
@@ -126,7 +129,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         fromStatus,
         toStatus: patch.status ?? fromStatus,
         notes: reason,
-        meta: extendDays ? { extendDays } : undefined,
+        meta: extendDays ? { extendDays } : credentialsRevoked !== undefined ? { credentialsRevoked } : undefined,
       } as any);
 
       return { ok: true, action, newStatus: patch.status ?? fromStatus };

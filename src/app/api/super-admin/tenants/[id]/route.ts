@@ -19,6 +19,7 @@ import { withPlatformAdmin } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requirePlatform } from "@/lib/auth/rbac";
 import { tenants, subscriptions, subscriptionEvents, users, packages } from "@/db/schema";
+import { revokeAllTenantCredentials } from "@/lib/comms/integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -158,6 +159,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
             updated_at = now()
         WHERE id = ${tenantId}::uuid
       `);
+
+      // Every saved key, token and password goes now, not with the data (NDA 8.2).
+      await revokeAllTenantCredentials(tx, tenantId);
 
       // Cancel the live subscription too, so billing/cron stop touching it.
       const sub = (await tx.select().from(subscriptions).where(eq(subscriptions.tenantId, tenantId)).limit(1))[0];

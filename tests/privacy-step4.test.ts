@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPseudonymiser, hideInRequest, revealInResponse } from "@/lib/ai/pseudonymise";
+import { createPseudonymiser, hideInRequest, registerFields, registerName, revealInResponse } from "@/lib/ai/pseudonymise";
 import { isMinorRecord } from "@/lib/privacy/minors";
 import { currentTenant, noteTenant } from "@/lib/tenant-context";
 
@@ -14,11 +14,64 @@ describe("AI prompts never carry identifiers", () => {
     expect(out).toContain("[PHONE_1]");
   });
 
-  it("leaves amounts, dates, folio numbers and names alone", () => {
+  it("leaves amounts, dates and bare numbers alone", () => {
     const ps = createPseudonymiser();
-    const text = "Ravi Shah invested ₹1,20,000 on 2026-11-03 in folio 12345678/90; SIP ₹5000; AUM 4512345678.";
+    const text = "Ravi Shah invested ₹1,20,000 on 2026-11-03; SIP ₹5000; AUM 4512345678.";
     expect(ps.hide(text)).toBe(text);
     expect(ps.count()).toBe(0);
+  });
+
+  it("masks a folio or bank account number after its label, never a bare amount", () => {
+    const ps = createPseudonymiser();
+    const out = ps.hide("Folio No: 12345678/90 and folio 99887766; A/c no. 0012 3456 7890, account 50100123456789. Paid 4512345678.");
+    expect(out).toBe("Folio No: [FOLIO_1] and folio [FOLIO_2]; A/c no. [BANK_1], account [BANK_2]. Paid 4512345678.");
+    expect(ps.reveal("[FOLIO_1] / [BANK_2]")).toBe("12345678/90 / 50100123456789");
+  });
+
+  it("masks the names, addresses, folios and accounts the CRM read from a record", () => {
+    const ps = createPseudonymiser();
+    registerFields(
+      {
+        top_clients_by_aum: [{ name: "Ravi Shah", aum_inr: 100 }, { name: "Ravi Shah HUF", aum_inr: 50 }],
+        aum_by_rm: [{ rm: "Meena Iyer", aum_inr: 150 }],
+        client: { nominee_name: "Asha Shah", address: { line1: "12 Park Road", city: "Anand" }, folio_no: "778899", bankAccountNumber: "001234567890" },
+        scheme_name: "Parag Parikh Flexi Cap",
+        "investor.first_name": "Ravi",
+      },
+      ps,
+    );
+    const out = ps.hide("Ravi Shah HUF and Ravi Shah (nominee Asha Shah, 12 Park Road, Anand) hold Parag Parikh Flexi Cap in 778899 with 001234567890; RM Meena Iyer. Ravindra is someone else.");
+    expect(out).not.toMatch(/Ravi Shah|Asha|Park Road|778899|001234567890/);
+    expect(out).toContain("Anand");
+    expect(out).toContain("Parag Parikh Flexi Cap");
+    expect(out).toContain("Meena Iyer");
+    expect(out).toContain("Ravindra");
+    expect(ps.reveal(out)).toContain("Ravi Shah HUF and Ravi Shah (nominee Asha Shah, 12 Park Road, Anand)");
+  });
+
+  it("the one client a request is about is masked word by word too", () => {
+    const ps = createPseudonymiser();
+    registerName(ps, "Mr. Ravi Kumar Shah");
+    const out = ps.hide("Dear Ravi, Mr. Ravi Kumar Shah asked about Shah family SIPs.");
+    expect(out).not.toMatch(/Ravi|Kumar|Shah/);
+    expect(ps.reveal(out)).toBe("Dear Ravi, Mr. Ravi Kumar Shah asked about Shah family SIPs.");
+  });
+
+  it("hides tool results and tool inputs in the assistant loop, and reveals the model's tool call", () => {
+    const ps = createPseudonymiser();
+    registerFields([{ name: "Ravi Shah", aum_inr: 10 }], ps);
+    const req = hideInRequest(
+      {
+        messages: [
+          { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "get_customer_360", input: { name: "Ravi Shah" } } as never] },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: JSON.stringify({ name: "Ravi Shah" }) } as never] },
+        ],
+      },
+      ps,
+    );
+    expect(JSON.stringify(req)).not.toContain("Ravi Shah");
+    const res = revealInResponse({ content: [{ type: "tool_use", input: { name: "[NAME_1]" } } as never] }, ps);
+    expect((res.content[0] as any).input.name).toBe("Ravi Shah");
   });
 
   it("puts the real values back into the answer", () => {

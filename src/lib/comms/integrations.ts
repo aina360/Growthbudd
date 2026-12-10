@@ -154,9 +154,11 @@ export async function disableTenantIntegration(
   opts?: { userId?: string | null }
 ): Promise<void> {
   const userId = opts?.userId ?? null;
+  // Disconnecting erases the saved key / token (the NDA's clause 8.2): only
+  // active rows are ever read, and connecting again asks for them afresh.
   await tx
     .update(tenantIntegrations)
-    .set({ isActive: false, updatedAt: new Date() })
+    .set({ isActive: false, encryptedConfig: encrypt("{}"), updatedAt: new Date() })
     .where(
       and(
         eq(tenantIntegrations.tenantId, tenantId),
@@ -182,4 +184,22 @@ export async function getTenantIntegrationStatus(
     webhookUrl: resolved.config.webhookUrl,
     defaultLanguage: resolved.config.defaultLanguage,
   };
+}
+
+/**
+ * A firm whose agreement ends (Aina Admin → Cancel, or the firm deleted) loses
+ * every saved key, token and password AT ONCE — not at the end of the data-deletion
+ * cycle (NDA v3.1 clause 8.2): WhatsApp / SMS / e-mail keys, each RM's mailbox
+ * sign-in, the NSE and Zoho keys, and the RTA ZIP passwords including retired ones.
+ * Every credential a firm saves lives in `tenant_integrations`; the rows stay (for
+ * the audit trail), inactive and empty. Reactivating the firm asks for them afresh.
+ * Returns how many rows were wiped.
+ */
+export async function revokeAllTenantCredentials(tx: Tx, tenantId: string): Promise<number> {
+  const rows = await tx
+    .update(tenantIntegrations)
+    .set({ isActive: false, encryptedConfig: encrypt("{}"), updatedAt: new Date() })
+    .where(eq(tenantIntegrations.tenantId, tenantId))
+    .returning({ id: tenantIntegrations.id });
+  return rows.length;
 }

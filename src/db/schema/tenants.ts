@@ -136,7 +136,7 @@ export const tenants = pgTable(
     /** Everyone in the firm must sign in with a second factor (migration 0258). */
     require2fa: boolean("require_2fa").notNull().default(false),
     /** The firm allows AI features — its data may go to the AI provider (migration 0258, lib/ai/firm-switch.ts). */
-    aiEnabled: boolean("ai_enabled").notNull().default(true),
+    aiEnabled: boolean("ai_enabled").notNull().default(false),
     /** Payroll settings (migration 0261, lib/payroll/settings.ts). */
     payrollSettings: jsonb("payroll_settings").$type<Record<string, unknown>>().notNull().default({}),
 
