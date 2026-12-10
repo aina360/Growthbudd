@@ -129,6 +129,8 @@ body.one #copy,body.one #pdf,body.one #save{display:none}
 .badge{font-size:12px;font-weight:600;color:var(--red);border:1px solid var(--red);border-radius:999px;padding:2px 9px}
 .tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
 .tools button{min-height:38px;padding:0 12px;font-size:14px}
+.tools a{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;font-size:14px;color:var(--head);text-decoration:none;border-radius:10px}
+.tools a:hover{text-decoration:underline}.tools a[hidden]{display:none}
 @media(max-width:640px){.tt{font-size:16px}.tools{width:100%;margin-left:0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.tools button{flex:none}}
 .stepbar{padding:14px 0 6px}
 .rail{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
@@ -149,9 +151,10 @@ body:not(.one) .stepnav{display:none}
 @media(max-width:640px){.stepnav .hint{display:none}.stepnav button{flex:1}}
 body.one .side,body.one .bar{display:none!important}
 body.one .wrap{grid-template-columns:minmax(0,820px);justify-content:center}
-body.one .step.cur{box-shadow:0 12px 32px rgba(2,50,50,.07);border-radius:16px;padding:clamp(20px,3.5vw,36px);animation:stepin .22s ease}
+body.one .step.cur{box-shadow:0 12px 32px rgba(2,50,50,.07);border-radius:16px;padding:clamp(20px,3.5vw,36px)}
+body.one.anim .step.cur{animation:stepin .22s ease}
 @keyframes stepin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){body.one .step.cur{animation:none}.seg .sb i{transition:none}}
+@media(prefers-reduced-motion:reduce){body.one.anim .step.cur{animation:none}.seg .sb i{transition:none}}
 body.one .step .q>.ql,body.one .step .q>label{font-size:clamp(20px,2.4vw,24px);font-weight:700;line-height:1.25;margin-bottom:16px}
 body.one .step .q small{margin-top:4px;font-size:14px}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
@@ -227,6 +230,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   <span class="tt">Plan Fit Meeting</span>
   <span class="badge" id="sample" title="A sample meeting with an example firm. Select New meeting to start a real one.">Sample</span>
   <div class="tools">
+    <a id="back" href="/super-admin" hidden>Aina Admin</a>
     <button id="view" type="button" aria-pressed="false" title="Hide internal notes, the mindset reading and other firms' meetings while the firm is looking at the screen">Firm view</button>
     <button id="mode" type="button" aria-pressed="true" title="Show one question at a time">One by one</button>
     <button id="new" type="button">New meeting</button>
@@ -281,7 +285,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   </div>
 </div>
 <div class="bar"><span id="bv">—</span><a href="#vd" style="color:inherit">View recommendation</a></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 {
 // Items starting with * are features already in the Aina CRM; + marks a service included in DIY.
@@ -496,7 +500,7 @@ document.addEventListener('keydown',ev=>{if(!ONE||ev.ctrlKey||ev.metaKey||ev.alt
  if(/^[a-h]$/i.test(k)){const g=document.querySelector('.step.cur .opts');const b=g&&g.querySelectorAll('.opt')[k.toLowerCase().charCodeAt(0)-97];if(b){ev.preventDefault();b.click()}}});
 let ONE=true,cur=0,steps=[];
 const SECN={...Object.fromEntries(S.map(x=>[x.id,x.t.replace(': where the firm is going','')])),'s-areas':'Service areas','s-record':'Plans, record & send'};
-function goTo(i,focus){steps=[...document.querySelectorAll('.step')];if(!steps.length)return;cur=Math.max(0,Math.min(steps.length-1,i));steps.forEach((el,k)=>el.classList.toggle('cur',k===cur));const el=steps[cur];document.body&&document.body.classList.toggle('end',cur===steps.length-1);
+function goTo(i,focus){if(focus&&document.body)document.body.classList.add('anim');steps=[...document.querySelectorAll('.step')];if(!steps.length)return;cur=Math.max(0,Math.min(steps.length-1,i));steps.forEach((el,k)=>el.classList.toggle('cur',k===cur));const el=steps[cur];document.body&&document.body.classList.toggle('end',cur===steps.length-1);
  $('sbsec').textContent=SECN[el.dataset.sec]||'';$('sbnum').textContent=`Question ${cur+1} of ${steps.length}`;renderRail();if(el.classList.contains('area')){const dt=el.querySelector('details');if(dt)dt.open=true}$('stepPrev').disabled=cur===0;const last=cur===steps.length-1;$('stepNext').textContent=last?'Download PDF':'Next →';$('stepnav').classList.toggle('last',last);
  try{localStorage.setItem('aina-planfit-step',String(cur))}catch(e){}
  if(ONE){const sb=$('stepbar');if(sb.getBoundingClientRect&&sb.getBoundingClientRect().top<0)sb.scrollIntoView({block:'start'});if(focus&&el.id!=='s-record'){const f=el.querySelector('input:not([type=checkbox]),textarea');if(f)f.focus({preventScroll:true})}}}
@@ -549,7 +553,8 @@ $('pdf').addEventListener('click',async()=>{
  const m=$('msg');if(!(window.jspdf&&window.jspdf.jsPDF)){m.textContent='The PDF tool has not loaded yet. Please try again in a moment.';return}
  let doc;try{doc=buildPdf()}catch(x){m.textContent='Could not build the PDF: '+(x&&x.message||'error');return}
  const name=('Aina Plan Fit - '+(st.ans.firm||'Firm')+' - '+(st.ans.date||today())).replace(/[^\w .()-]+/g,'').slice(0,120)+'.pdf';
- let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(x){}
+ if(!IN_CLAUDE){try{doc.save(name);m.textContent='PDF downloaded. Share it with the firm on email or WhatsApp.'}catch(x){m.textContent='Could not download the PDF: '+(x&&x.message||'error')}return}
+ let dl=null;try{dl=await window.claude.use('downloads')}catch(x){}
  if(!dl){m.textContent='Downloading files is not available in this view. Open the page on claude.ai in a browser.';return}
  try{await dl.save({filename:name,data:doc.output('arraybuffer')});m.textContent='PDF saved. Share it with the firm on email or WhatsApp.'}
  catch(x){const c=x&&x.code;m.textContent=c==='declined'?'Download cancelled.':c==='rate_limited'?'A download is already waiting for your answer.':c==='host_unavailable'?'This app cannot save files. Open the page in a browser or on a computer.':'Could not save the PDF ('+(c||'error')+').'}
@@ -572,12 +577,26 @@ $('list').addEventListener('click',ev=>{const b=ev.target.closest('[data-open]')
 async function showList(){
  const ids=[...new Set(rows.map(r=>r.by).filter(Boolean))];let ps={};try{if(usr&&ids.length)ps=await usr.profiles(ids)}catch(e){}
  $('lmsg').textContent=rows.length?'':'No meetings saved yet.';
- $('list').innerHTML=rows.map(d=>`<tr><td data-l="Date" class="num">${esc(d.date)}</td><td data-l="Firm">${esc(d.firm)}</td><td data-l="Recommendation">${esc(d.verdict)}</td><td data-l="Mindset">${esc(d.mind||'—')}</td><td data-l="Firm's choice">${d.plan!=null?esc(PLANS[d.plan]):'—'}</td><td data-l="Next review" class="num">${esc(d.next||'—')}</td><td data-l="Taken by">${esc(d.by&&ps[d.by]&&ps[d.by].name||'—')}</td><td><button type="button" data-open="${esc(d.id)}">Open</button></td></tr>`).join('');
+ $('list').innerHTML=rows.map(d=>`<tr><td data-l="Date" class="num">${esc(d.date)}</td><td data-l="Firm">${esc(d.firm)}</td><td data-l="Recommendation">${esc(d.verdict)}</td><td data-l="Mindset">${esc(d.mind||'—')}</td><td data-l="Firm's choice">${d.plan!=null?esc(PLANS[d.plan]):'—'}</td><td data-l="Next review" class="num">${esc(d.next||'—')}</td><td data-l="Taken by">${esc(d.byName||d.by&&ps[d.by]&&ps[d.by].name||'—')}</td><td><button type="button" data-open="${esc(d.id)}">Open</button></td></tr>`).join('');
+}
+// Where meetings are kept. On crm.ainatech.in (Aina Admin) they go to the CRM through
+// /api/super-admin/plan-fit/meetings, which records who saved each one; inside claude.ai
+// they go to the artifact's own database. Both expose doc(path).set(data).
+const IN_CLAUDE=!!(window.claude&&window.claude.use),ON_CRM=!IN_CLAUDE&&/^https?:$/.test(location.protocol)&&location.pathname.startsWith('/super-admin/');
+function crmDb(){
+ const API='/api/super-admin/plan-fit/meetings';
+ const req=async(url,opt)=>{const r=await fetch(url,{credentials:'same-origin',cache:'no-store',...opt});
+  if(r.status===401||r.status===403)throw new Error('your Aina Admin sign-in has ended. Sign in again');
+  if(!r.ok){let t='';try{t=(await r.json()).error||''}catch(e){}throw new Error(t||('server error '+r.status))}
+  return r.json()};
+ const load=async()=>{const j=await req(API);rows=j.meetings||[];showList()};
+ return {load,doc:path=>({set:async d=>{await req(API+'/'+encodeURIComponent(path.split('/')[1]),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(d)});load().catch(()=>{})}})};
 }
 buildForm();st=load();change(true);
 {let m='one',c=0;try{m=localStorage.getItem('aina-planfit-mode')||'one';c=+(localStorage.getItem('aina-planfit-step')||0)}catch(e){}cur=c;setMode(m!=='all')}
 (async()=>{
- if(!(window.claude&&window.claude.use)){$('lmsg').textContent='Saved meetings are not available in this view. Use "Copy summary" to keep a record.';return}
+ if(ON_CRM){$('back').hidden=false;db=crmDb();try{await db.load()}catch(e){$('lmsg').textContent='Could not load saved meetings: '+(e&&e.message||'error')}return}
+ if(!IN_CLAUDE){$('lmsg').textContent='Saved meetings are not available in this view. Use "Copy summary" to keep a record.';return}
  try{usr=await window.claude.use('user')}catch(e){}
  try{db=await window.claude.use('db')}catch(e){}
  if(!db){$('lmsg').textContent='Sign in to see saved meetings. Meanwhile, use "Copy summary" to keep a record.';return}

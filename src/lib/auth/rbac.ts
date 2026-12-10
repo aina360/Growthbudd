@@ -488,7 +488,9 @@ export type PlatformCapability =
   | "platform.support.view"
   | "platform.master.manage"
   | "platform.staff.manage"
-  | "platform.settings.manage";
+  | "platform.settings.manage"
+  /** Aina's own Plan Fit meetings with MFD firms (/super-admin/plan-fit). */
+  | "platform.sales.meetings";
 
 export const PLATFORM_CAPS: PlatformCapability[] = [
   "platform.tenant.create",
@@ -505,6 +507,7 @@ export const PLATFORM_CAPS: PlatformCapability[] = [
   "platform.master.manage",
   "platform.staff.manage",
   "platform.settings.manage",
+  "platform.sales.meetings",
 ];
 
 /**

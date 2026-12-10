@@ -2652,6 +2652,20 @@ notification pops a Chrome notification and plays a synthesised chime.
   at once → one summary pop-up. Without permission the in-app toast is the
   pop-up. Clicking a pop-up opens its link and marks it read.
 
+## Plan Fit Meeting (Aina Admin)
+
+`/super-admin/plan-fit` — the questionnaire Aina's own team uses with MFD firms
+(DIY plan vs Aina Growth Partner). One self-contained HTML page,
+`src/app/super-admin/plan-fit/plan-fit.html`, served whole by the route handler
+beside it (not a React page; the menu opens it with a full page load). Meetings
+save through `PUT /api/super-admin/plan-fit/meetings/[id]` (validated in
+`lib/plan-fit/meeting.ts`) into `plan_fit_meetings` (migration 0336): platform
+data with no `tenant_id`, whose RLS policy admits only a `withPlatformAdmin`
+transaction. Permission: `platform.sales.meetings`. The page also runs as a
+claude.ai artifact (it then uses the artifact's own database), so keep both
+paths working when editing it. Its jsPDF script is pinned with an integrity
+hash — change the version and the hash together.
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |
