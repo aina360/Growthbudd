@@ -73,6 +73,30 @@ try {
     console.log(
       `[check-rls] ✓ all ${rows.length} tenant-scoped table(s) have RLS enabled + forced + tenant_isolation policy`
     );
+    // Shape check (migration 0334): after migrate:all every standard policy must be the index-friendly
+    // form. `tenant_id = app_tenant_id() OR app_is_platform_admin()` stops Postgres using tenant_id as an
+    // index condition; migrate:all rewrites it automatically, so one left over means that step failed.
+    const has = await pool.query("SELECT to_regprocedure('app_tenant_policy_shape(regclass)') IS NOT NULL AS ok");
+    if (has.rows[0]?.ok && process.env.CHECK_RLS_SHAPE !== "0") {
+      const shapes = (
+        await pool.query(
+          "SELECT t::text AS t, app_tenant_policy_shape(t) AS shape FROM app_tenant_policy_tables() t"
+        )
+      ).rows;
+      const old = shapes.filter((s) => s.shape === "old");
+      const other = shapes.filter((s) => s.shape === "other");
+      console.log(
+        `[check-rls] policy shape: ${shapes.filter((s) => s.shape === "new").length} index-friendly, ` +
+          `${other.length} bespoke, ${old.length} still on the old shape`
+      );
+      if (old.length > 0) {
+        console.error(
+          "[check-rls] ✗ these tables still use the index-friendly-blocking policy (run `npm run migrate:all`, " +
+            "or `npx tsx scripts/rls-normalize.ts`):\n" + old.map((s) => `  - ${s.t}`).join("\n")
+        );
+        process.exit(1);
+      }
+    }
     process.exit(0);
   }
 

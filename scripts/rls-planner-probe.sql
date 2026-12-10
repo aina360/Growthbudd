@@ -52,7 +52,6 @@ DO $$ DECLARE t text; BEGIN
     EXECUTE format('CREATE INDEX ON probe.%I (order_date)', t);
     EXECUTE format('ALTER TABLE probe.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE probe.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('ANALYZE probe.%I', t);
   END LOOP;
 END $$;
 
@@ -68,6 +67,16 @@ CREATE POLICY tenant_isolation ON probe.t_a FOR ALL
 CREATE POLICY tenant_isolation ON probe.t_b FOR ALL
   USING (tenant_id = ANY (CASE WHEN probe.app_is_platform_admin() THEN ARRAY(SELECT id FROM probe.tenants) ELSE ARRAY[probe.app_tenant_id()] END))
   WITH CHECK (tenant_id = ANY (CASE WHEN probe.app_is_platform_admin() THEN ARRAY(SELECT id FROM probe.tenants) ELSE ARRAY[probe.app_tenant_id()] END));
+
+-- VACUUM sets hint bits and the visibility map and ANALYZE gathers stats, then warm the cache, so the
+-- timings below compare plans and not first-touch disk reads.
+VACUUM (ANALYZE) probe.t_old;
+VACUUM (ANALYZE) probe.t_a;
+VACUUM (ANALYZE) probe.t_b;
+\o /dev/null
+SELECT count(*) FROM probe.t_old; SELECT count(*) FROM probe.t_a; SELECT count(*) FROM probe.t_b;
+SELECT count(*) FROM probe.t_old; SELECT count(*) FROM probe.t_a; SELECT count(*) FROM probe.t_b;
+\o
 
 GRANT USAGE ON SCHEMA probe TO probe_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA probe TO probe_app;
