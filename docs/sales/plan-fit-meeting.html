@@ -104,6 +104,27 @@ summary{cursor:pointer;font-weight:600;font-size:15px;min-height:32px;display:fl
 .say{margin:14px 0 0;padding:10px 12px;border:1px dashed var(--teal);border-radius:10px;font-size:15px}
 #view[aria-pressed=true]{background:var(--teal);color:var(--on-teal);border-color:var(--teal)}
 body.firm .aina-only{display:none!important}
+.stepbar{position:sticky;top:0;z-index:4;background:var(--bg);padding:10px 0 12px;border-bottom:1px solid var(--line)}
+body:not(.one) .stepbar{display:none}
+.sbtop{display:flex;justify-content:space-between;gap:12px;font-weight:600;color:var(--head)}
+#sbnum{color:var(--mut);font-weight:500;white-space:nowrap}
+.sbtrack{height:6px;border-radius:3px;background:var(--line);margin:8px 0 10px;overflow:hidden}
+.sbtrack span{display:block;height:100%;width:0;background:var(--red);transition:width .25s}
+.sbnav{display:flex;gap:8px;justify-content:space-between}
+.sbnav button{min-width:110px}
+button:disabled{opacity:.45;cursor:default}
+body.one .step:not(.cur){display:none}
+body.one main .sec:not(.keep):not(.cur):not(:has(.cur)){display:none}
+body.one main .sec{border-top:0;padding:0}
+body.one .sec>h2{display:none}
+body.one .step.cur{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,28px);margin-top:14px}
+body.one .step .q>.ql,body.one .step .q>label{font-size:20px;line-height:1.3}
+body.one .step .q:last-child{margin-bottom:0}
+body.one:not(.end) .side,body.one:not(.end) .bar{display:none!important}
+body.one:not(.end) .wrap{grid-template-columns:minmax(0,780px);justify-content:center}
+body.one #copy,body.one #pdf,body.one #save{display:none}
+#mode[aria-pressed=true]{background:var(--teal);color:var(--on-teal);border-color:var(--teal)}
+@media(prefers-reduced-motion:reduce){.sbtrack span{transition:none}}
 .bar{position:sticky;bottom:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--teal);color:var(--on-teal);padding:10px max(4vw,16px);font-weight:600}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:15px}
@@ -121,8 +142,10 @@ th{font-size:13px;color:var(--mut);font-weight:600}
     </div>
     <div class="acts">
       <button id="view" type="button" aria-pressed="false" title="Hide internal notes, the mindset reading and other firms' meetings while the firm is looking at the screen">Firm view</button>
+      <button id="mode" type="button" aria-pressed="true" title="Show one question at a time">One by one</button>
       <button id="new" type="button">New meeting</button>
       <button id="copy" type="button">Copy summary</button>
+      <button id="pdf" type="button">Download PDF</button>
       <button id="save" class="pri" type="button">Save meeting</button>
     </div>
   </div>
@@ -132,18 +155,20 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   <div class="wrap">
     <main>
       <p class="note" id="sample">Sample meeting. Select "New meeting" to start.</p>
+      <div class="stepbar" id="stepbar"><div class="sbtop"><span id="sbsec"></span><span id="sbnum"></span></div><div class="sbtrack"><span id="sbfill"></span></div><div class="sbnav"><button id="prev" type="button">Back</button><button id="next" type="button" class="pri">Next</button></div></div>
       <form id="f" autocomplete="off"></form>
       <section class="sec" id="s-areas">
         <h2>Growth Partner service areas</h2>
         <p><b style="color:var(--diy)">In Aina</b>: already in the CRM · <b style="color:var(--diy)">In DIY</b>: included in DIY</p>
         <div id="areas"></div>
       </section>
-      <section class="sec ack" id="s-record">
+      <section class="sec ack step" id="s-record" data-sec="s-record">
         <h2>Meeting record</h2>
         <div id="acks"></div>
         <div class="q" style="margin-top:14px"><span class="ql">Plan chosen by the firm</span><div class="opts" id="plan"></div></div>
         <div class="q" style="max-width:320px"><label for="next">Next review meeting</label><input id="next" type="date"></div>
         <div class="q"><label for="notes">Notes</label><textarea id="notes" placeholder="Key points, follow-ups, dates…"></textarea></div>
+        <div class="acts" style="margin-top:12px"><button type="button" class="pri" data-act="save">Save meeting</button><button type="button" data-act="pdf">Download PDF</button><button type="button" data-act="copy">Copy summary</button></div>
         <div class="msg" id="msg" role="status"></div>
       </section>
       <section class="sec aina-only">
@@ -169,6 +194,7 @@ th{font-size:13px;color:var(--mut);font-weight:600}
   </div>
 </div>
 <div class="bar"><span id="bv">—</span><a href="#vd" style="color:inherit">View recommendation</a></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 {
 // Items starting with * are features already in the Aina CRM; + marks a service included in DIY.
@@ -188,13 +214,13 @@ const A=[
 const AST=[{l:'In place',p:0},{l:'Partly in place, needs help',p:1,help:1},{l:'Not in place, wants Aina to do it',p:3,want:1},{l:'Not a priority now',p:0}];
 const S=[
  {t:'Firm details',id:'s-firm',p:'Not scored. Used for the estimate and the meeting record.',qs:[
-  {id:'firm',type:'text',l:'Firm name'},{id:'person',type:'text',l:'Contact person'},{id:'phone',type:'text',l:'Phone or email'},{id:'date',type:'date',l:'Meeting date'},
+  {id:'firm',type:'text',grp:'who',l:'Firm name'},{id:'person',type:'text',grp:'who',l:'Contact person'},{id:'phone',type:'text',grp:'who',l:'Phone or email'},{id:'date',type:'date',grp:'who',l:'Meeting date'},
   {id:'users',type:'num',l:'People who will use the CRM',h:'Billed for a minimum of 3 users'},
   {id:'br',type:'choice',l:'Number of branches',s:'Branches',o:[{l:'1',c:0},{l:'2–3',c:1},{l:'4 or more',c:2}]}]},
  {t:'The mirror: where the firm is going',id:'s-mirror',mirror:1,p:'Start here. Ask where the firm is today and where it wants to be in three years. The mirror shows the gap, what stands in the way and where Aina helps.',qs:[
-  {id:'aumNow',type:'num',l:'AUM today (₹ Cr)'},{id:'aumGoal',type:'num',l:'AUM goal in 3 years (₹ Cr)'},
-  {id:'clients',type:'num',l:'Live clients today',h:'5,000 included on DIY'},{id:'cliGoal',type:'num',l:'Client goal in 3 years'},
-  {id:'sipNow',type:'num',l:'Monthly SIP book today (₹ lakh)'},{id:'sipGoal',type:'num',l:'Monthly SIP book goal in 3 years (₹ lakh)'},{id:'trail',type:'num',l:'Average trail income (% of AUM a year)',h:'Optional'},
+  {id:'aumNow',type:'num',grp:'aum',l:'AUM today (₹ Cr)'},{id:'aumGoal',type:'num',grp:'aum',l:'AUM goal in 3 years (₹ Cr)'},
+  {id:'clients',type:'num',grp:'cli',l:'Live clients today',h:'5,000 included on DIY'},{id:'cliGoal',type:'num',grp:'cli',l:'Client goal in 3 years'},
+  {id:'sipNow',type:'num',grp:'sip',l:'Monthly SIP book today (₹ lakh)'},{id:'sipGoal',type:'num',grp:'sip',l:'Monthly SIP book goal in 3 years (₹ lakh)'},{id:'trail',type:'num',l:'Average trail income (% of AUM a year)',h:'Optional'},
   {id:'own',type:'choice',l:'Where does the owner\'s week mostly go?',s:'Owner\'s time',o:[{l:'Mostly operations and admin',c:1,m:'The owner spends most of the week on operations and admin, not on clients and growth.'},{l:'About half and half',c:0,m:'The owner splits the week between operations and clients.'},{l:'Mostly clients and growth',c:0,m:'The owner spends most of the week on clients and growth.'}]},
   {id:'dbl',type:'choice',l:'If the business doubled next year, could today\'s set-up handle it?',s:'Ready to double',o:[{l:'Yes, comfortably',c:0,m:'Today\'s set-up could handle twice the business.'},{l:'With strain',c:1,m:'Twice the business would strain today\'s set-up.'},{l:'No',c:2,m:'Today\'s set-up could not handle twice the business.'}]},
   {id:'key',type:'choice',l:'If a key team member left tomorrow, what would happen?',s:'Key-person risk',o:[{l:'Work carries on; it is all documented',c:0,m:'Work is documented and would carry on without one person.'},{l:'Some disruption',c:1,m:'Losing a key person would disrupt work.'},{l:'Clients and work would be at risk',c:2,m:'Losing a key person would put clients and work at risk.'}]},
@@ -247,9 +273,11 @@ function buildForm(){
  const field=q=>`<div class="q"><label for="i-${q.id}">${q.l}${q.h?`<small>${q.h}</small>`:''}</label><input id="i-${q.id}" data-q="${q.id}" type="${q.type==='num'?'number':q.type}"${q.type==='num'?' min="0" step="any" inputmode="decimal"':''}></div>`;
  const choice=q=>`<div class="q"><span class="ql" id="l-${q.id}">${q.l}${q.h?`<small>${q.h}</small>`:''}</span><div class="opts" role="group" aria-labelledby="l-${q.id}">${q.o.map((o,i)=>`<button type="button" class="opt" data-q="${q.id}" data-i="${i}" aria-pressed="false">${o.l}</button>`).join('')}</div></div>`;
  const multi=q=>`<div class="q"><span class="ql" id="l-${q.id}">${q.l}${q.h?`<small>${q.h}</small>`:''}</span><div class="chips" role="group" aria-labelledby="l-${q.id}">${q.o.map((o,i)=>`<button type="button" class="chip" data-m="${q.id}" data-i="${i}" aria-pressed="false">${o.l}</button>`).join('')}</div></div>`;
- $('f').innerHTML=S.map(s=>{const fs=s.qs.filter(q=>q.type!=='choice'&&q.type!=='multi'),cs=s.qs.filter(q=>q.type==='choice'||q.type==='multi');
-  return `<section class="sec" id="${s.id}"><h2>${s.t}</h2>${fs.length?`<div class="grid3">${fs.map(field).join('')}</div>`:''}${cs.map(q=>q.type==='multi'?multi(q):choice(q)).join('')}${s.mirror?'<div class="mirror" id="mirror" aria-live="polite"></div>':''}</section>`}).join('');
- $('areas').innerHTML=A.map(a=>`<div class="area" id="ar-${a.k}"><h3><span>${a.n}</span><span id="tg-${a.k}"></span></h3><p class="imp">${a.imp}</p><div class="opts" role="group" aria-label="${a.n}: where is the firm today?">${AST.map((o,i)=>`<button type="button" class="opt" data-a="${a.k}" data-i="${i}" aria-pressed="false">${o.l}</button>`).join('')}</div><details id="dt-${a.k}"><summary>Services in this area: <span id="ct-${a.k}" style="margin-left:6px">none selected</span></summary><div class="chips">${a.items.map((it,i)=>`<button type="button" class="chip" data-s="${a.k}" data-i="${i}" aria-pressed="false">${nm(it)}${it[0]==='*'?'<i>In Aina</i>':it[0]==='+'?'<i>In DIY</i>':''}</button>`).join('')}</div></details><p class="diy"><b>On DIY:</b> ${a.diy}</p></div>`).join('');
+ $('f').innerHTML=S.map(s=>{let out='',grp=null,buf=[];const flush=()=>{if(buf.length){out+=`<div class="step" data-sec="${s.id}"><div class="grid3">${buf.map(field).join('')}</div></div>`;buf=[]}};
+  for(const q of s.qs){if(q.type==='choice'||q.type==='multi'){flush();grp=null;out+=`<div class="step" data-sec="${s.id}">${q.type==='multi'?multi(q):choice(q)}</div>`}else{const g=q.grp||q.id;if(g!==grp)flush();grp=g;buf.push(q)}}
+  flush();if(s.mirror)out+=`<div class="step" data-sec="${s.id}"><div class="mirror" id="mirror" aria-live="polite"></div></div>`;
+  return `<section class="sec" id="${s.id}"><h2>${s.t}</h2>${out}</section>`}).join('');
+ $('areas').innerHTML=A.map(a=>`<div class="area step" data-sec="s-areas" id="ar-${a.k}"><h3><span>${a.n}</span><span id="tg-${a.k}"></span></h3><p class="imp">${a.imp}</p><div class="opts" role="group" aria-label="${a.n}: where is the firm today?">${AST.map((o,i)=>`<button type="button" class="opt" data-a="${a.k}" data-i="${i}" aria-pressed="false">${o.l}</button>`).join('')}</div><details id="dt-${a.k}"><summary>Services in this area: <span id="ct-${a.k}" style="margin-left:6px">none selected</span></summary><div class="chips">${a.items.map((it,i)=>`<button type="button" class="chip" data-s="${a.k}" data-i="${i}" aria-pressed="false">${nm(it)}${it[0]==='*'?'<i>In Aina</i>':it[0]==='+'?'<i>In DIY</i>':''}</button>`).join('')}</div></details><p class="diy"><b>On DIY:</b> ${a.diy}</p></div>`).join('');
  $('acks').innerHTML=ACK.map(([k,l])=>`<label><input type="checkbox" id="${k}">${l}</label>`).join('');
  $('plan').innerHTML=PLAN_ORDER.map(i=>`<button type="button" class="opt" data-plan="${i}" aria-pressed="false">${PLANS[i]}</button>`).join('');
 }
@@ -327,7 +355,7 @@ function render(){
  const sig=['inv','dlg','spd'].filter(id=>st.ans[id]!=null).map(id=>{const qq=QS.find(x=>x.id===id);return qq.s+': '+qq.o[st.ans[id]].l});if(r.g!=null)sig.unshift('Ambition: '+(r.g>0?Math.round(r.g*100)+'% AUM growth a year':'no growth goal'));
  $('mind').innerHTML=`<div class="row"><span><b>${r.mind.label}</b></span><b>${r.mind.pts} / 11</b></div>${sig.map(t=>`<div class="row"><span>${esc(t)}</span></div>`).join('')}<p style="margin:8px 0 0;font-size:14px">${esc(r.mind.tip)}</p>`;
  $('why').innerHTML=r.why.map(w=>`<li>${w.h?'<b>':''}${esc(w.t)}${w.h?'</b>':''}</li>`).join('');
- for(const a of r.areas){$('tg-'+a.k).innerHTML=TAG[a.stt];$('ar-'+a.k).className='area'+(a.stt==='must'?' must':a.stt==='want'||a.stt==='interest'||a.stt==='pain'?' want':'')}
+ for(const a of r.areas){$('tg-'+a.k).innerHTML=TAG[a.stt];const el=$('ar-'+a.k);el.classList.toggle('must',a.stt==='must');el.classList.toggle('want',['want','interest','pain'].includes(a.stt))}
  const shown=r.areas.filter(a=>['must','want','help','interest','pain'].includes(a.stt));
  $('need').innerHTML=shown.length?shown.map(a=>`<div class="row"><span>${a.n}${a.sel.length?` <span style="color:var(--mut)">(${a.sel.length})</span>`:''}</span>${TAG[a.stt]}</div>`).join(''):'<p style="margin:0;color:var(--mut)">No Growth Partner areas needed yet.</p>';
  const e=r.est;
@@ -354,7 +382,7 @@ function summary(){
  return L.join('\n');
 }
 function change(open){keep();fill(open);render()}
-$('f').addEventListener('click',ev=>{const mb=ev.target.closest('[data-m]');if(mb){const k=mb.dataset.m,i=+mb.dataset.i,v=new Set(st.ans[k]||[]);v.has(i)?v.delete(i):v.add(i);st.ans[k]=[...v].sort((x,y)=>x-y);change();return}const b=ev.target.closest('.opt[data-q]');if(!b)return;const q=b.dataset.q,i=+b.dataset.i;st.ans[q]=st.ans[q]===i?null:i;change()});
+$('f').addEventListener('click',ev=>{const mb=ev.target.closest('[data-m]');if(mb){const k=mb.dataset.m,i=+mb.dataset.i,v=new Set(st.ans[k]||[]);v.has(i)?v.delete(i):v.add(i);st.ans[k]=[...v].sort((x,y)=>x-y);change();return}const b=ev.target.closest('.opt[data-q]');if(!b)return;const q=b.dataset.q,i=+b.dataset.i;st.ans[q]=st.ans[q]===i?null:i;change();if(ONE&&st.ans[q]===i){const at=cur;setTimeout(()=>{if(cur===at)goTo(cur+1,true)},320)}});
 $('f').addEventListener('input',ev=>{const q=ev.target.dataset.q;if(!q)return;st.ans[q]=ev.target.type==='number'?(ev.target.value===''?'':+ev.target.value):ev.target.value;keep();render()});
 $('areas').addEventListener('click',ev=>{const b=ev.target.closest('[data-a],[data-s]');if(!b)return;const i=+b.dataset.i;
  if(b.dataset.a){const k='a_'+b.dataset.a;st.ans[k]=st.ans[k]===i?null:i;if(i===1||i===2)$('dt-'+b.dataset.a).open=true;change()}
@@ -365,7 +393,68 @@ $('notes').addEventListener('input',ev=>{st.notes=ev.target.value;keep()});
 function setView(on){document.body&&document.body.classList.toggle('firm',on);$('view').setAttribute('aria-pressed',String(on));try{localStorage.setItem('aina-planfit-view',on?'firm':'aina')}catch(e){}}
 $('view').addEventListener('click',()=>setView($('view').getAttribute('aria-pressed')!=='true'));
 try{setView(localStorage.getItem('aina-planfit-view')==='firm')}catch(e){}
-$('new').addEventListener('click',()=>{st=blank();change(true);$('msg').textContent='New meeting started. Enter the firm name to begin.';$('i-firm').focus()});
+// ----- one question at a time
+let ONE=true,cur=0,steps=[];
+const SECN={...Object.fromEntries(S.map(x=>[x.id,x.t.replace(': where the firm is going','')])),'s-areas':'Service areas','s-record':'Plans, record & send'};
+function goTo(i,focus){steps=[...document.querySelectorAll('.step')];if(!steps.length)return;cur=Math.max(0,Math.min(steps.length-1,i));steps.forEach((el,k)=>el.classList.toggle('cur',k===cur));const el=steps[cur];document.body&&document.body.classList.toggle('end',cur===steps.length-1);
+ $('sbsec').textContent=SECN[el.dataset.sec]||'';$('sbnum').textContent=`${cur+1} of ${steps.length}`;$('sbfill').style.width=((cur+1)/steps.length*100)+'%';$('prev').disabled=cur===0;$('next').disabled=cur===steps.length-1;
+ try{localStorage.setItem('aina-planfit-step',String(cur))}catch(e){}
+ if(ONE){const sb=$('stepbar');if(sb.getBoundingClientRect&&sb.getBoundingClientRect().top<0)sb.scrollIntoView({block:'start'});if(focus){const f=el.querySelector('input:not([type=checkbox]),textarea');if(f)f.focus({preventScroll:true})}}}
+function setMode(one){ONE=one;document.body&&document.body.classList.toggle('one',one);$('mode').setAttribute('aria-pressed',String(one));try{localStorage.setItem('aina-planfit-mode',one?'one':'all')}catch(e){}goTo(cur)}
+$('prev').addEventListener('click',()=>goTo(cur-1,true));
+$('next').addEventListener('click',()=>goTo(cur+1,true));
+$('mode').addEventListener('click',()=>setMode(!ONE));
+$('f').addEventListener('keydown',ev=>{if(ONE&&ev.key==='Enter'&&ev.target.tagName==='INPUT'){ev.preventDefault();goTo(cur+1,true)}});
+document.querySelector('.steps')&&document.querySelector('.steps').addEventListener('click',ev=>{const a=ev.target.closest('a');if(!a||!ONE)return;ev.preventDefault();const id=a.getAttribute('href').slice(1);const i=[...document.querySelectorAll('.step')].findIndex(x=>x.dataset.sec===id);if(i>=0)goTo(i,true)});
+$('s-record').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)$(b.dataset.act).click()});
+// ----- PDF to share with the firm (no internal notes: no score, mindset or say-it-back)
+const PDFT=x=>String(x??'').replace(/₹\s?/g,'Rs. ').replace(/→/g,'to').replace(/[−‑]/g,'-').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF–—‘’“”•…·×]/g,'');
+function buildPdf(){
+ const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4'}),W=210,M=16,CW=W-2*M,RED=[183,26,32],TEAL=[2,50,50],INK=[31,37,51],MUT=[95,107,123];
+ const r=calc(),a=st.ans,e=r.est,G=e.gp,mt=mirrorText(r);let y=16;
+ const col=c=>d.setTextColor(...c),font=(w,sz)=>{d.setFont('helvetica',w);d.setFontSize(sz)};
+ const room=h=>{if(y+h>282){d.addPage();y=18}};
+ const para=(t,o={})=>{font(o.b?'bold':'normal',o.sz||10.5);col(o.c||INK);const L=d.splitTextToSize(PDFT(t),o.w||CW);L.forEach(l=>{room(5.4);d.text(l,o.x||M,y);y+=o.lh||5.2})};
+ const bullet=t=>{font('normal',10.5);col(INK);const L=d.splitTextToSize(PDFT(t),CW-6);L.forEach((l,k)=>{room(5.4);if(!k){d.setFillColor(...RED);d.circle(M+1.3,y-1.3,0.8,'F')}d.text(l,M+5,y);y+=5.2})};
+ const head=(t,need=16)=>{room(need);y+=5;font('bold',13);col(TEAL);d.text(PDFT(t),M,y);y+=2.5;d.setDrawColor(223,227,234);d.setLineWidth(0.3);d.line(M,y,W-M,y);y+=6};
+ const pair=(l,v,o={})=>{room(6);font(o.b?'bold':'normal',10.5);col(o.c||INK);d.text(d.splitTextToSize(PDFT(l),CW-45)[0],o.x||M,y);d.text(PDFT(v),(o.r||W-M),y,{align:'right'});y+=5.6};
+ const logo=document.querySelector('.logo');try{if(logo)d.addImage(logo.src,'PNG',M,y,34,14.2)}catch(x){}
+ font('bold',16);col(TEAL);d.text('Plan Fit Summary',W-M,y+6,{align:'right'});font('normal',10);col(MUT);d.text(PDFT(a.date||today()),W-M,y+12,{align:'right'});
+ y+=19;d.setDrawColor(...RED);d.setLineWidth(1);d.line(M,y,W-M,y);y+=10;
+ font('bold',18);col(TEAL);d.text(PDFT(a.firm||'Your firm'),M,y);y+=6;if(a.person){font('normal',10.5);col(MUT);d.text(PDFT('Prepared for '+a.person),M,y);y+=4}
+ if(mt.rows.length||mt.head){head('Where you are going');
+  if(mt.rows.length){font('bold',9.5);col(MUT);const X=[M,M+62,M+104,W-M];d.text('',X[0],y);d.text('Today',X[1],y);d.text('3-year goal',X[2],y);d.text('Growth needed',X[3],y,{align:'right'});y+=5.5;
+   mt.rows.forEach(x=>{room(6);font('normal',10.5);col(INK);const fmtv=v=>x.n==='AUM'?'Rs. '+fmt(v)+' Cr':x.n==='Monthly SIP book'?'Rs. '+fmt(v)+' lakh':fmt(v);d.text(PDFT(x.n),X[0],y);d.text(fmtv(x.now),X[1],y);d.text(fmtv(x.goal),X[2],y);font('bold',10.5);col(RED);d.text(PDFT(x.need),X[3],y,{align:'right'});y+=6});y+=2}
+  if(mt.head)para(mt.head,{b:1,c:TEAL});
+  if(mt.roi){y+=1;const L=d.splitTextToSize(PDFT(mt.roi),CW-8);room(L.length*5.2+6);d.setFillColor(253,236,237);d.rect(M,y-4.5,CW,L.length*5.2+4,'F');d.setFillColor(...RED);d.rect(M,y-4.5,1.6,L.length*5.2+4,'F');font('bold',10.5);col(TEAL);L.forEach(l=>{d.text(l,M+5,y);y+=5.2});y+=2}}
+ if(mt.lines.length){head('Your set-up today');mt.lines.forEach(bullet)}
+ if(mt.blk.length){const an=Object.fromEntries(A.map(x=>[x.k,x.n]));head('What stands in the way, and where Aina helps');mt.blk.forEach(o=>bullet(o.l+': '+an[o.a]))}
+ if(a.want!=null){head('What you want from Aina');para(QS.find(x=>x.id==='want').o[a.want].l)}
+ head('Our recommendation',30);room(10);font('bold',15);col(RED);d.text(PDFT(r.v),M,y);y+=7;r.why.filter(w=>!/^Priority:/.test(w.t)).forEach(w=>bullet(w.t));
+ head('Your two options',75);
+ const box=(draw,border)=>{const y0=y;y+=6;draw();y+=1;d.setDrawColor(...border);d.setLineWidth(border===RED?0.8:0.3);d.roundedRect(M,y0,CW,y-y0,2.5,2.5,'S');y+=6};
+ room(60);box(()=>{const X=M+5,R=W-M-5;font('bold',13);col(TEAL);d.text('Aina Growth Partner',X,y);y+=7;font('bold',17);col(RED);d.text(PDFT(G.T?inr(G.month)+' a month':'From '+inr(GPT[0].price)+' a month'),X,y);if(G.T){font('normal',9.5);col(MUT);d.text(PDFT('for AUM '+G.T.l.replace('Up to','up to').replace('Above','above')),R,y,{align:'right'})}y+=6;
+  para('Everything included: the CRM, set-up, all 11 service areas, social media, website, SEO, DDQ support and a dedicated success manager. Aina works as your growth partner.',{x:X,w:CW-10});
+  if(G.T){pair('Includes up to '+G.T.users+' users, '+fmt(G.T.clients)+' clients and '+G.T.hrs+' consulting hours a month','',{x:X,r:R});if(G.xn)pair('Extra users: '+G.xn+' x Rs. 1,250',inr(G.xu)+' / month',{x:X,r:R});if(G.cn)pair('Extra clients: '+G.cn+' x 1,000 x Rs. 350',inr(G.xc)+' / month',{x:X,r:R});pair('12-month plan, no set-up fee',inr(G.year)+' a year',{x:X,r:R,b:1});if(G.pct)pair("Share of today's trail income",(Math.round(G.pct*10)/10)+'%',{x:X,r:R})}},RED);
+ room(50);box(()=>{const X=M+5,R=W-M-5;font('bold',13);col(TEAL);d.text('DIY',X,y);y+=6;para('The Aina CRM, with set-up help, CRM training and support.',{x:X,w:CW-10});
+  pair('Set-up (one-time)',e.setup?inr(e.setup):'Based on AUM',{x:X,r:R});pair(e.u+' users x Rs. 15,000 a year',inr(e.users),{x:X,r:R});if(e.packs)pair('Extra clients: '+e.packs+' x 1,000 x Rs. 3,999',inr(e.pk),{x:X,r:R});pair('First-year total',inr(e.first),{x:X,r:R,b:1});
+  const add=r.offer.flatMap(o=>ADD[o.k]||[]);if(add.length||e.ddq){y+=1;font('bold',9.5);col(MUT);d.text('Optional add-ons',X,y);y+=5;add.forEach(([l,v])=>pair(l,v,{x:X,r:R}));if(e.ddq)pair('DDQ support','Rs. 25,000 / 8 hrs',{x:X,r:R})}},[223,227,234]);
+ const ar=r.areas.filter(x=>['must','want','help','interest','pain'].includes(x.stt)||x.sel.length);
+ if(ar.length){const lbl={must:'Required',want:'Requested',help:'Needs help',interest:'Interested',pain:'Pain point',ok:'In place',later:'Not now',open:'Discussed'};head('Services we discussed');ar.forEach(x=>{bullet(x.n+': '+lbl[x.stt]+(x.sel.length?' ('+x.sel.map(nm).join(', ')+')':''))})}
+ if(st.next||st.plan!=null){head('Next step');if(st.plan!=null)para('Plan chosen: '+PLANS[st.plan]);if(st.next)para('Next review meeting: '+st.next)}
+ const n=d.getNumberOfPages();for(let k=1;k<=n;k++){d.setPage(k);font('normal',8.5);col(MUT);d.text('All prices exclude 18% GST.  Aina · Automation · Innovation · Navigation · Analytics',M,290);d.text(k+' / '+n,W-M,290,{align:'right'})}
+ return d;
+}
+$('pdf').addEventListener('click',async()=>{
+ const m=$('msg');if(!(window.jspdf&&window.jspdf.jsPDF)){m.textContent='The PDF tool has not loaded yet. Please try again in a moment.';return}
+ let doc;try{doc=buildPdf()}catch(x){m.textContent='Could not build the PDF: '+(x&&x.message||'error');return}
+ const name=('Aina Plan Fit - '+(st.ans.firm||'Firm')+' - '+(st.ans.date||today())).replace(/[^\w .()-]+/g,'').slice(0,120)+'.pdf';
+ let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(x){}
+ if(!dl){m.textContent='Downloading files is not available in this view. Open the page on claude.ai in a browser.';return}
+ try{await dl.save({filename:name,data:doc.output('arraybuffer')});m.textContent='PDF saved. Share it with the firm on email or WhatsApp.'}
+ catch(x){const c=x&&x.code;m.textContent=c==='declined'?'Download cancelled.':c==='rate_limited'?'A download is already waiting for your answer.':c==='host_unavailable'?'This app cannot save files. Open the page in a browser or on a computer.':'Could not save the PDF ('+(c||'error')+').'}
+});
+$('new').addEventListener('click',()=>{st=blank();change(true);goTo(0,true);$('msg').textContent='New meeting started. Enter the firm name to begin.';$('i-firm').focus()});
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(summary());$('msg').textContent='Summary copied. Paste it into an email or WhatsApp message to the firm.'}catch(e){$('msg').textContent='The browser blocked copying. Please try again.'}});
 $('save').addEventListener('click',async()=>{
  const m=$('msg');
@@ -379,13 +468,14 @@ $('save').addEventListener('click',async()=>{
  try{await db.doc('meetings/'+st.id).set(doc);keep();m.textContent='Meeting saved.'}catch(e){m.textContent='Could not save: '+(e&&e.message||'error')+'. Use "Copy summary" to keep a record.'}
 });
 $('list').addEventListener('click',ev=>{const b=ev.target.closest('[data-open]');if(!b)return;const d=rows.find(x=>x.id===b.dataset.open);if(!d)return;
- st={id:d.id,ans:{...d.ans},svc:JSON.parse(JSON.stringify(d.svc||{})),ack:{...(d.ack||{})},next:d.next||'',plan:d.plan??null,notes:d.notes||'',sample:false};change(true);$('msg').textContent=`Opened the meeting with "${d.firm}". Make any changes and save again.`;scrollTo({top:0,behavior:'smooth'})});
+ st={id:d.id,ans:{...d.ans},svc:JSON.parse(JSON.stringify(d.svc||{})),ack:{...(d.ack||{})},next:d.next||'',plan:d.plan??null,notes:d.notes||'',sample:false};change(true);goTo(0);$('msg').textContent=`Opened the meeting with "${d.firm}". Make any changes and save again.`;scrollTo({top:0,behavior:'smooth'})});
 async function showList(){
  const ids=[...new Set(rows.map(r=>r.by).filter(Boolean))];let ps={};try{if(usr&&ids.length)ps=await usr.profiles(ids)}catch(e){}
  $('lmsg').textContent=rows.length?'':'No meetings saved yet.';
  $('list').innerHTML=rows.map(d=>`<tr><td data-l="Date" class="num">${esc(d.date)}</td><td data-l="Firm">${esc(d.firm)}</td><td data-l="Recommendation">${esc(d.verdict)}</td><td data-l="Mindset">${esc(d.mind||'—')}</td><td data-l="Firm's choice">${d.plan!=null?esc(PLANS[d.plan]):'—'}</td><td data-l="Next review" class="num">${esc(d.next||'—')}</td><td data-l="Taken by">${esc(d.by&&ps[d.by]&&ps[d.by].name||'—')}</td><td><button type="button" data-open="${esc(d.id)}">Open</button></td></tr>`).join('');
 }
 buildForm();st=load();change(true);
+{let m='one',c=0;try{m=localStorage.getItem('aina-planfit-mode')||'one';c=+(localStorage.getItem('aina-planfit-step')||0)}catch(e){}cur=c;setMode(m!=='all')}
 (async()=>{
  if(!(window.claude&&window.claude.use)){$('lmsg').textContent='Saved meetings are not available in this view. Use "Copy summary" to keep a record.';return}
  try{usr=await window.claude.use('user')}catch(e){}
