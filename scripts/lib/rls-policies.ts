@@ -1,5 +1,5 @@
 /**
- * Moves every standard tenant_isolation policy to the index-friendly shape (migration 0334), one table
+ * Moves every standard tenant_isolation policy to the index-friendly shape (migration 0335), one table
  * at a time. Each ALTER POLICY runs in its own (auto-commit) transaction under a short lock_timeout, so
  * a busy table can never hold up a deploy and a half-finished run leaves every table with a complete,
  * working policy (the old and the new shape expose exactly the same rows). Safe to re-run: a table that

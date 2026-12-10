@@ -22,7 +22,7 @@ async function main() {
     const dry = process.argv.includes("--dry");
     const r = await normalizeTenantPolicies(client, { revert, dry, log: console.log });
     if (!r.available) {
-      console.error("[rls] migration 0334 is not applied yet (functions missing) — run migrate:all first.");
+      console.error("[rls] migration 0335 is not applied yet (functions missing) — run migrate:all first.");
       process.exit(1);
     }
     for (const t of r.changed) console.log(`  ${dry ? "would change" : "changed"}: ${t}`);

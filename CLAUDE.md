@@ -125,7 +125,7 @@ System-level operations that legitimately need cross-tenant access (the outbox p
 index condition (a query that leaves the tenant to RLS reads every firm's rows). After every run,
 `migrate:all` converts each standard `tenant_isolation` policy to
 `tenant_id = ANY (CASE WHEN app_is_platform_admin() THEN ARRAY(SELECT t.id FROM public.tenants t) ELSE ARRAY[app_tenant_id()] END)`
-(migration 0334, `scripts/lib/rls-policies.ts`): one table at a time, `lock_timeout` 5 s, never fatal,
+(migration 0335, `scripts/lib/rls-policies.ts`): one table at a time, `lock_timeout` 5 s, never fatal,
 bespoke policies untouched, tables whose `tenant_id` is nullable or has no foreign key to `tenants` untouched
 (the old shape lets a platform admin see rows the new one would hide; declare `tenant_id uuid NOT NULL
 REFERENCES tenants(id)` on a new table), and `npm run check:rls` fails if an eligible one is left on the old shape. Undo with

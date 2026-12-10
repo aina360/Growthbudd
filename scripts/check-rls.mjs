@@ -73,7 +73,7 @@ try {
     console.log(
       `[check-rls] ✓ all ${rows.length} tenant-scoped table(s) have RLS enabled + forced + tenant_isolation policy`
     );
-    // Shape check (migration 0334): after migrate:all every standard policy must be the index-friendly
+    // Shape check (migration 0335): after migrate:all every standard policy must be the index-friendly
     // form. `tenant_id = app_tenant_id() OR app_is_platform_admin()` stops Postgres using tenant_id as an
     // index condition; migrate:all rewrites it automatically, so one left over means that step failed.
     const has = await pool.query("SELECT to_regprocedure('app_tenant_policy_shape(regclass)') IS NOT NULL AS ok");

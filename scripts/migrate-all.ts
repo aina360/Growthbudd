@@ -149,7 +149,7 @@ async function main() {
   }
 
   // After every run (also when nothing is pending, so a table that could not be converted last time is
-  // retried): give every standard tenant_isolation policy the index-friendly shape (migration 0334).
+  // retried): give every standard tenant_isolation policy the index-friendly shape (migration 0335).
   // Never fatal — the old shape is just as correct, only slower — and RLS_NORMALIZE=0 turns it off.
   const normalizePolicies = async () => {
     if (DRY || BASELINE || process.env.RLS_NORMALIZE === "0") return;

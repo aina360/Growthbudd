@@ -1,4 +1,4 @@
--- 0334 Tenant policies that Postgres can use as an INDEX condition.
+-- 0335 Tenant policies that Postgres can use as an INDEX condition.
 --
 -- The standard tenant_isolation policy is
 --     tenant_id = app_tenant_id() OR app_is_platform_admin()

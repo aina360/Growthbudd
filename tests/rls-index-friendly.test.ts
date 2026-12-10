@@ -1,5 +1,5 @@
 /**
- * Tenant policies must be index-friendly (migration 0334) AND still isolate firms.
+ * Tenant policies must be index-friendly (migration 0335) AND still isolate firms.
  *
  * The old standard policy `tenant_id = app_tenant_id() OR app_is_platform_admin()` stops Postgres using
  * tenant_id as an index condition, so a query that leaves the tenant to RLS reads every firm's rows.
