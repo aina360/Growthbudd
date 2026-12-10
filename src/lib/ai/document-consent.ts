@@ -10,9 +10,13 @@
  * A document carrying a full Aadhaar number never goes, whatever is ticked: the Aadhaar
  * Act and UIDAI's rules limit storing and sharing the number, and a user's confirmation
  * cannot lift that. Such a file is read by the basic reader on our own server instead.
- * The check runs on the text that can be read from the file (a digital PDF's text layer,
- * or the OCR of a photo); a scanned PDF with no text layer cannot be checked, which the
- * confirmation and the NDA's "shall not be submitted" cover.
+ * The check runs on our own server, BEFORE anything is sent, on everything that can be
+ * read from the file: a PDF's text layer, the OCR of every picture inside a PDF (a
+ * scanned page, a card pasted in), the OCR of a photo. It also stops an Aadhaar CARD
+ * (UIDAI's wording, a VID) even when the number is masked or misread. A file whose text
+ * cannot be read, or a PDF with more pictures than can be checked, is not sent either
+ * (NDA v3.2, clause 4.7(e)). OCR can misread, so the dialog also asks the person not to
+ * upload one — the check is a safeguard, not a promise that OCR never misses.
  *
  * Pure: no database, no network.
  */
@@ -25,11 +29,44 @@ export const AI_DOC_CONSENT = {
   checkbox: "I confirm that I am authorised to submit this document for AI processing.",
   cancel: "Cancel",
   confirm: "Confirm & Process",
+  /** Under the message: the uploader's own duty (clause 4.7(e)). */
+  aadhaarNote:
+    "Do not upload an Aadhaar card or any page showing a full Aadhaar number. The CRM checks every file on our own server first and does not send one that shows it.",
 } as const;
 
 /** The warning shown when a document was kept away from AI for an Aadhaar number. */
 export const AADHAAR_KEPT_LOCAL =
   "This document shows an Aadhaar number, so it was not sent to the AI service — the basic reader on our own server filled the form. Check every field against the policy.";
+
+/** The warning shown when the document could not be checked, so it was not sent. */
+export const UNCHECKED_KEPT_LOCAL =
+  "This file's text could not be checked on our own server (a scan we could not read, or too many scanned pages), so it was not sent to the AI service. The basic reader filled what it could — check every field, or upload a clear photo of the policy pages.";
+
+/** Why a document stays on our server; null = it may be sent. */
+export function aadhaarKeepReason(text: string): "aadhaar" | "aadhaar_card" | null {
+  if (showsAadhaarNumber(text)) return "aadhaar";
+  if (looksLikeAadhaarCard(text)) return "aadhaar_card";
+  return null;
+}
+
+/** The warning for a reason DocumentKeptLocalError carried. */
+export function keptLocalWarning(reason: string): string {
+  return reason === "aadhaar" || reason === "aadhaar_card" ? AADHAAR_KEPT_LOCAL : UNCHECKED_KEPT_LOCAL;
+}
+
+/**
+ * True for an Aadhaar CARD or e-Aadhaar letter, read by its own wording, whatever the
+ * number reads as (masked, or misread by OCR). A policy that merely mentions Aadhaar in
+ * its KYC section does not match.
+ */
+export function looksLikeAadhaarCard(text: string): boolean {
+  if (!text) return false;
+  if (/unique\s+identification\s+authority/i.test(text)) return true;
+  if (/\bVID\s*[:\-]?\s*\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b/i.test(text)) return true;
+  if (/mera\s+aadhaa?r|aadhaa?r\s*[-–]\s*aam\s+aadmi|आधार\s*[-–]?\s*आम/i.test(text)) return true;
+  if (/enrol?ment\s*no/i.test(text) && /aadhaa?r|aadhar|आधार/i.test(text)) return true;
+  return false;
+}
 
 // Verhoeff tables — the checksum every Aadhaar number carries in its last digit.
 const D = [

@@ -1460,9 +1460,13 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
   "AI Document Processing" confirmation (NDA v3.1, `lib/ai/document-consent.ts`,
   `AiDocumentConsentDialog`): the route answers 428 `needsConfirm` without `aiConfirmed=1`,
   writes `ai.document_processing_confirmed` (user, file name, size, SHA-256) to the audit
-  log BEFORE the send (a failed write sends nothing), and keeps a document whose text shows
-  a full Aadhaar number (Verhoeff-checked) on our own server (`ai.document_kept_local`).
-  A new AI path that sends a document must do the same. Phone pushes (`lib/push/scrub.ts`)
+  log BEFORE the send (a failed write sends nothing), and keeps on our own server
+  (`ai.document_kept_local`) a document showing a full Aadhaar number (Verhoeff-checked)
+  or an Aadhaar card, or one it cannot read (NDA v3.2, 4.7(e)). The check reads the text
+  layer AND the OCR of every picture in a PDF (`ocrPdfImages`, ≤ 15 pictures, more = kept
+  local) and of a photo. Start OCR only with `createOcrWorker` (`extract/ocr-worker.ts`):
+  a bare tesseract `createWorker` exits the process when the model download fails, and one
+  with an `errorHandler` hangs for ever. A new AI path that sends a document must do the same. Phone pushes (`lib/push/scrub.ts`)
   and mobile crash reports (`mobile/src/lib/sentry.ts`) are scrubbed of PAN, Aadhaar,
   e-mails, account / folio / mobile numbers and rupee amounts. Who receives what is
   `docs/SUBPROCESSOR_REGISTER.md` (Schedule A refers to it; keep it current).

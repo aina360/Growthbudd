@@ -37,6 +37,7 @@ export function AiDocumentConsentDialog({
           <DialogHeader className="min-w-0 pr-0">
             <DialogTitle className="text-base">{AI_DOC_CONSENT.title}</DialogTitle>
             <DialogDescription className="leading-relaxed">{AI_DOC_CONSENT.message}</DialogDescription>
+            <p className="text-sm font-medium text-foreground pt-1">{AI_DOC_CONSENT.aadhaarNote}</p>
             {fileName && <div className="text-xs text-muted-foreground break-all pt-1">File: {fileName}</div>}
           </DialogHeader>
         </div>

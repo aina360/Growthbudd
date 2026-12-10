@@ -10,8 +10,9 @@
  * Per-page (not merged) so each downstream candidate keeps a page number.
  */
 
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractImages, extractText, getDocumentProxy } from "unpdf";
 import type { DocKind, PageText } from "./types";
+import { createOcrWorker } from "./ocr-worker";
 
 export type ExtractedDoc = {
   kind: DocKind;
@@ -40,12 +41,65 @@ export async function extractDoc(
   }
 
   // Image → OCR (lazy-load tesseract so the common PDF path never pays for it).
-  const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker("eng");
+  const worker = await createOcrWorker();
   try {
     const { data } = await worker.recognize(buffer);
     const text = normalize(data.text ?? "");
     return { kind: "image", pages: [{ page: 1, text }], fullText: text, pageCount: 1 };
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/** Pictures smaller than this are logos, stamps and signatures, not a page or a card. */
+const MIN_IMAGE_W = 300;
+const MIN_IMAGE_H = 150;
+/** More pictures than this are not checked one by one: the document is kept local. */
+export const MAX_IMAGES_CHECKED = 15;
+
+export type PdfImageText = {
+  /** OCR text of every picture checked, joined. */
+  text: string;
+  /** Pictures large enough to carry text that were read. */
+  checked: number;
+  /** True when the PDF holds more such pictures than MAX_IMAGES_CHECKED. */
+  tooMany: boolean;
+};
+
+/**
+ * Read, on our own server, the text of every picture inside a PDF — a scanned page,
+ * or a scan pasted into a digital PDF (an ID card attached to a proposal form). Used
+ * before a PDF is sent to the AI service, so the Aadhaar check (lib/ai/document-consent.ts)
+ * sees what the text layer does not. Throws when a picture cannot be read; the caller
+ * then keeps the document local rather than send what it could not check.
+ */
+export async function ocrPdfImages(buffer: Buffer): Promise<PdfImageText> {
+  const pdf = await getDocumentProxy(new Uint8Array(buffer));
+  const pictures: Array<{ data: Uint8ClampedArray; width: number; height: number; channels: 1 | 3 | 4 }> = [];
+  for (let page = 1; page <= pdf.numPages; page++) {
+    for (const img of await extractImages(pdf, page)) {
+      if (img.width < MIN_IMAGE_W || img.height < MIN_IMAGE_H) continue;
+      pictures.push(img);
+      if (pictures.length > MAX_IMAGES_CHECKED) return { text: "", checked: 0, tooMany: true };
+    }
+  }
+  if (pictures.length === 0) return { text: "", checked: 0, tooMany: false };
+
+  const sharp = (await import("sharp")).default;
+  const worker = await createOcrWorker();
+  try {
+    const texts: string[] = [];
+    for (const img of pictures) {
+      const png = await sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength), {
+        raw: { width: img.width, height: img.height, channels: img.channels },
+      })
+        .resize({ width: Math.min(img.width, 1600), withoutEnlargement: true })
+        .png()
+        .toBuffer();
+      const { data } = await worker.recognize(png);
+      texts.push(normalize(data.text ?? ""));
+    }
+    return { text: texts.join("\n\n"), checked: pictures.length, tooMany: false };
   } finally {
     await worker.terminate();
   }

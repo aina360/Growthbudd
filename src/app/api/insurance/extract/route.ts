@@ -12,7 +12,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  * So it runs only when (a) AI is configured and switched on for the firm, (b) the
  * person ticked the "AI Document Processing" confirmation (form field
  * `aiConfirmed=1`; without it the route answers 428 `needsConfirm`), and (c) the
- * document's readable text shows no full Aadhaar number. The confirmation is written
+ * check on our own server — text layer, OCR of every picture in a PDF, OCR of a
+ * photo — found no full Aadhaar number and no Aadhaar card, and could read the file
+ * at all (lib/ai/document-consent.ts, NDA v3.2 clause 4.7(e)). The confirmation is written
  * to the audit log — user, file name, size, SHA-256, time — BEFORE the document is
  * sent; if that write fails nothing is sent. Otherwise the basic reader runs on our
  * own server and nothing leaves. GET says whether the AI reader is on, so the page
@@ -31,7 +33,7 @@ import { structuredToDraft } from "@/lib/insurance/extract/to-draft";
 import { DocumentKeptLocalError } from "@/lib/insurance/extract/pipeline";
 import { aiEnabledFor } from "@/lib/ai/firm-switch";
 import { noteTenant } from "@/lib/tenant-context";
-import { AADHAAR_KEPT_LOCAL, showsAadhaarNumber } from "@/lib/ai/document-consent";
+import { aadhaarKeepReason, keptLocalWarning } from "@/lib/ai/document-consent";
 import { withTenant } from "@/db/client";
 import { auditLog } from "@/db/schema";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -119,14 +121,14 @@ export async function POST(req: NextRequest) {
     // landing in the customer fields. Falls back to the rule-based text parser
     // when AI isn't configured or the pipeline errors out.
     let aiFailed = false;
-    let keptLocal = false;
+    let keptLocal: string | null = null;
     if (aiOn) {
       try {
         const { structured, meta: pipelineMeta } = await runExtractionPipeline(buffer, mediaType, {
           // Runs on the text read on our server, before anything is sent. The
           // confirmation is recorded here too — after the Aadhaar check, before the
           // send — and a failed write throws, so nothing is sent unrecorded.
-          keepLocalIf: (text) => (showsAadhaarNumber(text) ? "aadhaar" : null),
+          keepLocalIf: aadhaarKeepReason,
           beforeSend: async () => {
             await withTenant(session.tenantId, (tx) =>
               tx.insert(auditLog).values({
@@ -148,7 +150,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ draft, engine: "ai", meta: pipelineMeta }, { status: 200 });
       } catch (e) {
         if (e instanceof DocumentKeptLocalError) {
-          keptLocal = true;
+          keptLocal = e.reason;
           await withTenant(session.tenantId, (tx) =>
             recordAudit(tx, {
               tenantId: session.tenantId,
@@ -184,6 +186,7 @@ export async function POST(req: NextRequest) {
     if (extracted.method === "pdf-text" && cleaned.length < 40) {
       const draft = parseInsurancePolicy("", { ocr: false });
       draft.warnings = [
+        ...(keptLocal ? [keptLocalWarning(keptLocal)] : []),
         "This looks like a scanned PDF with no text layer. Upload it as a JPG/PNG photo so it can be read by OCR, or enter the fields manually.",
       ];
       return NextResponse.json({ draft }, { status: 200 });
@@ -191,7 +194,7 @@ export async function POST(req: NextRequest) {
 
     const draft = parseInsurancePolicy(extracted.text, { ocr: extracted.method === "ocr" });
     if (keptLocal) {
-      draft.warnings = [AADHAAR_KEPT_LOCAL, ...(draft.warnings ?? [])];
+      draft.warnings = [keptLocalWarning(keptLocal), ...(draft.warnings ?? [])];
     } else if (aiFailed) {
       draft.warnings = [
         "The smart reader could not read this file just now, so a basic reader filled the form. Check every field against the policy, or upload again.",

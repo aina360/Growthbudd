@@ -8,7 +8,7 @@
 
 import type { Field, StructuredExtraction } from "./types";
 import { NF } from "./types";
-import { extractDoc, stripBoilerplate } from "./text";
+import { extractDoc, ocrPdfImages, stripBoilerplate } from "./text";
 import { extractCandidates } from "./candidates";
 import { classifyDocument } from "./classify";
 import { isEmail, isPhone, isPan, isGstin, isPin, isCleanRef, cleanPolicyNumber, toMoney, toIso } from "./validate";
@@ -188,8 +188,26 @@ export async function runExtractionPipeline(
   } = {},
 ): Promise<PipelineResult> {
   const doc = await extractDoc(buffer, mediaType); // steps 1-2
-  const keep = opts.keepLocalIf?.(doc.fullText);
-  if (keep) throw new DocumentKeptLocalError(keep);
+  if (opts.keepLocalIf) {
+    // A photo was OCR'd by extractDoc. A PDF's text layer misses its pictures (a
+    // scanned page, a card pasted in), so read those too; what cannot be read is
+    // not sent.
+    let checkText = doc.fullText;
+    if (mediaType === "application/pdf") {
+      let pics: Awaited<ReturnType<typeof ocrPdfImages>>;
+      try {
+        pics = await ocrPdfImages(buffer);
+      } catch (e) {
+        console.error("[insurance/extract] could not read the PDF's pictures", e);
+        throw new DocumentKeptLocalError("could_not_check");
+      }
+      if (pics.tooMany) throw new DocumentKeptLocalError("too_many_pictures");
+      checkText = [checkText, pics.text].filter(Boolean).join("\n\n");
+    }
+    if (!checkText.trim()) throw new DocumentKeptLocalError("could_not_check");
+    const keep = opts.keepLocalIf(checkText);
+    if (keep) throw new DocumentKeptLocalError(keep);
+  }
   await opts.beforeSend?.();
   const pages = stripBoilerplate(doc.pages);
   const candidates = extractCandidates(pages); // step 3

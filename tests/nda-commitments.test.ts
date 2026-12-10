@@ -47,7 +47,7 @@ describe("NDA clause 4.7 — AI calls apply the firm's switch and mask identifie
 
 // ── Version 3.1 ─────────────────────────────────────────────────────────────
 
-import { AI_DOC_CONSENT, showsAadhaarNumber, verhoeffValid } from "@/lib/ai/document-consent";
+import { AI_DOC_CONSENT, aadhaarKeepReason, keptLocalWarning, looksLikeAadhaarCard, showsAadhaarNumber, verhoeffValid, AADHAAR_KEPT_LOCAL, UNCHECKED_KEPT_LOCAL } from "@/lib/ai/document-consent";
 import { pushSafeData, pushSafeText } from "@/lib/push/scrub";
 
 /** A 12-digit number that passes the Verhoeff check (the last digit chosen to fit). */
@@ -71,8 +71,13 @@ describe("NDA v3.1 clause 4.7 — a document goes to AI only after confirmation"
     expect(body).toMatch(/status: 428/);
     expect(body).toMatch(/"ai\.document_processing_confirmed"/);
     expect(body).toMatch(/sha256/);
-    expect(body).toMatch(/keepLocalIf: \(text\) => \(showsAadhaarNumber\(text\)/);
+    expect(body).toMatch(/keepLocalIf: aadhaarKeepReason/);
     const pipe = src("src/lib/insurance/extract/pipeline.ts");
+    // a PDF's pictures are read too, and what cannot be read is not sent (v3.2, 4.7(e))
+    expect(pipe).toMatch(/pics = await ocrPdfImages\(buffer\)/);
+    expect(pipe).toMatch(/DocumentKeptLocalError\("could_not_check"\)/);
+    expect(pipe).toMatch(/DocumentKeptLocalError\("too_many_pictures"\)/);
+    expect(pipe.indexOf("ocrPdfImages(buffer)")).toBeLessThan(pipe.indexOf("throw new DocumentKeptLocalError(keep)"));
     // the check and the audit both run before the first classifyDocument (the send)
     const keep = pipe.indexOf("throw new DocumentKeptLocalError(keep)");
     const before = pipe.indexOf("await opts.beforeSend?.()");
@@ -85,6 +90,33 @@ describe("NDA v3.1 clause 4.7 — a document goes to AI only after confirmation"
     const page = src("src/app/dashboard/insurance/new/page.tsx");
     expect(page).toMatch(/<AiDocumentConsentDialog/);
     expect(page).toMatch(/fd\.append\("aiConfirmed", "1"\)/);
+    expect(src("src/components/ai/AiDocumentConsentDialog.tsx")).toMatch(/AI_DOC_CONSENT\.aadhaarNote/);
+    expect(AI_DOC_CONSENT.aadhaarNote).toMatch(/Do not upload an Aadhaar card/);
+  });
+  it("OCR never hangs or exits the process when it cannot start", () => {
+    const w = src("src/lib/insurance/extract/ocr-worker.ts");
+    expect(w).toMatch(/errorHandler:/);
+    expect(w).toMatch(/Promise\.race\(\[starting, failed\]\)/);
+    expect(w).toMatch(/failed\.catch\(\(\) => \{\}\)/);
+    expect(w).toMatch(/unavailableUntil = Date\.now\(\) \+ COOL_DOWN_MS/);
+    // every OCR worker in the app is started through it
+    for (const f of ["src/lib/insurance/extract/text.ts", "src/lib/insurance/extract-text.ts"]) {
+      const body = src(f);
+      expect(body).toMatch(/createOcrWorker\(\)/);
+      expect(body).not.toMatch(/createWorker\(/);
+    }
+  });
+  it("an Aadhaar card is kept local even when its number is masked or misread", () => {
+    expect(looksLikeAadhaarCard("Unique Identification Authority of India\nXXXX XXXX 1234")).toBe(true);
+    expect(looksLikeAadhaarCard("VID : 9134 5678 1234 5678")).toBe(true);
+    expect(looksLikeAadhaarCard("Mera Aadhaar, Meri Pehchan")).toBe(true);
+    expect(looksLikeAadhaarCard("Enrolment No: 1234/56789/01234 ... Aadhaar")).toBe(true);
+    // a policy's KYC line is not a card
+    expect(looksLikeAadhaarCard("KYC: Aadhaar XXXX XXXX 1234 verified. Government of India stamp duty paid.")).toBe(false);
+    expect(aadhaarKeepReason("Policy schedule, sum insured 5,00,000")).toBeNull();
+    expect(aadhaarKeepReason("Unique Identification Authority of India")).toBe("aadhaar_card");
+    expect(keptLocalWarning("aadhaar_card")).toBe(AADHAAR_KEPT_LOCAL);
+    expect(keptLocalWarning("could_not_check")).toBe(UNCHECKED_KEPT_LOCAL);
   });
   it("a full Aadhaar number keeps the document off the AI service", () => {
     const n = aadhaarLike("23412341234");
