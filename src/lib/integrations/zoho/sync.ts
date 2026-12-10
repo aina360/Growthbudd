@@ -14,6 +14,8 @@ import { eventsOutbox, tenantIntegrations, zohoSyncLinks, zohoSyncState } from "
 import { getZohoConnection, type ZohoConnection } from "./credentials";
 import { mappingFor, SYNCED_ENTITY_TYPES, TABLE_MAPPINGS } from "./mapping";
 import { upsertRecords, type ZohoUpsertResult } from "./client";
+import { writebackFlagOn } from "./writeback/config";
+import { runWriteback } from "./writeback/engine";
 
 const BATCH = 200;
 /** Per-module rows pushed per tick — Zoho upsert accepts at most 100 per call. */
@@ -33,6 +35,19 @@ export async function runZohoSyncOnce(): Promise<{ tenants: number; pushed: numb
   let active = 0;
   for (const tenantId of tenantIds) {
     try {
+      // A firm with its own write-back (We Care: its Zoho modules, its records)
+      // never runs the generic push below — it would fill other Zoho modules
+      // and double every client the import brought.
+      if (await writebackFlagOn(tenantId)) {
+        const conn = await withSystem((tx) => getZohoConnection(tx, tenantId));
+        const wb = conn ? await runWriteback(tenantId, conn, withSystem) : null;
+        if (wb) {
+          pushed += wb.sent;
+          failed += wb.failed;
+          if (wb.sent || wb.failed) active++;
+        }
+        continue;
+      }
       const res = await syncTenant(tenantId);
       pushed += res.pushed;
       failed += res.failed;

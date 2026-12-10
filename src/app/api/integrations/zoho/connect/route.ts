@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   const url = new URL(`${accountsServer(creds.dataCenter)}/oauth/v2/auth`);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", creds.clientId);
-  url.searchParams.set("scope", "ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,ZohoCRM.org.READ");
+  url.searchParams.set("scope", "ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,ZohoCRM.org.READ,ZohoCRM.users.READ,ZohoCRM.coql.READ");
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("access_type", "offline"); // we need a refresh token
   url.searchParams.set("prompt", "consent");
