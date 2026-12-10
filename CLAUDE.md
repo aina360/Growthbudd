@@ -120,6 +120,17 @@ System-level operations that legitimately need cross-tenant access (the outbox p
 
 **When you add a new table:** include `ENABLE`/`FORCE ROW LEVEL SECURITY` + a `tenant_isolation` policy in the table's own migration (every migration after 0030 does this — copy the pattern from a recent one). The static `tenant_tables` array in `0001_rls_policies.sql` is **historical/stale** — actual coverage is enforced by the dynamic backfill in `0030_rls_backfill_all_tenant_tables.sql` and verified in CI by `npm run check:rls`, which fails the build if any `tenant_id` table lacks a policy. Don't rely on editing the 0001 array.
 
+**The tenant policy is rewritten automatically — keep copying the OLD form.** The standard
+`tenant_id = app_tenant_id() OR app_is_platform_admin()` blocks Postgres from using `tenant_id` as an
+index condition (a query that leaves the tenant to RLS reads every firm's rows). After every run,
+`migrate:all` converts each standard `tenant_isolation` policy to
+`tenant_id = ANY (CASE WHEN app_is_platform_admin() THEN ARRAY(SELECT t.id FROM public.tenants t) ELSE ARRAY[app_tenant_id()] END)`
+(migration 0334, `scripts/lib/rls-policies.ts`): one table at a time, `lock_timeout` 5 s, never fatal,
+bespoke policies untouched, and `npm run check:rls` fails if one is left on the old shape. Undo with
+`npx tsx scripts/rls-normalize.ts --revert`. Measured: a small firm's date-range query 31 → 0.9 ms,
+a one-client lookup 19 → 0.06 ms (`scripts/rls-planner-probe.sql`, run by the "RLS planner probe"
+workflow). Still name `tenant_id` in hot queries where you can; it is no longer required for speed.
+
 ---
 
 ## The Filter AST — one query language, three consumers
