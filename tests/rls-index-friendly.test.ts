@@ -64,10 +64,13 @@ describe.skipIf(!TEST_DB)("tenant policies are index-friendly and still isolate"
   it("no standard tenant policy is left on the old, index-blocking shape", async () => {
     const rows = (
       await withSystem(async (tx) =>
-        tx.execute(sql`SELECT t::text AS t, app_tenant_policy_shape(t) AS shape FROM app_tenant_policy_tables() t`)
+        tx.execute(
+          sql`SELECT t::text AS t, app_tenant_policy_shape(t) AS shape, app_tenant_policy_eligible(t) AS eligible FROM app_tenant_policy_tables() t`
+        )
       )
-    ).rows as Array<{ t: string; shape: string }>;
-    const old = rows.filter((r) => r.shape === "old").map((r) => r.t);
+    ).rows as Array<{ t: string; shape: string; eligible: boolean }>;
+    // a table whose tenant_id is nullable / has no FK to tenants is left on the old shape on purpose
+    const old = rows.filter((r) => r.shape === "old" && r.eligible).map((r) => r.t);
     expect(old).toEqual([]);
     expect(rows.filter((r) => r.shape === "new").length).toBeGreaterThan(100);
   });

@@ -126,7 +126,9 @@ index condition (a query that leaves the tenant to RLS reads every firm's rows).
 `migrate:all` converts each standard `tenant_isolation` policy to
 `tenant_id = ANY (CASE WHEN app_is_platform_admin() THEN ARRAY(SELECT t.id FROM public.tenants t) ELSE ARRAY[app_tenant_id()] END)`
 (migration 0334, `scripts/lib/rls-policies.ts`): one table at a time, `lock_timeout` 5 s, never fatal,
-bespoke policies untouched, and `npm run check:rls` fails if one is left on the old shape. Undo with
+bespoke policies untouched, tables whose `tenant_id` is nullable or has no foreign key to `tenants` untouched
+(the old shape lets a platform admin see rows the new one would hide; declare `tenant_id uuid NOT NULL
+REFERENCES tenants(id)` on a new table), and `npm run check:rls` fails if an eligible one is left on the old shape. Undo with
 `npx tsx scripts/rls-normalize.ts --revert`. Measured: a small firm's date-range query 31 → 0.9 ms,
 a one-client lookup 19 → 0.06 ms (`scripts/rls-planner-probe.sql`, run by the "RLS planner probe"
 workflow). Still name `tenant_id` in hot queries where you can; it is no longer required for speed.
