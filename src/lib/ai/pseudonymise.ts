@@ -80,7 +80,7 @@ export function createPseudonymiser(): Pseudonymiser {
   const toValue = new Map<string, string>();
   const n: Record<string, number> = {};
   // Registered literal values, kept longest first so "Ravi Shah HUF" wins over "Ravi Shah".
-  let literals: Array<{ value: string; token: string }> = [];
+  const literals: Array<{ value: string; token: string }> = [];
   let literalRe: RegExp | null = null;
 
   const tokenFor = (kind: MaskKind, value: string) => {

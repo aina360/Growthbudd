@@ -32,7 +32,7 @@ const RULES: Array<[RegExp, string | ((m: string, ...g: string[]) => string)]> =
 export function pushSafeText(text: string | undefined | null): string {
   if (!text) return "";
   let out = String(text);
-  for (const [re, to] of RULES) out = out.replace(re, to as any);
+  for (const [re, to] of RULES) out = typeof to === "string" ? out.replace(re, to) : out.replace(re, to);
   return out;
 }
 

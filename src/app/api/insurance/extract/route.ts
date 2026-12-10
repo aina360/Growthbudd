@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
                 after: { ...docRef, purpose: "insurance_policy_extract", confirmed: true, confirmedAt: new Date().toISOString() },
                 ipAddress: meta.ipAddress ?? null,
                 userAgent: meta.userAgent ?? null,
-              } as any),
+              }),
             );
           },
         });

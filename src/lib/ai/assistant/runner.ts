@@ -53,6 +53,8 @@ export async function runAssistant(opts: {
   // result's names, folios, accounts … become placeholders, put back in the answer).
   if (!(await aiEnabledFor(opts.ctx.tenantId))) throw new AiDisabledError();
   const ps = createPseudonymiser();
+  type HideReq = Parameters<typeof hideInRequest>[0];
+  type RevealRes = Parameters<typeof revealInResponse>[0];
   const client = new Anthropic({ apiKey: cfg.apiKey });
   // Try the reasoning model first; if it errors (e.g. the key/org can't access
   // that model, or an overload), degrade to the fast model rather than falling
@@ -63,9 +65,9 @@ export async function runAssistant(opts: {
     let lastErr: any;
     for (const model of modelChain) {
       try {
-        const hidden = hideInRequest(params as any, ps) as any;
-        const res = await client.messages.create({ ...hidden, model } as any);
-        return revealInResponse(res as any, ps) as unknown as Anthropic.Message;
+        const hidden = hideInRequest(params as unknown as HideReq, ps) as unknown as typeof params;
+        const res = await client.messages.create({ ...hidden, model });
+        return revealInResponse(res as unknown as RevealRes, ps) as unknown as Anthropic.Message;
       } catch (e: any) {
         lastErr = e;
         console.error(`[assistant] model ${model} failed (status=${e?.status ?? "?"}): ${e?.message ?? e}`);

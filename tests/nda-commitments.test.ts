@@ -35,7 +35,8 @@ describe("NDA clause 4.7 — AI calls apply the firm's switch and mask identifie
     expect(body).toMatch(/aiEnabledFor\(opts\.ctx\.tenantId\)/);
     expect(body).toMatch(/registerFields\(snapshot, ps\)/);
     expect(body).toMatch(/registerFields\(out, ps\)/);
-    expect(body).toMatch(/hideInRequest\(params as any, ps\)/);
+    expect(body).toMatch(/hideInRequest\(params as unknown as HideReq, ps\)/);
+    expect(body).toMatch(/revealInResponse\(res as unknown as RevealRes, ps\)/);
   });
   it("no other file calls the AI SDK directly", async () => {
     const { execSync } = await import("node:child_process");
