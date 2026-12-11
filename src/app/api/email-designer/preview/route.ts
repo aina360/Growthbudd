@@ -4,6 +4,7 @@ import { requireAny } from "@/lib/auth/rbac";
 import { renderEmailHtml } from "@/lib/email-designer/render";
 import type { EmailDesignerBody } from "@/lib/email-designer/types";
 import { loadPreviewContext } from "@/lib/email-designer/preview-context";
+import { isLegacyBody, renderLegacyPreviewHtml } from "@/lib/email-designer/legacy-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,13 @@ export async function POST(req: NextRequest) {
     // Firm branding + sample client data, signed off as the viewer. Shared with
     // the test-send route so the preview and the delivered mail agree.
     const ctx = await loadPreviewContext(session.tenantId, session.userId);
+
+    // A template saved in the older block format (the vendor starters) is drawn
+    // by the same renderer the real send uses, not the designer's.
+    if (isLegacyBody(body)) {
+      const legacy = await renderLegacyPreviewHtml(body, ctx.tenant, "#preview");
+      return NextResponse.json({ html: legacy.html });
+    }
 
     const html = renderEmailHtml(body as EmailDesignerBody, {
       variables: ctx.variables,

@@ -7,6 +7,7 @@ import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import type { EmailDesignerBody } from "@/lib/email-designer/types";
 import { loadPreviewContext, resolveSubjectSample } from "@/lib/email-designer/preview-context";
+import { isLegacyBody, renderLegacyPreviewHtml } from "@/lib/email-designer/legacy-preview";
 import { handleApiError } from "@/lib/api/error-handler";
 
 export const dynamic = "force-dynamic";
@@ -54,13 +55,23 @@ export async function POST(req: NextRequest) {
     // so test mail silently lost the firm's address and brand colour.
     const ctx = await loadPreviewContext(session.tenantId, session.userId);
 
-    const html = renderEmailHtml(body as EmailDesignerBody, {
-      variables: ctx.variables,
-      tenant: ctx.tenant,
-      unsubscribeUrl: "#test",
-    });
+    // A template saved in the older block format (the vendor starters) is sent
+    // the way the real send draws it; the designer renderer would leave it blank.
+    let html: string;
+    let subjectVars: Record<string, unknown> = ctx.variables;
+    if (isLegacyBody(body)) {
+      const legacy = await renderLegacyPreviewHtml(body, ctx.tenant, "#test");
+      html = legacy.html;
+      subjectVars = legacy.tokens;
+    } else {
+      html = renderEmailHtml(body as EmailDesignerBody, {
+        variables: ctx.variables,
+        tenant: ctx.tenant,
+        unsubscribeUrl: "#test",
+      });
+    }
 
-    const subject = `[TEST] ${resolveSubjectSample((body as EmailDesignerBody).subject ?? "", ctx.variables)}`;
+    const subject = `[TEST] ${resolveSubjectSample((body as EmailDesignerBody).subject ?? "", subjectVars)}`;
 
     await emailAdapter.send({
       tenantId: session.tenantId,

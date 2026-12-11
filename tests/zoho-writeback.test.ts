@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { mergeSubform } from "@/lib/integrations/zoho/writeback/maps";
+import { mapTask, mergeSubform, requestFor, type MapCtx, type TaskRow } from "@/lib/integrations/zoho/writeback/maps";
 import { mmss, sameValue, splitName, zDate, zDateTime } from "@/lib/integrations/zoho/writeback/values";
 
 describe("values", () => {
@@ -51,6 +51,46 @@ describe("mergeSubform", () => {
   });
   it("a line whose scheme Zoho does not know still finds its row", () => {
     expect(mergeSubform([row("1", "a", 100)], [our(undefined, 100)])).toBeUndefined();
+  });
+  it("a new amount on the only row keeps the row when Zoho lists no such scheme", () => {
+    const sip = (id: string, amt: number) => ({ id, Scheme_Name: null, Type_SIP: "SIP", SIP_Amount_C: amt });
+    const ours = (amt: number) => ({ Type_SIP: "SIP", SIP_Amount_C: amt, Auto_Dabit_Date: 10 });
+    expect(mergeSubform([sip("1", 2000)], [ours(2500)])).toEqual([{ id: "1", SIP_Amount_C: 2500 }]);
+    // Two unnamed rows: which one changed is unknown, so they are replaced.
+    expect(mergeSubform([sip("1", 2000), sip("2", 3000)], [ours(2500), ours(3500)])).toEqual([
+      { id: "1", _delete: null }, { id: "2", _delete: null }, ours(2500), ours(3500),
+    ]);
+  });
+});
+
+describe("a task's Request For", () => {
+  const task = (type: string | null, title: string, meta: Record<string, unknown> = {}): TaskRow => ({
+    id: "t", title, type, description: null, remarks: null, priority: "normal", status: "open", department: null, assignee_id: null,
+    created_by_id: null, started_at: null, due_at: null, created_at: "2026-12-10T05:00:00Z", investor_id: null, lead_id: null, meta,
+  });
+  const ctx: MapCtx = { user: () => undefined, contact: () => undefined, lead: () => undefined, scheme: () => undefined };
+  const line = (requestKey: string, assetCategory: string, mode = "online") => ({ requestKey, schemeName: "X", assetCategory, mode });
+
+  it("is the firm's word for the request chosen in Aina", () => {
+    expect(requestFor(task("sip_registration", "SIP registration — Asha"))).toBe("SIP");
+    expect(requestFor(task("purchase", "Purchase (lumpsum) — Asha", { request: { lines: [line("purchase", "Equity Schemes - Small Cap Fund")] } }))).toBe("Equity Purchase");
+    expect(requestFor(task("redemption", "Redemption — Asha", { request: { lines: [line("redemption", "Debt Scheme - Liquid Fund")] } }))).toBe("Liquid Redemption");
+    expect(requestFor(task("kyc_renewal", "KYC — Asha", { request: { lines: [{ requestKey: "kyc_renewal", mode: "physical" }] } }))).toBe("physical kyc");
+    // Imported value first.
+    expect(requestFor(task("purchase", "x", { zohoRequest: "SIF" }))).toBe("SIF");
+  });
+  it("is left blank when Aina does not know which it is", () => {
+    expect(requestFor(task("mandate_create", "New mandate — Asha", { boChannel: "online" }))).toBeUndefined();
+    expect(requestFor(task("mandate_create", "New mandate — Asha", { boChannel: "offline" }))).toBe("Physical Mandate");
+    expect(requestFor(task("multi_financial", "Asha", { request: { lines: [line("switch", "x"), line("swp", "x")] } }))).toBeUndefined();
+    expect(requestFor(task("general", "Call the client"))).toBeUndefined();
+  });
+  it("keeps the title whole unless it starts with the request and a dash", () => {
+    expect(mapTask(task("sip_registration", "SIP registration — Asha"), ctx).data).toMatchObject({
+      Task_Subject: "SIP registration — Asha", Request_For: "SIP", Type_of_Request: "Financial",
+    });
+    expect(mapTask(task("switch", "Switch — Asha"), ctx).data).toMatchObject({ Task_Subject: "Asha", Request_For: "Switch" });
+    expect(mapTask(task("mandate_create", "New mandate — Asha"), ctx).data).toMatchObject({ Type_of_Request: "Non Financial" });
   });
 });
 

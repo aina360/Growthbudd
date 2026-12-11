@@ -20,6 +20,8 @@
  */
 import { LEAD_STAGE, RISK_BAND, TASK_STATUS, leadSource } from "@/lib/imports/zoho/modules";
 import { reviewFrequencyFromZoho } from "@/lib/imports/zoho/contacts";
+import { classifyAssetClass } from "@/lib/business/asset-class";
+import { categoryOfType } from "@/lib/tasks/request-types";
 import type { ZohoRecord } from "./api";
 import { isBlank, longText, mmss, norm, pick, splitName, text, zDate, zDateTime, zNum } from "./values";
 
@@ -379,6 +381,8 @@ export function mapMeeting(r: MeetingRow, ctx: MapCtx): Mapped {
 export type TaskRow = {
   id: string;
   title: string;
+  /** tasks.type — the request's key (lib/tasks/request-types.ts). */
+  type?: string | null;
   description: string | null;
   remarks: string | null;
   priority: string;
@@ -409,14 +413,74 @@ const DEPT_TO_ZOHO: Record<string, string> = {
   other: "Daily work",
 };
 
-/** The request a task is for, in Zoho's Request For list: the saved Zoho value, else the title or its first part. */
-export function requestFor(r: Pick<TaskRow, "title" | "meta">): string | undefined {
-  const m = r.meta ?? {};
+/** Aina's request → the Request For the firm picks for the same work (its own counts, Sep–Dec 2026). */
+const REQUEST_TO_ZOHO: Record<string, string> = {
+  sip_registration: "SIP",
+  sip_modification: "SIP",
+  sip_stop: "SIP Stop",
+  switch: "Switch",
+  stp: "STP",
+  swp: "SWP",
+  sip_rejection_followup: "SIP Rejection Purchase",
+  nominee_update: "Nominee Update",
+  bank_change: "Bank Details Change",
+  contact_change: "Address Change",
+  folio_consolidation: "Folio Consolidation",
+  account_statement: "Account Statement",
+  onboarding: "UCC/IIN",
+  minor_to_major: "MINOR TO MAJOR.",
+  transmission: "Transmission",
+  arn_change: "Broker Code Change",
+  ins_quote: "Quotation",
+  ins_endorsement: "Endorsement",
+  ins_claim_intimation: "Claim",
+  ins_claim_followup: "Claim",
+  ins_pre_post_claim: "Claim",
+};
+const MANDATES = ["mandate", "mandate_create", "mandate_renewal"];
+
+type RequestLike = { requestKey?: string; schemeName?: string; assetCategory?: string; mode?: string };
+const requestLines = (r: Pick<TaskRow, "type" | "meta">): RequestLike[] => {
+  const q = r.meta?.request ?? {};
+  const rows: RequestLike[] = Array.isArray(q.lines) && q.lines.length ? q.lines : Array.isArray(q.rows) && q.rows.length ? q.rows : [{}];
+  return rows.map((l) => ({ ...l, requestKey: l.requestKey ?? r.type ?? undefined, mode: l.mode ?? r.meta?.boChannel }));
+};
+
+/** One row's Request For. Undefined where Aina does not know which of Zoho's values it is — never a guess. */
+function lineRequest(l: RequestLike): string | undefined {
+  const k = l.requestKey ?? "";
+  if (k === "purchase" || k === "additional_purchase" || k === "redemption") {
+    if (!l.schemeName && !l.assetCategory) return undefined;
+    // The firm has two kinds: Liquid, and Equity for every other scheme (as Type_C on the transaction).
+    return `${classifyAssetClass(l.assetCategory, l.schemeName) === "liquid" ? "Liquid" : "Equity"} ${k === "redemption" ? "Redemption" : "Purchase"}`;
+  }
+  if (k === "kyc_renewal") return l.mode === "physical" ? "physical kyc" : "KYC & KRA";
+  // An e-mandate is "- NSE" or "- MFU" in Zoho, which Aina does not ask.
+  if (MANDATES.includes(k)) return l.mode === "offline" || l.mode === "physical" ? "Physical Mandate" : undefined;
+  return REQUEST_TO_ZOHO[k];
+}
+
+/**
+ * The request a task is for, in Zoho's Request For list: the value it was
+ * imported with, else the one for the request chosen in Aina (when all its rows
+ * agree), else the title or its first part.
+ */
+export function requestFor(r: Pick<TaskRow, "title" | "meta" | "type">): string | undefined {
+  const fromLines = [...new Set(requestLines(r).map(lineRequest))];
   return (
-    pick(REQUEST_FOR, m.zohoRequest) ??
+    pick(REQUEST_FOR, r.meta?.zohoRequest) ??
+    (fromLines.length === 1 ? pick(REQUEST_FOR, fromLines[0]) : undefined) ??
     pick(REQUEST_FOR, r.title) ??
     pick(REQUEST_FOR, String(r.title ?? "").split(/\s+[—–-]\s+/)[0])
   );
+}
+
+/** Zoho's Type of Request for a task made in Aina. The firm files mandates as Non Financial. */
+function requestTypeOf(r: TaskRow): string | undefined {
+  if (requestLines(r).every((l) => MANDATES.includes(l.requestKey ?? ""))) return "Non Financial";
+  const c = categoryOfType(r.type);
+  if (c !== "general") return { financial: "Financial", non_financial: "Non Financial", insurance: "Insurance Team" }[c];
+  return r.department ? DEPT_TO_ZOHO[r.department] : undefined;
 }
 
 export function mapTask(r: TaskRow, ctx: MapCtx): Mapped {
@@ -426,13 +490,13 @@ export function mapTask(r: TaskRow, ctx: MapCtx): Mapped {
   const status = r.status === "blocked" ? "in_progress" : r.status;
   const req = requestFor(r);
   // An imported title is "<Request For> — <Task Subject>"; the subject is the rest.
-  const subject = req && r.title.startsWith(req) ? r.title.slice(req.length).replace(/^\s*[—–-]\s*/, "") || r.title : r.title;
+  const rest = req && r.title.startsWith(req) ? r.title.slice(req.length) : "";
+  const subject = /^\s*[—–-]\s*\S/.test(rest) ? rest.replace(/^\s*[—–-]\s*/, "") : r.title;
   return {
     data: compact({
       Task_Subject: text(subject),
       Request_For: req,
-      Type_of_Request: pick(["Financial", "Non Financial", "Equity Team", "Daily work", "Insurance Team", "IT Team"], m.zohoType) ??
-        (r.department ? DEPT_TO_ZOHO[r.department] : undefined),
+      Type_of_Request: pick(["Financial", "Non Financial", "Equity Team", "Daily work", "Insurance Team", "IT Team"], m.zohoType) ?? requestTypeOf(r),
       Status: TASK_TO_ZOHO[status],
       Priority: PRIORITY_TO_ZOHO[r.priority],
       Client_Name: ref(ctx.contact(r.investor_id)),
@@ -656,6 +720,13 @@ export function mergeSubform(theirs: ZohoRecord[], ours: ZohoRecord[]): ZohoReco
   pass((t, o) => kindOk(t, o) && amtOk(t, o) && rowAmount(o) > 0, (_t, o) =>
     compact({ Scheme_Name: o.Scheme_Name, Scheme: o.Scheme, To_Scheme: o.To_Scheme })
   );
+  // A scheme Zoho does not list leaves both rows without one: the only row of its kind is the same row.
+  const only = (rows: ZohoRecord[], o: ZohoRecord) => rows.filter((x) => kindOk(x, o) && rowAmount(x) > 0).length === 1;
+  const unpaired = [...pending];
+  pass((t, o) => !rowScheme(o) && !rowScheme(t) && kindOk(t, o) && rowAmount(t) > 0 && only(left, o) && only(unpaired, o), (t, o) => {
+    const field = AMOUNT_FIELDS.find((f) => Number(t[f]) > 0)!;
+    return { [field]: rowAmount(o) };
+  });
   for (const t of left) {
     if (rowAmount(t) > 0) {
       changed = true;

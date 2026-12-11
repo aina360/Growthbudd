@@ -548,7 +548,7 @@ const DEFS: Record<Exclude<WbModule, "business" | "sip_rejections">, SimpleDef> 
     // reminders: a task the import brought, or one a person made on the New
     // task form (web or app) since the switch-on.
     select: (env, where, limit) => sql`
-      SELECT t.id, t.title, t.description, t.remarks, t.priority, t.status, t.department, t.assignee_id, t.created_by_id,
+      SELECT t.id, t.title, t.type, t.description, t.remarks, t.priority, t.status, t.department, t.assignee_id, t.created_by_id,
              t.started_at, t.due_at, t.created_at, t.meta, t.deleted_at,
              COALESCE(t.related_investor_id, CASE WHEN t.subject_type = 'investor' THEN t.subject_id END) AS investor_id,
              COALESCE(t.related_lead_id, CASE WHEN t.subject_type = 'lead' THEN t.subject_id END) AS lead_id,
