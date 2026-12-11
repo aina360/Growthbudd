@@ -1655,6 +1655,10 @@ and manual add / edit take only such schemes. No row is deleted; holdings, trans
 matching are not filtered. A new reader of `scheme_master` must apply it. Because every picker is filtered, a
 "switch from" or redemption of a Direct / IDCW holding cannot pick that scheme.
 
+**Direct plans left out** (2026-12-11, Ahpal): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
+go (IDCW and ETFs stay). Both rules are applied through `schemeRules(session)` + `schemeRulesMasterSql` / `schemeRulesNameSql` /
+`schemeRulesRefusal`; a new reader of `scheme_master` uses those, not the Regular-Growth functions alone.
+
 ## Families made by the CRM itself — a per-firm switch (2026-11-23)
 
 Shah Financial Services keeps its families by hand. The ONLY automatic creator is the RTA

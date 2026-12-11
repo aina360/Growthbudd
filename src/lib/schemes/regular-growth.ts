@@ -95,3 +95,60 @@ export function regularGrowthMasterSql(alias = "s"): SQL {
     sql`COALESCE(${col("category")}, ${col("sub_category")})`,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Direct plans hidden (2026-12-11, Ahpal): the lighter rule of the two. Only
+// Direct plans are left out; IDCW options and ETFs stay. Same word list as above.
+// ---------------------------------------------------------------------------
+
+export const HIDE_DIRECT_FLAG = "hideDirectSchemes";
+
+export const HIDE_DIRECT_REFUSAL =
+  "Your Scheme Master does not hold Direct plans. Set Plan to Regular, or pick a different scheme.";
+
+/** A stored plan wins; with none, a name saying Direct. */
+export function isDirectScheme(s: SchemeFacts): boolean {
+  if (s.plan === "direct") return true;
+  if (s.plan === "regular") return false;
+  return js(DIRECT_WORDS).test(s.schemeName ?? "");
+}
+
+/** SQL twin of `!isDirectScheme`. Pass sql`NULL::text` where a source has no plan column. */
+export function notDirectSql(name: SQL, plan: SQL): SQL {
+  return sql`(CASE
+       WHEN ${plan} = 'direct' THEN true
+       WHEN ${plan} = 'regular' THEN false
+       ELSE ${name} ~* ${pg(DIRECT_WORDS)}
+     END) IS NOT TRUE`;
+}
+
+export function notDirectMasterSql(alias = "s"): SQL {
+  const col = (c: string) => sql.raw(`${alias}.${c}`);
+  return notDirectSql(col("scheme_name"), col("plan"));
+}
+
+/** Which scheme rules apply to a firm (both off = every scheme is listed). */
+export type SchemeRules = { regularGrowth: boolean; hideDirect: boolean };
+
+/** Every rule the firm has on, over a scheme_master row; undefined when none. */
+export function schemeRulesMasterSql(rules: SchemeRules, alias = "s"): SQL | undefined {
+  const parts: SQL[] = [];
+  if (rules.regularGrowth) parts.push(regularGrowthMasterSql(alias));
+  if (rules.hideDirect) parts.push(notDirectMasterSql(alias));
+  return parts.length ? sql.join(parts, sql` AND `) : undefined;
+}
+
+/** The same over a source without plan / option columns (AMFI names, the NAV master). */
+export function schemeRulesNameSql(rules: SchemeRules, name: SQL, category: SQL): SQL | undefined {
+  const parts: SQL[] = [];
+  if (rules.regularGrowth) parts.push(regularGrowthSql(name, sql`NULL::text`, sql`NULL::text`, category));
+  if (rules.hideDirect) parts.push(notDirectSql(name, sql`NULL::text`));
+  return parts.length ? sql.join(parts, sql` AND `) : undefined;
+}
+
+/** The refusal for a scheme the firm's rules leave out, or null when it is allowed. */
+export function schemeRulesRefusal(rules: SchemeRules, s: SchemeFacts): string | null {
+  if (rules.regularGrowth && !isRegularGrowth(s)) return REGULAR_GROWTH_REFUSAL;
+  if (rules.hideDirect && isDirectScheme(s)) return HIDE_DIRECT_REFUSAL;
+  return null;
+}

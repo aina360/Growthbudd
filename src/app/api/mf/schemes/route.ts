@@ -21,8 +21,8 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { deriveSchemeRisk, storedSchemeRisk } from "@/lib/mf/scheme-risk";
 import { schemePlan } from "@/lib/mf/scheme-plan";
-import { regularGrowthMasterSql, regularGrowthSql } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { isDirectScheme, schemeRulesMasterSql, schemeRulesNameSql } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { FULL_NAMES_FLAG, fullSchemeName, inferPlanOption, planRank, type NavRow, type PlanOption } from "@/lib/schemes/full-name";
 
@@ -73,10 +73,13 @@ export async function GET(req: NextRequest) {
     // Every word must appear, in any order: "hdfc flexi" finds "HDFC Flexi Cap Fund".
     const words = q.split(/\s+/).filter(Boolean).slice(0, 6);
     // A firm that keeps only Regular Plan, Growth option schemes, in both sources.
-    const onlyRegularGrowth = await regularGrowthOnly(session);
+    const rules = await schemeRules(session);
+    const nameRule = schemeRulesNameSql(rules, sql`sn.scheme_name`, sql`COALESCE(m.scheme_category, sn.scheme_category)`);
     // Names AMFI leaves without a plan or option are completed (lib/schemes/full-name).
     const fullNames = (await loadTenantLicense(session.tenantId)).featureFlags?.[FULL_NAMES_FLAG] === true;
     const fetchLimit = fullNames ? 80 : limit;
+    // A completed name can turn out to be a Direct plan: a firm that hides those drops it too.
+    const shown = (r: Row) => !rules.hideDirect || !isDirectScheme({ schemeName: r.name, plan: r.known?.plan ?? r.plan });
 
     const out = await withTenant(session.tenantId, async (tx) => {
       if (source === "universe") {
@@ -90,12 +93,12 @@ export async function GET(req: NextRequest) {
             FROM scheme_nav sn
             LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
            WHERE ${match}${regularOnly ? sql` AND sn.scheme_name !~* ${DIRECT_IN_NAME}` : sql``}
-                 ${onlyRegularGrowth ? sql` AND ${regularGrowthSql(sql`sn.scheme_name`, sql`NULL::text`, sql`NULL::text`, sql`COALESCE(m.scheme_category, sn.scheme_category)`)}` : sql``}
+                 ${nameRule ? sql` AND ${nameRule}` : sql``}
            ORDER BY length(sn.scheme_name) ASC, sn.scheme_name ASC
            LIMIT ${fetchLimit}
         `);
         const rows = r.rows as Row[];
-        return { rows: fullNames ? (await withFullNames(tx, rows)).slice(0, limit) : rows, masterEmpty: false };
+        return { rows: fullNames ? (await withFullNames(tx, rows)).filter(shown).slice(0, limit) : rows, masterEmpty: false };
       }
 
       const conds = [sql`s.tenant_id = ${session.tenantId}::uuid`, sql`s.is_active`, sql`COALESCE(s.is_closed, false) = false`];
@@ -104,7 +107,7 @@ export async function GET(req: NextRequest) {
         conds.push(sql`COALESCE(s.plan, '') <> 'direct'`);
         conds.push(sql`(s.plan = 'regular' OR s.scheme_name !~* ${DIRECT_IN_NAME})`);
       }
-      if (onlyRegularGrowth) conds.push(regularGrowthMasterSql("s"));
+      { const r = schemeRulesMasterSql(rules, "s"); if (r) conds.push(r); }
       for (const w of words) conds.push(sql`(s.scheme_name ILIKE ${`%${w}%`} OR s.amc_code ILIKE ${`%${w}%`} OR s.scheme_code = ${w})`);
       const r = await tx.execute(sql`
         SELECT s.scheme_code AS code, s.scheme_name AS name,
@@ -126,7 +129,7 @@ export async function GET(req: NextRequest) {
         masterEmpty = n.rows.length === 0;
       }
       const rows = r.rows as Row[];
-      return { rows: fullNames ? (await withFullNames(tx, rows)).slice(0, limit) : rows, masterEmpty };
+      return { rows: fullNames ? (await withFullNames(tx, rows)).filter(shown).slice(0, limit) : rows, masterEmpty };
     });
 
     return NextResponse.json({

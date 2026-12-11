@@ -12,8 +12,8 @@ import { SyncSchemesButton } from "@/components/schemes/SyncSchemesButton";
 import { Pager } from "@/components/common/Pager";
 import { planSql, coarseSql } from "@/lib/schemes/classify";
 import { ExportButton } from "@/components/export/ExportButton";
-import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { schemeRulesMasterSql } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -43,9 +43,11 @@ export default async function SchemesPage({
   const risk = (sp.risk ?? "").split(",").filter(Boolean);
   const shortlisted = sp.shortlisted === "1";
   // A firm that keeps only Regular Plan, Growth option schemes sees nothing else.
-  const onlyRegularGrowth = await regularGrowthOnly(session);
+  const rules = await schemeRules(session);
+  const onlyRegularGrowth = rules.regularGrowth;
+  const ruleSql = schemeRulesMasterSql(rules, "s");
   // Direct plans are hidden by default: a distributor cannot sell them.
-  const showDirect = !onlyRegularGrowth && sp.direct === "1";
+  const showDirect = !onlyRegularGrowth && !rules.hideDirect && sp.direct === "1";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
@@ -63,7 +65,7 @@ export default async function SchemesPage({
                   ELSE s.coarse_category END AS coarse_eff
         FROM scheme_master s
        WHERE s.tenant_id = ${session.tenantId}::uuid
-         ${onlyRegularGrowth ? sql`AND ${regularGrowthMasterSql("s")}` : sql``}`;
+         ${ruleSql ? sql`AND ${ruleSql}` : sql``}`;
     const planScope = showDirect ? sql`TRUE` : sql`b.plan_eff IS DISTINCT FROM 'direct'`;
 
     const conds: any[] = [planScope];
@@ -143,7 +145,7 @@ export default async function SchemesPage({
           { type: "multi", key: "coarse", label: "Category", options: COARSE_OPTS },
           { type: "multi", key: "risk", label: "Risk", options: RISK_OPTS },
           { type: "select", key: "shortlisted", label: "Shortlist", options: [{ value: "1", label: "Shortlisted only" }] },
-          ...(onlyRegularGrowth ? [] : [{ type: "flags" as const, label: "Plans", options: [{ key: "direct", label: "Show Direct plans", count: Number(s.direct ?? 0) }] }]),
+          ...(onlyRegularGrowth || rules.hideDirect ? [] : [{ type: "flags" as const, label: "Plans", options: [{ key: "direct", label: "Show Direct plans", count: Number(s.direct ?? 0) }] }]),
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
@@ -163,8 +165,11 @@ export default async function SchemesPage({
       {onlyRegularGrowth && (
         <p className="text-xs text-muted-foreground">Your Scheme Master holds Regular Plan, Growth option schemes only.</p>
       )}
+      {rules.hideDirect && !onlyRegularGrowth && (
+        <p className="text-xs text-muted-foreground">Direct plans are not part of your Scheme Master.</p>
+      )}
 
-      {!showDirect && Number(s.direct ?? 0) > 0 && (
+      {!showDirect && !rules.hideDirect && Number(s.direct ?? 0) > 0 && (
         <p className="text-xs text-muted-foreground">
           Showing regular plans only — {Number(s.direct).toLocaleString("en-IN")} Direct plans are hidden because a distributor cannot sell them.{" "}
           <Link href={directHref} className="font-medium text-foreground hover:underline">Show Direct plans</Link>

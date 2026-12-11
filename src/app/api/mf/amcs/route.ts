@@ -13,8 +13,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { schemeRulesMasterSql } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -22,13 +22,14 @@ export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
     const q = (req.nextUrl.searchParams.get("q") ?? "").trim().replace(/[%_]/g, " ");
-    const onlyRegularGrowth = await regularGrowthOnly(session);
+    const rules = await schemeRules(session);
+    const ruleSql = schemeRulesMasterSql(rules, "s");
     const out = await withTenant(session.tenantId, async (tx) => {
       const r = await tx.execute(sql`
         SELECT a.code, a.name,
                (SELECT count(*)::int FROM scheme_master s
                  WHERE s.tenant_id = a.tenant_id AND s.amc_code = a.code AND s.is_active
-                   ${onlyRegularGrowth ? sql`AND ${regularGrowthMasterSql("s")}` : sql``}) AS schemes
+                   ${ruleSql ? sql`AND ${ruleSql}` : sql``}) AS schemes
           FROM amc_master a
          WHERE a.tenant_id = ${session.tenantId}::uuid AND a.is_active
            ${q ? sql`AND (a.name ILIKE ${`%${q}%`} OR a.code ILIKE ${`%${q}%`})` : sql``}
