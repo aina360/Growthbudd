@@ -1,7 +1,7 @@
 /**
  * Two queries that became 20x slower in production on 10 Dec 2026, when the tenant policy changed the
  * plans Postgres picks (migration 0335). Both asked a large table once PER ROW for something one read
- * answers. The source checks keep the cheap shape; the database test pins the figures.
+ * answers. (12 Dec: the client history went further, 180 -> 16 ms a batch of 50 clients.) The source checks keep the cheap shape; the database test pins the figures.
  * The database part runs only with TEST_DATABASE_URL.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,10 +11,18 @@ import { readFileSync } from "node:fs";
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
 describe("cheap query shapes", () => {
-  it("a transaction that has its folio id never looks the folio up by number", () => {
+  it("client history finds each folio by id, and an id-less transaction's folio among the batch's own", () => {
     const src = readFileSync("src/lib/finance/valuation.ts", "utf8");
-    expect(src).toContain("fn.investor_id = CASE WHEN t.folio_id IS NULL THEN t.investor_id END");
-    expect(src).toContain("fn.folio_number = CASE WHEN t.folio_id IS NULL THEN t.folio_number END");
+    expect(src).toContain("FROM folios fi WHERE fi.id = t.folio_id AND fi.tenant_id = t.tenant_id OFFSET 0");
+    expect(src).toContain("WITH bf AS MATERIALIZED");
+    expect(src).toContain("LEFT JOIN bf fn ON t.folio_id IS NULL");
+    expect(src).not.toMatch(/LEFT JOIN folios fn/);
+  });
+
+  it("the filter dropdowns read a list's text values in one grouped pass", () => {
+    const src = readFileSync("src/lib/filter/options.ts", "utf8");
+    expect(src).toContain("GROUP BY GROUPING SETS");
+    expect(src).not.toContain("CROSS JOIN LATERAL (VALUES");
   });
 
   it("the SIP reconciliation reads the recent ledger once", () => {

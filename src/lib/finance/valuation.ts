@@ -157,13 +157,28 @@ export async function loadValuationRows(tx: Tx, investorIds: string[]) {
            t.scheme_code, t.scheme_name, t.direction, t.type, t.amount, t.units,
            t.order_date, n.nav AS latest_nav, n.nav_date AS latest_nav_date, n.scheme_name AS nav_scheme_name,
            n.scheme_code AS amfi_code, t.id AS txn_id`;
-  const joins = sql`LEFT JOIN folios fi ON fi.id = t.folio_id AND fi.tenant_id = t.tenant_id
-    LEFT JOIN folios fn ON t.folio_id IS NULL AND fn.tenant_id = t.tenant_id
-      AND fn.investor_id = CASE WHEN t.folio_id IS NULL THEN t.investor_id END
-      AND fn.amc_code = t.amc_code AND fn.folio_number = CASE WHEN t.folio_id IS NULL THEN t.folio_number END
+  // Each transaction's folio is looked up by its id, one row at a time (OFFSET 0 keeps the
+  // subquery from being turned back into a plain join). A plain join read the firm's EVERY
+  // folio for each batch of 50 clients (52 of 180 ms on a 36k-folio firm), since the tenant
+  // policy makes the planner prefer a hash join (11 Dec 2026).
+  // A transaction imported without a folio id is matched on (investor, AMC, folio number)
+  // against this batch's own folios, read once (bf below): its investor is in the batch, so its
+  // folio is too. Looking it up in the whole folios table picked the folio-number TEXT index for
+  // every transaction, 113 of the 180 ms. (tenant, AMC, folio number) is unique, so neither
+  // lookup can add a row.
+  const joins = sql`LEFT JOIN LATERAL (
+        SELECT fi.id, fi.investor_id, fi.folio_number, fi.amc_code, fi.amc_name, fi.rta
+          FROM folios fi WHERE fi.id = t.folio_id AND fi.tenant_id = t.tenant_id OFFSET 0
+      ) fi ON true
+    LEFT JOIN bf fn ON t.folio_id IS NULL AND fn.tenant_id = t.tenant_id AND fn.investor_id = t.investor_id
+      AND fn.amc_code = t.amc_code AND fn.folio_number = t.folio_number
     LEFT JOIN scheme_nav n ON n.scheme_code = t.scheme_code`;
   const live = sql`t.status IN ('processed', 'successful') AND t.order_date IS NOT NULL`;
   const transactions = (await tx.execute(sql`
+    WITH bf AS MATERIALIZED (
+      SELECT f.id, f.tenant_id, f.investor_id, f.folio_number, f.amc_code, f.amc_name, f.rta
+        FROM folios f WHERE f.tenant_id IN (${tenants}) AND f.investor_id IN (${ids})
+    )
     SELECT * FROM (
       SELECT ${cols} FROM transactions t ${joins}
        WHERE t.tenant_id IN (${tenants}) AND t.investor_id IN (${ids}) AND ${live}
@@ -171,7 +186,7 @@ export async function loadValuationRows(tx: Tx, investorIds: string[]) {
       UNION ALL
       SELECT ${cols} FROM transactions t ${joins}
        WHERE t.tenant_id IN (${tenants}) AND ${live}
-         AND t.folio_id IN (SELECT f.id FROM folios f WHERE f.tenant_id IN (${tenants}) AND f.investor_id IN (${ids}))
+         AND t.folio_id IN (SELECT b.id FROM bf b)
          AND t.investor_id NOT IN (${ids})
     ) x
     ORDER BY x.order_date, x.txn_id
