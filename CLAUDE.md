@@ -1306,6 +1306,11 @@ optional cover is named once for all members) and "Premium details" sits under t
 (`sumInsuredCovers`, `optionalCovers`, matched to a member by name): choosing a client renames their rows, removing a member
 removes them, and rows matching nobody are listed apart. On an Individual policy the first cover line asks no second sum insured.
 
+**Life assured, same switch** (2026-12-11): the Life form's "5. Life assured" table also chooses each person from the Client list
+(`usesClientLifeAssured`; the same `MemberPickerDialog`, add-client-first and relation look-up), takes gender / date of birth from the
+client master, shows age worked out from the date of birth (re-worked on save), and blocks Save on a name not chosen from the list. Life
+keeps its table (no member cards, premium section or covers); other firms' Life form is unchanged.
+
 ## Policy upload → auto-fill (2026-11-05)
 
 `POST /api/insurance/extract` reads a policy PDF / photo (`lib/insurance/extract/`:
