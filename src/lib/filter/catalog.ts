@@ -475,8 +475,10 @@ export const taskCatalog: SubjectCatalog = {
     { key: "request_count", label: "Number of (request)", type: "number", sql: "(CASE WHEN tk.meta->>'count' ~ '^[0-9]+([.][0-9]+)?$' THEN (tk.meta->>'count')::numeric END)", ops: COMMON_NUMBER_OPS },
     { key: "created_on", label: "Created on", type: "date", sql: "(tk.created_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
     { key: "completed_on", label: "Completed on", type: "date", sql: "(tk.completed_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
-    { key: "client_name", label: "Client", type: "string", sql: "(SELECT i.name FROM investors i WHERE i.id = COALESCE(tk.related_investor_id, CASE WHEN tk.subject_type = 'investor' THEN tk.subject_id END))", ops: COMMON_STRING_OPS },
-    { key: "client_branch", label: "Client's branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = COALESCE(tk.related_investor_id, CASE WHEN tk.subject_type = 'investor' THEN tk.subject_id END))", ops: COMMON_STRING_OPS },
+    // CASE, not COALESCE: under row-level security Postgres will not use the investors index for
+    // a COALESCE over another table's columns, and read every client for every task (2026-12-11).
+    { key: "client_name", label: "Client", type: "string", sql: "(SELECT i.name FROM investors i WHERE i.id = CASE WHEN tk.related_investor_id IS NOT NULL THEN tk.related_investor_id WHEN tk.subject_type = 'investor' THEN tk.subject_id END)", ops: COMMON_STRING_OPS },
+    { key: "client_branch", label: "Client's branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = CASE WHEN tk.related_investor_id IS NOT NULL THEN tk.related_investor_id WHEN tk.subject_type = 'investor' THEN tk.subject_id END)", ops: COMMON_STRING_OPS },
     { key: "raised_by_branch", label: "Raised by — branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = tk.created_by_id)", ops: COMMON_STRING_OPS },
     { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = tk.assignee_id)", ops: COMMON_STRING_OPS, desk: true },
   ],

@@ -170,6 +170,12 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
   every firm since 2026-12-11 (it began as We Care's `filterSidePanel` flag,
   now unused). The panel is a NON-modal dialog on purpose: the menus render on
   `<body>`, and a modal one would take the focus from their search boxes.
+- **The dropdown values must stay cheap** (`lib/filter/options.ts`). A name
+  looked up through the row's id is read once for the list (`lookupParts`),
+  never per row, and each query is capped at 4 seconds: past that the page
+  opens with those fields typed. In the catalog, never match an id with
+  `COALESCE(…)` — under RLS Postgres then ignores the index; use `CASE`. On
+  2026-12-11 that one lookup over 45,000 tasks took We Care's Tasks page down.
 - `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
   links. Do not bring it back.
 
