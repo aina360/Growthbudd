@@ -75,6 +75,6 @@ export async function renderLegacyPreviewHtml(
   const tokens = legacyPreviewTokens(body, brand);
   // The .tsx renderer is loaded only on this path (as the mail adapter does).
   const { renderEmailTemplate } = await import("@/lib/comms/email_renderer");
-  const html = renderEmailTemplate(body as never, tokens).split("{{unsubscribe_url}}").join(unsubscribeUrl);
+  const html = (await renderEmailTemplate(body as never, tokens)).split("{{unsubscribe_url}}").join(unsubscribeUrl);
   return { html, tokens };
 }
