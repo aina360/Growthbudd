@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Zoho-style "Advanced filter": one button opens a popup where the user adds
+ * Zoho-style "Advanced filter": one button opens a panel down the right edge
+ * of the screen (FilterSidePanel below) where the user adds
  * any number of conditions (field + operator + value), combined with AND/OR
  * and optional nested groups, then hits Apply — one round trip, not digging
  * through the Filters dropdown's per-field sections one at a time.
@@ -11,18 +12,12 @@
  * this for free. State lives in the `af` URL param (lib/filter/url-ast.ts) —
  * same shareable-URL contract as every other filter on the page — and the
  * list page compiles it server-side via astExistsCondition (lib/filter/embed.ts).
- *
- * With the firm's filterSidePanel flag the same builder opens as a panel down
- * the right edge of the screen (FilterSidePanel below) instead of a popup over
- * the list, and the field list gets a search box.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ListFilter, Loader2, X } from "lucide-react";
-import { useFirmFlag } from "@/components/common/FirmFlags";
-import { FILTER_SIDE_PANEL_FLAG } from "@/lib/filter/side-panel";
 import { FilterBuilder, type FieldOptions, type Group as BuilderGroup } from "./FilterBuilder";
 import type { Group as AstGroup } from "@/lib/filter/ast";
 import {
@@ -41,11 +36,7 @@ import {
 const asAst = (g: BuilderGroup) => g as unknown as AstGroup;
 const asBuilder = (g: AstGroup) => g as unknown as BuilderGroup;
 
-const PANEL_W = 600;
-const SIDE_PANEL_W = 500;
-
-/** A button low on the page would open the panel below the fold. */
-const scrollPanelIntoView = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: "nearest" });
+const PANEL_W = 500;
 
 export function AdvancedFilterButton({
   subject,
@@ -67,41 +58,15 @@ export function AdvancedFilterButton({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<BuilderGroup>(asBuilder(applied));
   const [busy, setBusy] = useState(false);
-  const [pos, setPos] = useState({ width: PANEL_W, left: 0 });
-  const panelRef = useRef<HTMLDivElement>(null);
-  const sidePanel = useFirmFlag(FILTER_SIDE_PANEL_FLAG);
 
-  // Re-seed the draft from the URL every time the popover is (re)opened, so a
+  // Re-seed the draft from the URL every time the panel is (re)opened, so a
   // filter changed elsewhere (Clear, back button) isn't clobbered by a stale draft.
   function toggle() {
     if (!open) {
       setDraft(asBuilder(decodeAdvancedFilter(sp.get(ADVANCED_FILTER_PARAM)) ?? EMPTY_ADVANCED_FILTER));
-      // Right-aligned to the button, but always inside the content pane: the
-      // sidebar covers anything that runs past the pane's left edge.
-      const r = panelRef.current?.getBoundingClientRect();
-      if (r) {
-        const pane = panelRef.current?.closest(".dashboard-content")?.getBoundingClientRect();
-        const min = Math.max(0, pane?.left ?? 0) + 8;
-        const max = Math.min(window.innerWidth, pane?.right ?? window.innerWidth) - 8;
-        const width = Math.min(PANEL_W, max - min);
-        setPos({ width, left: Math.min(Math.max(r.right - width, min), max - width) - r.left });
-      }
     }
     setOpen((o) => !o);
   }
-
-  useEffect(() => {
-    if (!open || sidePanel) return; // the side panel closes itself
-    function onDown(e: MouseEvent) {
-      const t = e.target as Element | null;
-      // A field / operator / date menu renders in a portal ([data-floating-popup]),
-      // outside the panel — picking from it is not an outside click.
-      if (t?.closest?.("[data-floating-popup]")) return;
-      if (panelRef.current && !panelRef.current.contains(t as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open, sidePanel]);
 
   function apply() {
     setBusy(true);
@@ -150,7 +115,7 @@ export function AdvancedFilterButton({
   );
 
   return (
-    <div className="relative" ref={panelRef}>
+    <>
       <button
         type="button"
         onClick={toggle}
@@ -172,33 +137,10 @@ export function AdvancedFilterButton({
         {busy && <Loader2 className="size-3 animate-spin" />}
       </button>
 
-      {sidePanel && (
-        <FilterSidePanel open={open} onOpenChange={setOpen} title={label} footer={footer}>
-          <FilterBuilder subject={subject} value={draft} onChange={setDraft} fieldOptions={fieldOptions} />
-        </FilterSidePanel>
-      )}
-
-      {open && !sidePanel && (
-        <div
-          ref={scrollPanelIntoView}
-          className="absolute top-full mt-1 z-50 card-elevated bg-card p-3 space-y-3"
-          style={pos}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold">Advanced filter</span>
-            <span className="text-2xs text-muted-foreground">
-              Combine any number of conditions — add a group to mix AND / OR.
-            </span>
-          </div>
-
-          <div className="max-h-[55vh] overflow-y-auto scrollbar-thin pr-0.5">
-            <FilterBuilder subject={subject} value={draft} onChange={setDraft} fieldOptions={fieldOptions} />
-          </div>
-
-          {footer}
-        </div>
-      )}
-    </div>
+      <FilterSidePanel open={open} onOpenChange={setOpen} title={label} footer={footer}>
+        <FilterBuilder subject={subject} value={draft} onChange={setDraft} fieldOptions={fieldOptions} />
+      </FilterSidePanel>
+    </>
   );
 }
 
@@ -229,7 +171,7 @@ function FilterSidePanel({
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className="fixed inset-y-0 right-0 z-[91] flex h-dvh flex-col border-l border-border bg-card shadow-xl animate-fade-in"
-          style={{ width: `min(100vw, ${SIDE_PANEL_W}px)` }}
+          style={{ width: `min(100vw, ${PANEL_W}px)` }}
           onInteractOutside={(e) => {
             if ((e.target as Element | null)?.closest?.("[data-floating-popup]")) e.preventDefault();
           }}
