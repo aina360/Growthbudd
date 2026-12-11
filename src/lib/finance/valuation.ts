@@ -67,6 +67,8 @@ export type ValuationTransaction = PositionIdentity & {
   nav_scheme_name?: string | null;
   /** The AMFI scheme this row resolved to (by code, else by name). */
   amfi_code?: string | null;
+  /** See ValuationSnapshot.statement_asof. */
+  statement_asof?: string | null;
 };
 type SnapshotScheme = {
   schemeCode?: string | null; schemeName?: string | null; isin?: string | null; units?: number | string;
@@ -77,7 +79,17 @@ export type ValuationSnapshot = PositionIdentity & {
   scheme: SnapshotScheme; latest_nav?: number | string | null; latest_nav_date?: string | null;
   snapshot_date?: string | null; nav_scheme_name?: string | null;
   amfi_code?: string | null;
+  /** The date of the newest holdings statement from this folio's registrar
+   *  (flag statementRollForward). Set only where the firm's statements are
+   *  dated; without it nothing below rolls forward. */
+  statement_asof?: string | null;
 };
+/** A reconciliation "opening balance" (flag openingBalances) states what was
+ *  already held: it is never a movement after a statement. */
+const OPENING = "opening_balance";
+/** A folio first used this close to the statement may be too new to be in it. */
+const NEW_FOLIO_DAYS = 15;
+const minusDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 const finite = (v: unknown): number | null => {
   if (v == null || v === "") return null;
   const n = Number(v); return Number.isFinite(n) ? n : null;
@@ -141,6 +153,7 @@ export async function loadValuationRows(tx: Tx, investorIds: string[]) {
            COALESCE(fi.folio_number, fn.folio_number, t.folio_number) AS folio_number,
            COALESCE(fi.amc_code, fn.amc_code, t.amc_code) AS amc_code,
            COALESCE(fi.amc_name, fn.amc_name, t.amc_name) AS amc_name,
+           COALESCE(fi.rta, fn.rta) AS rta,
            t.scheme_code, t.scheme_name, t.direction, t.type, t.amount, t.units,
            t.order_date, n.nav AS latest_nav, n.nav_date AS latest_nav_date, n.scheme_name AS nav_scheme_name,
            n.scheme_code AS amfi_code, t.id AS txn_id`;
@@ -163,7 +176,7 @@ export async function loadValuationRows(tx: Tx, investorIds: string[]) {
     ORDER BY x.order_date, x.txn_id
   `)).rows as unknown as ValuationTransaction[];
   const snapshots = (await tx.execute(sql`
-    SELECT f.investor_id, f.id AS folio_id, f.folio_number, f.amc_code, f.amc_name,
+    SELECT f.investor_id, f.id AS folio_id, f.folio_number, f.amc_code, f.amc_name, f.rta,
            sc AS scheme, n.nav AS latest_nav, n.nav_date AS latest_nav_date, n.scheme_name AS nav_scheme_name,
            n.scheme_code AS amfi_code,
            COALESCE(sc->>'snapshotDate', f.details->>'holdingsAsOf') AS snapshot_date
@@ -172,8 +185,49 @@ export async function loadValuationRows(tx: Tx, investorIds: string[]) {
     WHERE f.tenant_id IN (${tenants}) AND f.investor_id IN (${ids})
   `)).rows as unknown as ValuationSnapshot[];
   await priceByName(tx, transactions, snapshots, tenantRows.map((r) => r.tenant_id));
+  if (tenantRows.length === 1) {
+    const asOf = await statementDates(tx, tenantRows[0].tenant_id);
+    if (asOf) for (const r of [...transactions, ...snapshots] as Array<{ rta?: string | null; statement_asof?: string | null }>) {
+      if (r.rta && asOf.has(r.rta)) r.statement_asof = asOf.get(r.rta);
+    }
+  }
   return { transactions, snapshots };
 }
+
+/**
+ * The newest holdings-statement date per registrar, for a firm with the
+ * statementRollForward flag; null for every other firm. Cached like the NAV
+ * index: it changes only when a statement is imported.
+ */
+const statementDateCache = new Map<string, { at: number; dates: Map<string, string> | null }>();
+async function statementDates(tx: Tx, tenantId: string): Promise<Map<string, string> | null> {
+  const hit = statementDateCache.get(tenantId);
+  if (hit && Date.now() - hit.at < NAV_INDEX_TTL_MS) return hit.dates;
+  const on = (await tx.execute(sql`
+    SELECT 1 FROM subscriptions WHERE tenant_id = ${tenantId}::uuid AND feature_flags_override ->> ${STATEMENT_ROLL_FLAG} = 'true' LIMIT 1
+  `)).rows.length > 0;
+  let dates: Map<string, string> | null = null;
+  if (on) {
+    const rows = (await tx.execute(sql`
+      SELECT f.rta, MAX(sc->>'snapshotDate') AS d
+        FROM folios f CROSS JOIN LATERAL jsonb_array_elements(COALESCE(f.schemes, '[]'::jsonb)) sc
+       WHERE f.tenant_id = ${tenantId}::uuid AND f.rta IS NOT NULL AND sc->>'snapshotDate' IS NOT NULL
+       GROUP BY f.rta
+    `)).rows as Array<{ rta: string; d: string }>;
+    dates = new Map(rows.map((r) => [r.rta, r.d]));
+  }
+  statementDateCache.set(tenantId, { at: Date.now(), dates });
+  return dates;
+}
+/**
+ * Holdings = the registrar's last statement + what the daily feed moved since.
+ * KFintech's daily files carry no balances, so between two statements a new
+ * folio read ₹0 and a SIP into an old one was not counted (Investment Options,
+ * 2026-12-09: the statement was two weeks old). The importer dates each leg
+ * (`snapshotDate`, the last transaction the statement includes); the rest is here.
+ */
+export const STATEMENT_ROLL_FLAG = "statementRollForward";
+export function invalidateStatementDates(tenantId: string) { statementDateCache.delete(tenantId); }
 
 /**
  * The NAV join above is by scheme CODE, and the registrars' feeds carry their
@@ -410,6 +464,34 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
   // statement-backed Rs 130.48 Cr against the firm's Rs 130.56 Cr). History
   // values holdings only for a client no registrar statement covers.
   const registrarValued = snapshots.some((r) => finite(r.scheme?.units) != null);
+  // The statement's reach per folio: the date its newest leg runs to, or — for
+  // a folio it does not value — only that the registrar's statements are dated.
+  const statementOf = new Map<string, { asOf: string; legDate: string | null; stated: boolean }>();
+  for (const r of snapshots) {
+    if (!r.statement_asof) continue;
+    const fp = folioPart(r), cur = statementOf.get(fp) ?? { asOf: r.statement_asof, legDate: null, stated: false };
+    if (finite(r.scheme?.units) != null) cur.stated = true;
+    const d = dateOnly(r.snapshot_date ?? r.scheme?.snapshotDate);
+    if (d && (!cur.legDate || d > cur.legDate)) cur.legDate = d;
+    statementOf.set(fp, cur);
+  }
+  for (const r of rows) {
+    if (r.statement_asof && hasFolio(r) && !statementOf.has(folioPart(r))) statementOf.set(folioPart(r), { asOf: r.statement_asof, legDate: null, stated: false });
+  }
+  /** Units moved since the statement in a holding the statement does not list. */
+  const movedSince = (key: string, p: Ledger): { units: number; all: boolean } | null => {
+    const st = statementOf.get(keyFolio.get(key) ?? "");
+    if (!st) return null;
+    const moves = p.rows.filter((r) => r.type !== OPENING && r.type !== "dividend_payout" && r.order_date);
+    const first = moves.reduce<string | null>((m, r) => { const d = dateOnly(r.order_date)!; return !m || d < m ? d : m; }, null);
+    if (!first) return null;
+    // In a folio the statement does value: only what came after it. In one it
+    // does not: everything, when the folio is newer than the statement could know.
+    const since = st.stated ? st.legDate ?? st.asOf : first >= minusDays(st.asOf, NEW_FOLIO_DAYS) ? null : st.asOf;
+    const counted = since ? moves.filter((r) => dateOnly(r.order_date)! > since) : moves;
+    const units = counted.reduce((s, r) => s + (r.direction === "inflow" ? 1 : -1) * Math.abs(finite(r.units) ?? 0), 0);
+    return { units, all: counted.length === p.rows.length };
+  };
   for (const r of snapshots) {
     const sc = r.scheme ?? {}, identity = { ...r, scheme_code: sc.schemeCode, scheme_name: sc.schemeName };
     if (!sc.schemeCode && !sc.schemeName) continue;
@@ -469,7 +551,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     let snapshotUnits = s?.units ?? 0;
     // Dated snapshots establish an opening balance; later ledger movements advance it.
     if (s?.holding.snapshotDate) for (const r of p?.rows ?? []) {
-      if (r.order_date && r.order_date > s.holding.snapshotDate && r.type !== "dividend_payout") {
+      if (r.order_date && r.order_date > s.holding.snapshotDate && r.type !== "dividend_payout" && r.type !== OPENING) {
         snapshotUnits += (r.direction === "inflow" ? 1 : -1) * Math.abs(finite(r.units) ?? 0);
       }
     }
@@ -480,7 +562,12 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     // its redemptions never reached the feed. It is closed, cost unknown.
     const statementZero = !s && !!p && h.netUnits > DUST
       && (zeroKeys.has(key) || registrarValued || statedFolios.has(keyFolio.get(key) ?? ""));
-    if (statementZero) {
+    const moved = statementZero ? movedSince(key, p!) : null;
+    if (moved && moved.units > DUST) {
+      h.netUnits = moved.units;
+      h.currentValue = h.latestNav != null ? moved.units * h.latestNav : null;
+      if (!moved.all) h.historyCoverage = "incomplete";
+    } else if (statementZero) {
       h.netUnits = 0; h.currentValue = 0; h.historyCoverage = "incomplete";
     } else if (snapshotWins && s) {
       h.netUnits = snapshotUnits; h.latestNav = s.holding.latestNav; h.navDate = s.holding.navDate;

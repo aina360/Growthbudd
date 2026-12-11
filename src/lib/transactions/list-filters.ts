@@ -107,6 +107,9 @@ export function buildTransactionConditions(sp: TxListParams): any[] {
   }
   const typeFilter = expandTypeFilter(csv(sp.txtype));
   if (typeFilter.length) conds.push(inArray(transactions.type, typeFilter as any));
+  // An opening balance is what was already held, not something that happened:
+  // shown only when asked for. (No firm has one without the openingBalances flag.)
+  else conds.push(sql`${transactions.type} <> 'opening_balance'`);
   const statusFilter = expandStatusFilter(csv(sp.status));
   if (statusFilter.length) conds.push(inArray(transactions.status, statusFilter as any));
   if (dateFrom) conds.push(sql`${transactions.orderDate} >= ${dateFrom}::date`);

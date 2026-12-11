@@ -2794,6 +2794,27 @@ push (`sync.ts`), which would double every client.
   not answer, the tick stops without moving a cursor or marking anything failed.
 - Tested against a fake Zoho in `tests/zoho-writeback.test.ts` (DB-backed).
 
+### AUM between two registrar statements (flag `statementRollForward`)
+
+CAMS's daily file restates every balance it touches; KFintech's carries none,
+so KFintech holdings stand still between two MFSD203 statements. With the flag
+(Investment Options, 2026-12-11, migration 0342) each leg keeps `snapshotDate` —
+the statement row's own "Transaction Date", the last transaction its balance
+includes — and `computeInvestorValuation` adds the ledger after it. A folio the
+statement does not value counts its own history when it is newer than the
+statement, and stays closed otherwise. `persistBatch` writes the same value to
+the folio. Firms without dated legs are valued exactly as before.
+
+- **`opening_balance`** (flag `openingBalances`) is the type Reconciliation's
+  "Sync to CRM" posts: what was already held. It is never a movement after a
+  statement, never new business, and the Transactions list leaves it out unless
+  asked. Without the flag the sync still posts a "purchase".
+- **`rtaNameInKey`**: a row with no PAN is keyed on contact AND name, because a
+  family shares one mobile and email, and is matched first to the PAN client of
+  that name and contact (`panClientByNameAndContact`). Keyed on the contact
+  alone, one statement filed about 2,400 of Investment Options' folios on a twin
+  or a relative; `scripts/io-refile-folios.ts` moves them back from a reviewed list.
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |

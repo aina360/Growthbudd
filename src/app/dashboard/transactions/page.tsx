@@ -57,6 +57,7 @@ const TYPE_TONE: Record<string, string> = {
   swp: "bg-teal-50 text-teal-700",
   dividend_payout: "bg-teal-50 text-teal-700",
   dividend_reinvest: "bg-cyan-50 text-cyan-700",
+  opening_balance: "bg-secondary text-muted-foreground",
 };
 
 const TYPE_LABEL: Record<string, string> = {
@@ -71,6 +72,7 @@ const TYPE_LABEL: Record<string, string> = {
   swp: "SWP",
   dividend_payout: "Div Payout",
   dividend_reinvest: "Div Reinvest",
+  opening_balance: "Opening balance",
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -459,6 +461,7 @@ export default async function TransactionsPage({
               { value: "stp", label: "STP" },
               { value: "swp", label: "SWP" },
               { value: "dividend", label: "Dividend" },
+              ...(license.featureFlags?.openingBalances === true ? [{ value: "opening_balance", label: "Opening balance" }] : []),
             ],
           },
           {

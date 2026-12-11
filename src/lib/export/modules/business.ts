@@ -289,8 +289,10 @@ export const businessEntriesExport: ExportModule = {
       conds.push(sql`bl.rta_status IN (${textList(rta)})`);
     }
     const day = /^\d{4}-\d{2}-\d{2}$/;
-    if (p.from && day.test(p.from)) conds.push(sql`be.business_date >= ${p.from}::date`);
-    if (p.to && day.test(p.to)) conds.push(sql`be.business_date <= ${p.to}::date`);
+    // A dashboard link's from / to first, then the list's own date filter (as the page reads them).
+    const from = p.from || p.bd_from, to = p.to || p.bd_to;
+    if (from && day.test(from)) conds.push(sql`be.business_date >= ${from}::date`);
+    if (to && day.test(to)) conds.push(sql`be.business_date <= ${to}::date`);
     conds.push(...advancedConds(p, "business_entry", "be.id"));
     return conds;
   },

@@ -13,6 +13,8 @@ import { getBusinessSummary } from "@/lib/business/report";
 import { ASSET_CLASS_LABELS, type AssetClass } from "@/lib/business/asset-class";
 import { PRODUCT_TYPES, BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { DateField } from "@/components/ui/DateField";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { CLIENTWISE_FLAG, clientwiseHref } from "@/lib/business/clientwise";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,7 @@ function fyBounds(now = new Date()): { fromISO: string; toISO: string; label: st
 
 const fmtDate = (iso: string) => formatDate(new Date(iso + "T00:00:00"));
 
-function Bars({ rows, label }: { rows: Array<{ key: string; amount: number }>; label: (k: string) => string }) {
+function Bars({ rows, label, href }: { rows: Array<{ key: string; amount: number }>; label: (k: string) => string; href?: (k: string) => string }) {
   const max = Math.max(1, ...rows.map((r) => r.amount));
   if (rows.length === 0) return <div className="text-xs text-muted-foreground py-4">No data.</div>;
   return (
@@ -42,8 +44,8 @@ function Bars({ rows, label }: { rows: Array<{ key: string; amount: number }>; l
       {rows.map((r) => (
         <div key={r.key}>
           <div className="flex items-center justify-between text-xs mb-0.5">
-            <span>{label(r.key)}</span>
-            <span className="tabular-nums font-medium">{formatINR(r.amount)}</span>
+            {href ? <Link href={href(r.key)} className="py-1 underline-offset-2 hover:underline" title={`${label(r.key)}, client-wise`}>{label(r.key)}</Link> : <span>{label(r.key)}</span>}
+            {href ? <Link href={href(r.key)} className="py-1 tabular-nums font-medium underline-offset-2 hover:underline">{formatINR(r.amount)}</Link> : <span className="tabular-nums font-medium">{formatINR(r.amount)}</span>}
           </div>
           <div className="h-2 rounded-full bg-secondary overflow-hidden">
             <div className="h-full rounded-full bg-brand-cyan" style={{ width: `${Math.round((r.amount / max) * 100)}%` }} />
@@ -85,6 +87,13 @@ export default async function BusinessDashboardPage({
     const summary = await getBusinessSummary(tx, session.tenantId, { fromISO, toISO, rmId, productType: product, status, scope });
     return { summary, rmUsers, rmId, rmLocked: !seesAll };
   });
+
+  // A bar opens the clients and lines behind it, on the same filters.
+  const detail = (await loadTenantLicense(session.tenantId)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  const drill = (extra: Record<string, string>) =>
+    clientwiseHref({ from: fromISO, to: toISO, rm: rmId, product, status, ...extra });
+  const monthEnd = (m: string) => { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10); return d < toISO ? d : toISO; };
+  const monthStart = (m: string) => (`${m}-01` > fromISO ? `${m}-01` : fromISO);
 
   const anyFilter = customRange || Boolean((rmId && !rmLocked) || product || status);
   const rangeLabel = customRange ? `${fmtDate(fromISO)} – ${fmtDate(toISO)}` : `${fy.label} (to date)`;
@@ -151,24 +160,24 @@ export default async function BusinessDashboardPage({
       </form>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label="Total business" value={formatINR(summary.gross)} highlight />
-        <Kpi label="SIP mobilised" value={formatINR(summary.sipAmount)} />
+        <Kpi label="Total business" value={formatINR(summary.gross)} highlight href={detail ? drill({}) : undefined} />
+        <Kpi label="SIP mobilised" value={formatINR(summary.sipAmount)} href={detail ? drill({ txn: "sip,sip_topup" }) : undefined} />
         <Kpi label="Entries" value={String(summary.entries)} />
         <Kpi label="Clients" value={String(summary.clients)} />
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
         <Card title="By asset class">
-          <Bars rows={summary.byAssetClass} label={(k) => ASSET_CLASS_LABELS[k as AssetClass] ?? k} />
+          <Bars rows={summary.byAssetClass} label={(k) => ASSET_CLASS_LABELS[k as AssetClass] ?? k} href={detail ? (k) => drill({ asset: k }) : undefined} />
         </Card>
         <Card title="By transaction type">
-          <Bars rows={summary.byTxnType} label={(k) => TXN_LABEL[k] ?? k} />
+          <Bars rows={summary.byTxnType} label={(k) => TXN_LABEL[k] ?? k} href={detail ? (k) => drill({ txn: k }) : undefined} />
         </Card>
         <Card title="By product">
-          <Bars rows={summary.byProduct} label={(k) => PRODUCT_LABEL[k] ?? k} />
+          <Bars rows={summary.byProduct} label={(k) => PRODUCT_LABEL[k] ?? k} href={detail ? (k) => drill({ product: k }) : undefined} />
         </Card>
         <Card title="By month">
-          <Bars rows={summary.byMonth.map((m) => ({ key: m.month, amount: m.amount }))} label={(k) => {
+          <Bars rows={summary.byMonth.map((m) => ({ key: m.month, amount: m.amount }))} href={detail ? (k) => drill({ from: monthStart(k), to: monthEnd(k) }) : undefined} label={(k) => {
             const [y, mo] = k.split("-");
             return new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
           }} />
@@ -198,13 +207,15 @@ export default async function BusinessDashboardPage({
   );
 }
 
-function Kpi({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
-  return (
-    <div className={`card-surface p-4 ${highlight ? "bg-brand-cyan-light/30" : ""}`}>
+function Kpi({ label, value, highlight, href }: { label: string; value: string; highlight?: boolean; href?: string }) {
+  const cls = `card-surface block p-4 ${highlight ? "bg-brand-cyan-light/30" : ""}`;
+  const inner = (
+    <>
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="text-xl font-bold mt-1 tabular-nums">{value}</div>
-    </div>
+    </>
   );
+  return href ? <Link href={href} className={`${cls} no-underline hover:no-underline`}>{inner}</Link> : <div className={cls}>{inner}</div>;
 }
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
