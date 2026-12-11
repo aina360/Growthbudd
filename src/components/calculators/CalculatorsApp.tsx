@@ -118,6 +118,7 @@ import { LumpsumForSwpCalculator } from "./LumpsumForSwpCalculator";
 import { LumpsumForTargetCalculator } from "./LumpsumForTargetCalculator";
 import { LumpsumFvCalculator } from "./LumpsumFvCalculator";
 import { LumpsumSipFvCalculator } from "./LumpsumSipFvCalculator";
+import { GoalGapCalculator } from "./GoalGapCalculator";
 import { PortfolioProjectionReport } from "./PortfolioProjectionReport";
 import { LumpsumFvReckoner, LumpsumNeedReckoner, SipFvReckoner, SipNeedReckoner } from "./ReadyReckoner";
 import { RetirementNeedCalculator } from "./RetirementNeedCalculator";
@@ -206,6 +207,7 @@ type TabKey =
   | "emergency"
   | "buckets"
   | "sippause"
+  | "goalgap"
   | "budget"
   | "realstatement"
   | "quiz"
@@ -284,6 +286,7 @@ const CATALOG: CalcGroup[] = [
   {
     title: "Goals & Planning", icon: Target, items: [
       { key: "goalplan", name: "Goal Planner", icon: Goal, desc: "Lumpsum/SIP needed for one or many goals" },
+      { key: "goalgap", name: "Goal Gap: SIP Increase vs Step-up", icon: Route, desc: "Existing portfolio + running SIP: the SIP increase, the step-up and the time to the goal, year by year" },
       { key: "multipurpose", name: "Cashflow & Corpus", icon: Shuffle, desc: "Build a corpus and draw income from it" },
       { key: "vacation", name: "Vacation Planner", icon: TreePalm, desc: "Save up for a dream trip" },
       { key: "childedu", name: "Child Education", icon: GraduationCap, desc: "Fund education at ~10% education inflation" },
@@ -754,6 +757,7 @@ export function CalculatorsApp({ firmName, assumptions }: { firmName?: string; a
         {tab === "emergency" && <EmergencyFundPlanner />}
         {tab === "buckets" && <RetirementBucketStrategy />}
         {tab === "sippause" && <SipPauseCostCalculator />}
+        {tab === "goalgap" && <GoalGapCalculator />}
         {tab === "budget" && <MonthlyBudgetPlanner />}
         {tab === "realstatement" && <RealStatement />}
         {tab === "quiz" && <MoneyPersonalityQuiz />}

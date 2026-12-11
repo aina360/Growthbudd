@@ -2551,6 +2551,16 @@ or report design.
 - A new effective-rate module must be added to the EFFECTIVE list in
   `scripts/check-math-imports.mjs`.
 
+## Goal Gap — SIP increase vs step-up (2026-12-11)
+
+Calculators → Goals & Planning → **Goal Gap: SIP Increase vs Step-up** (`GoalGapCalculator`, math `lib/calculators/goal-gap.ts`,
+`tests/goal-gap.test.ts`). For a client with a portfolio AND a running SIP: the flat SIP that reaches the goal with the portfolio
+growing on its own (and the increase over today's SIP), the step-up % needed when the client keeps starting from today's SIP
+(rounded UP to a whole %, so it never falls short), the starting SIP for a step-up % the advisor picks, the time each plan takes
+(month by month, up to 60 years), a comparison table, year-wise projections and a what-if-the-return-differs table. Same convention
+as the SIP suite (effective monthly rate, SIP at month start, step-up at year start, whole years); the screen always says the return
+is an assumption, not a promise. It is in the EFFECTIVE list of `scripts/check-math-imports.mjs`.
+
 ## Fund Research — returns of real schemes (2026-11)
 
 The "Fund Research" calculators (SIP / lumpsum / STP / STP profit-transfer /
