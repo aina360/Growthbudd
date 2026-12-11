@@ -159,7 +159,8 @@ export async function loadValuationRows(tx: Tx, investorIds: string[]) {
            n.scheme_code AS amfi_code, t.id AS txn_id`;
   const joins = sql`LEFT JOIN folios fi ON fi.id = t.folio_id AND fi.tenant_id = t.tenant_id
     LEFT JOIN folios fn ON t.folio_id IS NULL AND fn.tenant_id = t.tenant_id
-      AND fn.investor_id = t.investor_id AND fn.amc_code = t.amc_code AND fn.folio_number = t.folio_number
+      AND fn.investor_id = CASE WHEN t.folio_id IS NULL THEN t.investor_id END
+      AND fn.amc_code = t.amc_code AND fn.folio_number = CASE WHEN t.folio_id IS NULL THEN t.folio_number END
     LEFT JOIN scheme_nav n ON n.scheme_code = t.scheme_code`;
   const live = sql`t.status IN ('processed', 'successful') AND t.order_date IS NOT NULL`;
   const transactions = (await tx.execute(sql`

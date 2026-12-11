@@ -132,6 +132,10 @@ REFERENCES tenants(id)` on a new table), and `npm run check:rls` fails if an eli
 `npx tsx scripts/rls-normalize.ts --revert`. Measured: a small firm's date-range query 31 → 0.9 ms,
 a one-client lookup 19 → 0.06 ms (`scripts/rls-planner-probe.sql`, run by the "RLS planner probe"
 workflow). Still name `tenant_id` in hot queries where you can; it is no longer required for speed.
+**Its cost:** Postgres prices a `tenant_id`-led index about ten times higher under the new shape, so a
+per-row lookup can switch to a far worse index (two queries went 20x slower on 10 Dec 2026). Read a big
+table once (`MATERIALIZED` CTE + `IN`), never once per row, and gate an optional join in its key
+(`CASE WHEN t.folio_id IS NULL THEN … END`), not with a separate condition.
 
 ---
 
