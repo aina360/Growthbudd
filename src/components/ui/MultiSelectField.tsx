@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Check, X } from "lucide-react";
+import { useMenuScroll } from "./use-menu-scroll";
 
 const useIso = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 type Opt = { value: string; label: string };
@@ -40,6 +41,8 @@ export function MultiSelectField({
   const [style, setStyle] = useState<React.CSSProperties>({});
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useMenuScroll(menuRef, open);
 
   const selected = options.filter((o) => values.includes(o.value));
   const visible = searchable && query.trim()
@@ -131,7 +134,7 @@ export function MultiSelectField({
               />
             </div>
           )}
-          <ul className="max-h-60 overflow-y-auto scrollbar-thin">
+          <ul className="max-h-60 overflow-y-auto overscroll-contain scrollbar-thin">
             {visible.length === 0 && <li className="px-2.5 py-2 text-xs text-muted-foreground">No matches</li>}
             {visible.map((o) => {
               const isSel = values.includes(o.value);

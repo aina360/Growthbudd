@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Check } from "lucide-react";
+import { useMenuScroll } from "./use-menu-scroll";
 
 // Position the menu BEFORE the browser paints (no first-frame jump/stutter when
 // opening). Falls back to useEffect during SSR to avoid the layout-effect warning.
@@ -77,6 +78,8 @@ export function Select({
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
   const rafRef = useRef<number | null>(null);
+
+  useMenuScroll(menuRef, open);
 
   const selected = options.find((o) => o.value === value);
   const visible =
@@ -228,7 +231,7 @@ export function Select({
           role="listbox"
           data-floating-popup
           style={menuStyle}
-          className={`w-max max-h-72 overflow-y-auto scrollbar-none card-elevated bg-card p-1 animate-scale-in ${flipUp ? "origin-bottom" : "origin-top"} ${menuClassName}`}
+          className={`w-max max-h-72 overflow-y-auto overscroll-contain scrollbar-thin card-elevated bg-card p-1 animate-scale-in ${flipUp ? "origin-bottom" : "origin-top"} ${menuClassName}`}
         >
           {searchable && (
             <li className="sticky -top-1 bg-card px-1 pt-1 pb-1.5 -mx-1 -mt-1 mb-1 border-b border-border z-10">
