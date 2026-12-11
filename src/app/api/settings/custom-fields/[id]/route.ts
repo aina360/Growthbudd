@@ -21,6 +21,7 @@ const PatchBody = z.object({
   required: z.boolean().optional(),
   section: z.string().trim().max(60).nullable().optional(),
   showInHeader: z.boolean().optional(),
+  allowGlobalSearch: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
 });
 
@@ -36,6 +37,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (parse.data[k] !== undefined) patch[k] = parse.data[k];
     }
     if (parse.data.section !== undefined) patch.section = parse.data.section || null;
+    if (parse.data.allowGlobalSearch !== undefined) patch.allowGlobalSearch = parse.data.allowGlobalSearch;
     await withTenant(session.tenantId, async (tx) => {
       // Only a client field can be shown in the client's header.
       if (parse.data.showInHeader !== undefined) {

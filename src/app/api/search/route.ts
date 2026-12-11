@@ -16,7 +16,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
@@ -25,6 +25,7 @@ import { leadScopeSql } from "@/lib/leads/access";
 import { captureError } from "@/lib/observability/capture";
 import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { customFieldDefs } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,16 @@ export async function GET(req: NextRequest) {
       // was struggling (2026-10-08). Fail fast instead; the group says nothing.
       await tx.execute(sql`SET LOCAL statement_timeout = '4s'`);
       const cap = (name: Parameters<typeof can>[1]) => can(session.roles, name, session.permissions);
+      // Custom fields the firm ticked "Allow Global Search" (Settings → Custom fields):
+      // their values on a client / lead are matched too. A key is a stored name, bound as a parameter.
+      const searchable = await tx.select({ entity: customFieldDefs.entity, key: customFieldDefs.key })
+        .from(customFieldDefs)
+        .where(and(eq(customFieldDefs.tenantId, session.tenantId), eq(customFieldDefs.allowGlobalSearch, true)));
+      const customMatch = (table: "investors" | "leads", entity: "investor" | "lead"): SQL => {
+        const arms = searchable.filter((d) => d.entity === entity)
+          .map((d) => sql`(${sql.raw(table)}.custom_fields ->> ${d.key}) ILIKE ${like}`);
+        return arms.length ? sql` OR ${sql.join(arms, sql` OR `)}` : sql``;
+      };
       const investorAllowed = cap("investor.view.all") || cap("investor.view.assigned");
       const leadAllowed = cap("lead.view.all") || cap("lead.view.assigned");
       const invScope = investorAllowed ? await investorScopeSql(tx, session, "i") : sql`FALSE`;
@@ -93,7 +104,7 @@ export async function GET(req: NextRequest) {
           WHERE investors.tenant_id = ${session.tenantId}::uuid AND ${listScope} AND investors.deleted_at IS NULL
             AND investors.merged_into_id IS NULL
             AND (investors.name ILIKE ${like} OR investors.pan ILIKE ${likeUpper}
-             OR investors.phone ILIKE ${like} OR investors.email ILIKE ${like})
+             OR investors.phone ILIKE ${like} OR investors.email ILIKE ${like}${customMatch("investors", "investor")})
           ORDER BY (investors.name ILIKE ${prefix}) DESC, investors.aum DESC NULLS LAST, investors.name
           LIMIT ${lim}
         `);
@@ -102,7 +113,7 @@ export async function GET(req: NextRequest) {
                  COUNT(*) OVER () AS total
           FROM leads LEFT JOIN users u ON u.id = leads.owner_id
           WHERE leads.tenant_id = ${session.tenantId}::uuid AND ${leadScope} AND leads.lost_reason IS DISTINCT FROM '__deleted__'
-            AND (leads.name ILIKE ${like} OR leads.phone ILIKE ${like} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper})
+            AND (leads.name ILIKE ${like} OR leads.phone ILIKE ${like} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper}${customMatch("leads", "lead")})
             AND leads.converted_investor_id IS NULL
           ORDER BY (leads.name ILIKE ${prefix}) DESC, leads.created_at DESC
           LIMIT ${lim}

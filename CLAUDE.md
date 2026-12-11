@@ -602,6 +602,10 @@ first field appears.
 fields has its value drawn in the client page's header beside the PAN (`label: value`, in the firm's field order; a client with no value for it shows nothing).
 Clients only — the box is not offered on the Leads tab and the API ignores it for a lead field; the lead page has no such header row yet.
 
+**Allow Global Search** (2026-12-11, migration 0340, `custom_field_defs.allow_global_search`): a field of either tab ticked here has its value matched by the
+Ctrl+K search (`/api/search`), so typing the value lists the client / lead holding it (`customMatch`: `custom_fields ->> key ILIKE`, the key bound as a
+parameter, inside the same scope and 4 s timeout as the other arms). Off by default; no index, so tick it for the few fields people actually look up by.
+
 ## Referred By — who sent a client (2026-12-08)
 
 `investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in

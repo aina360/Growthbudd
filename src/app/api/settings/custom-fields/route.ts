@@ -31,6 +31,7 @@ const CreateBody = z.object({
   required: z.boolean().optional(),
   section: z.string().trim().max(60).nullable().optional(),
   showInHeader: z.boolean().optional(),
+  allowGlobalSearch: z.boolean().optional(),
 });
 
 /** Stable snake_case key from a label, prefixed to avoid clashing with real columns. */
@@ -87,6 +88,7 @@ export async function POST(req: NextRequest) {
           section: d.section || null,
           // Only a client field can be shown in the client's header.
           showInHeader: d.entity === "investor" && !!d.showInHeader,
+          allowGlobalSearch: !!d.allowGlobalSearch,
           sortOrder: existing.length, createdBy: session.userId,
         } as any).returning();
         return r;
