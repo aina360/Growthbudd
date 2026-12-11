@@ -14,7 +14,9 @@ resource "aws_iam_openid_connect_provider" "github" {
   }
 }
 
-# GitHub Actions, environment "production" of AinaTech24/aina-crm only.
+# GitHub Actions, environment "production" of aina360/Growthbudd only (renamed
+# from AinaTech24/aina-crm on 2026-12-11). GitHub now puts the owner and
+# repository ids in the subject, so a stranger who takes a freed name is refused.
 resource "aws_iam_role" "github_deploy" {
   provider             = aws.as_is
   name                 = "aina-crm-github-deploy"
@@ -32,7 +34,7 @@ resource "aws_iam_role" "github_deploy" {
         "Action" : "sts:AssumeRoleWithWebIdentity",
         "Condition" : {
           "StringEquals" : {
-            "token.actions.githubusercontent.com:sub" : "repo:AinaTech24/aina-crm:environment:production",
+            "token.actions.githubusercontent.com:sub" : "repo:aina360@269103783/Growthbudd@1251093117:environment:production",
             "token.actions.githubusercontent.com:aud" : "sts.amazonaws.com"
           }
         }
