@@ -27,6 +27,10 @@ import { allowedMeetingExtraKeys, loadMeetingExtra, meetingExtraOptions } from "
 import { formatDate as formatIst } from "@/lib/format";
 
 type MeetingRow = Parameters<typeof MeetingsKanban>[0]["meetings"][number];
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const MEETINGS_COLUMNS = [
   { key: "date", label: "Date", required: true },
@@ -99,6 +103,8 @@ export default async function ReviewMeetingsPage({
   const modeFilter = (sp.mode ?? "").split(",").filter(Boolean);
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
   const rmFilter = (sp.rm ?? "").split(",").filter(Boolean);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
   // Sort the (past) list by meeting date — newest or oldest first. The upcoming
   // list always leads with the soonest meeting, so this drives the past list.
   const sortKey = sp.sort === "meeting_asc" ? "meeting_asc" : "meeting_desc";
@@ -152,6 +158,7 @@ export default async function ReviewMeetingsPage({
     }
     const dr = dateRangeCond(sp, "meeting", "m.meeting_date");
     if (dr) filters.push(dr);
+    if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "review_meeting", sql`m.id`));
     const whereSql = filters.length ? sql` WHERE ${sql.join(filters, sql` AND `)}` : sql``;
 
     const cols = sql`
@@ -258,7 +265,12 @@ export default async function ReviewMeetingsPage({
       view === "kanban"
         ? {}
         : await loadMeetingExtra(tx, [...upcomingRows, ...pastRows].map((r) => String((r as { id: unknown }).id)), extraKeys, extraAllowed);
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "review_meeting", "m",
+      sql`m.tenant_id = ${session.tenantId}::uuid AND ${scope}`,
+    );
     return {
+      advancedOptions,
       kanban: kanbanRows as unknown as MeetingRow[],
       upcoming: upcomingRows as unknown as MeetingRow[],
       past: pastRows as unknown as MeetingRow[],
@@ -420,7 +432,8 @@ export default async function ReviewMeetingsPage({
                 { type: "date_range" as const, key: "meeting", label: "Meeting date" },
               ]}
               rightSlot={
-                <>
+                <div className="flex items-center gap-2">
+                  <AdvancedFilterButton subject="review_meeting" fieldOptions={data.advancedOptions} />
                   <ColumnManager compact moduleKey="meetings-upcoming" columns={MEETINGS_COLUMNS} extraFields={extraOptions} prefs={colPrefs} pinFirst={["date"]} />
                   <CustomViews
                     compact
@@ -432,7 +445,7 @@ export default async function ReviewMeetingsPage({
                       { id: "completed", name: "Completed", params: "status=completed" },
                     ]}
                   />
-                </>
+                </div>
               }
             />
           }

@@ -40,7 +40,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 const Body = z.object({
   fields: z.array(z.string().max(80)).min(1).max(200),
   format: z.enum(["xlsx", "csv"]).default("xlsx"),
-  params: z.string().max(4000).default(""),
+  // Wide enough for an Advanced filter (?af= is percent-encoded JSON).
+  params: z.string().max(20000).default(""),
 });
 
 export async function POST(req: NextRequest, { params }: Ctx) {

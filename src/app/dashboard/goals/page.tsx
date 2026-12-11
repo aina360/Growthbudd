@@ -15,6 +15,10 @@ import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { buttonClass } from "@/components/ui/button-class";
 import { computeStoredGoal } from "@/lib/goal-planning/stored";
 import { goalClientScopeSql, visibleGoalInvestorIdsSql } from "@/lib/goal-planning/access";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +47,11 @@ export default async function GoalsPage({
       : sortKey === "target_amount_desc" ? desc(goals.targetAmount)
         : sortKey === "target_amount_asc" ? asc(goals.targetAmount)
           : asc(goals.targetDate);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+  // number of catalog-field conditions, AND/OR'd together.
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
-  const { rows, stats } = await withTenant(session.tenantId, async (tx) => {
+  const { rows, stats, filteredTotal, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
     // Owner slice for non-managers — only goals whose client is assigned to them.
     // Exclude goals whose client is soft-deleted (consistent with the list below).
     // The shared client scope (firm switch / customised "assigned only" /
@@ -66,23 +73,43 @@ export default async function GoalsPage({
       `)
     ).rows[0] as any;
 
+    // Exclude goals whose client has been soft-deleted (they live in Trash) —
+    // they were showing here with links that 404'd on the deleted client.
+    const listWhere = and(
+      isNull(investors.deletedAt),
+      canViewAll ? undefined : eq(investors.rmId, session.userId),
+      await goalClientScopeSql(tx, session, "investors"),
+      advancedFilter ? astExistsCondition(advancedFilter, "goal", goals.id) : undefined,
+    );
     const r = await tx
       .select({ goal: goals, investorName: investors.name, investorAvatarUrl: investors.avatarUrl })
       .from(goals)
       .leftJoin(investors, eq(investors.id, goals.investorId))
-      // Exclude goals whose client has been soft-deleted (they live in Trash) —
-      // they were showing here with links that 404'd on the deleted client.
-      .where(and(
-        isNull(investors.deletedAt),
-        canViewAll ? undefined : eq(investors.rmId, session.userId),
-        await goalClientScopeSql(tx, session, "investors"),
-      ))
+      .where(listWhere)
       .orderBy(orderBy)
       .limit(PAGE_SIZE)
       .offset((page - 1) * PAGE_SIZE);
 
+    // With an advanced filter the list is narrower than the book: count it,
+    // so the header count and the pager match the rows.
+    const filteredTotal = advancedFilter
+      ? Number((await tx
+          .select({ c: sql<number>`count(*)::int` })
+          .from(goals)
+          .leftJoin(investors, eq(investors.id, goals.investorId))
+          .where(listWhere))[0]?.c ?? 0)
+      : null;
+    // Advanced filter pick-lists over the goals this viewer may see, not
+    // narrowed by the filter applied.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "goal", "goals",
+      sql`goals.tenant_id = ${session.tenantId}::uuid AND goals.investor_id IN ${await visibleGoalInvestorIdsSql(tx, session)}`,
+    );
+
     const now = new Date();
     return {
+      filteredTotal,
+      advancedOptions,
       // Flatten for BulkTable (needs a top-level `id`). Status, required SIP,
       // gap and the projection are computed from the goal's own inputs, the
       // same way the nightly recompute does — never read from that cache,
@@ -111,6 +138,8 @@ export default async function GoalsPage({
     };
   });
 
+  const listTotal = filteredTotal ?? stats.total;
+
   return (
     <div className="space-y-6 max-w-7xl">
       {/* With no goals at all the empty state carries the one primary action,
@@ -130,8 +159,13 @@ export default async function GoalsPage({
       />
 
       <CompactFilterBar
-        totalCount={stats.total}
-        rightSlot={<CustomViews viewsKey="views:goals" />}
+        totalCount={listTotal}
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="goal" fieldOptions={advancedOptions} />
+            <CustomViews viewsKey="views:goals" />
+          </div>
+        }
         filters={[
           {
             type: "sort",
@@ -157,7 +191,11 @@ export default async function GoalsPage({
       ) : (
       <div className="card-surface">
         {rows.length === 0 ? (
-          <InlineEmpty message="No goals on this page." action={{ href: "/dashboard/goals", label: "Back to the first page" }} />
+          advancedFilter ? (
+            <InlineEmpty message="No goals match these filters." action={{ href: "/dashboard/goals", label: "Clear filters" }} />
+          ) : (
+            <InlineEmpty message="No goals on this page." action={{ href: "/dashboard/goals", label: "Back to the first page" }} />
+          )
         ) : (
           <GoalsBulkTable rows={rows} />
         )}
@@ -165,8 +203,8 @@ export default async function GoalsPage({
           <div className="px-4 pb-3">
             <Pager
               page={page}
-              totalPages={Math.ceil(stats.total / PAGE_SIZE)}
-              total={stats.total}
+              totalPages={Math.ceil(listTotal / PAGE_SIZE)}
+              total={listTotal}
               pageSize={PAGE_SIZE}
             />
           </div>

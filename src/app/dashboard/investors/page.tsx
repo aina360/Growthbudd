@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import Link from "next/link";
 import { Plus, LayoutGrid, List, FileUp, CopyPlus, ArrowRight } from "lucide-react";
@@ -11,6 +12,8 @@ import { can } from "@/lib/auth/rbac";
 import { investorScopeCondition, investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { RecomputeTiersButton } from "@/components/investors/RecomputeTiersButton";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -18,8 +21,7 @@ import { Users } from "lucide-react";
 import { InvestorsKanban, type InvestorRow } from "@/components/investors/InvestorsKanban";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { loadTenantLicense } from "@/lib/auth/license";
-import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
-import { AdvancedListFilter } from "@/components/filter/AdvancedListFilter";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { dormancyDays, type HealthBand } from "@/lib/investors/health";
 import { InvestorsTable, type InvestorTableRow } from "@/components/investors/InvestorsTable";
@@ -77,7 +79,6 @@ export default async function InvestorsPage({
 }) {
   const session = await requireSession();
   const license = await loadTenantLicense(session.tenantId, session.roles);
-  const advancedOn = license.featureFlags?.[ADVANCED_LIST_FILTER_FLAG] === true;
   const showPan = isFieldAllowed(license, "investor", "pan");
   const showAum = isFieldAllowed(license, "investor", "aum");
   const showSip = isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip");
@@ -101,6 +102,9 @@ export default async function InvestorsPage({
   const colPrefs = await readColumnPrefs("investors");
 
   const sp = await searchParams;
+  // A link saved with the older condition builder (?adv=) opens as today's.
+  const legacyHref = legacyFilterHref("/dashboard/investors", sp);
+  if (legacyHref) redirect(legacyHref);
   const q = (sp.q ?? "").trim();
   const segment = (sp.segment ?? "").split(",").filter(Boolean);
   const tier = (sp.tier ?? "").split(",").filter(Boolean);
@@ -132,7 +136,7 @@ export default async function InvestorsPage({
   // A client who left is marked Exited / Closed, not deleted
   // (lib/investors/client-return.ts). The list leaves them out unless asked
   // (?exited=1), a status is picked, or someone searches for them by name.
-  const hideExited = !status.length && !q && sp.exited !== "1";
+  const hideExited = !status.length && !q && sp.exited !== "1" && !filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
   const userId = session.userId;
   // Only firm-wide viewers (owner / branch_head) get the "RM" book-slice filter.
   // Client data is capability-gated: marketing / team members with no
@@ -173,7 +177,7 @@ export default async function InvestorsPage({
   const PAGE_SIZE = 50;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
-  const { rows, total, kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues } = await withTenant(session.tenantId, async (tx) => {
+  const { rows, total, kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues } = await withTenant(session.tenantId, async (tx) => {
     // The Health column reads the stored score. Re-score anyone not scored
     // since this morning first (days-since-contact moves with the calendar),
     // so the list shows what the client page and the drawer show. A no-op
@@ -187,9 +191,7 @@ export default async function InvestorsPage({
     // correctly but this page did not.
     const scope = await investorScopeCondition(tx, session);
     const filters = buildInvestorWhere(hideExited ? { ...sp, live: "1" } : sp, userId);
-    // advancedListFilter: the Zoho-style condition builder (?adv=) only narrows.
-    const adv = advancedOn ? advancedFilterSql(sp.adv, "investor", session.tenantId, sql`${investors.id}`) : null;
-    const where = and(...[filters as any, scope, adv].filter(Boolean));
+    const where = and(...[filters as any, scope].filter(Boolean));
     const exitedWhere = buildInvestorWhere({ status: "closed" }, userId);
     const exitedCount = Number((await tx
       .select({ c: sql<number>`count(*)::int` })
@@ -367,6 +369,7 @@ export default async function InvestorsPage({
     // client field gets its own filter.
     const bookWhere = sql`investors.deleted_at IS NULL AND investors.merged_into_id IS NULL${scope ? sql` AND ${scope}` : sql``}`;
     const fieldFilterOptions = await loadInvestorFilterOptions(tx, session.tenantId, bookWhere);
+    const advancedOptions = await loadAdvancedFilterOptions(tx, "investor", "investors", bookWhere);
     const customDefs: InvestorCustomFieldDef[] = await tx
       .select({ key: customFieldDefs.key, label: customFieldDefs.label, type: customFieldDefs.type, options: customFieldDefs.options })
       .from(customFieldDefs)
@@ -379,7 +382,7 @@ export default async function InvestorsPage({
     const extraKeys = colPrefs.extra.filter((k) => allowedExtraKeys(extraOptions).has(k));
     const extraValues = view === "kanban" ? {} : await loadInvestorExtra(tx, r.map((x) => x.id), extraKeys, allowedExtraKeys(extraOptions));
 
-    return { rows: r, total: Number(c[0]?.c ?? 0), kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues };
+    return { rows: r, total: Number(c[0]?.c ?? 0), kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues };
   }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
 
   // The filter lists every category the firm has, even one it switched off (clients may
@@ -501,11 +504,6 @@ export default async function InvestorsPage({
         </Link>
       )}
 
-      {advancedOn && (
-        <div className="flex justify-end">
-          <AdvancedListFilter subject="investor" />
-        </div>
-      )}
       <CompactFilterBar
         totalCount={total}
         searchPlaceholder="Search by name, PAN, phone…"
@@ -578,6 +576,7 @@ export default async function InvestorsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="investor" fieldOptions={advancedOptions} />
             {/* Table ⇄ Kanban sits with the other "how to show the list" controls. */}
             <div className="inline-flex gap-0.5 rounded-lg border border-border bg-secondary/40 p-0.5" role="group" aria-label="Layout">
               <Link

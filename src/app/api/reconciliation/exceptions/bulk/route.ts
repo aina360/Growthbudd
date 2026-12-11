@@ -47,6 +47,7 @@ const Body = z.union([
         status: z.array(z.string()).max(4).optional(),
         severity: z.array(z.string()).max(3).optional(),
         type: z.array(z.string()).max(4).optional(),
+        af: z.string().max(20000).optional(),
       })
       .default({}),
   }),

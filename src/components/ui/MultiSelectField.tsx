@@ -120,6 +120,7 @@ export function MultiSelectField({
       {open && typeof document !== "undefined" && createPortal(
         <div
           ref={menuRef}
+          data-floating-popup
           style={style}
           className="w-max max-w-[min(22rem,90vw)] card-elevated bg-card p-1 animate-scale-in"
         >

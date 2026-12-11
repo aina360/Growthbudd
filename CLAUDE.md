@@ -149,6 +149,25 @@ The **catalog** (`src/lib/filter/catalog.ts`) is the source of truth for what's 
 
 `date_period` (value: a key from `lib/reports/period.ts` — `month`, `fy`, `last_fy`, `last_30` …) means "is in This month / This FY …", resolved TODAY in India time, so a saved filter always means the current window.
 
+## The Advanced filter on lists (`?af=`, 2026-12-11)
+
+Every main list has one "Advanced filter" button: a popup of AND / OR
+conditions with dropdowns and multi-select, applied together. Its value is the
+Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
+
+- **Page**: `advancedFilterConds` (`src/lib/filter/embed.ts`) goes into the
+  page's own WHERE, so it only ever narrows what the viewer may see. The
+  button is `<AdvancedFilterButton subject fieldOptions>`, and
+  `loadAdvancedFilterOptions` (`options.ts`) fills the dropdowns under the same
+  access scope. It joins users and branches, so qualify every column in the
+  scope SQL with its table.
+- **Export and "Select all" must use the same conditions as the list.** When a
+  page gains a filter, the export module and its `ids` route gain it too.
+- **A default that hides rows** (exited clients, closed tasks) steps aside when
+  the filter names that field (`filterMentions`).
+- `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
+  links. Do not bring it back.
+
 ## Reports — Zoho-style (2026-11-19)
 
 The firm asked for Zoho CRM's Reports; what that became:

@@ -10,12 +10,18 @@ import { Plus, X } from "lucide-react";
 import { CATALOGS, type FieldDef, type SubjectCatalog } from "@/lib/filter/catalog";
 import type { FilterOperator } from "@/lib/filter/ast";
 import { SelectField } from "@/components/ui/SelectField";
+import { MultiSelectField } from "@/components/ui/MultiSelectField";
 import { DateField } from "@/components/ui/DateField";
 import { REPORT_PERIOD_KEYS, REPORT_PERIOD_NAMES } from "@/lib/reports/period";
+import { optionLabel } from "@/lib/filter/option-label";
 
-type Group = { type: "group"; op: "AND" | "OR"; not?: boolean; children: Node[] };
-type Predicate = { type: "predicate"; field: { kind: "attr"; path: string }; op: FilterOperator; value?: unknown; duration?: { amount: number; unit: string } };
-type Node = Group | Predicate;
+type Opt = { value: string; label: string };
+/** Per-field pick-lists (lib/filter/options.ts), keyed by catalog field key. */
+export type FieldOptions = Record<string, Opt[]>;
+
+export type Group = { type: "group"; op: "AND" | "OR"; not?: boolean; children: Node[] };
+export type Predicate = { type: "predicate"; field: { kind: "attr"; path: string }; op: FilterOperator; value?: unknown; duration?: { amount: number; unit: string } };
+export type Node = Group | Predicate;
 
 const OP_LABELS: Partial<Record<FilterOperator, string>> = {
   eq: "is", ne: "is not", gt: ">", gte: "≥", lt: "<", lte: "≤",
@@ -33,27 +39,76 @@ const NO_VALUE_OPS = new Set<FilterOperator>(["is_empty", "is_not_empty", "is_nu
 const DURATION_OPS = new Set<FilterOperator>(["date_within", "date_in_last", "date_in_next"]);
 const TWO_VALUE_OPS = new Set<FilterOperator>(["between", "not_between"]);
 const LIST_OPS = new Set<FilterOperator>(["in", "not_in"]);
+/** Operators offered when a field's values come from a dropdown. */
+const PICK_OPS: FilterOperator[] = ["in", "not_in", "is_null", "is_not_null", "is_empty", "is_not_empty"];
 
 /** Whether team-member fields get a dropdown of people (the report pages turn it on for a firm with the zohoImport flag). */
 const TeamLookup = createContext(false);
 
-export function FilterBuilder({ subject, value, onChange, teamLookup = false }: { subject: string; value: Group; onChange: (g: Group) => void; teamLookup?: boolean }) {
+/** The field's dropdown values: loaded for this book, else the catalog's enum. */
+function pickList(field: FieldDef, options?: FieldOptions): Opt[] | null {
+  const loaded = options?.[field.key];
+  if (loaded?.length) return loaded;
+  if (field.type === "enum" && field.enumValues?.length) {
+    return field.enumValues.map((v) => ({ value: v, label: optionLabel(v) }));
+  }
+  return null;
+}
+
+/**
+ * The fields offered. With loaded pick-lists (the list pages), an id field is
+ * offered only when there are names to pick: typing an internal id helps
+ * nobody, and a name typed there is not a valid id. One of two fields that
+ * read the same ("RM" by name and by id) is enough.
+ */
+function offeredFields(cat: SubjectCatalog, options?: FieldOptions, current?: string): FieldDef[] {
+  if (!options) return cat.fields;
+  const seen = new Set<string>();
+  return cat.fields.filter((f) => {
+    if (f.key === current) return true;
+    const label = fieldLabel(f, options);
+    if ((f.type === "uuid" && !options[f.key]?.length) || seen.has(label)) return false;
+    seen.add(label);
+    return true;
+  });
+}
+
+const fieldLabel = (f: FieldDef, options?: FieldOptions) => (options ? f.label.replace(/ \(id\)$/, "") : f.label);
+
+/** A new condition on a pick-list field starts as "is" (any of the ticked values). */
+function defaultOp(field: FieldDef, options?: FieldOptions): FilterOperator {
+  return pickList(field, options) && field.ops.includes("in") ? "in" : field.ops[0];
+}
+
+export function FilterBuilder({
+  subject,
+  value,
+  onChange,
+  fieldOptions,
+  teamLookup = false,
+}: {
+  subject: string;
+  value: Group;
+  onChange: (g: Group) => void;
+  fieldOptions?: FieldOptions;
+  teamLookup?: boolean;
+}) {
   const cat = CATALOGS[subject] ?? CATALOGS.investor;
   return (
     <TeamLookup.Provider value={teamLookup}>
-      <GroupEditor cat={cat} group={value} onChange={onChange} depth={0} />
+      <GroupEditor cat={cat} options={fieldOptions} group={value} onChange={onChange} depth={0} />
     </TeamLookup.Provider>
   );
 }
 
-function GroupEditor({ cat, group, onChange, depth }: { cat: SubjectCatalog; group: Group; onChange: (g: Group) => void; depth: number }) {
+function GroupEditor({ cat, options, group, onChange, depth }: { cat: SubjectCatalog; options?: FieldOptions; group: Group; onChange: (g: Group) => void; depth: number }) {
   const setChild = (i: number, n: Node | null) => {
     const children = group.children.slice();
     if (n === null) children.splice(i, 1);
     else children[i] = n;
     onChange({ ...group, children });
   };
-  const firstField = cat.fields[0];
+  const firstField = offeredFields(cat, options)[0];
 
   return (
     <div className={`rounded-xl border border-border ${depth === 0 ? "bg-secondary/20" : "bg-card"} p-3 space-y-2`}>
@@ -79,13 +134,13 @@ function GroupEditor({ cat, group, onChange, depth }: { cat: SubjectCatalog; gro
         {group.children.map((child, i) =>
           child.type === "group" ? (
             <div key={i} className="relative">
-              <GroupEditor cat={cat} group={child} onChange={(g) => setChild(i, g)} depth={depth + 1} />
+              <GroupEditor cat={cat} options={options} group={child} onChange={(g) => setChild(i, g)} depth={depth + 1} />
               <button type="button" onClick={() => setChild(i, null)} className="absolute -top-2 -right-2 size-5 rounded-full bg-card border border-border grid place-items-center hover:bg-rose-50 hover:text-rose-600" aria-label="Remove group">
                 <X className="size-3" />
               </button>
             </div>
           ) : (
-            <PredicateEditor key={i} cat={cat} predicate={child} onChange={(p) => setChild(i, p)} onRemove={() => setChild(i, null)} />
+            <PredicateEditor key={i} cat={cat} options={options} predicate={child} onChange={(p) => setChild(i, p)} onRemove={() => setChild(i, null)} />
           )
         )}
         {group.children.length === 0 && <div className="text-2xs text-muted-foreground italic px-1">No conditions — matches everything.</div>}
@@ -95,7 +150,7 @@ function GroupEditor({ cat, group, onChange, depth }: { cat: SubjectCatalog; gro
         <button
           type="button"
           onClick={() =>
-            onChange({ ...group, children: [...group.children, { type: "predicate", field: { kind: "attr", path: firstField.key }, op: firstField.ops[0] }] })
+            onChange({ ...group, children: [...group.children, { type: "predicate", field: { kind: "attr", path: firstField.key }, op: defaultOp(firstField, options) }] })
           }
           className="text-xs inline-flex items-center gap-1 text-brand-cyan-deep hover:underline font-medium"
         >
@@ -115,21 +170,29 @@ function GroupEditor({ cat, group, onChange, depth }: { cat: SubjectCatalog; gro
   );
 }
 
-function PredicateEditor({ cat, predicate, onChange, onRemove }: { cat: SubjectCatalog; predicate: Predicate; onChange: (p: Predicate) => void; onRemove: () => void }) {
+function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat: SubjectCatalog; options?: FieldOptions; predicate: Predicate; onChange: (p: Predicate) => void; onRemove: () => void }) {
   const field = cat.fields.find((f) => f.key === predicate.field.path) ?? cat.fields[0];
+  const list = pickList(field, options);
+  // A dropdown field offers "is" / "is not" (any of the ticked values) and the
+  // blank checks; the condition's own operator stays listed if it is another.
+  const ops = list && field.ops.includes("in")
+    ? field.ops.filter((op) => PICK_OPS.includes(op) || op === predicate.op)
+    : field.ops;
+  const opLabel = (op: FilterOperator) =>
+    list && op === "in" ? "is" : list && op === "not_in" ? "is not" : OP_LABELS[op] ?? op;
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-2 py-1.5">
       <SelectField
         value={field.key}
         onChange={(e) => {
           const nf = cat.fields.find((f) => f.key === e.target.value)!;
-          onChange({ type: "predicate", field: { kind: "attr", path: nf.key }, op: nf.ops[0] });
+          onChange({ type: "predicate", field: { kind: "attr", path: nf.key }, op: defaultOp(nf, options) });
         }}
         size="sm"
         className="max-w-[180px] shrink-0"
       >
-        {cat.fields.map((f) => (
-          <option key={f.key} value={f.key}>{f.label}</option>
+        {offeredFields(cat, options, field.key).map((f) => (
+          <option key={f.key} value={f.key}>{fieldLabel(f, options)}</option>
         ))}
       </SelectField>
 
@@ -139,12 +202,12 @@ function PredicateEditor({ cat, predicate, onChange, onRemove }: { cat: SubjectC
         size="sm"
         className="shrink-0"
       >
-        {field.ops.map((op) => (
-          <option key={op} value={op}>{OP_LABELS[op] ?? op}</option>
+        {ops.map((op) => (
+          <option key={op} value={op}>{opLabel(op)}</option>
         ))}
       </SelectField>
 
-      <ValueInput field={field} predicate={predicate} onChange={onChange} />
+      <ValueInput field={field} list={list} predicate={predicate} onChange={onChange} />
 
       <button type="button" onClick={onRemove} className="ml-auto text-muted-foreground hover:text-rose-600" aria-label="Remove condition">
         <X className="size-3.5" />
@@ -224,7 +287,7 @@ function UserValue({ predicate, onChange, byId }: { predicate: Predicate; onChan
   );
 }
 
-function ValueInput({ field, predicate, onChange }: { field: FieldDef; predicate: Predicate; onChange: (p: Predicate) => void }) {
+function ValueInput({ field, list, predicate, onChange }: { field: FieldDef; list: Opt[] | null; predicate: Predicate; onChange: (p: Predicate) => void }) {
   const teamLookup = useContext(TeamLookup);
   const op = predicate.op;
   if (NO_VALUE_OPS.has(op)) return null;
@@ -234,6 +297,28 @@ function ValueInput({ field, predicate, onChange }: { field: FieldDef; predicate
 
   const cls = "text-xs rounded-md border border-border bg-card px-2 py-1";
   const set = (value: unknown) => onChange({ ...predicate, value });
+
+  if (list && LIST_OPS.has(op)) {
+    const picked = Array.isArray(predicate.value) ? predicate.value.map(String) : [];
+    return (
+      <MultiSelectField
+        values={picked}
+        onChange={set}
+        options={list}
+        placeholder="Select one or more…"
+        searchable={list.length > 8}
+        className="min-w-[200px] max-w-[300px] flex-1"
+      />
+    );
+  }
+  if (list && (op === "eq" || op === "ne")) {
+    return (
+      <SelectField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0">
+        <option value="">Select…</option>
+        {list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </SelectField>
+    );
+  }
 
   const isDate = field.type === "date" || field.type === "datetime";
 

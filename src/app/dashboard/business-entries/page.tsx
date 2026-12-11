@@ -16,6 +16,10 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { BusinessEntriesTable } from "@/components/business-entries/BusinessEntriesTable";
 import { PRODUCT_TYPES, BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +56,11 @@ export default async function BusinessEntriesPage({
   const from = sp.from;
   const to = sp.to;
 
-  const { rows, kpi, rms } = await withTenant(session.tenantId, async (tx) => {
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+  // number of catalog-field conditions, AND/OR'd together.
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+
+  const { rows, kpi, rms, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [eq(businessEntries.tenantId, session.tenantId)];
     if (!seesAll) conds.push(eq(businessEntries.rmId, session.userId));
     // Viewer scope: their own bookings, or entries on clients they may see.
@@ -70,6 +78,7 @@ export default async function BusinessEntriesPage({
     }
     if (from) conds.push(gte(businessEntries.businessDate, from));
     if (to) conds.push(lte(businessEntries.businessDate, to));
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "business_entry", businessEntries.id));
 
     const rows = await tx
       .select({
@@ -109,7 +118,13 @@ export default async function BusinessEntriesPage({
     const kpi = (kpiRes.rows[0] as any) ?? { entries: 0, fy_gross: 0, mtd_gross: 0 };
 
     const rmRes = await tx.execute(sql`SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' ORDER BY name ASC`);
-    return { rows, kpi, rms: rmRes.rows as any[] };
+    // Advanced filter pick-lists over the entries this viewer may see, not
+    // narrowed by the filters applied.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "business_entry", "business_entries",
+      sql`business_entries.tenant_id = ${session.tenantId}::uuid${seesAll ? sql`` : sql` AND business_entries.rm_id = ${session.userId}::uuid`} AND ${viewScope}`,
+    );
+    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions };
   });
 
   const rmOptions = rms.map((r) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -131,7 +146,12 @@ export default async function BusinessEntriesPage({
 
       <CompactFilterBar
         totalCount={rows.length}
-        rightSlot={<CustomViews viewsKey="views:business-entries" />}
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="business_entry" fieldOptions={advancedOptions} />
+            <CustomViews viewsKey="views:business-entries" />
+          </div>
+        }
         filters={[
           { type: "search", key: "q", placeholder: "Search by client or AMC…" },
           { type: "multi", key: "status", label: "Status", options: BUSINESS_ENTRY_STATUSES.map((s) => ({ value: s, label: s })) },

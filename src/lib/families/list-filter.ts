@@ -12,6 +12,9 @@
 import { sql, type SQL } from "drizzle-orm";
 import { bandBounds, WEALTH_BANDS, type WealthBand } from "@/lib/families/wealth-band";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import type { Group } from "@/lib/filter/ast";
 
 export const FAMILY_CATEGORIES = ["HNI", "Affluent", "Retail", "NRI", "Corporate"] as const;
 
@@ -39,6 +42,10 @@ export type ParsedFamilyList = {
   sortKey: "aum" | "health";
   /** A search, a category or a quick filter is on (the band chips are not "narrowing"). */
   narrowed: boolean;
+  /** The Advanced filter (?af=), or null. */
+  advanced: Group | null;
+  /** The Advanced filter asks about AUM or member count, so it reaches the families hidden for having none. */
+  emptyAsked: boolean;
 };
 
 export function parseFamilyListParams(sp: FamilyListParams): ParsedFamilyList {
@@ -57,8 +64,10 @@ export function parseFamilyListParams(sp: FamilyListParams): ParsedFamilyList {
     large: sp.large === "1",
     red_health: sp.red_health === "1",
   };
-  const narrowed = !!q || categories.length > 0 || Object.values(qf).some(Boolean);
-  return { q, band, categories, qf, sortKey: sp.sort === "health" ? "health" : "aum", narrowed };
+  const advanced = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  const narrowed = !!q || categories.length > 0 || Object.values(qf).some(Boolean) || !!advanced;
+  const emptyAsked = filterMentions(advanced, "family_aum") || filterMentions(advanced, "member_count");
+  return { q, band, categories, qf, sortKey: sp.sort === "health" ? "health" : "aum", narrowed, advanced, emptyAsked };
 }
 
 export type FamilyListFilter = {
@@ -78,7 +87,7 @@ export function buildFamilyListFilter(args: {
   scope: SQL;
   parsed: ParsedFamilyList;
 }): FamilyListFilter {
-  const { q, band, categories, qf } = args.parsed;
+  const { q, band, categories, qf, advanced, emptyAsked } = args.parsed;
   const where: SQL[] = [sql`f.tenant_id = ${args.tenantId}::uuid`, args.scope];
   if (q) {
     const digits = q.replace(/\D/g, "");
@@ -99,6 +108,7 @@ export function buildFamilyListFilter(args: {
   if (qf.no_rm) where.push(sql`f.rm_id IS NULL`);
   if (qf.review_due) where.push(sql`(f.next_review_at IS NULL OR f.next_review_at <= now())`);
   if (qf.red_health) where.push(sql`f.health_band = 'red'`);
+  if (advanced) where.push(astExistsCondition(advanced, "family", sql`f.id`));
 
   const having: SQL[] = [];
   if (qf.nominee_gap) having.push(sql`BOOL_OR(i.id IS NOT NULL AND ${needsNomineeSql("i")}) = true`);
@@ -111,10 +121,11 @@ export function buildFamilyListFilter(args: {
   if (band) {
     const b = bandBounds(band);
     having.push(b.max == null ? sql`${aumExpr} >= ${b.min}` : sql`${aumExpr} >= ${b.min} AND ${aumExpr} < ${b.max}`);
-  } else if (!q) {
+  } else if (!q && !emptyAsked) {
     // Families with no AUM are hidden by default: on most books they are the
     // majority, and a list that is 85% "₹0" buries the households to work
-    // on. A search still finds them, and ?band=empty lists them.
+    // on. A search still finds them, ?band=empty lists them, and so does an
+    // Advanced filter on combined AUM or member count.
     having.push(sql`${aumExpr} >= 1`);
   }
 

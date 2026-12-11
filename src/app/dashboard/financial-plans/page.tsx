@@ -28,6 +28,10 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { MoreMenu, type MoreMenuItem } from "@/components/common/MoreMenu";
 import { financialPlans, investors, leads } from "@/db/schema";
 import { planInvestorScopeSql, planLeadScopeSql, planScopeSql } from "@/lib/financial-plans/access";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +61,9 @@ export default async function FinancialPlansPage({
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const PAGE_SIZE = 50;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const hasFilters = !!q || statusFilter.length > 0 || !!dateRangeCond(sp, "created", "financial_plans.created_at");
+  // The "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  const hasFilters = !!q || statusFilter.length > 0 || !!dateRangeCond(sp, "created", "financial_plans.created_at") || !!advancedFilter;
   // Opening a fact-find needs a client or lead view (the discovery API's gate).
   const canUseFactFinds = FACT_FIND_VIEW_CAPS.some((c) => can(session.roles, c, session.permissions));
 
@@ -72,9 +78,16 @@ export default async function FinancialPlansPage({
     if (statusFilter.length) conds.push(inArray(financialPlans.status, statusFilter as any));
     const dr = dateRangeCond(sp, "created", "financial_plans.created_at");
     if (dr) conds.push(dr);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "financial_plan", financialPlans.id));
     const where = conds.length ? and(...conds) : undefined;
     // Same owner slice for the raw-SQL KPI aggregate below.
     const statsScope = sql` WHERE ${planScope}`;
+    // Pick-lists over the plans this viewer can see (not the current filters).
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "financial_plan", "financial_plans",
+      sql`financial_plans.tenant_id = ${session.tenantId}::uuid AND ${planScope}`,
+      ["plan_number"],
+    );
 
     // One page of filtered rows.
     const rows = await tx
@@ -146,6 +159,7 @@ export default async function FinancialPlansPage({
       filteredTotal: Number(cnt[0]?.c ?? 0),
       s: stats.rows[0] as any,
       factFinds,
+      advancedOptions,
     };
   });
 
@@ -175,7 +189,12 @@ export default async function FinancialPlansPage({
       <div className="space-y-4">
         <CompactFilterBar
           totalCount={data.filteredTotal}
-          rightSlot={<CustomViews viewsKey="views:financial-plans" />}
+          rightSlot={
+            <div className="flex items-center gap-2">
+              <AdvancedFilterButton subject="financial_plan" fieldOptions={data.advancedOptions} />
+              <CustomViews viewsKey="views:financial-plans" />
+            </div>
+          }
           filters={[
             { type: "search", key: "q", placeholder: "Search by reference no. or client name..." },
             {

@@ -18,6 +18,10 @@ import { expectedInflows, investors, users, INFLOW_SOURCE_LABELS } from "@/db/sc
 import { CollapsibleKpiStrip } from "@/components/investors/CollapsibleKpiStrip";
 import { formatDate } from "@/lib/format";
 import { ExportButton } from "@/components/export/ExportButton";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -39,16 +43,22 @@ const STATUS_STYLE: Record<string, string> = {
   cancelled: "bg-muted text-muted-foreground",
 };
 
-export default async function ExpectedInflowsPage() {
+export default async function ExpectedInflowsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
   requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
 
-  const rows = await withTenant(
+  const advancedFilter = decodeAdvancedFilter((await searchParams)[ADVANCED_FILTER_PARAM]);
+
+  const { rows, advancedOptions } = await withTenant(
     session.tenantId,
     async (tx) => {
       // Viewer scope: only inflows of clients this viewer may see.
       const scope = await investorScopeSql(tx, session, "investors");
-      return tx
+      const advancedOptions = await loadAdvancedFilterOptions(
+        tx, "expected_inflow", "expected_inflows",
+        sql`expected_inflows.tenant_id = ${session.tenantId}::uuid AND EXISTS (SELECT 1 FROM investors WHERE investors.id = expected_inflows.investor_id AND ${scope})`,
+      );
+      const rows = await tx
         .select({
           id: expectedInflows.id,
           investorId: expectedInflows.investorId,
@@ -65,9 +75,13 @@ export default async function ExpectedInflowsPage() {
         .from(expectedInflows)
         .leftJoin(investors, eq(investors.id, expectedInflows.investorId))
         .leftJoin(users, eq(users.id, expectedInflows.ownerId))
-        .where(and(eq(expectedInflows.tenantId, session.tenantId), scope))
+        .where(and(
+          eq(expectedInflows.tenantId, session.tenantId), scope,
+          advancedFilter ? astExistsCondition(advancedFilter, "expected_inflow", expectedInflows.id) : undefined,
+        ))
         .orderBy(asc(expectedInflows.expectedOn))
         .limit(1000);
+      return { rows, advancedOptions };
     },
     { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles }
   );
@@ -90,9 +104,11 @@ export default async function ExpectedInflowsPage() {
   const totalInvested = sum(invested, (r) => r.investedAmount ?? r.expectedAmount);
   const captureRate = totalInvested + sum(rows.filter((r) => r.status === "lapsed"), (r) => r.expectedAmount);
 
-  // Group the open pipeline by month
+  // The months list the open pipeline — or every match, once the filter asks
+  // about the status (an invested or lapsed inflow is not "open").
+  const listed = filterMentions(advancedFilter, "status") ? rows : [...overdue, ...upcoming];
   const byMonth = new Map<string, typeof rows>();
-  for (const r of [...overdue, ...upcoming]) {
+  for (const r of listed) {
     const key = String(r.expectedOn).slice(0, 7);
     if (!byMonth.has(key)) byMonth.set(key, [] as any);
     (byMonth.get(key) as any).push(r);
@@ -121,7 +137,16 @@ export default async function ExpectedInflowsPage() {
         </div>
       </CollapsibleKpiStrip>
 
-      {rows.length === 0 ? (
+      {(rows.length > 0 || advancedFilter) && (
+        <div className="flex items-center gap-3">
+          <AdvancedFilterButton subject="expected_inflow" fieldOptions={advancedOptions} />
+          {advancedFilter && <span className="text-sm text-muted-foreground">{listed.length} results</span>}
+        </div>
+      )}
+
+      {advancedFilter && listed.length === 0 ? (
+        <p className="dash-empty">No expected inflow matches this filter.</p>
+      ) : rows.length === 0 ? (
         <div className="border rounded-lg bg-card p-12 text-center">
           <IndianRupee className="size-8 mx-auto text-muted-foreground/40" />
           <div className="mt-3 font-semibold">Nothing tracked yet.</div>

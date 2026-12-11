@@ -9,6 +9,10 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
 import { dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { can } from "@/lib/auth/rbac";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +25,8 @@ export default async function ReferralsPage({
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const minOnly = sp.min === "2";
+  // The "Advanced filter" popover, over the referrer (a client).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Only referrers (clients) in the viewer's book — the same client scope as
@@ -35,6 +41,7 @@ export default async function ReferralsPage({
     // Aggregate referrals per existing investor.
     const conds: any[] = [sql`i.deleted_at IS NULL`, sql`i.tenant_id = ${session.tenantId}::uuid`, scope];
     if (q) conds.push(sql`i.name ILIKE ${`%${q}%`}`);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "investor", sql`i.id`));
     const whereSql = conds.length ? sql` WHERE ${sql.join(conds, sql` AND `)}` : sql``;
     const minSql = minOnly ? sql` HAVING COUNT(l.id) >= 2 ` : sql``;
 
@@ -98,7 +105,14 @@ export default async function ReferralsPage({
       LIMIT 8
     `);
 
-    return { rows: rows.rows as any[], summary: summary.rows[0] as any, advocates: advocates.rows as any[] };
+    // Pick-lists over the referrers in the viewer's book (not the current filters).
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "investor", "i",
+      sql`i.deleted_at IS NULL AND i.tenant_id = ${session.tenantId}::uuid AND ${scope}
+        AND EXISTS (SELECT 1 FROM leads rl WHERE rl.referred_by_investor_id = i.id)`,
+    );
+
+    return { rows: rows.rows as any[], summary: summary.rows[0] as any, advocates: advocates.rows as any[], advancedOptions };
   });
 
   return (
@@ -174,17 +188,22 @@ export default async function ReferralsPage({
           { type: "search", key: "q", placeholder: "Search by referrer name…" },
         ]}
         rightSlot={
-          <CustomViews
-            viewsKey="views:referrals"
-            presets={[
-              { id: "top", name: "Top referrers (2+)", params: "min=2" },
-            ]}
-          />
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="investor" fieldOptions={data.advancedOptions} />
+            <CustomViews
+              viewsKey="views:referrals"
+              presets={[
+                { id: "top", name: "Top referrers (2+)", params: "min=2" },
+              ]}
+            />
+          </div>
         }
       />
 
       <div className="card-surface overflow-hidden">
-        {data.rows.length === 0 ? (
+        {data.rows.length === 0 && (q || minOnly || advancedFilter) ? (
+          <div className="p-12 text-center text-sm text-muted-foreground">No referrers match these filters.</div>
+        ) : data.rows.length === 0 ? (
           <div className="p-12 text-center text-sm text-muted-foreground">
             <Heart className="size-8 mx-auto text-muted-foreground/50" />
             <div className="mt-2 font-medium">No referrals yet.</div>

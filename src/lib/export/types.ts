@@ -34,6 +34,12 @@ export type ExportColumn = {
   /** Ticked when the user has no saved choice for this module. */
   default?: boolean;
   pii?: PiiClass;
+  /**
+   * Blank this value on rows where the module's mask of this name is false:
+   * a row the viewer may see whose CLIENT they may not (a ticket assigned to
+   * them about a colleague's client), as the list page blanks it.
+   */
+  mask?: string;
 };
 
 export type ExportModule = {
@@ -71,6 +77,8 @@ export type ExportModule = {
    * engine ANDs them.
    */
   where: (tx: Tx, session: SessionUser, params: URLSearchParams) => Promise<SQL[]>;
+  /** Conditions the columns' `mask` names refer to, from the page's own helpers. */
+  masks?: (tx: Tx, session: SessionUser) => Promise<Record<string, SQL>>;
   orderBy?: SQL;
   columns: ExportColumn[];
 };

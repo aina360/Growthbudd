@@ -12,6 +12,10 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { StatusChip, type Tone } from "@/components/common/StatusChip";
 import { clientRecordWhere } from "@/lib/metrics";
 import { serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const STATUS_TONE: Record<string, Tone> = {
   open: "info",
@@ -60,6 +64,8 @@ export default async function ComplaintsPage({
   // narrowed to an RM or a branch (getOpenComplaints: clientRecordWhere).
   const rmFilter = (sp.rm ?? "").split(",").filter(Boolean);
   const branchFilter = (sp.branch ?? "").split(",").filter(Boolean);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Only complaints this viewer may see (lib/service-requests/access.ts):
@@ -104,6 +110,7 @@ export default async function ComplaintsPage({
     }
     const dr = dateRangeCond(sp, "created", "sr.created_at");
     if (dr) filters.push(dr);
+    if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "service_request", sql`sr.id`));
     const whereSql = sql.join(filters, sql` AND `);
 
     const stats = await tx.execute(sql`
@@ -124,6 +131,13 @@ export default async function ComplaintsPage({
       WHERE sr.tenant_id = ${session.tenantId}::uuid AND sr.type = 'complaint' AND ${scope}
     `);
     const s = stats.rows[0] as any;
+    // Pick-lists over the whole register this viewer may see; the client
+    // stays a typed value (a ticket's client may be outside their book).
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "service_request", "sr",
+      sql`sr.tenant_id = ${session.tenantId}::uuid AND sr.type = 'complaint' AND ${scope}`,
+      ["investor_id"],
+    );
 
     const rows = await tx.execute(sql`
       SELECT sr.id, sr.ticket_no, CASE WHEN ${clientVisible} THEN sr.investor_id END AS investor_id,
@@ -155,6 +169,7 @@ export default async function ComplaintsPage({
       escalated: Number(s.escalated),
       avgResolutionDays: s.avg_resolution_days,
       rows: rows.rows as any[],
+      advancedOptions,
     };
   });
 
@@ -237,15 +252,18 @@ export default async function ComplaintsPage({
           dateRangeFilter("created", "Logged"),
         ]}
         rightSlot={
-          <CustomViews
-            viewsKey="views:complaints"
-            presets={[
-              { id: "open", name: "Open", params: "status=open,in_progress,escalated" },
-              { id: "breached", name: "SLA breached", params: "breached=1" },
-              { id: "urgent", name: "Urgent priority", params: "priority=urgent,high" },
-              { id: "resolved", name: "Resolved", params: "status=resolved,closed" },
-            ]}
-          />
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="service_request" fieldOptions={data.advancedOptions} />
+            <CustomViews
+              viewsKey="views:complaints"
+              presets={[
+                { id: "open", name: "Open", params: "status=open,in_progress,escalated" },
+                { id: "breached", name: "SLA breached", params: "breached=1" },
+                { id: "urgent", name: "Urgent priority", params: "priority=urgent,high" },
+                { id: "resolved", name: "Resolved", params: "status=resolved,closed" },
+              ]}
+            />
+          </div>
         }
       />
 

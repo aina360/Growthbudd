@@ -182,6 +182,8 @@ export function CompactFilterBar({
         next[`${f.key}_to`] = "";
       }
     }
+    // "Clear all" also clears the Advanced filter popover's conditions (?af=).
+    next.af = "";
     pushParams(next);
   }
 

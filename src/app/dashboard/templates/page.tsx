@@ -1,7 +1,7 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   Plus,
   MessageSquare,
@@ -18,6 +18,10 @@ import { formatRelative } from "@/lib/utils";
 import { RowActions } from "@/components/common/RowActions";
 import { EmptyState } from "@/components/common/EmptyState";
 import { FetchWhatsappTemplatesButton } from "@/components/templates/FetchWhatsappTemplatesButton";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +59,7 @@ const STATUS_TABS = [
 export default async function TemplatesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ channel?: string; status?: string; q?: string }>;
+  searchParams: Promise<{ channel?: string; status?: string; q?: string; af?: string }>;
 }) {
   const sp = await searchParams;
   const activeChannel = sp.channel ?? "";
@@ -63,13 +67,23 @@ export default async function TemplatesPage({
   const q = (sp.q ?? "").trim();
   const session = await requireSession();
 
-  const all = await withTenant(session.tenantId, async (tx) =>
-    tx
+  const af = sp[ADVANCED_FILTER_PARAM] ?? "";
+  const advancedFilter = decodeAdvancedFilter(af);
+
+  const { all, advancedOptions } = await withTenant(session.tenantId, async (tx) => ({
+    all: await tx
       .select({ tpl: templates, score: templateVersions.complianceScore })
       .from(templates)
       .leftJoin(templateVersions, eq(templateVersions.id, templates.currentVersionId))
-      .orderBy(desc(templates.updatedAt))
-  );
+      .where(and(
+        eq(templates.tenantId, session.tenantId),
+        advancedFilter ? astExistsCondition(advancedFilter, "template", templates.id) : undefined,
+      ))
+      .orderBy(desc(templates.updatedAt)),
+    advancedOptions: await loadAdvancedFilterOptions(
+      tx, "template", "templates", sql`templates.tenant_id = ${session.tenantId}::uuid`,
+    ),
+  }));
 
   // KPIs over the whole library (stable regardless of the active filter).
   const kpi = {
@@ -111,6 +125,7 @@ export default async function TemplatesPage({
     if (channel) p.set("channel", channel);
     if (status) p.set("status", status);
     if (query) p.set("q", query);
+    if (af) p.set(ADVANCED_FILTER_PARAM, af);
     const s = p.toString();
     return `/dashboard/templates${s ? `?${s}` : ""}`;
   };
@@ -169,6 +184,7 @@ export default async function TemplatesPage({
             <form action="/dashboard/templates" method="GET" className="relative">
               {activeChannel && <input type="hidden" name="channel" value={activeChannel} />}
               {activeStatus && <input type="hidden" name="status" value={activeStatus} />}
+              {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
               <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="text"
@@ -178,6 +194,8 @@ export default async function TemplatesPage({
                 className="h-8 w-52 rounded-lg border border-border bg-card pl-8 pr-2 text-xs"
               />
             </form>
+
+            <AdvancedFilterButton subject="template" fieldOptions={advancedOptions} />
 
             {/* Status chips — now the only place these counts live. */}
             <div className="inline-flex items-center gap-1">
@@ -206,7 +224,7 @@ export default async function TemplatesPage({
         </div>
 
         {rows.length === 0 ? (
-          kpi.total === 0 ? (
+          kpi.total === 0 && !advancedFilter ? (
             <div className="p-6">
               <EmptyState
                 icon={FileText}

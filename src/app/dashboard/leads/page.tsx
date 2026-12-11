@@ -43,6 +43,10 @@ import { leadFieldFilterConds, leadFieldFilterDefs, loadLeadFilterOptions } from
 import { leadChipHref, leadTeamStripEnabled } from "@/lib/leads/team-strip";
 import { teamChips, type TeamPerson } from "@/lib/team-strip";
 import { TeamStrip } from "@/components/common/TeamStrip";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 /**
  * Kanban columns and stage filter options — the six-step pipeline from
@@ -163,8 +167,10 @@ export default async function LeadsPage({
   const userId = session.userId;
   // Any narrowing at all (a dashboard drill-down included) — an empty result
   // then reads "no matches", never "no leads yet".
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
   const filtering = !!q || stageFilter.length > 0 || sourceFilter.length > 0 || ownerFilter.length > 0
     || branchFilter.length > 0 || includeWon || followupDue || !!createdFrom || !!createdTo
+    || !!advancedFilter
     || Object.values(qf).some(Boolean);
   // "By team member" — the Owner / Admin of a firm with the switch.
   const showTeam = await leadTeamStripEnabled(session);
@@ -193,6 +199,9 @@ export default async function LeadsPage({
     // Every other lead field's filter (lib/leads/field-filters.ts).
     const fieldConds = leadFieldFilterConds(sp, customDefs);
     conds.push(...fieldConds);
+    // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+    // number of catalog-field conditions, AND/OR'd together.
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "lead", leads.id));
     if (q) {
       conds.push(
         sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`
@@ -338,7 +347,8 @@ export default async function LeadsPage({
         new Map(perPerson.flatMap((r) => (r.id ? [[r.id, Number(r.n)] as const] : []))),
       );
     }
-    return { team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
+    const advancedOptions = await loadAdvancedFilterOptions(tx, "lead", "leads", sql.join([bookConds[0], bookConds[2]], sql` AND `));
+    return { team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -448,6 +458,7 @@ export default async function LeadsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="lead" fieldOptions={data.advancedOptions} />
             {/* View toggle — Kanban vs List. The choice is remembered. */}
             <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5 gap-0.5" role="group" aria-label="View">
               <Link

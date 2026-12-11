@@ -10,6 +10,10 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { RunReconButton } from "@/components/reconciliation/ReconActions";
 import { ReconTable } from "@/components/reconciliation/ReconTable";
 import { syncableWhere } from "@/lib/reconciliation/syncable";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +26,21 @@ export default async function ReconciliationPage({
 }) {
   const session = await requireSession();
   const sp = await searchParams;
-  const statusFilter = (sp.status ?? "open,investigating").split(",").filter(Boolean);
+  const statusFilter = (sp.status ?? (filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status") ? "" : "open,investigating")).split(",").filter(Boolean);
   const sevFilter = (sp.severity ?? "").split(",").filter(Boolean);
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
   const page = Math.max(1, Number(sp.page ?? "1") || 1);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton). The raw
+  // param also rides in the "Sync all" filter, so the bulk sync and its count
+  // cover exactly the breaks this list shows (lib/reconciliation/syncable).
+  const advancedRaw = sp[ADVANCED_FILTER_PARAM];
+  const advancedFilter = decodeAdvancedFilter(advancedRaw);
+  const reconFilter = {
+    status: statusFilter,
+    severity: sevFilter,
+    type: typeFilter,
+    ...(advancedFilter ? { af: advancedRaw } : {}),
+  };
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [sql`e.tenant_id = ${session.tenantId}::uuid`];
@@ -35,6 +50,7 @@ export default async function ReconciliationPage({
       conds.push(sql`e.severity IN (${sql.join(sevFilter.map((v) => sql`${v}`), sql`, `)})`);
     if (typeFilter.length)
       conds.push(sql`e.exception_type IN (${sql.join(typeFilter.map((v) => sql`${v}`), sql`, `)})`);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "reconciliation_exception", sql`e.id`));
     const whereSql = sql.join(conds, sql` AND `);
 
     const totalRes = await tx.execute(sql`
@@ -56,7 +72,7 @@ export default async function ReconciliationPage({
     // What "Sync all to CRM" would fix in this filter (lib/reconciliation/syncable).
     const syncableRes = await tx.execute(sql`
       SELECT COUNT(*)::int AS c FROM reconciliation_exceptions e
-       WHERE ${syncableWhere(session.tenantId, { status: statusFilter, severity: sevFilter, type: typeFilter })}
+       WHERE ${syncableWhere(session.tenantId, reconFilter)}
     `);
     const syncable = Number((syncableRes.rows[0] as any)?.c ?? 0);
 
@@ -73,7 +89,11 @@ export default async function ReconciliationPage({
       WHERE tenant_id = ${session.tenantId}::uuid ORDER BY run_at DESC LIMIT 1
     `);
 
-    return { rows: rows.rows as any[], total, syncable, stats: stats.rows[0] as any, lastRun: lastRun.rows[0] as any };
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "reconciliation_exception", "e", sql`e.tenant_id = ${session.tenantId}::uuid`,
+    );
+
+    return { rows: rows.rows as any[], total, syncable, stats: stats.rows[0] as any, lastRun: lastRun.rows[0] as any, advancedOptions };
   });
 
   const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
@@ -100,7 +120,12 @@ export default async function ReconciliationPage({
 
       <CompactFilterBar
         totalCount={data.total}
-        rightSlot={<CustomViews viewsKey="views:reconciliation" />}
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="reconciliation_exception" fieldOptions={data.advancedOptions} />
+            <CustomViews viewsKey="views:reconciliation" />
+          </div>
+        }
         filters={[
           {
             type: "multi",
@@ -139,7 +164,7 @@ export default async function ReconciliationPage({
       <ReconTable
         rows={data.rows}
         syncable={data.syncable}
-        filter={{ status: statusFilter, severity: sevFilter, type: typeFilter }}
+        filter={reconFilter}
       />
 
       {totalPages > 1 && (

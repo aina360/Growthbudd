@@ -17,6 +17,8 @@ import { aliveClient, cleanIds, textList, uuidList } from "@/lib/metrics/scope";
 import { missingDataSql, reviewOverdueSql } from "@/lib/metrics/attention";
 import { investorFieldFilterConds } from "@/lib/investors/field-filters";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql, panAadhaarGapSql } from "@/lib/investors/type-rules";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
 
 export type InvestorListParams = Record<string, string | undefined>;
 
@@ -397,6 +399,13 @@ export function buildInvestorConditions(
   // Every other client field (lib/investors/field-filters.ts) — applied here so
   // the list, its Excel export and every other caller agree.
   conditions.push(...investorFieldFilterConds(sp));
+
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton): any
+  // number of catalog-field conditions, AND/OR'd together, carried in the
+  // `af` param (lib/filter/url-ast.ts) and compiled to a correlated EXISTS
+  // (lib/filter/embed.ts) so it only narrows the list like every filter here.
+  const advanced = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  if (advanced) conditions.push(astExistsCondition(advanced, "investor", investors.id));
 
   return conditions;
 }

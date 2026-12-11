@@ -11,6 +11,10 @@ import { LeaveTimeline } from "@/components/leave/LeaveTimeline";
 import { LEAVE_TYPE_LABELS } from "@/lib/leave/policy";
 import { ExportButton } from "@/components/export/ExportButton";
 import { indiaToday } from "@/lib/dashboards/system/period";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +28,16 @@ export default async function LeaveApplicationsPage({
   const q = (sp.q ?? "").trim();
   // The list opens on Pending: what needs a decision. A status filter (or
   // another tab) replaces it.
-  const statusFilter = (sp.status ?? "requested").split(",").filter(Boolean);
+  // An Advanced filter on Status replaces the default.
+  const statusAsked = filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
+  const statusFilter = (sp.status ?? (statusAsked ? "" : "requested")).split(",").filter(Boolean);
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
   const mine = sp.mine === "1";
   const view = sp.view ?? "list";
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — the
+  // list view only, like the other filters.
+  const advancedRaw = sp[ADVANCED_FILTER_PARAM];
+  const advancedFilter = decodeAdvancedFilter(advancedRaw);
 
   const now = new Date();
   const year = sp.year ? parseInt(sp.year) : now.getFullYear();
@@ -84,6 +94,7 @@ export default async function LeaveApplicationsPage({
       if (statusFilter.length) conds.push(sql`la.status IN (${sql.join(statusFilter.map((v) => sql`${v}`), sql`, `)})`);
       if (typeFilter.length) conds.push(sql`la.leave_type IN (${sql.join(typeFilter.map((v) => sql`${v}`), sql`, `)})`);
       if (mine) conds.push(sql`la.employee_user_id = ${session.userId}::uuid`);
+      if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "leave_application", sql`la.id`));
       const whereSql = sql`WHERE ${sql.join(conds, sql` AND `)}`;
 
       const rows = await tx.execute(sql`
@@ -98,9 +109,14 @@ export default async function LeaveApplicationsPage({
         LIMIT 300
       `);
 
+      const advancedOptions = await loadAdvancedFilterOptions(
+        tx, "leave_application", "la", sql`la.tenant_id = ${session.tenantId}::uuid`,
+      );
+
       return {
         stats: stats.rows[0] as any,
         rows: rows.rows as any[],
+        advancedOptions,
       };
     }
   });
@@ -121,7 +137,8 @@ export default async function LeaveApplicationsPage({
     if (q) params.set("q", q);
     if (typeFilter.length) params.set("type", typeFilter.join(","));
     if (mine) params.set("mine", "1");
-    if (status !== "requested") params.set("status", status);
+    if (advancedFilter && advancedRaw) params.set(ADVANCED_FILTER_PARAM, advancedRaw);
+    if (status !== "requested" || statusAsked) params.set("status", status);
     const qs = params.toString();
     return `/dashboard/leave-applications${qs ? `?${qs}` : ""}`;
   };
@@ -138,6 +155,7 @@ export default async function LeaveApplicationsPage({
     if (statusFilter.length) params.set("status", statusFilter.join(","));
     if (typeFilter.length) params.set("type", typeFilter.join(","));
     if (mine) params.set("mine", "1");
+    if (advancedFilter && advancedRaw) params.set(ADVANCED_FILTER_PARAM, advancedRaw);
     if (sp.year) params.set("year", sp.year);
     if (sp.month) params.set("month", sp.month);
     params.set("view", targetView);
@@ -233,14 +251,17 @@ export default async function LeaveApplicationsPage({
               { type: "select", key: "mine", label: "Mine", options: [{ value: "1", label: "My requests" }] },
             ]}
             rightSlot={
-              <CustomViews
-                viewsKey="views:leave-applications"
-                presets={[
-                  { id: "pending", name: "Pending approval", params: "status=requested" },
-                  { id: "mine", name: "My requests", params: "mine=1" },
-                  { id: "approved", name: "Approved", params: "status=approved" },
-                ]}
-              />
+              <div className="flex items-center gap-2">
+                <AdvancedFilterButton subject="leave_application" fieldOptions={"advancedOptions" in data ? data.advancedOptions : undefined} />
+                <CustomViews
+                  viewsKey="views:leave-applications"
+                  presets={[
+                    { id: "pending", name: "Pending approval", params: "status=requested" },
+                    { id: "mine", name: "My requests", params: "mine=1" },
+                    { id: "approved", name: "Approved", params: "status=approved" },
+                  ]}
+                />
+              </div>
             }
           />
 
@@ -249,8 +270,8 @@ export default async function LeaveApplicationsPage({
             canApprove={canApprove}
             currentUserId={session.userId}
             today={indiaToday()}
-            emptyTitle={activeTab && EMPTY[activeTab] ? EMPTY[activeTab][0] : undefined}
-            emptyHint={activeTab && EMPTY[activeTab] ? EMPTY[activeTab][1] : undefined}
+            emptyTitle={!advancedFilter && activeTab && EMPTY[activeTab] ? EMPTY[activeTab][0] : undefined}
+            emptyHint={advancedFilter ? "" : activeTab && EMPTY[activeTab] ? EMPTY[activeTab][1] : undefined}
           />
         </>
       )}

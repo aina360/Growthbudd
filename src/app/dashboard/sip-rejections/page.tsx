@@ -21,6 +21,8 @@ import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { SIP_REJ_DEFAULT_COLUMNS, allowedSipRejectionKeys, loadSipRejectionExtra, sipRejectionExtraOptions } from "@/lib/list-columns/sip-rejection-fields";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const SIP_REJ_COLUMNS = [
   { key: "rejected_on", label: "Rejected on", required: true },
@@ -170,6 +172,14 @@ export default async function SipRejectionsPage({
     const s = (stats.rows[0] ?? {}) as any;
     const statsFailed = !stats.rows.length;
 
+    // Advanced filter pick-lists over the rejections this viewer may see,
+    // not narrowed by the filters applied. Named by the bare table, not "r":
+    // the pick-list query joins its id lookups as "r" itself.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "sip_rejection", "sip_rejections",
+      sql`sip_rejections.tenant_id = ${session.tenantId}::uuid AND ${statScope}`,
+    );
+
     // Per-RM accountability — who's sitting on open / overdue recoveries.
     const byRm = await safely("open recoveries by RM", { rows: [] as Array<Record<string, unknown>> }, () => tx.execute(sql`
       SELECT COALESCE(u.name, '— Unassigned —') AS rm_name,
@@ -273,6 +283,7 @@ export default async function SipRejectionsPage({
       aging: { a0_2: Number(s.age_0_2 ?? 0), a3_7: Number(s.age_3_7 ?? 0), a7p: Number(s.age_7p ?? 0) },
       byRm: byRm.rows as any[],
       rows: (rows.rows as Array<{ id: unknown }>).map((x) => ({ ...x, extra: extraValues[String(x.id)] })),
+      advancedOptions,
     };
   });
 
@@ -426,6 +437,7 @@ export default async function SipRejectionsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="sip_rejection" fieldOptions={data.advancedOptions} />
             <ColumnManager moduleKey="sip-rejections" columns={SIP_REJ_COLUMNS} extraFields={extraOptions} prefs={colPrefs} pinFirst={["rejected_on"]} />
             <CustomViews
               viewsKey="views:sip-rejections"

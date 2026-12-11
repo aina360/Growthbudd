@@ -17,13 +17,17 @@ import { Pager } from "@/components/common/Pager";
 import { ModuleTabs, SIP_TABS } from "@/components/common/ModuleTabs";
 import { sipNextDue, indiaToday } from "@/lib/sips/next-due";
 import { clientWhere, sipMonthlySql, textList, type MetricScope } from "@/lib/metrics";
-import { visibleClientSql } from "@/lib/transactions/client-scope";
 import { loadSipReconciliation, reconciliationNotes, type SipReconciliation } from "@/lib/metrics/sip-reconcile";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedSipExtraKeys, loadSipExtra, sipExtraOptions } from "@/lib/list-columns/sip-fields";
+import { visibleClientExists, visibleClientSql } from "@/lib/transactions/client-scope";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const SIPS_COLUMNS = [
   { key: "investor", label: "Investor", required: true },
@@ -186,7 +190,18 @@ export default async function SipsPage({
     // falls in a 30-day bucket (lib/metrics/compliance.ts getExpiryPipeline).
     const endDr = dateRangeCond(sp, "end", "sips.end_date");
     if (endDr) conds.push(endDr);
+    // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+    // number of catalog-field conditions, AND/OR'd together.
+    const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "sip", sips.id));
     const where = conds.length ? and(...conds) : undefined;
+
+    // Advanced filter pick-lists over the SIPs this viewer may see (own-book
+    // slice + client visibility), not narrowed by the filters applied.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "sip", "sips",
+      sql`sips.tenant_id = ${session.tenantId}::uuid${seesAll ? sql`` : sql` AND (sips.rm_id = ${session.userId}::uuid OR sips.investor_id IN (SELECT investors.id FROM investors WHERE investors.rm_id = ${session.userId}::uuid))`} AND ${await visibleClientExists(tx, session, sql.raw("sips.investor_id"))}`,
+    );
 
     const rowsQuery = tx
       .select({
@@ -241,6 +256,7 @@ export default async function SipsPage({
       expiringSoon: Number(s.expiring_soon),
       rows,
       filteredTotal: Number(cnt[0]?.c ?? 0),
+      advancedOptions,
     };
   });
 
@@ -334,6 +350,7 @@ export default async function SipsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="sip" fieldOptions={data.advancedOptions} />
             <ColumnManager moduleKey="sips" columns={SIPS_COLUMNS} extraFields={extraOptions} prefs={colPrefs} pinFirst={["investor"]} />
             <CustomViews
               viewsKey="views:sips"

@@ -5,10 +5,12 @@
  */
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { sql } from "drizzle-orm";
 import { AlertTriangle, CalendarClock, Landmark, Plus, Wallet } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { requireInvestorView } from "@/lib/investors/access";
+import { investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Kpi } from "@/components/dashboards/DashboardShared";
@@ -18,6 +20,10 @@ import { FdTable } from "@/components/fixed-deposits/FdTable";
 import { canEditFds, listFds } from "@/lib/fixed-deposits/service";
 import { ISSUER_TYPE_LABELS, STATUS_LABELS } from "@/lib/fixed-deposits/terms";
 import { formatCount, formatMoney } from "@/lib/format";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -35,22 +41,38 @@ export default async function FixedDepositsPage({ searchParams }: { searchParams
   const issuerType = one(sp.type);
   const q = one(sp.q);
 
-  const { rows, totals } = await withTenant(session.tenantId, (tx) => listFds(tx, session, {
-    status: status || (view === "all" ? "all" : "live"),
-    within: view === "30" ? 30 : view === "90" ? 90 : null,
-    issuerType: issuerType || null,
-    q: q || null,
+  const af = one(sp[ADVANCED_FILTER_PARAM]);
+  const advancedFilter = decodeAdvancedFilter(af);
+  // The list opens on live deposits; a filter that asks about the status would
+  // otherwise never find a matured or cancelled one.
+  if (!one(sp.view) && !status && filterMentions(advancedFilter, "status")) {
+    redirect(`/dashboard/fixed-deposits?${new URLSearchParams({ view: "all", ...(issuerType && { type: issuerType }), ...(q && { q }), [ADVANCED_FILTER_PARAM]: af })}`);
+  }
+
+  const { rows, totals, advancedOptions } = await withTenant(session.tenantId, async (tx) => ({
+    ...(await listFds(tx, session, {
+      status: status || (view === "all" ? "all" : "live"),
+      within: view === "30" ? 30 : view === "90" ? 90 : null,
+      issuerType: issuerType || null,
+      q: q || null,
+      advanced: advancedFilter && astExistsCondition(advancedFilter, "fixed_deposit", sql`f.id`),
+    })),
+    advancedOptions: await loadAdvancedFilterOptions(
+      tx, "fixed_deposit", "f",
+      sql`f.tenant_id = ${session.tenantId}::uuid AND f.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM investors i WHERE i.id = f.investor_id AND i.deleted_at IS NULL AND ${await investorScopeSql(tx, session, "i")})`,
+    ),
   }), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
 
   const canEdit = canEditFds(session);
   const href = (over: Record<string, string>) => {
     const p = new URLSearchParams();
-    const merged = { view, status, type: issuerType, q, ...over };
+    const merged = { view, status, type: issuerType, q, [ADVANCED_FILTER_PARAM]: af, ...over };
     for (const [k, v] of Object.entries(merged)) if (v && !(k === "view" && v === "live")) p.set(k, v);
     const s = p.toString();
     return `/dashboard/fixed-deposits${s ? `?${s}` : ""}`;
   };
-  const filtered = !!(status || issuerType || q || view !== "live");
+  const filtered = !!(status || issuerType || q || advancedFilter || view !== "live");
   const empty = totals.liveCount === 0 && rows.length === 0 && !filtered;
 
   return (
@@ -104,8 +126,10 @@ export default async function FixedDepositsPage({ searchParams }: { searchParams
                   <Link key={k} href={href({ view: k, status: "" })} aria-current={view === k && !status ? "page" : undefined}>{l}</Link>
                 ))}
               </nav>
+              <AdvancedFilterButton subject="fixed_deposit" fieldOptions={advancedOptions} />
               <form className="flex flex-wrap items-center gap-2" action="/dashboard/fixed-deposits">
                 {view !== "live" && <input type="hidden" name="view" value={view} />}
+                {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
                 <input name="q" defaultValue={q} placeholder="Client, bank or FD no." aria-label="Search" className="input-base h-9 w-56" />
                 <select name="type" defaultValue={issuerType} aria-label="Issuer type" className="input-base h-9 w-auto">
                   <option value="">All issuers</option>

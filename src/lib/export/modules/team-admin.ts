@@ -22,6 +22,8 @@ import { planSql, coarseSql } from "@/lib/schemes/classify";
 import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
 import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
 import { d, dIst, dt, userName, inFilter } from "../helpers";
+import { advancedFilterConds } from "@/lib/filter/embed";
+import { decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import type { ExportModule } from "../types";
 
 /** A code column shown by its label (unknown codes print as stored). */
@@ -70,10 +72,11 @@ export const teamMembersExport: ExportModule = {
     conds.push(...inFilter(params.get("department"), sql`u.department`));
     conds.push(...inFilter(params.get("status"), sql`u.status`));
     // Offboarded people are hidden unless asked for, as on the page.
-    if (!(params.get("offboarded") === "1" || statuses.includes("offboarded"))) conds.push(sql`u.status <> 'offboarded'`);
+    if (!(params.get("offboarded") === "1" || statuses.includes("offboarded") || filterMentions(decodeAdvancedFilter(params.get("af")), "status"))) conds.push(sql`u.status <> 'offboarded'`);
     if (params.get("incomplete") === "1") {
       conds.push(sql`(u.department IS NULL OR u.reporting_manager_id IS NULL OR u.joining_date IS NULL)`);
     }
+    conds.push(...advancedFilterConds(params, "user", "u.id"));
     return conds;
   },
   orderBy: sql`u.created_at DESC`,
@@ -226,10 +229,11 @@ export const leaveExport: ExportModule = {
     const q = (params.get("q") ?? "").trim();
     if (q) conds.push(sql`u.name ILIKE ${`%${q}%`}`);
     // The list opens on Pending, as the page does.
-    const statuses = (params.get("status") ?? "requested").split(",").filter(Boolean);
+    const statuses = (params.get("status") ?? (filterMentions(decodeAdvancedFilter(params.get("af")), "status") ? "" : "requested")).split(",").filter(Boolean);
     if (statuses.length) conds.push(sql`la.status IN (${sql.join(statuses.map((v) => sql`${v}`), sql`, `)})`);
     conds.push(...inFilter(params.get("type"), sql`la.leave_type`));
     if (params.get("mine") === "1") conds.push(sql`la.employee_user_id = ${session.userId}::uuid`);
+    conds.push(...advancedFilterConds(params, "leave_application", "la.id"));
     return conds;
   },
   orderBy: sql`(la.status = 'requested') DESC, la.from_date DESC`,
@@ -412,6 +416,7 @@ export const schemeMasterExport: ExportModule = {
     if (coarse.length) conds.push(sql`${coarseEff} IN (${sql.join(coarse.map((v) => sql`${v}`), sql`, `)})`);
     conds.push(...inFilter(params.get("risk"), sql`s.risk_category`));
     if (params.get("shortlisted") === "1") conds.push(sql`s.is_shortlisted = true`);
+    conds.push(...advancedFilterConds(params, "scheme", "s.id"));
     return conds;
   },
   orderBy: sql`s.is_shortlisted DESC NULLS LAST, s.scheme_name ASC`,

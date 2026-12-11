@@ -14,6 +14,10 @@ import { planSql, coarseSql } from "@/lib/schemes/classify";
 import { ExportButton } from "@/components/export/ExportButton";
 import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
 import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +47,8 @@ export default async function SchemesPage({
   // Direct plans are hidden by default: a distributor cannot sell them.
   const showDirect = !onlyRegularGrowth && sp.direct === "1";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Plan and coarse category as stored, with the gaps filled from the scheme
@@ -66,6 +72,7 @@ export default async function SchemesPage({
     if (coarse.length) conds.push(sql`b.coarse_eff IN (${sql.join(coarse.map((v) => sql`${v}`), sql`, `)})`);
     if (risk.length) conds.push(sql`b.risk_category IN (${sql.join(risk.map((v) => sql`${v}`), sql`, `)})`);
     if (shortlisted) conds.push(sql`b.is_shortlisted = true`);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "scheme", sql`b.id`));
     const whereSql = sql`WHERE ${sql.join(conds, sql` AND `)}`;
 
     // Whole (filtered) catalog is reachable via pagination — the old hard
@@ -99,11 +106,13 @@ export default async function SchemesPage({
     `);
 
     const amcs = await tx.execute(sql`SELECT code, name FROM amc_master WHERE tenant_id = ${session.tenantId}::uuid ORDER BY name`);
+    const advancedOptions = await loadAdvancedFilterOptions(tx, "scheme", "s", sql`s.tenant_id = ${session.tenantId}::uuid`);
     return {
       rows: rows.rows as any[],
       stats: stats.rows[0] as any,
       amcs: amcs.rows as Array<{ code: string; name: string }>,
       filteredTotal: Number((filtered.rows[0] as any)?.c ?? 0),
+      advancedOptions,
     };
   });
 
@@ -137,14 +146,17 @@ export default async function SchemesPage({
           ...(onlyRegularGrowth ? [] : [{ type: "flags" as const, label: "Plans", options: [{ key: "direct", label: "Show Direct plans", count: Number(s.direct ?? 0) }] }]),
         ]}
         rightSlot={
-          <CustomViews
-            viewsKey="views:schemes"
-            presets={[
-              { id: "shortlisted", name: "Shortlisted (buy-list)", params: "shortlisted=1" },
-              { id: "equity", name: "Equity", params: "coarse=equity" },
-              { id: "debt", name: "Debt", params: "coarse=debt" },
-            ]}
-          />
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="scheme" fieldOptions={data.advancedOptions} />
+            <CustomViews
+              viewsKey="views:schemes"
+              presets={[
+                { id: "shortlisted", name: "Shortlisted (buy-list)", params: "shortlisted=1" },
+                { id: "equity", name: "Equity", params: "coarse=equity" },
+                { id: "debt", name: "Debt", params: "coarse=debt" },
+              ]}
+            />
+          </div>
         }
       />
 
