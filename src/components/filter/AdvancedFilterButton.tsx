@@ -11,11 +11,18 @@
  * this for free. State lives in the `af` URL param (lib/filter/url-ast.ts) —
  * same shareable-URL contract as every other filter on the page — and the
  * list page compiles it server-side via astExistsCondition (lib/filter/embed.ts).
+ *
+ * With the firm's filterSidePanel flag the same builder opens as a panel down
+ * the right edge of the screen (FilterSidePanel below) instead of a popup over
+ * the list, and the field list gets a search box.
  */
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { ListFilter, Loader2 } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { ListFilter, Loader2, X } from "lucide-react";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { FILTER_SIDE_PANEL_FLAG } from "@/lib/filter/side-panel";
 import { FilterBuilder, type FieldOptions, type Group as BuilderGroup } from "./FilterBuilder";
 import type { Group as AstGroup } from "@/lib/filter/ast";
 import {
@@ -35,6 +42,7 @@ const asAst = (g: BuilderGroup) => g as unknown as AstGroup;
 const asBuilder = (g: AstGroup) => g as unknown as BuilderGroup;
 
 const PANEL_W = 600;
+const SIDE_PANEL_W = 500;
 
 /** A button low on the page would open the panel below the fold. */
 const scrollPanelIntoView = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: "nearest" });
@@ -61,6 +69,7 @@ export function AdvancedFilterButton({
   const [busy, setBusy] = useState(false);
   const [pos, setPos] = useState({ width: PANEL_W, left: 0 });
   const panelRef = useRef<HTMLDivElement>(null);
+  const sidePanel = useFirmFlag(FILTER_SIDE_PANEL_FLAG);
 
   // Re-seed the draft from the URL every time the popover is (re)opened, so a
   // filter changed elsewhere (Clear, back button) isn't clobbered by a stale draft.
@@ -82,7 +91,7 @@ export function AdvancedFilterButton({
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || sidePanel) return; // the side panel closes itself
     function onDown(e: MouseEvent) {
       const t = e.target as Element | null;
       // A field / operator / date menu renders in a portal ([data-floating-popup]),
@@ -92,7 +101,7 @@ export function AdvancedFilterButton({
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
+  }, [open, sidePanel]);
 
   function apply() {
     setBusy(true);
@@ -119,6 +128,27 @@ export function AdvancedFilterButton({
     setTimeout(() => setBusy(false), 600);
   }
 
+  const footer = (
+    <div className="flex items-center justify-between border-t border-border pt-2.5">
+      <button
+        type="button"
+        onClick={clearAll}
+        className="text-xs text-destructive hover:underline font-medium disabled:opacity-40 disabled:no-underline"
+        disabled={countPredicates(asAst(draft)) === 0 && activeCount === 0}
+      >
+        Clear all
+      </button>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setOpen(false)} className="btn-ghost h-8 px-3 text-xs">
+          Cancel
+        </button>
+        <button type="button" onClick={apply} className="btn-primary h-8 px-3 text-xs">
+          Apply filter{countPredicates(asAst(draft)) === 1 ? "" : "s"}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="relative" ref={panelRef}>
       <button
@@ -142,7 +172,13 @@ export function AdvancedFilterButton({
         {busy && <Loader2 className="size-3 animate-spin" />}
       </button>
 
-      {open && (
+      {sidePanel && (
+        <FilterSidePanel open={open} onOpenChange={setOpen} title={label} footer={footer}>
+          <FilterBuilder subject={subject} value={draft} onChange={setDraft} fieldOptions={fieldOptions} />
+        </FilterSidePanel>
+      )}
+
+      {open && !sidePanel && (
         <div
           ref={scrollPanelIntoView}
           className="absolute top-full mt-1 z-50 card-elevated bg-card p-3 space-y-3"
@@ -159,26 +195,59 @@ export function AdvancedFilterButton({
             <FilterBuilder subject={subject} value={draft} onChange={setDraft} fieldOptions={fieldOptions} />
           </div>
 
-          <div className="flex items-center justify-between border-t border-border pt-2.5">
-            <button
-              type="button"
-              onClick={clearAll}
-              className="text-xs text-destructive hover:underline font-medium disabled:opacity-40 disabled:no-underline"
-              disabled={countPredicates(asAst(draft)) === 0 && activeCount === 0}
-            >
-              Clear all
-            </button>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setOpen(false)} className="btn-ghost h-8 px-3 text-xs">
-                Cancel
-              </button>
-              <button type="button" onClick={apply} className="btn-primary h-8 px-3 text-xs">
-                Apply filter{countPredicates(asAst(draft)) === 1 ? "" : "s"}
-              </button>
-            </div>
-          </div>
+          {footer}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The filter as a panel down the right edge: full height, so any number of
+ * conditions fit, the buttons stay in view, and the names on the list's left
+ * stay readable. Not modal, because the field and value menus render on <body>
+ * and a modal dialog would take the focus away from their search boxes; the
+ * backdrop still stops a stray click from opening a row.
+ */
+function FilterSidePanel({
+  open,
+  onOpenChange,
+  title,
+  footer,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  footer: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
+      <DialogPrimitive.Portal>
+        <div className="fixed inset-0 z-[90] bg-foreground/20 animate-fade-in" aria-hidden />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          className="fixed inset-y-0 right-0 z-[91] flex h-dvh flex-col border-l border-border bg-card shadow-xl animate-fade-in"
+          style={{ width: `min(100vw, ${SIDE_PANEL_W}px)` }}
+          onInteractOutside={(e) => {
+            if ((e.target as Element | null)?.closest?.("[data-floating-popup]")) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            // Escape first closes an open field / value menu, then the panel.
+            if (document.querySelector("[data-floating-popup]")) e.preventDefault();
+          }}
+        >
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+            <DialogPrimitive.Title className="text-sm font-semibold">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Close className="btn-icon" aria-label="Close filter">
+              <X className="size-4" />
+            </DialogPrimitive.Close>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-4">{children}</div>
+          <div className="px-4 pb-4">{footer}</div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }

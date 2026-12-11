@@ -14,6 +14,8 @@ import { MultiSelectField } from "@/components/ui/MultiSelectField";
 import { DateField } from "@/components/ui/DateField";
 import { REPORT_PERIOD_KEYS, REPORT_PERIOD_NAMES } from "@/lib/reports/period";
 import { optionLabel } from "@/lib/filter/option-label";
+import { FILTER_SIDE_PANEL_FLAG } from "@/lib/filter/side-panel";
+import { useFirmFlag } from "@/components/common/FirmFlags";
 
 type Opt = { value: string; label: string };
 /** Per-field pick-lists (lib/filter/options.ts), keyed by catalog field key. */
@@ -173,6 +175,7 @@ function GroupEditor({ cat, options, group, onChange, depth }: { cat: SubjectCat
 function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat: SubjectCatalog; options?: FieldOptions; predicate: Predicate; onChange: (p: Predicate) => void; onRemove: () => void }) {
   const field = cat.fields.find((f) => f.key === predicate.field.path) ?? cat.fields[0];
   const list = pickList(field, options);
+  const fieldSearch = useFirmFlag(FILTER_SIDE_PANEL_FLAG);
   // A dropdown field offers "is" / "is not" (any of the ticked values) and the
   // blank checks; the condition's own operator stays listed if it is another.
   const ops = list && field.ops.includes("in")
@@ -190,6 +193,9 @@ function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat:
         }}
         size="sm"
         className="max-w-[180px] shrink-0"
+        searchable={fieldSearch}
+        searchPlaceholder="Search fields…"
+        aria-label="Field"
       >
         {offeredFields(cat, options, field.key).map((f) => (
           <option key={f.key} value={f.key}>{fieldLabel(f, options)}</option>

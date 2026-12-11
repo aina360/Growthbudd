@@ -165,6 +165,12 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
   page gains a filter, the export module and its `ids` route gain it too.
 - **A default that hides rows** (exited clients, closed tasks) steps aside when
   the filter names that field (`filterMentions`).
+- **Side panel** (`filterSidePanel`, per-firm flag, We Care 2026-12-11,
+  `lib/filter/side-panel.ts`): the same builder opens as a panel down the right
+  edge of the screen (full screen on a phone) and the field list has a search
+  box. Every other firm keeps the popup. The panel is a NON-modal dialog on
+  purpose: the menus render on `<body>`, and a modal one would take the focus
+  from their search boxes.
 - `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
   links. Do not bring it back.
 
