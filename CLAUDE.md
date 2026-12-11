@@ -1271,6 +1271,9 @@ Ahpal Financial Services. Firm switch `insurancePremiumYearsPaid` (group Insuran
 renewal due = start + N years − 1 day and expiry = start + N years (no minus one, unlike the ordinary rule). A typed or
 document-read date is kept; opening a saved policy changes no date until its start or years are changed. Life policies and
 other firms are unchanged. Exports, the import sheet and "Mark renewed" are unchanged.
+**Life policies, same switch** (2026-12-11): the expiry / maturity stays start + term − 1 day, but **Next premium / renewal due** is filled
+as start + **Premium paying term** − 1 day (`usesLifeDue`, `dueYears` in `termDates` / `followTerm`; the form's link says "Auto from start +
+premium paying term − 1 day"). Same keep-what-was-typed rules; a saved policy opens unchanged. Other firms' Life form is unchanged.
 
 ## Individual / Floater Policy — a per-firm switch (2026-12-05)
 
