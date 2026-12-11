@@ -190,6 +190,9 @@ function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat:
         }}
         size="sm"
         className="max-w-[180px] shrink-0"
+        searchable
+        searchPlaceholder="Search fields…"
+        aria-label="Field"
       >
         {offeredFields(cat, options, field.key).map((f) => (
           <option key={f.key} value={f.key}>{fieldLabel(f, options)}</option>

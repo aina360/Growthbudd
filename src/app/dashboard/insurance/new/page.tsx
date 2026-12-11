@@ -40,7 +40,7 @@ import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { PolicyFamilyPanel } from "@/components/insurance/PolicyFamilyPanel";
 import { ageFromDob } from "@/lib/insurance/family-panel";
 import {
-  followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesPremiumYears, type TermDates,
+  followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesLifeDue, usesPremiumYears, type TermDates,
 } from "@/lib/insurance/premium-years";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import {
@@ -258,6 +258,9 @@ function NewInsuranceForm() {
   // A firm that reads the term as "No of Years Premium Paid" on General policies.
   const premiumYearsFirm = useFirmFlag(PREMIUM_YEARS_FLAG);
   const premiumYears = usesPremiumYears(premiumYearsFirm, form.policyType);
+  // Same firm, Life policy: next premium due = start + premium paying term − 1 day.
+  const lifeDue = usesLifeDue(premiumYearsFirm, form.policyType);
+  const dueYears = lifeDue ? form.premiumPayingTermYears : undefined;
   /** The dates last filled from start + years; a date still equal to one follows. */
   const autoDates = useRef<TermDates>(NO_TERM_DATES);
   /** A saved policy's start and years, under that rule: opening it changes no date. */
@@ -315,10 +318,18 @@ function NewInsuranceForm() {
         const data = await res.json();
         if (!active) return;
         setInvestor({ id: data.investorId, name: data.investorName || "Unknown Client" });
+        if (usesLifeDue(premiumYearsFirm, data.policyType || "term")) {
+          // A saved Life policy keeps its dates until start, term or premium paying term changes.
+          const start = toYmd(data.policyStartDate);
+          const years = data.policyTermYears != null ? String(data.policyTermYears) : "";
+          const ppt = data.premiumPayingTermYears != null ? String(data.premiumPayingTermYears) : "";
+          savedBasis.current = `${start}|${years}|${ppt}`;
+          autoDates.current = termDates(start, years, false, ppt);
+        }
         if (usesPremiumYears(premiumYearsFirm, data.policyType || "term")) {
           const start = toYmd(data.policyStartDate);
           const years = data.policyTermYears != null ? String(data.policyTermYears) : "";
-          savedBasis.current = `${start}|${years}`;
+          savedBasis.current = `${start}|${years}|`;
           // An expiry saved under the ordinary rule was filled automatically too:
           // it follows once start or years are changed.
           const ordinary = termDates(start, years, false).maturityDate;
@@ -658,23 +669,23 @@ function NewInsuranceForm() {
   // read-off date is never overwritten (lib/insurance/premium-years.ts).
   useEffect(() => {
     if (savedBasis.current !== null) {
-      if (premiumYears && savedBasis.current === `${form.policyStartDate}|${form.policyTermYears}`) return;
+      if ((premiumYears || lifeDue) && savedBasis.current === `${form.policyStartDate}|${form.policyTermYears}|${lifeDue ? form.premiumPayingTermYears : ""}`) return;
       savedBasis.current = null;
     }
     const { dates, auto } = followTerm(
       { maturityDate: form.maturityDate, nextPremiumDueDate: form.nextPremiumDueDate },
       autoDates.current,
-      { startISO: form.policyStartDate, years: form.policyTermYears, premiumYears },
+      { startISO: form.policyStartDate, years: form.policyTermYears, premiumYears, dueYears },
     );
     autoDates.current = auto;
     if (dates.maturityDate !== form.maturityDate || dates.nextPremiumDueDate !== form.nextPremiumDueDate) {
       setForm((f) => ({ ...f, ...dates }));
     }
-  }, [form.policyStartDate, form.policyTermYears, premiumYears]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [form.policyStartDate, form.policyTermYears, form.premiumPayingTermYears, premiumYears, lifeDue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The "Auto from …" links: put the worked-out date back over a typed one. */
   function autoFill(field: keyof TermDates) {
-    const next = termDates(form.policyStartDate, form.policyTermYears, premiumYears)[field];
+    const next = termDates(form.policyStartDate, form.policyTermYears, premiumYears, dueYears)[field];
     if (!next) return;
     autoDates.current = { ...autoDates.current, [field]: next };
     set(field, next);
@@ -1123,13 +1134,13 @@ function NewInsuranceForm() {
               value={form.nextPremiumDueDate}
               setValue={(v) => set("nextPremiumDueDate", v)}
             />
-            {premiumYears && (
+            {(premiumYears || lifeDue) && (
               <button
                 type="button"
                 onClick={() => autoFill("nextPremiumDueDate")}
                 className="text-2xs text-brand-cyan-deep hover:underline mt-1 text-left"
               >
-                ⤷ Auto from start + years paid − 1 day
+                {lifeDue ? "⤷ Auto from start + premium paying term − 1 day" : "⤷ Auto from start + years paid − 1 day"}
               </button>
             )}
           </div>

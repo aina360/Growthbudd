@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FEATURE_FLAGS } from "@/config/feature-flags";
 import {
-  followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, termDates, usesPremiumYears,
+  followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, termDates, usesLifeDue, usesPremiumYears,
 } from "@/lib/insurance/premium-years";
 
 const input = (startISO: string, years: string, premiumYears = true) => ({ startISO, years, premiumYears });
@@ -76,5 +76,31 @@ describe("the firm switch", () => {
     expect(sql).toContain(`"${PREMIUM_YEARS_FLAG}": true`);
     expect(sql).toContain("app.is_platform_admin");
     expect(sql).not.toMatch(/insurance_policies/);
+  });
+});
+
+describe("Life policies: next due from the premium paying term (2026-12-11)", () => {
+  it("applies to Life types only, for a firm with the flag", () => {
+    expect(usesLifeDue(true, "term")).toBe(true);
+    expect(usesLifeDue(true, "endowment")).toBe(true);
+    expect(usesLifeDue(true, "health")).toBe(false);
+    expect(usesLifeDue(false, "term")).toBe(false);
+  });
+
+  it("next due = start + premium paying term − 1 day; maturity stays start + term − 1 day", () => {
+    expect(termDates("2026-12-11", "30", false, "20")).toEqual({ maturityDate: "2056-12-10", nextPremiumDueDate: "2046-12-10" });
+    expect(termDates("2026-12-11", "30", false, "")).toEqual({ maturityDate: "2056-12-10", nextPremiumDueDate: "" });
+  });
+
+  it("fills, follows a change of the term, keeps a typed date and clears what it filled", () => {
+    const life = (years: string, ppt: string) => ({ startISO: "2026-12-11", years, premiumYears: false, dueYears: ppt });
+    const a = followTerm(NO_TERM_DATES, NO_TERM_DATES, life("30", "20"));
+    expect(a.dates).toEqual({ maturityDate: "2056-12-10", nextPremiumDueDate: "2046-12-10" });
+    const b = followTerm(a.dates, a.auto, life("30", "10"));
+    expect(b.dates.nextPremiumDueDate).toBe("2036-12-10");
+    const cleared = followTerm(b.dates, b.auto, life("30", ""));
+    expect(cleared.dates.nextPremiumDueDate).toBe("");
+    const typed = { maturityDate: "", nextPremiumDueDate: "2027-06-01" };
+    expect(followTerm(typed, NO_TERM_DATES, life("30", "20")).dates.nextPremiumDueDate).toBe("2027-06-01");
   });
 });

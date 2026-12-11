@@ -151,7 +151,7 @@ The **catalog** (`src/lib/filter/catalog.ts`) is the source of truth for what's 
 
 ## The Advanced filter on lists (`?af=`, 2026-12-11)
 
-Every main list has one "Advanced filter" button: a popup of AND / OR
+Every main list has one "Advanced filter" button: a panel of AND / OR
 conditions with dropdowns and multi-select, applied together. Its value is the
 Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
 
@@ -165,6 +165,17 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
   page gains a filter, the export module and its `ids` route gain it too.
 - **A default that hides rows** (exited clients, closed tasks) steps aside when
   the filter names that field (`filterMentions`).
+- **Side panel**: the builder opens as a panel down the right edge of the
+  screen (full screen on a phone) and the field list has a search box — for
+  every firm since 2026-12-11 (it began as We Care's `filterSidePanel` flag,
+  now unused). The panel is a NON-modal dialog on purpose: the menus render on
+  `<body>`, and a modal one would take the focus from their search boxes.
+- **The dropdown values must stay cheap** (`lib/filter/options.ts`). A name
+  looked up through the row's id is read once for the list (`lookupParts`),
+  never per row, and each query is capped at 4 seconds: past that the page
+  opens with those fields typed. In the catalog, never match an id with
+  `COALESCE(…)` — under RLS Postgres then ignores the index; use `CASE`. On
+  2026-12-11 that one lookup over 45,000 tasks took We Care's Tasks page down.
 - `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
   links. Do not bring it back.
 
@@ -1266,6 +1277,9 @@ Ahpal Financial Services. Firm switch `insurancePremiumYearsPaid` (group Insuran
 renewal due = start + N years − 1 day and expiry = start + N years (no minus one, unlike the ordinary rule). A typed or
 document-read date is kept; opening a saved policy changes no date until its start or years are changed. Life policies and
 other firms are unchanged. Exports, the import sheet and "Mark renewed" are unchanged.
+**Life policies, same switch** (2026-12-11): the expiry / maturity stays start + term − 1 day, but **Next premium / renewal due** is filled
+as start + **Premium paying term** − 1 day (`usesLifeDue`, `dueYears` in `termDates` / `followTerm`; the form's link says "Auto from start +
+premium paying term − 1 day"). Same keep-what-was-typed rules; a saved policy opens unchanged. Other firms' Life form is unchanged.
 
 ## Individual / Floater Policy — a per-firm switch (2026-12-05)
 
