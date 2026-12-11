@@ -8,7 +8,7 @@
 import { sql } from "drizzle-orm";
 import { investors } from "@/db/schema";
 import { requireInvestorView, investorScopeCondition } from "@/lib/investors/access";
-import { buildInvestorWhere } from "@/lib/investors/list-filters";
+import { buildInvestorWhere, hidesExitedClients } from "@/lib/investors/list-filters";
 import { can } from "@/lib/auth/rbac";
 import { d, dIst, userName } from "../helpers";
 import type { ExportModule } from "../types";
@@ -26,7 +26,8 @@ export const clientsExport: ExportModule = {
   async where(tx, session, params) {
     requireInvestorView(session);
     const sp: Record<string, string> = Object.fromEntries(params);
-    const filters = buildInvestorWhere(sp, session.userId);
+    // Clients who left are left out exactly when the list hides them.
+    const filters = buildInvestorWhere(hidesExitedClients(sp) ? { ...sp, live: "1" } : sp, session.userId);
     const scope = await investorScopeCondition(tx, session);
     return [
       sql`${investors.tenantId} = ${session.tenantId}::uuid`,

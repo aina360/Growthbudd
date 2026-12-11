@@ -49,6 +49,19 @@ describe("export column masks", () => {
   });
 });
 
+describe("clients who left", () => {
+  it("are hidden by the list and its export under the same conditions", async () => {
+    const { hidesExitedClients } = await import("@/lib/investors/list-filters");
+    const af = JSON.stringify({ type: "group", op: "AND", children: [{ type: "predicate", field: { kind: "attr", path: "status" }, op: "in", value: ["closed"] }] });
+    expect(hidesExitedClients({})).toBe(true);
+    expect(hidesExitedClients({ segment: "HNI" })).toBe(true);
+    expect(hidesExitedClients({ exited: "1" })).toBe(false);
+    expect(hidesExitedClients({ status: "closed" })).toBe(false);
+    expect(hidesExitedClients({ q: "shah" })).toBe(false);
+    expect(hidesExitedClients({ af })).toBe(false);
+  });
+});
+
 describe.skipIf(!TEST_DB)("exports keep to what the list shows (behavioral)", () => {
   const ROLLBACK = new Error("rollback");
   let finish: () => void = () => {};
@@ -60,7 +73,7 @@ describe.skipIf(!TEST_DB)("exports keep to what the list shows (behavioral)", ()
   const T = randomUUID(), BR1 = randomUUID(), BR2 = randomUUID();
   const me = randomUUID(), other = randomUUID(), boss = randomUUID(), head = randomUUID();
   // Mine, a colleague's, mine but left, mine but in the Trash.
-  const A = randomUUID(), B = randomUUID(), TRASH = randomUUID();
+  const A = randomUUID(), B = randomUUID(), LEFT = randomUUID(), TRASH = randomUUID();
   const LA = randomUUID(), LB = randomUUID();
 
   const base = { tenantId: T, email: "t@example.test", name: "Test" };
@@ -124,6 +137,7 @@ describe.skipIf(!TEST_DB)("exports keep to what the list shows (behavioral)", ()
     for (const [id, n] of [[me, "Me"], [other, "Other"], [boss, "Boss"], [head, "Head"]]) await ins("users", { id, name: n, email: `${id}@example.test` });
     await ins("investors", { id: A, name: "Mine", rm_id: me, branch_id: BR1, status: "active", phone: "9000000001" });
     await ins("investors", { id: B, name: "Theirs", rm_id: other, branch_id: BR2, status: "active", phone: "9000000002" });
+    await ins("investors", { id: LEFT, name: "Left", rm_id: me, branch_id: BR1, status: "exited" });
     await ins("investors", { id: TRASH, name: "Trashed", rm_id: me, branch_id: BR1, status: "active", deleted_at: new Date().toISOString() });
     await ins("leads", { id: LA, name: "My lead", owner_id: me });
     await ins("leads", { id: LB, name: "Their lead", owner_id: other });
@@ -131,8 +145,9 @@ describe.skipIf(!TEST_DB)("exports keep to what the list shows (behavioral)", ()
 
   afterAll(async () => { finish(); await txDone; });
 
-  it("clients: own clients only", async () => {
+  it("clients: own clients, and a client who left only when asked", async () => {
     expect(await got("clients", rm, "investors.name")).toEqual(["Mine"]);
+    expect(await got("clients", rm, "investors.name", "exited=1")).toEqual(["Left", "Mine"]);
     expect(await got("clients", owner, "investors.name")).toEqual(["Mine", "Theirs"]);
   });
 

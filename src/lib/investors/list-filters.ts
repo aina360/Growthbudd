@@ -17,7 +17,7 @@ import { aliveClient, cleanIds, textList, uuidList } from "@/lib/metrics/scope";
 import { missingDataSql, reviewOverdueSql } from "@/lib/metrics/attention";
 import { investorFieldFilterConds } from "@/lib/investors/field-filters";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql, panAadhaarGapSql } from "@/lib/investors/type-rules";
-import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 
 export type InvestorListParams = Record<string, string | undefined>;
@@ -32,6 +32,17 @@ function rupees(v: string | undefined): number | null {
   if (v == null || v.trim() === "") return null;
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 && n <= 1e13 ? n : null;
+}
+
+/**
+ * Does the Clients list leave out the clients who left? A client who left is
+ * marked Exited / Closed, not deleted (lib/investors/client-return.ts), and the
+ * list hides them unless asked (?exited=1), a status is picked, or someone
+ * searches for them by name. The page and its exports pass `live: "1"` when so.
+ */
+export function hidesExitedClients(sp: InvestorListParams): boolean {
+  return !csv(sp.status).length && !(sp.q ?? "").trim() && sp.exited !== "1"
+    && !filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
 }
 
 /**

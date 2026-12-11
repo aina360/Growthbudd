@@ -21,7 +21,7 @@ import { Users } from "lucide-react";
 import { InvestorsKanban, type InvestorRow } from "@/components/investors/InvestorsKanban";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { loadTenantLicense } from "@/lib/auth/license";
-import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
+import { legacyFilterHref } from "@/lib/filter/url-ast";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { dormancyDays, type HealthBand } from "@/lib/investors/health";
 import { InvestorsTable, type InvestorTableRow } from "@/components/investors/InvestorsTable";
@@ -30,7 +30,7 @@ import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedExtraKeys, investorExtraOptions, loadInvestorExtra } from "@/lib/list-columns/investor-fields";
 import { InvestorSortSelect } from "@/components/investors/InvestorSortSelect";
-import { buildInvestorWhere } from "@/lib/investors/list-filters";
+import { buildInvestorWhere, hidesExitedClients } from "@/lib/investors/list-filters";
 import { investorFieldFilterDefs, loadInvestorFilterOptions, type InvestorCustomFieldDef } from "@/lib/investors/field-filters";
 import { Pager } from "@/components/common/Pager";
 import { countPossibleDuplicates } from "@/lib/investors/duplicates";
@@ -133,10 +133,8 @@ export default async function InvestorsPage({
   // "no clients yet".
   const filtering = Object.entries(sp).some(([k, v]) => !!v && !["view", "sort", "dir", "page"].includes(k));
   const view = sp.view === "kanban" ? "kanban" : "table";
-  // A client who left is marked Exited / Closed, not deleted
-  // (lib/investors/client-return.ts). The list leaves them out unless asked
-  // (?exited=1), a status is picked, or someone searches for them by name.
-  const hideExited = !status.length && !q && sp.exited !== "1" && !filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
+  // Clients who left are kept out unless asked for (shared with the exports).
+  const hideExited = hidesExitedClients(sp);
   const userId = session.userId;
   // Only firm-wide viewers (owner / branch_head) get the "RM" book-slice filter.
   // Client data is capability-gated: marketing / team members with no
