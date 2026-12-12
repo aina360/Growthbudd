@@ -21,7 +21,7 @@
 import { LEAD_STAGE, RISK_BAND, TASK_STATUS, leadSource } from "@/lib/imports/zoho/modules";
 import { reviewFrequencyFromZoho } from "@/lib/imports/zoho/contacts";
 import { classifyAssetClass } from "@/lib/business/asset-class";
-import { categoryOfType } from "@/lib/tasks/request-types";
+import { REQUEST_TYPE_BY_KEY, categoryOfType } from "@/lib/tasks/request-types";
 import type { ZohoRecord } from "./api";
 import { isBlank, longText, mmss, norm, pick, splitName, text, zDate, zDateTime, zNum } from "./values";
 
@@ -429,6 +429,10 @@ const REQUEST_TO_ZOHO: Record<string, string> = {
   account_statement: "Account Statement",
   onboarding: "UCC/IIN",
   minor_to_major: "MINOR TO MAJOR.",
+  // A firm's own requests go by their label (lineRequest); these two are spelt differently in Zoho.
+  nf_pan_aadhaar: "Pan & Adhar Linking",
+  nf_physical_kyc: "physical kyc",
+  service_other: "Other",
   transmission: "Transmission",
   arn_change: "Broker Code Change",
   ins_quote: "Quotation",
@@ -457,7 +461,8 @@ function lineRequest(l: RequestLike): string | undefined {
   if (k === "kyc_renewal") return l.mode === "physical" ? "physical kyc" : "KYC & KRA";
   // An e-mandate is "- NSE" or "- MFU" in Zoho, which Aina does not ask.
   if (MANDATES.includes(k)) return l.mode === "offline" || l.mode === "physical" ? "Physical Mandate" : undefined;
-  return REQUEST_TO_ZOHO[k];
+  const own = REQUEST_TYPE_BY_KEY[k];
+  return REQUEST_TO_ZOHO[k] ?? (own?.own ? pick(REQUEST_FOR, own.label) : undefined);
 }
 
 /**

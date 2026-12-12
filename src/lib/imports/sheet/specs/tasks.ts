@@ -13,7 +13,7 @@ const BASE_TYPES = [
 
 export const TASK_TYPE_OPTIONS = [
   ...BASE_TYPES,
-  ...REQUEST_TYPES.filter((r) => !BASE_TYPES.some((b) => b.value === r.key)).map((r) => ({ value: r.key, label: r.label })),
+  ...REQUEST_TYPES.filter((r) => !r.own && !BASE_TYPES.some((b) => b.value === r.key)).map((r) => ({ value: r.key, label: r.label })),
 ];
 
 export const TASK_DEPARTMENTS = [

@@ -15,6 +15,7 @@
 
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { ThemeSelect } from "@/components/ui/ThemeSelect";
+import { Select } from "@/components/ui/Select";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
@@ -97,6 +98,7 @@ export function RequestTable({
   redemptionRoute = false,
   more = false,
   sipStartDate = false,
+  ownList = false,
 }: {
   /** The firm's moreServiceTypes flag. */
   more?: boolean;
@@ -110,12 +112,15 @@ export function RequestTable({
   redemptionRoute?: boolean;
   /** The firm's `sipStartDate` flag: a SIP registration row asks its start date. */
   sipStartDate?: boolean;
+  /** The firm's `ownServiceList` flag: its own non-financial list, searchable. */
+  ownList?: boolean;
 }) {
   const family = members.length > 1;
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const options = requestTypesFor(category, more);
+  const options = requestTypesFor(category, more, ownList);
+  const searchable = ownList && category === "non_financial";
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
@@ -226,14 +231,26 @@ export function RequestTable({
                     </td>
                   )}
                   <td className="px-2 py-1.5">
-                    <ThemeSelect value={l.requestKey} onChange={(v) => changeRequest(i, v)} className={CELL} aria-label={`Row ${i + 1} request`}>
-                      <option value="">Select…</option>
-                      {options.map((r) => (
-                        <option key={r.key} value={r.key}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </ThemeSelect>
+                    {searchable ? (
+                      <Select
+                        size="sm"
+                        searchable
+                        searchPlaceholder="Search requests…"
+                        value={l.requestKey}
+                        onChange={(v) => changeRequest(i, v)}
+                        options={options.map((r) => ({ value: r.key, label: r.label }))}
+                        ariaLabel={`Row ${i + 1} request`}
+                      />
+                    ) : (
+                      <ThemeSelect value={l.requestKey} onChange={(v) => changeRequest(i, v)} className={CELL} aria-label={`Row ${i + 1} request`}>
+                        <option value="">Select…</option>
+                        {options.map((r) => (
+                          <option key={r.key} value={r.key}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </ThemeSelect>
+                    )}
                   </td>
                   {show.insuranceType && <td className="px-2 py-1.5">
                     {asksInsuranceType(l.requestKey) ? (

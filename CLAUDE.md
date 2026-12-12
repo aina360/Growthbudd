@@ -850,6 +850,10 @@ SIP registration row its own date column, stored as `meta.request.lines[].startD
 the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
 0345): a task's date carries to the entry it books, and `registerEntrySips` uses it as the SIP's start (and first debit),
 else the business date as before. RTA matching still waits from the business date; Zoho write-back does not read it.
+**Own non-financial list** (2026-12-12, We Care): firm switch `ownServiceList` (migration 0346) replaces the Non-financial
+request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a searchable dropdown. Its new types are
+`own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
+their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
 
 ## Redemption task — Online / Offline (one firm only)
 
