@@ -17,13 +17,19 @@ import { Pager } from "@/components/common/Pager";
 import { ModuleTabs, SIP_TABS } from "@/components/common/ModuleTabs";
 import { sipNextDue, indiaToday } from "@/lib/sips/next-due";
 import { clientWhere, sipMonthlySql, textList, type MetricScope } from "@/lib/metrics";
-import { visibleClientSql } from "@/lib/transactions/client-scope";
 import { loadSipReconciliation, reconciliationNotes, type SipReconciliation } from "@/lib/metrics/sip-reconcile";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedSipExtraKeys, loadSipExtra, sipExtraOptions } from "@/lib/list-columns/sip-fields";
+import { visibleClientExists, visibleClientSql } from "@/lib/transactions/client-scope";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { SIP_BOOK_REJECTIONS_FLAG, loadBookRejections, type BookRejection } from "@/lib/sip-rejections/book";
+import { SipBookRejections } from "@/components/sips/SipBookRejections";
 
 const SIPS_COLUMNS = [
   { key: "investor", label: "Investor", required: true },
@@ -126,6 +132,7 @@ export default async function SipsPage({
   const license = await loadTenantLicense(session.tenantId, session.roles);
   const systematicSheet = license.featureFlags?.systematicSheet === true;
   const systematicRecon = license.featureFlags?.systematicRecon === true;
+  const showRejections = license.featureFlags?.[SIP_BOOK_REJECTIONS_FLAG] === true;
   const extraOptions = sipExtraOptions((f) => isFieldAllowed(license, "investor", f));
   const extraAllowed = allowedSipExtraKeys(extraOptions);
   const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
@@ -186,7 +193,18 @@ export default async function SipsPage({
     // falls in a 30-day bucket (lib/metrics/compliance.ts getExpiryPipeline).
     const endDr = dateRangeCond(sp, "end", "sips.end_date");
     if (endDr) conds.push(endDr);
+    // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+    // number of catalog-field conditions, AND/OR'd together.
+    const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "sip", sips.id));
     const where = conds.length ? and(...conds) : undefined;
+
+    // Advanced filter pick-lists over the SIPs this viewer may see (own-book
+    // slice + client visibility), not narrowed by the filters applied.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "sip", "sips",
+      sql`sips.tenant_id = ${session.tenantId}::uuid${seesAll ? sql`` : sql` AND (sips.rm_id = ${session.userId}::uuid OR sips.investor_id IN (SELECT investors.id FROM investors WHERE investors.rm_id = ${session.userId}::uuid))`} AND ${await visibleClientExists(tx, session, sql.raw("sips.investor_id"))}`,
+    );
 
     const rowsQuery = tx
       .select({
@@ -230,8 +248,14 @@ export default async function SipsPage({
       }
     }
 
+    // Bounced instalments beside the book (flag sipBookRejections), for the clients this viewer sees.
+    const rejections: BookRejection[] = showRejections
+      ? await loadBookRejections(tx, session.tenantId, sql`${await visibleClientSql(tx, session, "i")}${seesAll ? sql`` : sql` AND i.rm_id = ${session.userId}::uuid`}`)
+      : [];
+
     return {
       recon,
+      rejections,
       extraValues,
       activeSips: Number(s.active_sips),
       activeAmount: Number(s.active_amount),
@@ -241,6 +265,7 @@ export default async function SipsPage({
       expiringSoon: Number(s.expiring_soon),
       rows,
       filteredTotal: Number(cnt[0]?.c ?? 0),
+      advancedOptions,
     };
   });
 
@@ -252,6 +277,9 @@ export default async function SipsPage({
     ["investor"],
     [],
   );
+  // The latest bounce of each SIP in the list.
+  const rejectionOf = new Map<string, BookRejection>();
+  for (const r of data.rejections) if (r.sipId && !rejectionOf.has(r.sipId)) rejectionOf.set(r.sipId, r);
   const extraLabel = (k: string) => extraOptions.find((o) => o.key === k.slice(EXTRA_PREFIX.length))?.label ?? k.slice(EXTRA_PREFIX.length);
   const lastKey = colOrder[colOrder.length - 1];
   // The first column keeps the table's left gutter, the last its right one.
@@ -298,6 +326,8 @@ export default async function SipsPage({
         <Stat icon={Calendar} label="Expiring (90 days)" value={data.expiringSoon.toLocaleString("en-IN")} hint="Active SIPs whose end date falls in the next 90 days." />
       </div>
 
+      {showRejections && <SipBookRejections rows={data.rejections} />}
+
       {data.recon && <SipReconCard recon={data.recon} book={data.activeAmount} today={today} />}
 
       <CompactFilterBar
@@ -334,6 +364,7 @@ export default async function SipsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="sip" fieldOptions={data.advancedOptions} />
             <ColumnManager moduleKey="sips" columns={SIPS_COLUMNS} extraFields={extraOptions} prefs={colPrefs} pinFirst={["investor"]} />
             <CustomViews
               viewsKey="views:sips"
@@ -486,6 +517,11 @@ export default async function SipsPage({
                           title={sip.remarks}
                         >
                           {sip.remarks.split(" · ").slice(0, 2).join(" · ")}
+                        </div>
+                      )}
+                      {rejectionOf.has(sip.id) && (
+                        <div className="text-2xs mt-1 truncate text-rose-700" title={rejectionOf.get(sip.id)!.reason ?? undefined}>
+                          Rejected {formatDate(new Date(`${rejectionOf.get(sip.id)!.date}T00:00:00`))}
                         </div>
                       )}
                     </td>

@@ -1,0 +1,58 @@
+/**
+ * The Advanced filter's dropdown values (lib/filter/options.ts) must stay cheap
+ * on a big book: on 2026-12-11 a per-row name lookup over We Care's 45,000
+ * tasks outran the database's time limit and took their Tasks page down.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { CATALOGS } from "@/lib/filter/catalog";
+import { loadAdvancedFilterOptions, lookupParts } from "@/lib/filter/options";
+
+const text = (q: any) => new PgDialect().sqlToQuery(q).sql;
+
+describe("names are looked up once per list, never once per row", () => {
+  it("splits a lookup through the row's own id", () => {
+    expect(lookupParts("(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = tk.assignee_id)", "tk")).toEqual({
+      name: "b.name", from: "users u JOIN branches b ON b.id = u.branch_id", key: "u.id", host: "tk.assignee_id",
+    });
+    expect(lookupParts("tk.type", "tk")).toBeNull();
+    expect(lookupParts("(SELECT b.name FROM branches b WHERE b.id = x.branch_id)", "tk")).toBeNull();
+  });
+
+  it("splits every branch and desk name in the catalogs", () => {
+    const missed: string[] = [];
+    for (const [subject, cat] of Object.entries(CATALOGS)) {
+      for (const f of cat.fields) {
+        if ((f.key === "branch_name" || f.key === "desk_name" || f.key === "client_branch" || f.key === "raised_by_branch")
+          && /^\(SELECT/.test(f.sql) && !lookupParts(f.sql, cat.alias)) missed.push(`${subject}.${f.key}`);
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  it("never looks an id up through COALESCE, which row-level security keeps off the index", () => {
+    const bad = Object.entries(CATALOGS).flatMap(([s, c]) => c.fields.filter((f) => /\.id = COALESCE\(/.test(f.sql)).map((f) => `${s}.${f.key}`));
+    expect(bad).toEqual([]);
+  });
+});
+
+describe("a slow or failed dropdown never takes the page down", () => {
+  it("rolls back to before the query and returns the fixed lists", async () => {
+    const ran: string[] = [];
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tx = {
+      execute: async (q: any) => {
+        const s = text(q);
+        ran.push(s);
+        if (/DISTINCT|GROUPING SETS/.test(s)) throw new Error("canceling statement due to statement timeout");
+        return { rows: [{ v: "30s" }] };
+      },
+    };
+    const out = await loadAdvancedFilterOptions(tx, "task", "tasks", sql`tasks.title = 'cap-test'`);
+    quiet.mockRestore();
+    expect(out.status.map((o) => o.value)).toContain("open");
+    expect(out.branch_name).toBeUndefined();
+    expect(ran.filter((s) => s.startsWith("ROLLBACK TO SAVEPOINT")).length).toBe(ran.filter((s) => s.startsWith("SAVEPOINT")).length);
+  });
+});

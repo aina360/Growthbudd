@@ -1,7 +1,8 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { ShieldCheck, AlertTriangle, Plus, ArrowRight, Search, X } from "lucide-react";
+import { ShieldCheck, AlertTriangle, Plus, ArrowRight, Search, X, Link2 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny, can } from "@/lib/auth/rbac";
@@ -24,6 +25,10 @@ import { PdfRow } from "@/components/common/ClickableRow";
 import { riskProfileBaseSql } from "@/lib/metrics/risk";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +85,9 @@ export default async function RiskProfilesPage({
   // Search by client name (or PAN). Narrows the tab counts as well as the list,
   // so the tabs show where a searched client sits.
   const q = (sp.q ?? "").trim().slice(0, 80);
+  // The Advanced filter narrows the tab counts too, exactly as the search does.
+  const af = sp[ADVANCED_FILTER_PARAM] ?? "";
+  const advancedFilter = decodeAdvancedFilter(af);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // The clients the page lists — active clients of this firm, an RM's own
@@ -92,9 +100,10 @@ export default async function RiskProfilesPage({
     });
     // Plus the shared client data scope (branch / own book).
     const base = sql`(${baseOnly} AND ${await investorScopeSql(tx, session, "i")})`;
-    const search = q
-      ? sql`(i.name ILIKE ${`%${q}%`} OR i.pan ILIKE ${`%${q.toUpperCase()}%`})`
-      : sql`TRUE`;
+    const search = sql.join([
+      q ? sql`(i.name ILIKE ${`%${q}%`} OR i.pan ILIKE ${`%${q.toUpperCase()}%`})` : sql`TRUE`,
+      ...(advancedFilter ? [astExistsCondition(advancedFilter, "investor", sql`i.id`)] : []),
+    ], sql` AND `);
     // Tab counts — one aggregate over the active book. The buckets are
     // mutually exclusive, so the tabs add up to the book.
     const stats = await tx.execute(sql`
@@ -108,6 +117,12 @@ export default async function RiskProfilesPage({
     `);
     const s = (stats.rows[0] ?? {}) as Partial<Record<RiskBucket, number>>;
     const counts = Object.fromEntries(RISK_BUCKETS.map((b) => [b.key, Number(s[b.key] ?? 0)])) as Record<RiskBucket, number>;
+
+    // "Send to all not profiled" emails the whole bucket, so its count ignores
+    // the search and the filter.
+    const notProfiledAll = q || advancedFilter
+      ? Number(((await tx.execute(sql`SELECT COUNT(*)::int AS c FROM investors i WHERE ${base} AND ${riskBucketSql("not_profiled")}`)).rows[0] as any)?.c ?? 0)
+      : counts.not_profiled;
 
     const predicate = combined
       ? sql`(${sql.join(filters.map((f) => riskBucketSql(f)), sql` OR `)})`
@@ -146,7 +161,9 @@ export default async function RiskProfilesPage({
     `);
 
     return {
+      advancedOptions: await loadAdvancedFilterOptions(tx, "investor", "i", base),
       counts,
+      notProfiledAll,
       // The raw PAN column never leaves the server: it can hold an import key
       // (MINOR:<guardian PAN>:<NAME>, NOPAN:…), and a real PAN goes out masked.
       rows: (rows.rows as any[]).map(({ pan, ...r }) => ({
@@ -161,10 +178,18 @@ export default async function RiskProfilesPage({
     };
   });
 
+  // No tab was chosen and the filter matches nobody on the opening one: go to
+  // the first tab that holds its matches.
+  if (advancedFilter && !sp.filter && data.counts[filter] === 0) {
+    const tab = RISK_BUCKETS.find((b) => data.counts[b.key] > 0);
+    if (tab) redirect(`/dashboard/risk-profiles?${new URLSearchParams({ ...(sp as Record<string, string>), filter: tab.key })}`);
+  }
+
   const tabHref = (key: RiskBucket) => {
     const p = new URLSearchParams();
-    if (key !== "not_profiled") p.set("filter", key);
+    if (key !== "not_profiled" || af) p.set("filter", key);
     if (q) p.set("q", q);
+    if (af) p.set(ADVANCED_FILTER_PARAM, af);
     const qs = p.toString();
     return qs ? `/dashboard/risk-profiles?${qs}` : "/dashboard/risk-profiles";
   };
@@ -175,6 +200,11 @@ export default async function RiskProfilesPage({
           <ExportButton module="risk-profiles" />
           {canManage && <BulkAssignByAge initialBands={data.bands} />}
           {canManage && <UploadRiskProfileButton />}
+          {canManage && (
+            <Link href="/dashboard/risk-profiles/general-link" className="btn-secondary">
+              <Link2 className="size-4" /> General link
+            </Link>
+          )}
           <Link href="/dashboard/risk-profiles/new" className="btn-primary">
             <Plus className="size-4" /> New Risk Profile
           </Link>
@@ -184,6 +214,7 @@ export default async function RiskProfilesPage({
       <div className="flex flex-wrap items-center gap-1.5">
         <form action="/dashboard/risk-profiles" className="relative mr-2" role="search">
           {sp.filter && <input type="hidden" name="filter" value={sp.filter} />}
+          {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
           <Search className="size-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             name="q"
@@ -194,7 +225,7 @@ export default async function RiskProfilesPage({
           />
           {q && (
             <Link
-              href={sp.filter ? `/dashboard/risk-profiles?filter=${encodeURIComponent(sp.filter)}` : "/dashboard/risk-profiles"}
+              href={`/dashboard/risk-profiles?${new URLSearchParams({ ...(sp.filter && { filter: sp.filter }), ...(af && { [ADVANCED_FILTER_PARAM]: af }) })}`}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label="Clear search"
               title="Clear search"
@@ -203,6 +234,7 @@ export default async function RiskProfilesPage({
             </Link>
           )}
         </form>
+        <div className="mr-2"><AdvancedFilterButton subject="investor" fieldOptions={data.advancedOptions} /></div>
         {RISK_BUCKETS.map((f) => {
           const active = !combined && f.key === filter;
           return (
@@ -225,16 +257,16 @@ export default async function RiskProfilesPage({
 
       {/* Table */}
       {/* Keyed on tab + page: a selection never carries over to rows you can't see. */}
-      <RiskSelectionProvider key={`${filter}:${page}:${q}`} pageIds={data.rows.map((r: any) => String(r.id))}>
+      <RiskSelectionProvider key={`${filter}:${page}:${q}:${af}`} pageIds={data.rows.map((r: any) => String(r.id))}>
       <div className="card-surface">
         <div className="border-b border-border px-4 py-2.5 font-semibold flex items-center justify-between">
           <span>{combined
             ? filters.map((k) => RISK_BUCKETS.find((f) => f.key === k)?.label).join(" + ")
             : RISK_BUCKETS.find((f) => f.key === filter)?.label} ({data.filterTotal.toLocaleString("en-IN")})</span>
         </div>
-        {canManage && <RiskBulkBar notProfiledCount={data.counts.not_profiled} />}
+        {canManage && <RiskBulkBar notProfiledCount={data.notProfiledAll} />}
         {data.rows.length === 0 ? (
-          <InlineEmpty message={q ? `No client matching “${q}” in this list.` : EMPTY[filter]} />
+          <InlineEmpty message={q ? `No client matching “${q}” in this list.` : advancedFilter ? "No client matches the filter in this list." : EMPTY[filter]} />
         ) : (
           <>
             <div className="table-scroll">

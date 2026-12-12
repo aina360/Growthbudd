@@ -23,6 +23,7 @@
  */
 
 import type { HealthBand } from "@/lib/investors/health";
+import { isKycDone } from "@/lib/kyc/status";
 import { canNominate, type ClientTypeDetails } from "@/lib/investors/client-types";
 
 export type FamilyForHealth = {
@@ -203,7 +204,7 @@ export function familyHealth(
   // Nominee coverage counts only members who nominate (individuals).
   const nominating = live.filter(nominationApplies);
   const withNominee = nominating.filter((m) => !nomineeGap(m)).length;
-  const withKyc = live.filter((m) => m.kycStatus === "verified").length;
+  const withKyc = live.filter((m) => isKycDone(m.kycStatus)).length;
   const withRp = live.filter((m) => m.riskProfile && m.riskProfileSignedAt).length;
 
   const nomineePct = nominating.length > 0 ? (withNominee / nominating.length) * 100 : 100;
@@ -343,7 +344,7 @@ export function familyMissingChecklist(
     if (nomineeGap(m)) {
       items.push({ key: `nominee-${m.id}`, label: `Add a nominee for ${who}`, severity: "high", action: { href: `/dashboard/investors/${m.id}#rel-nominees`, label: "Open" } });
     }
-    if (m.kycStatus !== "verified") {
+    if (!isKycDone(m.kycStatus)) {
       items.push({ key: `kyc-${m.id}`, label: `KYC ${m.kycStatus ? m.kycStatus.replace(/_/g, " ") : "not recorded"} for ${who}`, severity: "high", action: { href: `/dashboard/investors/${m.id}`, label: "Open" } });
     }
     if (!m.riskProfile || !m.riskProfileSignedAt) {

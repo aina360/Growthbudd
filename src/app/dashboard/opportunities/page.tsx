@@ -16,13 +16,15 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireInvestorView } from "@/lib/investors/access";
 import { canWorkOpportunities } from "@/lib/opportunities/access";
-import { BOARD_COLUMNS, boardColumns, loadBoardKpis, loadBoardOwnerCounts, loadBoardRows, type BoardFilters } from "@/lib/opportunities/board";
+import { BOARD_COLUMNS, boardColumns, loadBoardAdvancedOptions, loadBoardKpis, loadBoardOwnerCounts, loadBoardRows, type BoardFilters } from "@/lib/opportunities/board";
 import { opportunityChipHref, opportunityTeamStripEnabled } from "@/lib/opportunities/team-strip";
 import { teamChips, type TeamPerson } from "@/lib/team-strip";
 import { TeamStrip } from "@/components/common/TeamStrip";
 import { columnsFor } from "@/lib/opportunities/board-columns";
 import { INSURANCE_JOURNEYS_FLAG } from "@/lib/opportunities/stages";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { OPPORTUNITY_PRODUCTS } from "@/lib/opportunities/products";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
@@ -59,13 +61,17 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
     closedTo: sp.closed_to,
     rm: csv(sp.rm),
     branch: csv(sp.branch),
+    // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+    advanced: decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]),
   };
   const canWork = canWorkOpportunities(session);
   // "By team member" — the Owner / Admin of a firm with the switch.
   const showTeam = await opportunityTeamStripEnabled(session);
 
   const data = await withTenant(session.tenantId, async (tx) => {
-    const [rows, kpis] = await Promise.all([loadBoardRows(tx, session, filters), loadBoardKpis(tx, session)]);
+    const [rows, kpis, advancedOptions] = await Promise.all([
+      loadBoardRows(tx, session, filters), loadBoardKpis(tx, session), loadBoardAdvancedOptions(tx, session),
+    ]);
     const owners = (await tx.execute(sql`
       SELECT DISTINCT u.id, u.name FROM client_opportunities o JOIN users u ON u.id = o.owner_id
        WHERE o.tenant_id = ${session.tenantId}::uuid ORDER BY u.name
@@ -82,7 +88,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
         await loadBoardOwnerCounts(tx, session, filters),
       );
     }
-    return { rows, kpis, owners, team };
+    return { rows, kpis, owners, team, advancedOptions };
   }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
 
   const { rows, kpis } = data;
@@ -159,6 +165,8 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
                 dateRangeFilter("created", "Opened"),
               ]}
               rightSlot={
+                <div className="flex items-center gap-2">
+                <AdvancedFilterButton subject="opportunity" fieldOptions={data.advancedOptions} />
                 <nav className="dash-seg" aria-label="View">
                   <Link href={href({ view: null })} aria-current={view === "board" ? "page" : undefined}>
                     <LayoutGrid className="size-3.5" aria-hidden /> Board
@@ -167,6 +175,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
                     <List className="size-3.5" aria-hidden /> List
                   </Link>
                 </nav>
+                </div>
               }
             />
           </div>

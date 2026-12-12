@@ -31,6 +31,10 @@ import { allowedProposalExtraKeys, loadProposalExtra, proposalExtraOptions } fro
 import { Pager } from "@/components/common/Pager";
 import { ProposalsBulkTable } from "@/components/proposals/ProposalsBulkTable";
 import { ProposalsBoard, boardTotals, type BoardRow } from "@/components/proposals/ProposalsBoard";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const PROPOSALS_COLUMNS = [
   { key: "number", label: "Proposal number", required: true },
@@ -95,14 +99,18 @@ export default async function ProposalsPage({
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   // A tab picks the statuses, unless an explicit ?status= (an old link or a
   // saved view) already did — then no tab is highlighted.
+  // An Advanced filter on Status spans every tab until one is picked.
+  const statusAsked = filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
   const tab: TabKey | null = statusFilter.length
     ? null
-    : (TABS.find((t) => t.key === sp.tab)?.key ?? "draft");
+    : (TABS.find((t) => t.key === sp.tab)?.key ?? (statusAsked ? null : "draft"));
   // Board: the whole pipeline at once, so it ignores the tab (not ?status=).
   const view: "list" | "board" = sp.view === "board" ? "board" : "list";
   const canRenew = can(session.roles, "proposal.write", session.permissions);
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
   const riskFilter = (sp.risk ?? "").split(",").filter(Boolean);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
   const PAGE_SIZE = 50;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // Sort — by created date or investment amount, ascending or descending.
@@ -146,6 +154,7 @@ export default async function ProposalsPage({
     }
     const dr = dateRangeCond(sp, "created", "p.created_at");
     if (dr) filters.push(dr);
+    if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "proposal", sql`p.id`));
     // Tab counts are taken over every other filter, before the tab narrows.
     const countWhere = sql` WHERE ${sql.join(filters, sql` AND `)}`;
     if (statusFilter.length) {
@@ -229,7 +238,13 @@ export default async function ProposalsPage({
     const extraValues = view === "board"
       ? {}
       : await loadProposalExtra(tx, pageRows.map((r) => String(r.id)), extraKeys, allowedProposalExtraKeys(extraOptions));
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "proposal", "p",
+      sql`p.tenant_id = ${session.tenantId}::uuid AND ${CURRENT} AND ${scope}`,
+      ["proposal_number"],
+    );
     return {
+      advancedOptions,
       board,
       extraValues,
       rows: pageRows,
@@ -253,12 +268,12 @@ export default async function ProposalsPage({
   const tabHref = (key: TabKey) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (v && k !== "tab" && k !== "status" && k !== "page") p.set(k, v);
-    if (key !== "draft") p.set("tab", key);
+    if (key !== "draft" || statusAsked) p.set("tab", key);
     const qs = p.toString();
     return qs ? `/dashboard/proposals?${qs}` : "/dashboard/proposals";
   };
   const anyProposal = TABS.some((t) => Number(data.counts[t.key] ?? 0) > 0);
-  const hasFilters = !!q || statusFilter.length > 0 || typeFilter.length > 0 || riskFilter.length > 0
+  const hasFilters = !!q || statusFilter.length > 0 || typeFilter.length > 0 || riskFilter.length > 0 || !!advancedFilter
     || !!dateRangeCond(sp, "created", "p.created_at");
   const tabLabel = tab ? TABS.find((t) => t.key === tab)!.label.toLowerCase() : null;
   const viewHref = (v: "list" | "board") => {
@@ -369,6 +384,7 @@ export default async function ProposalsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="proposal" fieldOptions={data.advancedOptions} />
             {view === "list" && <ColumnManager moduleKey="proposals" columns={PROPOSALS_COLUMNS} version={COLUMNS_VERSION} extraFields={extraOptions} prefs={colPrefs} pinFirst={["number"]} pinLast={["actions"]} />}
             <CustomViews
               viewsKey="views:proposals"

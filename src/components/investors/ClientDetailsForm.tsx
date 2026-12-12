@@ -92,7 +92,7 @@ const REVIEW_LABEL: Record<string, string> = {
 };
 
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const KYC_STATUSES = ["pending", "registered", "verified", "hold", "rejected", "expired", "re_kyc_required"];
+const KYC_STATUSES = ["pending", "registered", "verified", "validated", "hold", "rejected", "expired", "re_kyc_required"];
 const MANDATE_STATUSES = ["none", "pending", "active", "expired", "rejected", "cancelled"];
 const CLIENT_STATUSES = ["active", "dormant", "inactive", "redemption_risk", "closed", "exited"];
 

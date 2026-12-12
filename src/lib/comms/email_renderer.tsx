@@ -240,7 +240,7 @@ function ComplianceFooter({ tokens }: { tokens: Record<string, string> }) {
   );
 }
 
-export function renderEmailTemplate(body: EmailTemplateBody, tokens: Record<string, string>): string {
+export async function renderEmailTemplate(body: EmailTemplateBody, tokens: Record<string, string>): Promise<string> {
   // ── NEW: Designer-mode bodies (block UI / raw HTML mode) ─────────────────
   // Detected by the presence of `mode` field. Routes through the new renderer
   // in src/lib/email-designer/render.ts.
@@ -301,11 +301,11 @@ export function renderEmailTemplate(body: EmailTemplateBody, tokens: Record<stri
     </Html>
   );
 
-  // @react-email/render returns Promise in newer versions; cast for compatibility
-  const html = render(element) as unknown as string | Promise<string>;
-  if (typeof html === "string") return html;
-  // Shouldn't happen in our usage (we call sync) — fall back to empty if Promise
-  return "";
+  // @react-email/render v2 is asynchronous: it returns a Promise. The old code
+  // called it synchronously and fell back to "" for a Promise, so every mail in
+  // the older block format (the vendor starters — birthday wish, premium
+  // renewal …) was sent, and previewed, EMPTY. Await it.
+  return (await render(element)) as string;
 }
 
 /**

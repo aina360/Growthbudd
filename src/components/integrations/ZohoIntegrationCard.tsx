@@ -8,6 +8,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { SelectField } from "@/components/ui/SelectField";
 import { NavButton } from "@/components/common/SecureLinkButtons";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
+import { ZohoWritebackPanel } from "./ZohoWritebackPanel";
 
 const DATA_CENTERS = [
   { value: "in", label: "India (zoho.in)" },
@@ -45,6 +46,7 @@ type Status = {
   dataCenter: string | null;
   grantedBy: string | null;
   clientIdHint: string | null;
+  writeback?: boolean;
   counts: { synced: number; error: number; pending: number };
 };
 
@@ -165,7 +167,7 @@ export function ZohoIntegrationCard() {
       </div>
 
       {/* What syncs + Zoho-side setup */}
-      <details className="text-xs border border-border rounded-lg bg-secondary/30">
+      {!loading && !status?.writeback && <details className="text-xs border border-border rounded-lg bg-secondary/30">
         <summary className="cursor-pointer select-none px-3 py-2 font-medium text-muted-foreground">
           Synced modules ({SYNCED_MODULES.length}) &amp; Zoho setup
         </summary>
@@ -191,16 +193,16 @@ export function ZohoIntegrationCard() {
             ))}
           </ul>
         </div>
-      </details>
+      </details>}
 
       {/* Connected — show counts + controls */}
       {!loading && status?.connected && (
         <>
-          <div className="grid grid-cols-3 gap-2 text-center">
+          {!status.writeback && <div className="grid grid-cols-3 gap-2 text-center">
             <Stat label="Synced" value={status.counts.synced} tone="emerald" />
             <Stat label="Failed" value={status.counts.error} tone={status.counts.error ? "rose" : "slate"} />
             <Stat label="Pending" value={status.counts.pending} tone="slate" />
-          </div>
+          </div>}
           <div className="flex items-center gap-2 flex-wrap">
             <button onClick={disconnect} disabled={busy} className="btn-secondary text-xs disabled:opacity-60">
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : null} Disconnect
@@ -289,12 +291,12 @@ export function ZohoIntegrationCard() {
             />
           </div>
 
-          <div className="text-2xs text-muted-foreground leading-relaxed rounded-lg border border-border bg-secondary/40 px-3 py-2 inline-flex items-start gap-2">
+          {!status?.writeback && <div className="text-2xs text-muted-foreground leading-relaxed rounded-lg border border-border bg-secondary/40 px-3 py-2 inline-flex items-start gap-2">
             <AlertCircle className="size-3.5 mt-0.5 shrink-0" />
             In Zoho, add a single-line custom field named <code className="px-1 rounded bg-secondary">Aina_Record_ID</code> to
             every synced module — see the <strong>Synced modules</strong> list above. That&rsquo;s what stops the sync from
             creating duplicates.
-          </div>
+          </div>}
 
           <div className="flex items-center gap-2">
             <button type="submit" disabled={saving} className="btn-primary text-xs disabled:opacity-60">
@@ -308,6 +310,8 @@ export function ZohoIntegrationCard() {
           </div>
         </form>
       )}
+
+      {!loading && status?.writeback && <ZohoWritebackPanel connected={!!status.connected} />}
     </div>
   );
 }

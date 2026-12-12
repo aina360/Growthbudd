@@ -19,9 +19,11 @@ import { dateRangeCond } from "@/lib/filters/date-range";
 import { ATTENDANCE_STATUS_LABELS } from "@/lib/attendance/policy";
 import { LEAVE_TYPE_LABELS, LEAVE_DURATION_LABELS, LEAVE_STATUS_LABELS } from "@/lib/leave/policy";
 import { planSql, coarseSql } from "@/lib/schemes/classify";
-import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { schemeRulesMasterSql } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 import { d, dIst, dt, userName, inFilter } from "../helpers";
+import { advancedFilterConds } from "@/lib/filter/embed";
+import { decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import type { ExportModule } from "../types";
 
 /** A code column shown by its label (unknown codes print as stored). */
@@ -70,10 +72,11 @@ export const teamMembersExport: ExportModule = {
     conds.push(...inFilter(params.get("department"), sql`u.department`));
     conds.push(...inFilter(params.get("status"), sql`u.status`));
     // Offboarded people are hidden unless asked for, as on the page.
-    if (!(params.get("offboarded") === "1" || statuses.includes("offboarded"))) conds.push(sql`u.status <> 'offboarded'`);
+    if (!(params.get("offboarded") === "1" || statuses.includes("offboarded") || filterMentions(decodeAdvancedFilter(params.get("af")), "status"))) conds.push(sql`u.status <> 'offboarded'`);
     if (params.get("incomplete") === "1") {
       conds.push(sql`(u.department IS NULL OR u.reporting_manager_id IS NULL OR u.joining_date IS NULL)`);
     }
+    conds.push(...advancedFilterConds(params, "user", "u.id"));
     return conds;
   },
   orderBy: sql`u.created_at DESC`,
@@ -226,10 +229,11 @@ export const leaveExport: ExportModule = {
     const q = (params.get("q") ?? "").trim();
     if (q) conds.push(sql`u.name ILIKE ${`%${q}%`}`);
     // The list opens on Pending, as the page does.
-    const statuses = (params.get("status") ?? "requested").split(",").filter(Boolean);
+    const statuses = (params.get("status") ?? (filterMentions(decodeAdvancedFilter(params.get("af")), "status") ? "" : "requested")).split(",").filter(Boolean);
     if (statuses.length) conds.push(sql`la.status IN (${sql.join(statuses.map((v) => sql`${v}`), sql`, `)})`);
     conds.push(...inFilter(params.get("type"), sql`la.leave_type`));
     if (params.get("mine") === "1") conds.push(sql`la.employee_user_id = ${session.userId}::uuid`);
+    conds.push(...advancedFilterConds(params, "leave_application", "la.id"));
     return conds;
   },
   orderBy: sql`(la.status = 'requested') DESC, la.from_date DESC`,
@@ -400,10 +404,11 @@ export const schemeMasterExport: ExportModule = {
   from: sql`scheme_master s LEFT JOIN amc_master am ON am.tenant_id = s.tenant_id AND am.code = s.amc_code`,
   async where(_tx, session, params) {
     const conds: SQL[] = [sql`s.tenant_id = ${session.tenantId}::uuid`];
-    const onlyRegularGrowth = await regularGrowthOnly(session);
-    if (onlyRegularGrowth) conds.push(regularGrowthMasterSql("s"));
+    const rules = await schemeRules(session);
+    const ruleSql = schemeRulesMasterSql(rules, "s");
+    if (ruleSql) conds.push(ruleSql);
     // Direct plans are hidden by default: a distributor cannot sell them.
-    if (onlyRegularGrowth || params.get("direct") !== "1") conds.push(sql`${planEff} IS DISTINCT FROM 'direct'`);
+    if (rules.regularGrowth || rules.hideDirect || params.get("direct") !== "1") conds.push(sql`${planEff} IS DISTINCT FROM 'direct'`);
     const q = (params.get("q") ?? "").trim();
     if (q) conds.push(sql`(s.scheme_name ILIKE ${`%${q}%`} OR s.scheme_code ILIKE ${`%${q}%`})`);
     const amc = listParam(params, "amc");
@@ -412,6 +417,7 @@ export const schemeMasterExport: ExportModule = {
     if (coarse.length) conds.push(sql`${coarseEff} IN (${sql.join(coarse.map((v) => sql`${v}`), sql`, `)})`);
     conds.push(...inFilter(params.get("risk"), sql`s.risk_category`));
     if (params.get("shortlisted") === "1") conds.push(sql`s.is_shortlisted = true`);
+    conds.push(...advancedFilterConds(params, "scheme", "s.id"));
     return conds;
   },
   orderBy: sql`s.is_shortlisted DESC NULLS LAST, s.scheme_name ASC`,

@@ -96,9 +96,9 @@ export default async function AutomationRunHistoryPage({
                e.subject_type, e.subject_id, e.executed_at,
                COALESCE(
                  e.error,
-                 (SELECT string_agg((elem->>'type') || ': ' || COALESCE(elem->>'error', elem->>'detail', 'failed'), '; ')
+                 (SELECT string_agg((elem->>'type') || ': ' || COALESCE(elem->>'error', elem->>'detail', elem->>'status'), '; ')
                     FROM jsonb_array_elements(COALESCE(e.instant_outcomes, '[]'::jsonb)) elem
-                   WHERE elem->>'status' = 'failed')
+                   WHERE elem->>'status' IN ('failed', 'skipped'))
                ) AS reason
           FROM workflow_rule_executions e
           LEFT JOIN workflow_rules r ON r.id = e.rule_id AND r.tenant_id = e.tenant_id
@@ -266,7 +266,7 @@ export default async function AutomationRunHistoryPage({
                           <span className={`inline-block text-2xs px-2 py-0.5 rounded-full border ${res.tone}`}>{res.label}</span>
                         </td>
                         <td className="py-2.5 pr-4 text-xs !whitespace-normal max-w-md">
-                          {r.reason ? <span className="text-rose-700">{r.reason}</span> : <span className="text-muted-foreground">—</span>}
+                          {r.reason ? <span className={r.status === "failed" ? "text-rose-700" : "text-amber-800"}>{r.reason}</span> : <span className="text-muted-foreground">—</span>}
                         </td>
                       </tr>
                     );

@@ -23,6 +23,9 @@ import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedTransactionExtraKeys, loadTransactionExtra, transactionExtraOptions } from "@/lib/list-columns/transaction-fields";
 import { Fragment, type ReactNode } from "react";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM } from "@/lib/filter/url-ast";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 
 const TRANSACTIONS_COLUMNS = [
@@ -54,6 +57,7 @@ const TYPE_TONE: Record<string, string> = {
   swp: "bg-teal-50 text-teal-700",
   dividend_payout: "bg-teal-50 text-teal-700",
   dividend_reinvest: "bg-cyan-50 text-cyan-700",
+  opening_balance: "bg-secondary text-muted-foreground",
 };
 
 const TYPE_LABEL: Record<string, string> = {
@@ -68,6 +72,7 @@ const TYPE_LABEL: Record<string, string> = {
   swp: "SWP",
   dividend_payout: "Div Payout",
   dividend_reinvest: "Div Reinvest",
+  opening_balance: "Opening balance",
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -154,9 +159,18 @@ export default async function TransactionsPage({
     // Viewer scope under the data wall: only transactions of clients this
     // viewer may see (the investors table is always joined —
     // transactionFiltersNeedInvestors). Without it, every transaction, as before.
-    const scope = (await dataWallApplies(tx, session)) ? await visibleClientSql(tx, session, "investors") : sql`TRUE`;
+    const walled = await dataWallApplies(tx, session);
+    const scope = walled ? await visibleClientSql(tx, session, "investors") : sql`TRUE`;
     baseConds.push(scope);
     conds.push(scope);
+    // Advanced filter pick-lists: the viewer's transactions (tenant + data
+    // wall), not narrowed by the filters currently applied.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "transaction", "transactions",
+      walled
+        ? sql`transactions.tenant_id = ${session.tenantId}::uuid AND transactions.investor_id IN (SELECT investors.id FROM investors WHERE ${scope})`
+        : sql`transactions.tenant_id = ${session.tenantId}::uuid`,
+    );
     // KPI cards reflect the CURRENT filter selection (period-aware) — picking a
     // date range / type / RM updates the headline totals too, and each card
     // links into the rows behind it.
@@ -226,6 +240,7 @@ export default async function TransactionsPage({
       nextCursor,
       rms: rmRows.rows as any[],
       amcs: amcRows.rows as any[],
+      advancedOptions,
     };
   });
 
@@ -259,7 +274,7 @@ export default async function TransactionsPage({
   // "No transactions yet" only when the book really is empty — not when the
   // filters (or a page past the end) match nothing.
   const filtering =
-    ["q", "date_from", "date_to", "amc", "source", "txtype", "status", "rm", "branch", "segment", "category", "fam", "tag", "src"].some((k) => (sp[k] ?? "").trim() !== "") ||
+    ["q", "date_from", "date_to", "amc", "source", "txtype", "status", "rm", "branch", "segment", "category", "fam", "tag", "src", ADVANCED_FILTER_PARAM].some((k) => (sp[k] ?? "").trim() !== "") ||
     Boolean(sp.cursor);
   const bookEmpty = data.displayRows.length === 0 && !filtering;
 
@@ -446,6 +461,7 @@ export default async function TransactionsPage({
               { value: "stp", label: "STP" },
               { value: "swp", label: "SWP" },
               { value: "dividend", label: "Dividend" },
+              ...(license.featureFlags?.openingBalances === true ? [{ value: "opening_balance", label: "Opening balance" }] : []),
             ],
           },
           {
@@ -466,6 +482,7 @@ export default async function TransactionsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="transaction" fieldOptions={data.advancedOptions} />
             <ColumnManager moduleKey="transactions" columns={TRANSACTIONS_COLUMNS} extraFields={extraOptions} prefs={colPrefs} pinFirst={["date"]} />
             <CustomViews
               viewsKey="views:transactions"

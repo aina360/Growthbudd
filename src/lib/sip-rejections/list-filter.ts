@@ -8,6 +8,8 @@ import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { visibleClientSql } from "@/lib/transactions/client-scope";
 import { dateRangeCond } from "@/lib/filters/date-range";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
 
 /** The most rejections one bulk action takes (the bulk route's own limit). */
 export const SIP_REJECTION_BULK_MAX = 1000;
@@ -48,6 +50,10 @@ export async function sipRejectionWhere(
   const rmIds = uuids(sp.rm);
   if (branchIds.length) filters.push(sql`i.branch_id IN (${sql.join(branchIds.map((v) => sql`${v}::uuid`), sql`, `)})`);
   if (rmIds.length) filters.push(sql`i.rm_id IN (${sql.join(rmIds.map((v) => sql`${v}::uuid`), sql`, `)})`);
+
+  // The "Advanced filter" popup (AdvancedFilterButton): any number of catalog conditions, AND / OR'd together.
+  const advanced = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  if (advanced) filters.push(astExistsCondition(advanced, "sip_rejection", sql`r.id`));
 
   return sql` WHERE ${sql.join(filters, sql` AND `)}`;
 }

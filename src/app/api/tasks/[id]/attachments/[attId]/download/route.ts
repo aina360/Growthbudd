@@ -14,6 +14,7 @@ import { tasks, taskAttachments } from "@/db/schema";
 import { getObjectBytes } from "@/lib/storage/s3";
 import { taskInScope } from "@/lib/tasks/scope";
 import { worksOnTask } from "@/lib/tasks/collaborators";
+import { subTaskOpensFiles } from "@/lib/tasks/sub-task-files";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -27,12 +28,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
     const att = await withTenant(session.tenantId, async (tx) => {
       const [t] = await tx
-        .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds })
+        .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds, meta: tasks.meta })
         .from(tasks)
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
       if (!t) return null;
-      if (!canViewAll && !worksOnTask(t, session.userId) && t.createdById !== session.userId) return null;
+      if (!canViewAll && !worksOnTask(t, session.userId) && t.createdById !== session.userId && !(await subTaskOpensFiles(session, t.meta))) return null;
       if (!(await taskInScope(tx, session, id))) return null;
       const [a] = await tx
         .select()

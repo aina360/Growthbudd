@@ -20,6 +20,9 @@ import { investorScopeSql } from "@/lib/investors/access";
 import { textList } from "@/lib/metrics";
 import { OPPORTUNITY_PRODUCTS, productLabel, type OpportunityPipeline } from "./products";
 import { stageName } from "./stages";
+import type { Group } from "@/lib/filter/ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions, type FilterFieldOptions } from "@/lib/filter/options";
 
 import { BOARD_COLUMNS, OPEN_COLUMNS, columnOf, columnsFor, type BoardColumnKey } from "./board-columns";
 export { BOARD_COLUMNS, columnOf, type BoardColumnKey };
@@ -67,6 +70,8 @@ export type BoardFilters = {
   /** The CLIENT's relationship manager / branch (a dashboard card's RM and branch filters). Only ever narrows. */
   rm?: string[];
   branch?: string[];
+  /** The Advanced filter popover's conditions (lib/filter/url-ast.ts). */
+  advanced?: Group | null;
 };
 
 export type BoardKpis = {
@@ -163,6 +168,7 @@ function filterSql(f: BoardFilters, userId: string): SQL[] {
   if (rms.length) w.push(sql`i.rm_id::text IN (${textList(rms)})`);
   const branches = (f.branch ?? []).filter((x) => UUID.test(x));
   if (branches.length) w.push(sql`i.branch_id::text IN (${textList(branches)})`);
+  if (f.advanced) w.push(astExistsCondition(f.advanced, "opportunity", sql`o.id`));
   return w;
 }
 
@@ -217,6 +223,20 @@ export async function loadBoardOwnerCounts(tx: any, session: SessionUser, f: Boa
      GROUP BY who.id
   `);
   return new Map((res.rows as Array<{ id: string; n: number }>).map((r) => [r.id, Number(r.n)]));
+}
+
+/**
+ * The Advanced filter's pick-lists, over the opportunities the viewer can see
+ * (access follows the client, as in baseQuery) — never narrowed by the
+ * page's own filters.
+ */
+export async function loadBoardAdvancedOptions(tx: any, session: SessionUser): Promise<FilterFieldOptions> {
+  const scope = await investorScopeSql(tx, session, "i");
+  return loadAdvancedFilterOptions(
+    tx, "opportunity", "o",
+    sql`o.tenant_id = ${session.tenantId}::uuid AND o.investor_id IN (
+      SELECT i.id FROM investors i WHERE i.tenant_id = ${session.tenantId}::uuid AND i.deleted_at IS NULL AND ${scope})`,
+  );
 }
 
 /**

@@ -15,6 +15,8 @@
 
 import type { FilterOperator } from "./ast";
 import { CLIENT_TYPE_KEYS, clientTypeDef } from "@/lib/investors/client-types";
+import { COMMON_NUMBER_OPS, COMMON_STRING_OPS, COMMON_DATE_OPS, COMMON_ENUM_OPS } from "./field-ops";
+import { LIST_PAGE_CATALOGS } from "./catalogs";
 
 export type FieldType =
   | "string"
@@ -78,7 +80,22 @@ export interface SubjectCatalog {
     | "equity_dmat"
     | "new_client"
     | "sip_rejection"
-    | "client_gap";
+    | "client_gap"
+    // List-page subjects (src/lib/filter/catalogs/) — the Advanced filter popover.
+    | "family"
+    | "discovery"
+    | "financial_plan"
+    | "proposal"
+    | "opportunity"
+    | "activity"
+    | "communication"
+    | "campaign"
+    | "reconciliation_exception"
+    | "scheme"
+    | "leave_application"
+    | "fixed_deposit"
+    | "expected_inflow"
+    | "template";
   /** Primary table + alias used in compiled SQL. */
   table: string;
   alias: string;
@@ -94,56 +111,6 @@ export interface SubjectCatalog {
     }
   >;
 }
-
-const COMMON_NUMBER_OPS: FilterOperator[] = [
-  "eq",
-  "ne",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "between",
-  "not_between",
-  "is_null",
-  "is_not_null",
-];
-
-const COMMON_STRING_OPS: FilterOperator[] = [
-  "eq",
-  "ne",
-  "contains",
-  "not_contains",
-  "starts_with",
-  "ends_with",
-  "in",
-  "not_in",
-  "is_empty",
-  "is_not_empty",
-];
-
-const COMMON_DATE_OPS: FilterOperator[] = [
-  "eq",
-  "ne",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-  "between",
-  "is_null",
-  "is_not_null",
-  "date_period",
-  "date_within",
-  "date_before",
-  "date_after",
-  "date_in_next",
-  "date_in_last",
-  "date_today",
-  "date_yesterday",
-  "date_tomorrow",
-  "date_is_anniversary",
-];
-
-const COMMON_ENUM_OPS: FilterOperator[] = ["eq", "ne", "in", "not_in", "is_null", "is_not_null"];
 
 /** A client's place in a family (We Care, 2026-11-27): the family's head (families.primary_investor_id),
  *  a member, or an individual in no family. The report bar's "Clients" picker filters on it. */
@@ -240,7 +207,7 @@ export const investorCatalog: SubjectCatalog = {
       type: "enum",
       sql: "inv.kyc_status",
       ops: COMMON_ENUM_OPS,
-      enumValues: ["pending", "verified", "rejected", "expired"],
+      enumValues: ["pending", "verified", "validated", "rejected", "expired"],
     },
     { key: "ckyc_expiry_at", label: "CKYC expiry", type: "date", sql: "inv.ckyc_expiry_at", ops: COMMON_DATE_OPS },
     { key: "fatca_expiry_at", label: "FATCA expiry", type: "date", sql: "inv.fatca_expiry_at", ops: COMMON_DATE_OPS },
@@ -508,8 +475,10 @@ export const taskCatalog: SubjectCatalog = {
     { key: "request_count", label: "Number of (request)", type: "number", sql: "(CASE WHEN tk.meta->>'count' ~ '^[0-9]+([.][0-9]+)?$' THEN (tk.meta->>'count')::numeric END)", ops: COMMON_NUMBER_OPS },
     { key: "created_on", label: "Created on", type: "date", sql: "(tk.created_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
     { key: "completed_on", label: "Completed on", type: "date", sql: "(tk.completed_at AT TIME ZONE 'Asia/Kolkata')::date", ops: COMMON_DATE_OPS },
-    { key: "client_name", label: "Client", type: "string", sql: "(SELECT i.name FROM investors i WHERE i.id = COALESCE(tk.related_investor_id, CASE WHEN tk.subject_type = 'investor' THEN tk.subject_id END))", ops: COMMON_STRING_OPS },
-    { key: "client_branch", label: "Client's branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = COALESCE(tk.related_investor_id, CASE WHEN tk.subject_type = 'investor' THEN tk.subject_id END))", ops: COMMON_STRING_OPS },
+    // CASE, not COALESCE: under row-level security Postgres will not use the investors index for
+    // a COALESCE over another table's columns, and read every client for every task (2026-12-11).
+    { key: "client_name", label: "Client", type: "string", sql: "(SELECT i.name FROM investors i WHERE i.id = CASE WHEN tk.related_investor_id IS NOT NULL THEN tk.related_investor_id WHEN tk.subject_type = 'investor' THEN tk.subject_id END)", ops: COMMON_STRING_OPS },
+    { key: "client_branch", label: "Client's branch", type: "string", sql: "(SELECT b.name FROM investors i JOIN branches b ON b.id = i.branch_id WHERE i.id = CASE WHEN tk.related_investor_id IS NOT NULL THEN tk.related_investor_id WHEN tk.subject_type = 'investor' THEN tk.subject_id END)", ops: COMMON_STRING_OPS },
     { key: "raised_by_branch", label: "Raised by — branch", type: "string", sql: "(SELECT b.name FROM users u JOIN branches b ON b.id = u.branch_id WHERE u.id = tk.created_by_id)", ops: COMMON_STRING_OPS },
     { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM users u JOIN desks d ON d.id = u.desk_id WHERE u.id = tk.assignee_id)", ops: COMMON_STRING_OPS, desk: true },
   ],
@@ -535,6 +504,13 @@ export const userCatalog: SubjectCatalog = {
     { key: "euin", label: "EUIN", type: "string", sql: "usr.euin", ops: COMMON_STRING_OPS },
     { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = usr.branch_id)", ops: COMMON_STRING_OPS, branch: true },
     { key: "desk_name", label: "Desk", type: "string", sql: "(SELECT d.name FROM desks d WHERE d.id = usr.desk_id)", ops: COMMON_STRING_OPS, desk: true },
+    { key: "department", label: "Department", type: "enum", sql: "usr.department", ops: COMMON_ENUM_OPS, enumValues: ["sales", "operations", "back_office", "compliance", "marketing", "advisory", "support", "leadership", "other"] },
+    { key: "branch_id", label: "Branch (id)", type: "uuid", sql: "usr.branch_id", ops: COMMON_ENUM_OPS },
+    { key: "reporting_manager_id", label: "Reporting manager", type: "uuid", sql: "usr.reporting_manager_id", ops: COMMON_ENUM_OPS },
+    { key: "joining_date", label: "Joining date", type: "date", sql: "usr.joining_date", ops: COMMON_DATE_OPS },
+    { key: "phone", label: "Phone", type: "string", sql: "usr.phone", ops: COMMON_STRING_OPS },
+    { key: "annual_target", label: "Annual target (₹)", type: "currency", sql: "usr.annual_target", ops: COMMON_NUMBER_OPS },
+    { key: "last_login_at", label: "Last sign-in", type: "datetime", sql: "usr.last_login_at", ops: COMMON_DATE_OPS },
   ],
   relations: {},
 };
@@ -663,7 +639,7 @@ export const claimCatalog: SubjectCatalog = {
     { key: "policy_number", label: "Policy number", type: "string", sql: "icl.policy_number", ops: COMMON_STRING_OPS },
     { key: "claim_status", label: "Claim status", type: "enum", sql: "icl.claim_status", ops: COMMON_ENUM_OPS, enumValues: ["empty", "claim_intimated", "file_awaited", "file_received", "add_info_awaited", "query", "query_replied", "under_process", "settled_fully", "settled_partially", "rejected", "withdrawn"] },
     { key: "claim_type", label: "Claim type", type: "enum", sql: "icl.claim_type", ops: COMMON_ENUM_OPS, enumValues: ["main_claim", "supplementary", "pre_authorization", "rider", "other"] },
-    { key: "claim_mode", label: "Claim mode", type: "enum", sql: "icl.claim_mode", ops: COMMON_ENUM_OPS, enumValues: ["cashless", "reimbursement"] },
+    { key: "claim_mode", label: "Claim mode", type: "enum", sql: "icl.claim_mode", ops: COMMON_ENUM_OPS, enumValues: ["cashless", "reimbursement", "grievance"] },
     { key: "claimed_amount", label: "Claimed (₹)", type: "currency", sql: "icl.claimed_amount", ops: COMMON_NUMBER_OPS },
     { key: "settled_amount", label: "Settled (₹)", type: "currency", sql: "icl.settled_amount", ops: COMMON_NUMBER_OPS },
     { key: "intimation_date", label: "Intimation date", type: "date", sql: "icl.intimation_date", ops: COMMON_DATE_OPS },
@@ -874,6 +850,15 @@ export const sipRejectionCatalog: SubjectCatalog = {
     { key: "remarks", label: "Remarks", type: "string", sql: "srj.remarks", ops: COMMON_STRING_OPS },
     { key: "reason", label: "Reason", type: "string", sql: "srj.rejection_reason", ops: COMMON_STRING_OPS },
     { key: "source", label: "Recorded from", type: "string", sql: "(CASE WHEN srj.dedup_key LIKE 'zoho-sr:%' THEN 'Zoho SIP Reject' WHEN srj.dedup_key LIKE 'zoho:%' THEN 'Zoho SIP Tracking' ELSE 'RTA / CRM' END)", ops: COMMON_STRING_OPS },
+    { key: "reason_category", label: "Reason category", type: "enum", sql: "srj.reason_category", ops: COMMON_ENUM_OPS, enumValues: ["insufficient_balance", "mandate_expired", "technical"] },
+    { key: "amc_name", label: "AMC", type: "string", sql: "srj.amc_name", ops: COMMON_STRING_OPS },
+    { key: "folio_number", label: "Folio", type: "string", sql: "srj.folio_number", ops: COMMON_STRING_OPS },
+    { key: "follow_up_date", label: "Follow-up date", type: "date", sql: "srj.follow_up_date", ops: COMMON_DATE_OPS },
+    { key: "recovery_date", label: "Recovery date", type: "date", sql: "srj.recovery_date", ops: COMMON_DATE_OPS },
+    { key: "status_changed_at", label: "Status last changed", type: "datetime", sql: "srj.status_changed_at", ops: COMMON_DATE_OPS },
+    { key: "escalated_at", label: "Escalated at", type: "datetime", sql: "srj.escalated_at", ops: COMMON_DATE_OPS },
+    { key: "rm_id", label: "RM (id)", type: "uuid", sql: "srj.assigned_rm_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
+    { key: "created_at", label: "Created", type: "datetime", sql: "srj.created_at", ops: COMMON_DATE_OPS },
   ],
   relations: {},
 };
@@ -936,6 +921,7 @@ export const CATALOGS: Record<string, SubjectCatalog> = {
   new_client: newClientCatalog,
   sip_rejection: sipRejectionCatalog,
   client_gap: clientGapCatalog,
+  ...LIST_PAGE_CATALOGS,
 };
 
 /** The field a subject's rows are filtered by for "Branch" on the report page, if it has one. */

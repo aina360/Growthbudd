@@ -14,6 +14,8 @@
 import { inArray, sql } from "drizzle-orm";
 import { transactions, investors } from "@/db/schema";
 import { clientRecordWhere } from "@/lib/metrics/scope";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
 
 export type TxListParams = Record<string, string | undefined>;
 
@@ -105,6 +107,9 @@ export function buildTransactionConditions(sp: TxListParams): any[] {
   }
   const typeFilter = expandTypeFilter(csv(sp.txtype));
   if (typeFilter.length) conds.push(inArray(transactions.type, typeFilter as any));
+  // An opening balance is what was already held, not something that happened:
+  // shown only when asked for. (No firm has one without the openingBalances flag.)
+  else conds.push(sql`${transactions.type} <> 'opening_balance'`);
   const statusFilter = expandStatusFilter(csv(sp.status));
   if (statusFilter.length) conds.push(inArray(transactions.status, statusFilter as any));
   if (dateFrom) conds.push(sql`${transactions.orderDate} >= ${dateFrom}::date`);
@@ -114,5 +119,10 @@ export function buildTransactionConditions(sp: TxListParams): any[] {
   if (rm.length) conds.push(inArray(investors.rmId, rm as any));
   if (amc.length) conds.push(inArray(transactions.amcName, amc as any));
   if (source.length) conds.push(inArray(transactions.sourceFeed, source as any));
+  // The "Advanced filter" popover (AdvancedFilterButton): the URL's af param,
+  // compiled to a correlated EXISTS, so the list, the KPI cards and the export
+  // narrow together.
+  const advanced = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  if (advanced) conds.push(astExistsCondition(advanced, "transaction", transactions.id));
   return conds;
 }

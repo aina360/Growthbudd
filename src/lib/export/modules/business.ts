@@ -2,17 +2,21 @@
  * Business & advice modules — SIP Book, SIP Rejections, MF Transactions,
  * Business Entries, Fixed Deposits, Goals, Financial Plans and Proposals.
  *
- * Each `where` repeats its list page's access rule and URL filters, so the
- * file is the list on screen. Where a list page applies NO row scope of its
- * own (SIP Rejections, MF Transactions, Proposals), the export applies the
- * module's API / client rule instead — a bulk file never carries more than
- * the viewer's book.
+ * Each `where` applies its list page's access rule, through the SAME helper
+ * the page calls, and the page's URL filters, so the file never holds a row
+ * the list would not show. When a page's rule changes, change the helper, not
+ * a copy here. Proposals is stricter than its page: the proposals API's
+ * prepared-by-me rule stays for a non-manager even without the data wall.
  */
 
 import { sql, type SQL } from "drizzle-orm";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
+import { visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
+import { goalClientScopeSql } from "@/lib/goal-planning/access";
+import { planScopeSql } from "@/lib/financial-plans/access";
+import { proposalScopeSql } from "@/lib/proposals/access";
 import { clientWhere, textList, type MetricScope } from "@/lib/metrics/scope";
 import { sipMonthlySql } from "@/lib/metrics/sip";
 import { buildTransactionConditions, transactionClientCondition } from "@/lib/transactions/list-filters";
@@ -20,6 +24,8 @@ import { dateRangeCond } from "@/lib/filters/date-range";
 import { RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
 import type { ExportModule } from "../types";
 
 // ── small shared helpers ─────────────────────────────────────────────────────
@@ -36,6 +42,11 @@ const csv = (v: string | null | undefined) => (v ?? "").split(",").map((s) => s.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuids = (v: string | null | undefined) => csv(v).filter((x) => UUID.test(x));
 const uuidIn = (col: string, ids: string[]) => sql`${raw(col)} IN (${sql.join(ids.map((x) => sql`${x}::uuid`), sql`, `)})`;
+/** The list's "Advanced filter" (its af param), applied as the page applies it. */
+const advancedConds = (p: Record<string, string | undefined>, subject: string, idCol: string): SQL[] => {
+  const ast = decodeAdvancedFilter(p[ADVANCED_FILTER_PARAM]);
+  return ast ? [astExistsCondition(ast, subject, raw(idCol))] : [];
+};
 const canInvestorView = (s: SessionUser) =>
   can(s.roles, "investor.view.all", s.permissions) || can(s.roles, "investor.view.assigned", s.permissions);
 
@@ -53,9 +64,10 @@ export const sipBookExport: ExportModule = {
   piiSubject: "investor",
   canView: (s) => can(s.roles, "transactions.view", s.permissions),
   from: sql`sips JOIN investors ON investors.id = sips.investor_id`,
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     // The page's rule: firm-wide for investor.view.all / reports.business,
-    // otherwise SIPs they own OR of a client they manage.
+    // otherwise SIPs they own OR of a client they manage — and, for everyone,
+    // only clients they may see.
     const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "reports.business", session.permissions);
     const p = sp(params);
     const scope: MetricScope = {
@@ -67,6 +79,7 @@ export const sipBookExport: ExportModule = {
     const conds: SQL[] = [
       sql`sips.tenant_id = ${session.tenantId}::uuid`,
       sql`(${clientWhere(scope, "investors")})`,
+      await visibleClientSql(tx, session, "investors"),
     ];
     if (scope.amcs?.length) conds.push(sql`sips.amc_name IN (${textList(scope.amcs)})`);
     if (!seesAll) conds.push(sql`(sips.rm_id = ${session.userId}::uuid OR investors.rm_id = ${session.userId}::uuid)`);
@@ -74,10 +87,13 @@ export const sipBookExport: ExportModule = {
     if (q) conds.push(sql`(sips.scheme_name ILIKE ${`%${q}%`} OR sips.amc_name ILIKE ${`%${q}%`} OR sips.folio_number ILIKE ${`%${q}%`} OR investors.name ILIKE ${`%${q}%`})`);
     if (statuses.length) conds.push(sql`sips.status IN (${textList(statuses)})`);
     conds.push(...inFilter(p.frequency ?? null, sql`sips.frequency`));
+    // "Registrar says ended": the label the registrar import writes.
+    if (p.reg === "ended") conds.push(sql`sips.remarks ~ '^(CAMS|KFintech|Registrar): '`);
     const created = dateRangeCond(p, "created", "sips.created_at");
     if (created) conds.push(created);
     const ends = dateRangeCond(p, "end", "sips.end_date");
     if (ends) conds.push(ends);
+    conds.push(...advancedConds(p, "sip", "sips.id"));
     return conds;
   },
   orderBy: sql`sips.updated_at DESC`,
@@ -128,12 +144,10 @@ export const sipRejectionsExport: ExportModule = {
   from: sql`sip_rejections r LEFT JOIN investors i ON i.id = r.investor_id`,
   async where(tx, session, params) {
     const p = sp(params);
-    // The list page shows the whole firm; the export keeps to the viewer's
-    // client book (or rejections assigned to them).
-    const scope = await investorScopeSql(tx, session, "i");
+    // The page's rule: rejections of clients the viewer may see.
     const conds: SQL[] = [
       sql`r.tenant_id = ${session.tenantId}::uuid`,
-      sql`(${scope} OR r.assigned_rm_id = ${session.userId}::uuid)`,
+      await visibleClientSql(tx, session, "i"),
     ];
     const q = (p.q ?? "").trim();
     if (q) conds.push(sql`(i.name ILIKE ${`%${q}%`} OR r.scheme_name ILIKE ${`%${q}%`} OR r.amc_name ILIKE ${`%${q}%`} OR r.folio_number ILIKE ${`%${q}%`} OR r.rejection_reason ILIKE ${`%${q}%`})`);
@@ -149,6 +163,7 @@ export const sipRejectionsExport: ExportModule = {
     const rmIds = uuids(p.rm);
     if (branchIds.length) conds.push(uuidIn("i.branch_id", branchIds));
     if (rmIds.length) conds.push(uuidIn("i.rm_id", rmIds));
+    conds.push(...advancedConds(p, "sip_rejection", "r.id"));
     return conds;
   },
   orderBy: sql`r.rejection_date DESC, r.created_at DESC`,
@@ -190,9 +205,8 @@ export const transactionsExport: ExportModule = {
   from: sql`transactions LEFT JOIN investors ON investors.id = transactions.investor_id`,
   async where(tx, session, params) {
     const p = sp(params);
-    // The page's own filters (shared builder), plus the client scope — the
-    // list page applies none, the bulk file keeps to the viewer's book.
-    const scope = await investorScopeSql(tx, session, "investors");
+    // The page's own filters (shared builder) and its client scope.
+    const scope = await visibleClientSql(tx, session, "investors");
     return [
       sql`transactions.tenant_id = ${session.tenantId}::uuid`,
       ...(buildTransactionConditions(p) as SQL[]),
@@ -251,10 +265,15 @@ export const businessEntriesExport: ExportModule = {
   fileName: "business-entries",
   canView: (s) => s.roles.some((r) => BE_MANAGE_ROLES.includes(r)),
   from: sql`business_entries be LEFT JOIN business_entry_lines bl ON bl.entry_id = be.id`,
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     const p = sp(params);
     const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "reports.business", session.permissions);
-    const conds: SQL[] = [sql`be.tenant_id = ${session.tenantId}::uuid`];
+    // The page's rule: own bookings, or (firm-wide viewers) every booking
+    // whose client they may see.
+    const conds: SQL[] = [
+      sql`be.tenant_id = ${session.tenantId}::uuid`,
+      await visibleClientOrOwnSql(tx, session, sql`be.investor_id`, sql`be.rm_id`),
+    ];
     if (!seesAll) conds.push(sql`be.rm_id = ${session.userId}::uuid`);
     const q = (p.q ?? "").trim();
     if (q) conds.push(sql`(be.client_name ILIKE ${`%${q}%`} OR be.amc_name ILIKE ${`%${q}%`})`);
@@ -270,8 +289,11 @@ export const businessEntriesExport: ExportModule = {
       conds.push(sql`bl.rta_status IN (${textList(rta)})`);
     }
     const day = /^\d{4}-\d{2}-\d{2}$/;
-    if (p.from && day.test(p.from)) conds.push(sql`be.business_date >= ${p.from}::date`);
-    if (p.to && day.test(p.to)) conds.push(sql`be.business_date <= ${p.to}::date`);
+    // A dashboard link's from / to first, then the list's own date filter (as the page reads them).
+    const from = p.from || p.bd_from, to = p.to || p.bd_to;
+    if (from && day.test(from)) conds.push(sql`be.business_date >= ${from}::date`);
+    if (to && day.test(to)) conds.push(sql`be.business_date <= ${to}::date`);
+    conds.push(...advancedConds(p, "business_entry", "be.id"));
     return conds;
   },
   orderBy: sql`be.business_date DESC, be.created_at DESC, bl.sort_order NULLS LAST`,
@@ -352,6 +374,7 @@ export const fixedDepositsExport: ExportModule = {
     if (p.type) conds.push(sql`f.issuer_type = ${p.type}`);
     const q = (p.q ?? "").trim();
     if (q) conds.push(sql`(i.name ILIKE ${`%${q}%`} OR f.issuer ILIKE ${`%${q}%`} OR f.fd_number ILIKE ${`%${q}%`} OR f.scheme_name ILIKE ${`%${q}%`})`);
+    conds.push(...advancedConds(p, "fixed_deposit", "f.id"));
     return conds;
   },
   orderBy: sql`CASE WHEN f.status IN ('applied', 'active') THEN 0 ELSE 1 END, f.maturity_date ASC, f.created_at DESC`,
@@ -400,14 +423,14 @@ export const goalsExport: ExportModule = {
   fileName: "goals",
   canView: canInvestorView,
   from: sql`goals g LEFT JOIN investors i ON i.id = g.investor_id`,
-  async where(_tx, session) {
-    // The page's rule: investor.view.all → every goal of a live client record;
-    // otherwise goals of clients assigned to them.
-    const all = can(session.roles, "investor.view.all", session.permissions);
+  async where(tx, session, params) {
+    // The page's rule (lib/goal-planning/access.ts): goals of live clients
+    // the viewer may see.
     return [
       sql`g.tenant_id = ${session.tenantId}::uuid`,
       sql`i.deleted_at IS NULL`,
-      ...(all ? [] : [sql`i.rm_id = ${session.userId}::uuid`]),
+      await goalClientScopeSql(tx, session, "i"),
+      ...advancedConds(sp(params), "goal", "g.id"),
     ];
   },
   // The page's default order (soonest target first); its ?sort= is not carried.
@@ -452,18 +475,17 @@ export const financialPlansExport: ExportModule = {
   fileName: "financial-plans",
   canView: (s) => can(s.roles, "financial_plan.view", s.permissions),
   from: sql`financial_plans fp LEFT JOIN investors i ON i.id = fp.investor_id LEFT JOIN leads l ON l.id = fp.lead_id`,
-  async where(_tx, session, params) {
-    // The page's rule: investor.view.all / compliance.view see every plan,
-    // everyone else the plans they prepared.
+  async where(tx, session, params) {
+    // The page's rule (lib/financial-plans/access.ts): plans the viewer
+    // prepared (managers: any), for a client or lead they may see.
     const p = sp(params);
-    const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
-    const conds: SQL[] = [sql`fp.tenant_id = ${session.tenantId}::uuid`];
-    if (!seesAll) conds.push(sql`fp.prepared_by_user_id = ${session.userId}::uuid`);
+    const conds: SQL[] = [sql`fp.tenant_id = ${session.tenantId}::uuid`, await planScopeSql(tx, session, "fp")];
     const q = (p.q ?? "").trim();
     if (q) conds.push(sql`(fp.plan_number ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`})`);
     conds.push(...inFilter(p.status ?? null, sql`fp.status`));
     const dr = dateRangeCond(p, "created", "fp.created_at");
     if (dr) conds.push(dr);
+    conds.push(...advancedConds(p, "financial_plan", "fp.id"));
     return conds;
   },
   orderBy: sql`fp.created_at DESC`,
@@ -526,13 +548,19 @@ export const proposalsExport: ExportModule = {
   piiSubject: "investor",
   canView: (s) => can(s.roles, "proposal.view", s.permissions),
   from: sql`proposals p`,
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     const p = sp(params);
-    // The list page applies no row scope; the export uses the proposals API's
-    // (GET /api/proposals): investor.view.all / compliance.view see every
-    // proposal, everyone else the ones they prepared.
+    // The page's rule (lib/proposals/access.ts): the recipient must be one the
+    // viewer may see. On top, the proposals API's own rule (GET
+    // /api/proposals), which holds even where the page shows the whole firm:
+    // investor.view.all / compliance.view see every proposal, everyone else
+    // the ones they prepared.
     const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
-    const conds: SQL[] = [sql`p.tenant_id = ${session.tenantId}::uuid`, sql`p.status <> 'superseded'`];
+    const conds: SQL[] = [
+      sql`p.tenant_id = ${session.tenantId}::uuid`,
+      sql`p.status <> 'superseded'`,
+      await proposalScopeSql(tx, session, "p"),
+    ];
     if (!seesAll) conds.push(sql`p.prepared_by_user_id = ${session.userId}::uuid`);
     const q = (p.q ?? "").trim();
     if (q) conds.push(sql`(p.proposal_number ILIKE ${`%${q}%`} OR p.title ILIKE ${`%${q}%`} OR p.recipient_name ILIKE ${`%${q}%`})`);
@@ -540,13 +568,17 @@ export const proposalsExport: ExportModule = {
     conds.push(...inFilter(p.risk ?? null, sql`p.risk_rating`));
     const dr = dateRangeCond(p, "created", "p.created_at");
     if (dr) conds.push(dr);
+    conds.push(...advancedConds(p, "proposal", "p.id"));
     const statuses = csv(p.status);
     if (statuses.length) conds.push(sql`p.status IN (${textList(statuses)})`);
     if (p.view === "board") {
       // The pipeline board: every open column, no tab.
       conds.push(sql`p.status NOT IN ('rejected', 'expired')`);
     } else if (!statuses.length) {
-      conds.push(P_TABS[p.tab ?? ""] ?? P_TABS.draft);
+      const picked = P_TABS[p.tab ?? ""];
+      // As the page: no default tab when the Advanced filter asks about status.
+      if (picked) conds.push(picked);
+      else if (!filterMentions(decodeAdvancedFilter(p[ADVANCED_FILTER_PARAM]), "status")) conds.push(P_TABS.draft);
     }
     return conds;
   },

@@ -1,14 +1,20 @@
 /**
  * Work modules — Tasks, Meetings, Service Requests, Activity Log and Expected
- * Inflows. Each `where` repeats its list page's access rule and URL filters,
- * so the file is what the viewer may see on that screen (and never more: where
- * the page itself applies no row scope, the module's own API rule is used).
+ * Inflows. Each `where` applies its list page's access rule, through the SAME
+ * helper the page calls, and the page's URL filters, so the file never holds a
+ * row (or names a client) the screen would not show. Some are stricter than
+ * their page: the module's own API rule stays for a viewer without the
+ * firm-wide capability.
  */
 
 import { sql, type SQL } from "drizzle-orm";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
-import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
+import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
+import { meetingScopeSql } from "@/lib/review-meetings/scope";
+import { activityScopeSql } from "@/lib/activities/scope";
+import { serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
+import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { dateRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
@@ -20,7 +26,9 @@ import type { ExportModule } from "../types";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { loadTenantLicense } from "@/lib/auth/license";
-import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
+import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
+import { advancedFilterConds } from "@/lib/filter/embed";
+import { decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 
 // ── shared bits ────────────────────────────────────────────────────────────
 
@@ -63,27 +71,30 @@ export const tasksExport: ExportModule = {
     LEFT JOIN users au ON au.id = tasks.assignee_id
     LEFT JOIN investors ti ON ti.id = ${taskInvestor("tasks")}
     LEFT JOIN leads tl ON tl.id = ${taskLead("tasks")}`,
-  async where(_tx, session, params) {
+  async masks(tx, session) {
+    return {
+      client: await taskClientVisibleSql(tx, session, "tasks"),
+      lead: await taskLeadVisibleSql(tx, session, "tasks"),
+    };
+  },
+  async where(tx, session, params) {
     const sp = spOf(params);
     const canViewAll = can(session.roles, "task.view.all", session.permissions);
     const conds: SQL[] = [sql`tasks.tenant_id = ${session.tenantId}::uuid`, sql`tasks.deleted_at IS NULL`];
-    // Same rule as the list: firm-wide with task.view.all, else what I'm
-    // assigned or created.
-    if (!canViewAll) conds.push(sql`(${worksOnSql(session.userId)} OR tasks.created_by_id = ${session.userId}::uuid)`);
+    // The list's rule (lib/tasks/scope.ts): with task.view.all, tasks whose
+    // client / lead I may see; else my own, or one waiting on my reply.
+    const scope = await taskScopeSql(tx, session, "tasks");
+    conds.push(canViewAll ? scope : sql`(${scope} OR tasks.meta->'infoRequest'->>'askedToId' = ${session.userId})`);
 
-    // Same defaults as the list page: tasksDefaultMine opens on "to me"
-    // (view=all is everyone's), and the advanced filter (?adv=) narrows.
+    // Same default as the list page: tasksDefaultMine opens on "to me"
+    // (view=all is everyone's).
     const firmFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
-    const adv = firmFlags[ADVANCED_LIST_FILTER_FLAG] === true
-      ? advancedFilterSql(sp.adv, "task", session.tenantId, sql`tasks.id`)
-      : null;
-    if (adv) conds.push(adv);
     const rawView = sp.view === "assigned_to_me" ? "to_me"
       : sp.view === "all" ? ""
       : sp.view ?? (firmFlags.tasksDefaultMine === true ? "to_me" : "");
     const isKanban = rawView === "kanban" || sp.layout === "kanban";
     const view = rawView === "kanban" ? "" : rawView;
-    if (view === "to_me") conds.push(worksOnSql(session.userId));
+    if (view === "to_me") conds.push(sql`(${worksOnSql(session.userId)} OR ${subTaskAssignedToSql(sql`tasks.meta`, session.userId)})`);
     else if (view === "by_me") conds.push(sql`tasks.created_by_id = ${session.userId}::uuid`);
 
     const statusFilter = csv(params, "status");
@@ -97,7 +108,7 @@ export const tasksExport: ExportModule = {
       if (tab === "today") conds.push(sql`${DUE_DAY} = ${IST_TODAY}`);
       if (tab === "upcoming") conds.push(sql`${DUE_DAY} > ${IST_TODAY}`);
       if (statusFilter.length) conds.push(...inFilter(statusFilter.join(","), sql`tasks.status`));
-      else if (!tab && !approval && !state) conds.push(OPEN_TASK);
+      else if (!tab && !approval && !state && !filterMentions(decodeAdvancedFilter(sp.af), "status")) conds.push(OPEN_TASK);
       if (!statusFilter.length) {
         if (state === "pending") conds.push(sql`tasks.status IN ('open', 'in_progress') AND NOT ${taskAwaitingSql("tasks")}`);
         else if (state === "awaiting") conds.push(taskAwaitingSql("tasks"));
@@ -124,6 +135,9 @@ export const tasksExport: ExportModule = {
     const flags = csv(params, "flag");
     if (flags.includes("requires_approval")) conds.push(sql`tasks.requires_approval = true`);
     if (flags.includes("recurring")) conds.push(sql`tasks.recurrence IS NOT NULL`);
+    if (flags.includes("awaiting_my_reply")) conds.push(sql`tasks.meta->'infoRequest'->>'askedToId' = ${session.userId}`);
+    if (flags.includes("escalated_to_me")) conds.push(escalatedToSql("tasks", session.userId));
+    if (flags.includes("awaiting_info")) conds.push(sql`tasks.meta ? 'infoRequest'`);
     if (flags.includes("has_attachments"))
       conds.push(sql`EXISTS (SELECT 1 FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL)`);
     const dueDr = dateRangeCond(sp, "due", "tasks.due_at");
@@ -136,6 +150,7 @@ export const tasksExport: ExportModule = {
     if (dueConds.length) conds.push(sql`(${sql.join(dueConds, sql` OR `)})`);
     const createdDr = dateRangeCond(sp, "created", "(tasks.created_at AT TIME ZONE 'Asia/Kolkata')::date");
     if (createdDr) conds.push(createdDr);
+    conds.push(...advancedFilterConds(params, "task", "tasks.id"));
     return conds;
   },
   orderBy: sql`CASE WHEN tasks.due_at < ${TASK_TODAY_START} AND tasks.status IN ('open','in_progress','blocked') THEN 0 ELSE 1 END, tasks.due_at ASC NULLS LAST, tasks.created_at DESC`,
@@ -155,8 +170,8 @@ export const tasksExport: ExportModule = {
     { key: "assignee", label: "Assigned to", group: "People", sql: sql`au.name`, default: true },
     { key: "created_by", label: "Assigned by", group: "People", sql: userName(t("created_by_id")) },
 
-    { key: "client", label: "Client", group: "Linked to", sql: sql`ti.name`, default: true },
-    { key: "lead", label: "Lead", group: "Linked to", sql: sql`tl.name` },
+    { key: "client", label: "Client", group: "Linked to", sql: sql`ti.name`, default: true, mask: "client" },
+    { key: "lead", label: "Lead", group: "Linked to", sql: sql`tl.name`, mask: "lead" },
     { key: "about", label: "Related to", group: "Linked to", sql: labelled(t("subject_type"), { investor: "Client", service_request: "Service request" }) },
     { key: "ticket", label: "Service request #", group: "Linked to", sql: sql`(SELECT sr_.ticket_no FROM service_requests sr_ WHERE sr_.id = COALESCE(tasks.related_service_request_id, CASE WHEN tasks.subject_type = 'service_request' THEN tasks.subject_id END))` },
 
@@ -215,14 +230,12 @@ export const meetingsExport: ExportModule = {
     LEFT JOIN investors i ON i.id = m.investor_id
     LEFT JOIN leads l ON l.id = m.lead_id
     LEFT JOIN users u ON u.id = m.rm_id`,
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     const sp = spOf(params);
-    const conds: SQL[] = [sql`m.tenant_id = ${session.tenantId}::uuid`];
-    // The meetings API's rule: firm-wide with review_meeting.manage.all, else the
-    // meetings I own or attend.
-    if (!can(session.roles, "review_meeting.manage.all", session.permissions)) {
-      conds.push(sql`(m.rm_id = ${session.userId}::uuid OR ${attendeeIs("user", session.userId)})`);
-    }
+    // The meetings rule (lib/review-meetings/scope.ts): the meetings I own or
+    // attend; with review_meeting.manage.all, also those whose client / lead
+    // I may see.
+    const conds: SQL[] = [sql`m.tenant_id = ${session.tenantId}::uuid`, await meetingScopeSql(tx, session, "m")];
     const q = (sp.q ?? "").trim();
     if (q) {
       conds.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
@@ -235,6 +248,7 @@ export const meetingsExport: ExportModule = {
     if (rms.length) conds.push(sql`(m.rm_id IN (${uuidList(rms)}) OR ${attendeeIsAnyUser(rms)})`);
     const dr = dateRangeCond(sp, "meeting", "m.meeting_date");
     if (dr) conds.push(dr);
+    conds.push(...advancedFilterConds(params, "review_meeting", "m.id"));
     return conds;
   },
   orderBy: sql`m.meeting_date DESC`,
@@ -308,14 +322,23 @@ export const serviceRequestsExport: ExportModule = {
   from: sql`service_requests sr
     LEFT JOIN investors i ON i.id = sr.investor_id
     LEFT JOIN users u ON u.id = sr.assigned_to_user_id`,
-  async where(_tx, session, params) {
+  // A ticket can be mine while its client is not: the page shows the ticket
+  // without the client, and so does the file.
+  async masks(tx, session) {
+    return { client: await srClientVisibleSql(tx, session, "sr") };
+  },
+  async where(tx, session, params) {
     const sp = spOf(params);
     const rmIds = csv(params, "rm").filter((v) => UUID.test(v));
     const branchIds = csv(params, "branch").filter((v) => UUID.test(v));
-    const conds: SQL[] = [sql`sr.tenant_id = ${session.tenantId}::uuid`, srWhere({ tenantId: session.tenantId, rmIds, branchIds })];
-    // The list shows every ticket of the firm; the export narrows that for
-    // people who only see ASSIGNED tickets (as the global search does): tickets
-    // assigned to me, or about a client whose RM I am.
+    const conds: SQL[] = [
+      sql`sr.tenant_id = ${session.tenantId}::uuid`,
+      srWhere({ tenantId: session.tenantId, rmIds, branchIds }),
+      await serviceRequestScopeSql(tx, session, "sr"),
+    ];
+    // On top of the list's rule, people who only see ASSIGNED tickets export
+    // (as the global search does) those assigned to them, or about a client
+    // whose RM they are.
     const all = ["service_request.view.all", "service_request.manage"].some((c) => can(session.roles, c as any, session.permissions));
     if (!all) conds.push(sql`(sr.assigned_to_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
 
@@ -332,8 +355,9 @@ export const serviceRequestsExport: ExportModule = {
     const dr = dateRangeCond(sp, "created", "sr.created_at");
     if (dr) conds.push(dr);
     // Status tab — Open by default, unless ?status= or breached=1 without a tab.
-    const tab = status.length ? null : (sp.tab && SR_TABS[sp.tab] ? sp.tab : breached ? null : "open");
+    const tab = status.length ? null : (sp.tab && SR_TABS[sp.tab] ? sp.tab : breached || filterMentions(decodeAdvancedFilter(sp.af), "status") ? null : "open");
     if (tab) conds.push(...inFilter(SR_TABS[tab].join(","), sql`sr.status`));
+    conds.push(...advancedFilterConds(params, "service_request", "sr.id"));
     return conds;
   },
   orderBy: sql`sr.created_at DESC`,
@@ -347,11 +371,11 @@ export const serviceRequestsExport: ExportModule = {
     { key: "channel", label: "Received via", group: "Ticket", sql: human(s("channel")) },
     { key: "attachments", label: "Attachments", group: "Ticket", sql: sql`jsonb_array_length(${jarr(sql`sr.attachments`)})`, kind: "number" },
 
-    { key: "client", label: "Client", group: "Client", sql: sql`i.name`, default: true },
-    { key: "client_phone", label: "Client mobile", group: "Client", sql: sql`i.phone`, pii: "phone" },
-    { key: "client_email", label: "Client email", group: "Client", sql: sql`i.email`, pii: "email" },
-    { key: "client_rm", label: "Client's RM", group: "Client", sql: userName(sql`i.rm_id`) },
-    { key: "branch", label: "Branch", group: "Client", sql: sql`(SELECT b.name FROM branches b WHERE b.id = i.branch_id)` },
+    { key: "client", label: "Client", group: "Client", sql: sql`i.name`, default: true, mask: "client" },
+    { key: "client_phone", label: "Client mobile", group: "Client", sql: sql`i.phone`, pii: "phone", mask: "client" },
+    { key: "client_email", label: "Client email", group: "Client", sql: sql`i.email`, pii: "email", mask: "client" },
+    { key: "client_rm", label: "Client's RM", group: "Client", sql: userName(sql`i.rm_id`), mask: "client" },
+    { key: "branch", label: "Branch", group: "Client", sql: sql`(SELECT b.name FROM branches b WHERE b.id = i.branch_id)`, mask: "client" },
 
     { key: "assignee", label: "Assigned to", group: "Handling", sql: sql`u.name`, default: true },
     { key: "escalated_to", label: "Escalated to", group: "Handling", sql: userName(s("escalated_to_user_id")) },
@@ -390,16 +414,19 @@ export const activitiesExport: ExportModule = {
   // the firm's activity needs the owner-dashboard view (below, in `where`).
   canView: () => true,
   from: sql`activities a LEFT JOIN users u ON u.id = a.owner_user_id`,
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     const sp = spOf(params);
     const firmWide = can(session.roles, "dashboard.view.owner", session.permissions);
-    const conds: SQL[] = [sql`a.tenant_id = ${session.tenantId}::uuid`];
+    // The page's rule: what I logged; firm-wide viewers everyone's entries
+    // whose client / lead / family they may see (lib/activities/scope.ts).
+    const conds: SQL[] = [sql`a.tenant_id = ${session.tenantId}::uuid`, await activityScopeSql(tx, session, "a")];
     if (sp.mine === "1" || !firmWide) conds.push(sql`a.owner_user_id = ${session.userId}::uuid`);
     const q = (sp.q ?? "").trim();
     if (q) conds.push(sql`(a.subject_name ILIKE ${`%${q}%`} OR a.subject ILIKE ${`%${q}%`} OR a.notes ILIKE ${`%${q}%`})`);
     conds.push(...inFilter(params.get("kind"), sql`a.kind`));
     const dr = dateRangeCond(sp, "created", "a.occurred_at");
     if (dr) conds.push(dr);
+    conds.push(...advancedFilterConds(params, "activity", "a.id"));
     return conds;
   },
   orderBy: sql`a.occurred_at DESC`,
@@ -435,9 +462,16 @@ export const expectedInflowsExport: ExportModule = {
   piiSubject: "investor",
   canView: (x) => can(x.roles, "investor.view.all", x.permissions) || can(x.roles, "investor.view.assigned", x.permissions),
   from: sql`expected_inflows ei JOIN investors i ON i.id = ei.investor_id`,
-  async where(tx, session) {
-    // An inflow belongs to a client: the client access scope decides.
-    return [sql`ei.tenant_id = ${session.tenantId}::uuid`, await investorScopeSql(tx, session, "i")];
+  async where(tx, session, params) {
+    // An inflow belongs to a client: the client access scope decides. The page
+    // lists the open pipeline, or every match once the Advanced filter asks
+    // about the status (invested and lapsed inflows are not open).
+    return [
+      sql`ei.tenant_id = ${session.tenantId}::uuid`,
+      await investorScopeSql(tx, session, "i"),
+      ...(filterMentions(decodeAdvancedFilter(params.get("af")), "status") ? [] : [sql`ei.status IN ('expected', 'confirmed')`]),
+      ...advancedFilterConds(params, "expected_inflow", "ei.id"),
+    ];
   },
   orderBy: sql`ei.expected_on ASC`,
   columns: [

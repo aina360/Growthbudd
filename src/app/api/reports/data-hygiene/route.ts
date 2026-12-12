@@ -45,7 +45,7 @@ export async function GET() {
                               OR bank_account_masked = '')            AS bank_missing,
           COUNT(*) FILTER (WHERE risk_profile IS NULL
                               OR risk_profile_signed_at IS NULL)      AS risk_missing,
-          COUNT(*) FILTER (WHERE kyc_status != 'verified')             AS kyc_unverified,
+          COUNT(*) FILTER (WHERE kyc_status NOT IN ('verified','validated'))             AS kyc_unverified,
           COUNT(*) FILTER (WHERE rm_id IS NULL)                       AS rm_missing,
           COUNT(*) FILTER (WHERE ${panAadhaarGapSql("")}) AS pan_aadhaar_unlinked,
           COUNT(*)                                                    AS total
@@ -66,7 +66,7 @@ export async function GET() {
                               OR i.bank_account_masked = '')           AS bank_missing,
           COUNT(*) FILTER (WHERE i.risk_profile IS NULL
                               OR i.risk_profile_signed_at IS NULL)     AS risk_missing,
-          COUNT(*) FILTER (WHERE i.kyc_status != 'verified')           AS kyc_unverified,
+          COUNT(*) FILTER (WHERE i.kyc_status NOT IN ('verified','validated'))           AS kyc_unverified,
           COUNT(*) FILTER (WHERE i.rm_id IS NULL)                      AS rm_missing,
           COUNT(*) FILTER (WHERE i.pan_aadhaar_link_status = 'not_linked'
                               OR i.pan_aadhaar_link_status IS NULL)    AS pan_aadhaar_unlinked,

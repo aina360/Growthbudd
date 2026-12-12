@@ -17,6 +17,10 @@ import { insuranceTabs, parseSegment, segmentTitle, withSegment } from "@/lib/in
 import { claimSegmentSql } from "@/lib/insurance/segment-sql";
 import { CLAIM_OPEN } from "@/lib/insurance/book";
 import { clientRecordWhere } from "@/lib/metrics";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +53,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const q = (sp.q ?? "").trim();
   // Life or General (by the linked policy's type; no linked policy is General).
   const segment = parseSegment(sp.segment);
+  const af = sp[ADVANCED_FILTER_PARAM] ?? "";
+  const advancedFilter = decodeAdvancedFilter(af);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // open_over=N — the dashboard's "insurance claims open over N days": open
   // claims (CLAIM_OPEN) intimated — else created — more than N days before
@@ -83,6 +89,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         WHERE ${clientRecordWhere({ tenantId: session.tenantId, rmIds: rmFilter, branchIds: branchFilter }, "i")})`);
     }
     if (q) conds.push(or(ilike(insuranceClaims.proposerName, `%${q}%`), ilike(insuranceClaims.policyNumber, `%${q}%`), ilike(insuranceClaims.insurer, `%${q}%`))!);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "claim", insuranceClaims.id));
     const where = conds.length ? and(...conds) : undefined;
 
     const rows = await tx
@@ -119,7 +126,10 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       FROM insurance_claims
       WHERE ${bareScope}
     `);
-    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, s: stats.rows[0] as any };
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "claim", "insurance_claims", sql`insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bareScope}`,
+    );
+    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, s: stats.rows[0] as any, advancedOptions };
   });
 
   const statusTabs = [{ key: "", label: "All", count: Number(data.s.total ?? 0) }, ...CLAIM_STATUSES.map((k) => ({ key: k, label: STATUS_META[k].label, count: data.statusCounts[k] ?? 0 }))];
@@ -131,6 +141,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const u = new URLSearchParams();
     if (q) u.set("q", q);
     if (segment) u.set("segment", segment);
+    if (af) u.set(ADVANCED_FILTER_PARAM, af);
     Object.entries(next).forEach(([k, v]) => (v ? u.set(k, v) : u.delete(k)));
     const s = u.toString();
     return s ? `?${s}` : "";
@@ -170,8 +181,10 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       )}
 
       {/* Search */}
-      <form className="max-w-sm">
+      <div className="flex flex-wrap items-center gap-2">
+      <form className="w-full max-w-sm">
         {segment && <input type="hidden" name="segment" value={segment} />}
+        {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
         {status && <input type="hidden" name="status" value={status} />}
         {mode && <input type="hidden" name="mode" value={mode} />}
         {openOver != null && <input type="hidden" name="open_over" value={openOver} />}
@@ -179,6 +192,9 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         {branchFilter.length > 0 && <input type="hidden" name="branch" value={branchFilter.join(",")} />}
         <input name="q" defaultValue={q} placeholder="Search proposer, policy no., insurer…" className="input-base" />
       </form>
+      <AdvancedFilterButton subject="claim" fieldOptions={data.advancedOptions} />
+      {(q || advancedFilter) && <span className="text-sm text-muted-foreground">{data.filteredTotal} results</span>}
+      </div>
 
       <div className="card-surface overflow-hidden">
         {data.rows.length === 0 ? (

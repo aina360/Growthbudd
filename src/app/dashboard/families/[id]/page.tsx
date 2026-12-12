@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isKycDone } from "@/lib/kyc/status";
 import { notFound } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { CalendarPlus, FileDown, FileText, Sparkles, Target, Users } from "lucide-react";
@@ -353,7 +354,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
                     {members.map((m) => {
                       const live = isLiveMember(m as any);
                       const isHead = m.id === family.primaryInvestorId;
-                      const kycGap = m.kycStatus !== "verified";
+                      const kycGap = !isKycDone(m.kycStatus);
                       const nomineeGap = !hasNominee(m as any);
                       return (
                         <tr key={m.id} className={`border-b last:border-0 ${live ? "" : "text-muted-foreground"}`}>

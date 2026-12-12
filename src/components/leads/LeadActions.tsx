@@ -26,6 +26,8 @@ type Props = {
   currentStage: string;
   alreadyConvertedInvestorId?: string | null;
   leadType?: string | null;
+  /** The PAN already on the lead — the convert dialog starts with it. */
+  leadPan?: string | null;
 };
 
 const ACTIVITY_TYPES = [
@@ -204,6 +206,7 @@ export function LeadActions(props: Props) {
           leadId={props.leadId}
           leadName={props.leadName}
           leadType={props.leadType}
+          leadPan={props.leadPan}
           onClose={() => setDialog(null)}
           onDone={(investorId) => router.push(`/dashboard/investors/${investorId}`)}
         />
@@ -657,16 +660,19 @@ function ConvertDialog({
   leadId,
   leadName,
   leadType,
+  leadPan,
   onClose,
   onDone,
 }: {
   leadId: string;
   leadName: string;
   leadType?: string | null;
+  /** The PAN already on the lead — the convert dialog starts with it. */
+  leadPan?: string | null;
   onClose: () => void;
   onDone: (investorId: string) => void;
 }) {
-  const [pan, setPan] = useState("");
+  const [pan, setPan] = useState(leadPan ?? "");
   const [segmentTag, setSegmentTag] = useState("Retail");
   const [investorCategory, setInvestorCategory] = useState<string>(() => clientTypeForLead(leadType));
   const [notes, setNotes] = useState("");

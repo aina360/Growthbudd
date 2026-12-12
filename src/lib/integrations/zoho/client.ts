@@ -46,7 +46,7 @@ export async function exchangeCodeForTokens(
 // ── access-token cache ──────────────────────────────────────────────────────
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
-async function accessTokenFor(conn: ZohoConnection): Promise<string> {
+export async function accessTokenFor(conn: ZohoConnection): Promise<string> {
   const cached = tokenCache.get(conn.tenantId);
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
 

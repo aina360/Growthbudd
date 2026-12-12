@@ -19,6 +19,9 @@ const PatchBody = z.object({
   label: z.string().min(1).max(80).optional(),
   options: z.array(z.string().min(1).max(80)).max(50).nullable().optional(),
   required: z.boolean().optional(),
+  section: z.string().trim().max(60).nullable().optional(),
+  showInHeader: z.boolean().optional(),
+  allowGlobalSearch: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
 });
 
@@ -33,7 +36,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     for (const k of ["label", "options", "required", "sortOrder"] as const) {
       if (parse.data[k] !== undefined) patch[k] = parse.data[k];
     }
+    if (parse.data.section !== undefined) patch.section = parse.data.section || null;
+    if (parse.data.allowGlobalSearch !== undefined) patch.allowGlobalSearch = parse.data.allowGlobalSearch;
     await withTenant(session.tenantId, async (tx) => {
+      // Only a client field can be shown in the client's header.
+      if (parse.data.showInHeader !== undefined) {
+        const [d] = await tx.select({ entity: customFieldDefs.entity }).from(customFieldDefs)
+          .where(and(eq(customFieldDefs.id, id), eq(customFieldDefs.tenantId, session.tenantId)));
+        patch.showInHeader = d?.entity === "investor" && parse.data.showInHeader;
+      }
       await tx.update(customFieldDefs).set(patch)
         .where(and(eq(customFieldDefs.id, id), eq(customFieldDefs.tenantId, session.tenantId)));
     });

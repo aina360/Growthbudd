@@ -73,6 +73,36 @@ try {
     console.log(
       `[check-rls] ✓ all ${rows.length} tenant-scoped table(s) have RLS enabled + forced + tenant_isolation policy`
     );
+    // Shape check (migration 0335): after migrate:all every standard policy must be the index-friendly
+    // form. `tenant_id = app_tenant_id() OR app_is_platform_admin()` stops Postgres using tenant_id as an
+    // index condition; migrate:all rewrites it automatically, so one left over means that step failed.
+    const has = await pool.query("SELECT to_regprocedure('app_tenant_policy_shape(regclass)') IS NOT NULL AS ok");
+    if (has.rows[0]?.ok && process.env.CHECK_RLS_SHAPE !== "0") {
+      const shapes = (
+        await pool.query(
+          "SELECT t::text AS t, app_tenant_policy_shape(t) AS shape, app_tenant_policy_eligible(t) AS eligible " +
+            "FROM app_tenant_policy_tables() t"
+        )
+      ).rows;
+      // 'old' + not eligible = tenant_id is nullable or has no FK to tenants, so the rewrite could change
+      // what a platform admin sees; the converter leaves those alone on purpose.
+      const old = shapes.filter((s) => s.shape === "old" && s.eligible);
+      const keptOld = shapes.filter((s) => s.shape === "old" && !s.eligible);
+      const other = shapes.filter((s) => s.shape === "other");
+      console.log(
+        `[check-rls] policy shape: ${shapes.filter((s) => s.shape === "new").length} index-friendly, ` +
+          `${other.length} bespoke, ${keptOld.length} old-by-design (tenant_id nullable / no FK to tenants), ` +
+          `${old.length} still to convert`
+      );
+      for (const s of keptOld) console.log(`[check-rls]   old-by-design: ${s.t}`);
+      if (old.length > 0) {
+        console.error(
+          "[check-rls] ✗ these tables still use the index-friendly-blocking policy (run `npm run migrate:all`, " +
+            "or `npx tsx scripts/rls-normalize.ts`):\n" + old.map((s) => `  - ${s.t}`).join("\n")
+        );
+        process.exit(1);
+      }
+    }
     process.exit(0);
   }
 

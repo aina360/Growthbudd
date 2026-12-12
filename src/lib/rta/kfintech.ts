@@ -317,6 +317,12 @@ export function isKfintechHoldings(header: string[]): boolean {
   return HOLDINGS_SIGNATURE.every((h) => have.has(h));
 }
 
+/** A row's last transaction date; a junk one ("15/01/2030") reads as the report's day. */
+export function balanceDate(txn: string | null, report: string | null): string | undefined {
+  if (txn && (!report || txn <= report)) return txn;
+  return report ?? undefined;
+}
+
 export function parseKfintechHoldings(rows: string[][]): {
   reportType: string;
   folios: RtaFolioRecord[];
@@ -435,6 +441,9 @@ export function parseKfintechHoldings(rows: string[][]): {
         nav: num(get(C.nav)) || undefined,
         value: value || undefined,
         arn: rowArn,
+        // The last transaction this balance includes: what the daily feed
+        // brings after it is on top (import.ts keeps it as the leg's date).
+        balanceAsOf: balanceDate(dmyToIso(get(C.txnDate)), dmyToIso(get(C.reportDate))),
       });
       rec.aum = (rec.aum ?? 0) + value;
     }

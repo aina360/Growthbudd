@@ -40,14 +40,14 @@ import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { PolicyFamilyPanel } from "@/components/insurance/PolicyFamilyPanel";
 import { ageFromDob } from "@/lib/insurance/family-panel";
 import {
-  followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesPremiumYears, type TermDates,
+  followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesLifeDue, usesPremiumYears, type TermDates,
 } from "@/lib/insurance/premium-years";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import {
   asksPolicyBasis, floaterValue, memberSumTotal, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis,
 } from "@/lib/insurance/policy-basis";
 import {
-  fillRelations, keepLinks, memberName, MEMBERS_FROM_CLIENTS_FLAG, placeMember, rowsToLink, unlinkedNames, usesClientMembers,
+  fillRelations, keepLinks, memberName, MEMBERS_FROM_CLIENTS_FLAG, placeMember, rowsToLink, unlinkedNames, usesClientLifeAssured, usesClientMembers,
 } from "@/lib/insurance/insured-members";
 import { MemberDetailCards } from "@/components/insurance/MemberDetailCards";
 import { MemberPickerDialog } from "@/components/insurance/MemberPickerDialog";
@@ -65,6 +65,7 @@ import {
 } from "@/lib/insurance/extra-fields";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { ExtractionTimeline } from "@/components/insurance/ExtractionTimeline";
+import { AiDocumentConsentDialog } from "@/components/ai/AiDocumentConsentDialog";
 import {
   removeMemberCovers, renameMemberCovers, splitCoverLines, splitOptionalCovers,
 } from "@/lib/insurance/member-covers";
@@ -233,6 +234,16 @@ function NewInsuranceForm() {
   // ── AI auto-fill state ──────────────────────────────────────────────────
   const fileRef = useRef<HTMLInputElement>(null);
   const [extracting, setExtracting] = useState(false);
+  // The AI reader sends the document as uploaded, so it is asked for first
+  // (NDA clause 4.7): null = not known yet, then whatever GET /api/insurance/extract says.
+  const [aiReader, setAiReader] = useState<boolean | null>(null);
+  const [consentFor, setConsentFor] = useState<File | null>(null);
+  useEffect(() => {
+    fetch("/api/insurance/extract", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setAiReader(j?.ai === true))
+      .catch(() => setAiReader(false));
+  }, []);
   const [progress, setProgress] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [extractMsg, setExtractMsg] = useState<{
@@ -247,6 +258,9 @@ function NewInsuranceForm() {
   // A firm that reads the term as "No of Years Premium Paid" on General policies.
   const premiumYearsFirm = useFirmFlag(PREMIUM_YEARS_FLAG);
   const premiumYears = usesPremiumYears(premiumYearsFirm, form.policyType);
+  // Same firm, Life policy: next premium due = start + premium paying term − 1 day.
+  const lifeDue = usesLifeDue(premiumYearsFirm, form.policyType);
+  const dueYears = lifeDue ? form.premiumPayingTermYears : undefined;
   /** The dates last filled from start + years; a date still equal to one follows. */
   const autoDates = useRef<TermDates>(NO_TERM_DATES);
   /** A saved policy's start and years, under that rule: opening it changes no date. */
@@ -285,6 +299,9 @@ function NewInsuranceForm() {
   // A firm whose insured members come from the Client list (lib/insurance/insured-members.ts).
   const membersFirm = useFirmFlag(MEMBERS_FROM_CLIENTS_FLAG);
   const clientMembers = usesClientMembers(membersFirm, form.policyType);
+  // Life assured from the Client list too (same switch); the health cards stay health-only.
+  const lifeFromClients = usesClientLifeAssured(membersFirm, KIND_BY_TYPE[form.policyType] ?? "general");
+  const pickFromClients = clientMembers || lifeFromClients;
   /** The member row being chosen; index null = a new member. */
   const [picking, setPicking] = useState<{ index: number | null } | null>(null);
   /** Names a saved policy held before it was linked to clients. */
@@ -304,10 +321,18 @@ function NewInsuranceForm() {
         const data = await res.json();
         if (!active) return;
         setInvestor({ id: data.investorId, name: data.investorName || "Unknown Client" });
+        if (usesLifeDue(premiumYearsFirm, data.policyType || "term")) {
+          // A saved Life policy keeps its dates until start, term or premium paying term changes.
+          const start = toYmd(data.policyStartDate);
+          const years = data.policyTermYears != null ? String(data.policyTermYears) : "";
+          const ppt = data.premiumPayingTermYears != null ? String(data.premiumPayingTermYears) : "";
+          savedBasis.current = `${start}|${years}|${ppt}`;
+          autoDates.current = termDates(start, years, false, ppt);
+        }
         if (usesPremiumYears(premiumYearsFirm, data.policyType || "term")) {
           const start = toYmd(data.policyStartDate);
           const years = data.policyTermYears != null ? String(data.policyTermYears) : "";
-          savedBasis.current = `${start}|${years}`;
+          savedBasis.current = `${start}|${years}|`;
           // An expiry saved under the ordinary rule was filled automatically too:
           // it follows once start or years are changed.
           const ordinary = termDates(start, years, false).maturityDate;
@@ -374,7 +399,7 @@ function NewInsuranceForm() {
   // family mapping and the client master. Looked up again when either changes.
   const filledRelations = useRef<Record<string, string>>({});
   const holderId = investor?.id ?? "";
-  const memberIds = clientMembers
+  const memberIds = pickFromClients
     ? rowsOf("insuredMembers").flatMap((r) => (r?.investorId ? [String(r.investorId)] : [])).join(",")
     : "";
   useEffect(() => {
@@ -557,7 +582,7 @@ function NewInsuranceForm() {
     }));
   }
 
-  async function onFile(file: File) {
+  function onFile(file: File) {
     setErr(null);
     setExtractMsg(null);
     const okType = ["application/pdf", "image/jpeg", "image/jpg", "image/png"].includes(file.type);
@@ -569,6 +594,16 @@ function NewInsuranceForm() {
       setErr("File too large — maximum is 25MB.");
       return;
     }
+    // Ask before the AI reader gets the document. When it is not known yet the
+    // upload goes without the confirmation and the server answers 428 if needed.
+    if (aiReader) {
+      setConsentFor(file);
+      return;
+    }
+    void extractFile(file, false);
+  }
+
+  async function extractFile(file: File, aiConfirmed: boolean) {
     setExtracting(true);
     setProgress(5);
     // Staged progress — the extract is one opaque request, so ease toward 90%
@@ -579,8 +614,14 @@ function NewInsuranceForm() {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      if (aiConfirmed) fd.append("aiConfirmed", "1");
       const res = await fetch("/api/insurance/extract", { method: "POST", body: fd });
       const j = await res.json();
+      if (res.status === 428 && j?.needsConfirm) {
+        setAiReader(true);
+        setConsentFor(file);
+        return;
+      }
       if (!res.ok) {
         setErr(j.error ?? `Extraction failed (${res.status}).`);
         return;
@@ -631,23 +672,23 @@ function NewInsuranceForm() {
   // read-off date is never overwritten (lib/insurance/premium-years.ts).
   useEffect(() => {
     if (savedBasis.current !== null) {
-      if (premiumYears && savedBasis.current === `${form.policyStartDate}|${form.policyTermYears}`) return;
+      if ((premiumYears || lifeDue) && savedBasis.current === `${form.policyStartDate}|${form.policyTermYears}|${lifeDue ? form.premiumPayingTermYears : ""}`) return;
       savedBasis.current = null;
     }
     const { dates, auto } = followTerm(
       { maturityDate: form.maturityDate, nextPremiumDueDate: form.nextPremiumDueDate },
       autoDates.current,
-      { startISO: form.policyStartDate, years: form.policyTermYears, premiumYears },
+      { startISO: form.policyStartDate, years: form.policyTermYears, premiumYears, dueYears },
     );
     autoDates.current = auto;
     if (dates.maturityDate !== form.maturityDate || dates.nextPremiumDueDate !== form.nextPremiumDueDate) {
       setForm((f) => ({ ...f, ...dates }));
     }
-  }, [form.policyStartDate, form.policyTermYears, premiumYears]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [form.policyStartDate, form.policyTermYears, form.premiumPayingTermYears, premiumYears, lifeDue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The "Auto from …" links: put the worked-out date back over a typed one. */
   function autoFill(field: keyof TermDates) {
-    const next = termDates(form.policyStartDate, form.policyTermYears, premiumYears)[field];
+    const next = termDates(form.policyStartDate, form.policyTermYears, premiumYears, dueYears)[field];
     if (!next) return;
     autoDates.current = { ...autoDates.current, [field]: next };
     set(field, next);
@@ -663,7 +704,7 @@ function NewInsuranceForm() {
       return;
     }
     // Members only go on a policy from the Client list.
-    const unchosen = clientMembers ? rowsToLink(rowsOf("insuredMembers"), savedUnlinked.current) : [];
+    const unchosen = pickFromClients ? rowsToLink(rowsOf("insuredMembers"), savedUnlinked.current) : [];
     if (unchosen.length) {
       setErr(`Choose ${memberName(rowsOf("insuredMembers")[unchosen[0]])} from the Client list (or add them) before saving.`);
       setPicking({ index: unchosen[0] });
@@ -679,6 +720,13 @@ function NewInsuranceForm() {
       }
       // The policyholder is the client picked in section 1 — one name, not two.
       cleanDetails.holderName = investor.name;
+      // Life assured: the age saved is the one the date of birth gives today.
+      if (lifeFromClients && Array.isArray(cleanDetails.insuredMembers)) {
+        cleanDetails.insuredMembers = (cleanDetails.insuredMembers as Record<string, any>[]).map((r) => {
+          const age = ageFromDob(String(r?.dob ?? ""));
+          return age ? { ...r, age } : r;
+        });
+      }
       const payload: any = {
         investorId: investor.id,
         policyNumber: form.policyNumber || undefined,
@@ -729,10 +777,39 @@ function NewInsuranceForm() {
   const memberColumns: React.ComponentProps<typeof TableEditor>["columns"] =
     kind === "life"
       ? [
-          { key: "name", label: "Life assured" },
+          {
+            key: "name",
+            label: "Life assured",
+            ...(lifeFromClients
+              ? {
+                  width: "min-w-48",
+                  render: (r: Record<string, any>, i: number) => (
+                    <button
+                      type="button"
+                      onClick={() => setPicking({ index: i })}
+                      className="input-base text-xs py-1 text-left w-full"
+                      title="Choose from the Client list"
+                    >
+                      {memberName(r) || <span className="text-muted-foreground">Choose client…</span>}
+                      {memberName(r) && !r.investorId && (
+                        <span className="block text-2xs text-amber-700">Not linked to a client — choose</span>
+                      )}
+                    </button>
+                  ),
+                }
+              : {}),
+          },
           { key: "gender", label: "Gender", width: "w-20" },
           { key: "dob", label: "DOB", width: "w-28" },
-          { key: "age", label: "Age", width: "w-16" },
+          // Age is worked out from the date of birth, never typed.
+          {
+            key: "age",
+            label: "Age",
+            width: "w-16",
+            ...(lifeFromClients
+              ? { render: (r: Record<string, any>) => <span className="text-xs tabular-nums px-2">{ageFromDob(String(r?.dob ?? "")) || String(r?.age ?? "") || "—"}</span> }
+              : {}),
+          },
           { key: "relation", label: "Relation to policyholder", width: "w-40" },
         ]
       : kind === "travel"
@@ -868,6 +945,16 @@ function NewInsuranceForm() {
             if (f) onFile(f);
           }}
         >
+          <AiDocumentConsentDialog
+            open={consentFor !== null}
+            fileName={consentFor?.name}
+            onCancel={() => setConsentFor(null)}
+            onConfirm={() => {
+              const f = consentFor;
+              setConsentFor(null);
+              if (f) void extractFile(f, true);
+            }}
+          />
           <input
             ref={fileRef}
             type="file"
@@ -893,6 +980,7 @@ function NewInsuranceForm() {
                 </div>
                 <div className="flex items-center gap-1 text-2xs text-muted-foreground/80">
                   <Lock className="size-3" /> Reviewed before saving · the file isn’t stored.
+                  {aiReader && " · Read by our AI service provider only after you confirm."}
                 </div>
               </>
             )}
@@ -1085,13 +1173,13 @@ function NewInsuranceForm() {
               value={form.nextPremiumDueDate}
               setValue={(v) => set("nextPremiumDueDate", v)}
             />
-            {premiumYears && (
+            {(premiumYears || lifeDue) && (
               <button
                 type="button"
                 onClick={() => autoFill("nextPremiumDueDate")}
                 className="text-2xs text-brand-cyan-deep hover:underline mt-1 text-left"
               >
-                ⤷ Auto from start + years paid − 1 day
+                {lifeDue ? "⤷ Auto from start + premium paying term − 1 day" : "⤷ Auto from start + years paid − 1 day"}
               </button>
             )}
           </div>
@@ -1181,6 +1269,7 @@ function NewInsuranceForm() {
             columns={memberColumns}
             rows={rowsOf("insuredMembers")}
             onChange={(r) => setD("insuredMembers", r)}
+            {...(lifeFromClients ? { onAdd: () => setPicking({ index: null }), addLabel: "Add life assured" } : {})}
           />
         )}
         {clientMembers && strayCoverLines.length > 0 && (
@@ -1203,7 +1292,7 @@ function NewInsuranceForm() {
             />
           </div>
         )}
-        {clientMembers && picking && (
+        {pickFromClients && picking && (
           <MemberPickerDialog
             name={picking.index == null ? "" : memberName(rowsOf("insuredMembers")[picking.index])}
             taken={rowsOf("insuredMembers").flatMap((r, i) => (i !== picking.index && r.investorId ? [String(r.investorId)] : []))}

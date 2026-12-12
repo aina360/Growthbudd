@@ -34,6 +34,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { splitStatements } from "./lib/sql-split";
+import { normalizeTenantPolicies } from "./lib/rls-policies";
 
 // This runner applies schema/RLS migrations cross-tenant, so it legitimately
 // needs system (RLS-bypassing) DB access. withSystem() is gated by this flag;
@@ -147,8 +148,25 @@ async function main() {
     pending.splice(pending.indexOf(f), 1);
   }
 
+  // After every run (also when nothing is pending, so a table that could not be converted last time is
+  // retried): give every standard tenant_isolation policy the index-friendly shape (migration 0335).
+  // Never fatal — the old shape is just as correct, only slower — and RLS_NORMALIZE=0 turns it off.
+  const normalizePolicies = async () => {
+    if (DRY || BASELINE || process.env.RLS_NORMALIZE === "0") return;
+    const client = await pool.connect();
+    try {
+      const r = await normalizeTenantPolicies(client, { log: console.log });
+      for (const f of r.failed) console.warn(`[rls] ⚠ could not convert ${f.table}: ${f.error} (will retry next run)`);
+    } catch (e: any) {
+      console.warn(`[rls] ⚠ policy normalisation skipped: ${e?.message ?? e}`);
+    } finally {
+      client.release();
+    }
+  };
+
   if (pending.length === 0) {
     console.log("[migrate] up to date — nothing to apply.");
+    await normalizePolicies();
     process.exit(0);
   }
 
@@ -247,6 +265,7 @@ async function main() {
       client.release();
     }
   }
+  await normalizePolicies();
   console.log(`[migrate] done — applied ${pending.length} migration(s).`);
   process.exit(0);
 }

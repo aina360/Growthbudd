@@ -1,6 +1,7 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
 import { sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { CalendarClock, AlertTriangle, IndianRupee, ShieldAlert, Shield } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
@@ -13,6 +14,10 @@ import { RenewAction } from "@/components/insurance/RenewAction";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle } from "@/lib/insurance/segment";
 import { segmentTypeSql } from "@/lib/insurance/segment-sql";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +42,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
   const bucket = (BUCKETS as readonly string[]).includes(sp.bucket ?? "") ? (sp.bucket as Bucket) : "this_week";
   const segment = parseSegment(sp.segment);
   const onSide = segmentTypeSql(sql`p.policy_type`, segment);
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Own-book slice for non-managers. The counts query has no investor join
@@ -49,6 +55,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       : sql` AND (p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`;
     // Both: only policies whose client is in the viewer's client scope.
     const clientScope = await insuranceClientScopeSql(tx, session, sql`p.investor_id`);
+    const advanced = advancedFilter ? sql` AND ${astExistsCondition(advancedFilter, "insurance", sql`p.id`)}` : sql``;
     const counts = (await tx.execute(sql`
       SELECT
         COUNT(*) FILTER (WHERE ${BUCKET_SQL.overdue})::int AS overdue,
@@ -57,21 +64,31 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
         COUNT(*) FILTER (WHERE ${BUCKET_SQL.lapsing})::int AS lapsing,
         COALESCE(SUM(p.annual_premium::numeric) FILTER (WHERE ${BUCKET_SQL.overdue} OR ${BUCKET_SQL.this_week} OR ${BUCKET_SQL.next_30}), 0)::numeric AS due_premium
       FROM insurance_policies p
-      WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}
+      WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}${advanced}
     `)).rows[0] as any;
 
     const rows = (await tx.execute(sql`
       SELECT p.id, p.plan_name, p.insurer, p.policy_number, p.next_premium_due_date, p.annual_premium::numeric AS annual_premium,
              p.premium_frequency, p.grace_period_days, i.name AS client, i.phone, i.whatsapp_phone, i.email
       FROM insurance_policies p LEFT JOIN investors i ON i.id = p.investor_id
-      WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND (${BUCKET_SQL[bucket]})${rowScope} AND ${clientScope} AND ${onSide}
+      WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND (${BUCKET_SQL[bucket]})${rowScope} AND ${clientScope} AND ${onSide}${advanced}
       ORDER BY p.next_premium_due_date ASC
       LIMIT 300
     `)).rows as any[];
-    return { counts, rows };
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "insurance", "p",
+      sql`p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}`,
+    );
+    return { counts, rows, advancedOptions };
   });
 
   const c = data.counts ?? {};
+  // No bucket was chosen and the filter matches nothing due this week: open the
+  // first bucket that holds its matches.
+  if (advancedFilter && !sp.bucket && !data.rows.length) {
+    const hit = BUCKETS.find((b) => Number(c[b] ?? 0) > 0);
+    if (hit) redirect(`/dashboard/insurance/renewals?${new URLSearchParams({ ...(sp as Record<string, string>), bucket: hit })}`);
+  }
   const chips: StatusChip[] = [
     { value: "overdue", label: BUCKET_LABEL.overdue, count: Number(c.overdue ?? 0), tone: "rose" },
     { value: "this_week", label: BUCKET_LABEL.this_week, count: Number(c.this_week ?? 0), tone: "amber" },
@@ -86,6 +103,8 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       <ModuleTabs tabs={insuranceTabs(segment)} />
 
       <StatusChips basePath="/dashboard/insurance/renewals" paramKey="bucket" current={bucket} params={sp} chips={chips} />
+
+      <AdvancedFilterButton subject="insurance" fieldOptions={data.advancedOptions} />
 
       <div className="card-surface table-scroll">
         {data.rows.length === 0 ? (

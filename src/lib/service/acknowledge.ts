@@ -57,7 +57,8 @@ export async function acknowledgeServiceRequest(
         `We've received your request (ref ${args.ticketNo}). Our team will get back to you by ${eta}.`,
         `Thank you for banking your trust with us.`,
       ],
-      inv.lang
+      inv.lang,
+      [inv.name]
     );
     const signoff = `— ${tenant?.displayName ?? ""}, ARN ${tenant?.arn ?? "—"}`;
     const ackText = [...lines, signoff].join("\n");

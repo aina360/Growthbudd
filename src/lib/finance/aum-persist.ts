@@ -27,6 +27,10 @@ async function persistBatch(tx: Tx, investorIds: string[]): Promise<BatchStats> 
     return groups;
   };
   const txns = byInvestor(transactions), folioRows = byInvestor(snapshots);
+  // Folios whose value rolls forward from a dated statement (flag
+  // statementRollForward): the folio's own AUM follows, so it and the client agree.
+  const rolled = new Set(snapshots.filter((s) => s.statement_asof && s.folio_id).map((s) => String(s.folio_id)));
+  const folioValue = new Map<string, number>();
   const updates: ReturnType<typeof sql>[] = [];
   let skippedUnpriced = 0;
   let skippedNoHoldings = 0;
@@ -55,6 +59,9 @@ async function persistBatch(tx: Tx, investorIds: string[]): Promise<BatchStats> 
     // (A "never lower" floor was tried first and would have locked in a
     // double count; at cost the figure can move both ways.)
     let total = value.currentValue;
+    if (rolled.size) for (const h of value.holdings) {
+      if (h.folioId && rolled.has(h.folioId)) folioValue.set(h.folioId, (folioValue.get(h.folioId) ?? 0) + (h.currentValue ?? h.investedNet ?? 0));
+    }
     if (value.unpricedSchemes > 0) {
       skippedUnpriced++;
       total += value.unpricedInvested;
@@ -63,6 +70,11 @@ async function persistBatch(tx: Tx, investorIds: string[]): Promise<BatchStats> 
     updates.push(sql`(${id}::uuid, ${total}::numeric)`);
     invalidateInvestorValuation(id);
   }
+  if (folioValue.size) await tx.execute(sql`
+    UPDATE folios f SET aum = round(v.aum, 2), updated_at = now()
+    FROM (VALUES ${sql.join([...folioValue].map(([id, aum]) => sql`(${id}::uuid, ${aum}::numeric)`), sql`, `)}) AS v(id, aum)
+    WHERE f.id = v.id AND f.aum IS DISTINCT FROM round(v.aum, 2)
+  `);
   if (!updates.length) return { updated: 0, skippedUnpriced, skippedNoHoldings };
   const result = await tx.execute(sql`
     UPDATE investors i SET aum = round(v.aum, 2), updated_at = now()

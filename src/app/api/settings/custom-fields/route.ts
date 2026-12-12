@@ -29,6 +29,9 @@ const CreateBody = z.object({
   // Choice list (select/radio/multiselect) or the single currency code (currency).
   options: z.array(z.string().min(1).max(80)).max(50).optional(),
   required: z.boolean().optional(),
+  section: z.string().trim().max(60).nullable().optional(),
+  showInHeader: z.boolean().optional(),
+  allowGlobalSearch: z.boolean().optional(),
 });
 
 /** Stable snake_case key from a label, prefixed to avoid clashing with real columns. */
@@ -82,6 +85,10 @@ export async function POST(req: NextRequest) {
           // Persist options for choice types AND the currency code for currency.
           options: (CHOICE_TYPES.includes(d.type) || d.type === "currency") ? d.options : null,
           required: !!d.required,
+          section: d.section || null,
+          // Only a client field can be shown in the client's header.
+          showInHeader: d.entity === "investor" && !!d.showInHeader,
+          allowGlobalSearch: !!d.allowGlobalSearch,
           sortOrder: existing.length, createdBy: session.userId,
         } as any).returning();
         return r;
@@ -91,6 +98,31 @@ export async function POST(req: NextRequest) {
       if ((err?.code ?? err?.cause?.code) === "23505") return NextResponse.json({ error: "A field with that name already exists." }, { status: 409 });
       throw err;
     }
+  } catch (err: any) {
+    return handleApiError(err);
+  }
+}
+
+const RenameBody = z.object({
+  entity: z.enum(ENTITIES),
+  from: z.string().trim().min(1).max(60),
+  // Blank moves the section's fields back to the default "Custom fields".
+  to: z.string().trim().max(60),
+});
+
+/** PATCH /api/settings/custom-fields — rename a section (every field under it moves with it). */
+export async function PATCH(req: NextRequest) {
+  try {
+    const session = await requireSession();
+    requireCap(session.roles, "settings.users", session.permissions);
+    const parse = RenameBody.safeParse(await req.json().catch(() => ({})));
+    if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
+    const d = parse.data;
+    await withTenant(session.tenantId, async (tx) => {
+      await tx.update(customFieldDefs).set({ section: d.to || null, updatedAt: new Date() })
+        .where(and(eq(customFieldDefs.tenantId, session.tenantId), eq(customFieldDefs.entity, d.entity), eq(customFieldDefs.section, d.from)));
+    });
+    return NextResponse.json({ ok: true });
   } catch (err: any) {
     return handleApiError(err);
   }

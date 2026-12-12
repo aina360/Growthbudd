@@ -43,6 +43,9 @@ export const transactions = pgTable(
         "lumpsum",
         "dividend_payout",
         "dividend_reinvest",
+        // What was already held when the ledger began, posted by the
+        // Reconciliation page (flag openingBalances): units, not new business.
+        "opening_balance",
       ],
     }).notNull(),
     direction: text("direction", { enum: ["inflow", "outflow"] }).notNull(),

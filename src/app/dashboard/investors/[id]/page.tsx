@@ -1,4 +1,5 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { isKycDone } from "@/lib/kyc/status";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -53,6 +54,9 @@ import { NomineeSection } from "@/components/investors/NomineeSection";
 import { ReferralSection, type ReferredLead } from "@/components/investors/ReferralSection";
 import { ReferredBySection } from "@/components/investors/ReferredBySection";
 import { loadDirectReferrals, loadReferrer } from "@/lib/investors/referred-by";
+import { REFERRAL_DETAILS_FLAG, loadPeopleDetails } from "@/lib/investors/referral-details";
+import { displayPan } from "@/lib/investors/pan-display";
+import { loadClientHeaderFields } from "@/lib/custom-fields/header";
 import { ClientSipList } from "@/components/investors/ClientSipList";
 import { CustomFieldsCard } from "@/components/common/CustomFieldsCard";
 import { RiskProfilePdfButtons } from "@/components/risk-profile/RiskProfileName";
@@ -213,6 +217,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const showState = isFieldAllowed(license, "investor", "state");
   const showPincode = isFieldAllowed(license, "investor", "pincode");
   const showAddress = isFieldAllowed(license, "investor", "address") || showCity || showState || showPincode;
+  // Referrals / Referred By with PAN, mobile, relationship and a profile link (a firm switch).
+  const referralDetails = license.featureFlags?.[REFERRAL_DETAILS_FLAG] === true;
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showAum = isFieldAllowed(license, "investor", "aum");
@@ -376,6 +382,15 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
     const referrer = await loadReferrer(tx, session.tenantId, inv.referredByInvestorId);
     const directReferrals = await loadDirectReferrals(tx, session.tenantId, id);
+    // The people the Referrals and Referred By cards name: their PAN (masked) and mobile, read from
+    // their own record, only for those the viewer may open and the fields the licence shows.
+    const manual = ((inv.referrals ?? []) as Array<{ kind?: string; refId?: string }>).filter((r) => r.refId);
+    const people = referralDetails
+      ? await loadPeopleDetails(tx, session, {
+          clients: [...manual.filter((r) => r.kind === "client").map((r) => r.refId!), ...(referrer && !referrer.removed ? [referrer.id] : [])],
+          leads: manual.filter((r) => r.kind === "lead").map((r) => r.refId!),
+        }, { pan: showPan, phone: showPhone })
+      : {};
 
     // PII access log (DPDP)
     await tx.insert(auditLog).values({
@@ -408,6 +423,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       reviewMeetings: reviewMeetingsRows,
       riskHistory: riskHistoryRows,
       referrer,
+      people,
       referredLeads: [...referredLeadRows.map((r): ReferredLead => ({
         id: String(r.id),
         name: r.name ?? "Unnamed lead",
@@ -451,6 +467,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const suitability = assessSuitability((inv as any).riskProfile ?? null, exposure.equityPct, exposure.classifiedPct);
   // The firm's names for the client categories (Master settings), for the picker and the label.
   const clientCategories = await withTenant(session.tenantId, (tx) => loadClientCategories(tx, (inv as any).clientCategory));
+  // Custom fields the firm ticked "Show in Header" (Settings → Custom fields), drawn beside the PAN.
+  const headerFields = await withTenant(session.tenantId, (tx) => loadClientHeaderFields(tx, session.tenantId, inv.customFields ?? null));
   const isRiskProfileMissing = !inv.riskProfile;
   const isRiskProfileExpired = riskProfileLapsed(inv);
 
@@ -590,6 +608,11 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       >
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
           {showPan && inv.pan && <PanReveal pan={inv.pan} />}
+          {headerFields.map((f) => (
+            <span key={f.label} className="text-xs" title={f.label}>
+              <span className="text-muted-foreground/70">{f.label}:</span> <span className="font-medium text-foreground">{f.value}</span>
+            </span>
+          ))}
           {showSegment && inv.segmentTag && <Badge raw>{inv.segmentTag}</Badge>}
           <span className="text-xs">Client since {inv.onboardedAt ? formatDate(inv.onboardedAt) : "—"}</span>
           <BestTimeBadge session={{ tenantId: session.tenantId, userId: session.userId, branchId: session.branchId, roles: session.roles }} investorId={inv.id} />
@@ -1005,7 +1028,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         </Group>
 
         <Group title="Compliance status">
-          {showKyc && <Status label="KYC status" value={inv.kycStatus} good={inv.kycStatus === "verified"} />}
+          {showKyc && <Status label="KYC status" value={inv.kycStatus} good={isKycDone(inv.kycStatus)} />}
           {showKyc && (nseKyc || inv.kycCheckedAt) && (
             <KV
               label="KRA check"
@@ -1315,8 +1338,21 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
             investorId={inv.id}
             referrals={((inv.referrals as any[]) ?? []) as any}
             referredLeads={data.referredLeads}
+            details={referralDetails ? data.people : undefined}
           />
-          <ReferredBySection investorId={inv.id} referrer={data.referrer} typedName={inv.referralClientName ?? null} />
+          <ReferredBySection
+            investorId={inv.id}
+            referrer={data.referrer}
+            typedName={inv.referralClientName ?? null}
+            details={referralDetails
+              ? {
+                  relation: inv.referredByRelation ?? null,
+                  // A client's come from their own record; a typed one is kept on this client.
+                  pan: data.referrer && !data.referrer.removed ? (data.people[data.referrer.id]?.pan ?? null) : (showPan ? displayPan(inv.referredByPan) : null),
+                  mobile: data.referrer && !data.referrer.removed ? (data.people[data.referrer.id]?.mobile ?? null) : (showPhone ? inv.referredByMobile ?? null : null),
+                }
+              : undefined}
+          />
         </div>
       </RelatedListSection>
 
@@ -1332,7 +1368,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           once everything is in. */}
       <ClientReadinessStrip
         investorId={inv.id}
-        kyc={showKyc ? inv.kycStatus === "verified" : null}
+        kyc={showKyc ? isKycDone(inv.kycStatus) : null}
         risk={showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null}
         nominee={showNominee && nominates ? !!inv.nomineeName || ((inv.nominees as any[] | null)?.length ?? 0) > 0 || !!typeDetails.nominationOptOut : null}
         bank={showBank ? !!(inv.bankAccountNumberMasked || inv.bankName) : null}

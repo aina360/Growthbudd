@@ -27,6 +27,10 @@ import { CloseEmailRequestsButton } from "@/components/service-requests/CloseEma
 import { buttonClass } from "@/components/ui/button-class";
 import { srPastSlaSql, srWhere } from "@/lib/metrics";
 import { serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const SR_COLUMNS = [
   { key: "ticket", label: "Ticket #", required: true },
@@ -107,9 +111,11 @@ export default async function ServiceRequestsPage({
   // saved view) already did — then no tab is highlighted. `breached=1` without
   // a tab spans every tab: the dashboard's "past SLA" count includes escalated
   // and waiting tickets too, so defaulting to Open would hide some of them.
+  // An Advanced filter on Status spans every tab for the same reason.
+  const statusAsked = filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
   const tab: TabKey | null = status.length
     ? null
-    : (TABS.find((t) => t.key === sp.tab)?.key ?? (breached ? null : "open"));
+    : (TABS.find((t) => t.key === sp.tab)?.key ?? (breached || statusAsked ? null : "open"));
   const priority = (sp.priority ?? "").split(",").filter(Boolean);
   const srType = (sp.srtype ?? "").split(",").filter(Boolean);
   const mine = sp.mine === "1";
@@ -140,6 +146,10 @@ export default async function ServiceRequestsPage({
   if (breached) conds.push(srPastSlaSql("sr"));
   const dr = dateRangeCond(sp, "created", "sr.created_at");
   if (dr) conds.push(dr);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+  // number of catalog-field conditions, AND/OR'd together.
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "service_request", sql`sr.id`));
   // Tab counts are taken over every other filter, before the tab narrows.
   const countConds = [...conds];
   if (tab) {
@@ -154,6 +164,11 @@ export default async function ServiceRequestsPage({
     const clientVisible = await srClientVisibleSql(tx, session, "sr");
     const whereClause = sql`WHERE ${sql.join([...conds, scope], sql` AND `)}`;
     const countWhere = sql`WHERE ${sql.join([...countConds, scope], sql` AND `)}`;
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "service_request", "sr",
+      sql`sr.tenant_id = ${session.tenantId}::uuid AND ${scope}`,
+      ["investor_id"],
+    );
     const rows = await tx.execute(sql`
       SELECT sr.id, sr.ticket_no, sr.type, sr.subject, sr.description,
              sr.status, sr.priority, sr.assigned_to_user_id,
@@ -201,7 +216,7 @@ export default async function ServiceRequestsPage({
     // The fields they added as columns, for the tickets on this page only.
     const extraValues = await loadServiceRequestExtra(tx, (rows.rows as Array<{ id: unknown }>).map((r) => String(r.id)), extraKeys, extraAllowed, clientVisible);
     for (const r of rows.rows as Array<{ id: unknown; extra?: Record<string, string> }>) r.extra = extraValues[String(r.id)] ?? {};
-    return { rows: rows.rows as any[], rms: rmRows.rows as any[], counts: (countRows.rows[0] ?? {}) as Record<string, number> };
+    return { rows: rows.rows as any[], rms: rmRows.rows as any[], counts: (countRows.rows[0] ?? {}) as Record<string, number>, advancedOptions };
   });
 
   const rmOptions = (result.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -210,7 +225,7 @@ export default async function ServiceRequestsPage({
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (v && k !== "tab" && k !== "status" && k !== "page") p.set(k, v);
     // With breached=1 "no tab" means every tab, so Open must be named.
-    if (key !== "open" || breached) p.set("tab", key);
+    if (key !== "open" || breached || statusAsked) p.set("tab", key);
     const qs = p.toString();
     return qs ? `/dashboard/service-requests?${qs}` : "/dashboard/service-requests";
   };
@@ -332,6 +347,7 @@ export default async function ServiceRequestsPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="service_request" fieldOptions={result.advancedOptions} />
             <ColumnManager moduleKey="service-requests" columns={SR_COLUMNS} extraFields={extraOptions} prefs={colPrefs} pinFirst={["ticket"]} pinLast={["actions"]} />
             <CustomViews
               viewsKey="views:service-requests"

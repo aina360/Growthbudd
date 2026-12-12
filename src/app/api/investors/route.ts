@@ -89,7 +89,7 @@ const CreateBody = z.object({
   // A code from the firm's Client Categories master (checked below, against its list).
   clientCategory: z.string().trim().min(1).max(6).optional(),
   kycStatus: z
-    .enum(["pending", "registered", "verified", "hold", "rejected", "expired", "re_kyc_required"])
+    .enum(["pending", "registered", "verified", "validated", "hold", "rejected", "expired", "re_kyc_required"])
     .optional(),
   taxStatus: z.string().optional(),
   residencyStatus: z.enum(["indian_resident", "nri", "oci", "pio", "foreign_national"]).optional(),

@@ -15,6 +15,10 @@ import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { activityFacts } from "@/lib/activities/detail";
 import { ActivityRow } from "@/components/activities/ActivityRow";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +43,8 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
   const q = (sp.q ?? "").trim();
   const kind = (sp.kind ?? "").split(",").filter(Boolean);
   const mine = sp.mine === "1" || !firmWide;
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(
     session.tenantId,
@@ -49,9 +55,11 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
       if (mine) conds.push(sql`a.owner_user_id = ${session.userId}::uuid`);
       // Own entries, or (firm-wide) entries whose client / lead / family is in
       // the viewer's scope (lib/activities/scope.ts).
-      conds.push(await activityScopeSql(tx, session, "a"));
+      const scope = await activityScopeSql(tx, session, "a");
+      conds.push(scope);
       const dr = dateRangeCond(sp, "created", "a.occurred_at");
       if (dr) conds.push(dr);
+      if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "activity", sql`a.id`));
       const whereSql = sql`WHERE ${sql.join(conds, sql` AND `)}`;
 
       const rows = await tx.execute(sql`
@@ -75,7 +83,13 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
         FROM activities WHERE tenant_id = ${session.tenantId}::uuid ${mineSql}
           AND ${await activityScopeSql(tx, session, "activities")}
       `);
-      return { rows: rows.rows as any[], stats: stats.rows[0] as any };
+      // Pick-lists over what the viewer may see: their own entries unless firm-wide.
+      const advancedOptions = await loadAdvancedFilterOptions(
+        tx, "activity", "a",
+        sql`a.tenant_id = ${session.tenantId}::uuid AND ${scope}${firmWide ? sql`` : sql` AND a.owner_user_id = ${session.userId}::uuid`}`,
+        ["notes", "location_label"],
+      );
+      return { rows: rows.rows as any[], stats: stats.rows[0] as any, advancedOptions };
     },
     { userId: session.userId, branchId: session.branchId, roles: session.roles }
   );
@@ -103,10 +117,13 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
           ...(firmWide ? [{ type: "select" as const, key: "mine", label: "Owner", options: [{ value: "1", label: "Logged by me" }] }] : []),
         ]}
         rightSlot={
-          <CustomViews viewsKey="views:activities" presets={[
-            { id: "calls", name: "Calls only", params: "kind=call" },
-            { id: "visits", name: "Field visits", params: "kind=visit" },
-          ]} />
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="activity" fieldOptions={data.advancedOptions} />
+            <CustomViews viewsKey="views:activities" presets={[
+              { id: "calls", name: "Calls only", params: "kind=call" },
+              { id: "visits", name: "Field visits", params: "kind=visit" },
+            ]} />
+          </div>
         }
       />
 

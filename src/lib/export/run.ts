@@ -13,8 +13,8 @@
  */
 
 import * as XLSX from "xlsx";
-import { sql } from "drizzle-orm";
-import { withTenant } from "@/db/client";
+import { sql, type SQL } from "drizzle-orm";
+import { withTenant, type Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -67,6 +67,29 @@ function cell(v: unknown, kind: ExportColumn["kind"]): unknown {
   return v;
 }
 
+/** The column's value, blank on rows its mask hides. A mask nobody defined hides the value. */
+export function maskedColumn(c: ExportColumn, masks: Record<string, SQL>): SQL {
+  if (!c.mask) return c.sql;
+  return sql`CASE WHEN ${masks[c.mask] ?? sql`FALSE`} THEN ${c.sql} END`;
+}
+
+/** The rows this viewer gets, one `c<i>` key per picked column (one over the ceiling at most). */
+export async function selectExportRows(
+  tx: Tx, session: SessionUser, mod: ExportModule, picked: ExportColumn[], params: URLSearchParams,
+): Promise<Array<Record<string, unknown>>> {
+  const conds = await mod.where(tx, session, params);
+  const masks = mod.masks && picked.some((c) => c.mask) ? await mod.masks(tx, session) : {};
+  const select = sql.join(picked.map((c, i) => sql`${maskedColumn(c, masks)} AS ${sql.raw(`"c${i}"`)}`), sql`, `);
+  const r = await tx.execute(sql`
+    SELECT ${select}
+      FROM ${mod.from}
+     WHERE ${conds.length ? sql.join(conds, sql` AND `) : sql`TRUE`}
+     ${mod.orderBy ? sql`ORDER BY ${mod.orderBy}` : sql``}
+     LIMIT ${MAX_EXPORT_ROWS + 1}
+  `);
+  return r.rows as Array<Record<string, unknown>>;
+}
+
 export type ExportFile = { body: Buffer; fileName: string; contentType: string; rows: number };
 
 export async function runExport(
@@ -87,16 +110,8 @@ export async function runExport(
   if (fields.some((f) => !byKey.has(f))) throw new ExportError("One of the chosen fields can't be exported.", 403);
 
   const rows = await withTenant(session.tenantId, async (tx) => {
-    const conds = await mod.where(tx, session, params);
-    const select = sql.join(picked.map((c, i) => sql`${c.sql} AS ${sql.raw(`"c${i}"`)}`), sql`, `);
-    const r = await tx.execute(sql`
-      SELECT ${select}
-        FROM ${mod.from}
-       WHERE ${conds.length ? sql.join(conds, sql` AND `) : sql`TRUE`}
-       ${mod.orderBy ? sql`ORDER BY ${mod.orderBy}` : sql``}
-       LIMIT ${MAX_EXPORT_ROWS + 1}
-    `);
-    if (r.rows.length > MAX_EXPORT_ROWS) {
+    const found = await selectExportRows(tx, session, mod, picked, params);
+    if (found.length > MAX_EXPORT_ROWS) {
       throw new ExportError(
         `This list has more than ${MAX_EXPORT_ROWS.toLocaleString("en-IN")} rows — too many for one file. Narrow it with the filters and export in parts.`,
       );
@@ -109,10 +124,10 @@ export async function runExport(
       entityType: "export",
       entityId: session.tenantId,
       ...(pii.length ? { piiAccessed: Object.fromEntries(pii.map((p) => [p as string, true])) } : {}),
-      after: { module: mod.key, count: r.rows.length, fields: picked.map((c) => c.key), filters: Object.fromEntries(params), format },
+      after: { module: mod.key, count: found.length, fields: picked.map((c) => c.key), filters: Object.fromEntries(params), format },
       ...clientMeta,
     } as any);
-    return r.rows as Array<Record<string, unknown>>;
+    return found;
   }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
 
   const data = rows.map((row) => Object.fromEntries(picked.map((c, i) => [c.label, cell(row[`c${i}`], c.kind)])));

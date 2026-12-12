@@ -2,8 +2,8 @@
  * Relationship modules — Leads, Families, Risk Profiles, Discovery (Fact-find)
  * and Client Feedback. Each `where` applies the same tenant, "not deleted",
  * access scope and URL filters as the module's own list, so the file is what
- * is on screen (never wider; where a list itself had no row scope, the export
- * scopes through the client / lead the row belongs to).
+ * is on screen (never wider; Client Feedback's list has no row scope, so its
+ * export scopes through the client the row belongs to).
  */
 
 import { sql, type SQL } from "drizzle-orm";
@@ -11,6 +11,7 @@ import { can, requireAny } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { leadScopeSql, requireLeadView } from "@/lib/leads/access";
 import { investorScopeSql } from "@/lib/investors/access";
+import { discoveryScopeSql } from "@/lib/discovery/access";
 import { familyScopeSql } from "@/lib/families/access";
 import { LIVE_MEMBER_JOIN } from "@/lib/families/live";
 import { WEALTH_BANDS, WEALTH_BAND_META, bandBounds, bandCaseSql, type WealthBand } from "@/lib/families/wealth-band";
@@ -22,6 +23,8 @@ import { leadCreatedInSql, leadOpenSql, leadStageKeySql, leadWhere, textList, ri
 import { RISK_BUCKETS, riskBucketCaseSql, riskBucketSql, type RiskBucket } from "@/lib/risk-profile/buckets";
 import { d, dIst, dt, userName } from "../helpers";
 import type { ExportModule } from "../types";
+import { advancedFilterConds } from "@/lib/filter/embed";
+import { decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
 
 // ── Shared bits ─────────────────────────────────────────────────────────────
@@ -128,6 +131,7 @@ export const leadsExport: ExportModule = {
     const from = ISO_DATE.test(sp.created_from ?? "") ? sp.created_from : "";
     const to = ISO_DATE.test(sp.created_to ?? "") ? sp.created_to : "";
     if (from || to) conds.push(leadCreatedInSql({ from: from || "1900-01-01", to: to || "9999-12-31" }, "leads"));
+    conds.push(...advancedFilterConds(params, "lead", "leads.id"));
     return conds;
   },
   orderBy: sql`leads.lead_score DESC, leads.updated_at DESC`,
@@ -240,10 +244,12 @@ export const familiesExport: ExportModule = {
     if ((WEALTH_BANDS as readonly string[]).includes(band)) {
       const b = bandBounds(band as WealthBand);
       conds.push(b.max == null ? sql`fa.aum >= ${b.min}` : sql`fa.aum >= ${b.min} AND fa.aum < ${b.max}`);
-    } else if (!q) {
-      // As the list: families with no AUM are hidden unless searched for or ?band=empty.
+    } else if (!q && !["family_aum", "member_count"].some((k) => filterMentions(decodeAdvancedFilter(params.get("af")), k))) {
+      // As the list: families with no AUM are hidden unless searched for,
+      // ?band=empty, or an Advanced filter on AUM / member count.
       conds.push(sql`fa.aum >= 1`);
     }
+    conds.push(...advancedFilterConds(params, "family", "f.id"));
     return conds;
   },
   orderBy: sql`fa.aum DESC NULLS LAST, f.head_name`,
@@ -320,6 +326,7 @@ export const riskProfilesExport: ExportModule = {
     });
     // The tab (?filter=, comma-separated for a dashboard's combined drill-down).
     const raw = csv(params.get("filter"));
+    const q = (params.get("q") ?? "").trim().slice(0, 80);
     const tabs = [...new Set(raw.filter((k) => RISK_BUCKETS.some((b) => b.key === k)))] as RiskBucket[];
     const legacy: Record<string, RiskBucket> = { needs_review: "not_profiled", suggested: "awaiting", all: "not_profiled" };
     const picked: RiskBucket[] = tabs.length > 1 ? tabs : [tabs[0] ?? legacy[raw[0] ?? ""] ?? "not_profiled"];
@@ -328,6 +335,8 @@ export const riskProfilesExport: ExportModule = {
       base,
       await investorScopeSql(tx, session, "i"),
       sql`(${sql.join(picked.map((k) => riskBucketSql(k)), sql` OR `)})`,
+      ...(q ? [sql`(i.name ILIKE ${`%${q}%`} OR i.pan ILIKE ${`%${q.toUpperCase()}%`})`] : []),
+      ...advancedFilterConds(params, "investor", "i.id"),
     ];
   },
   orderBy: sql`i.name ASC`,
@@ -377,22 +386,24 @@ export const discoveryExport: ExportModule = {
   piiSubject: "investor",
   canView: (s) => hasInvestorView(s) || hasLeadView(s),
   from: sql`financial_discoveries fd`,
-  async where(tx, session) {
+  async where(tx, session, params) {
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned", "lead.view.all", "lead.view.assigned"], session.permissions);
-    // The list has no row scope of its own; a discovery is about a client or
-    // a lead, so it follows that person's visibility.
-    const visible: SQL[] = [];
-    if (hasInvestorView(session)) {
-      visible.push(sql`(fd.subject_type = 'investor' AND EXISTS (
-        SELECT 1 FROM investors di WHERE di.id = fd.subject_id AND di.tenant_id = fd.tenant_id AND ${await investorScopeSql(tx, session, "di")}))`);
-    }
-    if (hasLeadView(session)) {
-      visible.push(sql`(fd.subject_type = 'lead' AND EXISTS (
-        SELECT 1 FROM leads dl WHERE dl.id = fd.subject_id AND dl.tenant_id = fd.tenant_id AND ${leadScopeSql(session, "dl")}))`);
-    }
+    // The page's search: every word in the title, review type or the client /
+    // lead's name.
+    const words = (params.get("q") ?? "").trim().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 6);
+    const search = words.map((w) => {
+      const p = `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      return sql`(fd.title ILIKE ${p} OR fd.review_type ILIKE ${p}
+        OR (fd.subject_type = 'investor' AND EXISTS (SELECT 1 FROM investors qi WHERE qi.id = fd.subject_id AND qi.name ILIKE ${p}))
+        OR (fd.subject_type = 'lead' AND EXISTS (SELECT 1 FROM leads ql WHERE ql.id = fd.subject_id AND ql.name ILIKE ${p})))`;
+    });
     return [
       sql`fd.tenant_id = ${session.tenantId}::uuid`,
-      visible.length ? sql`(${sql.join(visible, sql` OR `)})` : sql`FALSE`,
+      // The page's rule (lib/discovery/access.ts): the subject must be a
+      // client (not in the Trash) or lead the viewer may see.
+      await discoveryScopeSql(tx, session, "fd"),
+      ...search,
+      ...advancedFilterConds(params, "discovery", "fd.id"),
     ];
   },
   orderBy: sql`fd.updated_at DESC`,

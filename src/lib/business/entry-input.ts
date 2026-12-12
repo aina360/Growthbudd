@@ -39,6 +39,8 @@ export const LineInput = z.object({
     cleanSipDay,
     z.string().regex(/^([1-9]|1\d|2[0-8])$/, "SIP date must be a day from 1 to 28").nullish(),
   ),
+  /** The SIP's start date (firm flag sipStartDate). Blank = none. */
+  sipStartDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP start date must be a real date").nullish()),
   fromSchemeCode: z.string().max(40).nullish(),
   fromSchemeName: z.string().max(250).nullish(),
   fromAssetClass: z.enum(ASSET_CLASSES).nullish(),

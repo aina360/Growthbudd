@@ -93,7 +93,7 @@ export const emailAdapter = {
     let html =
       args.inlineHtml ??
       (args.templateVersion
-        ? (await import("../email_renderer")).renderEmailTemplate(args.templateVersion.body as any, args.tokens)
+        ? await (await import("../email_renderer")).renderEmailTemplate(args.templateVersion.body as any, args.tokens)
         : `<p>${args.rendered.text.replace(/\n/g, "<br/>")}</p>`);
 
     // Campaign sends: rewrite links through the click-tracking redirect. Wrapped

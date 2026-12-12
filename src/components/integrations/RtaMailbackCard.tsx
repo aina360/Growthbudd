@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { confirmDialog } from "@/components/ui/ConfirmProvider";
+import { confirmDialog, promptDialog } from "@/components/ui/ConfirmProvider";
 
 /** A saved password's label only — the plaintext never leaves the server. */
 type PwLabel = { label: string };
@@ -627,12 +627,21 @@ function RevealedPassword({ source, index }: { source: "cams" | "kfintech"; inde
   }
 
   async function show() {
+    // A stored password is shown only after the person signs in again (NDA clause 8.2).
+    const currentPassword = await promptDialog({
+      title: "Confirm it is you",
+      message: "Type your own sign-in password to view this saved ZIP password. Each view is recorded.",
+      label: "Your sign-in password",
+      confirmLabel: "Show password",
+      secret: true,
+    });
+    if (currentPassword === null || currentPassword === "") return;
     setBusy(true);
     try {
       const res = await fetch("/api/integrations/rta-mailback/reveal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source, index }),
+        body: JSON.stringify({ source, index, currentPassword }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error ?? "Could not show the password.");

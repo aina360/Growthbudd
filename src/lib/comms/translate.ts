@@ -29,7 +29,12 @@ export const SUPPORTED_LANGUAGES: Record<string, string> = {
 
 /** Translate an array of lines, preserving order. Returns input unchanged for
  *  English / unknown lang / no key / any failure. */
-export async function translateText(lines: string[], lang: string | null | undefined): Promise<string[]> {
+export async function translateText(
+  lines: string[],
+  lang: string | null | undefined,
+  /** The recipient's name(s): sent to the AI as placeholders, put back after. */
+  names: Array<string | null | undefined> = [],
+): Promise<string[]> {
   const code = (lang ?? "en").toLowerCase();
   if (code === "en" || !SUPPORTED_LANGUAGES[code]) return lines;
   if (!(await isAiConfigured())) return lines;
@@ -45,9 +50,10 @@ export async function translateText(lines: string[], lang: string | null | undef
       system:
         `You are a translator for an Indian mutual-fund distributor's client messages. ` +
         `Translate each input line into ${target}. Keep numbers, ₹ amounts, percentages, ARN codes, ` +
-        `scheme/fund names, and URLs EXACTLY as-is. Keep it warm and professional. ` +
+        `scheme/fund names, URLs and placeholders in square brackets such as [NAME_1] EXACTLY as-is. Keep it warm and professional. ` +
         `Return ONLY a JSON array of strings, one per input line, same order. No prose.`,
       messages: [{ role: "user", content: JSON.stringify(lines) }],
+      mask: { names },
     });
     const text = res.content
       .filter((b: any) => b.type === "text")

@@ -23,7 +23,7 @@ const SR_TYPE_LABEL = (t: string) => t.replace(/_/g, " ").replace(/^\w/, (c) => 
 const FEED_TYPE_LABEL: Record<string, string> = {
   purchase: "Purchase", lumpsum: "Lumpsum", redemption: "Redemption", switch: "Switch", sip: "SIP instalment",
   sip_stop: "SIP stop", sip_pause: "SIP pause", stp: "STP", swp: "SWP",
-  dividend_payout: "Dividend payout", dividend_reinvest: "Dividend reinvestment",
+  dividend_payout: "Dividend payout", dividend_reinvest: "Dividend reinvestment", opening_balance: "Opening balance",
 };
 export const feedTypeLabel = (t: string) => FEED_TYPE_LABEL[t] ?? SR_TYPE_LABEL(t);
 

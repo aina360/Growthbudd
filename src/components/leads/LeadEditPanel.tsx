@@ -19,6 +19,7 @@ import { DateField } from "@/components/ui/DateField";
 import { RecordNotes } from "@/components/common/RecordNotes";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import { LEAD_TYPE_KEYS, LEAD_TYPE_LABELS } from "@/lib/leads/conversion";
+import { panProblem } from "@/lib/leads/pan-field";
 
 /** "Existing Client Reference" was a second Client Referral; an old lead opens as Client Referral. */
 const editableSource = (s: string | null | undefined) => (s === "existing_client" ? "referral" : s ?? "manual");
@@ -52,6 +53,7 @@ export function LeadEditPanel({ lead }: { lead: any }) {
     leadType: lead.leadType ?? "",
     email: lead.email ?? "",
     phone: lead.phone ?? "",
+    pan: lead.pan ?? "",
     city: lead.city ?? "",
     source: editableSource(lead.source),
     sourceCampaign: lead.sourceCampaign ?? "",
@@ -79,11 +81,15 @@ export function LeadEditPanel({ lead }: { lead: any }) {
     setBusy(true);
     setErr(null);
     try {
+      const badPan = panProblem(form.pan);
+      if (badPan) { setErr(badPan); return; }
       const payload: any = {
         name: form.name,
         leadType: form.leadType || null,
         email: form.email || "",
         phone: form.phone || undefined,
+        // "" clears it (the API turns a blank into no PAN).
+        pan: form.pan.trim().toUpperCase(),
         city: form.city || undefined,
         source: form.source,
         sourceCampaign: form.sourceCampaign || undefined,
@@ -216,6 +222,21 @@ export function LeadEditPanel({ lead }: { lead: any }) {
               />
             ) : (
               <span>{lead.email ?? "—"}</span>
+            )}
+          </Row>
+
+          <Row label="PAN">
+            {editing ? (
+              <input
+                value={form.pan}
+                onChange={(e) => set("pan", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
+                placeholder="ABCDE1234F"
+                maxLength={10}
+                spellCheck={false}
+                className="w-full border rounded-md px-2 py-1 text-sm bg-background font-mono tracking-wide"
+              />
+            ) : (
+              <span className="font-mono tracking-wide">{lead.pan ?? "—"}</span>
             )}
           </Row>
 

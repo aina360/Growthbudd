@@ -17,13 +17,17 @@ import { RiskProfileWizard } from "@/components/risk-profile/RiskProfileWizard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { loadActiveTemplate } from "@/lib/risk-profile/template";
 import { formatDate } from "@/lib/format";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewRiskProfilePage({
   searchParams,
 }: {
-  searchParams: Promise<{ investorId?: string; q?: string }>;
+  searchParams: Promise<{ investorId?: string; q?: string; af?: string }>;
 }) {
   const sp = await searchParams;
   const session = await requireSession();
@@ -37,8 +41,11 @@ export default async function NewRiskProfilePage({
     const searchCond = q
       ? sql`AND (i.name ILIKE ${`%${q}%`} OR i.pan ILIKE ${`%${q}%`})`
       : sql``;
+    // The "Advanced filter" popover, over the client.
+    const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+    const advancedCond = advancedFilter ? sql`AND ${astExistsCondition(advancedFilter, "investor", sql`i.id`)}` : sql``;
 
-    const list = await withTenant(session.tenantId, async (tx) => {
+    const { list, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
       // Data scope: only clients in the viewer's book (none without client view).
       const scope = await investorScopeSql(tx, session, "i")
         .catch((e: any) => { if (e?.status === 403) return sql`FALSE`; throw e; });
@@ -47,10 +54,16 @@ export default async function NewRiskProfilePage({
         FROM investors i
         WHERE i.status = 'active' AND i.deleted_at IS NULL AND ${scope}
         ${searchCond}
+        ${advancedCond}
         ORDER BY (i.risk_profile_signed_at IS NULL) DESC, i.risk_profile_signed_at ASC NULLS FIRST, i.name
         LIMIT 200
       `);
-      return r.rows as any[];
+      // Pick-lists over the active clients in the viewer's book (not the current filters).
+      const advancedOptions = await loadAdvancedFilterOptions(
+        tx, "investor", "i",
+        sql`i.tenant_id = ${session.tenantId}::uuid AND i.status = 'active' AND i.deleted_at IS NULL AND ${scope}`,
+      );
+      return { list: r.rows as any[], advancedOptions };
     });
 
     return (
@@ -66,13 +79,14 @@ export default async function NewRiskProfilePage({
           searchPlaceholder="Search clients by name or PAN…"
           filters={[]}
           totalCount={list.length}
+          rightSlot={<AdvancedFilterButton subject="investor" fieldOptions={advancedOptions} />}
         />
         <div className="card-surface overflow-hidden">
           {list.length === 0 ? (
             <div className="p-12 text-center text-sm text-muted-foreground">
               <Users className="size-8 mx-auto text-muted-foreground/50" />
               <div className="mt-2">
-                {q ? `No active client matches “${q}”.` : "No active investors yet."}
+                {q ? `No active client matches “${q}”.` : advancedFilter ? "No active client matches these filters." : "No active investors yet."}
               </div>
             </div>
           ) : (

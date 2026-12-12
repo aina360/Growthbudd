@@ -18,6 +18,10 @@ import { NewDiscoveryDialog } from "@/components/discovery/NewDiscoveryDialog";
 import { HelpTip } from "@/components/common/HelpTip";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -58,12 +62,22 @@ export default async function DiscoveryListPage({
       )
     : undefined;
 
+  // The "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+
   // Only fact-finds whose client / lead the viewer can see (lib/discovery/access).
-  const rows = await withTenant(session.tenantId, async (tx) =>
-    tx.select().from(financialDiscoveries)
-      .where(and(await discoveryScopeSql(tx, session), where))
-      .orderBy(desc(financialDiscoveries.updatedAt)).limit(300)
-  );
+  const { rows, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
+    const scope = await discoveryScopeSql(tx, session);
+    const rows = await tx.select().from(financialDiscoveries)
+      .where(and(scope, where, advancedFilter ? astExistsCondition(advancedFilter, "discovery", financialDiscoveries.id) : undefined))
+      .orderBy(desc(financialDiscoveries.updatedAt)).limit(300);
+    // Pick-lists over the fact-finds this viewer can see (not the current filters).
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "discovery", "financial_discoveries",
+      sql`financial_discoveries.tenant_id = ${session.tenantId}::uuid AND ${scope}`,
+    );
+    return { rows, advancedOptions };
+  });
 
   const submitted = rows.filter((r) => r.status === "submitted").length;
 
@@ -82,13 +96,20 @@ export default async function DiscoveryListPage({
         </div>
       )}
 
-      <CompactFilterBar totalCount={rows.length} searchPlaceholder="Search by client, lead or title…" filters={[]} />
+      <CompactFilterBar
+        totalCount={rows.length}
+        searchPlaceholder="Search by client, lead or title…"
+        filters={[]}
+        rightSlot={<AdvancedFilterButton subject="discovery" fieldOptions={advancedOptions} />}
+      />
 
       <div className="card-surface overflow-hidden">
         {rows.length === 0 && q ? (
           <div className="p-12 text-center text-sm text-muted-foreground">
             No discoveries match <span className="font-medium text-foreground">&ldquo;{q}&rdquo;</span>.
           </div>
+        ) : rows.length === 0 && advancedFilter ? (
+          <div className="p-12 text-center text-sm text-muted-foreground">No discoveries match these filters.</div>
         ) : rows.length === 0 ? (
           <div className="p-12 text-center text-sm text-muted-foreground">
             <ClipboardList className="size-8 mx-auto text-muted-foreground/50" />

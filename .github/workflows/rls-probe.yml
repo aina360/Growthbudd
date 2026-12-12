@@ -1,0 +1,38 @@
+name: RLS planner probe (experiment, no deploy)
+
+# EXPERIMENT ONLY. Runs scripts/rls-planner-probe.sql against a throwaway Postgres service to compare the
+# current tenant policy with candidates. No environment, no AWS, no secrets; it cannot deploy anything.
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/rls-tenant-index]
+    paths:
+      - scripts/rls-planner-probe.sql
+      - .github/workflows/rls-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: probe
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the probe
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d probe -f scripts/rls-planner-probe.sql 2>&1 | tee /tmp/probe.txt
+          { echo '### RLS planner probe'; echo '```'; grep -vE '^(SET|CREATE|INSERT|DO|GRANT|ALTER|ANALYZE|DROP)' /tmp/probe.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

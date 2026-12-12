@@ -63,7 +63,8 @@ export function PromptDialog({
 
   function submit() {
     if (!canSubmit) return;
-    onConfirm(trimmed);
+    // A password is sent exactly as typed: a space at either end can be part of it.
+    onConfirm(secret ? value : trimmed);
   }
 
   return (

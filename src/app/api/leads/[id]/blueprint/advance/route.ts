@@ -100,7 +100,7 @@ async function storeClientKycValidated(tx: any, tenantId: string, leadId: string
       kyc_last_updated_by = ${userId}::uuid,
       updated_at = now()
     WHERE tenant_id = ${tenantId}::uuid
-      AND kyc_status IS DISTINCT FROM 'verified'
+      AND kyc_status NOT IN ('verified', 'validated')
       AND (id = (SELECT converted_investor_id FROM leads WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid)
            OR id = ${leadId}::uuid)
   `);

@@ -8,11 +8,14 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
+import { decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
 
 /** Unit difference below which a break is rounding, not missing units. */
 export const RECON_TOLERANCE = 0.5;
 
-export type ReconFilter = { status?: string[]; severity?: string[]; type?: string[] };
+/** `af` = the page's raw Advanced filter URL param (lib/filter/url-ast). */
+export type ReconFilter = { status?: string[]; severity?: string[]; type?: string[]; af?: string };
 
 export function syncableWhere(tenantId: string, filter: ReconFilter): SQL {
   const list = (xs: string[]) => sql.join(xs.map((x) => sql`${x}`), sql`, `);
@@ -27,6 +30,8 @@ export function syncableWhere(tenantId: string, filter: ReconFilter): SQL {
   ];
   if (filter.severity?.length) conds.push(sql`e.severity IN (${list(filter.severity)})`);
   if (filter.type?.length) conds.push(sql`e.exception_type IN (${list(filter.type)})`);
+  const advanced = decodeAdvancedFilter(filter.af);
+  if (advanced) conds.push(astExistsCondition(advanced, "reconciliation_exception", sql`e.id`));
   return sql.join(conds, sql` AND `);
 }
 

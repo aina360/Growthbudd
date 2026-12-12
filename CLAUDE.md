@@ -120,6 +120,26 @@ System-level operations that legitimately need cross-tenant access (the outbox p
 
 **When you add a new table:** include `ENABLE`/`FORCE ROW LEVEL SECURITY` + a `tenant_isolation` policy in the table's own migration (every migration after 0030 does this — copy the pattern from a recent one). The static `tenant_tables` array in `0001_rls_policies.sql` is **historical/stale** — actual coverage is enforced by the dynamic backfill in `0030_rls_backfill_all_tenant_tables.sql` and verified in CI by `npm run check:rls`, which fails the build if any `tenant_id` table lacks a policy. Don't rely on editing the 0001 array.
 
+**The tenant policy is rewritten automatically — keep copying the OLD form.** The standard
+`tenant_id = app_tenant_id() OR app_is_platform_admin()` blocks Postgres from using `tenant_id` as an
+index condition (a query that leaves the tenant to RLS reads every firm's rows). After every run,
+`migrate:all` converts each standard `tenant_isolation` policy to
+`tenant_id = ANY (CASE WHEN app_is_platform_admin() THEN ARRAY(SELECT t.id FROM public.tenants t) ELSE ARRAY[app_tenant_id()] END)`
+(migration 0335, `scripts/lib/rls-policies.ts`): one table at a time, `lock_timeout` 5 s, never fatal,
+bespoke policies untouched, tables whose `tenant_id` is nullable or has no foreign key to `tenants` untouched
+(the old shape lets a platform admin see rows the new one would hide; declare `tenant_id uuid NOT NULL
+REFERENCES tenants(id)` on a new table), and `npm run check:rls` fails if an eligible one is left on the old shape. Undo with
+`npx tsx scripts/rls-normalize.ts --revert`. Measured: a small firm's date-range query 31 → 0.9 ms,
+a one-client lookup 19 → 0.06 ms (`scripts/rls-planner-probe.sql`, run by the "RLS planner probe"
+workflow). Still name `tenant_id` in hot queries where you can; it is no longer required for speed.
+**Its cost:** Postgres prices a `tenant_id`-led index about ten times higher under the new shape, so a
+per-row lookup can switch to a far worse index (two queries went 20x slower on 10 Dec 2026). Read a big
+table once (`MATERIALIZED` CTE + `IN`), never once per row. It also prefers a hash join over the
+whole table to an id lookup: to look up a few rows by id, use `LEFT JOIN LATERAL (… WHERE x.id =
+t.x_id OFFSET 0)` (the client history read every folio of the firm per batch until 12 Dec 2026), and
+match an optional key against a small `MATERIALIZED` set, not the big table — a `folio_number`
+match on `folios` picks the trigram index, ~0.7 ms a row.
+
 ---
 
 ## The Filter AST — one query language, three consumers
@@ -135,6 +155,36 @@ The **catalog** (`src/lib/filter/catalog.ts`) is the source of truth for what's 
 **Security:** the AST can only reference catalog fields. Values are always parameterized. There is no way for user input to inject SQL.
 
 `date_period` (value: a key from `lib/reports/period.ts` — `month`, `fy`, `last_fy`, `last_30` …) means "is in This month / This FY …", resolved TODAY in India time, so a saved filter always means the current window.
+
+## The Advanced filter on lists (`?af=`, 2026-12-11)
+
+Every main list has one "Advanced filter" button: a panel of AND / OR
+conditions with dropdowns and multi-select, applied together. Its value is the
+Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
+
+- **Page**: `advancedFilterConds` (`src/lib/filter/embed.ts`) goes into the
+  page's own WHERE, so it only ever narrows what the viewer may see. The
+  button is `<AdvancedFilterButton subject fieldOptions>`, and
+  `loadAdvancedFilterOptions` (`options.ts`) fills the dropdowns under the same
+  access scope. It joins users and branches, so qualify every column in the
+  scope SQL with its table.
+- **Export and "Select all" must use the same conditions as the list.** When a
+  page gains a filter, the export module and its `ids` route gain it too.
+- **A default that hides rows** (exited clients, closed tasks) steps aside when
+  the filter names that field (`filterMentions`).
+- **Side panel**: the builder opens as a panel down the right edge of the
+  screen (full screen on a phone) and the field list has a search box — for
+  every firm since 2026-12-11 (it began as We Care's `filterSidePanel` flag,
+  now unused). The panel is a NON-modal dialog on purpose: the menus render on
+  `<body>`, and a modal one would take the focus from their search boxes.
+- **The dropdown values must stay cheap** (`lib/filter/options.ts`). A name
+  looked up through the row's id is read once for the list (`lookupParts`),
+  never per row, and each query is capped at 4 seconds: past that the page
+  opens with those fields typed. In the catalog, never match an id with
+  `COALESCE(…)` — under RLS Postgres then ignores the index; use `CASE`. On
+  2026-12-11 that one lookup over 45,000 tasks took We Care's Tasks page down.
+- `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
+  links. Do not bring it back.
 
 ## Reports — Zoho-style (2026-11-19)
 
@@ -524,6 +574,14 @@ the client page's Overview tab.
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
 
+## A lead's PAN (2026-12-10)
+
+`leads.pan` (always existed, indexed) is now typed on New lead (always visible, right after Email — not under "Add full details") and shown / edited as **PAN** under Lead
+details. Optional, but one that is typed must be a real PAN (`lib/leads/pan-field.ts`, used by the form, the edit panel and both
+APIs — `normalizePan` alone turned a typo into "no PAN" silently). Blank clears it. Convert uses the PAN typed in the dialog, else the
+one on the lead (`/api/leads/[id]/convert`); the lead page's dialog starts with it. The Leads board does not carry the PAN, so its
+drag-to-Won dialog still asks for it.
+
 ## Lead → client — PAN and minors (2026-12-08)
 
 Dragging a lead to Won asks for the PAN, **except for a minor** (the dialog's Client type, started from the lead's type;
@@ -549,6 +607,23 @@ and for the last one. A firm with no rows at all reads as the four defaults. The
   written on A–D (+ none). A category added beyond those is stored, shown, filtered and bulk-set on the Clients screens, but has
   no cut of its own on a dashboard. The compact badge in the Clients list, the side peek and exports show the code.
 
+## Custom fields — edit, and sections (2026-12-09)
+
+Settings → Custom fields: a field can be **edited** (label, options / currency, required, section — its type and key stay,
+since stored values hang on them) and put under a **section** (`custom_field_defs.section`, migration 0333; blank = "Custom
+fields"). The client / lead page and the Add forms draw one card per section, titled by its name (`groupBySection`,
+`components/common/CustomFieldInputs.tsx`); the values are still one bag per record. A section exists while a field is in it
+(no separate table); renaming one is `PATCH /api/settings/custom-fields` `{ entity, from, to }`. Sections show in the order their
+first field appears.
+
+**Show in Header** (2026-12-10, migration 0339, `custom_field_defs.show_in_header`, `lib/custom-fields/header.ts`): a CLIENT field ticked in Settings → Custom
+fields has its value drawn in the client page's header beside the PAN (`label: value`, in the firm's field order; a client with no value for it shows nothing).
+Clients only — the box is not offered on the Leads tab and the API ignores it for a lead field; the lead page has no such header row yet.
+
+**Allow Global Search** (2026-12-11, migration 0340, `custom_field_defs.allow_global_search`): a field of either tab ticked here has its value matched by the
+Ctrl+K search (`/api/search`), so typing the value lists the client / lead holding it (`customMatch`: `custom_fields ->> key ILIKE`, the key bound as a
+parameter, inside the same scope and 4 s timeout as the other arms). Off by default; no index, so tick it for the few fields people actually look up by.
+
 ## Referred By — who sent a client (2026-12-08)
 
 `investors.referred_by_investor_id` (migration 0323, backfilled from converted leads), the name kept beside it in
@@ -564,6 +639,39 @@ the client page shows **Referred By** under Referrals (`ReferredBySection`): ano
   Such a client shows once, in the manual list, not again as "Mapped on their record".
 - Correcting a client's referrer moves it on the lead they came from. A merge carries both directions; erasing the
   referrer clears the link (foreign key), the name stays.
+
+## Referrals and Referred By — details (2026-12-09, one firm only)
+
+Akshar Invest. Firm switch `referralDetails` (group Clients; on for ARN-110756 by migration 0332); a firm without it keeps
+the screens above as they were. Code `lib/investors/referral-details.ts`, `referral-relations.ts`.
+
+- **Referrals** (the Edit referrals drawer and the cards): Referred client name (searched by name, PAN or mobile), PAN
+  and mobile **read from the person's own CRM record**, never copied, Relationship from a list (`REFERRAL_RELATIONS`; a value
+  already on file is kept and offered as entered), and a direct link to the client's (or lead's) profile. Email and Note stay.
+  A person typed by hand has no PAN, mobile or link until a client is picked.
+- **Referred By** (`ReferredByDetailed.tsx`, button "Add Referred By" / "Edit"): reference person name (search), PAN, mobile,
+  Relationship, **Client / Non-Client**. A client is the link alone (`referred_by_investor_id`; PAN and mobile auto from their
+  record); a non-client is a typed name with the PAN and mobile kept in `referred_by_pan` / `referred_by_mobile`
+  (`referred_by_relation` holds the relationship either way). The PATCH ignores these three fields without the switch.
+- **PANs are masked** (`displayPan`) and withheld from anyone whose licence hides PAN or phone; `loadPeopleDetails` returns
+  nothing for a person the viewer cannot open. A minor's stored key is never a PAN.
+
+## A general risk-profile link for any client (2026-12-10)
+
+Risk Profiles → **General link** (`/dashboard/risk-profiles/general-link`, `risk_profile.manage`) gives the firm ONE link, `/rp/<token>`
+(`tenants.risk_form_token` / `risk_form_enabled`, migration 0338; switch off or replace it as the complaint link), to send to any
+client. It is only a front door (`lib/risk-profile/general-link.ts`, `POST /api/public/risk-profile/general`, `GeneralRiskLookup`): the client
+types the PAN **and** mobile the firm holds; when both belong to one live client (a merged PAN follows the merge; phone, alternate or WhatsApp
+number) they are handed that client's own 1-day single-use `/r/<token>` questionnaire — the same page, scoring, email code and write-back as a
+link sent from their record. So the answers update the EXISTING record: a first profile for a client with none, a re-profile (version + 1, the old
+response kept in `risk_profile_responses`) for one who has. Nothing is saved at the front door.
+
+- A PAN alone is not a secret: wrong pairs are budgeted per PAN (8 / hour) and per address (20 / hour) and a blocked caller is told to wait; the link
+  itself is capped at 600 lookups an hour (a firm sends it to its whole book). Honeypot as the other public forms. Audited `risk_profile.general_link_opened`
+  (mode only, never the PAN / mobile).
+- A minor is never profiled here (their profile is the guardian's); a non-client is "not found" — leads keep their own per-lead link.
+- `/rp/` is in `PUBLIC_PATH_PREFIXES` and `robots.ts`. The front door shows the privacy-notice link; consent is not ticked because it only finds a record the
+  firm already holds.
 
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
@@ -737,6 +845,15 @@ on Bank change and Address / contact change. A new reader of a task's schemes mu
 read `lines` as well as `rows` (older tasks, and the mobile app's single-request
 form). The mobile app is unchanged: there the table and Insurance still need the
 `taskRequestTable` / `insuranceTasks` flags.
+**SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
+SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
+the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
+0345): a task's date carries to the entry it books, and `registerEntrySips` uses it as the SIP's start (and first debit),
+else the business date as before. RTA matching still waits from the business date; Zoho write-back does not read it.
+**Own non-financial list** (2026-12-12, We Care): firm switch `ownServiceList` (migration 0346) replaces the Non-financial
+request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a searchable dropdown. Its new types are
+`own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
+their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
 
 ## Redemption task — Online / Offline (one firm only)
 
@@ -810,6 +927,17 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 - A click is the ordinary Assignee filter (`?assignee=`): the assignee alone, not collaborators. Unassigned tasks have
   no button. Someone no longer active appears, marked "(inactive)", only while they hold tasks on the tab.
 - Not on the board layout (it has no tabs).
+
+---
+
+## Tasks — the client's PAN (2026-12-09, one firm only)
+
+Akshar Invest. Firm switch `taskClientPan` (group Tasks; on for ARN-110756 by migration 0331): the Tasks board shows the
+client's PAN under their name on a card, and the list adds a **PAN** column after Client / Lead. The WHOLE PAN, the firm's
+choice (every other client list masks it). `lib/tasks/client-pan.ts`: the PAN reaches the browser only when the switch is on,
+the licence does not hide PAN (`isFieldAllowed(…, "investor", "pan")`) and the task's client is in the viewer's scope (it is
+blanked with the client's name, `taskClientVisibleSql`); `ownPan` means a minor's or PAN-less client's stored key shows
+nothing. A lead has no PAN. Not on the task page or the export.
 
 ---
 
@@ -1165,6 +1293,9 @@ Ahpal Financial Services. Firm switch `insurancePremiumYearsPaid` (group Insuran
 renewal due = start + N years − 1 day and expiry = start + N years (no minus one, unlike the ordinary rule). A typed or
 document-read date is kept; opening a saved policy changes no date until its start or years are changed. Life policies and
 other firms are unchanged. Exports, the import sheet and "Mark renewed" are unchanged.
+**Life policies, same switch** (2026-12-11): the expiry / maturity stays start + term − 1 day, but **Next premium / renewal due** is filled
+as start + **Premium paying term** − 1 day (`usesLifeDue`, `dueYears` in `termDates` / `followTerm`; the form's link says "Auto from start +
+premium paying term − 1 day"). Same keep-what-was-typed rules; a saved policy opens unchanged. Other firms' Life form is unchanged.
 
 ## Individual / Floater Policy — a per-firm switch (2026-12-05)
 
@@ -1190,6 +1321,11 @@ same switch the separate "Sum insured & cover details" and "Optional covers" sec
 optional cover is named once for all members) and "Premium details" sits under the members. Storage is unchanged
 (`sumInsuredCovers`, `optionalCovers`, matched to a member by name): choosing a client renames their rows, removing a member
 removes them, and rows matching nobody are listed apart. On an Individual policy the first cover line asks no second sum insured.
+
+**Life assured, same switch** (2026-12-11): the Life form's "5. Life assured" table also chooses each person from the Client list
+(`usesClientLifeAssured`; the same `MemberPickerDialog`, add-client-first and relation look-up), takes gender / date of birth from the
+client master, shows age worked out from the date of birth (re-worked on save), and blocks Save on a name not chosen from the list. Life
+keeps its table (no member cards, premium section or covers); other firms' Life form is unchanged.
 
 ## Policy upload → auto-fill (2026-11-05)
 
@@ -1233,6 +1369,14 @@ without people skips no number.
 - **The first life-assured row is the client** (Self), once per client and only into an empty table.
 - **Expiry = start + term − 1 day** (`lib/insurance/term.ts` `expiryFromTerm`: 30 years from 17 Nov 2026 ends 16 Nov
   2056). It follows start / term until a date is typed or read off the document; "Auto from start + term" forces it.
+
+## KYC status — "Validated" beside "Verified" (2026-12-10)
+
+`investors.kyc_status` has a value `validated` the client forms offer as **Validated**, next to `verified` (which the KRA check, the
+registrar import and the onboarding step's "KYC Validated" write). They mean the same thing to every rule: **never test
+`kyc_status === "verified"` on its own** — use `isKycDone()` / `KYC_DONE_STATUSES` (`lib/kyc/status.ts`) in code and
+`IN ('verified','validated')` in SQL. The KYC tracker labels them "KYC Verified" and "KYC Validated" and counts both as validated.
+The registrar import and the lead journey never overwrite a Validated client. Text column, so no migration.
 
 ## KYC status from the KRA (NSE MF Invest)
 
@@ -1392,11 +1536,31 @@ clients and leads; this CRM is its processor. Step 1 of the plan (2026-10-31):
   under 18) as `skipped_consent` with the reason, whatever consent is on
   file. Service messages still go.
 - **AI is the firm's choice, and never sees identifiers** (step 4,
-  `tenants.ai_enabled`, migration 0258). Every call goes through
+  `tenants.ai_enabled`, migration 0258; OFF for a new firm since migration 0334 — the
+  NDA's clause 4.7 promises it, so do not flip the default back). Every call goes through
   `guardedCreate` in `lib/ai/provider.ts`: a firm that switched AI off
   (Settings → Security) is refused (`lib/ai/firm-switch.ts`), and PAN,
-  Aadhaar, Indian mobile numbers and emails become placeholders before the
-  prompt leaves (`lib/ai/pseudonymise.ts`) and are put back in the answer.
+  Aadhaar, Indian mobile numbers, emails, and folio / bank account numbers
+  written after their label become placeholders before the prompt leaves
+  (`lib/ai/pseudonymise.ts`) and are put back in the answer. Names and
+  addresses are masked when the caller says whose they are: `mask: { names }`
+  (the one client a request is about, word by word) or `mask: { fields }`
+  (rows / tool results — `registerFields` masks name, nominee, address-line,
+  folio and account keys; scheme names and staff names stay). The assistant's
+  tool loop (`assistant/runner.ts`, the one other place that calls the SDK)
+  applies the switch and the masking itself. A new AI call that puts a
+  client's record in the prompt must pass `mask`; `tests/nda-commitments.test.ts`
+  pins these promises. An uploaded document the user asks AI to read (policy
+  extraction) is sent as uploaded — reading it is the purpose — and so only after the
+  "AI Document Processing" confirmation (NDA v3.1, `lib/ai/document-consent.ts`,
+  `AiDocumentConsentDialog`): the route answers 428 `needsConfirm` without `aiConfirmed=1`,
+  writes `ai.document_processing_confirmed` (user, file name, size, SHA-256) to the audit
+  log BEFORE the send (a failed write sends nothing), and keeps a document whose text shows
+  a full Aadhaar number (Verhoeff-checked) on our own server (`ai.document_kept_local`).
+  A new AI path that sends a document must do the same. Phone pushes (`lib/push/scrub.ts`)
+  and mobile crash reports (`mobile/src/lib/sentry.ts`) are scrubbed of PAN, Aadhaar,
+  e-mails, account / folio / mobile numbers and rupee amounts. Who receives what is
+  `docs/SUBPROCESSOR_REGISTER.md` (Schedule A refers to it; keep it current).
   The firm is known from `lib/tenant-context.ts` — set by `withTenant`
   (before its first await, so the caller sees it) and by `noteTenant` right
   after `requireSession` in every AI route. A new AI route must call
@@ -1499,6 +1663,10 @@ shortlisted report, both sources of `/api/mf/schemes`, the AMC counts, the MF Sc
 and manual add / edit take only such schemes. No row is deleted; holdings, transactions and the Zoho import's
 matching are not filtered. A new reader of `scheme_master` must apply it. Because every picker is filtered, a
 "switch from" or redemption of a Direct / IDCW holding cannot pick that scheme.
+
+**Direct plans left out** (2026-12-11, Ahpal): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
+go (IDCW and ETFs stay). Both rules are applied through `schemeRules(session)` + `schemeRulesMasterSql` / `schemeRulesNameSql` /
+`schemeRulesRefusal`; a new reader of `scheme_master` uses those, not the Regular-Growth functions alone.
 
 ## Families made by the CRM itself — a per-firm switch (2026-11-23)
 
@@ -2422,6 +2590,16 @@ or report design.
 - A new effective-rate module must be added to the EFFECTIVE list in
   `scripts/check-math-imports.mjs`.
 
+## Goal Gap — SIP increase vs step-up (2026-12-11)
+
+Calculators → Goals & Planning → **Goal Gap: SIP Increase vs Step-up** (`GoalGapCalculator`, math `lib/calculators/goal-gap.ts`,
+`tests/goal-gap.test.ts`). For a client with a portfolio AND a running SIP: the flat SIP that reaches the goal with the portfolio
+growing on its own (and the increase over today's SIP), the step-up % needed when the client keeps starting from today's SIP
+(rounded UP to a whole %, so it never falls short), the starting SIP for a step-up % the advisor picks, the time each plan takes
+(month by month, up to 60 years), a comparison table, year-wise projections and a what-if-the-return-differs table. Same convention
+as the SIP suite (effective monthly rate, SIP at month start, step-up at year start, whole years); the screen always says the return
+is an assumption, not a promise. It is in the EFFECTIVE list of `scripts/check-math-imports.mjs`.
+
 ## Fund Research — returns of real schemes (2026-11)
 
 The "Fund Research" calculators (SIP / lumpsum / STP / STP profit-transfer /
@@ -2582,6 +2760,80 @@ notification pops a Chrome notification and plays a synthesised chime.
   Web Locks API; what existed on the first load never alerts. More than three
   at once → one summary pop-up. Without permission the in-app toast is the
   pop-up. Clicking a pop-up opens its link and marks it read.
+
+## Plan Fit Meeting (Aina Admin)
+
+`/super-admin/plan-fit` — the questionnaire Aina's own team uses with MFD firms
+(DIY plan vs Aina Growth Partner). One self-contained HTML page,
+`src/app/super-admin/plan-fit/plan-fit.html`, served whole by the route handler
+beside it (not a React page; the menu opens it with a full page load). Meetings
+save through `PUT /api/super-admin/plan-fit/meetings/[id]` (validated in
+`lib/plan-fit/meeting.ts`) into `plan_fit_meetings` (migration 0336): platform
+data with no `tenant_id`, whose RLS policy admits only a `withPlatformAdmin`
+transaction. Permission: `platform.sales.meetings`. The same page opens with no
+login at `/plan-fit` (the firm's request, 2026-12-10): there it starts in the
+Firm view and saves only in that browser — never give the open link a server
+endpoint, the meetings hold firms' names and phone numbers. It also runs as a
+claude.ai artifact (it then uses the artifact's own database), so keep both
+paths working when editing it. Its jsPDF script is pinned with an integrity
+hash — change the version and the hash together.
+
+## Zoho write-back (a firm moving off Zoho)
+
+`lib/integrations/zoho/writeback/` (migration 0337, 2026-12-10) copies every
+entry a person makes in Aina to the SAME record in the firm's own Zoho modules,
+so nothing is keyed twice during the changeover. Written for We Care Freedom
+Wealth's Zoho field names; it needs the `zohoWriteBack` feature flag AND the
+switch on Settings → Integrations → Zoho. A flagged firm never runs the generic
+push (`sync.ts`), which would double every client.
+
+- **Which record**: the saved link, else the Zoho id the import left, else a
+  lookup. Made in Aina after the switch-on (`since`) → created, after a PAN /
+  mobile-and-name check; older and not found → "Not sent", with the reason.
+- **Only what a person did** and only what differs: Zoho is read first, blanks
+  are never sent, nothing is ever deleted in Zoho. Registrar imports, nightly
+  jobs and automatic reminder tasks are not sent. A client an entry needs and
+  Zoho lacks is created first (`ensureParties`).
+- **Only the fields that person changed.** The first tick after the switch-on
+  remembers what Aina held on every imported record (`takeBaseline`, links with
+  `entity_type` `base_<module>`), and each send refreshes it. A field Aina
+  already held differently (an imported meeting's venue, a family address) is
+  never pushed because something else on the record was edited. Before the
+  switch-on there is no memory, so the preview shows every difference.
+- **A task's Request For** is the firm's word for the request chosen in Aina
+  (`requestFor`: SIP, Equity / Liquid Purchase, Nominee Update …). It is left
+  blank where Aina does not ask which it is (an e-mandate on NSE or MFU).
+- **SIP rejections**: the firm leaves the status blank until the purchase is
+  done, so only "Purchase done" is written. A registrar import's rejection (it
+  carries a `dedup_key`) stays in Aina. A **call** is looked up by client and
+  time first: Zoho's phone app logs calls by itself.
+- **Subforms** (`mergeSubform`): the list read never returns their rows (use
+  `getFullRecord`), a row left out is KEPT, `_delete: null` removes one, and
+  `[]` deletes them all — never send it.
+- Writes carry `trigger: []` so Zoho's own automations stay quiet. If Zoho does
+  not answer, the tick stops without moving a cursor or marking anything failed.
+- Tested against a fake Zoho in `tests/zoho-writeback.test.ts` (DB-backed).
+
+### AUM between two registrar statements (flag `statementRollForward`)
+
+CAMS's daily file restates every balance it touches; KFintech's carries none,
+so KFintech holdings stand still between two MFSD203 statements. With the flag
+(Investment Options, 2026-12-11, migration 0342) each leg keeps `snapshotDate` —
+the statement row's own "Transaction Date", the last transaction its balance
+includes — and `computeInvestorValuation` adds the ledger after it. A folio the
+statement does not value counts its own history when it is newer than the
+statement, and stays closed otherwise. `persistBatch` writes the same value to
+the folio. Firms without dated legs are valued exactly as before.
+
+- **`opening_balance`** (flag `openingBalances`) is the type Reconciliation's
+  "Sync to CRM" posts: what was already held. It is never a movement after a
+  statement, never new business, and the Transactions list leaves it out unless
+  asked. Without the flag the sync still posts a "purchase".
+- **`rtaNameInKey`**: a row with no PAN is keyed on contact AND name, because a
+  family shares one mobile and email, and is matched first to the PAN client of
+  that name and contact (`panClientByNameAndContact`). Keyed on the contact
+  alone, one statement filed about 2,400 of Investment Options' folios on a twin
+  or a relative; `scripts/io-refile-folios.ts` moves them back from a reviewed list.
 
 ## Webhook handlers
 
@@ -3575,6 +3827,17 @@ These have clear hooks in the schema and architecture; pick them up in roadmap o
   book is the firm's real data. After every RTA import a firm over its limit is
   told (`lib/billing/client-limit.ts`, each owner once a day,
   `plan.client_limit`) and Billing shows how far over it is.
+- **A cancelled or deleted firm loses every saved credential at once**
+  (`revokeAllTenantCredentials`, NDA v3.1 clause 8.2), RTA ZIP passwords (retired ones
+  too) included. **Viewing a saved RTA ZIP password** asks the viewer's own sign-in
+  password each time (`/api/integrations/rta-mailback/reveal`; a wrong one is audited
+  `rta_mailback.password_view_refused`). `promptDialog({ secret: true })` returns the
+  answer untrimmed.
+- **Disconnecting an integration erases its saved key / token** (NDA clause 8.2):
+  `disableTenantIntegration` writes an empty encrypted config, Zoho drops its
+  client secret and refresh token, NSE its secret and licence key. RTA ZIP
+  passwords are the exception the NDA states: a removed one is kept as
+  "retired" until the firm uses "Forget retired passwords".
 - **Per-firm SMS sender** — Settings → Integrations → MSG91 SMS (owner only):
   the firm's own MSG91 auth key and 6-character DLT header, stored encrypted
   in `tenant_integrations` (provider `msg91`); without it SMS falls back to

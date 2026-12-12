@@ -195,9 +195,9 @@ export async function getAutomationHealth(
            COALESCE(
              e.error,
              (SELECT string_agg(
-                        (elem->>'type') || ': ' || COALESCE(elem->>'error', elem->>'detail', 'failed'), '; ')
+                        (elem->>'type') || ': ' || COALESCE(elem->>'error', elem->>'detail', elem->>'status'), '; ')
               FROM jsonb_array_elements(COALESCE(e.instant_outcomes, '[]'::jsonb)) elem
-              WHERE elem->>'status' = 'failed')
+              WHERE elem->>'status' IN ('failed', 'skipped'))
            ) AS reason
     FROM workflow_rule_executions e
     LEFT JOIN workflow_rules r ON r.id = e.rule_id AND r.tenant_id = ${tenantId}::uuid

@@ -171,10 +171,11 @@ export async function saveZohoRefreshToken(
   });
 }
 
-/** Disconnect — drop the refresh token (stop syncing) but keep the app creds so
- *  the MFD can re-authenticate without re-entering Client ID/Secret. */
+/** Disconnect — erase the refresh token AND the app's client secret (the NDA's
+ *  clause 8.2: a disconnected integration keeps no credential). The client ID
+ *  and data centre stay, so reconnecting asks only for the secret again. */
 export async function disconnectZoho(tx: Tx, tenantId: string): Promise<void> {
   const read = await readConfig(tx, tenantId);
   if (!read) return;
-  await writeConfig(tx, tenantId, { ...read.cfg, refreshToken: undefined, grantedBy: null });
+  await writeConfig(tx, tenantId, { ...read.cfg, clientSecret: "", refreshToken: undefined, grantedBy: null });
 }

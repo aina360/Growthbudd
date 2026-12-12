@@ -13,6 +13,10 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { Pager } from "@/components/common/Pager";
 import { CommsList, type CommRow } from "@/components/communications/CommsList";
 import { commsScopeSql } from "@/lib/comms/inbox-scope";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +50,8 @@ export default async function CommunicationsPage({
   const channels = (sp.channel ?? "").split(",").filter(Boolean);
   const statusesRaw = (sp.status ?? "").split(",").filter(Boolean);
   const flagged = sp.flagged === "1";
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
   // Expand the "skipped" folder to its four concrete statuses.
@@ -91,6 +97,7 @@ export default async function CommunicationsPage({
     if (flagged) conds.push(sql`${communications.flaggedAt} IS NOT NULL`);
     const dr = dateRangeCond(sp, "created", "communications.created_at");
     if (dr) conds.push(dr);
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "communication", communications.id));
     if (q) {
       conds.push(
         or(
@@ -126,7 +133,13 @@ export default async function CommunicationsPage({
       .leftJoin(leads, eq(leads.id, communications.leadId))
       .where(where as any);
 
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "communication", "communications",
+      sql`communications.tenant_id = ${session.tenantId}::uuid AND ${scope}`,
+    );
+
     return {
+      advancedOptions,
       counts: k,
       rows,
       filteredTotal: Number(cnt[0]?.c ?? 0),
@@ -208,6 +221,8 @@ export default async function CommunicationsPage({
           dateRangeFilter("created", "Date"),
         ]}
         rightSlot={
+          <div className="flex items-center gap-2">
+          <AdvancedFilterButton subject="communication" fieldOptions={data.advancedOptions} />
           <CustomViews
             viewsKey="views:communications"
             presets={[
@@ -217,6 +232,7 @@ export default async function CommunicationsPage({
               { id: "flagged", name: "Flagged", params: "flagged=1" },
             ]}
           />
+          </div>
         }
       />
 

@@ -25,6 +25,8 @@ import { aliveClient } from "@/lib/metrics/scope";
 import { buildFamilyListFilter, FAMILY_CATEGORIES, parseFamilyListParams } from "@/lib/families/list-filter";
 import { FamiliesTable, type FamilyTableRow } from "@/components/families/FamiliesTable";
 import type { MassUpdateOptions } from "@/components/investors/MassUpdateDialog";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -45,13 +47,14 @@ export default async function FamiliesPage({
   const sp = await searchParams;
   const userId = session.userId;
   const parsed = parseFamilyListParams(sp);
-  const { q, band, categories, sortKey, narrowed } = parsed;
+  const { q, band, categories, sortKey, narrowed, emptyAsked } = parsed;
   const PAGE_SIZE = 50;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
-  const { rows, total, bandCounts, memberlessCount, quickFilterOptions, coverage, bulkOptions } = await withTenant(session.tenantId, async (tx) => {
+  const { rows, total, bandCounts, memberlessCount, quickFilterOptions, coverage, bulkOptions, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
     const scope = await familyScopeSql(tx, session, "f");
     const quickFilterOptions = await familyQuickFilterOptions(tx, { userId, scope });
+    const advancedOptions = await loadAdvancedFilterOptions(tx, "family", "f", sql`f.tenant_id = ${session.tenantId}::uuid AND ${scope}`, ["family_code"]);
 
     const { whereSql, havingSql, havingNoBandSql } = buildFamilyListFilter({
       tenantId: session.tenantId,
@@ -204,6 +207,7 @@ export default async function FamiliesPage({
       quickFilterOptions,
       coverage,
       bulkOptions,
+      advancedOptions,
     };
   });
 
@@ -284,7 +288,7 @@ export default async function FamiliesPage({
       {/* Wealth-band tiers, minus "Empty". */}
       <div className="space-y-1.5">
         <StatusChips basePath="/dashboard/families" paramKey="band" current={band === "empty" ? "__none" : band} params={sp} chips={bandChips} />
-        {(emptyCount > 0 || memberlessCount > 0) && (
+        {(emptyCount > 0 || memberlessCount > 0) && !(emptyAsked && !band) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             <p>
               {band === "empty" ? (
@@ -315,6 +319,7 @@ export default async function FamiliesPage({
         searchKey="q"
         searchPlaceholder="Search family name or code, member name, PAN or mobile…"
         totalCount={total}
+        rightSlot={<AdvancedFilterButton subject="family" fieldOptions={advancedOptions} />}
         filters={[
           { type: "flags", label: "Quick filters", options: quickFilterOptions },
           {

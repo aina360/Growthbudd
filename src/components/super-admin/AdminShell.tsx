@@ -16,11 +16,13 @@ import {
   BarChart3, Building2, Package, LifeBuoy, Settings, Users as UsersIcon,
   Activity, Bot, PieChart, ChevronUp, LogOut,
   Loader2, ShieldCheck, RefreshCw, Mail, SlidersHorizontal, ServerCog,
-  LayoutTemplate, Inbox, BookOpen, MailSearch, IndianRupee, ScrollText, Receipt,
+  LayoutTemplate, Inbox, BookOpen, MailSearch, IndianRupee, ScrollText, Receipt, ClipboardCheck,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
-type NavItem = { href: string; label: string; icon: any };
+/** `hard`: the target is a route handler (a standalone HTML page), not a React page,
+ *  so it needs a full page load instead of a client-side router push. */
+type NavItem = { href: string; label: string; icon: any; hard?: boolean };
 
 const NAV: NavItem[] = [
   { href: "/super-admin", label: "Overview", icon: BarChart3 },
@@ -29,6 +31,7 @@ const NAV: NavItem[] = [
   { href: "/super-admin/packages", label: "Packages", icon: Package },
   { href: "/super-admin/landing-packages", label: "Landing packages", icon: LayoutTemplate },
   { href: "/super-admin/kb-articles", label: "Knowledge Base", icon: BookOpen },
+  { href: "/super-admin/plan-fit", label: "Plan Fit Meeting", icon: ClipboardCheck, hard: true },
   { href: "/super-admin/subscriptions", label: "Subscriptions", icon: Activity },
   { href: "/super-admin/pricing", label: "Pricing & billing", icon: IndianRupee },
   { href: "/super-admin/invoices", label: "Tax invoices", icon: Receipt },
@@ -112,7 +115,7 @@ export function AdminShell({
               <button
                 key={n.href}
                 type="button"
-                onClick={() => router.push(n.href)}
+                onClick={() => (n.hard ? window.location.assign(n.href) : router.push(n.href))}
                 className={`group w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                   active
                     ? "bg-white text-[#B71A20] shadow-md shadow-black/20"

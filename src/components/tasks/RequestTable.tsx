@@ -15,11 +15,12 @@
 
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { ThemeSelect } from "@/components/ui/ThemeSelect";
+import { Select } from "@/components/ui/Select";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { lineColumnLabel, lineColumns, modeOptions, type LineMode } from "@/lib/tasks/request-lines";
-import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, oldNewLabels } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -41,6 +42,8 @@ export type LineValues = {
   allUnits: boolean;
   folio: string;
   sipDay: string;
+  /** A SIP registration's start date, YYYY-MM-DD (flag sipStartDate). */
+  startDate: string;
   frequency: string;
   mode: "" | LineMode;
   oldDetails: string;
@@ -67,6 +70,7 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   allUnits: false,
   folio: "",
   sipDay: "",
+  startDate: "",
   frequency: "monthly",
   mode: "",
   oldDetails: "",
@@ -93,6 +97,8 @@ export function RequestTable({
   onChange,
   redemptionRoute = false,
   more = false,
+  sipStartDate = false,
+  ownList = false,
 }: {
   /** The firm's moreServiceTypes flag. */
   more?: boolean;
@@ -104,12 +110,17 @@ export function RequestTable({
   onChange: (lines: LineValues[]) => void;
   /** The firm's `redemptionOnlineOffline` flag: a redemption row must say which. */
   redemptionRoute?: boolean;
+  /** The firm's `sipStartDate` flag: a SIP registration row asks its start date. */
+  sipStartDate?: boolean;
+  /** The firm's `ownServiceList` flag: its own non-financial list, searchable. */
+  ownList?: boolean;
 }) {
   const family = members.length > 1;
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const options = requestTypesFor(category, more);
+  const options = requestTypesFor(category, more, ownList);
+  const searchable = ownList && category === "non_financial";
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
@@ -122,6 +133,7 @@ export function RequestTable({
     day: used.has("sipDay") || used.has("frequency"),
     folio: used.has("folio"),
     mode: used.has("mode"),
+    startDate: sipStartDate && picked.some((r) => asksStartDate(r.key)),
   };
   /** One request's own label when every row using the column agrees, else the general one. */
   const head = (c: LineColumn, general: string) => {
@@ -131,10 +143,10 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0);
   /** Columns left of Amount, and right of it, for the total row. */
   const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
-  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0);
+  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0);
 
   /** A new request keeps the row's member and drops what the request does not use. */
   const changeRequest = (i: number, key: string) => {
@@ -144,6 +156,7 @@ export function RequestTable({
     setLine(i, {
       requestKey: key,
       ...(asksInsuranceType(key) ? {} : { insuranceType: "" }),
+      ...(asksStartDate(key) ? {} : { startDate: "" }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
@@ -189,6 +202,7 @@ export function RequestTable({
               )}
               {show.amount && <th className="w-32 px-2 py-2 font-medium">{amountHead}</th>}
               {show.day && <th className="w-44 px-2 py-2 font-medium">{dayHead}</th>}
+              {show.startDate && <th className="w-36 px-2 py-2 font-medium">SIP Start Date</th>}
               {show.folio && <th className="w-32 px-2 py-2 font-medium">{head("folio", category === "insurance" ? "Policy no." : "Folio")}</th>}
               {show.mode && <th className="w-32 px-2 py-2 font-medium">{head("mode", "Mode")}</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
@@ -217,14 +231,26 @@ export function RequestTable({
                     </td>
                   )}
                   <td className="px-2 py-1.5">
-                    <ThemeSelect value={l.requestKey} onChange={(v) => changeRequest(i, v)} className={CELL} aria-label={`Row ${i + 1} request`}>
-                      <option value="">Select…</option>
-                      {options.map((r) => (
-                        <option key={r.key} value={r.key}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </ThemeSelect>
+                    {searchable ? (
+                      <Select
+                        size="sm"
+                        searchable
+                        searchPlaceholder="Search requests…"
+                        value={l.requestKey}
+                        onChange={(v) => changeRequest(i, v)}
+                        options={options.map((r) => ({ value: r.key, label: r.label }))}
+                        ariaLabel={`Row ${i + 1} request`}
+                      />
+                    ) : (
+                      <ThemeSelect value={l.requestKey} onChange={(v) => changeRequest(i, v)} className={CELL} aria-label={`Row ${i + 1} request`}>
+                        <option value="">Select…</option>
+                        {options.map((r) => (
+                          <option key={r.key} value={r.key}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </ThemeSelect>
+                    )}
                   </td>
                   {show.insuranceType && <td className="px-2 py-1.5">
                     {asksInsuranceType(l.requestKey) ? (
@@ -299,6 +325,19 @@ export function RequestTable({
                           <ThemeSelect value={l.frequency} onChange={(v) => setLine(i, { frequency: v })} options={FREQUENCIES} className={`${CELL} pr-7`} wrapperClassName="min-w-0 flex-1" aria-label={`Row ${i + 1} frequency`} />
                         )}
                       </div>
+                    ) : (
+                      NA
+                    )}
+                  </td>}
+                  {show.startDate && <td className="px-2 py-1.5">
+                    {asksStartDate(l.requestKey) ? (
+                      <input
+                        type="date"
+                        value={l.startDate}
+                        onChange={(e) => setLine(i, { startDate: e.target.value })}
+                        aria-label={`Row ${i + 1} SIP start date`}
+                        className={`input-base ${CELL}`}
+                      />
                     ) : (
                       NA
                     )}

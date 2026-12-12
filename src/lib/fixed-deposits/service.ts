@@ -5,7 +5,7 @@
  * edit capability and a client the writer can see.
  */
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { fixedDeposits, type FixedDeposit } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
@@ -186,6 +186,8 @@ export type FdFilters = {
   issuerType?: string | null;
   rmId?: string | null;
   q?: string | null;
+  /** One more condition over the list's `f` (the Advanced filter). */
+  advanced?: SQL | null;
 };
 
 export type FdRow = {
@@ -244,6 +246,7 @@ export async function listFds(tx: Tx, session: SessionUser, f: FdFilters = {}): 
     const like = `%${f.q.trim()}%`;
     conds.push(sql`(i.name ILIKE ${like} OR f.issuer ILIKE ${like} OR f.fd_number ILIKE ${like} OR f.scheme_name ILIKE ${like})`);
   }
+  if (f.advanced) conds.push(f.advanced);
   const where = sql.join(conds, sql` AND `);
 
   const rows = (await tx.execute(sql`

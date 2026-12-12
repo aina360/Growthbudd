@@ -84,7 +84,7 @@ export default async function KycTrackerPage() {
     const r = await tx.execute(sql`
       SELECT
         COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE kyc_status = 'verified')::int AS validated,
+        COUNT(*) FILTER (WHERE kyc_status IN ('verified','validated'))::int AS validated,
         COUNT(*) FILTER (WHERE kyc_status = 'registered')::int AS registered,
         COUNT(*) FILTER (WHERE kyc_status IN ('pending', 'hold', 're_kyc_required'))::int AS pending,
         COUNT(*) FILTER (WHERE kyc_status IN ('rejected', 'expired'))::int AS blocked,

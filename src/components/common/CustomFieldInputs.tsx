@@ -18,7 +18,25 @@ export type CustomFieldDef = {
   type: string;
   options: string[] | null;
   required: boolean;
+  /** The heading the field sits under; blank = the default "Custom fields". */
+  section?: string | null;
 };
+
+/** The heading used for fields the firm has not put in a section of its own. */
+export const DEFAULT_SECTION = "Custom fields";
+
+/**
+ * The fields grouped by their section, in the order the sections first appear (the defs arrive
+ * in the firm's field order), each section's fields keeping that order.
+ */
+export function groupBySection<T extends CustomFieldDef>(defs: T[]): Array<{ title: string; defs: T[] }> {
+  const groups = new Map<string, T[]>();
+  for (const d of defs) {
+    const title = d.section?.trim() || DEFAULT_SECTION;
+    groups.set(title, [...(groups.get(title) ?? []), d]);
+  }
+  return Array.from(groups, ([title, list]) => ({ title, defs: list }));
+}
 
 /** Field types that carry a user-defined list of choices in `options`. */
 export const CHOICE_TYPES = ["select", "radio", "multiselect"];
@@ -200,11 +218,15 @@ export function CustomFieldsSection({
   if (!defs || defs.length === 0) return null;
 
   return (
-    <div className="border rounded-lg bg-card p-4 space-y-3">
-      <div className="font-semibold text-sm flex items-center gap-2">
-        <SlidersHorizontal className="size-4 text-brand-cyan" /> Custom fields
-      </div>
-      <CustomFieldInputs defs={defs} values={values} onChange={onChange} />
-    </div>
+    <>
+      {groupBySection(defs).map((g) => (
+        <div key={g.title} className="border rounded-lg bg-card p-4 space-y-3">
+          <div className="font-semibold text-sm flex items-center gap-2">
+            <SlidersHorizontal className="size-4 text-brand-cyan" /> {g.title}
+          </div>
+          <CustomFieldInputs defs={g.defs} values={values} onChange={onChange} />
+        </div>
+      ))}
+    </>
   );
 }

@@ -18,6 +18,14 @@ export const MEMBERS_FROM_CLIENTS_FLAG = "insuranceMembersFromClients";
 
 export const usesClientMembers = (flagOn: boolean, policyType: string): boolean => flagOn && hasMemberDetails(policyType);
 
+/**
+ * Life policies, same switch (2026-12-11): the "Life assured" table also takes its
+ * people from the Client list — name looked up (or the client added first), gender,
+ * date of birth and relation from the client master, age worked out from the date
+ * of birth. `kind` is the form's kind ("life" for every Life policy type).
+ */
+export const usesClientLifeAssured = (flagOn: boolean, kind: string): boolean => flagOn && kind === "life";
+
 export type MemberRow = Record<string, unknown>;
 
 /** What a row takes from the client it names. */

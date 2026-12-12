@@ -12,6 +12,10 @@ import { EmployeeRowActions } from "@/components/employees/EmployeeRowActions";
 import { TeamPresence } from "@/components/employees/TeamPresence";
 import { ExportButton } from "@/components/export/ExportButton";
 import { isUsernameLogin, loginLabel } from "@/lib/auth/username-login";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-emerald-50 text-emerald-700",
@@ -35,12 +39,14 @@ export default async function EmployeesPage({
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   // Offboarded people are hidden unless asked for — by the "Show offboarded"
   // switch, or by filtering on that status directly.
-  const showOffboarded = sp.offboarded === "1" || statusFilter.includes("offboarded");
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+  const showOffboarded = sp.offboarded === "1" || statusFilter.includes("offboarded") || filterMentions(advancedFilter, "status");
   const incompleteOnly = sp.incomplete === "1";
 
-  const { rows: data, offboardedCount, incompleteCount } = await withTenant(session.tenantId, async (tx) => {
+  const { rows: data, offboardedCount, incompleteCount, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
     // Trashed (soft-deleted) employees live in the Trash bin, not the team list.
-    const conds: any[] = [sql`u.deleted_at IS NULL`];
+    const conds: any[] = [sql`u.tenant_id = ${session.tenantId}::uuid`, sql`u.deleted_at IS NULL`];
     if (q) {
       conds.push(
         sql`(u.name ILIKE ${`%${q}%`} OR u.email ILIKE ${`%${q}%`} OR u.login_username ILIKE ${`%${q}%`} OR u.phone ILIKE ${`%${q}%`} OR u.euin ILIKE ${`%${q}%`})`
@@ -61,6 +67,7 @@ export default async function EmployeesPage({
     if (incompleteOnly) {
       conds.push(sql`(u.department IS NULL OR u.reporting_manager_id IS NULL OR u.joining_date IS NULL)`);
     }
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "user", sql`u.id`));
     const whereSql = conds.length ? sql` WHERE ${sql.join(conds, sql` AND `)}` : sql``;
 
     const employees = await tx.execute(sql`
@@ -77,16 +84,20 @@ export default async function EmployeesPage({
     `);
     // How many are hidden, for the switch's count and the note under the table.
     const off = await tx.execute(sql`
-      SELECT COUNT(*)::int AS c FROM users u WHERE u.deleted_at IS NULL AND u.status = 'offboarded'
+      SELECT COUNT(*)::int AS c FROM users u WHERE u.tenant_id = ${session.tenantId}::uuid AND u.deleted_at IS NULL AND u.status = 'offboarded'
     `);
     // Current (not offboarded) members whose profile lacks a department,
     // manager or joining date — the reason those columns are empty.
     const gaps = await tx.execute(sql`
       SELECT COUNT(*)::int AS c FROM users u
-       WHERE u.deleted_at IS NULL AND u.status <> 'offboarded'
+       WHERE u.tenant_id = ${session.tenantId}::uuid AND u.deleted_at IS NULL AND u.status <> 'offboarded'
          AND (u.department IS NULL OR u.reporting_manager_id IS NULL OR u.joining_date IS NULL)
     `);
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "user", "u", sql`u.tenant_id = ${session.tenantId}::uuid AND u.deleted_at IS NULL`,
+    );
     return {
+      advancedOptions,
       rows: employees.rows as any[],
       offboardedCount: Number((off.rows[0] as { c?: number } | undefined)?.c ?? 0),
       incompleteCount: Number((gaps.rows[0] as { c?: number } | undefined)?.c ?? 0),
@@ -188,15 +199,18 @@ export default async function EmployeesPage({
           },
         ]}
         rightSlot={
-          <CustomViews
-            viewsKey="views:employees"
-            presets={[
-              { id: "active", name: "Active only", params: "status=active" },
-              { id: "sales", name: "Sales team", params: "department=sales,advisory" },
-              { id: "ops", name: "Operations team", params: "department=operations,back_office" },
-              { id: "compliance", name: "Compliance", params: "department=compliance" },
-            ]}
-          />
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="user" fieldOptions={advancedOptions} />
+            <CustomViews
+              viewsKey="views:employees"
+              presets={[
+                { id: "active", name: "Active only", params: "status=active" },
+                { id: "sales", name: "Sales team", params: "department=sales,advisory" },
+                { id: "ops", name: "Operations team", params: "department=operations,back_office" },
+                { id: "compliance", name: "Compliance", params: "department=compliance" },
+              ]}
+            />
+          </div>
         }
       />
 
@@ -205,7 +219,7 @@ export default async function EmployeesPage({
           <div className="p-12 text-center text-sm text-muted-foreground">
             <UserCog className="size-8 mx-auto text-muted-foreground/50" />
             <div className="mt-2">
-              {incompleteOnly ? "Every team profile is complete." : "No team members match these filters."}
+              {incompleteOnly && !advancedFilter ? "Every team profile is complete." : "No team members match these filters."}
             </div>
           </div>
         ) : (

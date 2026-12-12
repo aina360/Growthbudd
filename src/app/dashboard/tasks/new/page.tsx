@@ -35,8 +35,8 @@ import {
 } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
-import { MORE_SERVICE_TYPES_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
-import { asksInsuranceType, asksOldNewDetails, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
+import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { SIP_START_DATE_FLAG, asksInsuranceType, asksOldNewDetails, asksStartDate, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
@@ -114,6 +114,10 @@ export default function NewTaskPage() {
   const [autoChecklistKey, setAutoChecklistKey] = useState<string | null>(null);
   /** The firm's `redemptionOnlineOffline` flag: a redemption row must say Online / Offline. */
   const [redemptionRoute, setRedemptionRoute] = useState(false);
+  /** The firm's `sipStartDate` flag: a SIP registration row asks its start date. */
+  const [sipStartDate, setSipStartDate] = useState(false);
+  /** The firm's `ownServiceList` flag: its own non-financial list. */
+  const [ownList, setOwnList] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
@@ -137,6 +141,8 @@ export default function NewTaskPage() {
         const j = await r.json();
         setMyId(j?.user?.id ?? "");
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
+        setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
+        setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
       } catch {
@@ -362,6 +368,7 @@ export default function NewTaskPage() {
         ...(cols.has("folio") && l.folio.trim() ? { folio: l.folio.trim() } : {}),
         ...(cols.has("sipDay") && l.sipDay ? { sipDay: l.sipDay } : {}),
         ...(cols.has("frequency") && l.frequency ? { frequency: l.frequency } : {}),
+        ...(sipStartDate && asksStartDate(l.requestKey) && l.startDate ? { startDate: l.startDate } : {}),
         ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
         ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
         ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
@@ -616,6 +623,8 @@ export default function NewTaskPage() {
               onChange={setLines}
               redemptionRoute={redemptionRoute}
               more={moreServices}
+              sipStartDate={sipStartDate}
+              ownList={ownList}
             />
           )}
         </div>

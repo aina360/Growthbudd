@@ -426,7 +426,11 @@ async function applyRule(tx: any, rule: any, ctx: ApplyRuleContext): Promise<Run
         ? "succeeded"
         : instantOutcomes.every((o) => o.status === "failed")
           ? "failed"
-          : "partial";
+          : // Every action skipped on purpose (no consent, no contact, a minor…)
+            // is a skip, not a half-finished run — the reason is in the outcome.
+            instantOutcomes.every((o) => o.status === "skipped")
+            ? "skipped"
+            : "partial";
 
   if (executionId) {
     // Finalize the row we claimed in step 3.6 with the real outcomes.

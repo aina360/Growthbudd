@@ -93,6 +93,8 @@ interface TaskRow {
   /** Resolved from related_investor_id or the older subject link. */
   investorId?: string | null;
   investorName: string | null;
+  /** The client's own PAN, when the firm shows it (lib/tasks/client-pan.ts). */
+  investorPan?: string | null;
   investorAvatarUrl?: string | null;
   leadId?: string | null;
   leadName: string | null;
@@ -105,13 +107,15 @@ interface TaskListProps {
   canManageAll?: boolean;
   /** ?task=<id> deep-link (e.g. from the Service tracker) — opens the drawer. */
   initialOpenTaskId?: string;
+  /** The PAN column after Client / Lead — a firm switch. */
+  showPan?: boolean;
   /** Total tasks matching the current filters (across all pages). */
   total?: number;
   /** Search + filter + sort + view controls, rendered in the table header. */
   toolbar?: ReactNode;
 }
 
-export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total = 0, toolbar }: TaskListProps) {
+export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total = 0, toolbar, showPan = false }: TaskListProps) {
   const router = useRouter();
   const toast = useToast();
   const [rows, setRows] = useState(initialRows);
@@ -449,6 +453,7 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
             <span className="size-5 shrink-0" aria-hidden />
             <span className="flex-1 min-w-0">Task</span>
             <span className="hidden xl:block w-32 shrink-0">Client / Lead</span>
+            {showPan && <span className="hidden xl:block w-24 shrink-0">PAN</span>}
             <span className="hidden sm:block w-20 shrink-0">Due</span>
             <span className="hidden sm:block w-14 shrink-0">Priority</span>
             <span className="w-32 shrink-0">Assigned to</span>
@@ -601,6 +606,13 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
                     <span className="text-muted-foreground">—</span>
                   )}
                 </div>
+
+                {/* The client's PAN — blank for a lead and for a client with none of their own. */}
+                {showPan && (
+                  <div className="hidden xl:block w-24 shrink-0 text-xs tabular-nums tracking-wide text-muted-foreground">
+                    {row.investorPan ?? "—"}
+                  </div>
+                )}
 
                 {/* Due — red only when it has passed. */}
                 <div className="hidden sm:block w-20 shrink-0 text-xs">

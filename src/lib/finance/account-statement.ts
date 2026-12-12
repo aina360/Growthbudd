@@ -77,6 +77,7 @@ const LABEL: Record<string, string> = {
   sip_pause: "SIP paused",
   dividend_payout: "Dividend payout",
   dividend_reinvest: "Dividend reinvested",
+  opening_balance: "Opening balance",
 };
 
 export async function loadAccountStatement(

@@ -44,6 +44,8 @@ export const aiComposeHandler: ActionHandler<any> = {
     const client = aiMessagesClient();
     const response = await client.messages.create({
       model: tier,
+      // The client's name, address, folio … read from the record go as placeholders.
+      mask: { fields: contextSnippet },
       max_tokens: cfg.maxTokens ?? 800,
       system: systemPrompt,
       messages: [{ role: "user", content: fullPrompt }],

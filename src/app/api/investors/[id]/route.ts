@@ -32,6 +32,7 @@ import { computeNextReview } from "@/lib/investors/review-cadence";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
 import { moveReferrerOnSourceLeads, referredByEdit, syncReferralLinks } from "@/lib/investors/referred-by";
+import { ReferredByDetailsShape, referralDetailsEnabled, referredByDetailsPatch } from "@/lib/investors/referral-details";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
@@ -111,6 +112,8 @@ const Patch = z.object({
   /** Who referred this client: another client, or a name alone (lib/investors/referred-by.ts). */
   referredByInvestorId: z.string().uuid().nullable().optional(),
   referralClientName: z.string().max(200).nullable().optional(),
+  /** Relationship / PAN / mobile of the referrer — only for a firm with the switch (lib/investors/referral-details.ts). */
+  ...ReferredByDetailsShape,
   rmId: z.string().uuid().optional(),
   // Client-service preferences
   statementCadence: z.enum(["off", "monthly", "quarterly"]).optional(),
@@ -139,6 +142,7 @@ const Patch = z.object({
       "pending",
       "registered",
       "verified",
+      "validated",
       "hold",
       "rejected",
       "expired",
@@ -319,6 +323,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success)
       return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
 
+    // Referred By's relationship, PAN and mobile belong to a firm's switch; without it they are ignored.
+    const referralDetails = parse.data.referredByRelation !== undefined || parse.data.referredByPan !== undefined || parse.data.referredByMobile !== undefined
+      ? await referralDetailsEnabled(session)
+      : false;
+    if (!referralDetails) {
+      delete parse.data.referredByRelation;
+      delete parse.data.referredByPan;
+      delete parse.data.referredByMobile;
+    }
     const identityNominees = parse.data.nominees
       ? (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[NOMINEE_IDENTITY_FLAG] === true
       : false;
@@ -505,6 +518,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       delete (fields as { referredByInvestorId?: unknown }).referredByInvestorId;
       delete (fields as { referralClientName?: unknown }).referralClientName;
+      for (const k of ["referredByRelation", "referredByPan", "referredByMobile"] as const) delete (fields as Record<string, unknown>)[k];
       const referredBy = await referredByEdit(tx, session, id, before.referredByInvestorId, parse.data);
       if (referredBy === "self") return "referrer_self" as const;
       if (referredBy === "not_found") return "referrer_not_found" as const;
@@ -567,6 +581,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           ...mirror,
           ...typePatch,
           ...(referredBy ?? {}),
+          ...referredByDetailsPatch(parse.data, referredBy),
           ...(parse.data.uccCodes !== undefined ? { uccCodes: cleanUccCodes(parse.data.uccCodes) } : {}),
           updatedAt: new Date(),
           ...(touchingKyc

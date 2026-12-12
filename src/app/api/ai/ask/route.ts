@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
             COUNT(*) FILTER (WHERE status <> 'closed' AND merged_into_id IS NULL AND deleted_at IS NULL)::int AS active_clients,
             COALESCE(SUM(aum) FILTER (WHERE status <> 'closed' AND merged_into_id IS NULL AND deleted_at IS NULL), 0)::numeric AS total_aum,
             COALESCE(SUM(active_sip_amount) FILTER (WHERE status <> 'closed' AND merged_into_id IS NULL AND deleted_at IS NULL), 0)::numeric AS monthly_sip_book,
-            COUNT(*) FILTER (WHERE kyc_status NOT IN ('verified','registered') AND deleted_at IS NULL)::int AS kyc_pending,
+            COUNT(*) FILTER (WHERE kyc_status NOT IN ('verified','validated','registered') AND deleted_at IS NULL)::int AS kyc_pending,
             COUNT(*) FILTER (WHERE ${needsNomineeSql("")} AND deleted_at IS NULL AND status <> 'closed')::int AS no_nominee,
             COUNT(*) FILTER (WHERE segment_tag = 'HNI' AND deleted_at IS NULL)::int AS hni_clients,
             COUNT(*) FILTER (WHERE last_transaction_at < now() - make_interval(days => (SELECT dormancy_window_days FROM tenants WHERE id = ${session.tenantId}::uuid)) AND deleted_at IS NULL AND status <> 'closed')::int AS dormant_clients,
@@ -196,6 +196,7 @@ ${JSON.stringify(snapshot, null, 2)}`;
           model: "fast",
           max_tokens: 600,
           system,
+          mask: { fields: snapshot },
           messages: [...history, { role: "user", content: parse.data.question }],
         });
         const text = res.content

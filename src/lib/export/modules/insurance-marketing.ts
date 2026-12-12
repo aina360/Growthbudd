@@ -9,7 +9,10 @@
  *     their own book (policies they sold, or of clients they are RM of). The
  *     register's "manager" is seesWholeInsuranceBook(); the renewals page's is
  *     investor.view.all / compliance.view — each kept as its page has it.
- *   · Insurance Claims — `insurance.view`, firm-wide (as the claims register).
+ *     Both pages then keep to clients the viewer may see
+ *     (insuranceClientScopeSql).
+ *   · Insurance Claims — `insurance.view`, claims of clients the viewer may
+ *     see (claimClientScopeSql, as the claims register).
  *   · Campaigns — `campaign.send`, firm-wide.
  *   · Templates — as GET /api/templates (view / edit / send / workflow edit), firm-wide; metadata only, never bodies.
  *   · Documents — the vault's own rule (canOpenVault + vaultScopeFragment);
@@ -20,6 +23,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { dateRangeCond } from "@/lib/filters/date-range";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition, advancedFilterConds } from "@/lib/filter/embed";
 import {
   bookedOnSql, branchSql, CLAIM_OPEN, CLAIM_STATUS_LABEL, CLAIM_TYPE_LABEL, GROUP_LABEL, groupSql, inList, installmentSql,
   LINE_LABEL, lineSql, natureSql, ownerSql, POLICY_STATUS_LABEL, POLICY_TYPE_LABEL, PRODUCT_GROUPS, STATUS_IN_FORCE,
@@ -28,6 +33,7 @@ import {
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { parseSegment } from "@/lib/insurance/segment";
 import { claimSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
+import { claimClientScopeSql, insuranceClientScopeSql } from "@/lib/insurance/register-access";
 import { clientRecordWhere, uuidList } from "@/lib/metrics";
 import { canOpenVault, vaultScopeFragment } from "@/lib/compliance/document-access";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
@@ -126,12 +132,13 @@ export const insurancePoliciesExport: ExportModule = {
   canView: (s) => can(s.roles, "insurance.view", s.permissions),
   from: POLICY_FROM,
   // Mirrors /dashboard/insurance (page.tsx) filter for filter.
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     const p = sp(params);
     const conds: SQL[] = [sql`p.tenant_id = ${session.tenantId}::uuid`, sql`(i.id IS NULL OR i.deleted_at IS NULL)`];
     if (!seesWholeInsuranceBook(session)) conds.push(sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
     // Life Insurance / General Insurance export their own side.
     conds.push(segmentTypeSql(sql`p.policy_type`, parseSegment(p.segment)));
+    conds.push(await insuranceClientScopeSql(tx, session, sql`p.investor_id`));
 
     const q = (p.q ?? "").trim();
     if (q) {
@@ -211,6 +218,9 @@ export const insurancePoliciesExport: ExportModule = {
         case "contact": conds.push(sql`NULLIF(btrim(COALESCE(i.phone, '')), '') IS NULL AND NULLIF(btrim(COALESCE(i.email, '')), '') IS NULL`); break;
       }
     }
+    // The list's "Advanced filter" (af param), as the page applies it.
+    const advanced = decodeAdvancedFilter(p[ADVANCED_FILTER_PARAM]);
+    if (advanced) conds.push(astExistsCondition(advanced, "insurance", sql`p.id`));
     return conds;
   },
   orderBy: sql`p.created_at DESC`,
@@ -236,7 +246,7 @@ export const insuranceRenewalsExport: ExportModule = {
   piiSubject: "investor",
   canView: (s) => can(s.roles, "insurance.view", s.permissions),
   from: POLICY_FROM,
-  async where(_tx, session, params) {
+  async where(tx, session, params) {
     // The renewals page's own "manager" rule (narrower than the register's).
     const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
     const b = params.get("bucket") ?? "";
@@ -248,6 +258,8 @@ export const insuranceRenewalsExport: ExportModule = {
       sql`(${BUCKET_SQL[bucket]})`,
       segmentTypeSql(sql`p.policy_type`, parseSegment(params.get("segment"))),
       ...(seesAll ? [] : [sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`]),
+      await insuranceClientScopeSql(tx, session, sql`p.investor_id`),
+      ...advancedFilterConds(params, "insurance", "p.id"),
     ];
   },
   orderBy: sql`p.next_premium_due_date ASC`,
@@ -278,10 +290,14 @@ export const insuranceClaimsExport: ExportModule = {
   from: sql`insurance_claims c
     LEFT JOIN investors i ON i.id = c.investor_id
     LEFT JOIN insurance_policies p ON p.id = c.policy_id`,
-  // Mirrors /dashboard/insurance-claims: firm-wide for insurance.view.
-  async where(_tx, session, params) {
-    const conds: SQL[] = [sql`c.tenant_id = ${session.tenantId}::uuid`,
-      claimSegmentSql(sql`c.policy_id`, session.tenantId, parseSegment(params.get("segment")))];
+  // Mirrors /dashboard/insurance-claims: claims of clients the viewer may see,
+  // on the side (Life / General) the list is open on.
+  async where(tx, session, params) {
+    const conds: SQL[] = [
+      sql`c.tenant_id = ${session.tenantId}::uuid`,
+      await claimClientScopeSql(tx, session, sql`c.investor_id`, sql`c.rm_id`),
+      claimSegmentSql(sql`c.policy_id`, session.tenantId, parseSegment(params.get("segment"))),
+    ];
     const status = params.get("status") ?? "";
     const mode = params.get("mode") ?? "";
     if (mode && CLAIM_MODE_LABEL[mode]) conds.push(sql`c.claim_mode = ${mode}`);
@@ -299,6 +315,7 @@ export const insuranceClaimsExport: ExportModule = {
     }
     const q = (params.get("q") ?? "").trim();
     if (q) conds.push(sql`(c.proposer_name ILIKE ${`%${q}%`} OR c.policy_number ILIKE ${`%${q}%`} OR c.insurer ILIKE ${`%${q}%`})`);
+    conds.push(...advancedFilterConds(params, "claim", "c.id"));
     return conds;
   },
   orderBy: sql`c.updated_at DESC`,
@@ -374,6 +391,7 @@ export const campaignsExport: ExportModule = {
     conds.push(...inFilter(params.get("compliance"), raw("c.compliance_check_status")));
     const dr = dateRangeCond(sp(params), "created", "c.created_at");
     if (dr) conds.push(dr);
+    conds.push(...advancedFilterConds(params, "campaign", "c.id"));
     return conds;
   },
   orderBy: sql`COALESCE(c.start_date, c.created_at) DESC`,
@@ -445,6 +463,7 @@ export const templatesExport: ExportModule = {
     if (status) conds.push(sql`t.status = ${status}`);
     const q = (params.get("q") ?? "").trim().toLowerCase();
     if (q) conds.push(sql`position(${q} in lower(t.name || ' ' || t.key)) > 0`);
+    conds.push(...advancedFilterConds(params, "template", "t.id"));
     return conds;
   },
   orderBy: sql`t.updated_at DESC`,

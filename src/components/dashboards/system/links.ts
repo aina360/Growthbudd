@@ -74,6 +74,19 @@ export function entriesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): st
   })}`;
 }
 
+/**
+ * Booked business client by client (flag businessEntriesDetail), by the
+ * client's RM as the cards count it. Null when the card is narrowed by
+ * something that page has no filter for: a link must open the rows it counts.
+ */
+export function clientwiseEntriesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string | null {
+  const s = ctx.scope;
+  if ([s.branchIds, s.segments, s.categories, s.familyIds, s.tags, s.leadSources, s.amcs].some((x) => x?.length)) return null;
+  return `/dashboard/business-entries/clients${qs({
+    from: ctx.period.from, to: ctx.period.to, status: "confirmed,emailed", crm: s.rmIds, ...extra,
+  })}`;
+}
+
 /** Leads created in the period, owned / captured in scope. */
 export function leadsHref(ctx: WidgetCtx, extra: Record<string, Val> = {}, withPeriod = true): string {
   return `/dashboard/leads${qs({

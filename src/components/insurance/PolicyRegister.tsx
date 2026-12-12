@@ -26,6 +26,10 @@ import { formatDate, formatINR } from "@/lib/utils";
 import { RowActions } from "@/components/common/RowActions";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { Avatar } from "@/components/ui/Avatar";
 import { Pager } from "@/components/common/Pager";
 import { StatusChips, type StatusChip as FilterChip } from "@/components/common/StatusChips";
@@ -257,6 +261,9 @@ export async function PolicyRegister({
         case "contact": filters.push(sql`NULLIF(btrim(COALESCE(i.phone, '')), '') IS NULL AND NULLIF(btrim(COALESCE(i.email, '')), '') IS NULL`); break;
       }
     }
+    // The "Advanced filter" popup (AdvancedFilterButton).
+    const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+    if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "insurance", sql`p.id`));
     const whereSql = filters.length ? sql` WHERE ${sql.join(filters, sql` AND `)}` : sql``;
 
     const rows = await tx.execute(sql`
@@ -329,7 +336,17 @@ export async function PolicyRegister({
     const peopleOpts = await tx.execute(sql`
       SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL ORDER BY name
     `);
+    // The Advanced filter's pick-lists: this book and side, whatever is filtered.
+    // Every column named by its table — the lookup joins users and branches.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "insurance", "insurance_policies",
+      sql`insurance_policies.tenant_id = ${session.tenantId}::uuid
+        AND insurance_policies.investor_id NOT IN (SELECT id FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NOT NULL)
+        ${seesAll ? sql`` : sql`AND (insurance_policies.sold_by_user_id = ${session.userId}::uuid OR insurance_policies.investor_id IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`}
+        AND ${bareClientScope} AND ${segmentTypeSql(sql`insurance_policies.policy_type`, segment)}`,
+    );
     return {
+      advancedOptions,
       rows: rows.rows as any[],
       s: stats.rows[0] as any,
       filteredTotal: Number((filtered.rows[0] as any)?.c ?? 0),
@@ -496,6 +513,8 @@ export async function PolicyRegister({
           { type: "flags", label: "Quick filters", options: [{ key: "due", label: "Premium due in 30 days" }] },
         ]}
         rightSlot={
+          <div className="flex items-center gap-2">
+          <AdvancedFilterButton subject="insurance" fieldOptions={data.advancedOptions} />
           <CustomViews
             viewsKey="views:insurance"
             presets={[
@@ -511,6 +530,7 @@ export async function PolicyRegister({
                   ]),
             ]}
           />
+          </div>
         }
       />
 

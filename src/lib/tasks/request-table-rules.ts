@@ -15,13 +15,22 @@ export const asksInsuranceType = (requestKey: string) => ASKS_INSURANCE_TYPE.has
 const OLD_NEW: Record<string, { old: string; new: string }> = {
   bank_change: { old: "Old bank details", new: "New bank details" },
   contact_change: { old: "Old address / contact", new: "New address / contact" },
+  // The same two changes under a firm's own names (ownServiceList).
+  nf_bank_details: { old: "Old bank details", new: "New bank details" },
+  nf_address_change: { old: "Old address", new: "New address" },
 };
 export const asksOldNewDetails = (requestKey: string) => requestKey in OLD_NEW;
 export const oldNewLabels = (requestKey: string) => OLD_NEW[requestKey];
 
+/** The firm flag `sipStartDate`: a SIP registration row asks when the SIP starts
+ *  (We Care Freedom Wealth, 2026-12-12). */
+export const SIP_START_DATE_FLAG = "sipStartDate";
+export const asksStartDate = (requestKey: string) => requestKey === "sip_registration";
+
 /** A row as the web form stores it: request-lines' row, plus the insurance type
- *  (a policy type) and a change's old and new details. */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string };
+ *  (a policy type), a change's old and new details, and a SIP's start date
+ *  (YYYY-MM-DD). */
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string };
 
 /** The dropdown: the policy form's own types, Life then General. */
 export const INSURANCE_TYPE_GROUPS: Array<{ label: string; options: Array<[string, string]> }> = [

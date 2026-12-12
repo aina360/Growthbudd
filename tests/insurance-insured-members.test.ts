@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { FEATURE_FLAGS } from "@/config/feature-flags";
 import {
   keepLinks, memberFromClient, MEMBERS_FROM_CLIENTS_FLAG, newClientBody, placeMember, rowsToLink,
-  unlinkedNames, usesClientMembers, type NewMember,
+  unlinkedNames, usesClientLifeAssured, usesClientMembers, type NewMember,
 } from "@/lib/insurance/insured-members";
 
 const ravi = memberFromClient({ id: "c1", name: "Ravi Shah", gender: "M", dob: "1980-04-02T00:00:00.000Z" });
@@ -90,5 +90,20 @@ describe("the firm switch", () => {
     expect(sql).toContain(`"${MEMBERS_FROM_CLIENTS_FLAG}": true`);
     expect(sql).toContain("app.is_platform_admin");
     expect(sql).not.toMatch(/insurance_policies/);
+  });
+});
+
+describe("Life assured from the Client list (2026-12-11)", () => {
+  it("applies to the Life form for a firm with the switch only", () => {
+    expect(usesClientLifeAssured(true, "life")).toBe(true);
+    expect(usesClientLifeAssured(true, "health")).toBe(false);
+    expect(usesClientLifeAssured(false, "life")).toBe(false);
+  });
+
+  it("a chosen client fills name, gender, date of birth and age on the row", () => {
+    const m = memberFromClient({ id: "c1", name: "Asha Shah", gender: "F", dob: "1990-05-01" });
+    const rows = placeMember([{}], 0, m);
+    expect(rows[0]).toMatchObject({ investorId: "c1", name: "Asha Shah", gender: "Female", dob: "1990-05-01" });
+    expect(rows[0].age).toMatch(/^\d+$/);
   });
 });

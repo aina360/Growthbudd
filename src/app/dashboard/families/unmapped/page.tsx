@@ -29,6 +29,9 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { Pager } from "@/components/common/Pager";
 import { UnmappedClientsTable } from "@/components/families/UnmappedClientsTable";
 import { canMapFamilies } from "@/lib/families/access";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -52,8 +55,10 @@ export default async function UnmappedClientsPage({
   const canDelete =
     can(session.roles, "investor.delete", session.permissions) && can(session.roles, "investor.edit.all", session.permissions);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
+  // The "Advanced filter" popover — buildInvestorWhere applies it (af).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
-  const { rows, total, mappedCount } = await withTenant(
+  const { rows, total, mappedCount, advancedOptions } = await withTenant(
     session.tenantId,
     async (tx) => {
       const scope = await investorScopeCondition(tx, session);
@@ -63,6 +68,11 @@ export default async function UnmappedClientsPage({
       // waiting to be mapped.
       const filters = buildInvestorWhere({ ...sp, unmapped: "1", alive: "1" }, session.userId);
       const where = scope ? and(filters, scope) : filters;
+      // Pick-lists over the viewer's unmapped live clients (not the current filters).
+      const advancedOptions = await loadAdvancedFilterOptions(
+        tx, "investor", "investors",
+        sql`investors.tenant_id = ${session.tenantId}::uuid AND investors.deleted_at IS NULL AND investors.merged_into_id IS NULL AND investors.family_id IS NULL${scope ? sql` AND ${scope}` : sql``}`,
+      );
 
       const r = await tx
         .select({
@@ -101,6 +111,7 @@ export default async function UnmappedClientsPage({
         rows: r,
         total: Number(c[0]?.c ?? 0),
         mappedCount: Number((m.rows[0] as { c?: number } | undefined)?.c ?? 0),
+        advancedOptions,
       };
     },
     { userId: session.userId, branchId: session.branchId, roles: session.roles }
@@ -144,13 +155,14 @@ export default async function UnmappedClientsPage({
             ],
           },
         ]}
+        rightSlot={<AdvancedFilterButton subject="investor" fieldOptions={advancedOptions} />}
       />
 
       <div className="border rounded-lg bg-card overflow-hidden">
         {rows.length === 0 ? (
           <InlineEmpty
             icon={Users2}
-            message={sp.q ? "No unmapped client matches that search." : "Every client is mapped to a household."}
+            message={sp.q || advancedFilter ? "No unmapped client matches these filters." : "Every client is mapped to a household."}
           />
         ) : (
           <UnmappedClientsTable

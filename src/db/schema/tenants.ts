@@ -136,7 +136,7 @@ export const tenants = pgTable(
     /** Everyone in the firm must sign in with a second factor (migration 0258). */
     require2fa: boolean("require_2fa").notNull().default(false),
     /** The firm allows AI features — its data may go to the AI provider (migration 0258, lib/ai/firm-switch.ts). */
-    aiEnabled: boolean("ai_enabled").notNull().default(true),
+    aiEnabled: boolean("ai_enabled").notNull().default(false),
     /** Payroll settings (migration 0261, lib/payroll/settings.ts). */
     payrollSettings: jsonb("payroll_settings").$type<Record<string, unknown>>().notNull().default({}),
 
@@ -185,6 +185,11 @@ export const tenants = pgTable(
      *  the complaint link. */
     serviceFormToken: text("service_form_token"),
     serviceFormEnabled: boolean("service_form_enabled").notNull().default(true),
+    /** The firm's general risk-profile link, /rp/<token> (migration 0338): sent to any
+     *  client, who types the PAN and mobile the firm holds and is taken to their own
+     *  questionnaire. Same rules as the complaint link. */
+    riskFormToken: text("risk_form_token"),
+    riskFormEnabled: boolean("risk_form_enabled").notNull().default(true),
     /** Soft delete — set by a platform admin from the super-admin panel. A
      *  non-null value hides the tenant from the list and blocks its logins. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -211,6 +216,7 @@ export const tenants = pgTable(
     complaintFormTokenUnique: uniqueIndex("tenants_complaint_form_token_unique").on(t.complaintFormToken),
     serviceFormTokenUnique: uniqueIndex("tenants_service_form_token_unique").on(t.serviceFormToken),
     feedbackFormTokenUnique: uniqueIndex("tenants_feedback_form_token_unique").on(t.feedbackFormToken),
+    riskFormTokenUnique: uniqueIndex("tenants_risk_form_token_unique").on(t.riskFormToken),
   })
 );
 

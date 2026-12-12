@@ -107,6 +107,7 @@ export * from "./devices";
 export * from "./user_sessions";
 export * from "./landing_packages";
 export * from "./kb_articles";
+export * from "./plan_fit_meetings";
 export * from "./induction";
 export * from "./expected_inflows";
 export * from "./fixed_deposits";

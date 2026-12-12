@@ -410,3 +410,41 @@ async function adoptByName(
   }
   return out;
 }
+
+/**
+ * Registrar rows without a PAN, for people the book already holds WITH one: the
+ * same name AND the same mobile or email, and only one such client. A KFintech
+ * holdings statement carries no PAN, so without this every statement stands a
+ * second, PAN-less client up beside the firm's own. Read-only; flag rtaNameInKey.
+ */
+export async function panClientByNameAndContact(
+  tx: Tx,
+  tenantId: string,
+  rows: Array<{ key: string; name?: string | null; mobile?: string | null; email?: string | null }>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const last10 = (v: unknown) => { const d = String(v ?? "").replace(/\D/g, "").slice(-10); return d.length === 10 ? d : null; };
+  const mail = (v: unknown) => { const m = String(v ?? "").trim().toLowerCase(); return m.includes("@") ? m : null; };
+  const want = rows.map((r) => ({ key: r.key, name: nameMatchKey(r.name), contacts: [last10(r.mobile), mail(r.email)].filter((c): c is string => !!c) }))
+    .filter((r) => r.contacts.length && wordCount(r.name) >= 2);
+  const byPerson = new Map<string, Set<string>>();
+  for (const part of chunk([...new Set(want.flatMap((r) => r.contacts))], 500)) {
+    const list = sql.join(part.map((m) => sql`${m}`), sql`, `);
+    const found = (await tx.execute(sql`
+      SELECT id, name, name_as_per_pan, phone, whatsapp_phone, email FROM investors
+       WHERE tenant_id = ${tenantId}::uuid AND pan IS NOT NULL AND deleted_at IS NULL AND merged_into_id IS NULL
+         AND (right(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) IN (${list})
+           OR right(regexp_replace(COALESCE(whatsapp_phone, ''), '[^0-9]', '', 'g'), 10) IN (${list})
+           OR lower(btrim(COALESCE(email, ''))) IN (${list}))
+    `)).rows as Array<{ id: string; name: string | null; name_as_per_pan: string | null; phone: string | null; whatsapp_phone: string | null; email: string | null }>;
+    for (const c of found)
+      for (const contact of [last10(c.phone), last10(c.whatsapp_phone), mail(c.email)])
+        for (const n of [nameMatchKey(c.name), nameMatchKey(c.name_as_per_pan)])
+          if (contact && n) { const k = `${contact}|${n}`; byPerson.set(k, (byPerson.get(k) ?? new Set()).add(String(c.id))); }
+  }
+  for (const r of want) {
+    const ids = new Set(r.contacts.flatMap((c) => [...(byPerson.get(`${c}|${r.name}`) ?? [])]));
+    if (ids.size === 1) out.set(r.key, [...ids][0]);
+  }
+  return out;
+}

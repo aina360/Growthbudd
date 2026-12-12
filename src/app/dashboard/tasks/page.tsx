@@ -9,8 +9,6 @@ import { tasks, users, investors, leads } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
-import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
-import { AdvancedListFilter } from "@/components/filter/AdvancedListFilter";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
@@ -28,7 +26,12 @@ import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
+import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { TeamTaskStrip } from "./TeamTaskStrip";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +60,11 @@ export default async function TasksPage({
   // in list and board view alike.
   const openId = sp.task ?? sp.focus;
   if (openId && /^[0-9a-f-]{36}$/i.test(openId)) redirect(`/dashboard/tasks/${openId}`);
+  // A link saved with the older condition builder (?adv=) opens as today's.
+  const legacyHref = legacyFilterHref("/dashboard/tasks", sp);
+  if (legacyHref) redirect(legacyHref);
+  // The Zoho-style "Advanced filter" popup (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
   const q = (sp.q ?? "").trim();
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const priorityFilter = (sp.priority ?? "").split(",").filter(Boolean);
@@ -95,7 +103,6 @@ export default async function TasksPage({
   // then ?view=all (Investment Options, 2026-12-07).
   const tenantFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
   const mineDefault = tenantFlags.tasksDefaultMine === true;
-  const advancedOn = tenantFlags[ADVANCED_LIST_FILTER_FLAG] === true;
   const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
@@ -120,6 +127,8 @@ export default async function TasksPage({
   // "By team member" — the Owner / Admin of a firm with the switch; the list only,
   // since the tabs its counts follow are not on the board.
   const showTeam = !isKanban && (await teamStripEnabled(session));
+  // The client's PAN beside their name — a firm switch, and only where the licence shows PAN.
+  const showPan = await taskClientPanShown(session);
 
   const result = await withTenant(session.tenantId, async (tx) => {
     // Tenant predicate is mandatory under the superuser/RLS-bypass model.
@@ -142,14 +151,13 @@ export default async function TasksPage({
       // is in the viewer's scope (lib/tasks/scope.ts; escalated to them counts as their own).
       conds.push(await taskScopeSql(tx, session, "tasks"));
     }
+    // Advanced-filter dropdowns list only what the viewer may see.
+    const advancedOptions = await loadAdvancedFilterOptions(tx, "task", "tasks", and(...conds)!);
 
     // View-tab scope: tasks assigned TO me, or tasks I assigned (created).
     // "Assigned to me" includes a task whose sub-task was delegated to me.
     if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
     else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
-    // advancedListFilter: the Zoho-style condition builder (?adv=) only narrows.
-    const adv = advancedOn ? advancedFilterSql(sp.adv, "task", session.tenantId, sql`${tasks.id}`) : null;
-    if (adv) conds.push(adv);
 
     // Status and the quick tabs apply to the LIST only — the KANBAN's columns
     // ARE the status dimension, so it must show every status (otherwise a
@@ -160,12 +168,13 @@ export default async function TasksPage({
     // What each tab means — ONE definition for its rows and its count.
     // "" (All open) is everything still open — in progress and blocked included,
     // they are work too — except when filtering by approval or the dashboard's
-    // state, where pending tasks are usually in progress.
+    // state, where pending tasks are usually in progress, or when the Advanced
+    // filter asks about the status itself.
     // Overdue is the dashboard's overdue-tasks count and the sidebar badge:
     // not deleted, still to do, due before now (lib/metrics overdueTaskSql).
     const isOpen = inArray(tasks.status, [...OPEN_STATUSES]);
     const tabCond: Record<Tab, any> = {
-      "": !approval && !state ? isOpen : sql`true`,
+      "": !approval && !state && !filterMentions(advancedFilter, "status") ? isOpen : sql`true`,
       overdue: overdueTaskSql("tasks"),
       today: and(isOpen, sql`${DUE_DAY} = ${IST_TODAY}`),
       upcoming: and(isOpen, sql`${DUE_DAY} > ${IST_TODAY}`),
@@ -217,6 +226,9 @@ export default async function TasksPage({
     if (flagFilter.includes("recurring")) conds.push(sql`tasks.recurrence is not null`);
     if (flagFilter.includes("has_attachments"))
       conds.push(sql`EXISTS (SELECT 1 FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL)`);
+    // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+    // number of catalog-field conditions, AND/OR'd together.
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "task", tasks.id));
     const dueDr = dateRangeCond(sp, "due", "tasks.due_at");
     if (dueDr) conds.push(dueDr);
 
@@ -299,6 +311,8 @@ export default async function TasksPage({
         // older subject_type / subject_id pair that workflows still write.
         investorId: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.id} END`,
         investorName: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.name} END`,
+        // Read only when it will be shown, and blank with the name when the client is out of view.
+        investorPan: showPan ? sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.pan} END` : sql<string | null>`NULL`,
         investorAvatarUrl: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.avatarUrl} END`,
         leadId: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.id} END`,
         leadName: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.name} END`,
@@ -368,9 +382,11 @@ export default async function TasksPage({
     const nameOf = new Map((rmRows.rows as any[]).map((r) => [String(r.id), String(r.name ?? "—")]));
     const withNames = rows.map((r) => ({
       ...r,
+      // Never the stored value: an import key reads as no PAN (lib/tasks/client-pan.ts).
+      investorPan: taskRowPan(r.investorPan, showPan),
       collaborators: collaboratorsOf(r.task).map((id) => nameOf.get(id) ?? "A former colleague"),
     }));
-    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team };
+    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team, advancedOptions };
   });
 
   const rmOptions = (result.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -399,12 +415,6 @@ export default async function TasksPage({
       <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} />
 
       {showTeam && <TeamTaskStrip chips={result.team} selected={assigneeFilter} params={sp} />}
-
-      {advancedOn && (
-        <div className="flex justify-end">
-          <AdvancedListFilter subject="task" />
-        </div>
-      )}
 
       {/* Search + filter + sort + view — rendered inside the table header (list)
           or above the board (kanban). */}
@@ -505,6 +515,8 @@ export default async function TasksPage({
           { type: "date_range" as const, key: "due", label: "Due date" },
         ]}
         rightSlot={
+          <div className="flex items-center gap-2">
+          <AdvancedFilterButton subject="task" fieldOptions={result.advancedOptions} />
           <CustomViews
             compact
             viewsKey="views:tasks"
@@ -517,17 +529,18 @@ export default async function TasksPage({
               { id: "done", name: "Completed", params: "status=completed" },
             ]}
           />
+          </div>
         }
       />
         );
         return isKanban ? (
           <>
             <div className="card-surface p-2.5">{toolbar}</div>
-            <TaskKanban initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} />
+            <TaskKanban initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} showPan={showPan} />
           </>
         ) : (
           <div>
-            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} />
+            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} />
             <Pager page={page} totalPages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} pageSize={PAGE_SIZE} />
           </div>
         );

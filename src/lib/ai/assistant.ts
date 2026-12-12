@@ -556,6 +556,7 @@ Rules:
   try {
     const res = await client().messages.create({
       model: REASONING_MODEL,
+      mask: { names: [params.clientName] },
       max_tokens: 1500,
       system,
       messages: [
@@ -661,6 +662,7 @@ Output ONLY the JSON object.`;
   try {
     const res = await client().messages.create({
       model: FAST_MODEL,
+      mask: { names: [params.name] },
       max_tokens: 500,
       system,
       messages: [{ role: "user", content: sig }],
@@ -751,6 +753,7 @@ Output ONLY the JSON object.`;
   try {
     const res = await client().messages.create({
       model: REASONING_MODEL,
+      mask: { names: [params.name] },
       max_tokens: 700,
       system,
       messages: [{ role: "user", content: sig }],
@@ -813,6 +816,7 @@ Output ONLY the JSON object.`;
   try {
     const res = await client().messages.create({
       model: FAST_MODEL,
+      mask: { names: [params.investorName] },
       max_tokens: 400,
       system,
       messages: [
@@ -1130,6 +1134,7 @@ Hard rules (SEBI / AMFI):
   try {
     const res = await client().messages.create({
       model: REASONING_MODEL,
+      mask: { names: [params.name] },
       max_tokens: 4096,
       system,
       responseFormat: "json",
@@ -1198,6 +1203,7 @@ Hard rules (SEBI / AMFI):
   try {
     const res = await client().messages.create({
       model: REASONING_MODEL,
+      mask: { names: [params.clientName], fields: [params.snapshot, params.sinceLast] },
       max_tokens: 1024,
       system,
       responseFormat: "json",
@@ -1275,6 +1281,7 @@ Rules:
   try {
     const res = await client().messages.create({
       model: REASONING_MODEL,
+      mask: { names: [params.investorName] },
       max_tokens: 2000,
       system,
       messages: [{ role: "user", content: ctx }],

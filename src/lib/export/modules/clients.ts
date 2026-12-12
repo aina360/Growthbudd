@@ -8,10 +8,8 @@
 import { sql } from "drizzle-orm";
 import { investors } from "@/db/schema";
 import { requireInvestorView, investorScopeCondition } from "@/lib/investors/access";
-import { buildInvestorWhere } from "@/lib/investors/list-filters";
+import { buildInvestorWhere, hidesExitedClients } from "@/lib/investors/list-filters";
 import { can } from "@/lib/auth/rbac";
-import { loadTenantLicense } from "@/lib/auth/license";
-import { ADVANCED_LIST_FILTER_FLAG, advancedFilterSql } from "@/lib/filter/list-filter";
 import { d, dIst, userName } from "../helpers";
 import type { ExportModule } from "../types";
 
@@ -28,20 +26,15 @@ export const clientsExport: ExportModule = {
   async where(tx, session, params) {
     requireInvestorView(session);
     const sp: Record<string, string> = Object.fromEntries(params);
-    const filters = buildInvestorWhere(sp, session.userId);
+    // Clients who left are left out exactly when the list hides them.
+    const filters = buildInvestorWhere(hidesExitedClients(sp) ? { ...sp, live: "1" } : sp, session.userId);
     const scope = await investorScopeCondition(tx, session);
-    // The list's advanced filter (?adv=) narrows the file exactly as it narrows the page.
-    const flags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
-    const adv = flags[ADVANCED_LIST_FILTER_FLAG] === true
-      ? advancedFilterSql(sp.adv, "investor", session.tenantId, sql`${investors.id}`)
-      : null;
     return [
       sql`${investors.tenantId} = ${session.tenantId}::uuid`,
       sql`${investors.deletedAt} IS NULL`,
       sql`${investors.mergedIntoId} IS NULL`,
       ...(filters ? [filters] : []),
       ...(scope ? [scope] : []),
-      ...(adv ? [adv] : []),
     ];
   },
   orderBy: sql`investors.aum DESC NULLS LAST, investors.name`,

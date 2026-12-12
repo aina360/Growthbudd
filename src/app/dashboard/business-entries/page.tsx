@@ -3,7 +3,7 @@ import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
-import { Plus, Briefcase, LayoutDashboard, Droplets } from "lucide-react";
+import { Plus, Briefcase, LayoutDashboard, Droplets, Users } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { businessEntries, users, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -16,6 +16,13 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { BusinessEntriesTable } from "@/components/business-entries/BusinessEntriesTable";
 import { PRODUCT_TYPES, BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { dateRangeFilter } from "@/lib/filters/date-range";
+import { CLIENTWISE_FLAG, datePresets } from "@/lib/business/clientwise";
+import { indiaToday } from "@/lib/sips/next-due";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +42,12 @@ export default async function BusinessEntriesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
-  const showLines = (await loadTenantLicense(session.tenantId)).featureFlags?.businessEntryPhysical === true;
+  const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
+  const showLines = flags?.businessEntryPhysical === true;
+  // Scheme names in the list, a business-date filter, no RM column or filter,
+  // and the client-wise page (IO, 2026-12-11).
+  const detail = flags?.[CLIENTWISE_FLAG] === true;
+  const limit = detail ? 500 : 150;
   if (!session.roles.some((r) => MANAGE_ROLES.includes(r))) redirect("/dashboard");
   // RMs see only their own bookings + their own revenue KPIs; managers/ops see
   // the whole firm.
@@ -49,10 +61,15 @@ export default async function BusinessEntriesPage({
   // finds booked business the RTA rejected, never received, or processed differently.
   const rtaFilter = (sp.rta ?? "").split(",").filter((v): v is (typeof RTA_LINE_STATUSES)[number] =>
     (RTA_LINE_STATUSES as readonly string[]).includes(v));
-  const from = sp.from;
-  const to = sp.to;
+  // A dashboard link sends from / to; the list's own date filter bd_from / bd_to.
+  const from = sp.from || (detail ? sp.bd_from : undefined);
+  const to = sp.to || (detail ? sp.bd_to : undefined);
 
-  const { rows, kpi, rms } = await withTenant(session.tenantId, async (tx) => {
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
+  // number of catalog-field conditions, AND/OR'd together.
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+
+  const { rows, kpi, rms, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [eq(businessEntries.tenantId, session.tenantId)];
     if (!seesAll) conds.push(eq(businessEntries.rmId, session.userId));
     // Viewer scope: their own bookings, or entries on clients they may see.
@@ -70,6 +87,7 @@ export default async function BusinessEntriesPage({
     }
     if (from) conds.push(gte(businessEntries.businessDate, from));
     if (to) conds.push(lte(businessEntries.businessDate, to));
+    if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "business_entry", businessEntries.id));
 
     const rows = await tx
       .select({
@@ -84,7 +102,7 @@ export default async function BusinessEntriesPage({
         rmName: users.name,
         lineCount: sql<number>`(SELECT count(*)::int FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
         // Each line's type and amount, for the Schemes column (businessEntryPhysical).
-        lines: sql<{ t: string; a: string }[] | null>`(SELECT json_agg(json_build_object('t', COALESCE(NULLIF(l.type_label, ''), l.txn_type), 'a', l.amount) ORDER BY l.sort_order)
+        lines: sql<{ t: string; a: string; s?: string | null; f?: string | null }[] | null>`(SELECT json_agg(json_build_object('t', COALESCE(NULLIF(l.type_label, ''), l.txn_type), 'a', l.amount, 's', l.scheme_name, 'f', l.from_scheme_name) ORDER BY l.sort_order)
           FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
         rta: sql<Record<string, number> | null>`(SELECT json_object_agg(x.s, x.n) FROM (
           SELECT l.rta_status AS s, count(*)::int AS n FROM business_entry_lines l
@@ -95,7 +113,7 @@ export default async function BusinessEntriesPage({
       .leftJoin(investors, eq(investors.id, businessEntries.investorId))
       .where(and(...conds))
       .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt))
-      .limit(150);
+      .limit(limit);
 
     const kpiRes = await tx.execute(sql`
       SELECT
@@ -109,7 +127,13 @@ export default async function BusinessEntriesPage({
     const kpi = (kpiRes.rows[0] as any) ?? { entries: 0, fy_gross: 0, mtd_gross: 0 };
 
     const rmRes = await tx.execute(sql`SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' ORDER BY name ASC`);
-    return { rows, kpi, rms: rmRes.rows as any[] };
+    // Advanced filter pick-lists over the entries this viewer may see, not
+    // narrowed by the filters applied.
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "business_entry", "business_entries",
+      sql`business_entries.tenant_id = ${session.tenantId}::uuid${seesAll ? sql`` : sql` AND business_entries.rm_id = ${session.userId}::uuid`} AND ${viewScope}`,
+    );
+    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions };
   });
 
   const rmOptions = rms.map((r) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -120,6 +144,11 @@ export default async function BusinessEntriesPage({
           <Link href="/dashboard/business-entries/dashboard" className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <LayoutDashboard className="size-4" /> Dashboard
           </Link>
+          {detail && (
+            <Link href="/dashboard/business-entries/clients" className="btn-secondary text-sm inline-flex items-center gap-1.5">
+              <Users className="size-4" /> Client-wise
+            </Link>
+          )}
           <Link href="/dashboard/business-entries/liquid" className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <Droplets className="size-4" /> Liquid report
           </Link>
@@ -129,14 +158,29 @@ export default async function BusinessEntriesPage({
           </Link>
         </div></>} />
 
+      {detail && (
+        <div className="dash-seg" role="group" aria-label="Business date">
+          <Link href={dateHref(sp, null)} aria-current={!from && !to ? "page" : undefined}>All dates</Link>
+          {datePresets(indiaToday()).map((p) => (
+            <Link key={p.key} href={dateHref(sp, p)} aria-current={from === p.from && to === p.to ? "page" : undefined}>{p.label}</Link>
+          ))}
+        </div>
+      )}
+
       <CompactFilterBar
         totalCount={rows.length}
-        rightSlot={<CustomViews viewsKey="views:business-entries" />}
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="business_entry" fieldOptions={advancedOptions} />
+            <CustomViews viewsKey="views:business-entries" />
+          </div>
+        }
         filters={[
           { type: "search", key: "q", placeholder: "Search by client or AMC…" },
+          ...(detail ? [dateRangeFilter("bd", "Business date")] : []),
           { type: "multi", key: "status", label: "Status", options: BUSINESS_ENTRY_STATUSES.map((s) => ({ value: s, label: s })) },
           { type: "multi", key: "productType", label: "Product", options: PRODUCT_TYPES.map((p) => ({ value: p, label: PRODUCT_LABEL[p] ?? p })) },
-          ...(rmOptions.length ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmOptions }] : []),
+          ...(rmOptions.length && !detail ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmOptions }] : []),
           { type: "multi", key: "rta", label: "RTA", options: RTA_LINE_STATUSES.map((s) => ({ value: s, label: RTA_STATUS_LABEL[s] })) },
         ]}
       />
@@ -151,11 +195,19 @@ export default async function BusinessEntriesPage({
         </div>
       ) : (
         <div className="card-surface">
-          <BusinessEntriesTable rows={rows as any} rmOptions={rmOptions} showLines={showLines} />
+          <BusinessEntriesTable rows={rows as any} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
         </div>
       )}
     </div>
   );
+}
+
+/** The list's other filters, with this business-date range (null = all dates). */
+function dateHref(sp: Record<string, string | undefined>, p: { from: string; to: string } | null): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) if (v && !["from", "to", "bd_from", "bd_to", "page"].includes(k)) q.set(k, v);
+  if (p) { q.set("bd_from", p.from); q.set("bd_to", p.to); }
+  return `/dashboard/business-entries${q.size ? `?${q}` : ""}`;
 }
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "cyan" }) {

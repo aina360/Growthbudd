@@ -85,35 +85,40 @@ export async function loadSipReconciliation(tx: Tx, tenantId: string): Promise<S
        AND ${aliveClient("i")}
      ORDER BY t.folio_number, ${schemeKey("t")}, t.order_date DESC`;
 
+  // The last 60 days of the ledger are read ONCE and looked up by hash (IN over a list). Asking the
+  // ledger again for every SIP in the book took 2.4 s of a 14,000-SIP firm's SIPs page (11 Dec 2026):
+  // the planner cannot estimate these keys, so it picked a nested loop. folio_number is filtered out
+  // when null on both sides, which is what keeps NOT IN the same as NOT EXISTS here.
   const r = (await tx.execute(sql`
-    WITH d AS (${debits}),
-    book AS (
+    WITH d AS MATERIALIZED (${debits}),
+    book AS MATERIALIZED (
       SELECT s.id, s.folio_number, ${schemeKey("s")} AS skey, s.amount::numeric AS amount, s.start_date
         FROM sips s JOIN investors i ON i.id = s.investor_id
        WHERE s.tenant_id = ${tenantId}::uuid AND s.status = 'active'
          AND COALESCE(s.frequency, 'monthly') = 'monthly' AND ${aliveClient("i")}
+    ),
+    recent AS MATERIALIZED (
+      SELECT x.folio_number, ${schemeKey("x")} AS skey,
+             (x.type = 'sip' AND x.status IN ('processed', 'successful')) AS sip_debit
+        FROM transactions x
+       WHERE x.tenant_id = ${tenantId}::uuid AND x.order_date >= current_date - 60 AND x.folio_number IS NOT NULL
+    ),
+    missing AS (
+      SELECT count(*)::int AS n, COALESCE(sum(d.amount), 0) AS amt FROM d
+       WHERE (d.folio_number, d.skey) NOT IN (SELECT b.folio_number, b.skey FROM book b WHERE b.folio_number IS NOT NULL)
+    ),
+    stale AS (
+      SELECT count(*)::int AS n, COALESCE(sum(b.amount), 0) AS amt FROM book b
+       WHERE COALESCE(b.start_date, current_date - 365) <= current_date - 60
+         AND b.folio_number IN (SELECT x.folio_number FROM recent x)
+         AND (b.folio_number, b.skey) NOT IN (SELECT x.folio_number, x.skey FROM recent x WHERE x.sip_debit)
     )
     SELECT
       (SELECT count(*) FROM d)::int AS debited_n,
       (SELECT COALESCE(sum(amount), 0) FROM d) AS debited_amt,
-      (SELECT count(*) FROM d WHERE NOT EXISTS (
-         SELECT 1 FROM book b WHERE b.folio_number = d.folio_number AND b.skey = d.skey))::int AS missing_n,
-      (SELECT COALESCE(sum(amount), 0) FROM d WHERE NOT EXISTS (
-         SELECT 1 FROM book b WHERE b.folio_number = d.folio_number AND b.skey = d.skey)) AS missing_amt,
-      (SELECT count(*) FROM book b
-        WHERE COALESCE(b.start_date, current_date - 365) <= current_date - 60
-          AND EXISTS (SELECT 1 FROM transactions x WHERE x.tenant_id = ${tenantId}::uuid AND x.folio_number = b.folio_number
-                        AND x.order_date >= current_date - 60)
-          AND NOT EXISTS (SELECT 1 FROM transactions x WHERE x.tenant_id = ${tenantId}::uuid AND x.type = 'sip'
-                            AND x.folio_number = b.folio_number AND ${schemeKey("x")} = b.skey
-                            AND x.status IN ('processed', 'successful') AND x.order_date >= current_date - 60))::int AS stale_n,
-      (SELECT COALESCE(sum(b.amount), 0) FROM book b
-        WHERE COALESCE(b.start_date, current_date - 365) <= current_date - 60
-          AND EXISTS (SELECT 1 FROM transactions x WHERE x.tenant_id = ${tenantId}::uuid AND x.folio_number = b.folio_number
-                        AND x.order_date >= current_date - 60)
-          AND NOT EXISTS (SELECT 1 FROM transactions x WHERE x.tenant_id = ${tenantId}::uuid AND x.type = 'sip'
-                            AND x.folio_number = b.folio_number AND ${schemeKey("x")} = b.skey
-                            AND x.status IN ('processed', 'successful') AND x.order_date >= current_date - 60)) AS stale_amt
+      missing.n AS missing_n, missing.amt AS missing_amt,
+      stale.n AS stale_n, stale.amt AS stale_amt
+      FROM missing, stale
   `)).rows[0] as Record<string, unknown> | undefined;
 
   return {

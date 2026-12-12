@@ -66,6 +66,8 @@ const PUBLIC_PATHS = new Set([
   "/account-deletion",
   // "Get pricing" — the public quote and online purchase (lib/billing/aum-pricing.ts).
   "/pricing",
+  // The Plan Fit Meeting questionnaire, opened in front of a firm. Saves nothing on the server.
+  "/plan-fit",
   // Public Knowledge Base hub (the KAIZEN series). Individual articles are
   // covered by the "/knowledge-base/" prefix below. The whole KB is public —
   // scenario, walkthrough and screenshots — with no login anywhere.
@@ -101,6 +103,10 @@ const PUBLIC_PATH_PREFIXES = [
   "/privacy/",
   "/preview/",
   "/r/",
+  // /rp/* — the firm's general risk-profile link (any client types PAN + mobile and
+  // is sent on to their own /r/ questionnaire). The per-firm random token only
+  // names the firm; /api/public/risk-profile/general is rate-limited and honeypotted.
+  "/rp/",
   "/lc/",
   "/d/",
   "/p/",

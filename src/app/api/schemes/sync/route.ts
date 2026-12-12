@@ -19,8 +19,8 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { fetchNavAll, parseNavAll, type NavRecord } from "@/lib/finance/nav-feed";
 import { planSql, coarseSql } from "@/lib/schemes/classify";
-import { regularGrowthMasterSql, regularGrowthSql } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { schemeRulesMasterSql, schemeRulesNameSql } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 // Fetching + parsing the ~8MB AMFI feed and upserting ~12k rows can take a while
@@ -33,7 +33,9 @@ export async function POST() {
     requireCap(session.roles, "compliance.edit", session.permissions);
 
     // A firm that keeps only Regular Plan, Growth option schemes takes in only those.
-    const onlyRegularGrowth = await regularGrowthOnly(session);
+    const rules = await schemeRules(session);
+    const nameRule = schemeRulesNameSql(rules, sql`sn.scheme_name`, sql`COALESCE(m.scheme_category, sn.scheme_category)`);
+    const masterRule = schemeRulesMasterSql(rules, "s");
 
     // 0. Is the shared AMFI universe present AND carrying the scheme-type/category
     //    metadata? A catalog seeded before that metadata existed has rows but no
@@ -126,7 +128,7 @@ export async function POST() {
         FROM scheme_nav sn
         LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
         WHERE sn.scheme_code IS NOT NULL AND sn.scheme_name IS NOT NULL AND TRIM(sn.scheme_name) <> ''
-          ${onlyRegularGrowth ? sql`AND ${regularGrowthSql(sql`sn.scheme_name`, sql`NULL::text`, sql`NULL::text`, sql`COALESCE(m.scheme_category, sn.scheme_category)`)}` : sql``}
+          ${nameRule ? sql`AND ${nameRule}` : sql``}
         ON CONFLICT (tenant_id, amc_code, scheme_code) DO UPDATE
           SET scheme_name = EXCLUDED.scheme_name,
               category = COALESCE(EXCLUDED.category, scheme_master.category),
@@ -144,7 +146,7 @@ export async function POST() {
       `);
 
       const totalRow = (await tx.execute(
-        sql`SELECT COUNT(*)::int AS n FROM scheme_master s WHERE s.tenant_id = ${session.tenantId}::uuid ${onlyRegularGrowth ? sql`AND ${regularGrowthMasterSql("s")}` : sql``}`
+        sql`SELECT COUNT(*)::int AS n FROM scheme_master s WHERE s.tenant_id = ${session.tenantId}::uuid ${masterRule ? sql`AND ${masterRule}` : sql``}`
       )).rows[0] as any;
       return { synced: (res as any).rowCount ?? 0, total: Number(totalRow?.n ?? 0), navSeeded };
     });

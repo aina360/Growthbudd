@@ -23,6 +23,12 @@ export const customFieldDefs = pgTable(
     }).notNull(),
     options: jsonb("options").$type<string[]>(),
     required: boolean("required").notNull().default(false),
+    // The heading the field sits under on the record page (migration 0331). Null = the default "Custom fields".
+    section: text("section"),
+    // Draw the value in the client's page header, beside the PAN (migration 0339). Clients only.
+    showInHeader: boolean("show_in_header").notNull().default(false),
+    // The global (Ctrl+K) search also matches this field's value (migration 0340).
+    allowGlobalSearch: boolean("allow_global_search").notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

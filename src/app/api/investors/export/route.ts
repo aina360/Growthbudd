@@ -21,7 +21,7 @@ import { requireAny } from "@/lib/auth/rbac";
 import { investors, users } from "@/db/schema";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
-import { buildInvestorWhere } from "@/lib/investors/list-filters";
+import { buildInvestorWhere, hidesExitedClients } from "@/lib/investors/list-filters";
 import { investorScopeCondition } from "@/lib/investors/access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 
@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
       session.tenantId,
       async (tx) => {
         const scope = await investorScopeCondition(tx, session);
-        const filters = buildInvestorWhere(sp, session.userId);
+        const filters = buildInvestorWhere(hidesExitedClients(sp) ? { ...sp, live: "1" } : sp, session.userId);
         const where = scope ? and(filters as any, scope) : filters;
         // Fetch ONE more than the ceiling. If that extra row comes back we know
         // the filter matches more than we can safely build, without paying for a

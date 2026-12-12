@@ -225,7 +225,7 @@ export function taskTypeOptions(): Array<{ key: string; label: string }> {
     { key: "follow_up", label: BASE_TASK_TYPE_LABEL.follow_up },
     { key: "review_meeting", label: BASE_TASK_TYPE_LABEL.review_meeting },
   ];
-  for (const r of REQUEST_TYPES) if (!out.some((o) => o.key === r.key)) out.push({ key: r.key, label: r.label });
+  for (const r of REQUEST_TYPES) if (!r.own && !out.some((o) => o.key === r.key)) out.push({ key: r.key, label: r.label });
   return out;
 }
 

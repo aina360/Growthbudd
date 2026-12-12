@@ -28,6 +28,10 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { StatusChip, type Tone } from "@/components/common/StatusChip";
+import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
+import { astExistsCondition } from "@/lib/filter/embed";
+import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const KIND_LABEL: Record<string, string> = {
   social_media: "Social Media",
@@ -102,6 +106,8 @@ export default async function CampaignsPage({
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const approvalFilter = (sp.approval ?? "").split(",").filter(Boolean);
   const complianceFilter = (sp.compliance ?? "").split(",").filter(Boolean);
+  // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
+  const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Explicit tenant predicate (defense-in-depth alongside RLS) — always first.
@@ -133,6 +139,7 @@ export default async function CampaignsPage({
     }
     const dr = dateRangeCond(sp, "created", "c.created_at");
     if (dr) filters.push(dr);
+    if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "campaign", sql`c.id`));
     const whereSql = filters.length ? sql` WHERE ${sql.join(filters, sql` AND `)}` : sql``;
 
     const rows = await tx.execute(sql`
@@ -168,7 +175,12 @@ export default async function CampaignsPage({
       FROM campaigns
       WHERE tenant_id = ${session.tenantId}::uuid
     `);
-    return { rows: rows.rows as any[], s: stats.rows[0] as any };
+    const advancedOptions = await loadAdvancedFilterOptions(
+      tx, "campaign", "c",
+      sql`c.tenant_id = ${session.tenantId}::uuid`,
+      ["target_audience"],
+    );
+    return { rows: rows.rows as any[], s: stats.rows[0] as any, advancedOptions };
   });
 
   // Five of thirteen columns were an em dash on every row of the demo firm.
@@ -278,6 +290,8 @@ export default async function CampaignsPage({
           dateRangeFilter("created", "Created"),
         ]}
         rightSlot={
+          <div className="flex items-center gap-2">
+          <AdvancedFilterButton subject="campaign" fieldOptions={data.advancedOptions} />
           <CustomViews
             viewsKey="views:campaigns"
             presets={[
@@ -288,6 +302,7 @@ export default async function CampaignsPage({
               { id: "events", name: "Events", params: "kind=webinar" },
             ]}
           />
+          </div>
         }
       />
 

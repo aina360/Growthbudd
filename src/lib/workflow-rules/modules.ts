@@ -212,7 +212,7 @@ export const MODULES: Record<ModuleKey, ModuleCatalog> = {
         label: "KYC Status",
         type: "enum",
         writable: true,
-        enumValues: ["verified", "pending", "expired", "rejected"],
+        enumValues: ["verified", "validated", "pending", "expired", "rejected"],
       },
       {
         key: "status",
