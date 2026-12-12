@@ -106,6 +106,8 @@ export const businessEntryLines = pgTable(
     /** Recurring SIP installment day / ECS date — day of month "1".."28".
      *  Carried onto the auto-created sips row so reminder workflows can fire. */
     sipDate: text("sip_date"),
+    /** The SIP's start date (firm flag sipStartDate); SIP lines only. */
+    sipStartDate: date("sip_start_date"),
 
     /** Source scheme for a switch / STP / SWP (money moving OUT of this). */
     fromSchemeCode: text("from_scheme_code"),

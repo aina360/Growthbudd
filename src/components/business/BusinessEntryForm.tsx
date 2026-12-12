@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/Toast";
 import { classifyAssetClass } from "@/lib/business/asset-class";
 import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
+import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
 
 const PRODUCT_OPTS: [string, string][] = [
   ["mutual_fund", "Mutual Fund"], ["direct_equity", "Direct Equity / Demat"], ["pms", "PMS"], ["aif", "AIF"], ["sif", "SIF"], ["bond", "Bond"], ["ncd", "NCD"], ["p2p", "P2P"], ["las", "LAS"], ["other", "Other"],
@@ -102,6 +103,8 @@ type Line = {
   amount: string;
   frequency: string;
   sipDate: string;
+  /** The SIP's start date, YYYY-MM-DD (flag sipStartDate). */
+  sipStartDate: string;
   fromSchemeCode: string;
   fromSchemeName: string;
   fromAssetClass: string;
@@ -111,7 +114,7 @@ type Line = {
 let _k = 0;
 const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
-  txnType: "lumpsum", typeLabel: "", amount: "", frequency: "", sipDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
+  txnType: "lumpsum", typeLabel: "", amount: "", frequency: "", sipDate: "", sipStartDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
 });
 
 function inr(n: number): string {
@@ -165,9 +168,15 @@ export function BusinessEntryForm({
   const [chequeNo, setChequeNo] = useState(initial?.chequeNo ?? "");
   const [chequeDate, setChequeDate] = useState(initial?.chequeDate ?? "");
   const [physicalOn, setPhysicalOn] = useState(false);
+  // A SIP line's start date (flag sipStartDate). The value is kept and sent
+  // back whether or not the box shows, so an edit never wipes it.
+  const [startDateOn, setStartDateOn] = useState(false);
   useEffect(() => {
     fetch("/api/me").then((r) => (r.ok ? r.json() : null))
-      .then((j) => setPhysicalOn(j?.license?.featureFlags?.businessEntryPhysical === true)).catch(() => {});
+      .then((j) => {
+        setPhysicalOn(j?.license?.featureFlags?.businessEntryPhysical === true);
+        setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
+      }).catch(() => {});
   }, []);
   const isPhysical = physicalOn && /physical/i.test(platform);
   const [businessDate, setBusinessDate] = useState(initial?.businessDate ?? new Date().toISOString().slice(0, 10));
@@ -187,7 +196,7 @@ export function BusinessEntryForm({
           schemeCode: l.schemeCode ?? "", schemeName: l.schemeName ?? "", amcName: l.amcName ?? "",
           assetCategory: l.assetCategory ?? "", assetClass: l.assetClass ?? "equity",
           txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
-          frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
+          frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
           fromAssetClass: l.fromAssetClass ?? "", folioNo: l.folioNo ?? "",
         }))
       : [blankLine()]
@@ -271,6 +280,7 @@ export function BusinessEntryForm({
           txnType: l.txnType, typeLabel: l.typeLabel || null, amount: Number(l.amount) || 0,
           frequency: NEEDS_FREQ.has(l.txnType) ? l.frequency || null : null,
           sipDate: l.txnType === "sip" ? l.sipDate || null : null,
+          sipStartDate: l.txnType === "sip" ? l.sipStartDate || null : null,
           fromSchemeCode: NEEDS_FROM.has(l.txnType) ? l.fromSchemeCode || null : null,
           fromSchemeName: NEEDS_FROM.has(l.txnType) ? l.fromSchemeName || null : null,
           fromAssetClass: NEEDS_FROM.has(l.txnType) ? l.fromAssetClass || null : null,
@@ -478,6 +488,12 @@ export function BusinessEntryForm({
                           className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
                         />
                         <div className="text-2xs text-muted-foreground mt-0.5">Drives the SIP reminder workflow.</div>
+                      </div>
+                    )}
+                    {l.txnType === "sip" && startDateOn && (
+                      <div className="lg:col-span-3">
+                        <Label sm>SIP Start Date</Label>
+                        <DateField value={l.sipStartDate} onChange={(e) => patchLine(i, { sipStartDate: e.target.value })} className="w-full" />
                       </div>
                     )}
                     {NEEDS_FROM.has(l.txnType) && (

@@ -8,7 +8,7 @@ type Issue = { path?: Array<string | number>; message?: string };
 
 const FIELD: Record<string, string> = {
   clientName: "Client", businessDate: "Business date", schemeName: "Scheme", amount: "Amount",
-  frequency: "Frequency", sipDate: "SIP date", txnType: "Type", assetClass: "Asset class",
+  frequency: "Frequency", sipDate: "SIP date", sipStartDate: "SIP start date", txnType: "Type", assetClass: "Asset class",
   folioNo: "Folio no.", notes: "Notes", platform: "Platform", status: "Status",
 };
 
