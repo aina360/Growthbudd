@@ -1,13 +1,15 @@
 "use client";
 
 /**
- * Evaluation → Diagnostic. Two levels. Level 1 is the 20-scenario check
- * "Is your practice automatic, partial, or still running on memory?": a title
+ * Evaluation → Diagnostic. Two levels of the same check, "Is your practice
+ * automatic, partial, or still running on memory?". Level 1 asks the 20 most
+ * telling scenarios, Level 2 all 60 (20 in each part). Each level is a title
  * page (name, firm, begin, blank PDF), one scenario at a time with the answer
- * saved as you go, and a result with the filled PDF. Level 2 is not written yet.
+ * saved as you go, and a result with the filled PDF.
  *
- * Answers live in this browser only (localStorage); nothing is sent to or kept
- * in the CRM. The questions and the scoring are in src/lib/evaluation/diagnostic.ts.
+ * Answers live in this browser only (localStorage, one key a level); nothing is
+ * sent to or kept in the CRM. The questions and the scoring are in
+ * src/lib/evaluation/diagnostic.ts (Level 1, the scoring) and diagnostic-level2.ts.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,30 +17,49 @@ import { ArrowLeft, ArrowRight, Check, Copy, Download, RotateCcw } from "lucide-
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import {
-  type Answers, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
+  type Answers, OPTION_LETTERS, PARAMS,
   answeredCount, blankAnswers, cleanAnswers, positionInParam, questionsOf, scoreDiagnostic,
 } from "@/lib/evaluation/diagnostic";
 import { DiagnosticResultView } from "./DiagnosticResult";
-import { diagnosticBlankPayload, diagnosticFilledPayload, diagnosticSummary } from "@/lib/evaluation/pdf-blocks";
+import {
+  type DiagnosticLevel, diagnosticBlankPayload, diagnosticFilledPayload, diagnosticSummary, questionsFor,
+} from "@/lib/evaluation/pdf-blocks";
 import { TextInput, usePdfDownload, type Prepared } from "./shared";
 
-const STORE_KEY = "aina.evaluation.diagnostic.level1";
+const storeKey = (level: DiagnosticLevel) => `aina.evaluation.diagnostic.level${level}`;
+
+/** The words on each level's title page. */
+const INTRO: Record<DiagnosticLevel, { lead: string; body: string; note: string }> = {
+  1: {
+    lead: "Diagnose your business automation level",
+    body:
+      "20 real scenarios from a client-facing MFD/RIA practice — how leads are chased, how families are tracked, how tasks move through your team, and how the numbers reach you. Each of the three parameters below is covered by its most telling scenarios, so the result stays just as sharp with a shorter run. Answer honestly, not aspirationally.",
+    note: "",
+  },
+  2: {
+    lead: "Level 2 · The full diagnostic",
+    body:
+      "All 60 scenarios, twenty in each of the three parts below. Level 1 asks the most telling ones; this one asks every one, so each score rests on twenty answers and the weak spots show up in detail. Answer honestly, not aspirationally.",
+    note: "Takes about 15 minutes. You can stop and carry on later: your answers are saved as you go.",
+  },
+};
 
 type Stage = "intro" | "quiz" | "result";
 type Saved = { stage: Stage; name: string; firm: string; answers: Answers; index: number };
 
-function readSaved(): Saved | null {
+function readSaved(level: DiagnosticLevel): Saved | null {
+  const total = questionsFor(level).length;
   try {
-    const raw = window.localStorage.getItem(STORE_KEY);
+    const raw = window.localStorage.getItem(storeKey(level));
     if (!raw) return null;
     const j = JSON.parse(raw);
     const stage: Stage = j.stage === "quiz" || j.stage === "result" ? j.stage : "intro";
-    const index = Number.isInteger(j.index) ? Math.min(TOTAL_QUESTIONS - 1, Math.max(0, j.index)) : 0;
+    const index = Number.isInteger(j.index) ? Math.min(total - 1, Math.max(0, j.index)) : 0;
     return {
       stage,
       name: typeof j.name === "string" ? j.name : "",
       firm: typeof j.firm === "string" ? j.firm : "",
-      answers: cleanAnswers(j.answers),
+      answers: cleanAnswers(j.answers, questionsFor(level)),
       index,
     };
   } catch {
@@ -46,17 +67,17 @@ function readSaved(): Saved | null {
   }
 }
 
-function writeSaved(v: Saved) {
+function writeSaved(level: DiagnosticLevel, v: Saved) {
   try {
-    window.localStorage.setItem(STORE_KEY, JSON.stringify(v));
+    window.localStorage.setItem(storeKey(level), JSON.stringify(v));
   } catch {
     /* private window or blocked storage: the test still works, it just is not remembered */
   }
 }
 
-function clearSaved() {
+function clearSaved(level: DiagnosticLevel) {
   try {
-    window.localStorage.removeItem(STORE_KEY);
+    window.localStorage.removeItem(storeKey(level));
   } catch {
     /* nothing to clear */
   }
@@ -85,40 +106,35 @@ export function Diagnostic({ prepared, firmName }: { prepared: Prepared; firmNam
         ))}
       </div>
 
-      {/* Level 1 stays mounted so a half-finished test is still there after a look at Level 2. */}
+      {/* Both levels stay mounted so a half-finished test is still there after a look at the other. */}
       <div hidden={level !== 1}>
-        <LevelOne prepared={prepared} firmName={firmName} />
+        <LevelRunner level={1} prepared={prepared} firmName={firmName} />
       </div>
-      {level === 2 && (
-        <div className="card-surface p-8 max-w-2xl">
-          <p className="text-2xs uppercase tracking-wide text-muted-foreground font-semibold">Level 2</p>
-          <h2 className="text-lg font-semibold mt-1">Not ready yet</h2>
-          <p className="text-sm text-muted-foreground mt-2">
-            Level 2 will go deeper than Level 1. Its questions have not been added yet. Start with Level 1 for now.
-          </p>
-          <div className="mt-4">
-            <Button variant="secondary" size="sm" onClick={() => setLevel(1)}>Go to Level 1</Button>
-          </div>
-        </div>
-      )}
+      <div hidden={level !== 2}>
+        <LevelRunner level={2} prepared={prepared} firmName={firmName} />
+      </div>
     </div>
   );
 }
 
-// ── Level 1 ──────────────────────────────────────────────────────────────────
+// ── One level: title page, the scenarios, the result ──────────────────────────
 
-function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string }) {
+function LevelRunner({ level, prepared, firmName }: { level: DiagnosticLevel; prepared: Prepared; firmName: string }) {
   const toast = useToast();
+  const questions = useMemo(() => questionsFor(level), [level]);
+  const total = questions.length;
+  const intro = INTRO[level];
+  const jumpable = total <= 30;
   const [ready, setReady] = useState(false);
   const [stage, setStage] = useState<Stage>("intro");
   const [name, setName] = useState(prepared.name);
   const [firm, setFirm] = useState(firmName);
-  const [answers, setAnswers] = useState<Answers>(blankAnswers);
+  const [answers, setAnswers] = useState<Answers>(() => blankAnswers(questions));
   const [index, setIndex] = useState(0);
 
   // Pick up a saved test once, after the first paint (storage does not exist on the server).
   useEffect(() => {
-    const s = readSaved();
+    const s = readSaved(level);
     if (s) {
       setStage(s.stage);
       setName(s.name || prepared.name);
@@ -131,15 +147,15 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
   }, []);
 
   useEffect(() => {
-    if (ready) writeSaved({ stage, name, firm, answers, index });
-  }, [ready, stage, name, firm, answers, index]);
+    if (ready) writeSaved(level, { stage, name, firm, answers, index });
+  }, [ready, level, stage, name, firm, answers, index]);
 
   const who = useMemo(() => ({ name, firm }), [name, firm]);
   // The PDF letterhead is the firm's own; the typed name goes on the report as the person who took it.
   const pdfPrepared = useMemo<Prepared>(() => ({ ...prepared, name: name.trim() }), [prepared, name]);
   const { busy, download } = usePdfDownload(pdfPrepared);
 
-  const result = useMemo(() => scoreDiagnostic(answers), [answers]);
+  const result = useMemo(() => scoreDiagnostic(answers, questions), [answers, questions]);
   const firstOpen = answers.findIndex((a) => a === null);
 
   const begin = useCallback(() => {
@@ -152,8 +168,8 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
     setAnswers((prev) => prev.map((v, i) => (i === n - 1 ? option : v)));
 
   const restart = () => {
-    clearSaved();
-    setAnswers(blankAnswers());
+    clearSaved(level);
+    setAnswers(blankAnswers(questions));
     setIndex(0);
     setStage("intro");
   };
@@ -165,15 +181,11 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
     const started = answeredCount(answers) > 0;
     return (
       <div className="card-surface p-6 sm:p-8 max-w-3xl">
-        <p className="text-2xs uppercase tracking-wider font-semibold text-destructive">Diagnose your business automation level</p>
+        <p className="text-2xs uppercase tracking-wider font-semibold text-destructive">{intro.lead}</p>
         <h2 className="text-2xl sm:text-3xl font-semibold leading-tight mt-2 max-w-xl">
           Is your practice automatic, partial, or still running on memory?
         </h2>
-        <p className="text-sm text-muted-foreground mt-4 max-w-2xl leading-relaxed">
-          20 real scenarios from a client-facing MFD/RIA practice — how leads are chased, how families are tracked, how tasks
-          move through your team, and how the numbers reach you. Each of the three parameters below is covered by its most
-          telling scenarios, so the result stays just as sharp with a shorter run. Answer honestly, not aspirationally.
-        </p>
+        <p className="text-sm text-muted-foreground mt-4 max-w-2xl leading-relaxed">{intro.body}</p>
 
         <ol className="mt-6 border-t border-border">
           {PARAMS.map((p) => (
@@ -183,7 +195,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
                 <p className="text-sm font-medium">{p.name}</p>
                 <p className="text-2xs text-muted-foreground mt-0.5">{p.tags}</p>
               </div>
-              <span className="text-xs text-muted-foreground shrink-0">{questionsOf(p.key).length} scenarios</span>
+              <span className="text-xs text-muted-foreground shrink-0">{questionsOf(p.key, questions).length} scenarios</span>
             </li>
           ))}
         </ol>
@@ -201,7 +213,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
             variant="secondary"
             icon={<Download className="size-4" aria-hidden />}
             loading={busy}
-            onClick={() => download(diagnosticBlankPayload(), "Diagnostic_Level_1_blank")}
+            onClick={() => download(diagnosticBlankPayload(level), `Diagnostic_Level_${level}_blank`)}
           >
             Download blank copy (PDF)
           </Button>
@@ -211,10 +223,12 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
             </Button>
           )}
         </div>
-        {started && (
+        {started ? (
           <p className="text-2xs text-muted-foreground mt-3">
-            You have answered {answeredCount(answers)} of {TOTAL_QUESTIONS}. Your answers are kept in this browser only.
+            You have answered {answeredCount(answers)} of {total}. Your answers are kept in this browser only.
           </p>
+        ) : (
+          intro.note && <p className="text-2xs text-muted-foreground mt-3">{intro.note}</p>
         )}
       </div>
     );
@@ -222,11 +236,12 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
 
   // ── Result ──
   if (stage === "result") {
-    const payload = diagnosticFilledPayload(answers, who);
-    const summary = diagnosticSummary(answers, who);
+    const payload = diagnosticFilledPayload(answers, who, level);
+    const summary = diagnosticSummary(answers, who, level);
     return (
       <DiagnosticResultView
         result={result}
+        level={level}
         name={name}
         firm={firm}
         actions={
@@ -236,7 +251,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
               icon={<Download className="size-4" aria-hidden />}
               loading={busy}
               disabled={!payload}
-              onClick={() => download(payload, `${name.trim() || "Diagnostic"}-Level_1_result`)}
+              onClick={() => download(payload, `${name.trim() || "Diagnostic"}-Level_${level}_result`)}
             >
               Download PDF result
             </Button>
@@ -256,7 +271,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
             >
               Copy summary
             </Button>
-            <Button variant="ghost" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={() => { setIndex(TOTAL_QUESTIONS - 1); setStage("quiz"); }}>
+            <Button variant="ghost" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={() => { setIndex(total - 1); setStage("quiz"); }}>
               Change answers
             </Button>
             <Button variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={restart}>
@@ -269,24 +284,27 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
   }
 
   // ── One scenario at a time ──
-  const q = QUESTIONS[index];
-  const pos = positionInParam(q);
+  const q = questions[index];
+  const pos = positionInParam(q, questions);
   const chosen = answers[q.n - 1];
-  const last = index === TOTAL_QUESTIONS - 1;
+  const last = index === total - 1;
   const param = PARAMS.find((p) => p.key === q.param)!;
 
   return (
     <div className="max-w-3xl space-y-5">
       {/* Progress: one dash per scenario, grouped by part. You can go back to any answered one. */}
       <div>
-        <div className="flex gap-3" aria-label={`Question ${q.n} of ${TOTAL_QUESTIONS}`}>
+        <div className="flex gap-3" aria-label={`Question ${q.n} of ${total}`}>
           {PARAMS.map((p) => {
-            const qs = questionsOf(p.key);
+            const qs = questionsOf(p.key, questions);
             return (
               <div key={p.key} className="flex gap-1" style={{ flex: qs.length }}>
                 {qs.map((x) => {
                   const done = answers[x.n - 1] !== null;
                   const now = x.n === q.n;
+                  const dash = <span className={`block h-1 rounded-full ${now ? "bg-foreground" : done ? "bg-primary" : "bg-border"}`} />;
+                  // Sixty tiny buttons would be too small to press. Level 2 shows its progress; Back goes one step.
+                  if (!jumpable) return <span key={x.n} className="flex-1 py-1.5" aria-current={now ? "step" : undefined}>{dash}</span>;
                   const reachable = firstOpen === -1 || x.n - 1 <= firstOpen;
                   return (
                     <button
@@ -298,7 +316,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
                       aria-current={now ? "step" : undefined}
                       className="group flex-1 py-1.5 disabled:cursor-not-allowed"
                     >
-                      <span className={`block h-1 rounded-full ${now ? "bg-foreground" : done ? "bg-primary" : "bg-border"}`} />
+                      {dash}
                     </button>
                   );
                 })}
@@ -310,7 +328,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
           {PARAMS.map((p) => (
             <p
               key={p.key}
-              style={{ flex: questionsOf(p.key).length }}
+              style={{ flex: questionsOf(p.key, questions).length }}
               className={`text-2xs truncate ${p.key === q.param ? "text-destructive font-medium" : "text-muted-foreground"}`}
             >
               {p.name}
@@ -322,7 +340,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
 
       <div className="card-surface p-6 sm:p-7">
         <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-          <span className="text-destructive font-semibold">Q{q.n} / {TOTAL_QUESTIONS}</span>
+          <span className="text-destructive font-semibold">Q{q.n} / {total}</span>
           <span className="mx-2">·</span>
           {param.name} — {pos.at} of {pos.of}
         </p>

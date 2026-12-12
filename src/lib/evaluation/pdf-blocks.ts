@@ -12,9 +12,10 @@ import {
 import { type CostOfHourInputs, costOfHour, ROLE_OF, BANDS } from "./cost-of-hour";
 import { count, rupeeShort, rupees, rupeeWords } from "./format";
 import {
-  type Answers, BAND_HEADLINE, BAND_LABEL, BAND_LINE, BAND_TAGLINE, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
+  type Answers, type DiagnosticQuestion, BAND_HEADLINE, BAND_LABEL, BAND_LINE, BAND_TAGLINE, OPTION_LETTERS, PARAMS, QUESTIONS,
   questionsOf, scoreDiagnostic,
 } from "./diagnostic";
+import { QUESTIONS_L2 } from "./diagnostic-level2";
 
 export type PdfPayload = {
   calcName: string;
@@ -202,7 +203,7 @@ export function costOfHourSummary(i: CostOfHourInputs): string {
 }
 
 
-// ── Diagnostic, Level 1 ──────────────────────────────────────────────────────
+// ── Diagnostic, Level 1 and Level 2 ──────────────────────────────────────────────────────
 
 const DIAGNOSTIC_LABELS: ReportLabels = {
   tag: "DIAGNOSTIC",
@@ -216,16 +217,24 @@ const DIAGNOSTIC_LABELS: ReportLabels = {
 
 const BLANK_NOTES = "Tick one option for every scenario. Answer honestly, not aspirationally.";
 
-/** The 20 scenarios as question blocks, grouped by part. `answers` null = the blank copy. */
-function questionBlocks(answers: Answers | null): PdfBlock[] {
+export type DiagnosticLevel = 1 | 2;
+
+/** The questions of a level: Level 1 is the 20 most telling, Level 2 the full 60. */
+export const questionsFor = (level: DiagnosticLevel): DiagnosticQuestion[] => (level === 2 ? QUESTIONS_L2 : QUESTIONS);
+
+const levelName = (level: DiagnosticLevel) => `Diagnostic Level ${level}`;
+
+/** The scenarios as question blocks, grouped by part. `answers` null = the blank copy. */
+function questionBlocks(level: DiagnosticLevel, answers: Answers | null): PdfBlock[] {
+  const qs = questionsFor(level);
   const out: PdfBlock[] = [];
   for (const param of PARAMS) {
     out.push({ type: "section", text: `${param.no}  ${param.name}` });
-    for (const q of questionsOf(param.key)) {
+    for (const q of questionsOf(param.key, qs)) {
       out.push({
         type: "question",
         n: q.n,
-        total: TOTAL_QUESTIONS,
+        total: qs.length,
         group: param.name,
         title: q.title,
         prompt: q.prompt,
@@ -238,22 +247,22 @@ function questionBlocks(answers: Answers | null): PdfBlock[] {
 }
 
 /** An empty copy to print or hand out: name and firm lines, then every scenario unticked. */
-export function diagnosticBlankPayload(): PdfPayload {
+export function diagnosticBlankPayload(level: DiagnosticLevel = 1): PdfPayload {
   return {
-    calcName: "Diagnostic Level 1",
+    calcName: levelName(level),
     inputs: [],
-    labels: { ...DIAGNOSTIC_LABELS, title: "Diagnostic Level 1 - Blank", subtitle: "Is your practice automatic, partial, or running on memory?" },
+    labels: { ...DIAGNOSTIC_LABELS, title: `${levelName(level)} - Blank`, subtitle: "Is your practice automatic, partial, or running on memory?" },
     blocks: [
       { type: "insight", text: "Name: ______________________________      Practice / firm: ______________________________" },
       { type: "insight", text: BLANK_NOTES },
-      ...questionBlocks(null),
+      ...questionBlocks(level, null),
     ],
   };
 }
 
 /** The filled copy: the result first, then every scenario with the chosen option ticked. */
-export function diagnosticFilledPayload(answers: Answers, who: { name: string; firm: string }): PdfPayload | null {
-  const r = scoreDiagnostic(answers);
+export function diagnosticFilledPayload(answers: Answers, who: { name: string; firm: string }, level: DiagnosticLevel = 1): PdfPayload | null {
+  const r = scoreDiagnostic(answers, questionsFor(level));
   if (!r.complete) return null;
 
   const inputs: PdfPayload["inputs"] = [
@@ -285,22 +294,22 @@ export function diagnosticFilledPayload(answers: Answers, who: { name: string; f
     blocks.push({ type: "insight", text: "No scenario was answered A or B. Nothing here depends only on memory." });
   }
 
-  blocks.push(...questionBlocks(answers));
+  blocks.push(...questionBlocks(level, answers));
 
   return {
-    calcName: "Diagnostic Level 1",
+    calcName: levelName(level),
     inputs,
     blocks,
-    labels: { ...DIAGNOSTIC_LABELS, title: "Diagnostic Level 1 - Result", subtitle: who.name.trim() ? `Taken by ${who.name.trim()}` : "Is your practice automatic, partial, or running on memory?" },
+    labels: { ...DIAGNOSTIC_LABELS, title: `${levelName(level)} - Result`, subtitle: who.name.trim() ? `Taken by ${who.name.trim()}` : "Is your practice automatic, partial, or running on memory?" },
   };
 }
 
-export function diagnosticSummary(answers: Answers, who: { name: string; firm: string }): string | null {
-  const r = scoreDiagnostic(answers);
+export function diagnosticSummary(answers: Answers, who: { name: string; firm: string }, level: DiagnosticLevel = 1): string | null {
+  const r = scoreDiagnostic(answers, questionsFor(level));
   if (!r.complete) return null;
   const head = [who.name.trim(), who.firm.trim()].filter(Boolean).join(", ");
   return [
-    `Diagnostic Level 1${head ? `: ${head}` : ""}`,
+    `${levelName(level)}${head ? `: ${head}` : ""}`,
     `Overall: ${r.pct}% automated (${BAND_LABEL[r.band]}), ${r.points} / ${r.max} points`,
     ...r.byParam.map((p) => `${p.param.name}: ${p.pct}% automated (${BAND_LABEL[p.band]}), ${p.points} / ${p.max} points`),
     r.weakSpots.length
@@ -310,5 +319,5 @@ export function diagnosticSummary(answers: Answers, who: { name: string; firm: s
 }
 
 /** The answers as plain lines, for a quick look in tests. */
-export const answerLine = (answers: Answers) =>
-  QUESTIONS.map((q) => `Q${q.n}${answers[q.n - 1] === null ? "-" : OPTION_LETTERS[answers[q.n - 1] as number]}`).join(" ");
+export const answerLine = (answers: Answers, level: DiagnosticLevel = 1) =>
+  questionsFor(level).map((q) => `Q${q.n}${answers[q.n - 1] === null ? "-" : OPTION_LETTERS[answers[q.n - 1] as number]}`).join(" ");

@@ -743,8 +743,15 @@ PDF**. 7 client management / 7 task management / 6 business data scenarios (Q20 
 the minimum of 1 per question) ÷ (3 × questions), per system and overall — this reproduces the firm's sample (25/28 → 86%, 22/24 → 89%, 75/80 →
 92%; `tests/evaluation-diagnostic.test.ts` pins it). 75%+ Fully automated, 40–74% Partly automated, below 40% Running on memory; the points and
 cut-offs are this CRM's own judgement, in `diagnostic.ts`. The result screen is its own look (`DiagnosticResult.tsx`: gauge, one card per system,
-"where the practice leans most on memory" grouped by system — answers worth 1–2 points), not a copy of the reference screenshot. **Level 2** is a
-"not ready yet" placeholder. The PDF uses a new `question` block and `labels` (title, tag, notes, footer) on `renderCalcPdf`, so a
+"where the practice leans most on memory" grouped by system — answers worth 1–2 points), not a copy of the reference screenshot. **Level 2** (2026-12-12) is the
+same check with all 60 scenarios, 20 in each part (`diagnostic-level2.ts`, `QUESTIONS_L2`; Level 1's 20 are among them, word for word in the
+titles), so a part's score rests on 20 answers (80 points a part, 240 in all). It has its own title page, blank PDF, one-at-a-time screen
+(progress dashes are not buttons at 60 — Back steps one at a time), result and filled PDF, and its own `localStorage` key
+(`aina.evaluation.diagnostic.level2`). One engine serves both: `scoreDiagnostic`, `cleanAnswers`, `questionsOf` etc. take the question list
+(Level 1's by default), `makeQuestions` numbers a draft list, and the PDF functions take a `level`. The screenshots show only the chosen
+option, never the points or the per-scenario system tag (LMS / CMS / RMS …), so Level 2's points are this CRM's own judgement (best answer 4,
+doing nothing 1; "The Missing Metric" has no 4, as each of its first three answers names one thing still missing) and weak spots are grouped
+by part, not by tag. `tests/evaluation-diagnostic-level2.test.ts` pins the counts and scoring. The PDF uses a new `question` block and `labels` (title, tag, notes, footer) on `renderCalcPdf`, so a
 non-calculator report is not headed "illustration" or footed with the mutual-fund disclaimer.
 
 ## Fresh KYC — Online or Physical KYC

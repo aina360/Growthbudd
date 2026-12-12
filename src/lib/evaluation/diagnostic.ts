@@ -46,9 +46,21 @@ export type DiagnosticQuestion = {
   points: OptionPoints;
 };
 
-const UP: OptionPoints = [1, 2, 3, 4];
+export const UP: OptionPoints = [1, 2, 3, 4];
 
 type Draft = Omit<DiagnosticQuestion, "n" | "points"> & { points?: OptionPoints };
+
+/** Number the drafts 1, 2, 3 … and give each its points (default 1 to 4, worst to best). Level 1 and Level 2 both use it. */
+export function makeQuestions(drafts: Draft[]): DiagnosticQuestion[] {
+  return drafts.map((d, i) => ({
+    n: i + 1,
+    param: d.param,
+    title: d.title,
+    prompt: d.prompt,
+    options: d.options,
+    points: d.points ?? UP,
+  }));
+}
 
 const DRAFTS: Draft[] = [
   // ── 01 Client Management System ───────────────────────────────────────────
@@ -286,24 +298,18 @@ const DRAFTS: Draft[] = [
   },
 ];
 
-export const QUESTIONS: DiagnosticQuestion[] = DRAFTS.map((d, i) => ({
-  n: i + 1,
-  param: d.param,
-  title: d.title,
-  prompt: d.prompt,
-  options: d.options,
-  points: d.points ?? UP,
-}));
+export const QUESTIONS: DiagnosticQuestion[] = makeQuestions(DRAFTS);
 
 export const TOTAL_QUESTIONS = QUESTIONS.length;
 
 export const OPTION_LETTERS = ["A", "B", "C", "D"] as const;
 
-export const questionsOf = (param: ParamKey) => QUESTIONS.filter((q) => q.param === param);
+/** The questions of one part. Every function below takes the question list too, Level 1's by default. */
+export const questionsOf = (param: ParamKey, qs: DiagnosticQuestion[] = QUESTIONS) => qs.filter((q) => q.param === param);
 
 /** "1 of 7" position of a question inside its own part. */
-export function positionInParam(q: DiagnosticQuestion): { at: number; of: number } {
-  const same = questionsOf(q.param);
+export function positionInParam(q: DiagnosticQuestion, qs: DiagnosticQuestion[] = QUESTIONS): { at: number; of: number } {
+  const same = questionsOf(q.param, qs);
   return { at: same.findIndex((x) => x.n === q.n) + 1, of: same.length };
 }
 
@@ -351,11 +357,11 @@ export function bandOf(pct: number): Band {
 /** One answer per question, as the option index 0 to 3, or null if not answered yet. */
 export type Answers = (number | null)[];
 
-export const blankAnswers = (): Answers => QUESTIONS.map(() => null);
+export const blankAnswers = (qs: DiagnosticQuestion[] = QUESTIONS): Answers => qs.map(() => null);
 
 /** Keep only a well-formed list (from storage): right length, each a 0 to 3 or null. */
-export function cleanAnswers(raw: unknown): Answers {
-  const out = blankAnswers();
+export function cleanAnswers(raw: unknown, qs: DiagnosticQuestion[] = QUESTIONS): Answers {
+  const out = blankAnswers(qs);
   if (!Array.isArray(raw)) return out;
   for (let i = 0; i < out.length; i++) {
     const v = raw[i];
@@ -396,18 +402,18 @@ export type DiagnosticResult = {
   weakByParam: { param: Param; spots: WeakSpot[] }[];
 };
 
-export function scoreDiagnostic(answers: Answers): DiagnosticResult {
-  const a = cleanAnswers(answers);
+export function scoreDiagnostic(answers: Answers, qs: DiagnosticQuestion[] = QUESTIONS): DiagnosticResult {
+  const a = cleanAnswers(answers, qs);
   // Points above the minimum of 1 a question, over the 3 a question can add. Unanswered adds nothing.
   const pctOf = (above: number, total: number) => (total > 0 ? Math.round((above / (3 * total)) * 100) : 0);
 
   let aboveAll = 0;
   const byParam: ParamScore[] = PARAMS.map((param) => {
-    const qs = questionsOf(param.key);
+    const own = questionsOf(param.key, qs);
     let points = 0;
     let above = 0;
     let answered = 0;
-    for (const q of qs) {
+    for (const q of own) {
       const v = a[q.n - 1];
       if (v === null) continue;
       answered++;
@@ -415,16 +421,16 @@ export function scoreDiagnostic(answers: Answers): DiagnosticResult {
       above += q.points[v] - 1;
     }
     aboveAll += above;
-    const p = pctOf(above, qs.length);
-    return { param, points, max: qs.length * 4, pct: p, band: bandOf(p), answered, total: qs.length };
+    const p = pctOf(above, own.length);
+    return { param, points, max: own.length * 4, pct: p, band: bandOf(p), answered, total: own.length };
   });
 
   const points = byParam.reduce((s, p) => s + p.points, 0);
   const max = byParam.reduce((s, p) => s + p.max, 0);
   const answered = byParam.reduce((s, p) => s + p.answered, 0);
-  const overall = pctOf(aboveAll, QUESTIONS.length);
+  const overall = pctOf(aboveAll, qs.length);
 
-  const weakSpots: WeakSpot[] = QUESTIONS.flatMap((q) => {
+  const weakSpots: WeakSpot[] = qs.flatMap((q) => {
     const v = a[q.n - 1];
     return v !== null && q.points[v] <= 2 ? [{ q, chosen: v, param: PARAMS.find((p) => p.key === q.param)! }] : [];
   });
@@ -432,7 +438,7 @@ export function scoreDiagnostic(answers: Answers): DiagnosticResult {
 
   return {
     points, max, pct: overall, band: bandOf(overall),
-    answered, total: QUESTIONS.length, complete: answered === QUESTIONS.length,
+    answered, total: qs.length, complete: answered === qs.length,
     byParam, weakSpots, weakByParam,
   };
 }

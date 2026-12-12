@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * The Diagnostic Level 1 result: a gauge and headline, one card for each of the
+ * The Diagnostic result (both levels): a gauge and headline, one card for each of the
  * three systems, and the scenarios that still lean on memory, grouped by system.
  * Presentation only; every figure comes from scoreDiagnostic.
  */
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import {
-  type Band, type DiagnosticResult, BAND_HEADLINE, BAND_LABEL, BAND_LINE, BAND_TAGLINE, OPTION_LETTERS,
+  type Band, type DiagnosticResult, type WeakSpot, BAND_HEADLINE, BAND_LABEL, BAND_LINE, BAND_TAGLINE, OPTION_LETTERS,
 } from "@/lib/evaluation/diagnostic";
 
 const TONE: Record<Band, BadgeTone> = { automatic: "success", partial: "warning", memory: "danger" };
@@ -52,9 +52,37 @@ function Ring({ pct, band }: { pct: number; band: Band }) {
   );
 }
 
+/** How many weak scenarios a part shows before "Show all". Level 2 can have twenty in a part. */
+const SHOWN = 8;
+
+function WeakList({ spots }: { spots: WeakSpot[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? spots : spots.slice(0, SHOWN);
+  return (
+    <>
+      <ul className="mt-1.5 divide-y divide-border">
+        {shown.map(({ q, chosen }) => (
+          <li key={q.n} className="py-2.5 flex gap-3">
+            <span className="text-2xs tabular-nums text-muted-foreground bg-secondary rounded px-1.5 h-5 grid place-items-center shrink-0 mt-0.5">Q{q.n}</span>
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{q.title}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">You chose {OPTION_LETTERS[chosen]}: {q.options[chosen]}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {spots.length > SHOWN && (
+        <button type="button" onClick={() => setAll((v) => !v)} className="text-xs text-primary font-medium mt-1.5 min-h-6 hover:underline">
+          {all ? "Show fewer" : `Show all ${spots.length}`}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function DiagnosticResultView({
-  result, name, firm, actions,
-}: { result: DiagnosticResult; name: string; firm: string; actions: ReactNode }) {
+  result, level = 1, name, firm, actions,
+}: { result: DiagnosticResult; level?: 1 | 2; name: string; firm: string; actions: ReactNode }) {
   const who = [name.trim(), firm.trim()].filter(Boolean).join(" · ");
 
   return (
@@ -64,7 +92,7 @@ export function DiagnosticResultView({
         <div className="grid gap-6 sm:grid-cols-[260px_1fr] items-center">
           <div className="flex justify-center"><Gauge pct={result.pct} band={result.band} /></div>
           <div>
-            <p className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">Your result</p>
+            <p className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">Your result · Level {level} · {result.total} scenarios</p>
             <h2 className="text-2xl font-semibold leading-snug mt-1">{BAND_HEADLINE[result.band]}</h2>
             <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{BAND_LINE[result.band]}</p>
             <div className={`mt-4 rounded-lg px-3.5 py-2.5 text-sm font-medium ${WASH[result.band]}`}>
@@ -109,17 +137,7 @@ export function DiagnosticResultView({
                 <p className="text-2xs uppercase tracking-wide text-muted-foreground font-medium">
                   {param.name} <span className="normal-case tracking-normal">· {param.tags}</span>
                 </p>
-                <ul className="mt-1.5 divide-y divide-border">
-                  {spots.map(({ q, chosen }) => (
-                    <li key={q.n} className="py-2.5 flex gap-3">
-                      <span className="text-2xs tabular-nums text-muted-foreground bg-secondary rounded px-1.5 h-5 grid place-items-center shrink-0 mt-0.5">Q{q.n}</span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium">{q.title}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">You chose {OPTION_LETTERS[chosen]}: {q.options[chosen]}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <WeakList spots={spots} />
               </div>
             ))}
           </div>
