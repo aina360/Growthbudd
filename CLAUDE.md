@@ -845,6 +845,9 @@ on Bank change and Address / contact change. A new reader of a task's schemes mu
 read `lines` as well as `rows` (older tasks, and the mobile app's single-request
 form). The mobile app is unchanged: there the table and Insurance still need the
 `taskRequestTable` / `insuranceTasks` flags.
+**SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
+SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
+the task page. It is kept on the task only: the Business entry, SIP book and Zoho write-back do not read it.
 
 ## Redemption task — Online / Offline (one firm only)
 

@@ -149,6 +149,8 @@ const Body = z.object({
             /** Bank / address change: what is on record and what it becomes. */
             oldDetails: z.string().max(500).optional(),
             newDetails: z.string().max(500).optional(),
+            /** A SIP registration's start date (flag sipStartDate). */
+            startDate: z.string().date().optional(),
           }),
         )
         .max(50)
