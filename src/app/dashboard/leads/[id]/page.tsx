@@ -44,6 +44,7 @@ import { leadSourceLabel } from "@/lib/leads/sources";
 import { bandBadgeClass, bandLabel } from "@/lib/leads/score";
 import { OnboardingActions } from "@/components/leads/OnboardingActions";
 import { BlueprintStageBar } from "@/components/leads/BlueprintStageBar";
+import { blueprintVisible } from "@/lib/blueprints/visibility";
 import { ProposalJourneyCard } from "@/components/proposals/ProposalJourneyCard";
 import { StageScript } from "@/components/practice/StageScript";
 import { MENU_ITEM } from "@/components/ui/menu-item-class";
@@ -87,6 +88,7 @@ const DAY = 86_400_000;
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
+  const showBlueprint = await blueprintVisible(session);
   const data = await withTenant(session.tenantId, async (tx) => {
     // Scope to the viewer's access: requires a lead-view capability and, for
     // RMs/branch heads, that the lead is theirs. Returns null otherwise (→
@@ -338,11 +340,13 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           CTA. The remaining stages render on the investor page. */}
       <RelatedListSection moduleKey="leads-detail" sectionKey="blueprint">
         <div data-blueprint-section>
-        <BlueprintStageBar
-          leadId={l.id}
-          phase="lead"
-          convertedInvestorId={l.convertedInvestorId ?? null}
-        />
+        {showBlueprint && (
+          <BlueprintStageBar
+            leadId={l.id}
+            phase="lead"
+            convertedInvestorId={l.convertedInvestorId ?? null}
+          />
+        )}
         {/* The firm's call script / SOP for the current stage (sop_links). */}
         <StageScript session={session} leadId={l.id} fallbackStage={l.stage} />
         <ProposalJourneyCard leadId={l.id} />
