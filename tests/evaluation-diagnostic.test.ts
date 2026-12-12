@@ -23,13 +23,13 @@ describe("Diagnostic Level 1: the questions", () => {
     ]);
   });
 
-  it("gives every question four distinct options and four point values from 0 to 3", () => {
+  it("gives every question four distinct options and four point values from 1 to 4", () => {
     for (const q of QUESTIONS) {
       expect(q.title.trim()).not.toBe("");
       expect(q.prompt.trim()).not.toBe("");
       expect(q.options).toHaveLength(4);
       expect(new Set(q.options).size).toBe(4);
-      expect([...q.points].sort()).toEqual([0, 1, 2, 3]);
+      expect([...q.points].sort()).toEqual([1, 2, 3, 4]);
     }
   });
 
@@ -44,45 +44,69 @@ describe("Diagnostic Level 1: the questions", () => {
     expect(QUESTIONS[0].options[3]).toBe("The prospect enters my LMS automated drip sequence and flags me exactly when to call them back.");
     expect(QUESTIONS[10].title).toBe("The Key Person Dependency");
     expect(QUESTIONS[18].title).toBe("The Plan vs. Actual Gap");
+    expect(QUESTIONS[19].title).toBe("The SIP Health Check");
+    expect(QUESTIONS[19].prompt).toBe("How do you track the volume of your “Live SIPs” versus missed or rejected SIP mandates each month?");
+    expect(QUESTIONS[19].options[3]).toBe("We run a dedicated monthly SIP Reconciliation block (Live, Step-Up, Ceased).");
   });
 });
 
 describe("Diagnostic Level 1: scoring", () => {
-  it("scores 100% automatic when every answer is the best one, 0% when every answer is the worst", () => {
-    const best = all((i) => QUESTIONS[i].points.indexOf(3));
-    const worst = all((i) => QUESTIONS[i].points.indexOf(0));
-    const hi = scoreDiagnostic(best);
-    const lo = scoreDiagnostic(worst);
-    expect(hi.max).toBe(60);
+  const worstIdx = (i: number) => QUESTIONS[i].points.indexOf(1);
+  const bestIdx = (i: number) => QUESTIONS[i].points.indexOf(4);
+
+  it("scores 100% fully automated when every answer is the best one, 0% when every answer is the worst", () => {
+    const hi = scoreDiagnostic(all(bestIdx));
+    const lo = scoreDiagnostic(all(worstIdx));
+    expect(hi.max).toBe(80);
+    expect(hi.points).toBe(80);
     expect(hi.pct).toBe(100);
     expect(hi.band).toBe("automatic");
+    expect(lo.points).toBe(20);
     expect(lo.pct).toBe(0);
     expect(lo.band).toBe("memory");
-    expect(hi.byParam.every((p) => p.pct === 100)).toBe(true);
+    expect(hi.byParam.map((p) => `${p.points}/${p.max}`)).toEqual(["28/28", "28/28", "24/24"]);
     expect(hi.complete).toBe(true);
+  });
+
+  it("matches the sample result the firm sent: 25 of 28 points is 86% automated, and 92% overall at 75 of 80", () => {
+    // Part 02 with the best answer everywhere except Q14 answered A: 4 x 6 + 1 = 25 of 28.
+    const a = all(bestIdx);
+    a[13] = 0;
+    const r = scoreDiagnostic(a);
+    expect(r.byParam[1].points).toBe(25);
+    expect(r.byParam[1].pct).toBe(86);
+    expect(r.byParam[0].pct).toBe(100);
+    // The overall figure counts the points above the minimum over all 20 scenarios: 55 / 60 is 92%.
+    const b = all(bestIdx);
+    b[13] = 0;
+    b[14] = 1; // Q15 B = 2 points: 28 + 25 + 22 = 75 of 80
+    const t = scoreDiagnostic(b);
+    expect(t.points).toBe(75);
+    expect(t.pct).toBe(92);
+    expect(t.band).toBe("automatic");
   });
 
   it("treats the key-person question differently: a team that runs without you is best, 'only me' is not", () => {
     const q = QUESTIONS[10]; // Q11
-    expect(q.points[2]).toBe(3); // C
+    expect(q.points[2]).toBe(4); // C
     expect(q.points[3]).toBeLessThan(q.points[2]); // D, clients only speak to me
-    expect(q.points[0]).toBe(0); // A, complete chaos
+    expect(q.points[0]).toBe(1); // A, complete chaos
   });
 
   it("in every other question D is the best answer", () => {
     for (const q of QUESTIONS) {
       if (q.n === 11) continue;
-      expect(q.points[3]).toBe(3);
+      expect(q.points[3]).toBe(4);
     }
   });
 
   it("works the parts out separately", () => {
     // Best answers in part 01 only.
-    const a = all((i) => (QUESTIONS[i].param === "cms" ? QUESTIONS[i].points.indexOf(3) : QUESTIONS[i].points.indexOf(0)));
+    const a = all((i) => (QUESTIONS[i].param === "cms" ? bestIdx(i) : worstIdx(i)));
     const r = scoreDiagnostic(a);
     expect(r.byParam.map((p) => p.pct)).toEqual([100, 0, 0]);
-    expect(r.points).toBe(21);
-    expect(r.pct).toBe(35); // 21 of 60
+    expect(r.points).toBe(28 + 7 + 6);
+    expect(r.pct).toBe(35); // 21 of the 60 points that can be added
     expect(r.band).toBe("memory");
   });
 
@@ -96,13 +120,15 @@ describe("Diagnostic Level 1: scoring", () => {
     expect(bandOf(0)).toBe("memory");
   });
 
-  it("lists the scenarios answered with 0 or 1 point as the weak spots, in order", () => {
-    const a = all((i) => QUESTIONS[i].points.indexOf(3));
+  it("lists the scenarios answered with 1 or 2 points as the weak spots, in order and grouped by part", () => {
+    const a = all(bestIdx);
     a[0] = 0; // Q1 option A
     a[4] = 1; // Q5 option B
+    a[13] = 0; // Q14 option A
     const r = scoreDiagnostic(a);
-    expect(r.weakSpots.map((w) => w.q.n)).toEqual([1, 5]);
-    expect(r.weakSpots.map((w) => OPTION_LETTERS[w.chosen])).toEqual(["A", "B"]);
+    expect(r.weakSpots.map((w) => w.q.n)).toEqual([1, 5, 14]);
+    expect(r.weakSpots.map((w) => OPTION_LETTERS[w.chosen])).toEqual(["A", "B", "A"]);
+    expect(r.weakByParam.map((g) => [g.param.key, g.spots.map((w) => w.q.n)])).toEqual([["cms", [1, 5]], ["tms", [14]]]);
   });
 
   it("is not complete, and says how far you got, until every scenario is answered", () => {
@@ -127,7 +153,7 @@ describe("Diagnostic Level 1: scoring", () => {
 });
 
 describe("Diagnostic Level 1: the PDF", () => {
-  const best = all((i) => QUESTIONS[i].points.indexOf(3));
+  const best = all((i) => QUESTIONS[i].points.indexOf(4));
 
   it("the blank copy lists all 20 scenarios with nothing ticked and no score", () => {
     const p = diagnosticBlankPayload();
@@ -141,9 +167,18 @@ describe("Diagnostic Level 1: the PDF", () => {
   it("the filled copy ticks the chosen option and leads with the result", () => {
     const p = diagnosticFilledPayload(best, { name: "Nikhil", firm: "We Care" })!;
     expect(p.blocks[0]).toMatchObject({ type: "stat", label: "Overall" });
-    const stats = p.blocks.filter((b) => b.type === "stat");
-    expect(stats).toHaveLength(4); // overall + three parts
-    expect(stats[0]).toMatchObject({ label: "Overall", value: "100%  Automatic" });
+    expect(p.blocks.filter((b) => b.type === "stat")).toHaveLength(1);
+    expect(p.blocks[0]).toMatchObject({ label: "Overall", value: "100%  Fully automated" });
+    const table = p.blocks.find((b) => b.type === "table");
+    expect(table).toMatchObject({
+      head: ["System", "% automated", "Points"],
+      rows: [
+        ["Client Management System", "100%", "28 / 28"],
+        ["Task Management System", "100%", "28 / 28"],
+        ["Business Data Evaluation System", "100%", "24 / 24"],
+        ["All three", "100%", "80 / 80"],
+      ],
+    });
     const qs = p.blocks.filter((b) => b.type === "question");
     expect(qs.map((b) => (b.type === "question" ? b.chosen : null))).toEqual(best);
     expect(p.inputs).toEqual([
@@ -155,8 +190,8 @@ describe("Diagnostic Level 1: the PDF", () => {
   it("the summary names the band for each part", () => {
     const t = diagnosticSummary(best, { name: "Nikhil", firm: "We Care" })!;
     expect(t).toContain("Diagnostic Level 1: Nikhil, We Care");
-    expect(t).toContain("Overall: 100% (Automatic)");
-    expect(t).toContain("Client Management System: 100% (Automatic)");
+    expect(t).toContain("Overall: 100% automated (Fully automated), 80 / 80 points");
+    expect(t).toContain("Client Management System: 100% automated (Fully automated), 28 / 28 points");
     expect(t).toContain("Nothing depends only on memory.");
   });
 

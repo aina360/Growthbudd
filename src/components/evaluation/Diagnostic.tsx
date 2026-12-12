@@ -12,13 +12,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Copy, Download, RotateCcw } from "lucide-react";
-import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import {
-  type Answers, type Band, BAND_LABEL, BAND_LINE, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
+  type Answers, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
   answeredCount, blankAnswers, cleanAnswers, positionInParam, questionsOf, scoreDiagnostic,
 } from "@/lib/evaluation/diagnostic";
+import { DiagnosticResultView } from "./DiagnosticResult";
 import { diagnosticBlankPayload, diagnosticFilledPayload, diagnosticSummary } from "@/lib/evaluation/pdf-blocks";
 import { TextInput, usePdfDownload, type Prepared } from "./shared";
 
@@ -26,9 +26,6 @@ const STORE_KEY = "aina.evaluation.diagnostic.level1";
 
 type Stage = "intro" | "quiz" | "result";
 type Saved = { stage: Stage; name: string; firm: string; answers: Answers; index: number };
-
-const BAND_TONE: Record<Band, BadgeTone> = { automatic: "success", partial: "warning", memory: "danger" };
-const BAND_BAR: Record<Band, string> = { automatic: "bg-emerald-600", partial: "bg-amber-500", memory: "bg-rose-500" };
 
 function readSaved(): Saved | null {
   try {
@@ -228,94 +225,46 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
     const payload = diagnosticFilledPayload(answers, who);
     const summary = diagnosticSummary(answers, who);
     return (
-      <div className="space-y-4 max-w-3xl">
-        <div className="card-surface p-6">
-          <p className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">Your result</p>
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mt-2">
-            <span className="text-5xl font-semibold tabular-nums leading-none">{result.pct}%</span>
-            <Badge tone={BAND_TONE[result.band]} raw dot>{BAND_LABEL[result.band]}</Badge>
+      <DiagnosticResultView
+        result={result}
+        name={name}
+        firm={firm}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              icon={<Download className="size-4" aria-hidden />}
+              loading={busy}
+              disabled={!payload}
+              onClick={() => download(payload, `${name.trim() || "Diagnostic"}-Level_1_result`)}
+            >
+              Download PDF result
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Copy className="size-4" aria-hidden />}
+              disabled={!summary}
+              onClick={async () => {
+                if (!summary) return;
+                try {
+                  await navigator.clipboard.writeText(summary);
+                  toast.success("Summary copied.");
+                } catch {
+                  toast.error("Could not copy. Your browser may have blocked it.");
+                }
+              }}
+            >
+              Copy summary
+            </Button>
+            <Button variant="ghost" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={() => { setIndex(TOTAL_QUESTIONS - 1); setStage("quiz"); }}>
+              Change answers
+            </Button>
+            <Button variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={restart}>
+              Retake the diagnostic
+            </Button>
           </div>
-          <p className="text-sm text-muted-foreground mt-3">{BAND_LINE[result.band]}</p>
-          {(name.trim() || firm.trim()) && (
-            <p className="text-2xs text-muted-foreground mt-2">{[name.trim(), firm.trim()].filter(Boolean).join(" · ")}</p>
-          )}
-
-          <div className="mt-5 space-y-3.5">
-            {result.byParam.map((p) => (
-              <div key={p.param.key}>
-                <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span>{p.param.name}</span>
-                  <span className="tabular-nums text-muted-foreground">
-                    <span className="font-semibold text-foreground">{p.pct}%</span> · {BAND_LABEL[p.band]}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-secondary mt-1.5 overflow-hidden" role="img" aria-label={`${p.param.name}: ${p.pct} percent`}>
-                  <div className={`h-full rounded-full ${BAND_BAR[p.band]}`} style={{ width: `${p.pct}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="text-2xs text-muted-foreground mt-4">
-            Each answer is worth 0 to 3 points. 75% and above is automatic, 40% to 74% is partial, below 40% is running on memory.
-          </p>
-        </div>
-
-        <div className="card-surface p-6">
-          <h3 className="text-sm font-semibold">Where it still depends on people</h3>
-          {result.weakSpots.length === 0 ? (
-            <p className="text-sm text-muted-foreground mt-2">You did not answer A or B anywhere. Nothing here depends only on memory.</p>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground mt-1">The scenarios where you answered A or B. Start with the first one.</p>
-              <ul className="mt-3 divide-y divide-border">
-                {result.weakSpots.map(({ q, chosen }) => (
-                  <li key={q.n} className="py-2.5 text-sm">
-                    <span className="text-2xs text-muted-foreground tabular-nums mr-2">Q{q.n}</span>
-                    <span className="font-medium">{q.title}</span>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      You chose {OPTION_LETTERS[chosen]}: {q.options[chosen]}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            icon={<Download className="size-4" aria-hidden />}
-            loading={busy}
-            disabled={!payload}
-            onClick={() => download(payload, `${name.trim() || "Diagnostic"}-Level_1_filled`)}
-          >
-            Download filled copy (PDF)
-          </Button>
-          <Button
-            variant="secondary"
-            icon={<Copy className="size-4" aria-hidden />}
-            disabled={!summary}
-            onClick={async () => {
-              if (!summary) return;
-              try {
-                await navigator.clipboard.writeText(summary);
-                toast.success("Summary copied.");
-              } catch {
-                toast.error("Could not copy. Your browser may have blocked it.");
-              }
-            }}
-          >
-            Copy summary
-          </Button>
-          <Button variant="ghost" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={() => { setIndex(TOTAL_QUESTIONS - 1); setStage("quiz"); }}>
-            Change answers
-          </Button>
-          <Button variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={restart}>
-            Take it again
-          </Button>
-        </div>
-      </div>
+        }
+      />
     );
   }
 
@@ -425,7 +374,7 @@ function LevelOne({ prepared, firmName }: { prepared: Prepared; firmName: string
               setStage("result");
             }}
           >
-            {last ? "See result" : "Next"}
+            {last ? "See my results" : "Next"}
           </Button>
         </div>
       </div>

@@ -6,11 +6,13 @@
  * Pure data and maths: no React, no network. The screen, the PDF and the tests
  * all read this one file, so the wording and the scoring cannot drift apart.
  *
- * Scoring is this CRM's own judgement, written down here so it can be argued with:
- * every option is worth 0 to 3 points (3 = a system does it, 0 = it depends on
- * someone's memory). The options are listed from worst to best in almost every
- * question; the one exception (Q11) has its own points. Nothing is read from or
- * saved to the CRM's data: answers stay in the browser.
+ * Scoring, written down here so it can be argued with: every option is worth 1 to 4
+ * points (4 = a system does it, 1 = it depends on someone's memory). The options
+ * are listed from worst to best in almost every question; a few have their own
+ * points. "% automated" counts the points above the minimum, so all-worst answers
+ * read 0% and all-best read 100%: (points - questions) / (3 x questions). The
+ * sample result the firm sent (28/28, 25/28, 22/24 points, 92%) follows this.
+ * Nothing is read from or saved to the CRM's data: answers stay in the browser.
  */
 
 export type ParamKey = "cms" | "tms" | "bdes";
@@ -44,7 +46,7 @@ export type DiagnosticQuestion = {
   points: OptionPoints;
 };
 
-const UP: OptionPoints = [0, 1, 2, 3];
+const UP: OptionPoints = [1, 2, 3, 4];
 
 type Draft = Omit<DiagnosticQuestion, "n" | "points"> & { points?: OptionPoints };
 
@@ -139,8 +141,8 @@ const DRAFTS: Draft[] = [
       "Mentally repeat it to myself hoping I remember it at 9:00 AM tomorrow.",
       "I sleep peacefully because it was already logged into our system with a deadline.",
     ],
-    // Hoping to remember is pure memory (0). A notepad is better (2); a midnight message at least reaches a person (1).
-    points: [1, 2, 0, 3],
+    // Hoping to remember is pure memory (1). A notepad is better (3); a midnight message at least reaches a person (2).
+    points: [2, 3, 1, 4],
   },
   {
     param: "tms",
@@ -153,7 +155,7 @@ const DRAFTS: Draft[] = [
       "It is immediately routed into a central “Task Godown” with an assigned owner.",
     ],
     // A forwarded message at least reaches a person; an unread dot is still only memory.
-    points: [0, 2, 1, 3],
+    points: [1, 3, 2, 4],
   },
   {
     param: "tms",
@@ -177,7 +179,7 @@ const DRAFTS: Draft[] = [
       "I would never do that; my clients refuse to speak to anyone except me.",
     ],
     // D is the heaviest dependency of all, so it scores just above chaos, not as the best answer.
-    points: [0, 2, 3, 1],
+    points: [1, 3, 4, 2],
   },
   {
     param: "tms",
@@ -190,7 +192,7 @@ const DRAFTS: Draft[] = [
       "I check my digital dashboard which tracks turnaround time (TAT) automatically.",
     ],
     // Hearing it from an angry client is the worst way to find out.
-    points: [1, 2, 0, 3],
+    points: [2, 3, 1, 4],
   },
   {
     param: "tms",
@@ -272,17 +274,14 @@ const DRAFTS: Draft[] = [
     ],
   },
   {
-    // DRAFT: the sixth scenario of part 03 was not in the screenshots we were given.
-    // This one is written in the same style so the test is whole; replace it with the
-    // real one by editing this object only (nothing else depends on its wording).
     param: "bdes",
-    title: "The Month-End Surprise",
-    prompt: "It's the 5th of the month. How do you find out how last month really went: new SIPs, redemptions, new clients and revenue?",
+    title: "The SIP Health Check",
+    prompt: "How do you track the volume of your “Live SIPs” versus missed or rejected SIP mandates each month?",
     options: [
-      "I only find out when the AMC brokerage or the bank statement arrives.",
-      "I ask my team to pull the numbers together. It takes a few days and the figures never match.",
-      "My accountant sends me Excel totals around the 15th.",
-      "A monthly MIS reaches my inbox on the 1st with SIP book, net business, new clients and revenue by RM. Nobody has to compile it.",
+      "We assume all registered SIPs go through successfully.",
+      "We only notice when an individual client complains about an un-debited account.",
+      "We check the absolute total AUM and hope it keeps moving up.",
+      "We run a dedicated monthly SIP Reconciliation block (Live, Step-Up, Ceased).",
     ],
   },
 ];
@@ -312,17 +311,32 @@ export function positionInParam(q: DiagnosticQuestion): { at: number; of: number
 
 export type Band = "automatic" | "partial" | "memory";
 
+/** The tag shown beside a score. */
 export const BAND_LABEL: Record<Band, string> = {
-  automatic: "Automatic",
-  partial: "Partial",
+  automatic: "Fully automated",
+  partial: "Partly automated",
   memory: "Running on memory",
 };
 
-/** One plain sentence per band. */
+/** The result's headline, in plain words. */
+export const BAND_HEADLINE: Record<Band, string> = {
+  automatic: "The system is doing the remembering.",
+  partial: "Part system, part memory.",
+  memory: "You are the system right now.",
+};
+
+/** Two sentences under the headline. */
 export const BAND_LINE: Record<Band, string> = {
-  automatic: "A system carries the work. People follow it, they do not have to remember it.",
-  partial: "Some of this runs on a system and some still depends on someone remembering.",
-  memory: "Most of this still depends on someone remembering. One bad day and it breaks.",
+  automatic: "Across most scenarios, a system, not a person, catches the follow-up, flags the task or brings up the number. That is what lets the practice grow past you.",
+  partial: "Some follow-ups, tasks and numbers are caught by a system. Others still wait for a person to remember. Those are the ones that slip on a busy day.",
+  memory: "Most follow-ups, tasks and numbers depend on someone remembering them. It works while you are there and breaks when you are not.",
+};
+
+/** One line under the score. */
+export const BAND_TAGLINE: Record<Band, string> = {
+  automatic: "The system runs the practice. You run the relationships.",
+  partial: "Part of the practice runs itself. The rest still needs you to remember.",
+  memory: "People are carrying what a system should carry.",
 };
 
 /** 75 and above is automatic, 40 to 74 partial, below 40 running on memory. */
@@ -354,14 +368,18 @@ export const answeredCount = (a: Answers) => a.filter((v) => v !== null).length;
 
 export type ParamScore = {
   param: Param;
+  /** Points scored, 1 to 4 a question. */
   points: number;
+  /** The most the part can give: 4 a question. */
   max: number;
-  /** 0 to 100, whole number. */
+  /** "% automated", 0 to 100, whole number. */
   pct: number;
   band: Band;
   answered: number;
   total: number;
 };
+
+export type WeakSpot = { q: DiagnosticQuestion; chosen: number; param: Param };
 
 export type DiagnosticResult = {
   points: number;
@@ -372,42 +390,49 @@ export type DiagnosticResult = {
   total: number;
   complete: boolean;
   byParam: ParamScore[];
-  /** Questions answered A or B (0 or 1 point): where the work still depends on people. */
-  weakSpots: { q: DiagnosticQuestion; chosen: number }[];
+  /** Questions answered A or B (1 or 2 points): where the work still depends on people. */
+  weakSpots: WeakSpot[];
+  /** The same, grouped by part, parts with none left out. */
+  weakByParam: { param: Param; spots: WeakSpot[] }[];
 };
 
 export function scoreDiagnostic(answers: Answers): DiagnosticResult {
   const a = cleanAnswers(answers);
-  const pct = (p: number, m: number) => (m > 0 ? Math.round((p / m) * 100) : 0);
+  // Points above the minimum of 1 a question, over the 3 a question can add. Unanswered adds nothing.
+  const pctOf = (above: number, total: number) => (total > 0 ? Math.round((above / (3 * total)) * 100) : 0);
 
+  let aboveAll = 0;
   const byParam: ParamScore[] = PARAMS.map((param) => {
     const qs = questionsOf(param.key);
     let points = 0;
+    let above = 0;
     let answered = 0;
     for (const q of qs) {
       const v = a[q.n - 1];
       if (v === null) continue;
       answered++;
       points += q.points[v];
+      above += q.points[v] - 1;
     }
-    const max = qs.length * 3;
-    const p = pct(points, max);
-    return { param, points, max, pct: p, band: bandOf(p), answered, total: qs.length };
+    aboveAll += above;
+    const p = pctOf(above, qs.length);
+    return { param, points, max: qs.length * 4, pct: p, band: bandOf(p), answered, total: qs.length };
   });
 
   const points = byParam.reduce((s, p) => s + p.points, 0);
   const max = byParam.reduce((s, p) => s + p.max, 0);
   const answered = byParam.reduce((s, p) => s + p.answered, 0);
-  const overall = pct(points, max);
+  const overall = pctOf(aboveAll, QUESTIONS.length);
 
-  const weakSpots = QUESTIONS.flatMap((q) => {
+  const weakSpots: WeakSpot[] = QUESTIONS.flatMap((q) => {
     const v = a[q.n - 1];
-    return v !== null && q.points[v] <= 1 ? [{ q, chosen: v }] : [];
+    return v !== null && q.points[v] <= 2 ? [{ q, chosen: v, param: PARAMS.find((p) => p.key === q.param)! }] : [];
   });
+  const weakByParam = PARAMS.map((param) => ({ param, spots: weakSpots.filter((w) => w.q.param === param.key) })).filter((g) => g.spots.length > 0);
 
   return {
     points, max, pct: overall, band: bandOf(overall),
     answered, total: QUESTIONS.length, complete: answered === QUESTIONS.length,
-    byParam, weakSpots,
+    byParam, weakSpots, weakByParam,
   };
 }

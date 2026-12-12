@@ -12,7 +12,7 @@ import {
 import { type CostOfHourInputs, costOfHour, ROLE_OF, BANDS } from "./cost-of-hour";
 import { count, rupeeShort, rupees, rupeeWords } from "./format";
 import {
-  type Answers, BAND_LABEL, BAND_LINE, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
+  type Answers, BAND_HEADLINE, BAND_LABEL, BAND_LINE, BAND_TAGLINE, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
   questionsOf, scoreDiagnostic,
 } from "./diagnostic";
 
@@ -209,8 +209,8 @@ const DIAGNOSTIC_LABELS: ReportLabels = {
   notesTitle: "About this diagnostic",
   notes:
     "This is a self-check built from the answers you gave. It is not an audit and it is not advice. " +
-    "Each answer is worth 0 to 3 points: 3 when a system does the work, 0 when it depends on someone remembering. " +
-    "75% and above reads as automatic, 40% to 74% as partial, below 40% as running on memory.",
+    "Each answer is worth 1 to 4 points: 4 when a system does the work, 1 when it depends on someone remembering. " +
+    "The % automated counts the points above the minimum. 75% and above reads as fully automated, 40% to 74% as partly automated, below 40% as running on memory.",
   footer: "Self-assessment for internal use. It describes how the practice works today and is not a guarantee of any result.",
 };
 
@@ -263,15 +263,24 @@ export function diagnosticFilledPayload(answers: Answers, who: { name: string; f
 
   const blocks: PdfBlock[] = [
     { type: "stat", label: "Overall", value: `${r.pct}%  ${BAND_LABEL[r.band]}` },
-    ...r.byParam.map((p): PdfBlock => ({ type: "stat", label: p.param.name, value: `${p.pct}%  ${BAND_LABEL[p.band]}` })),
-    { type: "insight", text: BAND_LINE[r.band] },
+    {
+      type: "table",
+      head: ["System", "% automated", "Points"],
+      rows: [
+        ...r.byParam.map((p) => [p.param.name, `${p.pct}%`, `${p.points} / ${p.max}`]),
+        ["All three", `${r.pct}%`, `${r.points} / ${r.max}`],
+      ],
+    },
+    { type: "insight", text: `${BAND_HEADLINE[r.band]} ${BAND_LINE[r.band]} ${BAND_TAGLINE[r.band]}` },
   ];
 
-  if (r.weakSpots.length) {
-    blocks.push({
-      type: "insight",
-      text: `Still depends on people (answered A or B): ${r.weakSpots.map((w) => `Q${w.q.n} ${w.q.title}`).join("; ")}.`,
-    });
+  if (r.weakByParam.length) {
+    for (const g of r.weakByParam) {
+      blocks.push({
+        type: "insight",
+        text: `Leans on memory in ${g.param.name} (${g.param.tags.replace(/ · /g, ", ")}): ${g.spots.map((w) => `Q${w.q.n} ${w.q.title}`).join("; ")}.`,
+      });
+    }
   } else {
     blocks.push({ type: "insight", text: "No scenario was answered A or B. Nothing here depends only on memory." });
   }
@@ -292,8 +301,8 @@ export function diagnosticSummary(answers: Answers, who: { name: string; firm: s
   const head = [who.name.trim(), who.firm.trim()].filter(Boolean).join(", ");
   return [
     `Diagnostic Level 1${head ? `: ${head}` : ""}`,
-    `Overall: ${r.pct}% (${BAND_LABEL[r.band]})`,
-    ...r.byParam.map((p) => `${p.param.name}: ${p.pct}% (${BAND_LABEL[p.band]})`),
+    `Overall: ${r.pct}% automated (${BAND_LABEL[r.band]}), ${r.points} / ${r.max} points`,
+    ...r.byParam.map((p) => `${p.param.name}: ${p.pct}% automated (${BAND_LABEL[p.band]}), ${p.points} / ${p.max} points`),
     r.weakSpots.length
       ? `Still depends on people: ${r.weakSpots.map((w) => `Q${w.q.n} (${OPTION_LETTERS[w.chosen]})`).join(", ")}`
       : "Nothing depends only on memory.",
