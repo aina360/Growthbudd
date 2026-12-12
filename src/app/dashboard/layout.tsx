@@ -158,8 +158,8 @@ const NAV: NavSection[] = [
       // above the groups; the module kill-switch still hides it, because
       // moduleControls is checked for every item below.
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-      // AINA Academy: role-based training for everyone (lib/academy). Each person
-      // sees only their own progress, so it is not a grant (not in nav-access).
+      // AINA Academy: role-based training (lib/academy). Each person sees only their own
+      // progress. A Sidebar Access item (nav-access, 2026-12-12): Aina Admin can hide it per firm.
       { href: "/dashboard/academy", label: "AINA Academy", icon: School },
       // My Day was removed 2026-10-01 at the firm's request; /dashboard/command-center
       // now redirects here. Next Best Action was removed 2026-10-29 (the firm's

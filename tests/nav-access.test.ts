@@ -59,3 +59,17 @@ describe("Blueprints is a Sidebar Access item", () => {
     expect(gatedNavKeyForPath("/dashboard/settings/firm-profile")).toBeNull();
   });
 });
+
+describe("AINA Academy is a Sidebar Access item", () => {
+  it("is gatable, and its sub-pages follow it", () => {
+    expect(isGatableNav("/dashboard/academy")).toBe(true);
+    expect(gatedNavKeyForPath("/dashboard/academy")).toBe("/dashboard/academy");
+    expect(gatedNavKeyForPath("/dashboard/academy/team")).toBe("/dashboard/academy");
+    expect(gatedNavKeyForPath("/dashboard/academy/sales/intro")).toBe("/dashboard/academy");
+  });
+
+  it("is hidden from a firm whose explicit list does not name it, and shown when it does", () => {
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors"], enabledModules: [] })).not.toContain("/dashboard/academy");
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/academy"], enabledModules: [] })).toContain("/dashboard/academy");
+  });
+});

@@ -36,6 +36,9 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
   {
     title: "Home",
     items: [
+      // AINA Academy (role-based training). A Sidebar Access item since 2026-12-12 so Aina Admin can show or
+      // hide it per firm / team member; its sub-pages (/academy/team, /academy/<track>/<lesson>) follow this key.
+      { key: "/dashboard/academy", label: "AINA Academy" },
     ],
   },
   {
@@ -58,7 +61,7 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
       { key: "/dashboard/risk-profiles", label: "Risk Profiles", module: "risk_profile" },
       { key: "/dashboard/discovery", label: "Discovery (Fact-find)" },
       // Blueprint: the client onboarding journey bar on a client's page and Settings > Stages & journeys.
-      // Off for a firm = both are hidden (the lead bar stays: it carries the Convert to Client action).
+      // Off for a firm = both are hidden, and so is the lead page's bar (its header still has Convert to client).
       { key: "/dashboard/settings/blueprints", label: "Blueprints (client journey bar & stage settings)" },
     ],
   },

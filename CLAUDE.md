@@ -705,6 +705,13 @@ through `gatedNavKeyForPath`; the Settings card through `GATED` in `settings/pag
 script and proposal card; only the bar goes. Migration 0347 added the key to every saved firm /
 package / team list so nobody lost it; a firm on a saved list now needs it ticked.
 
+## AINA Academy — a Sidebar Access item (2026-12-12)
+
+Aina Admin > firm > Sidebar Access has **AINA Academy** (key `/dashboard/academy`, group Home): off for a firm (or a team member)
+hides the menu item AND the pages (`/dashboard/academy/*` follow the key through `gatedNavKeyForPath`, enforced by the dashboard
+layout). It was a plain item for everyone before; migration 0348 added the key to every saved firm / package / team list so nobody
+lost it. Progress, quizzes and certificates are untouched; only the screens are hidden.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered
