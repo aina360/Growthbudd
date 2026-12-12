@@ -65,6 +65,7 @@ import { UploadRiskProfileButton } from "@/components/risk-profile/UploadRiskPro
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { InvestorBlueprintStageBar } from "@/components/investors/InvestorBlueprintStageBar";
+import { blueprintVisible } from "@/lib/blueprints/visibility";
 import { ClientGifts } from "@/components/investors/ClientGifts";
 import { ClientHealthCard } from "@/components/investors/ClientHealthCard";
 import { PortfolioAllocation } from "@/components/investors/PortfolioAllocation";
@@ -208,6 +209,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   }
   const session = await requireSession();
   const license = await loadTenantLicense(session.tenantId, session.roles);
+  const showBlueprint = await blueprintVisible(session);
 
   const showPan = isFieldAllowed(license, "investor", "pan");
   const showDob = isFieldAllowed(license, "investor", "dob");
@@ -647,7 +649,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* The client journey (blueprint) — where this client is on the
           onboarding path. Above the tabs, so it is seen on every tab. */}
-      <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} />
+      {showBlueprint && <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} />}
 
       {/* Category tabs — group the sections so the page shows one clean group at
           a time. Renders right under the header (which stays pinned). */}

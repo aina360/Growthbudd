@@ -57,6 +57,9 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
       { key: "/dashboard/families", label: "Families", module: "family_mapping" },
       { key: "/dashboard/risk-profiles", label: "Risk Profiles", module: "risk_profile" },
       { key: "/dashboard/discovery", label: "Discovery (Fact-find)" },
+      // Blueprint: the client onboarding journey bar on a client's page and Settings > Stages & journeys.
+      // Off for a firm = both are hidden (the lead bar stays: it carries the Convert to Client action).
+      { key: "/dashboard/settings/blueprints", label: "Blueprints (client journey bar & stage settings)" },
     ],
   },
   {

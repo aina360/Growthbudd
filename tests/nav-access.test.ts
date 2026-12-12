@@ -39,3 +39,23 @@ describe("Opportunities comes with Clients", () => {
     expect(isGatableNav("/dashboard/opportunities")).toBe(false);
   });
 });
+
+describe("Blueprints is a Sidebar Access item", () => {
+  it("is gatable, and its settings pages follow it", () => {
+    expect(isGatableNav("/dashboard/settings/blueprints")).toBe(true);
+    expect(gatedNavKeyForPath("/dashboard/settings/blueprints")).toBe("/dashboard/settings/blueprints");
+    expect(gatedNavKeyForPath("/dashboard/settings/blueprints/0b1c")).toBe("/dashboard/settings/blueprints");
+  });
+
+  it("is hidden from a firm whose explicit list does not name it, and shown when it does", () => {
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors"], enabledModules: [] })).not.toContain("/dashboard/settings/blueprints");
+    expect(
+      tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors", "/dashboard/settings/blueprints"], enabledModules: [] })
+    ).toContain("/dashboard/settings/blueprints");
+  });
+
+  it("does not take the rest of Settings with it", () => {
+    expect(gatedNavKeyForPath("/dashboard/settings")).toBeNull();
+    expect(gatedNavKeyForPath("/dashboard/settings/firm-profile")).toBeNull();
+  });
+});

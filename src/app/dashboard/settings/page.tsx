@@ -19,6 +19,7 @@ const DATA_ADMIN_ROLES = ["owner", "back_office", "ops"];
 const GATED: Array<{ href: string; key?: string; roles?: string[] }> = [
   { href: "/dashboard/communications" },
   { href: "/dashboard/templates" },
+  { href: "/dashboard/settings/blueprints" },
   { href: "/dashboard/automations", key: "/dashboard/workflows/rules" },
   { href: "/dashboard/employees", roles: ["owner", "branch_head"] },
   { href: "/dashboard/schemes", roles: DATA_ADMIN_ROLES },

@@ -695,6 +695,15 @@ Opportunities; on for ARN-110756 by migration 0322) AND the `owner` role (`lib/o
   The headline tiles do not follow filters, as before.
 - The gate, the buttons and their links for all three modules are `lib/team-strip.ts`.
 
+## Blueprints — a Sidebar Access item (2026-12-12)
+
+Aina Admin > firm > Sidebar Access has **Blueprints** (key `/dashboard/settings/blueprints`, group Clients): off for a firm
+hides the client onboarding journey bar on the client page and Settings > Stages & journeys (the settings pages follow the key
+through `gatedNavKeyForPath`; the Settings card through `GATED` in `settings/page.tsx`; the bar through `blueprintVisible`,
+`lib/blueprints/visibility.ts`). It only hides screens: the journey engine, gates and tasks keep running. The LEAD journey bar
+stays visible on purpose, because it carries the Convert to Client action. Migration 0347 added the key to every saved firm /
+package / team list so nobody lost it; a firm on a saved list now needs it ticked.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered
