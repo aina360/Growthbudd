@@ -28,6 +28,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/discovery": "Discovery (Fact-find)",
   "/dashboard/documents": "Documents",
   "/dashboard/duplicates": "Find Duplicates",
+  "/dashboard/evaluation": "Evaluation",
   "/dashboard/employees": "Team Members",
   "/dashboard/expected-inflows": "Expected Inflows",
   "/dashboard/families": "Families",

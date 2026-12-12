@@ -58,6 +58,7 @@ import {
   CalendarClock,
   HeartPulse,
   Umbrella,
+  Hourglass,
 } from "lucide-react";
 import { eq, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
@@ -280,6 +281,8 @@ const NAV: NavSection[] = [
       { href: "/dashboard/my-pay", label: "My pay", icon: ReceiptText },
       { href: "/dashboard/induction", label: "Induction", icon: GraduationCap },
       { href: "/dashboard/announcements", label: "Announcements", icon: BellRing },
+      // Two checks on your own practice (2026-12-12): what an hour is worth, and the team a goal needs.
+      { href: "/dashboard/evaluation", label: "Evaluation", icon: Hourglass, roles: ["owner", "branch_head"] },
     ],
   },
   {

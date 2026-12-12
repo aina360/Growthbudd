@@ -712,6 +712,29 @@ hides the menu item AND the pages (`/dashboard/academy/*` follow the key through
 layout). It was a plain item for everyone before; migration 0348 added the key to every saved firm / package / team list so nobody
 lost it. Progress, quizzes and certificates are untouched; only the screens are hidden.
 
+## Evaluation — two checks on your own practice (2026-12-12)
+
+Team → **Evaluation** (`/dashboard/evaluation`, owner and branch head, a Sidebar Access item: key `/dashboard/evaluation`, group Team;
+migration 0349 added it to every saved firm / package / team list). Two tabs on one screen, both pure maths in `src/lib/evaluation/`
+and both with **Download PDF** and **Copy summary**. Nothing is read from or written to the CRM's data: every number is typed on the screen
+(name, ARN and mobile start from the user and the firm). The screen copy is meant to be plain, short English — keep it that way.
+
+- **Cost of your hour** (`cost-of-hour.ts`): yearly income = AUM × trail % + SIP book × 12 × trail % ÷ 2 (a SIP book builds over the year,
+  so half a year of trail on average); hour value = income ÷ 12 ÷ hours planned. **Leverage score** = share of the hours entered, weighted by
+  how much each kind of work keeps paying once the hour is over (`ACTIVITIES[].weight`, 0 to 1: selling, team and client time high; forms and
+  interruptions low). Par = 40 + 10 × log10(AUM in crore), kept 30–85 (100 Cr = 60); bands 0–39 Trapped, 40–59 Stretched, 60+ Leveraged
+  (Employee / Operator / Owner). The weights and the activity list are this CRM's own judgement, written down so they can be argued with;
+  the income and hour-value figures match the reference sheet.
+- **Goal to effort** (`goal-to-effort.ts`): new SIP to add = (target − today) + stoppage % × average of today and target × years; AUM to raise =
+  (target − today × (1 + market %)^years) ÷ (1 − redemption % × years); meetings = clients × meetings per client + deals × meetings per deal;
+  per week = meetings ÷ (years × working weeks); RMs = per week ÷ (meetings per RM × sales share), rounded up (a whole figure is not tipped
+  over). Tough / your / good cases and the six "what cuts the effort" changes are the same model with one thing moved
+  (`SCENARIO_SHIFTS`, `LEVERS`). Redemption × years of 80% or more cannot be worked out and says so, never a wrong number.
+- **Both are pinned to the reference sheet's example** (`tests/evaluation-goal-to-effort.test.ts`: 821 a week, 55 RMs, 108 / 55 / 24 for the
+  three cases, the six changes; `tests/evaluation-cost-of-hour.test.ts`: ₹77.25 L, ₹4,877 an hour, score 84, par 60).
+- **The PDF** is the shared calculator PDF (`POST /api/calculators/pdf`, firm letterhead), built from the worked-out result by
+  `pdf-blocks.ts` — never read back from the screen. It carries that renderer's standard "illustration" footer.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered

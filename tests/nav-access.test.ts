@@ -73,3 +73,15 @@ describe("AINA Academy is a Sidebar Access item", () => {
     expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/academy"], enabledModules: [] })).toContain("/dashboard/academy");
   });
 });
+
+describe("Evaluation is a Sidebar Access item", () => {
+  it("is gatable, and its page maps to its key", () => {
+    expect(isGatableNav("/dashboard/evaluation")).toBe(true);
+    expect(gatedNavKeyForPath("/dashboard/evaluation")).toBe("/dashboard/evaluation");
+  });
+
+  it("is hidden from a firm whose explicit list does not name it, and shown when it does", () => {
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors"], enabledModules: [] })).not.toContain("/dashboard/evaluation");
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/evaluation"], enabledModules: [] })).toContain("/dashboard/evaluation");
+  });
+});

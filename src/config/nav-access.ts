@@ -140,6 +140,7 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
       // own payslips. As catalog items they were hidden from every firm and
       // team member whose sidebar list was saved before payroll existed.
       { key: "/dashboard/announcements", label: "Announcements" },
+      { key: "/dashboard/evaluation", label: "Evaluation" },
     ],
   },
   {
