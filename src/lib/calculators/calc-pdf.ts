@@ -23,7 +23,19 @@ export type PdfBlock =
   | { type: "section"; text: string }
   | { type: "table"; head: string[]; rows: string[][] }
   | { type: "insight"; text: string }
-  | { type: "image"; dataUrl: string; w?: number; h?: number };
+  | { type: "image"; dataUrl: string; w?: number; h?: number }
+  /** A multiple-choice question with its options; `chosen` is the ticked option (0-based), none = blank copy. */
+  | { type: "question"; n: number; total: number; group: string; title: string; prompt: string; options: string[]; chosen?: number | null };
+
+/** Words a report can change when it is not a calculator illustration (the Evaluation diagnostic). */
+export type ReportLabels = {
+  subtitle?: string | null;   // under the title band (default: "Prepared for <name>")
+  tag?: string | null;        // small word top right of the band (default: "ILLUSTRATION")
+  title?: string | null;      // the title band (default: "<calculator name> Report")
+  notesTitle?: string | null; // heading of the closing notes
+  notes?: string | null;      // closing notes text
+  footer?: string | null;     // line in every page footer (default: the mutual fund illustration line)
+};
 
 /** Firm + client branding common to single and combined reports. */
 type ReportCommon = {
@@ -39,6 +51,7 @@ type ReportCommon = {
   logoBytes?: Uint8Array | null;
   primaryHex?: string | null;
   generatedAt?: string | null;
+  labels?: ReportLabels | null;
 };
 
 /** One calculator's captured payload. */
@@ -319,6 +332,44 @@ async function renderReport(
       drawTable(["Field", "Value"], gRows);
     }
   };
+  // A question with its options. The ticked option (if any) gets a filled box and a tinted row.
+  const qLayout = (q: Extract<PdfBlock, { type: "question" }>) => {
+    const optW = contentW - 44 - 8;
+    const promptLines = wrap(q.prompt, font, 9, contentW - 4, rupeeOk);
+    const optLines = q.options.map((o, k) => wrap(o, k === q.chosen ? bold : font, 9, optW, rupeeOk));
+    const rowH = (n: number) => n * 12 + 8;
+    const total = 14 + 16 + promptLines.length * 12 + 6 + optLines.reduce((a, l) => a + rowH(l.length), 0) + 12;
+    return { promptLines, optLines, rowH, total };
+  };
+  const drawQuestion = (q: Extract<PdfBlock, { type: "question" }>) => {
+    const OPT_X = MARGIN + 44;
+    const { promptLines, optLines, rowH, total } = qLayout(q);
+    keepTogether(Math.min(total, fullPageH));
+    need(14 + 16 + promptLines.length * 12 + 6 + rowH(optLines[0]?.length ?? 1)); // never strand the question alone
+    page.drawText(clip(`Q${q.n} / ${q.total}   ${q.group.toUpperCase()}`, bold, 7, contentW), { x: MARGIN, y: y - 9, size: 7, font: bold, color: slate });
+    y -= 14;
+    page.drawText(clip(q.title, bold, 10.5, contentW, rupeeOk), { x: MARGIN, y: y - 11, size: 10.5, font: bold, color: ink });
+    y -= 16;
+    promptLines.forEach((ln) => { page.drawText(ln, { x: MARGIN, y: y - 9, size: 9, font, color: ink }); y -= 12; });
+    y -= 6;
+    q.options.forEach((_, k) => {
+      const lines = optLines[k];
+      const h = rowH(lines.length);
+      need(h);
+      const on = k === q.chosen;
+      if (on) page.drawRectangle({ x: MARGIN + 6, y: y - h + 2, width: contentW - 6, height: h - 2, color: primaryTint });
+      const bx = MARGIN + 14, by = y - 13;
+      page.drawRectangle({ x: bx, y: by, width: 10, height: 10, borderColor: on ? primary : slate, borderWidth: 1, color: on ? primary : rgb(1, 1, 1) });
+      if (on) {
+        page.drawLine({ start: { x: bx + 2, y: by + 5 }, end: { x: bx + 4.2, y: by + 2.6 }, thickness: 1.4, color: onPrimary });
+        page.drawLine({ start: { x: bx + 4.2, y: by + 2.6 }, end: { x: bx + 8.2, y: by + 7.8 }, thickness: 1.4, color: onPrimary });
+      }
+      page.drawText(`${"ABCDEF"[k] ?? ""}.`, { x: MARGIN + 30, y: y - 11, size: 9, font: bold, color: on ? primary : slate });
+      lines.forEach((ln, li) => page.drawText(ln, { x: OPT_X, y: y - 11 - li * 12, size: 9, font: on ? bold : font, color: ink }));
+      y -= h;
+    });
+    y -= 12;
+  };
   const drawBlocks = async (blocks: PdfBlock[]) => {
     let resultsHeaderDrawn = false;
     let i = 0;
@@ -340,11 +391,13 @@ async function renderReport(
         let withH = 24;
         if (next?.type === "table") withH += estTableHeight(next.head, next.rows);
         else if (next?.type === "stat") withH += 56;
+        else if (next?.type === "question") withH += qLayout(next).total; // the heading never stands alone at the foot of a page
         keepTogether(Math.min(withH, fullPageH));
         sectionHead(b.text); i++; continue;
       }
       if (b.type === "table") { drawTable(b.head, b.rows); i++; continue; }
       if (b.type === "insight") { drawInsight(b.text); i++; continue; }
+      if (b.type === "question") { drawQuestion(b); i++; continue; }
       if (b.type === "image") {
         try {
           const b64 = (b.dataUrl.split(",")[1] || "");
@@ -373,10 +426,10 @@ async function renderReport(
   page.drawRectangle({ x: 0, y: y - titleBandH, width: 5, height: titleBandH, color: onPrimary }); // left accent edge
   const genDate = c.generatedAt || new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   page.drawText(clip(opts.title, bold, 20, contentW - 150), { x: MARGIN + 6, y: y - 26, size: 20, font: bold, color: onPrimary });
-  const heroSub = c.clientName ? `Prepared for ${c.clientName}` : "Personalised illustration";
+  const heroSub = c.labels?.subtitle ?? (c.clientName ? `Prepared for ${c.clientName}` : "Personalised illustration");
   page.drawText(clip(heroSub, font, 9.5, contentW - 150), { x: MARGIN + 6, y: y - 41, size: 9.5, font, color: onPrimaryDim });
   drawRight(page, genDate, W - MARGIN - 4, y - 24, 9.5, bold, onPrimary);
-  drawRight(page, "ILLUSTRATION", W - MARGIN - 4, y - 40, 7, bold, onPrimaryDim);
+  drawRight(page, c.labels?.tag ?? "ILLUSTRATION", W - MARGIN - 4, y - 40, 7, bold, onPrimaryDim);
   y -= titleBandH + 15;
 
   const advisorPairs: [string, string][] = [
@@ -417,10 +470,11 @@ async function renderReport(
 
   // ════════════════ NOTES (once) ════════════════
   need(44);
-  sectionHead("Notes & Assumptions");
+  sectionHead(c.labels?.notesTitle ?? "Notes & Assumptions");
   wrap(
-    "All figures are projections based on the inputs above and the stated rate of return, which is not assured. " +
-      "Actual results will vary with market performance, fund selection, costs and taxes.",
+    c.labels?.notes ??
+      ("All figures are projections based on the inputs above and the stated rate of return, which is not assured. " +
+        "Actual results will vary with market performance, fund selection, costs and taxes."),
     font, 8.5, contentW
   ).forEach((ln) => { page.drawText(ln, { x: MARGIN, y: y - 4, size: 8.5, font, color: slate }); y -= 12; });
 
@@ -452,7 +506,7 @@ async function renderReport(
     p.drawLine({ start: { x: MARGIN, y: FOOTER_H - 2 }, end: { x: W - MARGIN, y: FOOTER_H - 2 }, thickness: 0.6, color: line });
     p.drawText(clip(c.firmName, bold, 7.5, contentW / 2), { x: MARGIN, y: FOOTER_H - 14, size: 7.5, font: bold, color: primary });
     drawRight(p, `Page ${idx + 1} of ${pages.length}`, W - MARGIN, FOOTER_H - 14, 7.5, bold, slate);
-    wrap(DISCLAIMER, font, 6.5, contentW).slice(0, 2).forEach((ln, k) =>
+    wrap(c.labels?.footer ?? DISCLAIMER, font, 6.5, contentW).slice(0, 2).forEach((ln, k) =>
       p.drawText(ln, { x: MARGIN, y: FOOTER_H - 24 - k * 8, size: 6.5, font, color: slate })
     );
   });
@@ -466,8 +520,8 @@ export async function renderCalcPdf(input: CalcPdfInput): Promise<Buffer> {
     input,
     [{ calcName: input.calcName, inputs: input.inputs, blocks: input.blocks }],
     {
-      title: `${input.calcName} Report`,
-      ctxLabel: `${input.calcName} Report` + (input.clientName ? `  -  ${input.clientName}` : ""),
+      title: input.labels?.title ?? `${input.calcName} Report`,
+      ctxLabel: (input.labels?.title ?? `${input.calcName} Report`) + (input.clientName ? `  -  ${input.clientName}` : ""),
       combined: false,
     }
   );

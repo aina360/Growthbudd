@@ -112,16 +112,15 @@ export function SliderRow({
 }
 
 /**
- * Download PDF + Copy summary. The PDF is built on the server with the firm's
- * letterhead (POST /api/calculators/pdf) from the blocks the worked-out result gives.
+ * The PDF is built on the server with the firm's letterhead (POST /api/calculators/pdf)
+ * from the blocks a worked-out result gives. One hook so every Evaluation screen
+ * downloads the same way.
  */
-export function ResultActions({
-  payload, summary, prepared,
-}: { payload: PdfPayload | null; summary: string | null; prepared: Prepared }) {
+export function usePdfDownload(prepared: Prepared) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
-  async function download() {
+  async function download(payload: PdfPayload | null, savedAs?: string) {
     if (!payload) return;
     setBusy(true);
     try {
@@ -138,6 +137,7 @@ export function ResultActions({
           clientMobile: prepared.mobile.trim() || null,
           inputs,
           blocks: payload.blocks,
+          ...(payload.labels ? { labels: payload.labels } : {}),
         }),
       });
       if (!res.ok) {
@@ -149,7 +149,7 @@ export function ResultActions({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${prepared.name.trim() || "Evaluation"}-${payload.calcName}`.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) + ".pdf";
+      a.download = (savedAs ?? `${prepared.name.trim() || "Evaluation"}-${payload.calcName}`).replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) + ".pdf";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -161,6 +161,16 @@ export function ResultActions({
       setBusy(false);
     }
   }
+
+  return { busy, download };
+}
+
+/** Download PDF + Copy summary. */
+export function ResultActions({
+  payload, summary, prepared,
+}: { payload: PdfPayload | null; summary: string | null; prepared: Prepared }) {
+  const toast = useToast();
+  const { busy, download } = usePdfDownload(prepared);
 
   async function copy() {
     if (!summary) return;
@@ -177,7 +187,7 @@ export function ResultActions({
       <Button variant="secondary" size="sm" icon={<Copy className="size-4" aria-hidden />} onClick={copy} disabled={!summary}>
         Copy summary
       </Button>
-      <Button variant="primary" size="sm" icon={<Download className="size-4" aria-hidden />} onClick={download} loading={busy} disabled={!payload}>
+      <Button variant="primary" size="sm" icon={<Download className="size-4" aria-hidden />} onClick={() => download(payload)} loading={busy} disabled={!payload}>
         Download PDF
       </Button>
     </div>

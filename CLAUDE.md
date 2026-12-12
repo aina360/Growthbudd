@@ -733,7 +733,17 @@ and both with **Download PDF** and **Copy summary**. Nothing is read from or wri
 - **Both are pinned to the reference sheet's example** (`tests/evaluation-goal-to-effort.test.ts`: 821 a week, 55 RMs, 108 / 55 / 24 for the
   three cases, the six changes; `tests/evaluation-cost-of-hour.test.ts`: ₹77.25 L, ₹4,877 an hour, score 84, par 60).
 - **The PDF** is the shared calculator PDF (`POST /api/calculators/pdf`, firm letterhead), built from the worked-out result by
-  `pdf-blocks.ts` — never read back from the screen. It carries that renderer's standard "illustration" footer.
+  `pdf-blocks.ts` — never read back from the screen. A calculator's PDF carries that renderer's standard "illustration" footer.
+
+**Diagnostic** (2026-12-12, third tab; no new Sidebar Access key, so no migration): two levels. **Level 1** is the 20-scenario check "Is your practice
+automatic, partial, or still running on memory?" (`diagnostic.ts`, `Diagnostic.tsx`): title page (name, firm, Begin, **blank copy PDF**), one
+scenario at a time saved in `localStorage` only (`aina.evaluation.diagnostic.level1`; nothing is written to the CRM), a result and the **filled copy
+PDF**. 7 client management / 7 task management / 6 business data scenarios. Each option is worth 0–3 (3 = a system does it, 0 = memory; D is best
+except Q11, where "my team runs it without me" is best and "only I can serve my clients" scores 1); 75%+ Automatic, 40–74% Partial, below 40%
+Running on memory — the points and cut-offs are this CRM's own judgement, written in `diagnostic.ts`. **Q20 is a DRAFT written here**: the
+screenshots the firm sent stopped at Q19, so replace that one object with the real scenario (nothing else depends on its words). **Level 2** is a
+"not ready yet" placeholder. The PDF uses a new `question` block and `labels` (title, tag, notes, footer) on `renderCalcPdf`, so a
+non-calculator report is not headed "illustration" or footed with the mutual-fund disclaimer.
 
 ## Fresh KYC — Online or Physical KYC
 

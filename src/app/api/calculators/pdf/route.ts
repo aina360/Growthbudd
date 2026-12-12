@@ -26,6 +26,14 @@ const Body = z.object({
   clientMobile: z.string().max(40).optional().nullable(),
   inputs: z.array(z.object({ label: z.string(), value: z.string(), group: z.string().optional() })).max(200).optional(),
   blocks: z.array(z.any()).max(400),
+  labels: z.object({
+    title: z.string().max(60).nullish(),
+    subtitle: z.string().max(160).nullish(),
+    tag: z.string().max(24).nullish(),
+    notesTitle: z.string().max(80).nullish(),
+    notes: z.string().max(600).nullish(),
+    footer: z.string().max(400).nullish(),
+  }).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -33,7 +41,7 @@ export async function POST(req: NextRequest) {
     const session = await requireSession();
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
-    const { calcName, clientName, clientEmail, clientMobile, inputs, blocks } = parsed.data;
+    const { calcName, clientName, clientEmail, clientMobile, inputs, blocks, labels } = parsed.data;
 
     const tenant = await withTenant(session.tenantId, async (tx) =>
       (await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1))[0] ?? null
@@ -60,6 +68,7 @@ export async function POST(req: NextRequest) {
       logoBytes,
       primaryHex: (tenant as any)?.primaryColor ?? null,
       generatedAt,
+      labels: labels ?? null,
     });
 
     const fname = `${clientName || "Client"}-${calcName}`.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) + ".pdf";

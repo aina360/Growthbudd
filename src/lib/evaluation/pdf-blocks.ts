@@ -5,17 +5,23 @@
  * PDF always says what the numbers say. Pure: no React, no network.
  */
 
-import type { PdfBlock } from "@/lib/calculators/calc-pdf";
+import type { PdfBlock, ReportLabels } from "@/lib/calculators/calc-pdf";
 import {
   type GoalToEffortInputs, goalToEffort,
 } from "./goal-to-effort";
 import { type CostOfHourInputs, costOfHour, ROLE_OF, BANDS } from "./cost-of-hour";
 import { count, rupeeShort, rupees, rupeeWords } from "./format";
+import {
+  type Answers, BAND_LABEL, BAND_LINE, OPTION_LETTERS, PARAMS, QUESTIONS, TOTAL_QUESTIONS,
+  questionsOf, scoreDiagnostic,
+} from "./diagnostic";
 
 export type PdfPayload = {
   calcName: string;
   inputs: { label: string; value: string; group?: string }[];
   blocks: PdfBlock[];
+  /** Words that differ from a calculator illustration (the diagnostic). */
+  labels?: ReportLabels;
 };
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -194,3 +200,106 @@ export function costOfHourSummary(i: CostOfHourInputs): string {
   if (c.score !== null && c.band) lines.push(`Leverage score: ${c.score} out of 100 (${ROLE_OF[c.band]}), par for your book ${c.par}`);
   return lines.join("\n");
 }
+
+
+// ── Diagnostic, Level 1 ──────────────────────────────────────────────────────
+
+const DIAGNOSTIC_LABELS: ReportLabels = {
+  tag: "DIAGNOSTIC",
+  notesTitle: "About this diagnostic",
+  notes:
+    "This is a self-check built from the answers you gave. It is not an audit and it is not advice. " +
+    "Each answer is worth 0 to 3 points: 3 when a system does the work, 0 when it depends on someone remembering. " +
+    "75% and above reads as automatic, 40% to 74% as partial, below 40% as running on memory.",
+  footer: "Self-assessment for internal use. It describes how the practice works today and is not a guarantee of any result.",
+};
+
+const BLANK_NOTES = "Tick one option for every scenario. Answer honestly, not aspirationally.";
+
+/** The 20 scenarios as question blocks, grouped by part. `answers` null = the blank copy. */
+function questionBlocks(answers: Answers | null): PdfBlock[] {
+  const out: PdfBlock[] = [];
+  for (const param of PARAMS) {
+    out.push({ type: "section", text: `${param.no}  ${param.name}` });
+    for (const q of questionsOf(param.key)) {
+      out.push({
+        type: "question",
+        n: q.n,
+        total: TOTAL_QUESTIONS,
+        group: param.name,
+        title: q.title,
+        prompt: q.prompt,
+        options: [...q.options],
+        chosen: answers ? answers[q.n - 1] : null,
+      });
+    }
+  }
+  return out;
+}
+
+/** An empty copy to print or hand out: name and firm lines, then every scenario unticked. */
+export function diagnosticBlankPayload(): PdfPayload {
+  return {
+    calcName: "Diagnostic Level 1",
+    inputs: [],
+    labels: { ...DIAGNOSTIC_LABELS, title: "Diagnostic Level 1 - Blank", subtitle: "Is your practice automatic, partial, or running on memory?" },
+    blocks: [
+      { type: "insight", text: "Name: ______________________________      Practice / firm: ______________________________" },
+      { type: "insight", text: BLANK_NOTES },
+      ...questionBlocks(null),
+    ],
+  };
+}
+
+/** The filled copy: the result first, then every scenario with the chosen option ticked. */
+export function diagnosticFilledPayload(answers: Answers, who: { name: string; firm: string }): PdfPayload | null {
+  const r = scoreDiagnostic(answers);
+  if (!r.complete) return null;
+
+  const inputs: PdfPayload["inputs"] = [
+    ...(who.name.trim() ? [{ group: "Taken by", label: "Name", value: who.name.trim() }] : []),
+    ...(who.firm.trim() ? [{ group: "Taken by", label: "Practice / firm", value: who.firm.trim() }] : []),
+  ];
+
+  const blocks: PdfBlock[] = [
+    { type: "stat", label: "Overall", value: `${r.pct}%  ${BAND_LABEL[r.band]}` },
+    ...r.byParam.map((p): PdfBlock => ({ type: "stat", label: p.param.name, value: `${p.pct}%  ${BAND_LABEL[p.band]}` })),
+    { type: "insight", text: BAND_LINE[r.band] },
+  ];
+
+  if (r.weakSpots.length) {
+    blocks.push({
+      type: "insight",
+      text: `Still depends on people (answered A or B): ${r.weakSpots.map((w) => `Q${w.q.n} ${w.q.title}`).join("; ")}.`,
+    });
+  } else {
+    blocks.push({ type: "insight", text: "No scenario was answered A or B. Nothing here depends only on memory." });
+  }
+
+  blocks.push(...questionBlocks(answers));
+
+  return {
+    calcName: "Diagnostic Level 1",
+    inputs,
+    blocks,
+    labels: { ...DIAGNOSTIC_LABELS, title: "Diagnostic Level 1 - Result", subtitle: who.name.trim() ? `Taken by ${who.name.trim()}` : "Is your practice automatic, partial, or running on memory?" },
+  };
+}
+
+export function diagnosticSummary(answers: Answers, who: { name: string; firm: string }): string | null {
+  const r = scoreDiagnostic(answers);
+  if (!r.complete) return null;
+  const head = [who.name.trim(), who.firm.trim()].filter(Boolean).join(", ");
+  return [
+    `Diagnostic Level 1${head ? `: ${head}` : ""}`,
+    `Overall: ${r.pct}% (${BAND_LABEL[r.band]})`,
+    ...r.byParam.map((p) => `${p.param.name}: ${p.pct}% (${BAND_LABEL[p.band]})`),
+    r.weakSpots.length
+      ? `Still depends on people: ${r.weakSpots.map((w) => `Q${w.q.n} (${OPTION_LETTERS[w.chosen]})`).join(", ")}`
+      : "Nothing depends only on memory.",
+  ].join("\n");
+}
+
+/** The answers as plain lines, for a quick look in tests. */
+export const answerLine = (answers: Answers) =>
+  QUESTIONS.map((q) => `Q${q.n}${answers[q.n - 1] === null ? "-" : OPTION_LETTERS[answers[q.n - 1] as number]}`).join(" ");
