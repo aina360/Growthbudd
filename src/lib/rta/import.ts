@@ -24,7 +24,8 @@ import type { RtaFolioRecord } from "./types";
 import { resolveSchemeIdentity } from "./resolve-scheme";
 import { ownersOfFolios, releaseFormerOwners } from "./former-owners";
 import { fillCityStateFromPincode } from "@/lib/pincode/fill";
-import { followMerges, resolveNoPanClients, resolvePanClients, type ClientHint } from "./client-match";
+import { followMerges, nameMatchKey, panClientByNameAndContact, resolveNoPanClients, resolvePanClients, type ClientHint } from "./client-match";
+import { STATEMENT_ROLL_FLAG, invalidateStatementDates } from "@/lib/finance/valuation";
 import { autoFamiliesAllowed } from "@/lib/families/auto";
 import { familyCodeNumber, formatFamilyCode, nextFamilyCode } from "@/lib/families/code";
 import { familyDetailsFromHead } from "@/lib/families/from-head";
@@ -98,6 +99,19 @@ export async function importRtaFolios(
   //       into canonical scheme names. Read-only, so it runs for dry-run too.
   await resolveSchemeIdentity(tx, records);
 
+  // ── 0a. Per-firm rules. A holding keeps the date its balance runs to only for
+  //        a firm whose AUM rolls forward between statements (valuation.ts).
+  const flags = ((await tx.execute(sql`
+    SELECT feature_flags_override AS f FROM subscriptions WHERE tenant_id = ${tenantId}::uuid LIMIT 1
+  `)).rows[0] as { f?: Record<string, unknown> | null } | undefined)?.f ?? {};
+  const dated = flags[STATEMENT_ROLL_FLAG] === true;
+  const nameInKey = flags.rtaNameInKey === true;
+  for (const r of records) for (const s of r.schemes) {
+    if (dated && s.balanceAsOf && s.units != null) s.snapshotDate = s.balanceAsOf;
+    delete s.balanceAsOf;
+  }
+  if (dated) invalidateStatementDates(tenantId);
+
   // ── 0b. A row with a pincode and no city / state gets them from the pincode
   //        (lib/pincode/fill.ts) — blanks only, never what the file or the
   //        firm wrote. Not for a dry run: it calls India Post.
@@ -112,8 +126,18 @@ export async function importRtaFolios(
   // For a PAN-less adult folio, derive a deterministic NATURAL key (mobile, else
   // email, else name) so the holding still imports (pan stays NULL — we never
   // fabricate a PAN) and the same person's PAN-less folios group together.
+  //
+  // With rtaNameInKey the NAME is part of the key: a family shares one mobile,
+  // so the mobile alone put every member's folios on whoever came first (Investment
+  // Options, 2026-12-11: a child's ₹12.57 L on her father's record).
   const naturalKeyFor = (inv: RtaFolioRecord["investor"]): string | null => {
     const mobile = (inv.mobile ?? "").replace(/\D/g, "").slice(-10);
+    if (nameInKey) {
+      const n = nameMatchKey(inv.name).replace(/ /g, "");
+      if (!n) return null;
+      const contact = mobile.length === 10 ? `M${mobile}` : (inv.email ?? "").trim() ? `E${inv.email!.trim().toLowerCase()}` : "";
+      return contact ? `${contact}|N${n}` : `N${n}`;
+    }
     if (mobile.length === 10) return `M${mobile}`;
     const email = (inv.email ?? "").trim().toLowerCase();
     if (email) return `E${email}`;
@@ -210,6 +234,15 @@ export async function importRtaFolios(
   }
   const panRes = await resolvePanClients(tx, tenantId, panKeys, { write: !dryRun, hints });
   const noPanRes = await resolveNoPanClients(tx, tenantId, noPanList, { write: !dryRun, hints });
+  if (nameInKey) {
+    // The same person already in the book WITH a PAN: same name, same mobile or email.
+    const open = noPanList.filter((k) => !noPanRes.ids.has(k)).map((k) => ({ key: k, ...clientByKey.get(k)!.inv }));
+    for (const [key, id] of await panClientByNameAndContact(tx, tenantId, open)) {
+      noPanRes.ids.set(key, id);
+      noPanRes.known.add(key);
+      noPanRes.mappedOnly.add(key);
+    }
+  }
   const existingPans = panRes.known;
   const existingNoPan = noPanRes.known;
 

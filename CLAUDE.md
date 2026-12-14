@@ -132,6 +132,13 @@ REFERENCES tenants(id)` on a new table), and `npm run check:rls` fails if an eli
 `npx tsx scripts/rls-normalize.ts --revert`. Measured: a small firm's date-range query 31 → 0.9 ms,
 a one-client lookup 19 → 0.06 ms (`scripts/rls-planner-probe.sql`, run by the "RLS planner probe"
 workflow). Still name `tenant_id` in hot queries where you can; it is no longer required for speed.
+**Its cost:** Postgres prices a `tenant_id`-led index about ten times higher under the new shape, so a
+per-row lookup can switch to a far worse index (two queries went 20x slower on 10 Dec 2026). Read a big
+table once (`MATERIALIZED` CTE + `IN`), never once per row. It also prefers a hash join over the
+whole table to an id lookup: to look up a few rows by id, use `LEFT JOIN LATERAL (… WHERE x.id =
+t.x_id OFFSET 0)` (the client history read every folio of the firm per batch until 12 Dec 2026), and
+match an optional key against a small `MATERIALIZED` set, not the big table — a `folio_number`
+match on `folios` picks the trigram index, ~0.7 ms a row.
 
 ---
 
@@ -688,6 +695,65 @@ Opportunities; on for ARN-110756 by migration 0322) AND the `owner` role (`lib/o
   The headline tiles do not follow filters, as before.
 - The gate, the buttons and their links for all three modules are `lib/team-strip.ts`.
 
+## Blueprints — a Sidebar Access item (2026-12-12)
+
+Aina Admin > firm > Sidebar Access has **Blueprints** (key `/dashboard/settings/blueprints`, group Clients): off for a firm
+hides the journey bar on BOTH the client page and the lead page (2026-12-12: the lead bar was first left visible and the firm asked
+for it to go too; the header's "Convert to client" button in `LeadActions` still converts, so nothing is lost) and Settings > Stages & journeys (the settings pages follow the key
+through `gatedNavKeyForPath`; the Settings card through `GATED` in `settings/page.tsx`; the bar through `blueprintVisible`,
+`lib/blueprints/visibility.ts`). It only hides screens: the journey engine, gates and tasks keep running. The lead page still shows the stage
+script and proposal card; only the bar goes. Migration 0347 added the key to every saved firm /
+package / team list so nobody lost it; a firm on a saved list now needs it ticked.
+
+## AINA Academy — a Sidebar Access item (2026-12-12)
+
+Aina Admin > firm > Sidebar Access has **AINA Academy** (key `/dashboard/academy`, group Home): off for a firm (or a team member)
+hides the menu item AND the pages (`/dashboard/academy/*` follow the key through `gatedNavKeyForPath`, enforced by the dashboard
+layout). It was a plain item for everyone before; migration 0348 added the key to every saved firm / package / team list so nobody
+lost it. Progress, quizzes and certificates are untouched; only the screens are hidden.
+
+## Evaluation — two checks on your own practice (2026-12-12)
+
+Team → **Evaluation** (`/dashboard/evaluation`, owner and branch head, a Sidebar Access item: key `/dashboard/evaluation`, group Team;
+migration 0349 added it to every saved firm / package / team list). Two tabs on one screen, both pure maths in `src/lib/evaluation/`
+and both with **Download PDF** and **Copy summary**. Nothing is read from or written to the CRM's data: every number is typed on the screen
+(name, ARN and mobile start from the user and the firm). The screen copy is meant to be plain, short English — keep it that way.
+
+- **Cost of your hour** (`cost-of-hour.ts`): yearly income = AUM × trail % + SIP book × 12 × trail % ÷ 2 (a SIP book builds over the year,
+  so half a year of trail on average); hour value = income ÷ 12 ÷ hours planned. **Leverage score** = share of the hours entered, weighted by
+  how much each kind of work keeps paying once the hour is over (`ACTIVITIES[].weight`, 0 to 1: selling, team and client time high; forms and
+  interruptions low). Par = 40 + 10 × log10(AUM in crore), kept 30–85 (100 Cr = 60); bands 0–39 Trapped, 40–59 Stretched, 60+ Leveraged
+  (Employee / Operator / Owner). The weights and the activity list are this CRM's own judgement, written down so they can be argued with;
+  the income and hour-value figures match the reference sheet.
+- **Goal to effort** (`goal-to-effort.ts`): new SIP to add = (target − today) + stoppage % × average of today and target × years; AUM to raise =
+  (target − today × (1 + market %)^years) ÷ (1 − redemption % × years); meetings = clients × meetings per client + deals × meetings per deal;
+  per week = meetings ÷ (years × working weeks); RMs = per week ÷ (meetings per RM × sales share), rounded up (a whole figure is not tipped
+  over). Tough / your / good cases and the six "what cuts the effort" changes are the same model with one thing moved
+  (`SCENARIO_SHIFTS`, `LEVERS`). Redemption × years of 80% or more cannot be worked out and says so, never a wrong number.
+- **Both are pinned to the reference sheet's example** (`tests/evaluation-goal-to-effort.test.ts`: 821 a week, 55 RMs, 108 / 55 / 24 for the
+  three cases, the six changes; `tests/evaluation-cost-of-hour.test.ts`: ₹77.25 L, ₹4,877 an hour, score 84, par 60).
+- **The PDF** is the shared calculator PDF (`POST /api/calculators/pdf`, firm letterhead), built from the worked-out result by
+  `pdf-blocks.ts` — never read back from the screen. A calculator's PDF carries that renderer's standard "illustration" footer.
+
+**Diagnostic** (2026-12-12, third tab; no new Sidebar Access key, so no migration): two levels. **Level 1** is the 20-scenario check "Is your practice
+automatic, partial, or still running on memory?" (`diagnostic.ts`, `Diagnostic.tsx`): title page (name, firm, Begin, **blank copy PDF**), one
+scenario at a time saved in `localStorage` only (`aina.evaluation.diagnostic.level1`; nothing is written to the CRM), a result and the **filled copy
+PDF**. 7 client management / 7 task management / 6 business data scenarios (Q20 "The SIP Health Check" is the firm's own). Each option is worth
+1–4 points (4 = a system does it, 1 = memory; D is best except Q11, where "my team runs it without me" is best). **% automated** = (points above
+the minimum of 1 per question) ÷ (3 × questions), per system and overall — this reproduces the firm's sample (25/28 → 86%, 22/24 → 89%, 75/80 →
+92%; `tests/evaluation-diagnostic.test.ts` pins it). 75%+ Fully automated, 40–74% Partly automated, below 40% Running on memory; the points and
+cut-offs are this CRM's own judgement, in `diagnostic.ts`. The result screen is its own look (`DiagnosticResult.tsx`: gauge, one card per system,
+"where the practice leans most on memory" grouped by system — answers worth 1–2 points), not a copy of the reference screenshot. **Level 2** (2026-12-12) is the
+same check with all 60 scenarios, 20 in each part (`diagnostic-level2.ts`, `QUESTIONS_L2`; Level 1's 20 are among them, word for word in the
+titles), so a part's score rests on 20 answers (80 points a part, 240 in all). It has its own title page, blank PDF, one-at-a-time screen
+(progress dashes are not buttons at 60 — Back steps one at a time), result and filled PDF, and its own `localStorage` key
+(`aina.evaluation.diagnostic.level2`). One engine serves both: `scoreDiagnostic`, `cleanAnswers`, `questionsOf` etc. take the question list
+(Level 1's by default), `makeQuestions` numbers a draft list, and the PDF functions take a `level`. The screenshots show only the chosen
+option, never the points or the per-scenario system tag (LMS / CMS / RMS …), so Level 2's points are this CRM's own judgement (best answer 4,
+doing nothing 1; "The Missing Metric" has no 4, as each of its first three answers names one thing still missing) and weak spots are grouped
+by part, not by tag. `tests/evaluation-diagnostic-level2.test.ts` pins the counts and scoring. The PDF uses a new `question` block and `labels` (title, tag, notes, footer) on `renderCalcPdf`, so a
+non-calculator report is not headed "illustration" or footed with the mutual-fund disclaimer.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered
@@ -838,6 +904,15 @@ on Bank change and Address / contact change. A new reader of a task's schemes mu
 read `lines` as well as `rows` (older tasks, and the mobile app's single-request
 form). The mobile app is unchanged: there the table and Insurance still need the
 `taskRequestTable` / `insuranceTasks` flags.
+**SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
+SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
+the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
+0345): a task's date carries to the entry it books, and `registerEntrySips` uses it as the SIP's start (and first debit),
+else the business date as before. RTA matching still waits from the business date; Zoho write-back does not read it.
+**Own non-financial list** (2026-12-12, We Care): firm switch `ownServiceList` (migration 0346) replaces the Non-financial
+request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a searchable dropdown. Its new types are
+`own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
+their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
 
 ## Redemption task — Online / Offline (one firm only)
 
@@ -1306,6 +1381,11 @@ optional cover is named once for all members) and "Premium details" sits under t
 (`sumInsuredCovers`, `optionalCovers`, matched to a member by name): choosing a client renames their rows, removing a member
 removes them, and rows matching nobody are listed apart. On an Individual policy the first cover line asks no second sum insured.
 
+**Life assured, same switch** (2026-12-11): the Life form's "5. Life assured" table also chooses each person from the Client list
+(`usesClientLifeAssured`; the same `MemberPickerDialog`, add-client-first and relation look-up), takes gender / date of birth from the
+client master, shows age worked out from the date of birth (re-worked on save), and blocks Save on a name not chosen from the list. Life
+keeps its table (no member cards, premium section or covers); other firms' Life form is unchanged.
+
 ## Policy upload → auto-fill (2026-11-05)
 
 `POST /api/insurance/extract` reads a policy PDF / photo (`lib/insurance/extract/`:
@@ -1642,6 +1722,10 @@ shortlisted report, both sources of `/api/mf/schemes`, the AMC counts, the MF Sc
 and manual add / edit take only such schemes. No row is deleted; holdings, transactions and the Zoho import's
 matching are not filtered. A new reader of `scheme_master` must apply it. Because every picker is filtered, a
 "switch from" or redemption of a Direct / IDCW holding cannot pick that scheme.
+
+**Direct plans left out** (2026-12-11, Ahpal): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
+go (IDCW and ETFs stay). Both rules are applied through `schemeRules(session)` + `schemeRulesMasterSql` / `schemeRulesNameSql` /
+`schemeRulesRefusal`; a new reader of `scheme_master` uses those, not the Regular-Growth functions alone.
 
 ## Families made by the CRM itself — a per-firm switch (2026-11-23)
 
@@ -2788,6 +2872,27 @@ push (`sync.ts`), which would double every client.
 - Writes carry `trigger: []` so Zoho's own automations stay quiet. If Zoho does
   not answer, the tick stops without moving a cursor or marking anything failed.
 - Tested against a fake Zoho in `tests/zoho-writeback.test.ts` (DB-backed).
+
+### AUM between two registrar statements (flag `statementRollForward`)
+
+CAMS's daily file restates every balance it touches; KFintech's carries none,
+so KFintech holdings stand still between two MFSD203 statements. With the flag
+(Investment Options, 2026-12-11, migration 0342) each leg keeps `snapshotDate` —
+the statement row's own "Transaction Date", the last transaction its balance
+includes — and `computeInvestorValuation` adds the ledger after it. A folio the
+statement does not value counts its own history when it is newer than the
+statement, and stays closed otherwise. `persistBatch` writes the same value to
+the folio. Firms without dated legs are valued exactly as before.
+
+- **`opening_balance`** (flag `openingBalances`) is the type Reconciliation's
+  "Sync to CRM" posts: what was already held. It is never a movement after a
+  statement, never new business, and the Transactions list leaves it out unless
+  asked. Without the flag the sync still posts a "purchase".
+- **`rtaNameInKey`**: a row with no PAN is keyed on contact AND name, because a
+  family shares one mobile and email, and is matched first to the PAN client of
+  that name and contact (`panClientByNameAndContact`). Keyed on the contact
+  alone, one statement filed about 2,400 of Investment Options' folios on a twin
+  or a relative; `scripts/io-refile-folios.ts` moves them back from a reviewed list.
 
 ## Webhook handlers
 

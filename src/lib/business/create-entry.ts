@@ -94,6 +94,7 @@ export async function insertBusinessEntry(
       units: l.units != null ? String(l.units) : null,
       frequency: l.frequency ?? null,
       sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
+      sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
       fromSchemeCode: l.fromSchemeCode ?? null,
       fromSchemeName: l.fromSchemeName ?? null,
       fromAssetClass: l.fromAssetClass ?? null,
@@ -219,8 +220,9 @@ export async function registerEntrySips(tx: Tx, ctx: Ctx, entryId: string): Prom
     amount: String(l.amount),
     frequency: toSipFrequency(l.frequency),
     sipDate: l.sipDate ?? null,
-    startDate: entry.businessDate,
-    nextInstallmentAt: nextInstallmentDate(String(entry.businessDate), l.sipDate),
+    // The line's own start date where one was given, else the day it was booked.
+    startDate: l.sipStartDate ?? entry.businessDate,
+    nextInstallmentAt: nextInstallmentDate(String(l.sipStartDate ?? entry.businessDate), l.sipDate),
     status: "active" as const,
     rmId: entry.rmId ?? ctx.userId,
   }));

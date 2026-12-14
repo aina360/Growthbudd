@@ -23,8 +23,11 @@ import {
 import { RISK_BUCKETS } from "@/lib/risk-profile/buckets";
 import { formatCount, formatDate, formatMoney, formatPercent, pickMoneyScale } from "@/lib/format";
 import type { WidgetCtx, WidgetImpl } from "../types";
-import { clientRecordsHref, clientsHref, newClientsHref, qs, riskProfilesHref, tasksHref } from "../links";
+import { clientRecordsHref, clientsHref, clientwiseEntriesHref, newClientsHref, qs, riskProfilesHref, tasksHref } from "../links";
 import { Drill } from "../Drill";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
+import { ENTRY_GROSS, ENTRY_PRODUCTS, ENTRY_REDEMPTION, ENTRY_SIP_ADD } from "@/lib/metrics/entries";
 import { stripRole } from "./business";
 import { Initials } from "@/components/dashboards/my/Shared";
 
@@ -77,10 +80,18 @@ async function businessEntries(tx: Tx, ctx: WidgetCtx) {
   const scale = pickMoneyScale([m.total.gross, m.total.redemption]);
   // An empty cell is "—": ₹0.00 Lakh of liquid redemption reads as a figure.
   const money = (n: number) => (n ? formatMoney(n, { scale }) : "—");
-  const cells = (c: EntryCell, strong = false) => (
+  // A figure opens its clients and lines (flag businessEntriesDetail).
+  const detail = (await loadTenantLicense(ctx.tenantId, ctx.session.roles)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  const open = (n: number, txn: readonly string[], product?: string, asset?: string) => {
+    const products = ENTRY_PRODUCTS.find((p) => p.key === product)?.types;
+    return detail && n ? clientwiseEntriesHref(ctx, {
+      txn: [...txn], product: products ? [...products] : undefined, asset: asset === "other" ? ["gold", "other"] : asset,
+    }) : null;
+  };
+  const cells = (c: EntryCell, strong = false, product?: string, asset?: string) => (
     <>
-      <td className={`${td} ${strong ? "font-semibold" : ""}`}>{money(c.gross)}</td>
-      <td className={`${td} ${strong ? "font-semibold" : ""}`}>{money(c.redemption)}</td>
+      <td className={`${td} ${strong ? "font-semibold" : ""}`}><Drill href={open(c.gross, ENTRY_GROSS, product, asset)} title="Open client-wise">{money(c.gross)}</Drill></td>
+      <td className={`${td} ${strong ? "font-semibold" : ""}`}><Drill href={open(c.redemption, ENTRY_REDEMPTION, product, asset)} title="Open client-wise">{money(c.redemption)}</Drill></td>
       <td className={`${td} ${strong ? "font-semibold" : ""} ${c.net < 0 ? "text-rose-700" : ""}`}>{money(c.net)}</td>
       <td className={td}>{c.redeemingClients ? formatCount(c.redeemingClients) : "—"}</td>
     </>
@@ -108,12 +119,12 @@ async function businessEntries(tx: Tx, ctx: WidgetCtx) {
                 <Fragment key={p.key}>
                   <tr>
                     <td className="px-3 py-2 font-medium">{p.label}</td>
-                    {cells(p.total, true)}
+                    {cells(p.total, true, p.key)}
                   </tr>
                   {p.rows.length > 1 && p.rows.map((r) => (
                     <tr key={`${p.key}-${r.key}`} className="text-muted-foreground">
                       <td className="px-3 py-1.5 pl-7">{r.label}</td>
-                      {cells(r)}
+                      {cells(r, false, p.key, r.key)}
                     </tr>
                   ))}
                 </Fragment>
@@ -140,12 +151,14 @@ async function businessEntries(tx: Tx, ctx: WidgetCtx) {
 async function sipFlow(tx: Tx, ctx: WidgetCtx) {
   const e = await getEntrySipFlow(tx, ctx.scope, ctx.period);
   if (!e.everRecorded) return { body: null };
+  const detail = (await loadTenantLicense(ctx.tenantId, ctx.session.roles)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  const open = (n: number, txn: readonly string[]) => (detail && n ? clientwiseEntriesHref(ctx, { txn: [...txn] }) ?? undefined : undefined);
   return {
     body: (
       <div className="space-y-3">
         <div className="grid grid-cols-3 gap-2.5">
-          <Tile label={`Gross SIP added · ${formatCount(e.addedCount)}`} value={formatMoney(e.added)} />
-          <Tile label={`SIP stopped · ${formatCount(e.stoppedCount)}`} value={formatMoney(e.stopped)} tone={e.stopped > e.added ? "warning" : null} />
+          <Tile label={`Gross SIP added · ${formatCount(e.addedCount)}`} value={formatMoney(e.added)} href={open(e.addedCount, ENTRY_SIP_ADD)} />
+          <Tile label={`SIP stopped · ${formatCount(e.stoppedCount)}`} value={formatMoney(e.stopped)} tone={e.stopped > e.added ? "warning" : null} href={open(e.stoppedCount, ["sip_stop"])} />
           <Tile label="Net SIP" value={`${e.net < 0 ? "−" : ""}${formatMoney(Math.abs(e.net))}`} tone={e.net < 0 ? "danger" : null} />
         </div>
       </div>

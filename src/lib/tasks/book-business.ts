@@ -18,6 +18,7 @@ import { insertBusinessEntry } from "@/lib/business/create-entry";
 import { istToday } from "@/lib/dashboard/ops/params";
 import { REQUEST_TYPE_BY_KEY, type RequestRow } from "./request-types";
 import type { RequestLine } from "./request-lines";
+import type { TableLine } from "./request-table-rules";
 
 /** Roles that may book business (the Business entries API's own rule). */
 const BOOK_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
@@ -146,6 +147,7 @@ export async function bookBusinessFromLines(
           units: r.units ?? null,
           frequency: recurring ? (r.frequency ?? "monthly") : "one_time",
           sipDate: recurring && r.sipDay ? r.sipDay : null,
+          sipStartDate: txnType === "sip" ? (r as TableLine).startDate ?? null : null,
           fromSchemeCode: r.fromSchemeCode ?? null,
           fromSchemeName: r.fromSchemeName ?? null,
           folioNo: r.folio ?? null,

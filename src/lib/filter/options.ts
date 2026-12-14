@@ -134,13 +134,26 @@ export async function loadAdvancedFilterOptions(
     }
   }
   const queries: SQL[] = parts.length ? [sql.join(parts, sql` UNION ALL `)] : [];
-  if (textFields.length) {
-    const values = sql.join(textFields.map((f) => sql`(${f.key}::text, (${sql.raw(onHost(f))})::text)`), sql`, `);
+  // One GROUPING SETS pass per 30 fields (GROUPING() takes at most 31): each set groups one field,
+  // and GROUPING()'s bitmask says which. A row per (field, value) through VALUES then DISTINCT made
+  // 3.2 million rows at 400k transactions and took 2.3 s of the Transactions page; this is 0.6 s.
+  for (let i = 0; i < textFields.length; i += 30) {
+    const chunk = textFields.slice(i, i + 30);
+    const n = chunk.length;
+    const exprs = chunk.map((f) => sql.raw(`(${onHost(f)})::text`));
+    const all = (1 << n) - 1;
+    const masks = chunk.map((_, k) => all - (1 << (n - 1 - k)));
+    const which = sql.join(chunk.map((f, k) => sql`WHEN ${masks[k]} THEN ${f.key}::text`), sql` `);
+    // The value is picked by the same mask, never COALESCE'd: an expression that is constant for
+    // the set (a CASE over nothing grouped) is not nulled in the other sets, and leaked into them.
+    const value = sql.join(chunk.map((_, k) => sql`WHEN ${masks[k]} THEN ${exprs[k]}`), sql` `);
     queries.push(sql`(SELECT f, v, btrim(v) AS l FROM (
-        SELECT d.f, d.v, row_number() OVER (PARTITION BY d.f ORDER BY btrim(d.v)) AS rn
-          FROM (SELECT DISTINCT x.f, x.v
-                  FROM ${from} CROSS JOIN LATERAL (VALUES ${values}) AS x(f, v)
-                 WHERE ${where} AND btrim(COALESCE(x.v, '')) <> '') d
+        SELECT g.f, g.v, row_number() OVER (PARTITION BY g.f ORDER BY btrim(g.v)) AS rn
+          FROM (SELECT CASE GROUPING(${sql.join(exprs, sql`, `)}) ${which} END AS f,
+                       CASE GROUPING(${sql.join(exprs, sql`, `)}) ${value} END AS v
+                  FROM ${from} WHERE ${where}
+                 GROUP BY GROUPING SETS (${sql.join(exprs.map((e) => sql`(${e})`), sql`, `)})) g
+         WHERE btrim(COALESCE(g.v, '')) <> ''
       ) ranked WHERE rn <= ${MAX_OPTIONS + 1})`);
   }
 

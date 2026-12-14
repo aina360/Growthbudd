@@ -39,3 +39,49 @@ describe("Opportunities comes with Clients", () => {
     expect(isGatableNav("/dashboard/opportunities")).toBe(false);
   });
 });
+
+describe("Blueprints is a Sidebar Access item", () => {
+  it("is gatable, and its settings pages follow it", () => {
+    expect(isGatableNav("/dashboard/settings/blueprints")).toBe(true);
+    expect(gatedNavKeyForPath("/dashboard/settings/blueprints")).toBe("/dashboard/settings/blueprints");
+    expect(gatedNavKeyForPath("/dashboard/settings/blueprints/0b1c")).toBe("/dashboard/settings/blueprints");
+  });
+
+  it("is hidden from a firm whose explicit list does not name it, and shown when it does", () => {
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors"], enabledModules: [] })).not.toContain("/dashboard/settings/blueprints");
+    expect(
+      tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors", "/dashboard/settings/blueprints"], enabledModules: [] })
+    ).toContain("/dashboard/settings/blueprints");
+  });
+
+  it("does not take the rest of Settings with it", () => {
+    expect(gatedNavKeyForPath("/dashboard/settings")).toBeNull();
+    expect(gatedNavKeyForPath("/dashboard/settings/firm-profile")).toBeNull();
+  });
+});
+
+describe("AINA Academy is a Sidebar Access item", () => {
+  it("is gatable, and its sub-pages follow it", () => {
+    expect(isGatableNav("/dashboard/academy")).toBe(true);
+    expect(gatedNavKeyForPath("/dashboard/academy")).toBe("/dashboard/academy");
+    expect(gatedNavKeyForPath("/dashboard/academy/team")).toBe("/dashboard/academy");
+    expect(gatedNavKeyForPath("/dashboard/academy/sales/intro")).toBe("/dashboard/academy");
+  });
+
+  it("is hidden from a firm whose explicit list does not name it, and shown when it does", () => {
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors"], enabledModules: [] })).not.toContain("/dashboard/academy");
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/academy"], enabledModules: [] })).toContain("/dashboard/academy");
+  });
+});
+
+describe("Evaluation is a Sidebar Access item", () => {
+  it("is gatable, and its page maps to its key", () => {
+    expect(isGatableNav("/dashboard/evaluation")).toBe(true);
+    expect(gatedNavKeyForPath("/dashboard/evaluation")).toBe("/dashboard/evaluation");
+  });
+
+  it("is hidden from a firm whose explicit list does not name it, and shown when it does", () => {
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/investors"], enabledModules: [] })).not.toContain("/dashboard/evaluation");
+    expect(tenantAccessibleNavKeys({ allowedNav: ["/dashboard/evaluation"], enabledModules: [] })).toContain("/dashboard/evaluation");
+  });
+});

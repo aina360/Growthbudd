@@ -19,8 +19,8 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { schemeMaster } from "@/db/schema";
-import { isRegularGrowth, regularGrowthMasterSql, REGULAR_GROWTH_REFUSAL } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { schemeRulesMasterSql, schemeRulesRefusal } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -46,12 +46,12 @@ const Body = z.object({
 export async function GET() {
   try {
     const session = await requireSession();
-    const onlyRegularGrowth = await regularGrowthOnly(session);
+    const rules = await schemeRules(session);
     const rows = await withTenant(session.tenantId, async (tx) =>
       (await tx
         .select()
         .from(schemeMaster)
-        .where(and(eq(schemeMaster.tenantId, session.tenantId), onlyRegularGrowth ? regularGrowthMasterSql("scheme_master") : undefined))
+        .where(and(eq(schemeMaster.tenantId, session.tenantId), schemeRulesMasterSql(rules, "scheme_master")))
         .orderBy(desc(schemeMaster.updatedAt))
         .limit(500))
     );
@@ -72,8 +72,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Check the form${where}: ${first?.message ?? "invalid body"}`, issues: parse.error.issues }, { status: 400 });
     }
     const b = parse.data;
-    if ((await regularGrowthOnly(session)) && !isRegularGrowth(b)) {
-      return NextResponse.json({ error: REGULAR_GROWTH_REFUSAL }, { status: 400 });
+    const refusal = schemeRulesRefusal(await schemeRules(session), b);
+    if (refusal) {
+      return NextResponse.json({ error: refusal }, { status: 400 });
     }
     const meta = clientMetaFromHeaders(req.headers);
     const id = uuid();

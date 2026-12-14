@@ -48,12 +48,12 @@ async function main() {
 
   const firms = await withSystem(async (tx) => {
     const r = await tx.execute(sql`
-      SELECT t.id, t.name
+      SELECT t.id, t.display_name AS name
       FROM tenants t
       WHERE EXISTS (SELECT 1 FROM rta_file_imports i WHERE i.tenant_id = t.id AND i.deleted_at IS NULL
                       AND i.created_at > now() - make_interval(days => ${DAYS}::int))
          OR EXISTS (SELECT 1 FROM tenant_integrations x WHERE x.tenant_id = t.id AND x.provider = 'rta_mailback')
-      ORDER BY t.name`);
+      ORDER BY t.display_name`);
     return r.rows as Array<{ id: string; name: string }>;
   });
   console.log(`Reviewing ${firms.length} firm(s) · last ${DAYS} days · up to ${SAMPLES} refused files each\n`);

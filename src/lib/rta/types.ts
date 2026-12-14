@@ -25,6 +25,10 @@ export type RtaScheme = {
   units?: number;
   nav?: number;
   value?: number;
+  /** Parser only: the last transaction `units` includes. import.ts stores it as
+   *  the leg's `snapshotDate` (flag statementRollForward) and drops it otherwise. */
+  balanceAsOf?: string;
+  snapshotDate?: string;
   /**
    * The ARN this SLICE of the holding was transacted under (the registrar's
    * BROK_DLR_CODE / Agent Code on the row).

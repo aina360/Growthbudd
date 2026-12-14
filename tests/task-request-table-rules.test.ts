@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { POLICY_TYPES } from "@/db/schema/insurance";
-import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, oldNewLabels, redemptionRouteProblem } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksStartDate, oldNewLabels, redemptionRouteProblem } from "@/lib/tasks/request-table-rules";
 import { lineColumns } from "@/lib/tasks/request-lines";
 import { REQUEST_TYPE_BY_KEY, requestTypesFor } from "@/lib/tasks/request-types";
 
@@ -96,5 +96,11 @@ describe("the redemption route", () => {
     expect(redemptionRouteProblem({ requestKey: "redemption" }, 1)).toBe("Row 2: choose Online or Offline for the redemption.");
     expect(redemptionRouteProblem({ requestKey: "redemption", mode: "offline" }, 0)).toBeNull();
     expect(redemptionRouteProblem({ requestKey: "purchase" }, 0)).toBeNull();
+  });
+});
+
+describe("the SIP start date column", () => {
+  it("is asked of a SIP registration only", () => {
+    expect(requestTypesFor("financial").filter((r) => asksStartDate(r.key)).map((r) => r.key)).toEqual(["sip_registration"]);
   });
 });

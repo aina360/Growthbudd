@@ -40,6 +40,7 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
+import { REQUEST_TYPES } from "@/lib/tasks/request-types";
 import type { withTenant } from "@/db/client";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
@@ -170,6 +171,8 @@ export const OPS_TYPES = [
   // The New task form's non-financial requests (lib/tasks/request-types.ts).
   "non_financial", "bank_change", "contact_change", "folio_consolidation", "account_statement", "service_other",
   "mandate", "systematic_cancel", "minor_to_major", "transmission", "fatca_pan_update", "signature_update", "arn_change", "pledge",
+  // A firm's own non-financial list (ownServiceList).
+  ...REQUEST_TYPES.filter((r) => r.own).map((r) => r.key),
   // A request table of several non-financial / insurance requests (lib/tasks/request-lines).
   "multi_service",
   // Insurance requests (firms with the insuranceTasks flag) — the insurance back office's queue.
@@ -191,6 +194,13 @@ export const safeNum = (expr: SQL): SQL =>
 export const istDay = (expr: SQL): SQL => sql`(${expr} AT TIME ZONE 'Asia/Kolkata')::date`;
 
 const titleIs = (pattern: string): SQL => sql`t.title ~* ${pattern}`;
+
+// A firm's own requests (ownServiceList), by the kind of work. Written into the
+// SQL as literals (fixed keys from code): KIND_SQL is also grouped by.
+const OWN_MANDATES = ["nf_emandate_mfu", "nf_emandate_nse", "nf_physical_mandate", "nf_swapp_mandate"];
+const OWN_KYC = ["nf_kyc_kra", "nf_physical_kyc", "nf_video_kyc", "nf_ucc_iin"];
+const OWN_SERVICES = REQUEST_TYPES.filter((r) => r.own && !OWN_MANDATES.includes(r.key) && !OWN_KYC.includes(r.key)).map((r) => r.key);
+const ownKeys = (keys: string[]) => sql.raw(keys.map((k) => `'${k}'`).join(", "));
 
 /**
  * The request type, by a fixed and visible order of rules (see header). Title
@@ -218,6 +228,9 @@ export const KIND_SQL: SQL = sql`CASE
   WHEN t.type IN ('nominee_update', 'bank_change', 'contact_change', 'folio_consolidation', 'account_statement', 'service_other',
     'mandate', 'systematic_cancel', 'minor_to_major', 'transmission', 'fatca_pan_update', 'signature_update', 'arn_change', 'pledge') THEN 'service'
   WHEN t.type = 'onboarding' THEN 'kyc'
+  WHEN t.type IN (${ownKeys(OWN_MANDATES)}) THEN 'mandate'
+  WHEN t.type IN (${ownKeys(OWN_KYC)}) THEN 'kyc'
+  WHEN t.type IN (${ownKeys(OWN_SERVICES)}) THEN 'service'
   WHEN t.type IN ('multi_financial', 'multi_service') THEN 'other'
   WHEN ${titleIs("additional purchase")} THEN 'additional_purchase'
   WHEN ${titleIs("\\mnfo\\M|lumpsum|one-time purchase|\\mpurchase\\M")} THEN 'purchase'

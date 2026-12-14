@@ -22,6 +22,7 @@ import { putObject } from "@/lib/storage/s3";
 import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
 import { worksOnTask } from "@/lib/tasks/collaborators";
+import { subTaskOpensFiles } from "@/lib/tasks/sub-task-files";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,12 +41,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const canViewAll = can(session.roles, "task.view.all", session.permissions);
     const rows = await withTenant(session.tenantId, async (tx) => {
       const [t] = await tx
-        .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds })
+        .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds, meta: tasks.meta })
         .from(tasks)
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
       if (!t) return null;
-      if (!canViewAll && !ownsTask(t, session.userId)) return null;
+      if (!canViewAll && !ownsTask(t, session.userId) && !(await subTaskOpensFiles(session, t.meta))) return null;
       if (!(await taskInScope(tx, session, id))) return null;
       return tx
         .select({ a: taskAttachments, uploaderName: users.name })
@@ -86,13 +87,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const [t] = await tx
         .select({
           assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds,
-          title: tasks.title, relatedInvestorId: tasks.relatedInvestorId, subjectType: tasks.subjectType, subjectId: tasks.subjectId,
+          meta: tasks.meta, title: tasks.title, relatedInvestorId: tasks.relatedInvestorId, subjectType: tasks.subjectType, subjectId: tasks.subjectId,
         })
         .from(tasks)
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
       if (!t) return "not_found" as const;
-      if (!canEditAll && !ownsTask(t, session.userId)) return "forbidden" as const;
+      if (!canEditAll && !ownsTask(t, session.userId) && !(await subTaskOpensFiles(session, t.meta))) return "forbidden" as const;
       if (!(await taskInScope(tx, session, id))) return "not_found" as const;
 
       await putObject(storageKey, buf, file.type || "application/octet-stream");

@@ -45,7 +45,7 @@ describe("a slow or failed dropdown never takes the page down", () => {
       execute: async (q: any) => {
         const s = text(q);
         ran.push(s);
-        if (/DISTINCT/.test(s)) throw new Error("canceling statement due to statement timeout");
+        if (/DISTINCT|GROUPING SETS/.test(s)) throw new Error("canceling statement due to statement timeout");
         return { rows: [{ v: "30s" }] };
       },
     };

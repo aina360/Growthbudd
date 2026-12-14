@@ -49,3 +49,18 @@ describe("business entry SIP day", () => {
     expect(failureReason({ error: "invalid body", issues: [{ path: ["clientName"], message: "Invalid input" }] })).toBe("Client is not valid");
   });
 });
+
+describe("business entry SIP start date", () => {
+  const line = { schemeName: "X Fund", txnType: "sip" as const, amount: 5000 };
+
+  it("takes a real date, and reads a blank as none", () => {
+    expect(LineInput.parse({ ...line, sipStartDate: "2027-01-05" }).sipStartDate).toBe("2027-01-05");
+    expect(LineInput.parse({ ...line, sipStartDate: "" }).sipStartDate).toBeNull();
+    expect(LineInput.parse(line).sipStartDate).toBeUndefined();
+  });
+
+  it("refuses a date that does not exist", () => {
+    expect(LineInput.safeParse({ ...line, sipStartDate: "2027-02-30" }).success).toBe(false);
+    expect(LineInput.safeParse({ ...line, sipStartDate: "05/01/2027" }).success).toBe(false);
+  });
+});

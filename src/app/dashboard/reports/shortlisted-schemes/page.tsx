@@ -20,8 +20,8 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { amcEmpanelments, schemeMaster, users } from "@/db/schema";
 import { PrintButton } from "@/components/settings/PrintButton";
 import { formatDate } from "@/lib/format";
-import { regularGrowthMasterSql } from "@/lib/schemes/regular-growth";
-import { regularGrowthOnly } from "@/lib/schemes/regular-growth-server";
+import { schemeRulesMasterSql } from "@/lib/schemes/regular-growth";
+import { schemeRules } from "@/lib/schemes/regular-growth-server";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +60,7 @@ export default async function ShortlistedSchemesPage() {
   requireCap(session.roles, "compliance.edit", session.permissions);
   await assertActiveLicense(session.tenantId, session.roles);
 
-  const onlyRegularGrowth = await regularGrowthOnly(session);
+  const rules = await schemeRules(session);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const empanelments = await tx
@@ -92,7 +92,7 @@ export default async function ShortlistedSchemesPage() {
         and(
           eq(schemeMaster.tenantId, session.tenantId),
           eq(schemeMaster.isShortlisted, true),
-          onlyRegularGrowth ? regularGrowthMasterSql("scheme_master") : undefined
+          schemeRulesMasterSql(rules, "scheme_master")
         )
       )
       .orderBy(schemeMaster.schemeName);

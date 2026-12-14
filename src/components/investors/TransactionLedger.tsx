@@ -35,6 +35,7 @@ const TYPE_LABEL: Record<string, string> = {
   swp: "SWP",
   dividend_payout: "Dividend",
   dividend_reinvest: "Div. Reinvest",
+  opening_balance: "Opening balance",
 };
 
 const TYPE_TONE: Record<string, string> = {

@@ -8,6 +8,7 @@ import { TXN_FREQUENCIES, TXN_TYPES } from "@/db/schema/business_entries";
 import {
   FINANCIAL_REQUEST_KEYS,
   FREQUENCIES,
+  OWN_SERVICE_KEYS,
   REQUEST_TYPES,
   REQUEST_TYPE_BY_KEY,
   fieldLabel,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/tasks/request-types";
 import { FINANCIAL_TASK_TYPES } from "@/lib/dashboard/my/window";
 import { OPS_TYPES } from "@/lib/dashboard/ops/window";
+import { REQUEST_FOR, requestFor } from "@/lib/integrations/zoho/writeback/maps";
 
 describe("task request types", () => {
   it("ends every MF request, financial or not, with an RTA data check sub-task", () => {
@@ -91,5 +93,28 @@ describe("task request types", () => {
   it("offers only frequencies a Business entry line accepts", () => {
     const allowed = new Set<string>(TXN_FREQUENCIES);
     for (const [k] of FREQUENCIES) expect(allowed.has(k), k).toBe(true);
+  });
+});
+
+describe("a firm's own non-financial list (ownServiceList)", () => {
+  const own = requestTypesFor("non_financial", false, true);
+
+  it("is the 43 requests on the firm's sheet and Collect document, each once", () => {
+    expect(own).toHaveLength(44);
+    expect(new Set(own.map((r) => r.label)).size).toBe(44);
+    expect(own.every((r) => r.category === "non_financial")).toBe(true);
+    for (const r of REQUEST_TYPES.filter((x) => x.own)) expect(OWN_SERVICE_KEYS, r.key).toContain(r.key);
+  });
+
+  it("is offered to no other firm and leaves the other categories alone", () => {
+    for (const more of [false, true]) expect(requestTypesFor("non_financial", more).some((r) => r.own)).toBe(false);
+    expect(requestTypesFor("financial", false, true)).toEqual(requestTypesFor("financial"));
+  });
+
+  it("goes to Zoho as one of the firm's Request For values, for every request but Collect document", () => {
+    for (const r of own.filter((x) => x.key !== "collect_document")) {
+      const sent = requestFor({ type: r.key, title: "x", meta: { request: { lines: [{ requestKey: r.key }] } } } as never);
+      expect(REQUEST_FOR, r.key).toContain(sent);
+    }
   });
 });

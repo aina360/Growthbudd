@@ -28,6 +28,8 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { SIP_BOOK_REJECTIONS_FLAG, loadBookRejections, type BookRejection } from "@/lib/sip-rejections/book";
+import { SipBookRejections } from "@/components/sips/SipBookRejections";
 
 const SIPS_COLUMNS = [
   { key: "investor", label: "Investor", required: true },
@@ -130,6 +132,7 @@ export default async function SipsPage({
   const license = await loadTenantLicense(session.tenantId, session.roles);
   const systematicSheet = license.featureFlags?.systematicSheet === true;
   const systematicRecon = license.featureFlags?.systematicRecon === true;
+  const showRejections = license.featureFlags?.[SIP_BOOK_REJECTIONS_FLAG] === true;
   const extraOptions = sipExtraOptions((f) => isFieldAllowed(license, "investor", f));
   const extraAllowed = allowedSipExtraKeys(extraOptions);
   const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
@@ -245,8 +248,14 @@ export default async function SipsPage({
       }
     }
 
+    // Bounced instalments beside the book (flag sipBookRejections), for the clients this viewer sees.
+    const rejections: BookRejection[] = showRejections
+      ? await loadBookRejections(tx, session.tenantId, sql`${await visibleClientSql(tx, session, "i")}${seesAll ? sql`` : sql` AND i.rm_id = ${session.userId}::uuid`}`)
+      : [];
+
     return {
       recon,
+      rejections,
       extraValues,
       activeSips: Number(s.active_sips),
       activeAmount: Number(s.active_amount),
@@ -268,6 +277,9 @@ export default async function SipsPage({
     ["investor"],
     [],
   );
+  // The latest bounce of each SIP in the list.
+  const rejectionOf = new Map<string, BookRejection>();
+  for (const r of data.rejections) if (r.sipId && !rejectionOf.has(r.sipId)) rejectionOf.set(r.sipId, r);
   const extraLabel = (k: string) => extraOptions.find((o) => o.key === k.slice(EXTRA_PREFIX.length))?.label ?? k.slice(EXTRA_PREFIX.length);
   const lastKey = colOrder[colOrder.length - 1];
   // The first column keeps the table's left gutter, the last its right one.
@@ -313,6 +325,8 @@ export default async function SipsPage({
         <Stat icon={AlertTriangle} label="Stopped SIPs" value={data.stoppedAll.toLocaleString("en-IN")} hint="Every SIP the registrar shows as stopped, terminated, rejected or ended. They are not in the Active SIPs count or the Monthly SIP book." />
         <Stat icon={Calendar} label="Expiring (90 days)" value={data.expiringSoon.toLocaleString("en-IN")} hint="Active SIPs whose end date falls in the next 90 days." />
       </div>
+
+      {showRejections && <SipBookRejections rows={data.rejections} />}
 
       {data.recon && <SipReconCard recon={data.recon} book={data.activeAmount} today={today} />}
 
@@ -503,6 +517,11 @@ export default async function SipsPage({
                           title={sip.remarks}
                         >
                           {sip.remarks.split(" · ").slice(0, 2).join(" · ")}
+                        </div>
+                      )}
+                      {rejectionOf.has(sip.id) && (
+                        <div className="text-2xs mt-1 truncate text-rose-700" title={rejectionOf.get(sip.id)!.reason ?? undefined}>
+                          Rejected {formatDate(new Date(`${rejectionOf.get(sip.id)!.date}T00:00:00`))}
                         </div>
                       )}
                     </td>

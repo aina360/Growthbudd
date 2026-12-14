@@ -47,7 +47,7 @@ import {
   asksPolicyBasis, floaterValue, memberSumTotal, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis,
 } from "@/lib/insurance/policy-basis";
 import {
-  fillRelations, keepLinks, memberName, MEMBERS_FROM_CLIENTS_FLAG, placeMember, rowsToLink, unlinkedNames, usesClientMembers,
+  fillRelations, keepLinks, memberName, MEMBERS_FROM_CLIENTS_FLAG, placeMember, rowsToLink, unlinkedNames, usesClientLifeAssured, usesClientMembers,
 } from "@/lib/insurance/insured-members";
 import { MemberDetailCards } from "@/components/insurance/MemberDetailCards";
 import { MemberPickerDialog } from "@/components/insurance/MemberPickerDialog";
@@ -299,6 +299,9 @@ function NewInsuranceForm() {
   // A firm whose insured members come from the Client list (lib/insurance/insured-members.ts).
   const membersFirm = useFirmFlag(MEMBERS_FROM_CLIENTS_FLAG);
   const clientMembers = usesClientMembers(membersFirm, form.policyType);
+  // Life assured from the Client list too (same switch); the health cards stay health-only.
+  const lifeFromClients = usesClientLifeAssured(membersFirm, KIND_BY_TYPE[form.policyType] ?? "general");
+  const pickFromClients = clientMembers || lifeFromClients;
   /** The member row being chosen; index null = a new member. */
   const [picking, setPicking] = useState<{ index: number | null } | null>(null);
   /** Names a saved policy held before it was linked to clients. */
@@ -396,7 +399,7 @@ function NewInsuranceForm() {
   // family mapping and the client master. Looked up again when either changes.
   const filledRelations = useRef<Record<string, string>>({});
   const holderId = investor?.id ?? "";
-  const memberIds = clientMembers
+  const memberIds = pickFromClients
     ? rowsOf("insuredMembers").flatMap((r) => (r?.investorId ? [String(r.investorId)] : [])).join(",")
     : "";
   useEffect(() => {
@@ -701,7 +704,7 @@ function NewInsuranceForm() {
       return;
     }
     // Members only go on a policy from the Client list.
-    const unchosen = clientMembers ? rowsToLink(rowsOf("insuredMembers"), savedUnlinked.current) : [];
+    const unchosen = pickFromClients ? rowsToLink(rowsOf("insuredMembers"), savedUnlinked.current) : [];
     if (unchosen.length) {
       setErr(`Choose ${memberName(rowsOf("insuredMembers")[unchosen[0]])} from the Client list (or add them) before saving.`);
       setPicking({ index: unchosen[0] });
@@ -717,6 +720,13 @@ function NewInsuranceForm() {
       }
       // The policyholder is the client picked in section 1 — one name, not two.
       cleanDetails.holderName = investor.name;
+      // Life assured: the age saved is the one the date of birth gives today.
+      if (lifeFromClients && Array.isArray(cleanDetails.insuredMembers)) {
+        cleanDetails.insuredMembers = (cleanDetails.insuredMembers as Record<string, any>[]).map((r) => {
+          const age = ageFromDob(String(r?.dob ?? ""));
+          return age ? { ...r, age } : r;
+        });
+      }
       const payload: any = {
         investorId: investor.id,
         policyNumber: form.policyNumber || undefined,
@@ -767,10 +777,39 @@ function NewInsuranceForm() {
   const memberColumns: React.ComponentProps<typeof TableEditor>["columns"] =
     kind === "life"
       ? [
-          { key: "name", label: "Life assured" },
+          {
+            key: "name",
+            label: "Life assured",
+            ...(lifeFromClients
+              ? {
+                  width: "min-w-48",
+                  render: (r: Record<string, any>, i: number) => (
+                    <button
+                      type="button"
+                      onClick={() => setPicking({ index: i })}
+                      className="input-base text-xs py-1 text-left w-full"
+                      title="Choose from the Client list"
+                    >
+                      {memberName(r) || <span className="text-muted-foreground">Choose client…</span>}
+                      {memberName(r) && !r.investorId && (
+                        <span className="block text-2xs text-amber-700">Not linked to a client — choose</span>
+                      )}
+                    </button>
+                  ),
+                }
+              : {}),
+          },
           { key: "gender", label: "Gender", width: "w-20" },
           { key: "dob", label: "DOB", width: "w-28" },
-          { key: "age", label: "Age", width: "w-16" },
+          // Age is worked out from the date of birth, never typed.
+          {
+            key: "age",
+            label: "Age",
+            width: "w-16",
+            ...(lifeFromClients
+              ? { render: (r: Record<string, any>) => <span className="text-xs tabular-nums px-2">{ageFromDob(String(r?.dob ?? "")) || String(r?.age ?? "") || "—"}</span> }
+              : {}),
+          },
           { key: "relation", label: "Relation to policyholder", width: "w-40" },
         ]
       : kind === "travel"
@@ -1230,6 +1269,7 @@ function NewInsuranceForm() {
             columns={memberColumns}
             rows={rowsOf("insuredMembers")}
             onChange={(r) => setD("insuredMembers", r)}
+            {...(lifeFromClients ? { onAdd: () => setPicking({ index: null }), addLabel: "Add life assured" } : {})}
           />
         )}
         {clientMembers && strayCoverLines.length > 0 && (
@@ -1252,7 +1292,7 @@ function NewInsuranceForm() {
             />
           </div>
         )}
-        {clientMembers && picking && (
+        {pickFromClients && picking && (
           <MemberPickerDialog
             name={picking.index == null ? "" : memberName(rowsOf("insuredMembers")[picking.index])}
             taken={rowsOf("insuredMembers").flatMap((r, i) => (i !== picking.index && r.investorId ? [String(r.investorId)] : []))}

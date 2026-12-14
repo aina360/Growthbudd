@@ -22,6 +22,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { reconciliationExceptions, transactions } from "@/db/schema";
 import { RECON_TOLERANCE as TOLERANCE, SYNC_REFUSED, checkSyncable } from "@/lib/reconciliation/syncable";
+import { OPENING_TYPE, openingBalancesOn } from "@/lib/reconciliation/opening";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const nav = feedUnits > 0 && feedValue != null ? feedValue / feedUnits : null;
         const amount = nav != null ? Math.round(addUnits * nav * 100) / 100 : null;
         const today = new Date().toISOString().slice(0, 10);
+        const opening = await openingBalancesOn(tx, session.tenantId);
 
         const inserted = await tx
           .insert(transactions)
@@ -73,7 +75,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             folioNumber: check.folioNumber,
             schemeCode: ex.schemeCode ?? null,
             schemeName: ex.schemeName ?? null,
-            type: "purchase",
+            type: opening ? OPENING_TYPE : "purchase",
             direction: "inflow",
             status: "processed",
             units: String(addUnits) as any,
@@ -83,7 +85,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             sourceFeed: "other",
             remarks: "Reconciliation sync — opening balance from RTA/CAS feed",
             executedByUserId: session.userId,
-            dedupKey: `recon-sync:${ex.id}`,
+            dedupKey: opening ? `recon-sync:${ex.id}:${today}` : `recon-sync:${ex.id}`,
           } as any)
           .onConflictDoNothing({ target: [transactions.tenantId, transactions.dedupKey] })
           .returning({ id: transactions.id });

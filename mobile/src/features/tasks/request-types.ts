@@ -61,6 +61,8 @@ export type RequestType = {
   checklist: string[];
   /** Offered only to a firm with the moreServiceTypes flag (stored tasks still read everywhere). */
   more?: boolean;
+  /** One of a firm's own requests: offered only in its own list (ownServiceList). */
+  own?: boolean;
   /** Field labels for this request, where the generic one would mislead (an insurance policy has no folio). */
   labels?: Partial<Record<RequestField, string>>;
 };
@@ -221,6 +223,46 @@ const REQUEST_TYPE_LIST: RequestType[] = [
     checklist: [],
   },
 
+  // A firm's own non-financial requests (flag ownServiceList; We Care Freedom
+  // Wealth, 2026-12-12 — their Zoho "Request For" list, in their words).
+  { key: "nf_address_change", label: "Address Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: ["Change request signed", "Proof collected", "Submitted to the RTA", "Confirmation received"] },
+  { key: "nf_bank_details", label: "Bank Details Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: ["Change of bank form signed", "Cancelled cheque / bank proof", "Submitted to the RTA", "Confirmation received"] },
+  { key: "nf_broker_code", label: "Broker Code Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: ["Change of broker form signed", "Submitted to the AMC / RTA", "Folio mapped to our ARN"] },
+  { key: "nf_can", label: "CAN", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_cheque_revalidation", label: "Cheque Revalidation", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_complaint", label: "Complaint", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_daily_work", label: "Daily work", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_emandate_mfu", label: "E-Mandate - MFU", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_emandate_nse", label: "E-Mandate - NSE", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_email_change", label: "Email Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_file", label: "File", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_fy_cg_report", label: "FY & CG Report", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_kyc_kra", label: "KYC & KRA", category: "non_financial", fields: [], rowFields: [], own: true, checklist: ["KYC form, PAN and address proof collected", "IPV / video KYC done", "Submitted to the KRA", "KRA status verified"] },
+  { key: "nf_mf_entry_check", label: "MF Entry check (Website)", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_mobile_app", label: "Mobile Application", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_mobile_change", label: "Mobile Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_name_change", label: "Name Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_nominee_change", label: "Nominee Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: ["Nomination form signed", "ID proof of the nominee", "Submitted to the RTA", "Confirmation received"] },
+  { key: "nf_outside_investment", label: "Outside Investment Details", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_outside_redemption", label: "Outside Redemption", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_outside_stp", label: "Outside STP", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_outside_switch", label: "Outside Switch", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_outside_swp", label: "Outside SWP", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_pan_aadhaar", label: "PAN & Aadhaar Linking", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_physical_kyc", label: "Physical KYC", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_physical_mandate", label: "Physical Mandate", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_stp", label: "STP", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_swapp_mandate", label: "Swapp Mandate", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_tax_status", label: "Tax Status Change", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_unit_transfer", label: "Transfer of Unit", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_ucc_iin", label: "UCC/IIN", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_valuation_report", label: "Valuation Report", category: "non_financial", fields: ["folio"], rowFields: [], own: true, checklist: [] },
+  { key: "nf_video_kyc", label: "Video KYC", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_wealth_elite", label: "Wealth Elite/Redvision", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_website", label: "Website", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_zoho_crm", label: "Zoho CRM", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+  { key: "nf_zoho_entry", label: "Zoho Entry", category: "non_financial", fields: [], rowFields: [], own: true, checklist: [] },
+
   // ── Insurance (firms with the insuranceTasks flag) ──
   // The work Investment Options' team logged in Zoho's IO Task (Task Type: GI
   // Insurance – New Business / Renewal / Financial / Non-Financial, GI Claim,
@@ -322,8 +364,27 @@ export const REDEMPTION_ROUTE_CHECKLISTS: Record<"online" | "offline", string[]>
 
 export const REQUEST_TYPE_BY_KEY: Record<string, RequestType> = Object.fromEntries(REQUEST_TYPES.map((r) => [r.key, r]));
 
-export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false) =>
-  REQUEST_TYPES.filter((r) => r.category === c && (more || !r.more));
+/** Flag `ownServiceList`: the firm's own non-financial list, in its own order. */
+export const OWN_SERVICE_LIST_FLAG = "ownServiceList";
+
+export const OWN_SERVICE_KEYS: string[] = [
+  "account_statement", "nf_address_change", "nf_bank_details", "nf_broker_code",
+  "nf_can", "nf_cheque_revalidation", "collect_document", "nf_complaint",
+  "nf_daily_work", "nf_emandate_mfu", "nf_emandate_nse", "nf_email_change",
+  "nf_file", "folio_consolidation", "nf_fy_cg_report", "nf_kyc_kra",
+  "nf_mf_entry_check", "minor_to_major", "nf_mobile_app", "nf_mobile_change",
+  "nf_name_change", "nf_nominee_change", "nominee_update", "service_other",
+  "nf_outside_investment", "nf_outside_redemption", "nf_outside_stp", "nf_outside_switch",
+  "nf_outside_swp", "nf_pan_aadhaar", "nf_physical_kyc", "nf_physical_mandate",
+  "nf_stp", "nf_swapp_mandate", "nf_tax_status", "nf_unit_transfer",
+  "transmission", "nf_ucc_iin", "nf_valuation_report", "nf_video_kyc",
+  "nf_wealth_elite", "nf_website", "nf_zoho_crm", "nf_zoho_entry",
+];
+
+export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false, ownList = false) =>
+  ownList && c === "non_financial"
+    ? OWN_SERVICE_KEYS.map((k) => REQUEST_TYPE_BY_KEY[k])
+    : REQUEST_TYPES.filter((r) => r.category === c && !r.own && (more || !r.more));
 
 /** A task whose request table (lib/tasks/request-lines) holds different
  *  requests: any row moves money → multi_financial, else multi_service. */
