@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
-import { PRODUCT_OPTIONS, type NetSalesMatrix } from "@/lib/business/net-sales-matrix";
+import type { NetSalesMatrix } from "@/lib/business/net-sales-matrix";
 import { formatDate } from "@/lib/format";
 import { TableSkeleton } from "@/components/common/Skeleton";
 
@@ -29,7 +29,7 @@ function recentMonths(count = 24) {
   return out;
 }
 
-export function NetSalesBoard() {
+export function NetSalesBoard({ products }: { products: [string, string][] }) {
   const toast = useToast();
   const months = useMemo(() => recentMonths(), []);
   const [period, setPeriod] = useState(defaultPeriod());
@@ -63,7 +63,7 @@ export function NetSalesBoard() {
         <label className="text-sm">
           <span className="block text-muted-foreground mb-1">Product</span>
           <SelectField className="w-44" value={product} onChange={(e) => setProduct(e.target.value)}>
-            {PRODUCT_OPTIONS.map(([v, l]) => (
+            {products.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>

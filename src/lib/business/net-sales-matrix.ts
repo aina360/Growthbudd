@@ -10,19 +10,6 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 
-export const PRODUCT_OPTIONS: [string, string][] = [
-  ["mutual_fund", "Mutual Fund"],
-  ["pms", "PMS"],
-  ["aif", "AIF"],
-  ["sif", "SIF"],
-  ["bond", "Bond"],
-  ["ncd", "NCD"],
-  ["p2p", "P2P"],
-  ["las", "LAS"],
-  ["other", "Other"],
-  ["__all__", "All products"],
-];
-
 const ASSET_LABEL: Record<string, string> = {
   equity: "Equity",
   debt: "Debt",

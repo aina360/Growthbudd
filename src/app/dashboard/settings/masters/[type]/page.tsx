@@ -25,6 +25,8 @@ const MASTER_TITLES: Record<string, string> = {
   income_range: "Income Ranges",
   meeting_type: "Meeting Types",
   relationship: "Family Relationships",
+  business_product_type: "Business Product Types",
+  business_platform: "Business Platforms",
 };
 
 export const dynamic = "force-dynamic";

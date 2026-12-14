@@ -48,6 +48,8 @@ export const masterValues = pgTable(
         "income_range",
         "meeting_type",
         "relationship",
+        "business_product_type",
+        "business_platform",
       ],
     }).notNull(),
     key: text("key").notNull(),

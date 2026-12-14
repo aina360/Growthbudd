@@ -1991,6 +1991,23 @@ everything in again. Instead:
   merges followed; a client outside the viewer's book has no name), and Add
   client offers Reactivate (exited), Restore (in the Trash) or Open.
 
+## Business entry dropdowns — Product type and Platform (2026-12-14)
+
+Settings → Dropdown options → **Business Product Types** and **Business Platforms** (`master_values`,
+types `business_product_type` / `business_platform`; migration 0350 seeded every firm, keeping platform
+names it had typed). Code `lib/business/dropdowns.ts` (pure) and `dropdowns-server.ts`.
+
+- A product type's KEY is stored on the entry. Built-in keys carry behaviour (scheme search, transaction
+  types, RTA check); **an added type behaves like "Other"**. Built-ins can be renamed or switched off, never
+  removed; an added one cannot be deleted while entries hold it. Show labels with `loadProductLabels`,
+  never a literal map.
+- A platform is stored by its NAME (text), so renaming or deleting one leaves saved entries as they were.
+  The form is a dropdown (no free typing); a value an entry already holds stays on offer.
+- Not following the firm's list: the MIS product groups (added types fall under Misc), the workflow-rule
+  criteria list, dashboards' own product filter and the mobile app.
+
+---
+
 ## Booked business vs the RTA
 
 Operations does the work the day an RM asks and books it as a **business

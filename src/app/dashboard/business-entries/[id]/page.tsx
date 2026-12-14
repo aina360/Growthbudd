@@ -15,11 +15,11 @@ import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { Badge } from "@/components/ui/Badge";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE } from "@/lib/business/rta-status";
 import { formatDate } from "@/lib/format";
+import { loadProductLabels } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
 
 const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
-const PRODUCT_LABEL: Record<string, string> = { mutual_fund: "Mutual Fund", pms: "PMS", aif: "AIF", sif: "SIF", bond: "Bond", ncd: "NCD", other: "Other" };
 const TXN_LABEL: Record<string, string> = { sip: "SIP", sip_topup: "SIP Top-Up", sip_stop: "SIP Stop", other: "Others", lumpsum: "Lumpsum", additional_purchase: "Add'l Purchase", switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption" };
 const STATUS_TONE: Record<string, string> = { draft: "bg-secondary text-muted-foreground", confirmed: "bg-sky-50 text-sky-700", emailed: "bg-emerald-50 text-emerald-700", cancelled: "bg-rose-50 text-rose-600" };
 
@@ -47,7 +47,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
       const [inv] = await tx.select({ email: investors.email }).from(investors).where(eq(investors.id, entry.investorId)).limit(1);
       email = inv?.email ?? null;
     }
-    return { entry, lines, rmName: rm?.name ?? null, email };
+    return { entry, lines, rmName: rm?.name ?? null, email, productLabels: await loadProductLabels(tx) };
   });
   if (!data) notFound();
 
@@ -68,7 +68,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
 <PageHeaderCard title={<>{entry.clientName}
             <span className={`chip text-2xs capitalize ${STATUS_TONE[entry.status] ?? ""}`}>{entry.status}</span></>} />
 <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mt-1">
-            <span className="inline-flex items-center gap-1"><Briefcase className="size-3.5" /> {PRODUCT_LABEL[entry.productType] ?? entry.productType}</span>
+            <span className="inline-flex items-center gap-1"><Briefcase className="size-3.5" /> {data.productLabels[entry.productType] ?? entry.productType}</span>
             <span className="inline-flex items-center gap-1"><Calendar className="size-3.5" /> {dateStr}</span>
             {data.rmName && <span className="inline-flex items-center gap-1"><User className="size-3.5" /> {data.rmName}</span>}
             {entry.platform && <span>Platform: {entry.platform}</span>}

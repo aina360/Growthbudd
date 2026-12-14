@@ -14,7 +14,8 @@ import { formatINR } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
 import { BusinessEntriesTable } from "@/components/business-entries/BusinessEntriesTable";
-import { PRODUCT_TYPES, BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
+import { BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
+import { loadProductLabels } from "@/lib/business/dropdowns-server";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
@@ -28,9 +29,6 @@ export const dynamic = "force-dynamic";
 
 const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 
-const PRODUCT_LABEL: Record<string, string> = {
-  mutual_fund: "Mutual Fund", pms: "PMS", aif: "AIF", sif: "SIF", bond: "Bond", ncd: "NCD", other: "Other",
-};
 function fyStartISO(now = new Date()): string {
   const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1; // FY = Apr–Mar
   return `${y}-04-01`;
@@ -69,7 +67,7 @@ export default async function BusinessEntriesPage({
   // number of catalog-field conditions, AND/OR'd together.
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
-  const { rows, kpi, rms, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
+  const { rows, kpi, rms, advancedOptions, productLabels } = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [eq(businessEntries.tenantId, session.tenantId)];
     if (!seesAll) conds.push(eq(businessEntries.rmId, session.userId));
     // Viewer scope: their own bookings, or entries on clients they may see.
@@ -133,7 +131,10 @@ export default async function BusinessEntriesPage({
       tx, "business_entry", "business_entries",
       sql`business_entries.tenant_id = ${session.tenantId}::uuid${seesAll ? sql`` : sql` AND business_entries.rm_id = ${session.userId}::uuid`} AND ${viewScope}`,
     );
-    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions };
+    const productLabels = await loadProductLabels(tx);
+    // The firm's own names (and added types) in the Product condition too.
+    const withNames = { ...advancedOptions, product_type: Object.entries(productLabels).map(([value, label]) => ({ value, label })) };
+    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels };
   });
 
   const rmOptions = rms.map((r) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -179,7 +180,7 @@ export default async function BusinessEntriesPage({
           { type: "search", key: "q", placeholder: "Search by client or AMC…" },
           ...(detail ? [dateRangeFilter("bd", "Business date")] : []),
           { type: "multi", key: "status", label: "Status", options: BUSINESS_ENTRY_STATUSES.map((s) => ({ value: s, label: s })) },
-          { type: "multi", key: "productType", label: "Product", options: PRODUCT_TYPES.map((p) => ({ value: p, label: PRODUCT_LABEL[p] ?? p })) },
+          { type: "multi", key: "productType", label: "Product", options: Object.entries(productLabels).map(([value, label]) => ({ value, label })) },
           ...(rmOptions.length && !detail ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmOptions }] : []),
           { type: "multi", key: "rta", label: "RTA", options: RTA_LINE_STATUSES.map((s) => ({ value: s, label: RTA_STATUS_LABEL[s] })) },
         ]}
@@ -195,7 +196,7 @@ export default async function BusinessEntriesPage({
         </div>
       ) : (
         <div className="card-surface">
-          <BusinessEntriesTable rows={rows as any} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
+          <BusinessEntriesTable rows={rows as any} productLabels={productLabels} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
         </div>
       )}
     </div>

@@ -35,6 +35,8 @@ export function renderBusinessEmail(input: {
   clientName: string;
   firmName: string;
   productType: string;
+  /** The firm's name for the product type. */
+  productLabel?: string | null;
   businessDate: string;
   total: string | number;
   lines: EmailLine[];
@@ -42,7 +44,8 @@ export function renderBusinessEmail(input: {
   logoUrl?: string | null;
 }): { subject: string; text: string; html: string } {
   const dateStr = new Date(input.businessDate).toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" });
-  const product = PRODUCT_LABEL[input.productType] ?? "Investment";
+  // "Other" reads better to a client as "Investment".
+  const product = (input.productType === "other" ? null : input.productLabel) || (PRODUCT_LABEL[input.productType] ?? "Investment");
   const subject = `${product} confirmation — ${dateStr}`;
 
   const rows = input.lines

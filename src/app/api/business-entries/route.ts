@@ -16,6 +16,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, investors, users } from "@/db/schema";
 import { EntryInput } from "@/lib/business/entry-input";
+import { assertProductType } from "@/lib/business/dropdowns-server";
 import { insertBusinessEntry } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
@@ -83,6 +84,7 @@ export async function POST(req: NextRequest) {
     const meta = clientMetaFromHeaders(req.headers);
 
     const outcome = await withTenant(session.tenantId, async (tx) => {
+      await assertProductType(tx, b.productType);
       if (b.investorId) {
         const [inv] = await tx
           .select({ id: investors.id })

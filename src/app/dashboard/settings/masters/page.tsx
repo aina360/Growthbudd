@@ -18,6 +18,8 @@ const MASTER_TYPES = [
   { type: "income_range", label: "Income Ranges", desc: "Used in client profiling + segmentation." },
   { type: "meeting_type", label: "Meeting Types", desc: "Portfolio review / Goal review / etc." },
   { type: "relationship", label: "Family Relationships", desc: "Used in family mapping module." },
+  { type: "business_product_type", label: "Business Product Types", desc: "The Product type list on a business entry." },
+  { type: "business_platform", label: "Business Platforms", desc: "The Platform list on a business entry." },
 ];
 
 export const dynamic = "force-dynamic";

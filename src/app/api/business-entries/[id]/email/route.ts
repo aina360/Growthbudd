@@ -17,6 +17,7 @@ import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { loadTenant, getConsent } from "@/lib/comms/pipeline";
 import { renderBusinessEmail } from "@/lib/business/email";
+import { loadProductLabels } from "@/lib/business/dropdowns-server";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { onEntryCounted } from "@/lib/business/create-entry";
 
@@ -86,6 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           firmName: firm?.displayName ?? firm?.legalName ?? "Your advisor",
           firmLogoUrl: firm?.logoUrl ?? null,
           firmArn: firm?.arn ?? null,
+          productLabel: (await loadProductLabels(tx))[entry.productType] ?? null,
           sender,
         };
       });
@@ -114,6 +116,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         clientName: ctx.entry.clientName,
         firmName: ctx.firmName,
         productType: ctx.entry.productType,
+        productLabel: ctx.productLabel,
         businessDate: String(ctx.entry.businessDate),
         total: ctx.entry.totalAmount,
         lines: ctx.lines.map((l) => ({ schemeName: l.schemeName, txnType: l.txnType, amount: l.amount, frequency: l.frequency, fromSchemeName: l.fromSchemeName })),

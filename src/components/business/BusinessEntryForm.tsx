@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, Loader2, Search, Save } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
+import { platformOptions, productOptions, type DropdownRow } from "@/lib/business/dropdowns";
 import { DateField } from "@/components/ui/DateField";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { useToast } from "@/components/ui/Toast";
@@ -18,10 +19,6 @@ import { classifyAssetClass } from "@/lib/business/asset-class";
 import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
-
-const PRODUCT_OPTS: [string, string][] = [
-  ["mutual_fund", "Mutual Fund"], ["direct_equity", "Direct Equity / Demat"], ["pms", "PMS"], ["aif", "AIF"], ["sif", "SIF"], ["bond", "Bond"], ["ncd", "NCD"], ["p2p", "P2P"], ["las", "LAS"], ["other", "Other"],
-];
 
 /**
  * Per-product-type behaviour for each Schemes line. Only Mutual Fund uses the
@@ -69,7 +66,8 @@ const PRODUCT_CONFIG: Record<string, ProductConfig> = {
   other: { schemeLabel: "Item", schemePlaceholder: "Product / item name…", catalog: false,
     txnTypes: ["lumpsum", "additional_purchase", "sip", "sip_topup", "sip_stop", "redemption", "other"] },
 };
-const productCfg = (pt: string): ProductConfig => PRODUCT_CONFIG[pt] ?? PRODUCT_CONFIG.mutual_fund;
+// A type the firm added itself behaves like "Other".
+const productCfg = (pt: string): ProductConfig => PRODUCT_CONFIG[pt] ?? PRODUCT_CONFIG.other;
 const TXN_OPTS: [string, string][] = [
   ["lumpsum", "Lumpsum"], ["additional_purchase", "Additional Purchase"], ["sip", "SIP"],
   ["sip_topup", "SIP Top-Up"], ["sip_stop", "SIP Stop"], ["other", "Others"],
@@ -146,6 +144,7 @@ export function BusinessEntryForm({
   currentUserId,
   prefillClient,
   zohoTypes = false,
+  dropdowns,
 }: {
   initial?: InitialEntry;
   initialLines?: InitialLine[];
@@ -155,6 +154,8 @@ export function BusinessEntryForm({
   prefillClient?: { id: string; name: string };
   /** The firm has the "zohoImport" flag: offer Zoho's own types in the picklist. */
   zohoTypes?: boolean;
+  /** The firm's Product type and Platform lists (Settings → Dropdown options). */
+  dropdowns: { products: DropdownRow[]; platforms: DropdownRow[] };
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -203,6 +204,9 @@ export function BusinessEntryForm({
   );
 
   const cfg = productCfg(productType);
+  // What the entry already holds stays on offer, listed or not.
+  const products = productOptions(dropdowns.products, initial?.productType);
+  const platforms = platformOptions(dropdowns.platforms, initial?.platform);
 
   function patchLine(i: number, p: Partial<Line>) {
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...p } : l)));
@@ -315,23 +319,15 @@ export function BusinessEntryForm({
         <div>
           <Label>Product type</Label>
           <SelectField value={productType} onChange={(e) => changeProduct(e.target.value)} className="w-full">
-            {PRODUCT_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {products.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </SelectField>
         </div>
         <div>
           <Label>Platform</Label>
-          <input
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
-            list="be-platforms"
-            placeholder="NJ, Motilal, Piper Serica…"
-            className="w-full rounded-md border border-border px-2 py-2 text-sm focus:outline-none focus:border-brand-cyan"
-          />
-          <datalist id="be-platforms">
-            {[...(physicalOn ? ["CAMS", "KFintech", "NSE", "AMC"] : []), "Physical", "NJ", "Motilal Oswal", "Piper Serica", "Anand Rathi", "Phillip Capital", "Advisorkhoj", "AK Capital", "Omni Science", "BSE Star MF", "MFU"].map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
+          <SelectField value={platform} onChange={(e) => setPlatform(e.target.value)} className="w-full" searchable searchPlaceholder="Search platforms…">
+            <option value="">Not set</option>
+            {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
+          </SelectField>
         </div>
         {isPhysical && (
           <>

@@ -10,6 +10,7 @@ import { can } from "@/lib/auth/rbac";
 import { isClientVisible } from "@/lib/transactions/client-scope";
 import { BusinessEntryForm } from "@/components/business/BusinessEntryForm";
 import { zohoImportEnabled } from "@/lib/imports/zoho/access";
+import { loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,7 @@ export default async function EditBusinessEntryPage({ params }: { params: Promis
       .where(eq(businessEntryLines.entryId, id))
       .orderBy(asc(businessEntryLines.sortOrder));
     const r = await tx.execute(sql`SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' ORDER BY name ASC`);
-    return { entry, lines, members: (r.rows as any[]).map((m) => ({ id: String(m.id), name: m.name ?? "—" })) };
+    return { entry, lines, members: (r.rows as any[]).map((m) => ({ id: String(m.id), name: m.name ?? "—" })), dropdowns: await loadBusinessDropdowns(tx) };
   });
   if (!data) notFound();
 
@@ -64,6 +65,7 @@ export default async function EditBusinessEntryPage({ params }: { params: Promis
         }}
         initialLines={data.lines}
         members={data.members}
+        dropdowns={data.dropdowns}
         currentUserId={session.userId}
         zohoTypes={await zohoImportEnabled(session.tenantId, session.roles)}
       />

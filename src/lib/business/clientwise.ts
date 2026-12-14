@@ -10,7 +10,7 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
-import { PRODUCT_TYPES, BUSINESS_ENTRY_STATUSES, TXN_TYPES } from "@/db/schema/business_entries";
+import { BUSINESS_ENTRY_STATUSES, TXN_TYPES } from "@/db/schema/business_entries";
 import { ASSET_CLASSES } from "@/db/schema/business_entries";
 
 export const CLIENTWISE_FLAG = "businessEntriesDetail";
@@ -46,7 +46,8 @@ export function parseClientwise(sp: Record<string, string | undefined>, dflt: { 
   return {
     from, to,
     types: within(sp.txn, TXN_TYPES),
-    products: within(sp.product, PRODUCT_TYPES),
+    // Type keys, built in or added by the firm.
+    products: csv(sp.product).filter((x) => /^[a-z0-9_]{1,80}$/.test(x)),
     assets: within(sp.asset, ASSET_CLASSES),
     statuses: within(sp.status, BUSINESS_ENTRY_STATUSES),
     rmIds: csv(sp.rm).filter((x) => UUID.test(x)),

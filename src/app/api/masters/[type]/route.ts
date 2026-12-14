@@ -18,6 +18,8 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { masterValues } from "@/db/schema";
 import { categoryCode } from "@/lib/investors/client-categories";
 import { clientsInCategory, loadCategoryRows } from "@/lib/investors/client-categories-server";
+import { PLATFORM_MASTER, PRODUCT_TYPE_MASTER, isBuiltInProduct, isBusinessMaster, productLabels, slugKey } from "@/lib/business/dropdowns";
+import { entriesWithProduct, loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,20 @@ async function nextCategoryOrder(tx: Parameters<Parameters<typeof withTenant>[1]
   const rows = await loadCategoryRows(tx);
   return rows.reduce((m, r) => Math.max(m, r.sortOrder ?? 0), 0) + 1;
 }
+
+/** The names and keys a Business Entry dropdown already uses. */
+async function businessTaken(tx: Parameters<Parameters<typeof withTenant>[1]>[0], type: string) {
+  const { products, platforms } = await loadBusinessDropdowns(tx);
+  const rows = type === PRODUCT_TYPE_MASTER ? products : platforms;
+  // A product type's list includes the built-ins even where no row is saved.
+  const names: Record<string, string> = type === PRODUCT_TYPE_MASTER ? productLabels(rows) : Object.fromEntries(rows.map((r) => [r.key, r.label]));
+  return { rows, names, last: rows.reduce((m, r) => Math.max(m, r.sortOrder ?? 0), 0) };
+}
+
+const nameTaken = (names: Record<string, string>, label: string, ownKey?: string | null) =>
+  Object.entries(names).some(([k, l]) => k !== ownKey && l.trim().toLowerCase() === label.toLowerCase());
+
+const BAD_NAME = "Give it a name of up to 80 characters.";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ type: string }> }) {
   const { type } = await params;
@@ -65,6 +81,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ typ
       if (!code) return NextResponse.json({ error: "Give the category a short code of letters or digits (up to 6), such as E." }, { status: 400 });
       raw.key = code.toLowerCase(); // validated by Body below, stored upper case
     }
+    let businessOrder: number | undefined;
+    if (isBusinessMaster(type)) {
+      const label = typeof raw?.label === "string" ? raw.label.trim() : "";
+      if (!label || label.length > 80) return NextResponse.json({ error: BAD_NAME }, { status: 400 });
+      const { names, last } = await withTenant(session.tenantId, (tx) => businessTaken(tx, type));
+      if (nameTaken(names, label)) return NextResponse.json({ error: `"${label}" is already in the list.` }, { status: 409 });
+      // The firm types only the name; the key is made from it.
+      const base = slugKey(label) || `v_${Date.now().toString(36)}`;
+      let key = base;
+      for (let n = 2; names[key] !== undefined; n++) key = `${base.slice(0, 76)}_${n}`;
+      raw.label = label;
+      raw.key = key;
+      businessOrder = last + 1;
+    }
     const parse = Body.safeParse(raw);
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
 
@@ -77,7 +107,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ typ
         key: type === "client_category" ? parse.data.key.toUpperCase() : parse.data.key,
         label: type === "client_category" ? parse.data.label.trim() : parse.data.label,
         description: parse.data.description,
-        sortOrder: parse.data.sortOrder ?? (type === "client_category" ? await nextCategoryOrder(tx) : 0),
+        sortOrder: parse.data.sortOrder ?? (type === "client_category" ? await nextCategoryOrder(tx) : (businessOrder ?? 0)),
         meta: parse.data.meta as any,
         isActive: parse.data.isActive ?? true,
         isSystemDefault: false,
@@ -108,6 +138,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ty
         if (label.length > 40) return NextResponse.json({ error: "Keep the name to 40 characters." }, { status: 400 });
         body.label = label;
       }
+    }
+    if (isBusinessMaster(type) && body.label !== undefined) {
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      if (!label || label.length > 80) return NextResponse.json({ error: BAD_NAME }, { status: 400 });
+      const { names } = await withTenant(session.tenantId, (tx) => businessTaken(tx, type));
+      if (nameTaken(names, label, key)) return NextResponse.json({ error: `"${label}" is already in the list.` }, { status: 409 });
+      body.label = label;
     }
     await withTenant(session.tenantId, async (tx) => {
       await tx
@@ -159,6 +196,25 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ t
       if (used > 0) {
         return NextResponse.json({ error: `${used.toLocaleString("en-IN")} ${used === 1 ? "client is" : "clients are"} in this category. Move them to another category first, or switch it off instead.` }, { status: 409 });
       }
+      return NextResponse.json({ ok: true });
+    }
+    if (isBusinessMaster(type)) {
+      const scope = and(eq(masterValues.tenantId, session.tenantId), eq(masterValues.masterType, type as any), eq(masterValues.key, key));
+      const refused = await withTenant(session.tenantId, async (tx) => {
+        if (type === PLATFORM_MASTER) {
+          // Entries keep the name as text, so a platform can simply go.
+          if ((await loadBusinessDropdowns(tx)).platforms.length <= 1) return "Keep at least one platform, or switch it off instead.";
+          await tx.delete(masterValues).where(scope);
+        } else if (isBuiltInProduct(key)) {
+          await tx.update(masterValues).set({ isActive: false, updatedAt: new Date() } as any).where(scope);
+        } else {
+          const n = await entriesWithProduct(tx, key);
+          if (n > 0) return `${n.toLocaleString("en-IN")} business ${n === 1 ? "entry is" : "entries are"} filed under this type. Switch it off instead.`;
+          await tx.delete(masterValues).where(scope);
+        }
+        return null;
+      });
+      if (refused) return NextResponse.json({ error: refused }, { status: 409 });
       return NextResponse.json({ ok: true });
     }
     await withTenant(session.tenantId, async (tx) => {
