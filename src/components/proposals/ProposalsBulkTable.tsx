@@ -2,8 +2,8 @@
 
 /**
  * ProposalsBulkTable — the proposals list rendered through the generic BulkTable
- * so rows can be selected and bulk-deleted (select-all → Delete → clear). Per-row
- * edit/cancel stays available via RowActions. Each column keeps its `data-col`
+ * so rows can be selected and bulk-deleted (select-all → Delete → clear). Each
+ * row has edit, cancel (kept as Rejected) and delete (removed for good). Each column keeps its `data-col`
  * so <ColumnManager moduleKey="proposals"> still shows/hides columns.
  *
  * A draft or sent proposal past its valid-till date reads Expired (the page
@@ -209,7 +209,17 @@ export function ProposalsBulkTable({
     {
       key: "actions", colKey: "actions", header: "", thClass: "px-4 py-2", tdClass: "px-4 py-3 text-right",
       render: (p) => (
-        <RowActions inline deleteIcon={Ban} editHref={`/dashboard/proposals/${p.id}`} deleteUrl={`/api/proposals/${p.id}`} itemLabel="proposal" itemName={p.proposal_number} verb="Cancel" />
+        <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap" data-no-row-nav>
+          <RowActions inline deleteIcon={Ban} editHref={`/dashboard/proposals/${p.id}`} deleteUrl={`/api/proposals/${p.id}`} itemLabel="proposal" itemName={p.proposal_number} verb="Cancel" />
+          <RowActions
+            inline
+            permanent
+            deleteUrl={`/api/proposals/${p.id}?mode=delete`}
+            itemLabel="proposal"
+            itemName={p.proposal_number}
+            confirmNote="Its earlier versions, the client's link, any acceptance record and its open follow-up tasks go with it."
+          />
+        </div>
       ),
     },
   ];

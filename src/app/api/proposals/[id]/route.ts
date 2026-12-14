@@ -3,7 +3,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  * Single-proposal endpoints.
  *   GET    /api/proposals/[id]
  *   PATCH  /api/proposals/[id]
- *   DELETE /api/proposals/[id]   (soft = status='rejected', rejection_reason='deleted')
+ *   DELETE /api/proposals/[id]   (cancel: status='rejected', rejection_reason='deleted')
+ *   DELETE /api/proposals/[id]?mode=delete   (removed for good — lib/proposals/purge.ts)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -19,6 +20,7 @@ import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
 import { proposalOwnerId } from "@/lib/proposals/public-link";
 import { loadViewableProposal } from "@/lib/proposals/access";
+import { purgeProposal } from "@/lib/proposals/purge";
 
 /**
  * Fields that ARE the proposal's content. Once it has been sent these are
@@ -238,6 +240,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       // own unless they see all, and its client / lead / family in scope.
       const before = await loadViewableProposal(tx, session, id);
       if (!before) return false;
+      if (req.nextUrl.searchParams.get("mode") === "delete") {
+        await purgeProposal(tx, session, id, clientMeta);
+        return true;
+      }
       await tx
         .update(proposals)
         .set({
