@@ -318,7 +318,7 @@ export function BusinessEntryForm({
             className="w-full rounded-md border border-border px-2 py-2 text-sm focus:outline-none focus:border-brand-cyan"
           />
           <datalist id="be-platforms">
-            {[...(physicalOn ? ["CAMS", "KFintech", "NSE", "AMC", "Physical"] : []), "NJ", "Motilal Oswal", "Piper Serica", "Anand Rathi", "Phillip Capital", "Advisorkhoj", "AK Capital", "Omni Science", "BSE Star MF", "MFU"].map((p) => (
+            {[...(physicalOn ? ["CAMS", "KFintech", "NSE", "AMC"] : []), "Physical", "NJ", "Motilal Oswal", "Piper Serica", "Anand Rathi", "Phillip Capital", "Advisorkhoj", "AK Capital", "Omni Science", "BSE Star MF", "MFU"].map((p) => (
               <option key={p} value={p} />
             ))}
           </datalist>
