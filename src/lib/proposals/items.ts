@@ -38,6 +38,31 @@ export function itemKindLabel(item: ProposalLineItem | any): string {
   return { insurance: "Insurance", pms: "PMS", aif: "AIF", other: "Other" }[item?.kind as string] ?? "Other";
 }
 
+/** A line with no scheme picked, or no name typed. */
+export function isUnnamed(item: ProposalLineItem | any): boolean {
+  return itemName(item) === "Recommendation";
+}
+
+const MISSING_NAME: Record<string, string> = {
+  mf: "has no scheme selected. Pick one from the list",
+  insurance: "has no policy name. Type one",
+  pms: "has no strategy name. Type one",
+  aif: "has no fund name. Type one",
+  other: "has no product name. Type one",
+};
+
+/** Says WHICH lines have no name, by their number on the Recommend step; null when all have one. */
+export function unnamedLinesMessage(items: Array<ProposalLineItem | any>): string | null {
+  const bad = items.map((it, i) => ({ it, n: i + 1 })).filter(({ it }) => isUnnamed(it));
+  if (!bad.length) return null;
+  if (bad.length === 1) {
+    const { it, n } = bad[0];
+    return `Line ${n} (${itemKindLabel(it)}) ${MISSING_NAME[it?.kind as string] ?? MISSING_NAME.other}, or remove the line.`;
+  }
+  const names = bad.map(({ it, n }) => `${n} (${itemKindLabel(it)})`);
+  return `Lines ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} have no scheme or product name. Fill them in, or remove them.`;
+}
+
 /** Money going in each month (SIP), or null. */
 export function itemMonthly(item: ProposalLineItem | any): number | null {
   return recommendationType(item) === "sip" ? num(item.monthlyAmount) : null;

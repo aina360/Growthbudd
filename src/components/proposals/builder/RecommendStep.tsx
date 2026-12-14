@@ -23,7 +23,7 @@ import { SelectField } from "@/components/ui/SelectField";
 import type { ProposalLineItem, RecommendationType } from "@/db/schema/proposals";
 import type { ProposalSnapshot } from "@/lib/proposals/snapshot";
 import { equityAfter, lineFit } from "@/lib/proposals/fit";
-import { itemKindLabel, recommendationType, totals } from "@/lib/proposals/items";
+import { isUnnamed, itemKindLabel, recommendationType, totals } from "@/lib/proposals/items";
 import { riskometerLevel } from "@/lib/mf/scheme-risk";
 import { INSURERS } from "@/lib/insurance/insurers";
 
@@ -53,11 +53,14 @@ export function RecommendStep({
   setItems,
   snapshot,
   locked,
+  flagUnnamed,
 }: {
   items: Item[];
   setItems: (next: Item[]) => void;
   snapshot: ProposalSnapshot | null;
   locked?: boolean;
+  /** Mark the lines that have no scheme or name. */
+  flagUnnamed?: boolean;
 }) {
   const profile = snapshot?.risk.category ?? null;
   const t = useMemo(() => totals(items), [items]);
@@ -88,10 +91,12 @@ export function RecommendStep({
         <ul className="space-y-3">
           {items.map((it, i) => {
             const fit = lineFit(it, profile);
+            const unnamed = flagUnnamed && isUnnamed(it);
             return (
-              <li key={i} className="rounded-xl border border-border/70 bg-background p-4">
+              <li key={i} className={`rounded-xl border p-4 ${unnamed ? "border-destructive bg-destructive/5" : "border-border/70 bg-background"}`}>
                 <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
                   <div className="flex items-center gap-2">
+                    <span className="text-2xs font-medium text-muted-foreground tabular-nums">Line {i + 1}</span>
                     <Badge tone="accent" raw>{itemKindLabel(it)}</Badge>
                     {it.kind === "mf" &&
                       (fit.status === "fits" ? (
@@ -106,6 +111,11 @@ export function RecommendStep({
                     </button>
                   )}
                 </div>
+                {unnamed && (
+                  <p className="text-xs font-medium text-destructive mb-2">
+                    {it.kind === "mf" ? "No scheme selected. Pick one from the list, or remove this line." : "This line has no name. Type one, or remove this line."}
+                  </p>
+                )}
                 <fieldset disabled={locked} className="contents">
                   {it.kind === "mf" && <MFRow item={it} onPatch={(p) => patch(i, p)} goals={goals} />}
                   {it.kind === "insurance" && <InsRow item={it} onPatch={(p) => patch(i, p)} />}
