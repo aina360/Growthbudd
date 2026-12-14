@@ -91,11 +91,12 @@ export function maskAccount(s?: string): string | undefined {
   return v.length <= 4 ? v : `••••${v.slice(-4)}`;
 }
 
+/** A nominee's share: a percentage, or nothing when the file's figure cannot be one. */
 export function pct(s?: string): number | undefined {
   const v = (s ?? "").trim();
   if (!v) return undefined;
   const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
+  return n >= 0 && n <= 100 ? n : undefined;
 }
 
 export function parseKfintechFolioMaster(rows: string[][]): {

@@ -546,7 +546,7 @@ export function mapKycFieldsToInvestorUpdate(
     if (dob) e.dob = dob;
     if (alloc) {
       const n = parseFloat(alloc);
-      if (!isNaN(n)) e.sharePct = n;
+      if (n >= 0 && n <= 100) e.sharePct = n;
     }
     built.push(e);
   }
