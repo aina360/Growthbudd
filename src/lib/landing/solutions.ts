@@ -30,15 +30,16 @@ export const SOLUTION_PAGES: SolutionPage[] = [
   {
     slug: "crm-for-mutual-fund-distributors",
     navLabel: "CRM for Mutual Fund Distributors",
-    title: "CRM for Mutual Fund Distributors in India | MFD CRM Software — AINA CRM",
+    title: "CRM for MFD in India | CRM for Mutual Fund Distributors — AINA CRM",
     description:
-      "AINA CRM is a CRM built for Mutual Fund Distributors (MFDs) in India: lead management, client and family records, SIP tracking, review meetings, team tasks and business dashboards in one place.",
-    keywords: ["CRM for mutual fund distributors", "MFD CRM", "mutual fund distributor CRM", "CRM for MFD", "CRM software for MFD in India"],
-    kicker: "MFD CRM software",
-    h1: "CRM for Mutual Fund Distributors, built around the MFD day",
+      "AINA CRM is a CRM for MFDs (Mutual Fund Distributors) in India: leads, client and family records, CAMS and KFintech imports, SIP tracking, review meetings, team tasks and dashboards in one place.",
+    keywords: ["CRM for MFD", "CRM for MFDs", "CRM for mutual fund distributors", "MFD CRM", "mutual fund distributor CRM", "CRM software for MFD in India", "best CRM for MFD"],
+    kicker: "CRM for MFD",
+    h1: "CRM for MFDs, built around the mutual fund distributor's day",
     intro: [
+      "AINA CRM is a CRM for MFDs (Mutual Fund Distributors) in India. It keeps leads, clients and their families, CAMS and KFintech data, SIPs, review meetings, service requests and team tasks in one system, so every follow-up has an owner and a date.",
       "Most CRMs are built for a sales pipeline: contact, deal, closed. A mutual fund distributor's work does not stop at the sale. A client's SIPs need watching, their family needs reviewing, their requests need servicing — for years.",
-      "AINA CRM is a CRM for Mutual Fund Distributors that follows the whole relationship: from the first enquiry, through onboarding and SIPs, to every review meeting and service request after it — with each follow-up assigned to a person and a date.",
+      "AINA CRM follows that whole relationship: from the first enquiry, through onboarding and SIPs, to every review meeting and service request after it.",
     ],
     sections: [
       {
@@ -52,8 +53,20 @@ export const SOLUTION_PAGES: SolutionPage[] = [
         bullets: ["Client 360 summary on every record", "Family mapping — change the family's RM once and every member follows", "The right fields for each client type: individual, minor, HUF, NRI, company, trust"],
       },
       {
+        h2: "CAMS and KFintech data, matched to the right client",
+        body: "Upload your RTA files and AINA CRM builds folios, transactions and SIPs, matched to clients by PAN. A client you already have is updated, not duplicated, and AUM is valued from daily NAVs.",
+      },
+      {
+        h2: "SIP tracking and SIP rejection follow-up",
+        body: "See the live SIP book, SIPs added and stopped, and every SIP rejection that needs a call — each one with a follow-up task on the client.",
+      },
+      {
         h2: "Reviews, meetings and tasks your team cannot forget",
         body: "Schedule client reviews, record attendees, and turn every action item into a task with an owner and a due date. Overdue work is visible to the people who supervise it.",
+      },
+      {
+        h2: "WhatsApp, email and SMS with compliance checks",
+        body: "Every message passes the same compliance check before it is sent — ARN and EUIN, disclaimers, return-related language, consent and opt-out — and the result is recorded, which also helps when the AMFI DDQ comes round.",
       },
       {
         h2: "Dashboards for every role",
@@ -62,8 +75,16 @@ export const SOLUTION_PAGES: SolutionPage[] = [
     ],
     faqs: [
       {
+        q: "What is a CRM for MFDs?",
+        a: "A CRM for MFDs is software that helps a Mutual Fund Distributor manage leads, clients and families, SIPs, review meetings, service requests and team follow-ups in one place. Unlike a generic sales CRM, it works with mutual fund data such as CAMS and KFintech folios, transactions and SIPs.",
+      },
+      {
         q: "What is the best CRM for mutual fund distributors?",
         a: "The best CRM for an MFD is one built around mutual fund work — RTA data from CAMS and KFintech, SIPs, families, client reviews and compliance — rather than a generic sales pipeline. AINA CRM is built specifically for Indian Mutual Fund Distributors.",
+      },
+      {
+        q: "How is an MFD CRM different from back-office software?",
+        a: "Back-office software focuses on portfolios, transactions and reports. A CRM for MFDs adds the work your team does with clients: leads, follow-ups, reviews, service requests and tasks. AINA CRM keeps both together: the CAMS and KFintech data, and the daily client work.",
       },
       {
         q: "Can I import my existing clients into the CRM?",
@@ -72,6 +93,14 @@ export const SOLUTION_PAGES: SolutionPage[] = [
       {
         q: "Can each relationship manager see only their own clients?",
         a: "Yes. Access is set per person: the whole firm, one branch, a team, or only their own clients. Dashboards, lists and exports follow the same rule.",
+      },
+      {
+        q: "Does AINA CRM place mutual fund transactions?",
+        a: "No. AINA CRM is a practice-management, analytics and communication platform. Transactions are placed on your usual platforms, and AINA CRM tracks them through to the RTA.",
+      },
+      {
+        q: "How much does AINA CRM cost?",
+        a: "AINA CRM is priced on your AUM plus a yearly fee per user. You can see your price in a minute on the pricing page, and start with a 6-month commitment or a year.",
       },
     ],
   },
