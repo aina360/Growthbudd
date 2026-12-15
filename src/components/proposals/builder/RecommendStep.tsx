@@ -62,7 +62,7 @@ export function RecommendStep({
   /** Mark the lines that have no scheme or name. */
   flagUnnamed?: boolean;
 }) {
-  const profile = snapshot?.risk.category ?? null;
+  const profile = snapshot?.risk.ruleProfile ?? snapshot?.risk.category ?? null;
   const t = useMemo(() => totals(items), [items]);
   const eq = useMemo(() => equityAfter(items, snapshot), [items, snapshot]);
   const goals = snapshot?.goals.map((g) => g.name) ?? [];

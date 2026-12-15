@@ -134,7 +134,7 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
     if (suitabilityNote.trim()) return;
     const draft = draftSuitabilityNote({
       clientName: recipient?.name ?? "",
-      riskProfile: snapshot?.risk.status === "Completed" ? snapshot.risk.category : null,
+      riskProfile: snapshot?.risk.status === "Completed" ? (snapshot.risk.ruleProfile ?? snapshot.risk.category) : null,
       goals: snapshot?.goals ?? [],
       items,
     });
@@ -440,7 +440,7 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
             title={`Recommendations (${items.length})`}
             subtitle={
               snapshot?.risk.category
-                ? `Checked against a ${PROFILE_LABEL[snapshot.risk.category] ?? snapshot.risk.category} risk profile as you add them.`
+                ? `Checked against a ${snapshot.risk.bandLabel ?? PROFILE_LABEL[snapshot.risk.category] ?? snapshot.risk.category} risk profile as you add them.`
                 : "No risk profile on file, so fit can't be checked yet."
             }
           />
