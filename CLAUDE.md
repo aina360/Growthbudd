@@ -1991,6 +1991,16 @@ everything in again. Instead:
   merges followed; a client outside the viewer's book has no name), and Add
   client offers Reactivate (exited), Restore (in the Trash) or Open.
 
+## Business Entries on the client page (2026-12-15)
+
+Client page → Portfolio, beside SIPs: a **Business Entries** card (`ClientBusinessEntries.tsx`, rows from
+`loadClientBusinessEntries`, `lib/business/client-entries.ts`) listing every entry booked for the client, newest first
+(draft and cancelled included, marked by status), each linking to its entry page. One button per TYPE OF TRANSACTION its
+lines hold (SIP, Lumpsum, Switch … or the firm's own line label) with the number of entries, plus All
+(`lib/investors/business-entry-types.ts`, pure and tested): an entry with several line types counts under each, so the buttons can
+add up to more than All. Shown to the roles that work Business Entries; an RM without firm-wide view sees only their own bookings,
+as on the Business Entries list. Capped at 200 entries.
+
 ## Business entry dropdowns — Product type and Platform (2026-12-14)
 
 Settings → Dropdown options → **Business Product Types** and **Business Platforms** (`master_values`,
