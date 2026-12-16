@@ -992,6 +992,12 @@ request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a sear
 `own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
 their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
 
+**The client's own schemes** (2026-12-16, every firm): a Redemption or Additional purchase row lists the schemes the row's
+member holds, SIP modification / SIP stop their running SIPs, SIP rejection follow-up their open rejections — each with its
+folio, which fills the Folio box (`lib/tasks/held-schemes`, `GET /api/investors/[id]/held-schemes`, `HeldSchemeCell`). The
+Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
+the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
+
 ## Redemption task — Online / Offline (one firm only)
 
 2026-11-02, Nimesh C Shah. Tenant feature flag `redemptionOnlineOffline`
@@ -1958,6 +1964,11 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
   same way (`lib/families/shared-details.ts`, 2026-10-13; see "Client types").
 - Do not put Category, Relationship Manager, Review frequency or First
   meeting date back on the create form.
+
+**One relationship list** (2026-12-16, migration 0361): Settings → Dropdown options → Family Relationships edits
+`family_relationship_types`, the list every family picker reads (`lib/families/relationship-master`), and the app's
+config feed sends the same one. The `master_values` rows of type `relationship` are no longer read. Self / Head stays;
+a firm's own relationship is deleted only when no client holds it.
 
 ## Client types — the client master follows the type
 

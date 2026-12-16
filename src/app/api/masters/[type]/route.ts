@@ -21,6 +21,9 @@ import { categoryCode } from "@/lib/investors/client-categories";
 import { clientsInCategory, loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { PLATFORM_MASTER, PRODUCT_TYPE_MASTER, isBuiltInProduct, isBusinessMaster, productLabels, slugKey } from "@/lib/business/dropdowns";
 import { entriesWithProduct, loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
+import {
+  RELATIONSHIP_MASTER, addRelationship, changeRelationship, relationshipMasterValues, removeRelationship,
+} from "@/lib/families/relationship-master";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +61,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ typ
   try {
     const session = await requireSession();
     const rows = await withTenant(session.tenantId, async (tx) => {
+      if (type === RELATIONSHIP_MASTER) return relationshipMasterValues(tx, session.tenantId);
       return tx
         .select()
         .from(masterValues)
@@ -99,6 +103,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ typ
     const parse = Body.safeParse(raw);
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
 
+    // Family relationships live in the list the Families module reads.
+    if (type === RELATIONSHIP_MASTER) {
+      const refused = await withTenant(session.tenantId, (tx) => addRelationship(tx, session.tenantId, parse.data.key, parse.data.label));
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
+      return NextResponse.json({ ok: true }, { status: 201 });
+    }
+
     const id = uuid();
     await withTenant(session.tenantId, async (tx) => {
       await tx.insert(masterValues).values({
@@ -132,6 +143,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ty
     const session = await requireSession();
     requireCap(session.roles, "settings.masters", session.permissions);
     const body = await req.json().catch(() => ({}));
+    if (type === RELATIONSHIP_MASTER) {
+      const refused = await withTenant(session.tenantId, (tx) => changeRelationship(tx, session.tenantId, key, body));
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
+      return NextResponse.json({ ok: true });
+    }
     if (type === "client_category") {
       if (body.label !== undefined) {
         const label = typeof body.label === "string" ? body.label.trim() : "";
@@ -180,6 +196,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ t
   try {
     const session = await requireSession();
     requireCap(session.roles, "settings.masters", session.permissions);
+    if (type === RELATIONSHIP_MASTER) {
+      const refused = await withTenant(session.tenantId, (tx) =>
+        removeRelationship(tx, session.tenantId, key, () => requireRecordDelete(session)));
+      if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
+      return NextResponse.json({ ok: true });
+    }
     if (type === "client_category") {
       // Deleted for good, but only when no client holds it: a client's category is the
       // code, so deleting a used one would leave them with a grade nobody can pick.

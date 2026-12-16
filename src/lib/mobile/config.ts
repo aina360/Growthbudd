@@ -29,6 +29,7 @@ import { ALL_NAV_ITEMS, isGatableNav, tenantAccessibleNavKeys } from "@/config/n
 import {
   MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, requestTypesFor, type RequestType,
 } from "@/lib/tasks/request-types";
+import { loadRelationshipTypes } from "@/lib/families/master";
 
 /** The master lists the app's forms draw from. */
 export const APP_MASTER_TYPES = [
@@ -86,6 +87,8 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
     // A blank label is kept: a client category with no name reads "Category X".
     (masters[r.type] ??= []).push({ key: r.key, label: r.label ?? "" });
   }
+  // Family relationships are the list the Families module reads, not a master table.
+  masters.relationship = (await loadRelationshipTypes(tx, session.tenantId)).map(({ key, label }) => ({ key, label }));
 
   const defs = await tx
     .select()
