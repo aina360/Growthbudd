@@ -2,6 +2,7 @@
 
 /** The FD detail page's actions: edit, renew, mark matured, close early, cancel, delete. */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -14,6 +15,7 @@ import { notify } from "@/components/ui/Toast";
 export function FdActions({ id, status, investorId }: { id: string; status: string; investorId: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
+  const canDelete = useCanDelete();
 
   async function patch(next: string, ok: string) {
     setBusy(next);
@@ -91,8 +93,10 @@ export function FdActions({ id, status, investorId }: { id: string; status: stri
       {status === "applied" && (
         <Button variant="ghost" loading={busy === "cancelled"} icon={<XCircle className="size-4" />} onClick={cancel}>Cancel</Button>
       )}
-      <Button variant="ghost" className="text-destructive" aria-label="Delete FD" loading={busy === "delete"}
-        icon={<Trash2 className="size-4" />} onClick={remove} />
+      {canDelete && (
+        <Button variant="ghost" className="text-destructive" aria-label="Delete FD" loading={busy === "delete"}
+          icon={<Trash2 className="size-4" />} onClick={remove} />
+      )}
     </>
   );
 }

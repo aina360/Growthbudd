@@ -72,6 +72,9 @@ export const ROLE_LABELS: Record<string, string> = {
  * Keep this list flat. New caps → add the key, then the role row in MATRIX.
  */
 export type Capability =
+  // Deleting records, in every module. Needed ON TOP OF the module's own
+  // permission (lib/auth/record-delete.ts says where it is enforced).
+  | "records.delete"
   // Investor data
   | "investor.view.all"
   | "investor.view.assigned"
@@ -205,6 +208,10 @@ export type Capability =
  * `owner` is granted everything via the special case in `can()`.
  */
 const MATRIX: Record<Capability, Role[]> = {
+  // Every working role, so nobody lost a delete they had when this arrived; the
+  // owner takes it away per person under Customize Access Permissions.
+  "records.delete": ["rm", "back_office", "ops", "marketing", "compliance", "branch_head", "team_member", "insurance_team", "service_team"],
+
   // Investor data — back_office sees all, RM sees assigned, marketing blocked.
   "investor.view.all": ["compliance", "back_office", "ops", "service_team"],
   "investor.view.assigned": ["rm", "branch_head", "insurance_team"],

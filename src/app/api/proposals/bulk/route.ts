@@ -15,6 +15,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { proposalScopeSql } from "@/lib/proposals/access";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -32,6 +33,7 @@ const Body = z.object({
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
+    requireRecordDelete(session);
     requireCap(session.roles, "proposal.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parsed = Body.safeParse(await req.json().catch(() => ({})));

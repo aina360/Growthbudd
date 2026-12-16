@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { handleApiError } from "@/lib/api/error-handler";
@@ -18,6 +19,7 @@ const Body = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), action:
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
+    requireRecordDelete(session);
     requireCap(session.roles, "insurance.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parsed = Body.safeParse(await req.json().catch(() => ({})));

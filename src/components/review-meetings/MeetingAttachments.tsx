@@ -10,6 +10,7 @@
  * Downloads go through the secure DownloadButton (no /api/ route in an href).
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useRef, useState } from "react";
 import { Download, FileText, Link2, Loader2, Plus, Trash2, Upload } from "lucide-react";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
@@ -35,6 +36,7 @@ export function MeetingAttachments({
   onChange: (next: MeetingAttachment[]) => void;
 }) {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -128,16 +130,18 @@ export function MeetingAttachments({
                 >
                   <Download className="size-3.5" />
                 </DownloadButton>
-                <button
-                  type="button"
-                  onClick={() => removeFile(a.fileId!)}
-                  disabled={removing === a.fileId}
-                  className={buttonClass("ghost", "icon", "hover:text-rose-600")}
-                  aria-label={`Remove ${a.name}`}
-                  title="Remove file"
-                >
-                  {removing === a.fileId ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => removeFile(a.fileId!)}
+                    disabled={removing === a.fileId}
+                    className={buttonClass("ghost", "icon", "hover:text-rose-600")}
+                    aria-label={`Remove ${a.name}`}
+                    title="Remove file"
+                  >
+                    {removing === a.fileId ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                  </button>
+                )}
               </li>
             ) : (
               <li key={`link-${i}`} className="flex items-center gap-2">

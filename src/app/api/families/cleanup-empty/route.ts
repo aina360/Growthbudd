@@ -22,6 +22,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { requireAny, can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { familyScopeSql } from "@/lib/families/access";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
     await assertActiveLicense(session.tenantId, session.roles);
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
+    if (!parsed.data.dryRun) requireRecordDelete(session);
     // Someone who does not see the whole firm cleans up only their own families.
     const seesAll = can(rolesWithoutSharedBook(session.roles), "investor.view.all", session.permissions);
     const meta = clientMetaFromHeaders(req.headers);

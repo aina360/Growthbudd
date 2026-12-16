@@ -11,6 +11,7 @@
  * DownloadButton / a presigned URL — no /api/ route in an href.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, Eye, FileText, Loader2, Paperclip, Presentation, Trash2, Upload } from "lucide-react";
@@ -42,6 +43,7 @@ export function LeadAttachments({ leadId, leadName }: { leadId: string; leadName
   const [busy, setBusy] = useState<string | null>(null);
   const [viewer, setViewer] = useState<ViewerDoc | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const canDelete = useCanDelete();
 
   const load = useCallback(async () => {
     try {
@@ -218,9 +220,11 @@ export function LeadAttachments({ leadId, leadName }: { leadId: string; leadName
                           <button type="button" onClick={() => download(d)} className={buttonClass("ghost", "icon")} title="Download" aria-label={`Download ${d.name}`}>
                             <Download className="size-3.5" />
                           </button>
-                          <button type="button" onClick={() => remove(d)} className={buttonClass("ghost", "icon", "hover:text-destructive")} title="Remove" aria-label={`Remove ${d.name}`}>
-                            <Trash2 className="size-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button type="button" onClick={() => remove(d)} className={buttonClass("ghost", "icon", "hover:text-destructive")} title="Remove" aria-label={`Remove ${d.name}`}>
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
                         </div>
                       )}
                     </li>

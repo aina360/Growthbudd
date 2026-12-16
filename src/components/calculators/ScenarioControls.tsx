@@ -18,6 +18,7 @@
  * presenting.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState } from "react";
 import { Save, FolderOpen, Trash2, Loader2, X } from "lucide-react";
 import { useToast } from "../ui/Toast";
@@ -112,6 +113,7 @@ export function ScenarioControls({
   containerRef: React.RefObject<HTMLElement | null>;
 }) {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState<Scenario[]>([]);
@@ -210,9 +212,11 @@ export function ScenarioControls({
                       {new Date(s.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
                     </span>
                   </button>
-                  <button onClick={() => remove(s.id)} aria-label="Delete scenario" className="text-muted-foreground hover:text-rose-600">
-                    <Trash2 className="size-3.5" />
-                  </button>
+                  {canDelete && (
+                    <button onClick={() => remove(s.id)} aria-label="Delete scenario" className="text-muted-foreground hover:text-rose-600">
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -5,6 +5,7 @@
  * the team is progressing.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useState } from "react";
 import { Loader2, Plus, Trash2, GraduationCap, ListChecks, HelpCircle, Users } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
@@ -17,6 +18,7 @@ const ROLES = ["rm", "branch_head", "back_office", "ops", "marketing", "complian
 
 export function InductionManager({ moduleOptions }: { moduleOptions: { href: string; label: string; group: string }[] }) {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -222,13 +224,15 @@ export function InductionManager({ moduleOptions }: { moduleOptions: { href: str
                 Issue a confirmation letter on pass
               </label>
               <div className="sm:col-span-2 flex justify-between items-center">
-                <button
-                  type="button"
-                  onClick={() => remove("track", track.id)}
-                  className="text-xs text-rose-600 hover:underline inline-flex items-center gap-1"
-                >
-                  <Trash2 className="size-3.5" /> Delete track
-                </button>
+                {canDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => remove("track", track.id)}
+                    className="text-xs text-rose-600 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="size-3.5" /> Delete track
+                  </button>
+                ) : <span />}
                 <button className="btn-primary text-xs" disabled={busy}>Save track</button>
               </div>
             </form>
@@ -267,9 +271,11 @@ export function InductionManager({ moduleOptions }: { moduleOptions: { href: str
                       {(l.unlocksModules ?? []).length ? ` · unlocks ${l.unlocksModules.length} module(s)` : ""}
                     </div>
                   </div>
-                  <button onClick={() => remove("lesson", l.id)} className="text-rose-600 shrink-0">
-                    <Trash2 className="size-4" />
-                  </button>
+                  {canDelete && (
+                    <button onClick={() => remove("lesson", l.id)} className="text-rose-600 shrink-0">
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </div>
               ))}
 
@@ -365,9 +371,11 @@ export function InductionManager({ moduleOptions }: { moduleOptions: { href: str
                       {(q.correctKeys ?? []).join(", ")}
                     </div>
                   </div>
-                  <button onClick={() => remove("question", q.id)} className="text-rose-600 shrink-0">
-                    <Trash2 className="size-4" />
-                  </button>
+                  {canDelete && (
+                    <button onClick={() => remove("question", q.id)} className="text-rose-600 shrink-0">
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </div>
               ))}
 

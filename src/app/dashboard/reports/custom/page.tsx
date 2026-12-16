@@ -6,6 +6,7 @@
  * Recently deleted (restore for 30 days), then the custom folders.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { useEffect, useMemo, useState } from "react";
 import { notify } from "@/components/ui/Toast";
@@ -94,6 +95,8 @@ export default function CustomReportsPage() {
   useEffect(() => {
     fetch("/api/imports/zoho/contacts").then((r) => r.json()).then((j) => setSimple(!!j?.enabled)).catch(() => {});
   }, []);
+
+  const canDelete = useCanDelete();
 
   async function load() {
     setLoading(true);
@@ -311,7 +314,7 @@ export default function CustomReportsPage() {
                             {isBin ? (
                               <>
                                 <button onClick={() => restoreReport(r)} className="btn-icon inline-grid" aria-label="Restore" title="Restore"><RotateCcw className="size-3.5" /></button>
-                                <button onClick={() => erase(r)} className="btn-icon inline-grid hover:text-destructive" aria-label="Delete forever" title="Delete forever"><Trash2 className="size-3.5" /></button>
+                                {canDelete && <button onClick={() => erase(r)} className="btn-icon inline-grid hover:text-destructive" aria-label="Delete forever" title="Delete forever"><Trash2 className="size-3.5" /></button>}
                               </>
                             ) : (
                               <>
@@ -319,7 +322,7 @@ export default function CustomReportsPage() {
                                 {r.isMine && (
                                   <Link href={`/dashboard/reports/custom/new?edit=${r.id}`} className="btn-icon inline-grid" aria-label="Edit" title="Edit"><Pencil className="size-3.5" /></Link>
                                 )}
-                                {r.isMine && (
+                                {r.isMine && canDelete && (
                                   <button onClick={() => del(r)} className="btn-icon inline-grid hover:text-destructive" aria-label="Delete" title="Delete"><Trash2 className="size-3.5" /></button>
                                 )}
                               </>
@@ -366,6 +369,7 @@ function SimpleList({
   onErase: (r: Report) => void;
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const sections: Array<{ label: string | null; rows: Report[] }> = grouped
     ? [...AREAS.map((a) => a.label), "Other"]
         .map((label, i) => ({
@@ -421,7 +425,7 @@ function SimpleList({
                   {isBin ? (
                     <>
                       <button onClick={() => onRestore(r)} className="btn-icon" aria-label="Restore" title="Restore"><RotateCcw className="size-3.5" /></button>
-                      <button onClick={() => onErase(r)} className="btn-icon hover:text-destructive" aria-label="Delete forever" title="Delete forever"><Trash2 className="size-3.5" /></button>
+                      {canDelete && <button onClick={() => onErase(r)} className="btn-icon hover:text-destructive" aria-label="Delete forever" title="Delete forever"><Trash2 className="size-3.5" /></button>}
                     </>
                   ) : (
                     <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100">
@@ -429,7 +433,7 @@ function SimpleList({
                       {r.isMine && (
                         <Link href={`/dashboard/reports/custom/new?edit=${r.id}`} className="btn-icon" aria-label="Edit" title="Edit"><Pencil className="size-3.5" /></Link>
                       )}
-                      {r.isMine && (
+                      {r.isMine && canDelete && (
                         <button onClick={() => onDelete(r)} className="btn-icon hover:text-destructive" aria-label="Delete" title="Delete"><Trash2 className="size-3.5" /></button>
                       )}
                     </div>

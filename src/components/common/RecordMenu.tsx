@@ -69,5 +69,5 @@ export function RecordMenu({ children, label = "More" }: { children: React.React
 
 /** A hairline between groups of rows — actions, tools, then the destructive one. */
 export function RecordMenuSeparator() {
-  return <div role="separator" className="my-1 h-px shrink-0 bg-border" />;
+  return <div role="separator" className="my-1 h-px shrink-0 bg-border last:hidden" />;
 }

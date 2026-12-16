@@ -14,6 +14,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { masterValues } from "@/db/schema";
 import { categoryCode } from "@/lib/investors/client-categories";
@@ -184,6 +185,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ t
       // code, so deleting a used one would leave them with a grade nobody can pick.
       const code = categoryCode(key);
       if (!code) return NextResponse.json({ error: "Unknown category." }, { status: 400 });
+      requireRecordDelete(session);
       const used = await withTenant(session.tenantId, async (tx) => {
         if ((await loadCategoryRows(tx)).length <= 1) return -1;
         const n = await clientsInCategory(tx, code);
@@ -203,11 +205,13 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ t
       const refused = await withTenant(session.tenantId, async (tx) => {
         if (type === PLATFORM_MASTER) {
           // Entries keep the name as text, so a platform can simply go.
+          requireRecordDelete(session);
           if ((await loadBusinessDropdowns(tx)).platforms.length <= 1) return "Keep at least one platform, or switch it off instead.";
           await tx.delete(masterValues).where(scope);
         } else if (isBuiltInProduct(key)) {
           await tx.update(masterValues).set({ isActive: false, updatedAt: new Date() } as any).where(scope);
         } else {
+          requireRecordDelete(session);
           const n = await entriesWithProduct(tx, key);
           if (n > 0) return `${n.toLocaleString("en-IN")} business ${n === 1 ? "entry is" : "entries are"} filed under this type. Switch it off instead.`;
           await tx.delete(masterValues).where(scope);
@@ -232,6 +236,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ t
           .set({ isActive: false, updatedAt: new Date() } as any)
           .where(scope);
       } else {
+        requireRecordDelete(session);
         await tx.delete(masterValues).where(scope);
       }
     });

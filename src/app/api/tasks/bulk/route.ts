@@ -24,6 +24,7 @@ import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
     const { ids, action, value } = parsed.data;
+    if (action === "delete") requireRecordDelete(session);
     const canEditAll = can(session.roles, "task.edit.all", session.permissions);
     const meta = clientMetaFromHeaders(req.headers);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useState } from "react";
 import { Loader2, Plus, Trash2, GitBranch } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
@@ -27,6 +28,7 @@ export default function AssignmentRulesManager({ team }: { team: TeamMember[] })
   const [rules, setRules] = useState<Rule[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const canDelete = useCanDelete();
   const [msg, setMsg] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -149,7 +151,9 @@ export default function AssignmentRulesManager({ team }: { team: TeamMember[] })
                     <button onClick={() => toggle(r)} className={`text-xs px-2 py-1 rounded-md border mr-2 ${r.is_active ? "text-emerald-700 border-emerald-200 bg-emerald-50" : "text-muted-foreground"}`}>
                       {r.is_active ? "Active" : "Paused"}
                     </button>
-                    <button onClick={() => remove(r)} className="text-muted-foreground hover:text-red-600"><Trash2 className="size-4 inline" /></button>
+                    {canDelete && (
+                      <button onClick={() => remove(r)} className="text-muted-foreground hover:text-red-600"><Trash2 className="size-4 inline" /></button>
+                    )}
                   </td>
                 </tr>
               ))}

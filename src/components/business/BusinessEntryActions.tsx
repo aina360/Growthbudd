@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 export function BusinessEntryActions({ id, status, hasEmail }: { id: string; status: string; hasEmail: boolean }) {
   const router = useRouter();
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState<"email" | "delete" | "confirm" | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
 
@@ -67,22 +69,32 @@ export function BusinessEntryActions({ id, status, hasEmail }: { id: string; sta
           {busy === "email" ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} Email client
         </button>
       )}
-      <button onClick={() => setConfirmDel(true)} disabled={busy === "delete"} className="size-9 grid place-items-center rounded-lg border border-border text-muted-foreground hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors disabled:opacity-50" title="Delete">
-        <Trash2 className="size-4" />
-      </button>
+      {canDelete && (
+        <button onClick={() => setConfirmDel(true)} disabled={busy === "delete"} className="size-9 grid place-items-center rounded-lg border border-border text-muted-foreground hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors disabled:opacity-50" title="Delete">
+          <Trash2 className="size-4" />
+        </button>
+      )}
+      {/* Without "Delete records" the entry can still be cancelled: it stays on record. */}
+      {!canDelete && status !== "cancelled" && (
+        <button onClick={() => setConfirmDel(true)} disabled={busy === "delete"} className="btn-secondary text-sm disabled:opacity-50">
+          Mark cancelled
+        </button>
+      )}
       <ConfirmDialog
         open={confirmDel}
-        title="Delete business entry?"
+        title={canDelete ? "Delete business entry?" : "Mark business entry cancelled?"}
         message={
-          status === "cancelled"
+          !canDelete
+            ? "The entry stays on record but stops counting as business."
+            : status === "cancelled"
             ? "This entry is already cancelled. Delete removes it and its scheme lines for good and cannot be undone."
             : "Mark cancelled keeps the entry on record but it stops counting as business. Delete removes it and its scheme lines for good and cannot be undone."
         }
-        confirmLabel="Delete"
+        confirmLabel={canDelete ? "Delete" : "Mark cancelled"}
         tone="danger"
         busy={busy === "delete"}
-        secondary={status === "cancelled" ? undefined : { label: "Mark cancelled", onClick: () => remove("cancel") }}
-        onConfirm={() => remove("delete")}
+        secondary={!canDelete || status === "cancelled" ? undefined : { label: "Mark cancelled", onClick: () => remove("cancel") }}
+        onConfirm={() => remove(canDelete ? "delete" : "cancel")}
         onCancel={() => setConfirmDel(false)}
       />
     </div>

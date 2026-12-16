@@ -6,6 +6,7 @@
  * the browser chrome.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Paperclip, Upload, Trash, Download } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
@@ -42,6 +43,7 @@ function fmtSize(b: number | null): string {
 
 export function TaskAttachments({ taskId }: { taskId: string }) {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -191,9 +193,11 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
                     >
                       <Download className="size-3.5" />
                     </DownloadButton>
-                    <button type="button" onClick={() => remove(a.id)} className="btn-icon text-muted-foreground hover:text-rose-600" aria-label="Delete attachment">
-                      <Trash className="size-3.5" />
-                    </button>
+                    {canDelete && (
+                      <button type="button" onClick={() => remove(a.id)} className="btn-icon text-muted-foreground hover:text-rose-600" aria-label="Delete attachment">
+                        <Trash className="size-3.5" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -217,14 +221,16 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
               >
                 <Download className="size-3.5" />
               </DownloadButton>
-              <button
-                type="button"
-                onClick={() => remove(a.id)}
-                className="p-1 rounded text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                aria-label="Delete attachment"
-              >
-                <Trash className="size-3.5" />
-              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => remove(a.id)}
+                  className="p-1 rounded text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity"
+                  aria-label="Delete attachment"
+                >
+                  <Trash className="size-3.5" />
+                </button>
+              )}
             </li>
           ))}
         </ul>

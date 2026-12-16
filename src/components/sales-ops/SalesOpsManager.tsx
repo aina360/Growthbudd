@@ -7,6 +7,7 @@
  * assignment rules.)
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, X, Save, Trash2, Users, Zap, ShieldCheck, Repeat } from "lucide-react";
@@ -56,6 +57,7 @@ export function SalesOpsManager({ users, assignment, macros, validation, cadence
 
 function RuleRow({ tab, row, users }: { tab: string; row: Row; users: User[] }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState(false);
   const nameOf = (id: string) => users.find((u) => u.id === id)?.name ?? "—";
   async function del() {
@@ -75,7 +77,7 @@ function RuleRow({ tab, row, users }: { tab: string; row: Row; users: User[] }) 
         <div className="font-medium text-sm">{row.name} {!row.is_active && <span className="chip text-2xs bg-secondary text-muted-foreground">inactive</span>}</div>
         <div className="text-2xs text-muted-foreground truncate">{detail}{tab === "validation" && row.error_message ? ` · "${row.error_message}"` : ""}</div>
       </div>
-      {tab === "assignment" && <button onClick={del} disabled={busy} className="rounded p-1.5 hover:bg-rose-50 text-rose-500" title="Delete">{busy ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}</button>}
+      {tab === "assignment" && canDelete && <button onClick={del} disabled={busy} className="rounded p-1.5 hover:bg-rose-50 text-rose-500" title="Delete">{busy ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}</button>}
     </div>
   );
 }

@@ -25,6 +25,7 @@ import {
   isAdminSurface,
   sessionCookieForPath,
 } from "@/lib/auth/jwt";
+import { RECORD_DELETE_MESSAGE, canDeleteRecords, needsRecordDelete } from "@/lib/auth/record-delete";
 
 export const config = {
   /**
@@ -334,6 +335,12 @@ export async function middleware(req: NextRequest) {
     (pathname === "/dashboard" || pathname.startsWith("/dashboard/"))
   ) {
     return tag(NextResponse.redirect(new URL("/super-admin", req.url)));
+  }
+
+  // "Delete records" (lib/auth/record-delete.ts): one permission for every
+  // module's DELETE route, so a new route cannot forget to ask.
+  if (!onAdminSurface && !session.isPlatformAdmin && needsRecordDelete(req.method, pathname, req.nextUrl.searchParams) && !canDeleteRecords(session)) {
+    return tag(NextResponse.json({ error: RECORD_DELETE_MESSAGE }, { status: 403 }));
   }
 
   // Expose the request pathname to Server Components so they can do path-aware

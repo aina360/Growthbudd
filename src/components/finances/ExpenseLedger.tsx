@@ -5,6 +5,7 @@
  * totals. Talks to /api/business-expenses.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2 } from "lucide-react";
@@ -57,6 +58,7 @@ export function ExpenseLedger({
 }) {
   const router = useRouter();
   const [rows, setRows] = useState<Expense[]>(initial);
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -284,15 +286,17 @@ export function ExpenseLedger({
                         </td>
                         <td className="py-2 text-xs text-muted-foreground">{PAID_LABEL[r.paidFrom] ?? r.paidFrom}</td>
                         <td className="py-2 text-right tabular-nums font-semibold pr-2">{formatINR(Number(r.amount))}</td>
-                        <td className="py-2 pr-4 text-right w-10">
-                          <button
-                            onClick={() => remove(r.id)}
-                            className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-rose-600 transition-opacity"
-                            title="Delete"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </td>
+                        {canDelete && (
+                          <td className="py-2 pr-4 text-right w-10">
+                            <button
+                              onClick={() => remove(r.id)}
+                              className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-rose-600 transition-opacity"
+                              title="Delete"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

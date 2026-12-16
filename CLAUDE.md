@@ -725,6 +725,21 @@ Opportunities; on for ARN-110756 by migration 0322) AND the `owner` role (`lib/o
   The headline tiles do not follow filters, as before.
 - The gate, the buttons and their links for all three modules are `lib/team-strip.ts`.
 
+## Delete records — one permission for every module (2026-12-16)
+
+`records.delete` ("Delete records (all modules)", the first group under Team Members → Customize Access Permissions) is needed
+to delete ANYTHING, on top of the module's own permission (`investor.delete`, `task.edit.*`, `insurance.write` …) — never
+instead of it. Every working role has it by default; `viewer` does not; the owner always does. Migration 0355 added it to
+every existing custom list (and signs those people in again once), so nobody lost a delete on release.
+
+- **Enforced centrally**: `src/middleware.ts` answers 403 to any `DELETE /api/...` without it, so a new DELETE route is covered
+  by doing nothing. A route that deletes no record (cancel, close, archive, terminate, unlink, disconnect, reset) goes in
+  `DELETE_EXEMPT` (`lib/auth/record-delete.ts`) with its reason, and in the list in `tests/records-delete-permission.test.ts`;
+  one that does both goes in `DELETE_ONLY_WHEN` (business entries and proposals `?mode=delete`, service requests `?permanent=1`).
+- **A delete sent as a POST** (a bulk bar's delete / purge / trash, "empty families"; master values too) must call `requireRecordDelete(session)`
+  itself; the same test checks every `bulk` route.
+- **Screens** hide the control with `useCanDelete()` (`components/common/CanDelete.tsx`). A new delete button must use it.
+
 ## Blueprints — a Sidebar Access item (2026-12-12)
 
 Aina Admin > firm > Sidebar Access has **Blueprints** (key `/dashboard/settings/blueprints`, group Clients): off for a firm

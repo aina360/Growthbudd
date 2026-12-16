@@ -5,6 +5,7 @@
  * while still on the call. Saving schedules the reminder task automatically.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useState } from "react";
 import { IndianRupee, Plus, Loader2, Trash2, BellRing, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
@@ -41,6 +42,7 @@ const inr = (n: any) => (n == null || n === "" ? "—" : "₹" + Math.round(Numb
 
 export function ExpectedInflowsCard({ investorId }: { investorId: string }) {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -206,10 +208,12 @@ export function ExpectedInflowsCard({ investorId }: { investorId: string }) {
                       <CheckCircle2 className="size-4" />
                     </button>
                   )}
-                  <button onClick={() => remove(r.id)} title="Remove"
-                    className="shrink-0 text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Trash2 className="size-4" />
-                  </button>
+                  {canDelete && (
+                    <button onClick={() => remove(r.id)} title="Remove"
+                      className="shrink-0 text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </li>
               );
             })}

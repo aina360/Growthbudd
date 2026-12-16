@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openInfoRequest } from "@/lib/tasks/info-request";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -134,6 +135,7 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const canDelete = useCanDelete();
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const selectMenuRef = useRef<HTMLDivElement>(null);
@@ -389,9 +391,11 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
             </SelectField>
           </div>
           <button onClick={() => runBulk("cancel")} disabled={bulkBusy} className="btn-ghost text-xs py-1 px-2 text-rose-600">Cancel tasks</button>
-          <button onClick={() => setConfirmBulkDelete(true)} disabled={bulkBusy} className="text-xs py-1 px-2.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 font-medium">
-            <Trash2 className="size-3.5" /> Delete
-          </button>
+          {canDelete && (
+            <button onClick={() => setConfirmBulkDelete(true)} disabled={bulkBusy} className="text-xs py-1 px-2.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 font-medium">
+              <Trash2 className="size-3.5" /> Delete
+            </button>
+          )}
           {bulkBusy && <Loader2 className="size-3.5 animate-spin text-brand-cyan" />}
           <button onClick={() => setSelected(new Set())} className="ml-auto text-muted-foreground hover:underline">Clear</button>
         </div>

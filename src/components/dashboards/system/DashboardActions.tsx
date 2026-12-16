@@ -7,6 +7,7 @@
  * (a role dashboard that is a full page of its own has none to copy).
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
@@ -19,7 +20,7 @@ export function DashboardActions({
   name,
   canEdit,
   canShare,
-  canDelete = canShare,
+  canDelete: mayDelete = canShare,
   canClone = true,
   isDefault,
   shares,
@@ -44,6 +45,7 @@ export function DashboardActions({
   onlyBranch: string | null;
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete() && mayDelete;
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);

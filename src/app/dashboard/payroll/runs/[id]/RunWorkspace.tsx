@@ -6,6 +6,7 @@
  * (by someone other than the preparer, unless the owner), mark paid, download.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -188,6 +189,7 @@ function Adjustments({ runId, row, onDone }: { runId: string; row: ItemRow; onDo
 
 export function RunWorkspace({ run, rows, canManage, checks }: { run: Run; rows: ItemRow[]; canManage: boolean; checks: RunChecks }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const draft = run.status === "draft" && canManage;
@@ -266,16 +268,18 @@ export function RunWorkspace({ run, rows, canManage, checks }: { run: Run; rows:
               >
                 Approve
               </Button>
-              <Button
-                variant="ghost"
-                disabled={!!busy}
-                onClick={async () => {
-                  const ok = await confirmDialog({ title: "Delete this draft?", message: "The draft and any days or adjustments entered on it are removed.", confirmLabel: "Delete", tone: "danger" });
-                  if (ok && (await act("delete", `/api/payroll/runs/${run.id}`, { method: "DELETE" }, "Draft deleted."))) router.push("/dashboard/payroll");
-                }}
-              >
-                Delete draft
-              </Button>
+              {canDelete && (
+                <Button
+                  variant="ghost"
+                  disabled={!!busy}
+                  onClick={async () => {
+                    const ok = await confirmDialog({ title: "Delete this draft?", message: "The draft and any days or adjustments entered on it are removed.", confirmLabel: "Delete", tone: "danger" });
+                    if (ok && (await act("delete", `/api/payroll/runs/${run.id}`, { method: "DELETE" }, "Draft deleted."))) router.push("/dashboard/payroll");
+                  }}
+                >
+                  Delete draft
+                </Button>
+              )}
             </>
           )}
           {run.status === "approved" && (

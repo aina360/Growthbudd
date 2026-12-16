@@ -6,6 +6,7 @@
  * page keys this component by the rows shown, so a tick never outlives its row.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useRouter } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
 import { BulkTable, type BulkColumn } from "@/components/common/BulkTable";
@@ -24,6 +25,7 @@ export function AgenciesTable({ rows, insurers, canManage, empty }: {
 }) {
   const router = useRouter();
   const toast = useToast();
+  const canDelete = useCanDelete();
 
   const remove = async (a: AgencyFormValue) => {
     const ok = await confirmDialog({
@@ -59,9 +61,11 @@ export function AgenciesTable({ rows, insurers, canManage, empty }: {
             insurers={insurers}
             trigger={<button type="button" className="btn-icon" aria-label={`Edit ${r.agencyName}`} title="Edit"><Pencil className="size-4" aria-hidden /></button>}
           />
-          <button type="button" className="btn-icon" aria-label={`Delete ${r.agencyName}`} title="Delete" onClick={() => remove(r)}>
-            <Trash2 className="size-4" aria-hidden />
-          </button>
+          {canDelete && (
+            <button type="button" className="btn-icon" aria-label={`Delete ${r.agencyName}`} title="Delete" onClick={() => remove(r)}>
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+          )}
         </div>
       ),
     }] : []),

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, X, Save, Loader2 } from "lucide-react";
@@ -23,6 +24,7 @@ export function MasterValuesEditor({
   initialValues: Value[];
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   // Read from the props, so what router.refresh() brings back shows at once.
   const values = initialValues;
   const [adding, setAdding] = useState(false);
@@ -210,12 +212,14 @@ export function MasterValuesEditor({
                 </button>
               </td>
               <td className="px-4 py-2 text-right">
-                <button
-                  onClick={() => deleteValue(v)}
-                  className="text-xs text-rose-600 hover:underline"
-                >
-                  {deletable || !v.isSystemDefault ? "Delete" : "Disable"}
-                </button>
+                {(canDelete || (!deletable && v.isSystemDefault)) && (
+                  <button
+                    onClick={() => deleteValue(v)}
+                    className="text-xs text-rose-600 hover:underline"
+                  >
+                    {deletable || !v.isSystemDefault ? "Delete" : "Disable"}
+                  </button>
+                )}
               </td>
             </tr>
           ))}

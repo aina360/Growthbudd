@@ -24,6 +24,7 @@ import { withTenant } from "@/db/client";
 import { categoryCode } from "@/lib/investors/client-categories";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { investors, users } from "@/db/schema";
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
     const { ids, action, value, scope: bodyScope } = parsed.data;
+    if (action === "delete" || action === "purge") requireRecordDelete(session);
 
     // Permanent erasure and soft-delete are far more dangerous than a re-tag, so
     // both are gated on the narrow delete capability rather than the broad

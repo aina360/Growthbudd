@@ -10,6 +10,7 @@
  * page's labelled button, which returns to the meetings list afterwards.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
@@ -30,6 +31,8 @@ export function DeleteMeetingButton({
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const canDelete = useCanDelete();
+  if (!canDelete) return null;
 
   async function doDelete() {
     setBusy(true);

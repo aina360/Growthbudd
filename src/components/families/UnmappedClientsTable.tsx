@@ -8,6 +8,7 @@
  * registrar is kept and named.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -28,8 +29,9 @@ export type UnmappedRow = {
   rmName: string | null;
 };
 
-export function UnmappedClientsTable({ rows, canMap, canDelete }: { rows: UnmappedRow[]; canMap: boolean; canDelete: boolean }) {
+export function UnmappedClientsTable({ rows, canMap, canDelete: mayDelete }: { rows: UnmappedRow[]; canMap: boolean; canDelete: boolean }) {
   const router = useRouter();
+  const canDelete = useCanDelete() && mayDelete;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 

@@ -6,6 +6,7 @@
  * was removed stays in the audit trail. Goes back to the Opportunities list afterwards.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
@@ -17,6 +18,8 @@ export function DeleteOpportunityButton({ id, label }: { id: string; label: stri
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const canDelete = useCanDelete();
+  if (!canDelete) return null;
 
   async function remove() {
     setBusy(true);
