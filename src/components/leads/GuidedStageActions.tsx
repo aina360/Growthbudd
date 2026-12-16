@@ -37,8 +37,9 @@ import {
   Loader2,
   Sparkles,
 } from "lucide-react";
-import { STAGE_ACTIONS, type StageAction, type DialogKind } from "@/lib/blueprints/stage-actions";
-import { confirmDialog } from "@/components/ui/ConfirmProvider";
+import type { StageAction, DialogKind } from "@/lib/blueprints/stage-actions";
+import { stageActionsFor, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
+import { confirmDialog, promptDialog } from "@/components/ui/ConfirmProvider";
 import { ScheduleMeetingModal } from "@/components/review-meetings/ScheduleMeetingModal";
 import { CompleteMeetingModal } from "@/components/review-meetings/CompleteMeetingModal";
 import { DateTimeField } from "@/components/ui/DateTimeField";
@@ -133,6 +134,7 @@ export function GuidedStageActions({
   investorId,
   currentStage,
   pipeline,
+  flow,
   onOpenDialog,
   onAfterAdvance,
 }: {
@@ -143,11 +145,17 @@ export function GuidedStageActions({
   /** Lead's product pipeline (mf | insurance | general). Filters product-
    *  specific actions (e.g. Won-Lead onboarding branch). */
   pipeline?: string;
+  /** The firm's journey — We Care's has its own buttons (lib/blueprints/wcfw-flow). */
+  flow?: LeadFlow;
   onOpenDialog?: (kind: DialogKind) => void;
   onAfterAdvance?: () => void;
 }) {
   const uid = useId();
   const router = useRouter();
+  // We Care calls the exchange code the IIN (NSE) / CAN (MFU).
+  const codeName = flow === "wcfw" ? "IIN / CAN" : "UCC";
+  const stepTaskTitle = (stage: string) =>
+    flow === "wcfw" && stage === "ucc_create" ? "Create the IIN (NSE) / CAN (MFU)" : TASK_ON_TRANSITION[stage]?.title ?? "";
   const [busy, setBusy] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   
@@ -190,7 +198,7 @@ export function GuidedStageActions({
   // The lead's current proposal — drives the proposal buttons at Meeting Done
   // and Proposal Sent (Create → Send → Approved). undefined = not loaded yet.
   const [leadProposal, setLeadProposal] = useState<{ id: string; number: string; status: string } | null | undefined>(undefined);
-  const usesProposal = (STAGE_ACTIONS[currentStage] ?? []).some((a) => a.behaviour.kind === "proposal");
+  const usesProposal = stageActionsFor(flow, currentStage).some((a) => a.behaviour.kind === "proposal");
   useEffect(() => {
     if (!usesProposal) return;
     let cancelled = false;
@@ -290,7 +298,7 @@ export function GuidedStageActions({
   // everyone; tagged ones (e.g. Won-Lead's "Request Documents" vs "Start
   // Insurance Onboarding") show only for their matching pipeline.
   const lp = pipeline ?? "mf";
-  const actions = (STAGE_ACTIONS[currentStage] ?? [])
+  const actions = stageActionsFor(flow, currentStage)
     .filter((a) => !a.pipelines || a.pipelines.includes(lp))
     // "View Proposal" needs a proposal to open.
     .filter((a) => !(a.behaviour.kind === "proposal" && a.behaviour.step === "open" && !leadProposal))
@@ -351,6 +359,11 @@ export function GuidedStageActions({
     }
     // accept
     if (!p) {
+      // We Care's journey needs the proposal itself: nothing to approve.
+      if (flow === "wcfw") {
+        setOutcome({ kind: "error", message: "There is no proposal on file for this lead. Create the proposal and send it to the client first." });
+        return;
+      }
       // Moved to Proposal Sent by hand, with nothing on file: the old path.
       onOpenDialog?.("won_lead_product");
       return;
@@ -365,7 +378,9 @@ export function GuidedStageActions({
     }
     const ok = await confirmDialog({
       title: `Mark proposal ${p.number} approved?`,
-      message: "The lead becomes Won and the client is sent the document checklist to start onboarding.",
+      message: flow === "wcfw"
+        ? "The client is sent the document checklist and the lead moves on to Documents."
+        : "The lead becomes Won and the client is sent the document checklist to start onboarding.",
       confirmLabel: "Yes, client approved",
     });
     if (!ok) return;
@@ -409,6 +424,40 @@ export function GuidedStageActions({
   }
 
   async function handleClick(action: StageAction) {
+    // A rejection asks why; the answer is the step's remark on the history.
+    if (action.requireReason && action.behaviour.kind === "advance_only") {
+      const why = await promptDialog({
+        title: action.label,
+        label: "Reason",
+        placeholder: "Why? e.g. name mismatch with PAN, bank signature mismatch",
+        confirmLabel: action.label,
+        multiline: true,
+        maxLength: 500,
+      });
+      if (!why || !why.trim()) return;
+      setBusy(action.key);
+      setOutcome(null);
+      try {
+        const res = await fetch(`/api/leads/${leadId}/blueprint/advance`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ toStageKey: action.targetStage, remarks: `${action.label}: ${why.trim()}` }),
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          setOutcome({ kind: "error", message: j?.error ?? "Couldn't move to this step. Please try again." });
+          return;
+        }
+        announceTask((await res.json().catch(() => ({})))?.task);
+        router.refresh();
+        window.dispatchEvent(new CustomEvent("blueprint:refresh"));
+        onAfterAdvance?.();
+        setOutcome({ kind: "advanced" });
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     if (action.behaviour.kind === "proposal") {
       await handleProposal(action, action.behaviour.step);
       return;
@@ -630,7 +679,7 @@ export function GuidedStageActions({
     // "UCC Activated" requires the UCC number — stored on the client master.
     const isUccActivated = transitioningAction.targetStage === "ucc_activated";
     if (isUccActivated && !uccNumber.trim()) {
-      setError("Please enter the UCC number.");
+      setError(`Please enter the ${codeName} number.`);
       return;
     }
 
@@ -669,7 +718,7 @@ export function GuidedStageActions({
             ? {
                 assigneeId: taskAssigneeId,
                 dueAt: taskDueAt ? new Date(taskDueAt).toISOString() : undefined,
-                title: isFreshKyc && kycMode ? KYC_MODES[kycMode].title : taskSpec.title,
+                title: isFreshKyc && kycMode ? KYC_MODES[kycMode].title : stepTaskTitle(transitioningAction.targetStage),
                 type: taskSpec.type,
                 priority: taskSpec.priority,
                 description: isFreshKyc && kycMode
@@ -1043,7 +1092,7 @@ export function GuidedStageActions({
                 <p className="text-2xs text-muted-foreground">
                   We&apos;ll create a high-priority task — &ldquo;{transitioningAction.targetStage === "kyc_registered" && kycMode
                     ? KYC_MODES[kycMode].title
-                    : TASK_ON_TRANSITION[transitioningAction.targetStage].title}&rdquo; — assigned to them, and notify them.
+                    : stepTaskTitle(transitioningAction.targetStage)}&rdquo; — assigned to them, and notify them.
                 </p>
               </div>
             )}
@@ -1052,7 +1101,7 @@ export function GuidedStageActions({
             {transitioningAction.targetStage === "ucc_activated" && (
               <div className="space-y-1 border-t border-b border-border py-3">
                 <label className="text-xs text-foreground font-medium">
-                  UCC number <span className="text-rose-500">*</span>
+                  {codeName} number <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -1063,7 +1112,7 @@ export function GuidedStageActions({
                   className="input-base text-xs w-full"
                 />
                 <p className="text-2xs text-muted-foreground">
-                  We'll save this UCC on the client's profile.
+                  We'll save this {codeName} on the client's profile.
                 </p>
               </div>
             )}

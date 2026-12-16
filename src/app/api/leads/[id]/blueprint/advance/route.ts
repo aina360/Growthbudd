@@ -35,6 +35,7 @@ import {
   normalizePan,
   normalizePhoneLast10,
 } from "@/lib/leads/normalize";
+import { stashLeadOnboarding } from "@/lib/leads/onboarding-details";
 
 export const dynamic = "force-dynamic";
 
@@ -260,20 +261,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (NEXT_TOUCH_STAGES.includes(toStageKey) && callBackAt) {
           await scheduleNextTouchReminder(tx, session.tenantId, id, session.userId, callBackAt, toStageKey);
         }
+        // A lead not yet converted (We Care's journey) has no client to write
+        // on: stashLeadOnboarding keeps it for the conversion. For a converted
+        // lead it does nothing and the store* calls write the client.
         if (toStageKey === "ucc_activated" && uccNumber) {
           await storeClientUcc(tx, session.tenantId, id, uccNumber);
+          await stashLeadOnboarding(tx, session.tenantId, id, { iinCan: uccNumber.trim() });
         }
         if (toStageKey === "kyc_validated") {
           await storeClientKycValidated(tx, session.tenantId, id, session.userId);
+          await stashLeadOnboarding(tx, session.tenantId, id, {
+            kycDoneOn: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+            kycDoneBy: session.userId,
+          });
         }
         if (toStageKey === "mandate_activated") {
-          await storeClientMandate(tx, session.tenantId, id, {
+          const mandate = {
             bank: mandateBank?.trim() || undefined,
             ifsc: mandateIfsc?.trim() || undefined,
             masked: mandateAccountMasked?.trim() || undefined,
             amount: mandateAmount,
             ref: mandateRef?.trim() || undefined,
-          });
+          };
+          await storeClientMandate(tx, session.tenantId, id, mandate);
+          await stashLeadOnboarding(tx, session.tenantId, id, { mandate });
         }
         if (toStageKey === "mandate_reject") {
           await createRedoMandateTask(tx, session.tenantId, id, session.userId);

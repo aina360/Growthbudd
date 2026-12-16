@@ -28,7 +28,6 @@ import {
 } from "lucide-react";
 import { GuidedStageActions } from "@/components/leads/GuidedStageActions";
 import { leadPipelineColumn, stageLabel } from "@/lib/leads/stages";
-import { LEAD_PHASE_LAST_ORDER } from "@/lib/blueprints/lead_to_client";
 
 type Stage = {
   key: string;
@@ -114,7 +113,7 @@ export function BlueprintStageBar({
   onConvertClick?: () => void;
 }) {
   const router = useRouter();
-  const [data, setData] = useState<{ current: Current; allStages: Stage[]; history: HistoryRow[]; pipeline?: string; leadScore?: number | null; scoreBand?: string | null } | null>(null);
+  const [data, setData] = useState<{ current: Current; allStages: Stage[]; history: HistoryRow[]; pipeline?: string; flow?: "standard" | "wcfw"; leadScore?: number | null; scoreBand?: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [advancing, setAdvancing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -129,8 +128,9 @@ export function BlueprintStageBar({
       // not the blueprint's formal ones ("New Lead Created", "Won Lead"), so the
       // stepper agrees with the kanban and the dashboard. Client-phase stages
       // keep their blueprint names.
+      // We Care's journey keeps its own (Zoho) names from the server.
       const relabel = <T extends { key: string; name: string }>(s: T): T =>
-        leadPipelineColumn(s.key) ? { ...s, name: stageLabel(s.key) } : s;
+        d?.flow !== "wcfw" && leadPipelineColumn(s.key) ? { ...s, name: stageLabel(s.key) } : s;
       setData({ ...d, current: d.current && relabel(d.current), allStages: (d.allStages ?? []).map(relabel) });
     } catch (e: any) {
       setError(e?.message ?? "Failed to load");
@@ -227,8 +227,11 @@ export function BlueprintStageBar({
    */
   const isConvertReady =
     phase === "lead" && current.key === "won_lead" && !convertedInvestorId;
+  // The current step's own phase says whether the lead is still a lead (We
+  // Care's journey keeps documents … transaction on the lead).
+  const currentPhase = data.allStages.find((s) => s.key === current.key)?.phase ?? "lead";
   const leadStillInProgress =
-    phase === "client" && (current.order <= LEAD_PHASE_LAST_ORDER || !convertedInvestorId);
+    phase === "client" && (currentPhase === "lead" || !convertedInvestorId);
 
   const slaTone =
     current.slaRemainingDays == null
@@ -435,6 +438,7 @@ export function BlueprintStageBar({
           investorId={convertedInvestorId}
           currentStage={current.key}
           pipeline={data?.pipeline}
+          flow={data?.flow}
           onOpenDialog={(kind) => {
             // Bubble up to the page so the existing LeadActions dialogs
             // (LogActivity, LogPastMeeting, etc.) can open.
