@@ -144,6 +144,10 @@ export const leads = pgTable(
     /** The physical route's submission to the RTA: { rta, centre, ackNo,
      *  submittedOn, includes, notes, by, at, history[] }. */
     rtaSubmission: jsonb("rta_submission"),
+    /** KYC / IIN-CAN / mandate recorded while still a lead (We Care's journey),
+     *  written on the client at conversion. lib/leads/onboarding-details.ts.
+     *  Migration 0354. */
+    onboardingDetails: jsonb("onboarding_details").$type<Record<string, unknown>>(),
     pipelineStage: text("pipeline_stage"),
     /** Legacy free-text score (AI-advisory; not reliably populated). Kept for
      *  back-compat — the structured columns below are the source of truth. */

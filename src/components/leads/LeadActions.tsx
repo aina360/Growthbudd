@@ -28,6 +28,9 @@ type Props = {
   leadType?: string | null;
   /** The PAN already on the lead — the convert dialog starts with it. */
   leadPan?: string | null;
+  /** We Care's journey: a lead becomes a client at Won Lead, so the header's
+   *  Convert waits for it (lib/blueprints/wcfw-flow). */
+  convertOnlyAtWon?: boolean;
 };
 
 const ACTIVITY_TYPES = [
@@ -120,9 +123,11 @@ export function LeadActions(props: Props) {
           <button type="button" onClick={() => setDialog("schedule_meeting")} className={buttonClass("secondary", "md")}>
             <CalendarPlus className="size-4" /> Schedule meeting
           </button>
-          <button type="button" onClick={() => setDialog("convert")} className={buttonClass("primary", "md")}>
-            <ArrowRight className="size-4" /> Convert to client
-          </button>
+          {(!props.convertOnlyAtWon || props.currentStage === "won_lead") && (
+            <button type="button" onClick={() => setDialog("convert")} className={buttonClass("primary", "md")}>
+              <ArrowRight className="size-4" /> Convert to client
+            </button>
+          )}
         </>
       )}
 

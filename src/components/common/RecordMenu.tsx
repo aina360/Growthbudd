@@ -22,8 +22,21 @@
 import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button-class";
+import { ROUND_BUTTON } from "@/components/ui/round-button-class";
 
-export function RecordMenu({ children, label = "More" }: { children: React.ReactNode; label?: string }) {
+export function RecordMenu({
+  children,
+  label = "More",
+  iconOnly = false,
+  align = "right",
+}: {
+  children: React.ReactNode;
+  label?: string;
+  /** A round "⋯" button (the client page's profile card); `label` is its accessible name. */
+  iconOnly?: boolean;
+  /** Which edge the panel lines up with; "center" for a button in the middle of a card. */
+  align?: "right" | "center";
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -50,14 +63,16 @@ export function RecordMenu({ children, label = "More" }: { children: React.React
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={buttonClass("secondary", "md")}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        className={iconOnly ? ROUND_BUTTON : buttonClass("secondary", "md")}
       >
-        <MoreHorizontal className="size-4" aria-hidden /> {label}
+        <MoreHorizontal className="size-4" aria-hidden /> {!iconOnly && label}
       </button>
       <div
         role="menu"
         aria-hidden={!open}
-        className={`absolute right-0 top-full z-40 mt-2 w-64 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1.5 text-left shadow-lg ${
+        className={`absolute ${align === "center" ? "left-1/2 -translate-x-1/2" : "right-0"} top-full z-40 mt-2 w-64 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1.5 text-left shadow-lg ${
           open ? "flex" : "hidden"
         }`}
       >

@@ -29,6 +29,8 @@ import { leads, eventsOutbox, tasks } from "@/db/schema";
 import { scoreFields } from "@/lib/leads/score";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
+import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
+import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { panInput } from "@/lib/leads/pan-field";
 
 export const dynamic = "force-dynamic";
@@ -108,8 +110,10 @@ export async function GET(req: NextRequest) {
     const result = await withTenant(
       session.tenantId,
       async (tx) => {
+        // We Care's journey keeps documents … first transaction on the lead.
+        const shown = (await leadFlowOf(tx, session.tenantId)) === "wcfw" ? WCFW_PIPELINE_STAGE_VALUES : LEAD_PHASE_STAGES;
         const conds: any[] = [
-          sql`leads.stage IN (${sql.join(LEAD_PHASE_STAGES.map((s) => sql`${s}`), sql`, `)})`,
+          sql`leads.stage IN (${sql.join(shown.map((s) => sql`${s}`), sql`, `)})`,
           sql`leads.lost_reason IS DISTINCT FROM '__deleted__'`,
           sql`leads.converted_investor_id IS NULL`,
           leadScopeSql(session, "leads"),

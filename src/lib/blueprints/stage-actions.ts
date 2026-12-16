@@ -56,6 +56,8 @@ export type StageAction = {
   /** If set, this action only shows when the lead's pipeline is one of these
    *  (mf | insurance | general). Used to branch Won-Lead onboarding by product. */
   pipelines?: string[];
+  /** Ask why before moving (a rejection) — the answer is the step's remark. */
+  requireReason?: boolean;
 };
 
 export const STAGE_ACTIONS: Record<string, StageAction[]> = {

@@ -10,7 +10,7 @@ import { formatMoney } from "@/lib/format";
 import type { FdRow, FdTotals } from "@/lib/fixed-deposits/service";
 import { FdTable } from "./FdTable";
 
-export function ClientFdPanel({ investorId, canEdit }: { investorId: string; canEdit: boolean }) {
+export function ClientFdPanel({ investorId, canEdit, quiet = false }: { investorId: string; canEdit: boolean; /** The client page (Design B): no explanation line. */ quiet?: boolean }) {
   const [data, setData] = useState<{ rows: FdRow[]; totals: FdTotals } | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -31,11 +31,13 @@ export function ClientFdPanel({ investorId, canEdit }: { investorId: string; can
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="section-title flex items-center gap-2"><Landmark className="size-4 text-muted-foreground" aria-hidden /> Fixed deposits</h2>
-          <p className="section-subtitle mt-0.5">
-            {t && t.liveCount > 0
-              ? `${t.liveCount} live · ${formatMoney(t.livePrincipal)} deposited · ${formatMoney(t.liveMaturity)} at maturity`
-              : "FDs placed through you. Each one reminds the RM 15 days before it matures."}
-          </p>
+          {(!quiet || (t && t.liveCount > 0)) && (
+            <p className="section-subtitle mt-0.5">
+              {t && t.liveCount > 0
+                ? `${t.liveCount} live · ${formatMoney(t.livePrincipal)} deposited · ${formatMoney(t.liveMaturity)} at maturity`
+                : "FDs placed through you. Each one reminds the RM 15 days before it matures."}
+            </p>
+          )}
         </div>
         {canEdit && (
           <Link href={add} className={buttonClass("secondary", "sm")}><Plus className="size-4" aria-hidden /> Add FD</Link>

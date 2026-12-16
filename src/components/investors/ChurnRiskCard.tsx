@@ -30,7 +30,10 @@ export function ChurnRiskCard({
   name,
   serviceTier,
   currentValueInr,
+  plain = false,
 }: {
+  /** The client page (Design B): "36 months", not "36mo". */
+  plain?: boolean;
   result: ChurnResult;
   investorId: string;
   name: string;
@@ -95,7 +98,7 @@ export function ChurnRiskCard({
             <li key={f.key} className="flex items-start gap-2 text-xs">
               <span className="mt-1 size-1.5 rounded-full bg-rose-400 shrink-0" />
               <span>
-                <span className="font-medium">{f.label}</span>
+                <span className="font-medium">{plain ? f.label.replace(/(\d+)mo\b/, (_, n) => `${n} ${n === "1" ? "month" : "months"}`) : f.label}</span>
                 <span className="text-muted-foreground"> — {f.why}</span>
               </span>
             </li>

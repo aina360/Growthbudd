@@ -25,6 +25,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { communications, templates, templateVersions, investors, leads } from "@/db/schema";
 import { dispatch, hasActiveWhatsappSession } from "@/lib/comms/pipeline";
 import { assertThreadAccess } from "@/lib/comms/inbox-scope";
+import { markClientContacted, sendCounts } from "@/lib/investors/client-page-tidy";
 
 export const dynamic = "force-dynamic";
 
@@ -228,6 +229,7 @@ export async function POST(req: NextRequest) {
       });
     });
 
+    if (type === "investor" && sendCounts(result.status)) await markClientContacted(session.tenantId, id);
     return NextResponse.json(result);
   } catch (err: any) {
     // Surface the real WhatsApp/Vartify failure (e.g. a provider rejection) to the

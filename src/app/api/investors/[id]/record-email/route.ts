@@ -25,6 +25,7 @@ import { dispatchFailureMessage } from "@/lib/comms/dispatch-messages";
 import { OPEN_SIP_STATUSES, sipRejectionEmail, switchEmail } from "@/lib/comms/record-email";
 import { installEmailStarters } from "@/lib/templates/install-client-emails";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { markClientContacted, sendCounts } from "@/lib/investors/client-page-tidy";
 
 export const dynamic = "force-dynamic";
 
@@ -116,6 +117,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (sent.status === "skipped" || sent.status === "failed") {
       return NextResponse.json({ ...sent, error: dispatchFailureMessage(sent) }, { status: 422 });
     }
+    if (sendCounts(sent.status)) await markClientContacted(session.tenantId, id);
     return NextResponse.json({ ok: true, status: sent.status, email });
   } catch (err) {
     return handleApiError(err);

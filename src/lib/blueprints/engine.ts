@@ -47,6 +47,8 @@ import {
   stageFlavour,
 } from "./lead_to_client";
 import { checkPrerequisites } from "./prerequisites";
+import { WCFW_STAGE_NAMES, wcfwAllowsMove, wcfwIndex, wcfwIsAhead, wcfwPhase, type LeadFlow } from "./wcfw-flow";
+import { leadFlowOf } from "./wcfw-flow-server";
 import { createJourneyTask, isOnboardingStage, type JourneyTaskInput, type JourneyTaskResult } from "./journey-task";
 
 const MODULE = "leads";
@@ -217,6 +219,9 @@ export async function ensureInstance(tx: Tx, tenantId: string, leadId: string) {
 
 // ── Transitions ──────────────────────────────────────────────────────────
 
+/** We Care: the steps a lead may be won from (see transitionTo). */
+const WCFW_WON_FROM = new Set(["transaction_successful", "rta_processed", "won_lead"]);
+
 export interface TransitionOptions {
   /** User invoking the transition — used for role check + audit. */
   actorUserId?: string;
@@ -290,7 +295,7 @@ export async function transitionTo(
   }
 
   // Look up the transition
-  const [tr] = await tx
+  const [trRow] = await tx
     .select()
     .from(blueprintTransitions)
     .where(
@@ -301,6 +306,11 @@ export async function transitionTo(
       )
     )
     .limit(1);
+  // We Care's journey adds a few moves of its own (lib/blueprints/wcfw-flow).
+  let flow: LeadFlow | null = null;
+  const flowOf = async (): Promise<LeadFlow> => (flow ??= await leadFlowOf(tx, tenantId));
+  const extra = !trRow && (await flowOf()) === "wcfw" ? wcfwAllowsMove(currentStageKey, toStageKey) : null;
+  const tr = trRow ?? (extra ? { transitionName: extra.name, allowedRoles: [] as string[] } : undefined);
   if (!tr && !opts.systemBypass) {
     return { ok: false, code: "no_transition", reason: `No transition defined from "${currentStageKey}" to "${toStageKey}"` };
   }
@@ -326,13 +336,30 @@ export async function transitionTo(
     .limit(1);
   if (!toStage) return { ok: false, code: "stage_not_found", reason: "Target stage not found" };
 
+  // We Care: a lead is won after its first transaction, not at the proposal —
+  // documents, KYC, IIN / CAN and the mandate are lead steps there. An
+  // insurance lead is won at the proposal (its onboarding runs on the client).
+  if (!opts.systemBypass && toStageKey === "won_lead" && !WCFW_WON_FROM.has(currentStageKey) && (await flowOf()) === "wcfw") {
+    const p = await tx.execute(sql`SELECT pipeline FROM leads WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid`);
+    if ((p.rows[0] as { pipeline?: string | null } | undefined)?.pipeline !== "insurance") {
+      return {
+        ok: false,
+        code: "prereq",
+        reason: "A lead is won after its first transaction (Transact). Take it through documents, KYC, IIN / CAN and the mandate first.",
+      };
+    }
+  }
+
   // ── P1: enforce prerequisites server-side ──────────────────────────────
   // The SAME artefact checklist the UI surfaces via /can-advance is now also a
   // hard server gate — a direct curl/replay can no longer reach (e.g.)
   // documents_received with no docs on file. systemBypass (auto-advance from
   // an action that JUST created the artefact, or an explicit admin override)
   // intentionally skips it.
-  if (!opts.systemBypass) {
+  // A We Care rejection that sends the lead BACK (Video KYC Rejected →
+  // Document Collected) re-enters a step already passed: nothing to check.
+  const backwardExtra = !!extra && !wcfwIsAhead(currentStageKey, toStageKey);
+  if (!opts.systemBypass && !backwardExtra) {
     const prereq = await checkPrerequisites(tx, tenantId, leadId, toStageKey);
     if (!prereq.ok) {
       const missing = prereq.items.filter((i) => !i.satisfied).map((i) => i.label).join("; ");
@@ -527,6 +554,8 @@ export interface StageView {
   /** The lead's product pipeline (mf | insurance | general) — drives which
    *  onboarding branch the journey + actions show. */
   pipeline: string;
+  /** The firm's journey: "wcfw" = We Care's (wcfwLeadFlow) — its own buttons and board. */
+  flow: LeadFlow;
   allStages: Array<{
     key: string;
     name: string;
@@ -554,11 +583,21 @@ export interface StageView {
 
 export async function getStage(tx: Tx, tenantId: string, leadId: string): Promise<StageView> {
   const inst = await ensureInstance(tx, tenantId, leadId);
-  const allDbStages = await tx
+  const dbStages = await tx
     .select()
     .from(blueprintStages)
     .where(eq(blueprintStages.blueprintId, inst.blueprintId))
     .orderBy(asc(blueprintStages.stageOrder));
+  // We Care's journey: Zoho's order and names, and every step up to Won Lead
+  // is a lead step (lib/blueprints/wcfw-flow). Done here, not only in the
+  // stored blueprint, so the rail is right whatever the stored order says.
+  const flow = await leadFlowOf(tx, tenantId);
+  const allDbStages =
+    flow === "wcfw"
+      ? dbStages
+          .map((s) => ({ ...s, stageName: WCFW_STAGE_NAMES[s.stageKey] ?? s.stageName }))
+          .sort((a, b) => wcfwIndex(a.stageKey) - wcfwIndex(b.stageKey) || a.stageOrder - b.stageOrder)
+      : dbStages;
 
   // Which onboarding branch does this lead follow? Insurance-primary leads walk
   // the insurance journey; everyone else (mf / general) walks MF onboarding.
@@ -612,6 +651,7 @@ export async function getStage(tx: Tx, tenantId: string, leadId: string): Promis
       isDelayed: inst.isDelayed,
     },
     pipeline,
+    flow,
     allStages: stages.map((s, i) => ({
       key: s.stageKey,
       name: s.stageName,
@@ -621,7 +661,7 @@ export async function getStage(tx: Tx, tenantId: string, leadId: string): Promis
       // Cut-over after Not Qualified, the last lead-phase stage (Won Lead
       // is the success boundary that converts to Client). See
       // LEAD_PHASE_LAST_ORDER.
-      phase: s.stageOrder <= LEAD_PHASE_LAST_ORDER ? "lead" : "client",
+      phase: flow === "wcfw" ? wcfwPhase(s.stageKey) : s.stageOrder <= LEAD_PHASE_LAST_ORDER ? "lead" : "client",
     })),
     history: history.map((h) => {
       const stage = allDbStages.find((s) => s.stageKey === h.stageKey);

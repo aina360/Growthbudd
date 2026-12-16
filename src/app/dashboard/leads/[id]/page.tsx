@@ -40,6 +40,8 @@ import { LeadAttachments } from "@/components/leads/LeadAttachments";
 import { CustomFieldsCard } from "@/components/common/CustomFieldsCard";
 import { LeadScoreButton } from "@/components/leads/LeadScoreButton";
 import { stageBadgeClass, stageLabel } from "@/lib/leads/stages";
+import { WCFW_LEAD_FLOW_FLAG, WCFW_STAGE_NAMES } from "@/lib/blueprints/wcfw-flow";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import { bandBadgeClass, bandLabel } from "@/lib/leads/score";
 import { OnboardingActions } from "@/components/leads/OnboardingActions";
@@ -88,6 +90,8 @@ const DAY = 86_400_000;
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
+  // We Care's own lead journey (names, and convert only at Won Lead).
+  const wcfw = (await loadTenantLicense(session.tenantId)).featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const showBlueprint = await blueprintVisible(session);
   const data = await withTenant(session.tenantId, async (tx) => {
     // Scope to the viewer's access: requires a lead-view capability and, for
@@ -212,6 +216,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 alreadyConvertedInvestorId={l.convertedInvestorId ?? null}
                 leadType={l.leadType ?? null}
                 leadPan={l.pan ?? null}
+                convertOnlyAtWon={wcfw}
               />
               <SendTemplateButtons type="lead" id={l.id} name={l.name} email={l.email} phone={l.phone} />
               <RecordMenu>
@@ -240,7 +245,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           }
         >
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
-            <span className={`chip ${stageBadgeClass(l.stage)}`}>{stageLabel(l.stage)}</span>
+            <span className={`chip ${stageBadgeClass(l.stage)}`}>{(wcfw && WCFW_STAGE_NAMES[l.stage]) || stageLabel(l.stage)}</span>
             <span className={`chip ${bandBadgeClass(scoreBand)}`} title="Lead score, 0–100, from the lead's own details and activity">
               <Flame className="size-3" /> {bandLabel(scoreBand)} · {l.leadScore ?? 0}
             </span>
