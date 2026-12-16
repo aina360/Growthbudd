@@ -31,6 +31,8 @@ import { RequestEdit, TASK_REQUEST_EDIT_FLAG, applyRequestEdit } from "@/lib/tas
 import { loadTenantLicense } from "@/lib/auth/license";
 import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
 import { formatDate } from "@/lib/format";
+import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
+import { resolveTaskOwner } from "@/lib/tasks/owner-server";
 import { tasks, users, taskChecklist } from "@/db/schema";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, sameMembers, worksOnTask } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
@@ -121,6 +123,8 @@ const Patch = z.object({
    *  Sets the task's status from the step; three steps need a reason. */
   workStatus: z.enum(WORK_STATUS_KEYS).optional(),
   workStatusReason: z.string().trim().max(2000).optional(),
+  /** Who the task is from — its created_by_id (flag taskOwnerPicker; lib/tasks/owner). */
+  ownerId: z.string().uuid().optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -182,7 +186,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       parse.data.status = statusForWorkStatus(workStatus);
     }
-    const { checklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ...rest } = parse.data;
+    const { checklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
     if (requestEdit && (await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_REQUEST_EDIT_FLAG] !== true) {
       return NextResponse.json({ error: "Editing a request is not switched on for this firm." }, { status: 403 });
     }
@@ -273,6 +277,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           const log = patch.remarks ?? before.remarks ?? "";
           patch.remarks = log ? `${entry}\n\n${log}` : entry;
         }
+      }
+      // The task owner (who it is from): changed by a manager, the owner, the
+      // assignee, or whoever entered it on the owner's behalf.
+      if (ownerId !== undefined && ownerId !== before.createdById) {
+        if ((await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_OWNER_FLAG] !== true) {
+          throw Object.assign(new Error("Choosing a task owner is not switched on for this firm."), { status: 403 });
+        }
+        const enteredBy = (before.meta as Record<string, unknown> | null)?.enteredById;
+        if (!canEditAll && !ownsTask(before, session.userId) && enteredBy !== session.userId) return { forbidden: true as const };
+        patch.createdById = await resolveTaskOwner(tx, session, ownerId);
       }
       // A reassignment target must be a user in this tenant.
       if (parse.data.assigneeId !== undefined) {
@@ -408,7 +422,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "task.update",
         entityType: "task",
         entityId: id,
-        before: { status: before.status, assigneeId: before.assigneeId } as any,
+        before: { status: before.status, assigneeId: before.assigneeId, ...(ownerId !== undefined ? { ownerId: before.createdById } : {}) } as any,
         after: parse.data as any,
         ...clientMeta,
       });

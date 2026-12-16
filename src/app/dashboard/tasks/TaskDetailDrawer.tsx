@@ -28,6 +28,7 @@ import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, worksOnTask } f
 import {
   TASK_WORK_STATUS_FLAG, WORK_STATUSES, isFinancialTask, workStatusNeedsReason, workStatusOf,
 } from "@/lib/tasks/work-status";
+import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 
 interface TaskDetailDrawerProps {
   task: Task & {
@@ -94,12 +95,20 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [status, setStatus] = useState(task.status);
   // A Financial task's work step replaces the Status box (flag taskFinancialWorkStatus).
   const [workStatusOn, setWorkStatusOn] = useState(false);
+  // Task owner — who the task is from (flag taskOwnerPicker): its creator.
+  const [ownerOn, setOwnerOn] = useState(false);
+  const [ownerId, setOwnerId] = useState(task.createdById ?? "");
+  const enteredById = (task.meta as Record<string, unknown> | null)?.enteredById;
+  const mayChangeOwner = mayChangeWorkers || enteredById === currentUserId;
   const usesWorkStatus = workStatusOn && isFinancialTask(task);
   const [step, setStep] = useState<string>(() => workStatusOf(task));
   const [stepReason, setStepReason] = useState<string>(() => String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? ""));
   useEffect(() => {
     fetch("/api/me").then((r) => (r.ok ? r.json() : null))
-      .then((j) => setWorkStatusOn(j?.license?.featureFlags?.[TASK_WORK_STATUS_FLAG] === true))
+      .then((j) => {
+        setWorkStatusOn(j?.license?.featureFlags?.[TASK_WORK_STATUS_FLAG] === true);
+        setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
+      })
       .catch(() => {});
   }, []);
   const [priority, setPriority] = useState(task.priority);
@@ -244,6 +253,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setStatus(task.status);
     setPriority(task.priority);
     setAssigneeId(task.assigneeId ?? "");
+    setOwnerId(task.createdById ?? "");
     setCollaboratorIds(collaboratorsOf(task));
     setDueDate(task.dueAt ? new Date(task.dueAt).toISOString().split("T")[0] : "");
     setSlaDate(task.slaDueAt ? new Date(task.slaDueAt).toISOString().split("T")[0] : "");
@@ -295,6 +305,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         // not sent: a save keeps the task's department, which the Operations
         // Dashboard reads to decide what is operations work.
         assigneeId: assigneeId || undefined,
+        // Sent only when changed (and allowed): it moves "assigned by".
+        ownerId: ownerOn && mayChangeOwner && ownerId && ownerId !== task.createdById ? ownerId : undefined,
         // Sent only when this person may change it.
         collaboratorIds: mayChangeWorkers ? cleanCollaborators(collaboratorIds, assigneeId) : undefined,
         entryDate: entryDate || undefined,
@@ -668,8 +680,22 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             </div>
           </div>
 
+          {ownerOn && (
+            <div>
+              <label htmlFor={`${uid}-owner`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Task Owner</label>
+              <RmSelector
+                id={`${uid}-owner`}
+                value={ownerId || null}
+                onChange={(id) => setOwnerId(id ?? "")}
+                placeholder={task.createdById ? "—" : "Created automatically"}
+                allowClear={false}
+                disabled={!mayChangeOwner}
+              />
+            </div>
+          )}
+
           <div>
-            <label className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Assigned To</label>
+            <label className="text-2xs uppercase font-bold text-muted-foreground block mb-1">{ownerOn ? "Assignee" : "Assigned To"}</label>
             <RmSelector
               value={assigneeId || null}
               onChange={(id) => setAssigneeId(id ?? "")}

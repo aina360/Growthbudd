@@ -57,6 +57,7 @@ import {
 import { reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { MAX_COLLABORATORS } from "@/lib/tasks/collaborators";
+import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 
 type TaskTemplate = {
   id: string;
@@ -89,6 +90,7 @@ export default function NewTaskPage() {
     entryDate: todayLocal(), // today; the person may change it
     dueDate: defaultDueDate(3),
     assigneeId: "",
+    ownerId: "", // who the task is from (flag taskOwnerPicker); blank = me
     collaboratorIds: [] as string[],
     remarks: "",
     requiresApproval: false,
@@ -132,6 +134,8 @@ export default function NewTaskPage() {
   const lastAutoTitle = useRef("");
   /** The signed-in user: the assignee when "Assign to" is left blank. */
   const [myId, setMyId] = useState("");
+  /** Task owner picker (flag taskOwnerPicker). */
+  const [ownerOn, setOwnerOn] = useState(false);
   const assignee = form.assigneeId || myId;
   useEffect(() => {
     (async () => {
@@ -145,6 +149,7 @@ export default function NewTaskPage() {
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
+        setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
       }
@@ -406,6 +411,7 @@ export default function NewTaskPage() {
         entryDate: form.entryDate || undefined,
         dueAt: form.dueDate ? new Date(form.dueDate).toISOString() : undefined,
         assigneeId: form.assigneeId || undefined,
+        ownerId: ownerOn && form.ownerId ? form.ownerId : undefined,
         // The assignee is already on the task, however they got into this list.
         collaboratorIds: form.collaboratorIds.filter((id) => id !== assignee),
         remarks: form.remarks || undefined,
@@ -667,9 +673,22 @@ export default function NewTaskPage() {
             </div>
           </div>
 
+          {ownerOn && (
+            <label className="block">
+              <div className="text-xs font-medium mb-1">
+                Task owner <span className="ml-1 text-2xs text-muted-foreground font-normal">· who the task is from; leave blank for yourself</span>
+              </div>
+              <RmSelector
+                value={form.ownerId || null}
+                onChange={(id) => set("ownerId", id ?? "")}
+                placeholder="Me"
+              />
+            </label>
+          )}
+
           <label className="block">
             <div className="text-xs font-medium mb-1">
-              Assign to <span className="ml-1 text-2xs text-muted-foreground font-normal">· leave blank for yourself</span>
+              {ownerOn ? "Assignee" : "Assign to"} <span className="ml-1 text-2xs text-muted-foreground font-normal">· leave blank for yourself</span>
             </div>
             <RmSelector
               value={form.assigneeId || null}
