@@ -11,6 +11,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, Loader2, Search, Save } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
+import { MultiSelectField } from "@/components/ui/MultiSelectField";
+import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { platformOptions, productOptions, type DropdownRow } from "@/lib/business/dropdowns";
 import { DateField } from "@/components/ui/DateField";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
@@ -116,6 +118,16 @@ const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
   txnType: "lumpsum", typeLabel: "", amount: "", frequency: "", sipDate: "", sipStartDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
 });
+/** A blank line already set to the product's first type and default class. */
+function blankLineFor(pt: string): Line {
+  const c = productCfg(pt);
+  const l = blankLine();
+  l.txnType = c.txnTypes[0];
+  if (c.defaultAssetClass) l.assetClass = c.defaultAssetClass;
+  return l;
+}
+/** Has the person typed anything into this line? */
+const lineTouched = (l: Line) => !!(l.schemeName.trim() || l.amount.trim());
 
 function inr(n: number): string {
   if (!Number.isFinite(n)) return "₹0";
@@ -165,7 +177,9 @@ export function BusinessEntryForm({
 
   const [investorId, setInvestorId] = useState(initial?.investorId ?? prefillClient?.id ?? "");
   const [clientName, setClientName] = useState(initial?.clientName ?? prefillClient?.name ?? "");
-  const [productType, setProductType] = useState(initial?.productType ?? "mutual_fund");
+  // A NEW entry may book several products at once — each gets its own schemes
+  // section and is saved as its own entry. An existing entry is one product.
+  const [productTypes, setProductTypes] = useState<string[]>([initial?.productType ?? "mutual_fund"]);
   const [platform, setPlatform] = useState(initial?.platform ?? "");
   // A Physical entry's cheque (flag businessEntryPhysical).
   const [chequeNo, setChequeNo] = useState(initial?.chequeNo ?? "");
@@ -197,36 +211,39 @@ export function BusinessEntryForm({
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [busy, setBusy] = useState(false);
 
-  const [lines, setLines] = useState<Line[]>(() =>
-    initialLines && initialLines.length
-      ? initialLines.map((l: any) => ({
-          key: `l${++_k}`,
-          schemeCode: l.schemeCode ?? "", schemeName: l.schemeName ?? "", amcName: l.amcName ?? "",
-          assetCategory: l.assetCategory ?? "", assetClass: l.assetClass ?? "equity",
-          txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
-          frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
-          fromAssetClass: l.fromAssetClass ?? "", folioNo: l.folioNo ?? "",
-        }))
-      : [blankLine()]
-  );
+  const [linesBy, setLinesBy] = useState<Record<string, Line[]>>(() => ({
+    [initial?.productType ?? "mutual_fund"]:
+      initialLines && initialLines.length
+        ? initialLines.map((l: any) => ({
+            key: `l${++_k}`,
+            schemeCode: l.schemeCode ?? "", schemeName: l.schemeName ?? "", amcName: l.amcName ?? "",
+            assetCategory: l.assetCategory ?? "", assetClass: l.assetClass ?? "equity",
+            txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
+            frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
+            fromAssetClass: l.fromAssetClass ?? "", folioNo: l.folioNo ?? "",
+          }))
+        : [blankLine()],
+  }));
+  const linesOf = (pt: string) => linesBy[pt] ?? [];
+  const setLinesOf = (pt: string) => (fn: (ls: Line[]) => Line[]) =>
+    setLinesBy((m) => ({ ...m, [pt]: fn(m[pt] ?? []) }));
 
-  const cfg = productCfg(productType);
   // What the entry already holds stays on offer, listed or not.
   const products = productOptions(dropdowns.products, initial?.productType);
   const platforms = platformOptions(dropdowns.platforms, initial?.platform);
+  const productLabel = (pt: string) => products.find((o) => o.value === pt)?.label ?? pt;
+  const multi = productTypes.length > 1;
 
-  function patchLine(i: number, p: Partial<Line>) {
-    setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...p } : l)));
-  }
-
-  /** Switch product type + re-normalize every line to the new product's rules:
-   *  coerce an out-of-range transaction type, apply the default asset class, and
-   *  drop the catalog code when leaving catalog mode. */
+  /** Editing an entry: switch its one product and re-normalise every line to
+   *  the new product's rules (an out-of-range transaction type, the default
+   *  asset class, no catalog code outside catalog mode). */
   function changeProduct(pt: string) {
-    setProductType(pt);
+    const from = productTypes[0];
+    if (pt === from) return;
     const c = productCfg(pt);
-    setLines((ls) =>
-      ls.map((l) => ({
+    setProductTypes([pt]);
+    setLinesBy((m) => ({
+      [pt]: (m[from] ?? []).map((l) => ({
         ...l,
         txnType: c.txnTypes.includes(l.txnType) ? l.txnType : c.txnTypes[0],
         typeLabel: c.txnTypes.includes(l.txnType) ? l.typeLabel : "",
@@ -236,56 +253,48 @@ export function BusinessEntryForm({
             ? c.defaultAssetClass
             : l.assetClass,
         schemeCode: c.catalog ? l.schemeCode : "",
-      }))
-    );
+      })),
+    }));
   }
 
-  function addLine() {
-    const c = productCfg(productType);
-    const l = blankLine();
-    l.txnType = c.txnTypes[0];
-    if (c.defaultAssetClass) l.assetClass = c.defaultAssetClass;
-    setLines((ls) => [...ls, l]);
+  /** A new entry: tick or untick products. A product dropped with schemes
+   *  typed in asks first; at least one product always stays. */
+  async function pickProducts(next: string[]) {
+    if (next.length === 0) return;
+    const dropped = productTypes.filter((p) => !next.includes(p) && linesOf(p).some(lineTouched));
+    if (dropped.length) {
+      const ok = await confirmDialog({
+        title: `Remove ${dropped.map(productLabel).join(", ")}?`,
+        message: "The schemes typed under it will be cleared.",
+        confirmLabel: "Remove",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    // Keep the order they were picked in.
+    const order = [...productTypes.filter((p) => next.includes(p)), ...next.filter((p) => !productTypes.includes(p))];
+    setProductTypes(order);
+    setLinesBy((m) => {
+      const out: Record<string, Line[]> = {};
+      for (const p of order) out[p] = m[p]?.length ? m[p] : [blankLineFor(p)];
+      return out;
+    });
   }
-
-  // Totals are grouped BY TRANSACTION TYPE and never summed across types — a
-  // monthly SIP installment, a one-time Lumpsum, and a Redemption (outflow) are
-  // different units + directions, so a single combined figure is meaningless.
-  const byType = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const l of lines) {
-      const a = Number(l.amount) || 0;
-      if (a <= 0) continue;
-      m.set(l.txnType, (m.get(l.txnType) ?? 0) + a);
-    }
-    return TXN_OPTS.filter(([v]) => m.has(v)).map(([v, lab]) => ({ type: v, label: cfg.txnLabels?.[v] ?? lab, amount: m.get(v)! }));
-  }, [lines, cfg]);
-  const liquidNet = useMemo(() => {
-    let inn = 0, out = 0;
-    for (const l of lines) {
-      const a = Number(l.amount) || 0;
-      if (l.assetClass === "liquid" && ["lumpsum", "additional_purchase", "switch", "stp"].includes(l.txnType)) inn += a;
-      if ((l.assetClass === "liquid" && ["swp", "redemption"].includes(l.txnType)) || (l.fromAssetClass === "liquid" && ["switch", "stp"].includes(l.txnType))) out += a;
-    }
-    return inn - out;
-  }, [lines]);
 
   async function save() {
     if (!clientName.trim()) { toast.error("Pick or enter a client", "Missing client"); return; }
-    const cleaned = lines.filter((l) => l.schemeName.trim() && Number(l.amount) > 0);
-    if (cleaned.length === 0) { toast.error("Add at least one scheme with an amount", "No schemes"); return; }
+    const parts = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter((l) => l.schemeName.trim() && Number(l.amount) > 0) }));
+    const empty = parts.find((p) => p.cleaned.length === 0);
+    if (empty) {
+      toast.error(multi ? `Add at least one line with an amount under ${productLabel(empty.pt)}` : "Add at least one scheme with an amount", "No schemes");
+      return;
+    }
     setBusy(true);
     try {
       // Entry-level AMC is derived from the lines (first scheme that carries one)
       // — kept for list/detail summaries now that AMC lives per scheme.
-      const headerAmc = cleaned.find((l) => l.amcName?.trim())?.amcName?.trim() || null;
-      const body = {
-        investorId: investorId || null,
-        clientName: clientName.trim(),
-        productType, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
-        ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
-        amcName: headerAmc, folioNo: folioNo.trim() || null, notes: notes.trim() || null,
-        lines: cleaned.map((l) => ({
+      const headerAmc = (ls: Line[]) => ls.find((l) => l.amcName?.trim())?.amcName?.trim() || null;
+      const toLines = (cleaned: Line[]) => cleaned.map((l) => ({
           schemeCode: l.schemeCode || null, schemeName: l.schemeName.trim(), amcName: l.amcName || null,
           assetCategory: l.assetCategory || null, assetClass: l.assetClass,
           txnType: l.txnType, typeLabel: l.typeLabel || null, amount: Number(l.amount) || 0,
@@ -296,7 +305,19 @@ export function BusinessEntryForm({
           fromSchemeName: NEEDS_FROM.has(l.txnType) ? l.fromSchemeName || null : null,
           fromAssetClass: NEEDS_FROM.has(l.txnType) ? l.fromAssetClass || null : null,
           folioNo: l.folioNo || null,
-        })),
+        }));
+      const first = parts[0];
+      const body = {
+        investorId: investorId || null,
+        clientName: clientName.trim(),
+        productType: first.pt, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
+        ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
+        amcName: headerAmc(first.cleaned), folioNo: folioNo.trim() || null, notes: notes.trim() || null,
+        lines: toLines(first.cleaned),
+        // Several products: one entry each, saved together.
+        ...(!isEdit && multi
+          ? { products: parts.map((p) => ({ productType: p.pt, amcName: headerAmc(p.cleaned), lines: toLines(p.cleaned) })) }
+          : {}),
       };
       const res = await fetch(isEdit ? `/api/business-entries/${initial!.id}` : "/api/business-entries", {
         method: isEdit ? "PATCH" : "POST",
@@ -305,8 +326,9 @@ export function BusinessEntryForm({
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(failureReason(j), "Save failed"); return; }
-      toast.success(isEdit ? "Entry updated" : "Business entry saved");
-      router.push(`/dashboard/business-entries/${isEdit ? initial!.id : j.id}`);
+      const saved = Array.isArray(j.ids) ? j.ids.length : 1;
+      toast.success(isEdit ? "Entry updated" : saved > 1 ? `${saved} business entries saved` : "Business entry saved");
+      router.push(saved > 1 ? "/dashboard/business-entries" : `/dashboard/business-entries/${isEdit ? initial!.id : j.id}`);
       router.refresh();
     } catch {
       toast.error("Network error — please try again", "Save failed");
@@ -325,9 +347,19 @@ export function BusinessEntryForm({
         </div>
         <div>
           <Label>Product type</Label>
-          <SelectField value={productType} onChange={(e) => changeProduct(e.target.value)} className="w-full">
-            {products.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </SelectField>
+          {isEdit ? (
+            <SelectField value={productTypes[0]} onChange={(e) => changeProduct(e.target.value)} className="w-full">
+              {products.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </SelectField>
+          ) : (
+            <MultiSelectField
+              values={productTypes}
+              onChange={(v) => { void pickProducts(v); }}
+              options={products.map((o) => ({ value: o.value, label: o.label }))}
+              placeholder="Pick one or more"
+              className="w-full"
+            />
+          )}
         </div>
         <div>
           <Label>Platform</Label>
@@ -381,190 +413,18 @@ export function BusinessEntryForm({
         </div>
       </div>
 
-      {/* Scheme sub-form */}
-      <div className="card-surface p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold text-sm">{productType === "mutual_fund" ? "Schemes" : cfg.schemeLabel + "s"}</h3>
-          <button type="button" onClick={addLine} className="btn-secondary text-xs inline-flex items-center gap-1.5">
-            <Plus className="size-3.5" /> Add {cfg.schemeLabel.toLowerCase()}
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {lines.map((l, i) => (
-            <div key={l.key} className="rounded-lg border border-border p-3 bg-secondary/20">
-              <div className="grid lg:grid-cols-12 gap-2.5">
-                <div className="lg:col-span-5">
-                  <Label sm>{cfg.schemeLabel}</Label>
-                  {cfg.catalog ? (
-                    <SchemeAutocomplete
-                      size="sm"
-                      defaultValue={l.schemeName}
-                      onClear={() => patchLine(i, { schemeName: "", schemeCode: "", amcName: "" })}
-                      onSelect={(s) => patchLine(i, {
-                        schemeName: s.schemeName, schemeCode: s.schemeCode, amcName: s.amc ?? "",
-                        assetCategory: s.category ?? "", assetClass: classifyAssetClass(s.category, s.schemeName),
-                      })}
-                      placeholder={cfg.schemePlaceholder}
-                    />
-                  ) : (
-                    <input
-                      value={l.schemeName}
-                      onChange={(e) => patchLine(i, { schemeName: e.target.value, schemeCode: "" })}
-                      placeholder={cfg.schemePlaceholder}
-                      className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
-                    />
-                  )}
-                  {cfg.catalog && (l.amcName || l.assetCategory) && (
-                    <div className="text-2xs text-muted-foreground mt-1 truncate">
-                      {l.amcName ? <><span className="font-medium text-foreground/70">AMC:</span> {l.amcName}</> : null}
-                      {l.amcName && l.assetCategory ? " · " : ""}
-                      {l.assetCategory}
-                    </div>
-                  )}
-                </div>
-                <div className="lg:col-span-2">
-                  <Label sm>Type</Label>
-                  <SelectField
-                    size="sm"
-                    value={l.typeLabel ? zohoValue(l.typeLabel) : l.txnType}
-                    onChange={(e) => {
-                      // A Zoho type sets the standard type it counts as, and keeps its own label.
-                      const z = zohoTypeFromValue(e.target.value);
-                      patchLine(i, z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" });
-                    }}
-                    className="w-full"
-                  >
-                    {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v)).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
-                    {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
-                      <optgroup label="Zoho">
-                        {zohoTypes && productType === "mutual_fund" && ZOHO_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
-                        {l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
-                      </optgroup>
-                    ) : null}
-                  </SelectField>
-                </div>
-                <div className="lg:col-span-2">
-                  <Label sm>Asset class</Label>
-                  <SelectField
-                    size="sm"
-                    value={l.assetClass}
-                    onChange={(e) => patchLine(i, { assetClass: e.target.value })}
-                    disabled={cfg.lockAssetClass}
-                    className={`w-full ${cfg.lockAssetClass ? "opacity-70 cursor-not-allowed" : ""}`}
-                  >
-                    {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
-                  </SelectField>
-                </div>
-                <div className="lg:col-span-2">
-                  <Label sm>Amount (₹)</Label>
-                  <input type="number" min={0} inputMode="numeric" value={l.amount} onChange={(e) => patchLine(i, { amount: e.target.value })}
-                    className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15" />
-                </div>
-                <div className="lg:col-span-1 flex items-end">
-                  <button type="button" onClick={() => setLines((ls) => ls.length > 1 ? ls.filter((_, idx) => idx !== i) : ls)}
-                    className="size-8 grid place-items-center rounded-md text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors" title="Remove">
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-
-                {/* Conditional row: frequency + from-scheme */}
-                {(NEEDS_FREQ.has(l.txnType) || NEEDS_FROM.has(l.txnType)) && (
-                  <div className="lg:col-span-12 grid lg:grid-cols-12 gap-2.5 pt-1">
-                    {NEEDS_FREQ.has(l.txnType) && (
-                      <div className="lg:col-span-3">
-                        <Label sm>Frequency</Label>
-                        <SelectField size="sm" value={l.frequency} onChange={(e) => patchLine(i, { frequency: e.target.value })} className="w-full">
-                          <option value="">Select…</option>
-                          {FREQ_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
-                        </SelectField>
-                      </div>
-                    )}
-                    {l.txnType === "sip" && (
-                      <div className="lg:col-span-3">
-                        <Label sm>SIP date (ECS day) <span className="text-muted-foreground">· 1–28</span></Label>
-                        <input
-                          inputMode="numeric"
-                          value={l.sipDate}
-                          onChange={(e) => patchLine(i, { sipDate: e.target.value })}
-                          placeholder="e.g. 5"
-                          className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
-                        />
-                        <div className="text-2xs text-muted-foreground mt-0.5">Drives the SIP reminder workflow.</div>
-                      </div>
-                    )}
-                    {l.txnType === "sip" && startDateOn && (
-                      <div className="lg:col-span-3">
-                        <Label sm>SIP Start Date</Label>
-                        <DateField value={l.sipStartDate} onChange={(e) => patchLine(i, { sipStartDate: e.target.value })} className="w-full" />
-                      </div>
-                    )}
-                    {NEEDS_FROM.has(l.txnType) && (
-                      <>
-                        <div className="lg:col-span-6">
-                          <Label sm>From scheme (source)</Label>
-                          <SchemeAutocomplete size="sm" defaultValue={l.fromSchemeName}
-                            onClear={() => patchLine(i, { fromSchemeName: "", fromSchemeCode: "" })}
-                            onSelect={(s) => patchLine(i, { fromSchemeName: s.schemeName, fromSchemeCode: s.schemeCode, fromAssetClass: classifyAssetClass(s.category, s.schemeName) })}
-                            placeholder="Source scheme…" />
-                        </div>
-                        <div className="lg:col-span-3">
-                          <Label sm>From class</Label>
-                          <SelectField size="sm" value={l.fromAssetClass} onChange={(e) => patchLine(i, { fromAssetClass: e.target.value })} className="w-full">
-                            <option value="">Select…</option>
-                            {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
-                          </SelectField>
-                        </div>
-                        {/* Destination class for the switch / STP / SWP — the
-                            money moves INTO this asset class (= the line's scheme
-                            class above; kept in sync). */}
-                        <div className="lg:col-span-3">
-                          <Label sm>To class</Label>
-                          <SelectField size="sm" value={l.assetClass} onChange={(e) => patchLine(i, { assetClass: e.target.value })} className="w-full">
-                            <option value="">Select…</option>
-                            {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
-                          </SelectField>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Totals */}
-        <div className="mt-4 pt-3 border-t space-y-2">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs font-medium text-muted-foreground">Business by type</span>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {byType.length === 0 ? (
-                <span className="text-xs text-muted-foreground">Add schemes to see totals by type.</span>
-              ) : (
-                byType.map((t) => (
-                  <span
-                    key={t.type}
-                    className={`chip ${OUTFLOW_TXN.has(t.type) ? "bg-rose-50 text-rose-700" : RECURRING_TXN.has(t.type) ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
-                    title={OUTFLOW_TXN.has(t.type) ? "Outflow — money leaving the book" : RECURRING_TXN.has(t.type) ? "Recurring — amount is per installment" : "One-time inflow"}
-                  >
-                    {t.label}:{" "}
-                    <span className="font-bold tabular-nums">
-                      {OUTFLOW_TXN.has(t.type) ? "−" : ""}{inr(t.amount)}
-                    </span>
-                    {RECURRING_TXN.has(t.type) ? <span className="opacity-70"> /installment</span> : null}
-                  </span>
-                ))
-              )}
-            </div>
-          </div>
-          {liquidNet !== 0 && (
-            <div className="flex justify-end">
-              <span className="chip bg-sky-50 text-sky-700">Liquid net {inr(liquidNet)}</span>
-            </div>
-          )}
-        </div>
-      </div>
+      {/* One schemes sub-form per product */}
+      {productTypes.map((pt) => (
+        <ProductLines
+          key={pt}
+          productType={pt}
+          title={multi ? productLabel(pt) : null}
+          lines={linesOf(pt)}
+          setLines={setLinesOf(pt)}
+          zohoTypes={zohoTypes}
+          startDateOn={startDateOn}
+        />
+      ))}
 
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => router.back()} className="btn-secondary text-sm">Cancel</button>
@@ -572,6 +432,241 @@ export function BusinessEntryForm({
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           {isEdit ? "Save changes" : "Save entry"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** The schemes sub-form for ONE product: its lines, and totals by type. */
+function ProductLines({
+  productType,
+  title,
+  lines,
+  setLines,
+  zohoTypes,
+  startDateOn,
+}: {
+  productType: string;
+  /** The product's name, shown when the entry books several products. */
+  title: string | null;
+  lines: Line[];
+  setLines: (fn: (ls: Line[]) => Line[]) => void;
+  zohoTypes: boolean;
+  startDateOn: boolean;
+}) {
+  const cfg = productCfg(productType);
+
+  function patchLine(i: number, p: Partial<Line>) {
+    setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...p } : l)));
+  }
+  function addLine() {
+    setLines((ls) => [...ls, blankLineFor(productType)]);
+  }
+
+  // Totals are grouped BY TRANSACTION TYPE and never summed across types — a
+  // monthly SIP installment, a one-time Lumpsum, and a Redemption (outflow) are
+  // different units + directions, so a single combined figure is meaningless.
+  const byType = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of lines) {
+      const a = Number(l.amount) || 0;
+      if (a <= 0) continue;
+      m.set(l.txnType, (m.get(l.txnType) ?? 0) + a);
+    }
+    return TXN_OPTS.filter(([v]) => m.has(v)).map(([v, lab]) => ({ type: v, label: cfg.txnLabels?.[v] ?? lab, amount: m.get(v)! }));
+  }, [lines, cfg]);
+  const liquidNet = useMemo(() => {
+    let inn = 0, out = 0;
+    for (const l of lines) {
+      const a = Number(l.amount) || 0;
+      if (l.assetClass === "liquid" && ["lumpsum", "additional_purchase", "switch", "stp"].includes(l.txnType)) inn += a;
+      if ((l.assetClass === "liquid" && ["swp", "redemption"].includes(l.txnType)) || (l.fromAssetClass === "liquid" && ["switch", "stp"].includes(l.txnType))) out += a;
+    }
+    return inn - out;
+  }, [lines]);
+
+  return (
+    <div className="card-surface p-5">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-semibold text-sm">{title ?? (productType === "mutual_fund" ? "Schemes" : cfg.schemeLabel + "s")}</h3>
+        <button type="button" onClick={addLine} className="btn-secondary text-xs inline-flex items-center gap-1.5">
+          <Plus className="size-3.5" /> Add {cfg.schemeLabel.toLowerCase()}
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {lines.map((l, i) => (
+          <div key={l.key} className="rounded-lg border border-border p-3 bg-secondary/20">
+            <div className="grid lg:grid-cols-12 gap-2.5">
+              <div className="lg:col-span-5">
+                <Label sm>{cfg.schemeLabel}</Label>
+                {cfg.catalog ? (
+                  <SchemeAutocomplete
+                    size="sm"
+                    defaultValue={l.schemeName}
+                    onClear={() => patchLine(i, { schemeName: "", schemeCode: "", amcName: "" })}
+                    onSelect={(s) => patchLine(i, {
+                      schemeName: s.schemeName, schemeCode: s.schemeCode, amcName: s.amc ?? "",
+                      assetCategory: s.category ?? "", assetClass: classifyAssetClass(s.category, s.schemeName),
+                    })}
+                    placeholder={cfg.schemePlaceholder}
+                  />
+                ) : (
+                  <input
+                    value={l.schemeName}
+                    onChange={(e) => patchLine(i, { schemeName: e.target.value, schemeCode: "" })}
+                    placeholder={cfg.schemePlaceholder}
+                    className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
+                  />
+                )}
+                {cfg.catalog && (l.amcName || l.assetCategory) && (
+                  <div className="text-2xs text-muted-foreground mt-1 truncate">
+                    {l.amcName ? <><span className="font-medium text-foreground/70">AMC:</span> {l.amcName}</> : null}
+                    {l.amcName && l.assetCategory ? " · " : ""}
+                    {l.assetCategory}
+                  </div>
+                )}
+              </div>
+              <div className="lg:col-span-2">
+                <Label sm>Type</Label>
+                <SelectField
+                  size="sm"
+                  value={l.typeLabel ? zohoValue(l.typeLabel) : l.txnType}
+                  onChange={(e) => {
+                    // A Zoho type sets the standard type it counts as, and keeps its own label.
+                    const z = zohoTypeFromValue(e.target.value);
+                    patchLine(i, z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" });
+                  }}
+                  className="w-full"
+                >
+                  {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v)).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
+                  {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
+                    <optgroup label="Zoho">
+                      {zohoTypes && productType === "mutual_fund" && ZOHO_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
+                      {l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
+                    </optgroup>
+                  ) : null}
+                </SelectField>
+              </div>
+              <div className="lg:col-span-2">
+                <Label sm>Asset class</Label>
+                <SelectField
+                  size="sm"
+                  value={l.assetClass}
+                  onChange={(e) => patchLine(i, { assetClass: e.target.value })}
+                  disabled={cfg.lockAssetClass}
+                  className={`w-full ${cfg.lockAssetClass ? "opacity-70 cursor-not-allowed" : ""}`}
+                >
+                  {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                </SelectField>
+              </div>
+              <div className="lg:col-span-2">
+                <Label sm>Amount (₹)</Label>
+                <input type="number" min={0} inputMode="numeric" value={l.amount} onChange={(e) => patchLine(i, { amount: e.target.value })}
+                  className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15" />
+              </div>
+              <div className="lg:col-span-1 flex items-end">
+                <button type="button" onClick={() => setLines((ls) => ls.length > 1 ? ls.filter((_, idx) => idx !== i) : ls)}
+                  className="size-8 grid place-items-center rounded-md text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors" title="Remove">
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+
+              {/* Conditional row: frequency + from-scheme */}
+              {(NEEDS_FREQ.has(l.txnType) || NEEDS_FROM.has(l.txnType)) && (
+                <div className="lg:col-span-12 grid lg:grid-cols-12 gap-2.5 pt-1">
+                  {NEEDS_FREQ.has(l.txnType) && (
+                    <div className="lg:col-span-3">
+                      <Label sm>Frequency</Label>
+                      <SelectField size="sm" value={l.frequency} onChange={(e) => patchLine(i, { frequency: e.target.value })} className="w-full">
+                        <option value="">Select…</option>
+                        {FREQ_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                      </SelectField>
+                    </div>
+                  )}
+                  {l.txnType === "sip" && (
+                    <div className="lg:col-span-3">
+                      <Label sm>SIP date (ECS day) <span className="text-muted-foreground">· 1–28</span></Label>
+                      <input
+                        inputMode="numeric"
+                        value={l.sipDate}
+                        onChange={(e) => patchLine(i, { sipDate: e.target.value })}
+                        placeholder="e.g. 5"
+                        className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
+                      />
+                      <div className="text-2xs text-muted-foreground mt-0.5">Drives the SIP reminder workflow.</div>
+                    </div>
+                  )}
+                  {l.txnType === "sip" && startDateOn && (
+                    <div className="lg:col-span-3">
+                      <Label sm>SIP Start Date</Label>
+                      <DateField value={l.sipStartDate} onChange={(e) => patchLine(i, { sipStartDate: e.target.value })} className="w-full" />
+                    </div>
+                  )}
+                  {NEEDS_FROM.has(l.txnType) && (
+                    <>
+                      <div className="lg:col-span-6">
+                        <Label sm>From scheme (source)</Label>
+                        <SchemeAutocomplete size="sm" defaultValue={l.fromSchemeName}
+                          onClear={() => patchLine(i, { fromSchemeName: "", fromSchemeCode: "" })}
+                          onSelect={(s) => patchLine(i, { fromSchemeName: s.schemeName, fromSchemeCode: s.schemeCode, fromAssetClass: classifyAssetClass(s.category, s.schemeName) })}
+                          placeholder="Source scheme…" />
+                      </div>
+                      <div className="lg:col-span-3">
+                        <Label sm>From class</Label>
+                        <SelectField size="sm" value={l.fromAssetClass} onChange={(e) => patchLine(i, { fromAssetClass: e.target.value })} className="w-full">
+                          <option value="">Select…</option>
+                          {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                        </SelectField>
+                      </div>
+                      {/* Destination class for the switch / STP / SWP — the
+                          money moves INTO this asset class (= the line's scheme
+                          class above; kept in sync). */}
+                      <div className="lg:col-span-3">
+                        <Label sm>To class</Label>
+                        <SelectField size="sm" value={l.assetClass} onChange={(e) => patchLine(i, { assetClass: e.target.value })} className="w-full">
+                          <option value="">Select…</option>
+                          {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                        </SelectField>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Totals */}
+      <div className="mt-4 pt-3 border-t space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs font-medium text-muted-foreground">Business by type</span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {byType.length === 0 ? (
+              <span className="text-xs text-muted-foreground">Add schemes to see totals by type.</span>
+            ) : (
+              byType.map((t) => (
+                <span
+                  key={t.type}
+                  className={`chip ${OUTFLOW_TXN.has(t.type) ? "bg-rose-50 text-rose-700" : RECURRING_TXN.has(t.type) ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}
+                  title={OUTFLOW_TXN.has(t.type) ? "Outflow — money leaving the book" : RECURRING_TXN.has(t.type) ? "Recurring — amount is per installment" : "One-time inflow"}
+                >
+                  {t.label}:{" "}
+                  <span className="font-bold tabular-nums">
+                    {OUTFLOW_TXN.has(t.type) ? "−" : ""}{inr(t.amount)}
+                  </span>
+                  {RECURRING_TXN.has(t.type) ? <span className="opacity-70"> /installment</span> : null}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+        {liquidNet !== 0 && (
+          <div className="flex justify-end">
+            <span className="chip bg-sky-50 text-sky-700">Liquid net {inr(liquidNet)}</span>
+          </div>
+        )}
       </div>
     </div>
   );

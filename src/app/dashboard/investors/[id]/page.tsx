@@ -82,6 +82,7 @@ import { ExpectedInflowsCard } from "@/components/investors/ExpectedInflowsCard"
 import { CrossSellCard } from "@/components/investors/CrossSellCard";
 import { OpportunitiesPanel } from "@/components/opportunities/OpportunitiesPanel";
 import { ClientFdPanel } from "@/components/fixed-deposits/ClientFdPanel";
+import { ClientNsePanel } from "@/components/nse/ClientNsePanel";
 import { canEditFds } from "@/lib/fixed-deposits/service";
 import { InvestorDocumentsSection } from "@/components/investors/InvestorDocumentsSection";
 import { RecordNotes } from "@/components/common/RecordNotes";
@@ -962,6 +963,12 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           what they hold elsewhere is useful before they've invested a rupee). */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="fixed_deposits">
         <ClientFdPanel investorId={inv.id} canEdit={canEditFds(session)} />
+      </RelatedListSection>
+
+      {/* NSE MF Invest — the client's UCC, mandates and orders; renders nothing
+          until the firm switches NSE orders on (or the client has NSE history). */}
+      <RelatedListSection moduleKey="investors-detail" sectionKey="nse">
+        <ClientNsePanel investorId={inv.id} />
       </RelatedListSection>
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="expected_inflows">

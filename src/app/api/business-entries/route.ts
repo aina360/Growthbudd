@@ -4,6 +4,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *
  *   GET  /api/business-entries   — list (filters: q, productType, status, rm, from, to)
  *   POST /api/business-entries   — create a header + scheme sub-form lines
+ *                                  (several products → one entry each, one tx)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -83,8 +84,16 @@ export async function POST(req: NextRequest) {
     const b = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
 
+    // One entry per product (a multi-product booking), else the one entry.
+    const parts = b.products?.length
+      ? b.products.map((p) => ({ ...b, products: undefined, productType: p.productType, amcName: p.amcName ?? null, lines: p.lines }))
+      : [b];
+    if (new Set(parts.map((p) => p.productType)).size !== parts.length) {
+      return NextResponse.json({ error: "Each product can be picked once" }, { status: 400 });
+    }
+
     const outcome = await withTenant(session.tenantId, async (tx) => {
-      await assertProductType(tx, b.productType);
+      for (const p of parts) await assertProductType(tx, p.productType);
       if (b.investorId) {
         const [inv] = await tx
           .select({ id: investors.id })
@@ -96,17 +105,21 @@ export async function POST(req: NextRequest) {
       }
       // One implementation for the form and for financial tasks
       // (lib/business/create-entry). The form registers SIP lines at once.
-      const r = await insertBusinessEntry(
-        tx,
-        { tenantId: session.tenantId, userId: session.userId, clientMeta: meta },
-        b,
-        { registerSips: true },
-      );
-      return { kind: "ok" as const, entryId: r.entryId };
+      const ids: string[] = [];
+      for (const p of parts) {
+        const r = await insertBusinessEntry(
+          tx,
+          { tenantId: session.tenantId, userId: session.userId, clientMeta: meta },
+          p,
+          { registerSips: true },
+        );
+        ids.push(r.entryId);
+      }
+      return { kind: "ok" as const, entryId: ids[0], ids };
     });
 
     if (outcome.kind === "no_client") return NextResponse.json({ error: "client not found in this firm" }, { status: 400 });
-    return NextResponse.json({ id: outcome.entryId }, { status: 201 });
+    return NextResponse.json({ id: outcome.entryId, ids: outcome.ids }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
   }

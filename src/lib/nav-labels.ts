@@ -33,6 +33,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/expected-inflows": "Expected Inflows",
   "/dashboard/families": "Families",
   "/dashboard/fixed-deposits": "Fixed Deposits",
+  "/dashboard/nse-orders": "NSE Orders",
   "/dashboard/fixed-deposits/new": "Add FD",
   "/dashboard/finances": "Practice Finances",
   "/dashboard/financial-plans": "Financial Health Check",

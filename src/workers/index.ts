@@ -28,6 +28,7 @@ import { startDailyBriefingWorker } from "./daily-briefing";
 import { startWeeklyDigestWorker } from "./weekly-digest";
 import { runDailyOpsScan } from "./daily-ops-scanner";
 import { runKycRefresh } from "@/lib/kyc/refresh";
+import { runNseSchemeSync, runNseStatusSync } from "@/lib/nse/service";
 import { runMonthlyComplianceSweep } from "./monthly-compliance-seeder";
 import { runReconciliationScan } from "./reconciliation-scanner";
 import { runAumRefresh } from "./aum-refresh";
@@ -216,6 +217,33 @@ scheduleDaily("ops", "daily-ops-scanner", 6, 30, runDailyOpsScan, "DAILY_OPS_ON_
  * at a time, oldest check first, capped per firm.
  */
 scheduleDaily("ops", "kyc-status-refresh", 2, 30, runKycRefresh, "KYC_REFRESH_ON_BOOT");
+
+/**
+ * NSE MF Invest orders (lib/nse/), for every firm that switched them on:
+ *  - NSE's scheme master, daily at 01:30 UTC = 07:00 IST;
+ *  - open orders, XSIPs and mandates read back from NSE's reports every
+ *    30 minutes from 08:30 to 21:30 IST (03:00–16:00 UTC), when NSE works.
+ */
+scheduleDaily("ops", "nse-scheme-sync", 1, 30, runNseSchemeSync, "NSE_SCHEMES_ON_BOOT");
+if (groups.includes("ops")) {
+  let running = false;
+  const tick = async () => {
+    const h = new Date().getUTCHours();
+    if (running || h < 3 || h > 16) return;
+    running = true;
+    try {
+      const r = await runNseStatusSync();
+      if (r.orders || r.changed) console.log(`[nse-sync] ${r.tenants} firm(s), ${r.orders} open order(s), ${r.changed} changed`);
+    } catch (err) {
+      console.error("[nse-sync] failed:", (err as Error)?.message);
+    } finally {
+      running = false;
+    }
+  };
+  const interval = setInterval(tick, 30 * 60 * 1000);
+  interval.unref?.();
+  stops.push(() => clearInterval(interval));
+}
 
 /**
  * Daily firm snapshot — records each tenant's AUM / clients / SIP book at 00:05

@@ -79,6 +79,9 @@ export const investors = pgTable(
      *  every order placement; cached here for UI display without joining feeds. */
     bseUccCode: text("bse_ucc_code"),
     nseCanCode: text("nse_can_code"),
+    /** The client's Unique Client Code on NSE MF Invest (NMF II) — what every NSE
+     *  order and mandate is placed under. Not the MFU CAN above. Migration 0354. */
+    nseUccCode: text("nse_ucc_code"),
     /** Additional client codes (a client can hold several UCCs across BSE / NSE /
      *  MFU or multiple registrations). Free list, editable in the master form and
      *  importable. Migration 0178. */
