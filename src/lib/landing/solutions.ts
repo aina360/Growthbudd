@@ -100,7 +100,7 @@ export const SOLUTION_PAGES: SolutionPage[] = [
       },
       {
         q: "How much does AINA CRM cost?",
-        a: "AINA CRM is priced on your AUM plus a yearly fee per user. You can see your price in a minute on the pricing page, and start with a 6-month commitment or a year.",
+        a: "AINA CRM costs ₹15,000 per user a year, plus a maintenance fee based on your AUM (GST extra). You can see your exact price in a minute on the pricing page, and start with a 6-month commitment or a year.",
       },
     ],
   },
