@@ -32,6 +32,7 @@ import { AddFamilyTaskButton } from "@/components/families/AddFamilyTaskButton";
 import { RemoveMemberButton } from "@/components/families/RemoveMemberButton";
 import { MemberRoleSelect } from "@/components/families/MemberRoleSelect";
 import { FamilyEditPanel } from "@/components/families/FamilyEditPanel";
+import { FAMILY_ADDRESS_FLAG, formatFamilyAddress } from "@/lib/families/address";
 import { DuplicateGroup } from "@/components/investors/DuplicateMerge";
 import { loadFamilyMemberDuplicates } from "@/lib/families/member-duplicates";
 import { FamilyHealthCard } from "@/components/families/FamilyHealthCard";
@@ -85,6 +86,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const session = await requireSession();
   const reportOn = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[CLIENT_REPORT_FLAG] === true;
+  const ownAddressFirm = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[FAMILY_ADDRESS_FLAG] === true;
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const detail = await loadFamilyDetail(tx, session, id);
@@ -661,6 +663,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
                     family={JSON.parse(JSON.stringify(family))}
                     members={liveMembers.map((m) => ({ id: m.id, name: m.name, pan: m.pan ?? "" }))}
                     rms={data.rmOpts}
+                    withAddress={ownAddressFirm}
                   />
                 </div>
               )}
@@ -673,6 +676,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
                 <Detail label="Review frequency" value={familyReviewFrequencyLabel(family.reviewFrequency) || "None"} />
                 <Detail label="First meeting" value={family.firstMeetingDate ? formatDate(family.firstMeetingDate) : "—"} />
                 <Detail label="Last review" value={family.lastReviewAt ? formatDate(family.lastReviewAt) : "Never"} />
+                {ownAddressFirm && <Detail label="Address" value={formatFamilyAddress(family.address) || "—"} />}
               </dl>
               <div className="mt-4">
                 <div className="text-xs text-muted-foreground">Notes</div>

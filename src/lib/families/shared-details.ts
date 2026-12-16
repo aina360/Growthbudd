@@ -1,7 +1,9 @@
 /**
  * What a family's members share, so nobody types it twice (the firm's rule,
  * 2026-10-13): the ADDRESS is the head's, and the REVIEW FREQUENCY is the
- * family's. Like the head's RM (head-rm.ts), it is applied when a client is
+ * family's. A family that holds its own address (`families.address`, typed by
+ * firms with the familyAddressAndCode switch) gives that to everyone, the head
+ * included; a new address on the head's record replaces it. Like the head's RM (head-rm.ts), it is applied when a client is
  * mapped into a family, when the head changes, when families merge, when the
  * head's address changes and when the family's review frequency changes.
  *
@@ -19,30 +21,39 @@ export type SharedDetailsReason =
   | "head_changed"
   | "families_merged"
   | "head_address_changed"
+  | "family_address_changed"
   | "family_review_changed";
 
-/** The family's shared details: the head's address and the family's cadence. */
+const filled = (a: unknown): Record<string, unknown> | null =>
+  a && typeof a === "object" && Object.values(a).some((v) => String(v ?? "").trim()) ? (a as Record<string, unknown>) : null;
+
+/** The family's shared details: its address (else the head's) and its cadence. */
 export async function familySharedDetails(tx: any, familyId: string): Promise<{
   headId: string | null;
   address: Record<string, unknown> | null;
+  /** The address is the family's own, so it is the head's too. */
+  ownAddress: boolean;
   reviewFrequency: ReviewFrequency | null;
 }> {
   const r = (await tx.execute(sql`
-    SELECT f.primary_investor_id AS head_id, f.review_frequency, h.address
+    SELECT f.primary_investor_id AS head_id, f.review_frequency, f.address AS family_address, h.address
       FROM families f
       LEFT JOIN investors h ON h.id = f.primary_investor_id AND h.tenant_id = f.tenant_id
                            AND h.deleted_at IS NULL AND h.merged_into_id IS NULL
      WHERE f.id = ${familyId}::uuid
-     LIMIT 1`)).rows[0] as { head_id: string | null; review_frequency: ReviewFrequency | null; address: any } | undefined;
-  const addr = r?.address && typeof r.address === "object" && Object.values(r.address).some((v) => String(v ?? "").trim())
-    ? (r.address as Record<string, unknown>)
-    : null;
-  return { headId: r?.head_id ?? null, address: addr, reviewFrequency: r?.review_frequency ?? null };
+     LIMIT 1`)).rows[0] as { head_id: string | null; review_frequency: ReviewFrequency | null; address: any; family_address: any } | undefined;
+  const own = filled(r?.family_address);
+  return {
+    headId: r?.head_id ?? null,
+    address: own ?? filled(r?.address),
+    ownAddress: !!own,
+    reviewFrequency: r?.review_frequency ?? null,
+  };
 }
 
 /**
- * Give the family's members the head's address (never the head itself) and
- * everyone, head included, the family's review frequency. `onlyInvestorIds` limits it to the clients just
+ * Give the family's members the shared address (the head too only when it is
+ * the family's own) and everyone, head included, the family's review frequency. `onlyInvestorIds` limits it to the clients just
  * mapped. Returns how many members changed.
  */
 export async function applyFamilySharedDetails(
@@ -57,6 +68,15 @@ export async function applyFamilySharedDetails(
   },
 ): Promise<number> {
   if (args.onlyInvestorIds && !args.onlyInvestorIds.length) return 0;
+  // The head's record was just given a new address: the family's own follows it.
+  if (args.reason === "head_address_changed") {
+    await tx.execute(sql`
+      UPDATE families f SET address = h.address, updated_at = now()
+        FROM investors h
+       WHERE f.id = ${args.familyId}::uuid AND f.tenant_id = ${args.tenantId}::uuid
+         AND h.id = f.primary_investor_id AND h.tenant_id = f.tenant_id
+         AND f.address IS NOT NULL AND h.address IS NOT NULL`);
+  }
   const shared = await familySharedDetails(tx, args.familyId);
   if (!shared.address && !shared.reviewFrequency) return 0;
 
@@ -77,7 +97,7 @@ export async function applyFamilySharedDetails(
   for (const m of members) {
     const set: Record<string, unknown> = {};
     const isHead = m.id === shared.headId;
-    if (!isHead && shared.address && JSON.stringify(m.address ?? null) !== JSON.stringify(shared.address)) set.address = shared.address;
+    if ((!isHead || shared.ownAddress) && shared.address && JSON.stringify(m.address ?? null) !== JSON.stringify(shared.address)) set.address = shared.address;
     if (shared.reviewFrequency && (m.review_frequency !== shared.reviewFrequency || m.review_frequency_days)) {
       set.reviewFrequency = shared.reviewFrequency;
       set.reviewFrequencyDays = null;

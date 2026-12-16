@@ -2149,6 +2149,11 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
   same way (`lib/families/shared-details.ts`, 2026-10-13; see "Client types").
 - Do not put Category, Relationship Manager, Review frequency or First
   meeting date back on the create form.
+- **Address and a typed code — a per-firm switch** (2026-12-16, Ahpal; `familyAddressAndCode`, migration 0361 adds
+  `families.address`): New family and the family's Details ask for the household's address and let the family code be typed
+  (blank = automatic; a code another family holds is refused). `familySharedDetails` then gives that address to every member,
+  head included, instead of the head's; a new address typed on the head's record replaces the family's. Left blank, members
+  take the head's address as everywhere else.
 
 **One relationship list** (2026-12-16, migration 0361): Settings → Dropdown options → Family Relationships edits
 `family_relationship_types`, the list every family picker reads (`lib/families/relationship-master`), and the app's

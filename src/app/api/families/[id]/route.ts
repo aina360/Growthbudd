@@ -26,6 +26,8 @@ import { loadViewableFamily, assertFamilyEditable } from "@/lib/families/access"
 import { HEAD_ROLE } from "@/lib/families/roles";
 import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 import { setFamilyRm } from "@/lib/families/head-rm";
+import { cleanFamilyAddress } from "@/lib/families/address";
+import { FamilyAddressBody, assertFamilyCodeFree, familyAddressEnabled } from "@/lib/families/address-server";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +44,7 @@ const Patch = z.object({
   familyCategory: z.enum(["HNI", "Affluent", "Retail", "NRI", "Corporate"]).nullable().optional(),
   reviewFrequency: z.enum(["monthly", "quarterly", "half_yearly", "annual"]).nullable().optional(),
   firstMeetingDate: z.string().nullable().optional(),
+  address: FamilyAddressBody.nullable().optional(), // firms with familyAddressAndCode only
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -71,6 +74,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const parse = Patch.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const ownAddressFirm = await familyAddressEnabled(session);
 
     const result = await withTenant(session.tenantId, async (tx) => {
       await assertFamilyEditable(tx, session, id);
@@ -109,6 +113,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // is not a function") → the 500 the user saw when saving with a review
       // date present. Unparseable → null.
       const patch: any = { ...parse.data };
+      if (patch.address !== undefined) {
+        if (ownAddressFirm) patch.address = cleanFamilyAddress(patch.address);
+        else delete patch.address;
+      }
+      const newCode = parse.data.familyCode?.trim();
+      if (ownAddressFirm && newCode && newCode !== before.familyCode) {
+        await assertFamilyCodeFree(tx, session.tenantId, newCode, id);
+        patch.familyCode = newCode;
+      }
       if (patch.notes === "") patch.notes = null;
       for (const k of ["lastReviewAt", "nextReviewAt", "firstMeetingDate"] as const) {
         if (typeof patch[k] === "string") {
@@ -179,12 +192,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // cadence for everyone, the head's address for the members).
       const headMoved = !!parse.data.primaryInvestorId && parse.data.primaryInvestorId !== before.primaryInvestorId;
       const cadenceMoved = parse.data.reviewFrequency !== undefined && parse.data.reviewFrequency !== before.reviewFrequency;
-      if (headMoved || cadenceMoved) {
+      const addressMoved =
+        patch.address !== undefined && JSON.stringify(patch.address) !== JSON.stringify(cleanFamilyAddress(before.address));
+      if (headMoved || cadenceMoved || addressMoved) {
         await applyFamilySharedDetails(tx, {
           tenantId: session.tenantId,
           familyId: id,
           actorUserId: session.userId,
-          reason: headMoved ? "head_changed" : "family_review_changed",
+          reason: headMoved ? "head_changed" : addressMoved ? "family_address_changed" : "family_review_changed",
           clientMeta,
         });
       }
