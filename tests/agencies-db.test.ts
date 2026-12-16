@@ -87,6 +87,14 @@ describe.skipIf(!TEST_DB)("agency master against the database", () => {
     await expect(withTenant(other, (tx) => svc.deleteAgency(tx, theirs, mine.id))).rejects.toMatchObject({ status: 404 });
   });
 
+  it("deletes the ticked agencies, and only this firm's", async () => {
+    const a = await add({ agencyName: "Tick One", agencyCode: "T1" });
+    const b = await add({ agencyName: "Tick Two", agencyCode: "T2" });
+    await expect(withTenant(other, (tx) => svc.deleteAgencies(tx, theirs, [a.id, b.id]))).rejects.toMatchObject({ status: 404 });
+    expect(await run((tx) => svc.deleteAgencies(tx, session, [a.id, b.id]))).toBe(2);
+    expect(await names("q=tick")).toEqual([]);
+  });
+
   it("exports the list, and the file imports into another firm", async () => {
     const { runExport } = await import("@/lib/export/run");
     const { agenciesExport } = await import("@/lib/export/modules/agencies");

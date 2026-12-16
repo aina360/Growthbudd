@@ -1444,7 +1444,7 @@ practice and now pinned by `tests/insurance-extract.test.ts`:
 Settings → **Agency master** (`/dashboard/agencies`, below Scheme master): the insurance agencies a firm places business
 through — name, code, insurance company, Life / General, contact, email, status (`insurance_agencies`, migration 0352,
 which filled each firm's list from the agencies already written on its policies). Search, filters, Advanced filter, New /
-edit / delete, export, and an Excel / CSV import with a sample (`lib/imports/sheet/specs/agencies.ts`). `insurance.view`
+edit / delete (one, or the ticked rows: `/api/agencies/bulk`), export, and an Excel / CSV import with a sample (`lib/imports/sheet/specs/agencies.ts`). `insurance.view`
 reads, `insurance.write` changes; the Settings card follows the Insurance module's sidebar access (it is not a
 nav-access item of its own). One code per insurance company (`duplicateReason`). The policy form's Agency & sourcing
 section picks from it (`AgencyPicker`) and copies the four values onto the policy, so editing or deleting an agency never

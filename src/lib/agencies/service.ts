@@ -1,5 +1,5 @@
 /** Add, edit and delete an agency. Every write is audited. */
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { insuranceAgencies } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
@@ -71,6 +71,17 @@ export async function deleteAgency(tx: Tx, session: SessionUser, id: string) {
     .returning();
   if (!row) throw fail("Agency not found", 404);
   await audit(tx, session, "agency.delete", id, row.agencyName, row.agencyCode);
+}
+
+/** Delete several at once; ids that are not this firm's are left alone. */
+export async function deleteAgencies(tx: Tx, session: SessionUser, ids: string[]) {
+  const rows = await tx
+    .delete(insuranceAgencies)
+    .where(and(eq(insuranceAgencies.tenantId, session.tenantId), inArray(insuranceAgencies.id, ids)))
+    .returning();
+  if (!rows.length) throw fail("None of these agencies were found", 404);
+  for (const row of rows) await audit(tx, session, "agency.delete", row.id, row.agencyName, row.agencyCode);
+  return rows.length;
 }
 
 /** The agencies the policy form offers. */

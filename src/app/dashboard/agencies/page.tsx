@@ -111,6 +111,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
       />
 
       <AgenciesTable
+        key={data.rows.map((r) => r.id).join()}
         rows={data.rows}
         insurers={data.insurers}
         canManage={canManage}

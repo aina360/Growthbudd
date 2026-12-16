@@ -1,9 +1,14 @@
 "use client";
 
-/** The Agency Master list, with Edit and Delete at the end of each row. */
+/**
+ * The Agency Master list, with Edit and Delete at the end of each row. Someone who
+ * may delete also gets tick boxes and the shared selection bar (BulkTable). The
+ * page keys this component by the rows shown, so a tick never outlives its row.
+ */
 
 import { useRouter } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
+import { BulkTable, type BulkColumn } from "@/components/common/BulkTable";
 import { Badge } from "@/components/ui/Badge";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -62,5 +67,24 @@ export function AgenciesTable({ rows, insurers, canManage, empty }: {
     }] : []),
   ];
 
-  return <DataTable rows={rows} columns={columns} rowKey={(r) => r.id} caption="Agencies" empty={empty} />;
+  if (!canManage || !rows.length) {
+    return <DataTable rows={rows} columns={columns} rowKey={(r) => r.id} caption="Agencies" empty={empty} />;
+  }
+
+  // The same columns for the selectable table: an empty one still drops out.
+  const selectable: BulkColumn<AgencyFormValue>[] = columns
+    .filter((c) => !c.hideWhenEmpty || rows.some((r, i) => !!c.cell(r, i)))
+    .map((c) => {
+      const look = `${c.hideOnMobile ? "hidden sm:table-cell " : ""}${c.align === "right" ? "relative text-right" : "text-left"} pr-3`;
+      return { key: c.key, header: c.header, render: (r) => c.cell(r, 0), thClass: `${look} py-2 font-medium`, tdClass: `${look} py-2.5` };
+    });
+  return (
+    <BulkTable
+      rows={rows}
+      columns={selectable}
+      endpoint="/api/agencies/bulk"
+      actions={[{ kind: "delete", label: "Delete" }]}
+      itemLabel="agency"
+    />
+  );
 }
