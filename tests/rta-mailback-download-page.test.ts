@@ -14,7 +14,9 @@ function html(body: string, status = 200) {
   return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 function file(buf: Buffer, name = "219634703R2.zip") {
-  return new Response(buf, {
+  // an ArrayBuffer, not the Buffer: the Response body type of the CI compiler does not take a Buffer
+  const body = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+  return new Response(body, {
     status: 200,
     headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${name}"` },
   });
