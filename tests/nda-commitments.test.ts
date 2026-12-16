@@ -99,12 +99,15 @@ describe("NDA v3.1 clause 4.7 — a document goes to AI only after confirmation"
 });
 
 describe("NDA v3.1 clause 8.2 — stored credentials", () => {
-  it("a saved RTA password is shown only after the person's own password is checked", () => {
+  // 2026-12-16: the firm removed the sign-in-password prompt from "view saved RTA password" (one click now).
+  // NDA v3.1 clause 8.2 still says a stored credential is shown after additional authentication, so a new
+  // NDA version must say so before this ships to firms. What stays is pinned here.
+  it("a saved RTA password is shown only to the owner, audited, never cached", () => {
     const body = src("src/app/api/integrations/rta-mailback/reveal/route.ts");
-    expect(body).toMatch(/currentPassword: z\.string\(\)\.min\(1\)/);
-    expect(body).toMatch(/bcrypt\.compare\(currentPassword/);
-    expect(body).toMatch(/"rta_mailback\.password_view_refused"/);
+    expect(body).toMatch(/can\(session\.roles, "settings\.users"/);
     expect(body).toMatch(/"rta_mailback\.password_viewed"/);
+    expect(body).toMatch(/"Cache-Control": "no-store"/);
+    expect(body).not.toMatch(/currentPassword/);
   });
   it("cancelling or deleting a firm revokes every saved credential at once", () => {
     expect(src("src/lib/comms/integrations.ts")).toMatch(/export async function revokeAllTenantCredentials/);

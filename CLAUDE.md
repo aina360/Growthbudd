@@ -3895,9 +3895,9 @@ These have clear hooks in the schema and architecture; pick them up in roadmap o
   `plan.client_limit`) and Billing shows how far over it is.
 - **A cancelled or deleted firm loses every saved credential at once**
   (`revokeAllTenantCredentials`, NDA v3.1 clause 8.2), RTA ZIP passwords (retired ones
-  too) included. **Viewing a saved RTA ZIP password** asks the viewer's own sign-in
-  password each time (`/api/integrations/rta-mailback/reveal`; a wrong one is audited
-  `rta_mailback.password_view_refused`). `promptDialog({ secret: true })` returns the
+  too) included. **Viewing a saved RTA ZIP password** is one click on the eye
+  (`/api/integrations/rta-mailback/reveal`, owner / `settings.users`, audited `rta_mailback.password_viewed`, 60 per 15 min). The
+  sign-in-password prompt of NDA v3.1 clause 8.2 was REMOVED on 2026-12-16 at the firm's instruction: publish a new NDA version that says so. `promptDialog({ secret: true })` returns the
   answer untrimmed.
 - **Disconnecting an integration erases its saved key / token** (NDA clause 8.2):
   `disableTenantIntegration` writes an empty encrypted config, Zoho drops its
