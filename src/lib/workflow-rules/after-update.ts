@@ -21,6 +21,7 @@ import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { setFamilyRmFromClient } from "@/lib/families/head-rm";
 import { applyInactive } from "@/lib/investors/demise";
 import { advanceJourneyForProposal, notifyOpportunity } from "@/lib/proposals/journey";
+import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
 import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders } from "@/lib/review-meetings/complete";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { proposals, reviewMeetings, tasks } from "@/db/schema";
@@ -180,6 +181,15 @@ export async function afterRuleFieldUpdate(
     else if (to === "sent" || to === "accepted" || to === "partially_approved") {
       const [p] = await tx.select().from(proposals).where(and(eq(proposals.id, id), eq(proposals.tenantId, tenantId))).limit(1);
       if (p) {
+        if (to !== "sent") {
+          await run("proposal tasks", (sp) =>
+            closeProposalTasksOnAcceptance(sp, p, {
+              by: { via: "rule" },
+              at: p.acceptedAt ?? new Date(),
+              acceptedItems: (p.acceptedItems as number[] | null) ?? null,
+              partial: to === "partially_approved",
+            }));
+        }
         await run("proposal journey", (sp) =>
           advanceJourneyForProposal(sp, p, to === "sent" ? "proposal.sent" : "proposal.accepted", "Workflow rule: proposal status changed."));
       }

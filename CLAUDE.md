@@ -596,6 +596,14 @@ the client page's Overview tab.
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
 
+## An accepted proposal finishes its tasks (2026-12-16)
+
+`closeProposalTasksOnAcceptance` (`lib/proposals/accepted-tasks.ts`) completes the "Proposal shared" task (and an open
+change-request or "declined" task, on this version or one it replaced) and comments on it: India date and time, the client
+(link) or the team member / workflow rule acting for them, and the client's name, email and PAN (whole, unless the licence
+hides it). Called by the client link, the CRM status change and the workflow rule; **a new way of accepting a proposal must
+call it**. Proposals accepted before this were not rewritten.
+
 ## A lead's PAN (2026-12-10)
 
 `leads.pan` (always existed, indexed) is now typed on New lead (always visible, right after Email — not under "Add full details") and shown / edited as **PAN** under Lead

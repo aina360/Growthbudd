@@ -47,7 +47,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
     const out = await withTenant(session.tenantId, async (tx) => {
       const t = (await tx.execute(sql`
-        SELECT t.id, t.assignee_id, t.collaborator_ids, t.created_by_id, t.meta, t.subject_type, t.subject_id,
+        SELECT t.id, t.type, t.assignee_id, t.collaborator_ids, t.created_by_id, t.meta, t.subject_type, t.subject_id,
                t.related_investor_id, t.related_lead_id, t.related_meeting_id, t.related_service_request_id
           FROM tasks t
          WHERE t.id = ${id}::uuid AND t.tenant_id = ${session.tenantId}::uuid AND t.deleted_at IS NULL
@@ -59,7 +59,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       if (!canViewAll && !own && !sub) return null;
       if (!(await taskInScope(tx, session, id))) return null;
 
-      const subjectClient = t.subject_type === "investor" ? t.subject_id : null;
+      // A "Proposal shared" task keeps the PROPOSAL's id there, not a client's
+      // (lib/proposals/shared-task.ts).
+      const subjectClient = t.subject_type === "investor" && t.type !== "proposal_shared" ? t.subject_id : null;
       const subjectLead = t.subject_type === "lead" ? t.subject_id : null;
       const clientIds = [...new Set([t.related_investor_id, subjectClient].filter(Boolean))] as string[];
       const leadIds = [...new Set([t.related_lead_id, subjectLead].filter(Boolean))] as string[];
