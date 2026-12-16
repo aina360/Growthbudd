@@ -4,6 +4,7 @@
  * add up to (/dashboard/insurance), which the dashboards' links open.
  */
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { ClientFilterNote, clientFilterId } from "@/components/investors/ClientFilterNote";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
@@ -184,6 +185,8 @@ export async function PolicyRegister({
             ? sql``
             : sql` AND (sold_by_user_id = ${session.userId}::uuid OR investor_id IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`
         } AND ${bareClientScope} AND ${segmentTypeSql(sql`policy_type`, segment)}`;
+    // One client's policies (the client page's Related List links here). Only narrows.
+    if (sp.investor && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.investor)) filters.push(sql`p.investor_id = ${sp.investor}::uuid`);
     if (q) {
       filters.push(
         sql`(p.policy_number ILIKE ${`%${q}%`} OR p.plan_name ILIKE ${`%${q}%`} OR p.insurer ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`}
@@ -398,6 +401,7 @@ export async function PolicyRegister({
             <Plus className="size-4" /> {segment ? `New ${segment} policy` : "New policy"}
           </Link>
         </div></>} />
+      {clientFilterId(sp.investor) && <ClientFilterNote session={session} investorId={clientFilterId(sp.investor)} what="policies" clearHref="/dashboard/insurance" />}
 
       <ModuleTabs tabs={insuranceTabs(segment)} />
 

@@ -130,6 +130,14 @@ import {
   type RelatedListDef,
 } from "@/components/common/RelatedLists";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { CLIENT_RELATED_LIST_FLAG, loadRelatedCounts, relatedItems } from "@/lib/investors/related-counts";
+import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
+
+/** The Related List's counts — streamed in on their own so the page never waits for them. */
+async function RelatedListLoader(props: { tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number }) {
+  const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx as any, props.tenantId, props.investorId));
+  return <ClientRelatedList items={relatedItems(props.investorId, counts, props)} />;
+}
 
 /**
  * The page's sections, in default order, grouped by the tab that shows them.
@@ -224,6 +232,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const showAddress = isFieldAllowed(license, "investor", "address") || showCity || showState || showPincode;
   // Referrals / Referred By with PAN, mobile, relationship and a profile link (a firm switch).
   const referralDetails = license.featureFlags?.[REFERRAL_DETAILS_FLAG] === true;
+  // The Related List — counts beside the tabs, Zoho style (a firm switch).
+  const relatedListOn = license.featureFlags?.[CLIENT_RELATED_LIST_FLAG] === true;
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showAum = isFieldAllowed(license, "investor", "aum");
@@ -659,6 +669,26 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       {/* The client journey (blueprint) — where this client is on the
           onboarding path. Above the tabs, so it is seen on every tab. */}
       {showBlueprint && <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} />}
+
+      {/* The Related List (a firm switch): a column of counts beside the tabs. */}
+      {relatedListOn && (
+        <style>{`.rl-layout{display:block}@media (min-width:1024px){.rl-layout{display:grid;grid-template-columns:13rem minmax(0,1fr);gap:1.25rem;align-items:start}}`}</style>
+      )}
+      <div className={relatedListOn ? "rl-layout" : "space-y-4"}>
+      {relatedListOn && (
+        <aside className="mb-4 lg:mb-0 lg:self-stretch">
+          <Suspense fallback={<div className="card-surface h-64 animate-pulse" aria-hidden />}>
+            <RelatedListLoader
+              tenantId={session.tenantId}
+              investorId={inv.id}
+              nominees={showNominee ? Math.max(((inv.nominees as any[] | null) ?? []).length, inv.nomineeName ? 1 : 0) : 0}
+              nominates={showNominee && nominates}
+              referrals={((inv.referrals as any[] | null) ?? []).length + data.referredLeads.length}
+            />
+          </Suspense>
+        </aside>
+      )}
+      <div className="min-w-0 space-y-4">
 
       {/* Category tabs — group the sections so the page shows one clean group at
           a time. Renders right under the header (which stays pinned). */}
@@ -1379,6 +1409,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
 
       </RelatedListsContainer>
+      </div>
+      </div>
 
       {/* What is still missing to make this client transaction-ready, and the
           button that completes it. At the foot of every tab; renders nothing
