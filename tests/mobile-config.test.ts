@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { customFieldDefs, masterValues, users } from "@/db/schema";
+
+const state = vi.hoisted(() => ({
+  license: {} as Record<string, unknown>,
+  controls: {} as Record<string, string>,
+}));
+vi.mock("@/lib/auth/license", () => ({ loadTenantLicense: async () => state.license }));
+vi.mock("@/lib/platform/module-controls", () => ({ loadModuleControls: async () => state.controls }));
+
+import { loadMobileConfig } from "@/lib/mobile/config";
+import { requestTypesFor } from "@/lib/tasks/request-types";
+
+/** A stand-in for the transaction: each table answers with its rows, whatever the chain. */
+function fakeTx(rows: Map<unknown, unknown[]>) {
+  return {
+    select: () => ({
+      from: (table: unknown) => {
+        const out = rows.get(table) ?? [];
+        const chain: any = { where: () => chain, orderBy: () => chain, limit: () => chain, then: (res: any, rej: any) => Promise.resolve(out).then(res, rej) };
+        return chain;
+      },
+    }),
+  } as any;
+}
+
+const session = { tenantId: "t1", userId: "u1", roles: ["rm"], email: "", name: "" } as any;
+
+beforeEach(() => {
+  state.license = { featureFlags: { ownServiceList: true, sipStartDate: true }, allowedNav: null, enabledModules: [], enabledFeatures: null, allowedFields: null };
+  state.controls = {};
+});
+
+describe("GET /api/mobile/config — the CRM's settings for the app", () => {
+  it("carries the firm's flags, masters, custom fields and own request list", async () => {
+    const tx = fakeTx(new Map<unknown, unknown[]>([
+      [users, [{ enabledModules: null }]],
+      [masterValues, [
+        { type: "occupation", key: "doctor", label: "Doctor" },
+        { type: "client_category", key: "A", label: "" },
+      ]],
+      [customFieldDefs, [
+        { entity: "investor", key: "pet", label: "Pet", type: "text", options: null, required: false, section: null, showInHeader: false, sortOrder: 1 },
+        { entity: "lead", key: "src2", label: "Second source", type: "select", options: ["x"], required: true, section: "More", showInHeader: false, sortOrder: 2 },
+      ]],
+    ]));
+    const c = await loadMobileConfig(tx, session);
+    expect(c.flags).toMatchObject({ ownServiceList: true, sipStartDate: true });
+    expect(c.masters.occupation).toEqual([{ key: "doctor", label: "Doctor" }]);
+    expect(c.masters.client_category).toEqual([{ key: "A", label: "" }]);
+    expect(c.customFields.investor.map((d) => d.key)).toEqual(["pet"]);
+    expect(c.customFields.lead[0]).toMatchObject({ key: "src2", required: true, options: ["x"], section: "More" });
+    // ownServiceList: the firm's own non-financial list, not the standard one.
+    expect(c.requestTypes.non_financial.map((r) => r.key)).toEqual(requestTypesFor("non_financial", false, true).map((r) => r.key));
+    expect(c.requestTypes.non_financial.map((r) => r.key)).not.toEqual(requestTypesFor("non_financial").map((r) => r.key));
+    expect(c.requestTypes.financial.length).toBeGreaterThan(0);
+    expect(c.version).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("blocks a module the firm's plan, the platform switch or the person's grant closes", async () => {
+    state.license = { ...state.license, allowedNav: ["/dashboard/leads", "/dashboard/investors", "/dashboard/goals"] };
+    state.controls = { "/dashboard/goals": "disabled" };
+    const tx = fakeTx(new Map<unknown, unknown[]>([[users, [{ enabledModules: ["/dashboard/leads"] }]]]));
+    const c = await loadMobileConfig(tx, session);
+    expect(c.navBlocked).toContain("/dashboard/goals"); // platform switch
+    expect(c.navBlocked).toContain("/dashboard/fixed-deposits"); // not in the firm's plan
+    expect(c.navBlocked).toContain("/dashboard/investors"); // not in this person's grant
+    expect(c.navBlocked).not.toContain("/dashboard/leads");
+    // The owner gets the firm's whole set, whatever their own grant says.
+    const own = await loadMobileConfig(tx, { ...session, roles: ["owner"] });
+    expect(own.navBlocked).not.toContain("/dashboard/investors");
+  });
+
+  it("changes its version when the CRM changes", async () => {
+    const tx = fakeTx(new Map<unknown, unknown[]>([[users, [{ enabledModules: null }]]]));
+    const a = await loadMobileConfig(tx, session);
+    state.license = { ...state.license, featureFlags: { ownServiceList: false } };
+    const b = await loadMobileConfig(tx, session);
+    expect(a.version).not.toBe(b.version);
+  });
+});

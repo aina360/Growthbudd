@@ -31,7 +31,7 @@ export const FALLBACK_PLANS: LandingPlan[] = [
   {
     name: "Growth",
     tagline: "Everything an MFD firm needs to run day-to-day — clients, money, service, automation & AI alerts in one organised place.",
-    priceLabel: "₹9,499", unitLabel: "/ user / year", setupLabel: "₹45,000", setupOriginalLabel: null, discountBadge: null, seatsLabel: "3 users = ₹28,497 / year",
+    priceLabel: "₹15,000", unitLabel: "/ user / year", setupLabel: "₹45,000", setupOriginalLabel: null, discountBadge: null, seatsLabel: "3 users = ₹45,000 / year",
     inheritsLabel: null, featured: false, badgeLabel: null, isCustom: false, ctaLabel: "Book a demo", ctaHref: "/signup",
     features: [
       "Dashboard, Tasks, Meetings & Calendar", "Leads, Clients & Family Mapping", "Risk Profile & Any 20 Calculators",
@@ -44,7 +44,7 @@ export const FALLBACK_PLANS: LandingPlan[] = [
   {
     name: "Premium",
     tagline: "Full AI, compliance & practice management for firms scaling seriously.",
-    priceLabel: "₹12,499", unitLabel: "/ user / year", setupLabel: "₹75,000", setupOriginalLabel: null, discountBadge: null, seatsLabel: "3 users = ₹37,497 / year",
+    priceLabel: "₹15,000", unitLabel: "/ user / year", setupLabel: "₹75,000", setupOriginalLabel: null, discountBadge: null, seatsLabel: "3 users = ₹45,000 / year",
     inheritsLabel: "Everything in Growth, plus:", featured: true, badgeLabel: null, isCustom: false, ctaLabel: "Book a demo", ctaHref: "/signup",
     features: [
       "AI Assistant & AI Tool Training", "RTA File Import", "Advanced Goal Planning", "Brokerage Management",

@@ -97,14 +97,14 @@ export default async function ProposalDetailPage({
     });
     const suggestedNote = draftSuitabilityNote({
       clientName: String(p.recipientName ?? ""),
-      riskProfile: snap?.risk.status === "Completed" ? snap.risk.category : null,
+      riskProfile: snap?.risk.status === "Completed" ? (snap.risk.ruleProfile ?? snap.risk.category) : null,
       goals: snap?.goals ?? [],
       items: (p.products ?? []) as any[],
     });
-    return { p, inv, versions, suggestedNote };
+    return { p, inv, versions, suggestedNote, ruleProfile: snap?.risk.ruleProfile ?? null };
   });
   if (!data) notFound();
-  const { p, inv, versions, suggestedNote } = data;
+  const { p, inv, versions, suggestedNote, ruleProfile } = data;
   const products = (p.products ?? []) as any[];
   const accepted = Array.isArray(p.acceptedItems) ? new Set(p.acceptedItems as number[]) : null;
   const latest = versions[versions.length - 1];
@@ -313,7 +313,7 @@ export default async function ProposalDetailPage({
         initialSuitabilityNote={(p as any).suitabilityNote}
         initialOverrideReason={(p as any).suitabilityOverrideReason}
         suggestedNote={suggestedNote}
-        clientRiskProfile={inv?.riskProfile as any}
+        clientRiskProfile={(ruleProfile ?? inv?.riskProfile) as any}
         schemes={products
           .filter((it: any) => it.kind === "mf")
           .map((it: any) => ({

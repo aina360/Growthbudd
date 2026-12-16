@@ -9,11 +9,12 @@ beforeEach(() => {
   state.execute.mockReset(); state.transaction.mockReset();
   state.transaction.mockImplementation(async (_tenant, callback) => callback({ execute: state.execute }));
 });
-it("denies nested task access when the parent is outside the mobile scope", async () => {
+it("denies nested task access when the parent is outside the mobile scope (no branch → own work only)", async () => {
   state.execute.mockResolvedValue({ rows: [] });
   await expect(assertMobileRecordPath(session, path)).rejects.toMatchObject({ status: 404 });
   const query = new PgDialect().sqlToQuery(state.execute.mock.calls[0][0]);
-  expect(query.sql).toContain("AND FALSE");
+  expect(query.sql).toContain("created_by_id");
+  expect(query.sql).not.toContain("branch_id");
   expect(query.params).toContain(session.tenantId);
 });
 it("scopes meeting detail access to the assigned user's branch", async () => {

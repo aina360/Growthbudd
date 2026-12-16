@@ -107,6 +107,9 @@ import { PanReveal } from "@/components/investors/PanReveal";
 import { HoldingsTable } from "@/components/investors/HoldingsTable";
 import { computeHoldingsTotals } from "@/lib/finance/holdings-totals";
 import { SuitabilityCard } from "@/components/investors/SuitabilityCard";
+import { ClientBusinessEntries } from "@/components/investors/ClientBusinessEntries";
+import { loadClientBusinessEntries } from "@/lib/business/client-entries";
+import { loadProductLabels } from "@/lib/business/dropdowns-server";
 import { KycDataViewer } from "@/components/investors/KycDataViewer";
 import { Stat } from "@/components/dashboards/DashboardShared";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -406,10 +409,16 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       reason: "Investor 360 view",
     } as any);
 
+    // Business Entries booked for this client (the card beside SIPs).
+    const businessEntriesRows = await loadClientBusinessEntries(tx, session, id);
+    const businessProductLabels = businessEntriesRows.length ? await loadProductLabels(tx) : {};
+
     return {
       investor: inv,
       folios: foliosRows,
       sips: sipsRows,
+      businessEntries: businessEntriesRows,
+      businessProductLabels,
       goals: goalsRows,
       communications: commsRows,
       tasks: tasksRows,
@@ -799,7 +808,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* SIPs and goals — the money that is committed and what it is for.
           Only when there is something to list. */}
-      {(data.sips.length > 0 || data.goals.length > 0) && (
+      {(data.sips.length > 0 || data.goals.length > 0 || data.businessEntries.length > 0) && (
         <RelatedListSection moduleKey="investors-detail" sectionKey="sips_goals">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {data.sips.length > 0 && (
@@ -815,6 +824,12 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                     status: s.status,
                   }))}
                 />
+              </Section>
+            )}
+
+            {data.businessEntries.length > 0 && (
+              <Section id="rel-business-entries" title="Business Entries" count={data.businessEntries.length}>
+                <ClientBusinessEntries entries={data.businessEntries} productLabels={data.businessProductLabels} />
               </Section>
             )}
 

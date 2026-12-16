@@ -23,22 +23,26 @@ export function MasterValuesEditor({
   initialValues: Value[];
 }) {
   const router = useRouter();
-  const [values, setValues] = useState<Value[]>(initialValues);
+  // Read from the props, so what router.refresh() brings back shows at once.
+  const values = initialValues;
   const [adding, setAdding] = useState(false);
   const [newKey, setNewKey] = useState("");
   const [newLabel, setNewLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Business Entry dropdowns: only a name is typed; the server makes the key.
+  const nameOnly = masterType === "business_product_type" || masterType === "business_platform";
+
   async function addValue() {
-    if (!newKey || !newLabel) return;
+    if ((!newKey && !nameOnly) || !newLabel.trim()) return;
     setBusy(true);
     setErr(null);
     try {
       const res = await fetch(`/api/masters/${masterType}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: newKey, label: newLabel }),
+        body: JSON.stringify(nameOnly ? { label: newLabel } : { key: newKey, label: newLabel }),
       });
       const j = await res.json();
       if (!res.ok) {
@@ -69,7 +73,7 @@ export function MasterValuesEditor({
   }
 
   async function deleteValue(v: Value) {
-    if (!(await confirmDialog(fixed ? `Delete the category "${v.label}"? Clients cannot be left in it.` : v.isSystemDefault ? "Deactivate this system default?" : `Delete "${v.label}"?`))) return;
+    if (!(await confirmDialog(fixed ? `Delete the category "${v.label}"? Clients cannot be left in it.` : v.isSystemDefault && !deletable ? "Deactivate this system default?" : `Delete "${v.label}"?`))) return;
     setBusy(true);
     setErr(null);
     try {
@@ -109,6 +113,13 @@ export function MasterValuesEditor({
 
   // Client categories: the key is the short code a client carries (A, B … PLAT), kept upper case.
   const fixed = masterType === "client_category";
+  // Removed for good even when it came with the CRM.
+  const deletable = fixed || masterType === "business_platform";
+  const hint = masterType === "business_product_type"
+    ? "A type you add is recorded like Other: you type the item name, with no scheme search or RTA check."
+    : masterType === "business_platform"
+      ? "Renaming or deleting a platform does not change entries already saved."
+      : null;
 
   return (
     <div className="border rounded-lg bg-card">
@@ -123,12 +134,12 @@ export function MasterValuesEditor({
           </button>
         ) : (
           <div className="flex gap-2">
-            <input
+            {!nameOnly && <input
               value={newKey}
               onChange={(e) => setNewKey(fixed ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) : e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
               placeholder={fixed ? "Code, e.g. E" : "key (lowercase)"}
               className="text-xs border rounded px-2 py-1 bg-background font-mono"
-            />
+            />}
             <input
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
@@ -137,7 +148,7 @@ export function MasterValuesEditor({
             />
             <button
               onClick={addValue}
-              disabled={busy || !newKey || !newLabel}
+              disabled={busy || (!nameOnly && !newKey) || !newLabel.trim()}
               className="text-xs rounded bg-primary text-primary-foreground px-2 py-1 disabled:opacity-50"
             >
               {busy ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
@@ -157,6 +168,7 @@ export function MasterValuesEditor({
         )}
       </div>
 
+      {hint && <div className="px-4 py-2 text-xs text-muted-foreground border-b">{hint}</div>}
       {err && <div className="px-4 py-2 text-sm text-rose-600">{err}</div>}
 
       <table className="w-full text-sm">
@@ -202,7 +214,7 @@ export function MasterValuesEditor({
                   onClick={() => deleteValue(v)}
                   className="text-xs text-rose-600 hover:underline"
                 >
-                  {fixed || !v.isSystemDefault ? "Delete" : "Disable"}
+                  {deletable || !v.isSystemDefault ? "Delete" : "Disable"}
                 </button>
               </td>
             </tr>

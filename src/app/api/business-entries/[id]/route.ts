@@ -18,10 +18,8 @@ import { isClientVisible } from "@/lib/transactions/client-scope";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, businessEntryLines, eventsOutbox } from "@/db/schema";
-import {
-  PRODUCT_TYPES,
-  BUSINESS_ENTRY_STATUSES,
-} from "@/db/schema/business_entries";
+import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
+import { assertProductType } from "@/lib/business/dropdowns-server";
 import { LineInput, normalizeLine, computeTotals } from "@/lib/business/entry-input";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { onEntryCounted } from "@/lib/business/create-entry";
@@ -37,7 +35,7 @@ const seesAllEntries = (s: { roles: string[]; permissions?: string[] | null }) =
 const PatchInput = z.object({
   investorId: z.string().uuid().nullish(),
   clientName: z.string().min(1).max(200).optional(),
-  productType: z.enum(PRODUCT_TYPES).optional(),
+  productType: z.string().trim().min(1).max(80).optional(),
   platform: z.string().max(80).nullish(),
   chequeNo: z.string().trim().max(40).nullish(),
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -104,6 +102,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (before.rmId !== session.userId && !(await isClientVisible(tx, session, before.investorId))) return "not_found" as const;
       // …and it may only be re-pointed at a client they may see.
       if (b.investorId && !(await isClientVisible(tx, session, b.investorId))) return "no_client" as const;
+
+      if (b.productType !== undefined && b.productType !== before.productType) await assertProductType(tx, b.productType);
 
       const set: Record<string, unknown> = { updatedAt: new Date() };
       if (b.investorId !== undefined) set.investorId = b.investorId;

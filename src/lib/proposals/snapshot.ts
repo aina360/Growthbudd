@@ -25,6 +25,8 @@ import { folios, goals, investors, leads, families } from "@/db/schema";
 import { loadClientSummary } from "@/lib/investors/summary";
 import { assetClassExposure } from "@/lib/investors/asset-class";
 import { assessSuitability } from "@/lib/investors/suitability";
+import { clientBand } from "@/lib/risk-profile/rule-profile";
+import { loadActiveTemplate } from "@/lib/risk-profile/template";
 
 type Tx = any;
 
@@ -46,6 +48,14 @@ export type ProposalSnapshot = {
   risk: {
     /** conservative / moderate / aggressive / very_aggressive, or null. */
     category: string | null;
+    /**
+     * The suitability rule the client's band follows on the FIRM'S own risk bands
+     * (lib/risk-profile/rule-profile.ts) — what every scheme-risk check compares
+     * against. Equals `category` for a firm on the standard bands.
+     */
+    ruleProfile: string | null;
+    /** The firm's name for the client's band ("Moderately conservative"), when known. */
+    bandLabel: string | null;
     score: number | null;
     signedAt: string | null;
     /** Completed / Provisional / Due for review / Not completed. */
@@ -112,6 +122,10 @@ async function investorSnapshot(tx: Tx, tenantId: string, investorId: string): P
   const folioRows = await loadExposureBook(tx, tenantId, investorId);
   const exposure = assetClassExposure(folioRows as any);
   const suit = assessSuitability(inv.riskProfile ?? null, exposure.equityPct, exposure.classifiedPct);
+  const ladder = clientBand((await loadActiveTemplate(tx, tenantId)).bands, {
+    category: inv.riskProfile ?? null,
+    score: inv.riskScore != null ? Number(inv.riskScore) : null,
+  });
 
   const goalRows = await tx
     .select({ name: goals.name, targetDate: goals.targetDate })
@@ -132,6 +146,8 @@ async function investorSnapshot(tx: Tx, tenantId: string, investorId: string): P
     riskExempt: isMinorClient(inv),
     risk: {
       category: inv.riskProfile ?? null,
+      ruleProfile: ladder.rule,
+      bandLabel: ladder.band?.label ?? null,
       score: inv.riskScore != null ? Number(inv.riskScore) : null,
       signedAt: inv.riskSignedAt ? new Date(inv.riskSignedAt).toISOString() : null,
       status: summary?.risk ?? "Not completed",
@@ -179,14 +195,22 @@ async function leadSnapshot(tx: Tx, tenantId: string, leadId: string): Promise<P
     `)
   ).rows[0] as { final_category?: string; total_score?: number; signed_at?: string | null } | undefined;
   const signedAt = rp?.signed_at ? new Date(rp.signed_at).toISOString() : null;
+  const leadBand = rp?.final_category
+    ? clientBand((await loadActiveTemplate(tx, tenantId)).bands, {
+        category: rp.final_category,
+        score: rp.total_score != null ? Number(rp.total_score) : null,
+      })
+    : null;
   const risk: ProposalSnapshot["risk"] = rp?.final_category
     ? {
         category: rp.final_category,
+        ruleProfile: leadBand?.rule ?? null,
+        bandLabel: leadBand?.band?.label ?? null,
         score: rp.total_score != null ? Number(rp.total_score) : null,
         signedAt,
         status: !signedAt ? "Not completed" : Date.parse(signedAt) < Date.now() - 365 * 864e5 ? "Due for review" : "Completed",
       }
-    : { category: null, score: null, signedAt: null, status: "Not completed" };
+    : { category: null, ruleProfile: null, bandLabel: null, score: null, signedAt: null, status: "Not completed" };
 
   return {
     kind: "lead",

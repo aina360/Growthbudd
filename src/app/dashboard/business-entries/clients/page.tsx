@@ -24,6 +24,7 @@ import { RTA_STATUS_LABEL, RTA_STATUS_TONE } from "@/lib/business/rta-status";
 import {
   CLIENTWISE_FLAG, CLIENTWISE_MAX_LINES, TXN_GROUPS, clientwiseHref, loadClientwise, parseClientwise,
 } from "@/lib/business/clientwise";
+import { loadProductLabels } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,8 @@ export default async function ClientwiseBusinessPage({ searchParams }: { searchP
     const wallOn = await dataWallApplies(tx, session);
     const seesAll = !wallOn || can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "reports.business", session.permissions);
     const scope = wallOn ? await visibleClientOrOwnSql(tx, session, sql.raw("e.investor_id"), sql.raw("e.rm_id")) : undefined;
-    return loadClientwise(tx, session.tenantId, seesAll ? f : { ...f, rmIds: [session.userId] }, scope);
+    const found = await loadClientwise(tx, session.tenantId, seesAll ? f : { ...f, rmIds: [session.userId] }, scope);
+    return { ...found, productLabels: await loadProductLabels(tx) };
   });
 
   const keep = { from: f.from, to: f.to, product: f.products, asset: f.assets, status: f.statuses, rm: f.rmIds, crm: f.clientRmIds };
@@ -56,7 +58,7 @@ export default async function ClientwiseBusinessPage({ searchParams }: { searchP
   const lineCount = data.clients.reduce((s, c) => s + c.lines.length, 0);
   const group = TXN_GROUPS.find((g) => f.types.length > 0 && sameSet(f.types, g.types));
   const what = group?.label ?? (f.types.length ? f.types.map((t) => TYPE_LABEL[t] ?? humanise(t)).join(", ") : "All transactions");
-  const narrowed = [...f.products, ...f.assets, ...f.statuses].map((x) => humanise(x));
+  const narrowed = [...f.products.map((x) => data.productLabels[x] ?? humanise(x)), ...[...f.assets, ...f.statuses].map((x) => humanise(x))];
 
   return (
     <div className="space-y-5 max-w-6xl">

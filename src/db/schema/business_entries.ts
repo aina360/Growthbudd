@@ -17,6 +17,8 @@ import { users } from "./users";
 import { transactions } from "./transactions";
 
 export const PRODUCT_TYPES = ["mutual_fund", "direct_equity", "pms", "aif", "sif", "bond", "ncd", "p2p", "las", "other"] as const;
+/** A built-in type, or the key of one the firm added (lib/business/dropdowns.ts). */
+export type ProductTypeKey = (typeof PRODUCT_TYPES)[number] | (string & {});
 export const BUSINESS_ENTRY_STATUSES = ["draft", "confirmed", "emailed", "cancelled"] as const;
 export const TXN_TYPES = ["sip", "sip_topup", "sip_stop", "lumpsum", "additional_purchase", "switch", "stp", "swp", "redemption", "other"] as const;
 export const TXN_FREQUENCIES = ["one_time", "weekly", "monthly", "quarterly", "half_yearly", "yearly"] as const;
@@ -35,7 +37,7 @@ export const businessEntries = pgTable(
     /** Denormalised client name (kept even if the master is renamed/merged). */
     clientName: text("client_name").notNull(),
 
-    productType: text("product_type", { enum: PRODUCT_TYPES }).notNull().default("mutual_fund"),
+    productType: text("product_type").$type<ProductTypeKey>().notNull().default("mutual_fund"),
     /** Execution venue / distribution platform (Finowise MIS) — e.g. NJ, Motilal
      *  Oswal, Piper Serica, Anand Rathi, Phillip Capital, Advisorkhoj, AK Capital. */
     platform: text("platform"),

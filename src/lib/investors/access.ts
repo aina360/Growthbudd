@@ -30,10 +30,10 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
 import { investors } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
-import { can, requireAny } from "@/lib/auth/rbac";
+import { can, requireAny, SHARED_BOOK_MARKER } from "@/lib/auth/rbac";
 // Session-level helper — its canonical home is the leads access module (its
 // first caller). Branch scoping is identical for clients and leads.
-import { isClientBranchScoped } from "@/lib/leads/access";
+import { hasExplicitGrant, isClientBranchScoped } from "@/lib/leads/access";
 import { loadTenantLicense } from "@/lib/auth/license";
 
 /**
@@ -71,8 +71,13 @@ export const SHARED_CLIENT_BOOK_FLAG = "sharedClientBook";
 /** Does the mobile app's own-book / own-branch rule narrow this viewer? */
 export async function mobileOwnBookApplies(session: SessionUser): Promise<boolean> {
   if (!session.mobile || session.roles.some((r) => ["owner", "ops", "back_office"].includes(r))) return false;
+  // "clientBookEverywhere" (the marker) and a ticked "View all clients" open
+  // the app's book too — the firm's rule of 2026-12-16: what the CRM grants
+  // reaches the app.
+  if (session.roles.includes(SHARED_BOOK_MARKER)) return false;
+  if (hasExplicitGrant(session, "investor.view.all")) return false;
   const lic = await loadTenantLicense(session.tenantId, session.roles);
-  return lic.featureFlags?.[SHARED_CLIENT_BOOK_FLAG] !== true;
+  return lic.featureFlags?.[SHARED_CLIENT_BOOK_FLAG] !== true && lic.featureFlags?.["clientBookEverywhere"] !== true;
 }
 
 /** `<alias>.rm_id` is in the viewer's own book (see ownBookRmIds). */

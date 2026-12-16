@@ -16,7 +16,12 @@ export const NomineeSchema = z.object({
   pan: z.string().max(15).optional(),
   /** Which ID the number above is, for a firm on the Identity Number layout. "" = not chosen. */
   idType: z.enum(["", ...NOMINEE_ID_TYPES]).optional(),
-  sharePct: z.number().min(0).max(100).optional(),
+  /**
+   * Set only by registrar files and onboarding; the client forms have no box for
+   * it and send back what is stored. A stored figure outside 0–100 is therefore
+   * dropped, never refused: refusing it blocked every save of the client.
+   */
+  sharePct: z.number().min(0).max(100).optional().catch(undefined),
   /** Storage key of the uploaded PAN document (registered into client documents). */
   panDocKey: z.string().max(500).optional(),
   panDocName: z.string().max(300).optional(),

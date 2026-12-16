@@ -19,6 +19,8 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { mobileSeesAll, mobileTaskScope } from "@/lib/mobile/access";
+import { taskInScopeSql } from "@/lib/tasks/scope";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw SQL rows
 type Row = Record<string, any>;
@@ -45,7 +47,12 @@ export async function GET() {
         FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
         WHERE t.tenant_id = ${session.tenantId}::uuid
           AND t.approval_status = 'pending' AND t.deleted_at IS NULL
-          AND ${taskAll ? sql`TRUE` : sql`t.created_by_id = ${uid}::uuid`}
+          AND ${taskAll
+            // Only sign-offs this person can also open in the app (the same scope as its Tasks list).
+            ? (mobileSeesAll(session, "task.view.all")
+              ? await taskInScopeSql(tx, session, "t")
+              : sql`(t.created_by_id = ${uid}::uuid OR (${mobileTaskScope(session, "t")} AND ${await taskInScopeSql(tx, session, "t")}))`)
+            : sql`t.created_by_id = ${uid}::uuid`}
         ORDER BY t.updated_at ASC LIMIT 100`);
 
       const leave = await rows(sql`

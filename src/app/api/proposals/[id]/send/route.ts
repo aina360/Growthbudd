@@ -322,10 +322,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // A MINOR needs none (2026-10-30): the guardian's profile is theirs and a
       // minor often has no questionnaire of their own. Only a minor — never
       // another client type.
+      let ruleProfile: string | null = null;
       if (mfLines.length) {
         const snap = await loadProposalSnapshot(tx, session.tenantId, {
           investorId: p.investorId, familyId: (p as any).familyId ?? null, leadId: p.leadId,
         });
+        ruleProfile = snap?.risk.ruleProfile ?? null;
         if (!snap?.riskExempt && snap?.risk.status !== "Completed") {
           const why = snap?.risk.status === "Provisional" ? "is only provisional (not confirmed by the client)"
             : snap?.risk.status === "Due for review" ? "is more than a year old"
@@ -348,7 +350,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         )[0];
         clientProfile = inv?.rp ?? null;
       }
-      const alignment = mfLines.length ? checkAlignment(clientProfile, mfLines) : null;
+      // The rule of the client's band on the firm's own risk bands, else the stored category.
+      const alignment = mfLines.length ? checkAlignment(ruleProfile ?? clientProfile, mfLines) : null;
       if (alignment?.overall === "block" && !(isOwner && hasOverride)) {
         return NextResponse.json(
           {

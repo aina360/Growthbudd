@@ -14,9 +14,6 @@ import { BulkTable, type BulkColumn, type BulkAction } from "@/components/common
 import { Badge } from "@/components/ui/Badge";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE, entryRtaStatus, rtaCountsText } from "@/lib/business/rta-status";
 
-const PRODUCT_LABEL: Record<string, string> = {
-  mutual_fund: "Mutual Fund", pms: "PMS", aif: "AIF", sif: "SIF", bond: "Bond", ncd: "NCD", other: "Other",
-};
 const STATUS_TONE: Record<string, string> = {
   draft: "bg-secondary text-muted-foreground",
   confirmed: "bg-sky-50 text-sky-700",
@@ -45,8 +42,10 @@ const TXN_LABEL: Record<string, string> = {
   switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption",
 };
 
-export function BusinessEntriesTable({ rows, rmOptions, showLines = false, showSchemes = false, hideRm = false }: {
+export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false }: {
   rows: Row[]; rmOptions: { value: string; label: string }[]; showLines?: boolean;
+  /** Product type key → the firm's name for it. */
+  productLabels: Record<string, string>;
   /** Each line's scheme under its type and amount. */
   showSchemes?: boolean;
   hideRm?: boolean;
@@ -79,7 +78,7 @@ export function BusinessEntriesTable({ rows, rmOptions, showLines = false, showS
         </Link>
       ),
     },
-    { key: "product", header: "Product", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs text-muted-foreground", render: (r) => PRODUCT_LABEL[r.productType] ?? r.productType },
+    { key: "product", header: "Product", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs text-muted-foreground", render: (r) => productLabels[r.productType] ?? r.productType },
     showLines
       ? {
           // Each line's type and amount, so "SIP ₹5,000 · Lumpsum ₹1,00,000" reads without opening the entry.

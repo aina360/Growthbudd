@@ -31,7 +31,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import Link from "next/link";
 import type { ProposalSnapshot } from "@/lib/proposals/snapshot";
 import { PROPOSAL_ACCEPTANCE_TEXT } from "@/lib/proposals/acceptance";
-import { itemKindLabel, itemName } from "@/lib/proposals/items";
+import { unnamedLinesMessage } from "@/lib/proposals/items";
 import { draftSuitabilityNote } from "@/lib/proposals/suitability-note";
 import { RecipientPicker, type Recipient } from "./RecipientPicker";
 import { RecommendStep, type Item } from "./RecommendStep";
@@ -112,6 +112,14 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState<null | "draft" | "send">(null);
   const [err, setErr] = useState<string | null>(null);
+  // A save or send was refused for something missing. The message is worked out
+  // as it renders, so it names the right line as lines change and goes when fixed.
+  const [tried, setTried] = useState(false);
+  // Blank lines are marked once the RM has tried, or has moved past Recommend.
+  const [pastRecommend, setPastRecommend] = useState(false);
+  useEffect(() => {
+    if (step >= 2) setPastRecommend(true);
+  }, [step]);
 
   const locked = !!proposalId && !EDITABLE.includes(meta.status);
 
@@ -126,7 +134,7 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
     if (suitabilityNote.trim()) return;
     const draft = draftSuitabilityNote({
       clientName: recipient?.name ?? "",
-      riskProfile: snapshot?.risk.status === "Completed" ? snapshot.risk.category : null,
+      riskProfile: snapshot?.risk.status === "Completed" ? (snapshot.risk.ruleProfile ?? snapshot.risk.category) : null,
       goals: snapshot?.goals ?? [],
       items,
     });
@@ -230,12 +238,8 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
     if (!recipient) out.push("Pick who the proposal is for.");
     if (!title.trim()) out.push("Give the proposal a title.");
     if (items.length === 0) out.push("Add at least one recommendation.");
-    for (const it of items) {
-      if (!itemName(it).trim() || itemName(it) === "Recommendation") {
-        out.push(`Every ${itemKindLabel(it)} line needs a name.`);
-        break;
-      }
-    }
+    const unnamed = unnamedLinesMessage(items);
+    if (unnamed) out.push(unnamed);
     return out;
   }, [recipient, title, items]);
 
@@ -269,11 +273,9 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
 
   /** Save the proposal (create it the first time); returns its id, or null when it could not. */
   async function persist(): Promise<string | null> {
-    if (missing.length) {
-      setErr(missing[0]);
-      return null;
-    }
     setErr(null);
+    setTried(missing.length > 0);
+    if (missing.length) return null;
     const body: Record<string, unknown> = content();
     let id = proposalId;
     if (id) {
@@ -321,6 +323,8 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
     );
   }
 
+  const banner = err ?? (tried ? missing[0] : undefined);
+
   const heading = proposalId
     ? `${meta.number ?? "Proposal"}${meta.version > 1 ? ` · version ${meta.version}` : ""}`
     : recipient
@@ -348,7 +352,7 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
         </div>
       )}
 
-      {err && <div className="rounded-lg border border-destructive/30 bg-destructive/5 text-destructive text-sm px-3 py-2">{err}</div>}
+      {banner && <div className="rounded-lg border border-destructive/30 bg-destructive/5 text-destructive text-sm px-3 py-2">{banner}</div>}
 
       {/* Stepper */}
       <Card className="p-0 overflow-hidden">
@@ -436,12 +440,12 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
             title={`Recommendations (${items.length})`}
             subtitle={
               snapshot?.risk.category
-                ? `Checked against a ${PROFILE_LABEL[snapshot.risk.category] ?? snapshot.risk.category} risk profile as you add them.`
+                ? `Checked against a ${snapshot.risk.bandLabel ?? PROFILE_LABEL[snapshot.risk.category] ?? snapshot.risk.category} risk profile as you add them.`
                 : "No risk profile on file, so fit can't be checked yet."
             }
           />
           <div className="px-5 pb-5">
-            <RecommendStep items={items} setItems={setItems} snapshot={snapshot} locked={locked} />
+            <RecommendStep items={items} setItems={setItems} snapshot={snapshot} locked={locked} flagUnnamed={(tried || pastRecommend) && !locked} />
           </div>
         </Card>
       )}

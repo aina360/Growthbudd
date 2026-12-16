@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ session: vi.fn(), tenant: vi.fn(), execute: vi
 vi.mock("@/lib/auth/session", () => ({ requireSession: mocks.session }));
 vi.mock("@/db/client", () => ({ withTenant: mocks.tenant }));
 vi.mock("@/lib/audit", () => ({ recordAudit: mocks.audit }));
+vi.mock("@/lib/auth/license", () => ({ loadTenantLicense: async () => ({ featureFlags: {} }) }));
 vi.mock("@/lib/api/error-handler", () => ({ handleApiError: (e: any) => new Response(null, { status: e.status ?? 500 }) }));
 vi.mock("@/app/api/business-entries/route", () => ({ POST: vi.fn() }));
 vi.mock("@/app/api/insurance/route", () => ({ POST: vi.fn() }));

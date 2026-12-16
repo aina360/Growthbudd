@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth/session";
 import { visibleClientSql } from "@/lib/transactions/client-scope";
 import { BusinessEntryForm } from "@/components/business/BusinessEntryForm";
 import { zohoImportEnabled } from "@/lib/imports/zoho/access";
+import { loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function NewBusinessEntryPage({
   const sp = await searchParams;
   const subjectId = (sp.investorId ?? "").trim();
 
-  const { members, prefillClient } = await withTenant(session.tenantId, async (tx) => {
+  const { members, prefillClient, dropdowns } = await withTenant(session.tenantId, async (tx) => {
     const r = await tx.execute(sql`SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' ORDER BY name ASC`);
     const members = (r.rows as { id: string; name: string | null }[]).map((m) => ({ id: String(m.id), name: m.name ?? "—" }));
 
@@ -44,12 +45,12 @@ export default async function NewBusinessEntryPage({
       ).rows[0] as { id: string; name: string | null } | undefined;
       if (inv) prefillClient = { id: String(inv.id), name: inv.name ?? "Client" };
     }
-    return { members, prefillClient };
+    return { members, prefillClient, dropdowns: await loadBusinessDropdowns(tx) };
   });
 
   return (
     <PageHeaderCard title={<>New business closing entry</>}>
-<BusinessEntryForm members={members} currentUserId={session.userId} prefillClient={prefillClient} zohoTypes={await zohoImportEnabled(session.tenantId, session.roles)} />
+<BusinessEntryForm dropdowns={dropdowns} members={members} currentUserId={session.userId} prefillClient={prefillClient} zohoTypes={await zohoImportEnabled(session.tenantId, session.roles)} />
 </PageHeaderCard>
   );
 }

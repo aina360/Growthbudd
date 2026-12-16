@@ -6,7 +6,7 @@ import { requireSession } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/api/error-handler";
 import { POST as createEntry } from "@/app/api/business-entries/route";
 import { POST as createPolicy } from "@/app/api/insurance/route";
-import { mobileFirmAccess } from "@/lib/mobile/access";
+import { mobileSeesAll, mobileStepUp } from "@/lib/mobile/access";
 
 const Input = z.object({ investorId: z.string().uuid(), rmId: z.string().uuid(), product: z.enum(["sip", "lumpsum", "life", "health", "motor", "other"]),
   amount: z.number().positive().max(1e12), name: z.string().min(1).max(200), provider: z.string().min(1).max(120),
@@ -19,9 +19,12 @@ export async function GET(req: Request) {
     const parsed = z.object({ q: z.string().max(100).default(""), product: z.enum(["", "mutual_fund", "other", "life", "health", "motor"]).default(""), rmId: z.union([z.string().uuid(), z.literal("")]).default(""), from: z.union([z.string().date(), z.literal("")]).default(""), to: z.union([z.string().date(), z.literal("")]).default(""), page: z.coerce.number().int().min(0).max(100000).default(0) }).safeParse(Object.fromEntries(params));
     if (!parsed.success) return NextResponse.json({ error: "Invalid history filters" }, { status: 400 });
     const f = parsed.data, pageSize = 50;
+    // Firm for owner / ops / back office or a ticked business report / "View all clients"; a branch head their branch; else own.
+    const firm = mobileSeesAll(s, "reports.business") || mobileStepUp(s, "investor.view.all");
+    const branch = !firm && s.roles.includes("branch_head") && s.branchId ? s.branchId : null;
     const result = await withTenant(s.tenantId, async tx => {
-      const scope = (owner: string) => mobileFirmAccess(s) ? sql`TRUE` : s.roles.includes("branch_head")
-        ? (s.branchId ? sql`u.branch_id = ${s.branchId}::uuid` : sql`FALSE`) : sql`${sql.raw(owner)} = ${s.userId}::uuid`;
+      const scope = (owner: string) => firm ? sql`TRUE` : branch
+        ? sql`u.branch_id = ${branch}::uuid` : sql`${sql.raw(owner)} = ${s.userId}::uuid`;
       const entries = await tx.execute(sql`WITH history AS (
         SELECT e.id, e.client_name AS client, e.product_type AS product, e.business_date::text AS date,
           e.total_amount AS amount, e.status, u.name AS rm, e.rm_id AS rm_id, 'entry' AS kind FROM business_entries e
@@ -41,7 +44,7 @@ export async function GET(req: Request) {
         AND ${f.to ? sql`date <= ${f.to}` : sql`TRUE`}
         ORDER BY date DESC NULLS LAST, id, kind LIMIT ${pageSize + 1} OFFSET ${f.page * pageSize}`);
       const members = await tx.execute(sql`SELECT id, name FROM users WHERE tenant_id = ${s.tenantId}::uuid
-        AND status = 'active' AND ${mobileFirmAccess(s) ? sql`TRUE` : s.roles.includes("branch_head") && s.branchId ? sql`branch_id = ${s.branchId}::uuid` : sql`id = ${s.userId}::uuid`} ORDER BY name`);
+        AND status = 'active' AND ${firm ? sql`TRUE` : branch ? sql`branch_id = ${branch}::uuid` : sql`id = ${s.userId}::uuid`} ORDER BY name`);
       return { entries: entries.rows.slice(0, pageSize), hasMore: entries.rows.length > pageSize, page: f.page, members: members.rows };
     }, { userId: s.userId, branchId: s.branchId, roles: s.roles });
     return NextResponse.json({ ...result, canEnter: s.roles.some(r => ["ops", "back_office"].includes(r)) });

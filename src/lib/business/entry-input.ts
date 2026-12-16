@@ -5,7 +5,6 @@
 
 import { z } from "zod";
 import {
-  PRODUCT_TYPES,
   BUSINESS_ENTRY_STATUSES,
   TXN_TYPES,
   TXN_FREQUENCIES,
@@ -52,7 +51,8 @@ export type LineInputT = z.infer<typeof LineInput>;
 export const EntryInput = z.object({
   investorId: z.string().uuid().nullish(),
   clientName: z.string().min(1).max(200),
-  productType: z.enum(PRODUCT_TYPES).default("mutual_fund"),
+  /** A built-in type or one the firm added; the routes check it against the list. */
+  productType: z.string().trim().min(1).max(80).default("mutual_fund"),
   platform: z.string().max(80).nullish(),
   chequeNo: z.string().trim().max(40).nullish(),
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),

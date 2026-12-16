@@ -11,7 +11,8 @@ import { dataWallApplies } from "@/lib/investors/access";
 import { formatDate, formatINR } from "@/lib/utils";
 import { getBusinessSummary } from "@/lib/business/report";
 import { ASSET_CLASS_LABELS, type AssetClass } from "@/lib/business/asset-class";
-import { PRODUCT_TYPES, BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
+import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
+import { loadProductLabels } from "@/lib/business/dropdowns-server";
 import { DateField } from "@/components/ui/DateField";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG, clientwiseHref } from "@/lib/business/clientwise";
@@ -19,10 +20,6 @@ import { CLIENTWISE_FLAG, clientwiseHref } from "@/lib/business/clientwise";
 export const dynamic = "force-dynamic";
 
 const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
-const PRODUCT_LABEL: Record<string, string> = {
-  mutual_fund: "Mutual Fund", direct_equity: "Direct Equity", pms: "PMS", aif: "AIF", sif: "SIF",
-  bond: "Bond", ncd: "NCD", p2p: "P2P", las: "LAS", other: "Other",
-};
 const TXN_LABEL: Record<string, string> = { sip: "SIP", sip_topup: "SIP Top-Up", sip_stop: "SIP Stop", other: "Others", lumpsum: "Lumpsum", additional_purchase: "Add'l Purchase", switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption" };
 const STATUS_LABEL: Record<string, string> = { draft: "Draft", confirmed: "Confirmed", emailed: "Emailed", cancelled: "Cancelled" };
 
@@ -68,11 +65,12 @@ export default async function BusinessDashboardPage({
   const fy = fyBounds();
   const fromISO = sp.from && ISO_RE.test(sp.from) ? sp.from : fy.fromISO;
   const toISO = sp.to && ISO_RE.test(sp.to) ? sp.to : fy.toISO;
-  const product = sp.product && (PRODUCT_TYPES as readonly string[]).includes(sp.product) ? sp.product : null;
+  // A type key: built in or one the firm added. Always bound as a parameter.
+  const product = sp.product && /^[a-z0-9_]{1,80}$/.test(sp.product) ? sp.product : null;
   const status = sp.status && (BUSINESS_ENTRY_STATUSES as readonly string[]).includes(sp.status) ? sp.status : null;
   const customRange = Boolean(sp.from || sp.to);
 
-  const { summary, rmUsers, rmId, rmLocked } = await withTenant(session.tenantId, async (tx) => {
+  const { summary, rmUsers, rmId, rmLocked, productLabels } = await withTenant(session.tenantId, async (tx) => {
     const rmUsers = (
       await tx.execute(sql`SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' ORDER BY name`)
     ).rows as Array<{ id: string; name: string }>;
@@ -85,7 +83,7 @@ export default async function BusinessDashboardPage({
     const rmId = !seesAll ? session.userId : sp.rm && rmUsers.some((u) => u.id === sp.rm) ? sp.rm : null;
     const scope = wallOn ? await visibleClientOrOwnSql(tx, session, sql.raw("e.investor_id"), sql.raw("e.rm_id")) : undefined;
     const summary = await getBusinessSummary(tx, session.tenantId, { fromISO, toISO, rmId, productType: product, status, scope });
-    return { summary, rmUsers, rmId, rmLocked: !seesAll };
+    return { summary, rmUsers, rmId, rmLocked: !seesAll, productLabels: await loadProductLabels(tx) };
   });
 
   // A bar opens the clients and lines behind it, on the same filters.
@@ -134,8 +132,8 @@ export default async function BusinessDashboardPage({
             <span className="text-xs text-muted-foreground">Product</span>
             <select name="product" defaultValue={product ?? ""} className="input-base mt-1">
               <option value="">All products</option>
-              {PRODUCT_TYPES.map((p) => (
-                <option key={p} value={p}>{PRODUCT_LABEL[p] ?? p}</option>
+              {Object.entries(productLabels).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
               ))}
             </select>
           </label>
@@ -174,7 +172,7 @@ export default async function BusinessDashboardPage({
           <Bars rows={summary.byTxnType} label={(k) => TXN_LABEL[k] ?? k} href={detail ? (k) => drill({ txn: k }) : undefined} />
         </Card>
         <Card title="By product">
-          <Bars rows={summary.byProduct} label={(k) => PRODUCT_LABEL[k] ?? k} href={detail ? (k) => drill({ product: k }) : undefined} />
+          <Bars rows={summary.byProduct} label={(k) => productLabels[k] ?? k} href={detail ? (k) => drill({ product: k }) : undefined} />
         </Card>
         <Card title="By month">
           <Bars rows={summary.byMonth.map((m) => ({ key: m.month, amount: m.amount }))} href={detail ? (k) => drill({ from: monthStart(k), to: monthEnd(k) }) : undefined} label={(k) => {

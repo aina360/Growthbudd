@@ -26,6 +26,6 @@ export async function loadProposalAppetite(
     familyId: p.familyId ?? null,
     leadId: p.leadId ?? null,
   }).catch(() => null);
-  const category = snap?.risk.category ?? null;
-  return { profile: profileLabel(category), above: aboveAppetite(items, category) };
+  const category = snap?.risk.ruleProfile ?? snap?.risk.category ?? null;
+  return { profile: snap?.risk.bandLabel ?? profileLabel(category), above: aboveAppetite(items, category) };
 }

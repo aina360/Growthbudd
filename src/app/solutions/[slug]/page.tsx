@@ -6,7 +6,7 @@ import { SitePage } from "@/components/landing/SitePage";
 import { FaqAccordion } from "@/components/landing/FaqAccordion";
 import { SOLUTION_PAGES, solutionBySlug } from "@/lib/landing/solutions";
 import { BLOG_POSTS } from "@/lib/landing/blog";
-import { breadcrumbLd, faqLd, graph, organizationLd } from "@/lib/landing/jsonld";
+import { breadcrumbLd, faqLd, graph, organizationLd, softwareLd } from "@/lib/landing/jsonld";
 import { DEMO_URL } from "@/lib/landing/links";
 
 export const dynamicParams = false;
@@ -37,7 +37,7 @@ export default async function SolutionPage({ params }: { params: Promise<{ slug:
   const reading = BLOG_POSTS.filter((b) => b.solution === p.slug);
 
   return (
-    <SitePage crumbs={crumbs} jsonLd={graph(organizationLd(), breadcrumbLd(crumbs), faqLd(p.faqs))}>
+    <SitePage crumbs={crumbs} jsonLd={graph(organizationLd(), softwareLd(p.description, p.sections.map((s) => s.h2)), breadcrumbLd(crumbs), faqLd(p.faqs))}>
       <article>
         <header className="max-w-4xl mx-auto px-4 sm:px-6 pt-12 pb-10 lg:pt-16">
           <span className="text-xs font-bold uppercase tracking-widest text-site-crimson">{p.kicker}</span>

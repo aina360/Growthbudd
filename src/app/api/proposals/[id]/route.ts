@@ -3,7 +3,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  * Single-proposal endpoints.
  *   GET    /api/proposals/[id]
  *   PATCH  /api/proposals/[id]
- *   DELETE /api/proposals/[id]   (soft = status='rejected', rejection_reason='deleted')
+ *   DELETE /api/proposals/[id]   (cancel: status='rejected', rejection_reason='deleted')
+ *   DELETE /api/proposals/[id]?mode=delete   (removed for good — lib/proposals/purge.ts)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -17,8 +18,10 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, eventsOutbox } from "@/db/schema";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
+import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
 import { proposalOwnerId } from "@/lib/proposals/public-link";
 import { loadViewableProposal } from "@/lib/proposals/access";
+import { purgeProposal } from "@/lib/proposals/purge";
 
 /**
  * Fields that ARE the proposal's content. Once it has been sent these are
@@ -175,6 +178,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (patch.status === "sent") {
           await advanceJourneyForProposal(tx, after, "proposal.sent", `Proposal ${before.proposalNumber} marked sent.`, session.userId);
         } else if (patch.status === "accepted" || patch.status === "partially_approved") {
+          // Its tasks are done, with a comment naming who recorded the yes. Not
+          // again when it was already accepted (accepted → partly accepted).
+          if (!["accepted", "partially_approved", "executed"].includes(before.status)) {
+            await closeProposalTasksOnAcceptance(tx, after, {
+              by: { via: "staff", userId: session.userId },
+              at: after.acceptedAt ?? new Date(),
+              acceptedItems: (after as { acceptedItems?: number[] | null }).acceptedItems ?? null,
+              partial: patch.status === "partially_approved",
+            });
+          }
           const leadId = await advanceJourneyForProposal(tx, after, "proposal.accepted", `Proposal ${before.proposalNumber} marked ${patch.status === "accepted" ? "accepted" : "partly accepted"} by ${session.userId === before.preparedByUserId ? "its RM" : "a colleague"}.`, session.userId);
           // The same event the client's own acceptance writes: firm workflows
           // and the request-documents recipe listen for it, and onboarding
@@ -238,6 +251,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       // own unless they see all, and its client / lead / family in scope.
       const before = await loadViewableProposal(tx, session, id);
       if (!before) return false;
+      if (req.nextUrl.searchParams.get("mode") === "delete") {
+        await purgeProposal(tx, session, id, clientMeta);
+        return true;
+      }
       await tx
         .update(proposals)
         .set({

@@ -142,6 +142,28 @@ match on `folios` picks the trigram index, ~0.7 ms a row.
 
 ---
 
+## The mobile app follows the CRM (2026-12-16)
+
+The firm's rule: a change made in the CRM — firm-wide or for one firm — reaches
+the app in that firm's login, without waiting for an app release.
+
+- **Who sees what** stays the app's own-book default (an RM their book, a
+  branch head their branch; owner / ops / back office the firm —
+  `lib/mobile/access.ts`), but a capability TICKED for a person beyond their
+  roles' defaults widens the app as it widens the web (`mobileStepUp`), one
+  UNTICKED for a firm-wide role takes the firm view away (`mobileSeesAll`),
+  and both shared-book switches (`sharedClientBook`, `clientBookEverywhere`)
+  open the app's client book (`mobileOwnBookApplies`). A branch head with no
+  branch sees their own work, never nothing. New mobile scoping goes through
+  these helpers — never a hard-coded role list.
+- **Per-firm settings reach the app through `GET /api/mobile/config`**
+  (`lib/mobile/config.ts`): every feature flag, the modules this person may
+  open, the firm's masters, custom fields and the task request types after its
+  switches. A new per-firm setting the app must honour goes in that feed; a
+  new feature flag must say what it does in the app.
+- **App code ships over the air** (EAS Update, channel `production`); only a
+  native change needs a store build. See `mobile/README`.
+
 ## The Filter AST — one query language, three consumers
 
 `src/lib/filter/ast.ts` defines a recursive JSON AST: groups (`AND`/`OR` with `not`) of predicates (`field op value`). Three consumers:
@@ -573,6 +595,14 @@ the client page's Overview tab.
   board has a "Later" column and tile. Started from the card ("Client wants it
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
+
+## An accepted proposal finishes its tasks (2026-12-16)
+
+`closeProposalTasksOnAcceptance` (`lib/proposals/accepted-tasks.ts`) completes the "Proposal shared" task (and an open
+change-request or "declined" task, on this version or one it replaced) and comments on it: India date and time, the client
+(link) or the team member / workflow rule acting for them, and the client's name, email and PAN (whole, unless the licence
+hides it). Called by the client link, the CRM status change and the workflow rule; **a new way of accepting a proposal must
+call it**. Proposals accepted before this were not rewritten.
 
 ## A lead's PAN (2026-12-10)
 
@@ -1990,6 +2020,33 @@ everything in again. Instead:
   `POST /api/investors` answers 409 with `existing` (`existingClientForPan`,
   merges followed; a client outside the viewer's book has no name), and Add
   client offers Reactivate (exited), Restore (in the Trash) or Open.
+
+## Business Entries on the client page (2026-12-15)
+
+Client page → Portfolio, beside SIPs: a **Business Entries** card (`ClientBusinessEntries.tsx`, rows from
+`loadClientBusinessEntries`, `lib/business/client-entries.ts`) listing every entry booked for the client, newest first
+(draft and cancelled included, marked by status), each linking to its entry page. One button per TYPE OF TRANSACTION its
+lines hold (SIP, Lumpsum, Switch … or the firm's own line label) with the number of entries, plus All
+(`lib/investors/business-entry-types.ts`, pure and tested): an entry with several line types counts under each, so the buttons can
+add up to more than All. Shown to the roles that work Business Entries; an RM without firm-wide view sees only their own bookings,
+as on the Business Entries list. Capped at 200 entries.
+
+## Business entry dropdowns — Product type and Platform (2026-12-14)
+
+Settings → Dropdown options → **Business Product Types** and **Business Platforms** (`master_values`,
+types `business_product_type` / `business_platform`; migration 0350 seeded every firm, keeping platform
+names it had typed). Code `lib/business/dropdowns.ts` (pure) and `dropdowns-server.ts`.
+
+- A product type's KEY is stored on the entry. Built-in keys carry behaviour (scheme search, transaction
+  types, RTA check); **an added type behaves like "Other"**. Built-ins can be renamed or switched off, never
+  removed; an added one cannot be deleted while entries hold it. Show labels with `loadProductLabels`,
+  never a literal map.
+- A platform is stored by its NAME (text), so renaming or deleting one leaves saved entries as they were.
+  The form is a dropdown (no free typing); a value an entry already holds stays on offer.
+- Not following the firm's list: the MIS product groups (added types fall under Misc), the workflow-rule
+  criteria list, dashboards' own product filter and the mobile app.
+
+---
 
 ## Booked business vs the RTA
 

@@ -300,7 +300,7 @@ export const businessEntriesExport: ExportModule = {
   columns: [
     { key: "date", label: "Business date", group: "Entry", sql: d(raw("be.business_date")), kind: "date", default: true },
     { key: "client", label: "Client", group: "Entry", sql: sql`COALESCE((SELECT i_.name FROM investors i_ WHERE i_.id = be.investor_id), be.client_name)`, default: true },
-    { key: "product", label: "Product", group: "Entry", sql: labelOf(raw("be.product_type"), BE_PRODUCT), default: true },
+    { key: "product", label: "Product", group: "Entry", sql: sql`COALESCE((SELECT m_.label FROM master_values m_ WHERE m_.tenant_id = be.tenant_id AND m_.master_type = 'business_product_type' AND m_.key = be.product_type), ${labelOf(raw("be.product_type"), BE_PRODUCT)})`, default: true },
     { key: "platform", label: "Platform", group: "Entry", sql: raw("be.platform") },
     { key: "status", label: "Entry status", group: "Entry", sql: nice(raw("be.status")), default: true },
     { key: "rm", label: "RM", group: "Entry", sql: userName(raw("be.rm_id")), default: true },

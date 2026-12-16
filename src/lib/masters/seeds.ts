@@ -4,6 +4,8 @@
  * their own.
  */
 
+import { BUILT_IN_PRODUCT_LABELS, DEFAULT_PLATFORMS, slugKey } from "../business/dropdowns";
+
 export type SeedRow = { key: string; label: string; sortOrder?: number; meta?: any };
 
 export const MASTER_SEEDS: Record<string, SeedRow[]> = {
@@ -183,6 +185,10 @@ export const MASTER_SEEDS: Record<string, SeedRow[]> = {
     { key: "complaint_discussion", label: "Complaint Discussion" },
     { key: "introduction", label: "Introduction Meeting" },
   ],
+
+  // Business Entries' two dropdowns (lib/business/dropdowns.ts).
+  business_product_type: Object.entries(BUILT_IN_PRODUCT_LABELS).map(([key, label], i) => ({ key, label, sortOrder: i + 1 })),
+  business_platform: DEFAULT_PLATFORMS.map((label, i) => ({ key: slugKey(label), label, sortOrder: i + 1 })),
 
   relationship: [
     { key: "self", label: "Self" },

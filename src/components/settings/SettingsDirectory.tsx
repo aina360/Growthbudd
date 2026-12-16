@@ -54,7 +54,7 @@ const SECTIONS: Section[] = [
   { icon: Shuffle, title: "Auto-assignment rules", desc: "Route new leads and clients to your team automatically.", href: "/dashboard/settings/assignment-rules", group: "Team", keywords: "round robin routing allocate" },
 
   { icon: SlidersHorizontal, title: "Custom fields", desc: "Your own fields on leads and clients.", href: "/dashboard/settings/custom-fields", group: "Clients & data" },
-  { icon: Database, title: "Dropdown options", desc: "The choices your team picks from — lead sources, service types and more.", href: "/dashboard/settings/masters", group: "Clients & data", keywords: "masters picklist values lead source" },
+  { icon: Database, title: "Dropdown options", desc: "The choices your team picks from — lead sources, service types and more.", href: "/dashboard/settings/masters", group: "Clients & data", keywords: "masters picklist values lead source business entry product type platform" },
   { icon: ClipboardCheck, title: "Onboarding form fields", desc: "Which account-opening and KYC fields are mandatory.", href: "/dashboard/settings/onboarding-fields", group: "Clients & data", keywords: "kyc mandatory required account opening" },
   { icon: ShieldCheck, title: "Risk profile questionnaire", desc: "Questions, scoring and risk-category bands.", href: "/dashboard/settings/risk-profile", group: "Clients & data", keywords: "risk profiling suitability" },
   { icon: Boxes, title: "Scheme master", desc: "Every mutual fund scheme the CRM knows.", href: "/dashboard/schemes", group: "Clients & data", keywords: "schemes funds amfi isin nav plan category master" },

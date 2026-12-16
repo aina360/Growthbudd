@@ -49,6 +49,7 @@ import {
   startOnboarding,
 } from "@/lib/proposals/journey";
 import { loadProposalAppetite } from "@/lib/proposals/appetite";
+import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -162,6 +163,14 @@ export async function POST(req: NextRequest) {
             updatedAt: now,
           } as any)
           .where(eq(proposals.id, p.id));
+
+        // The "Proposal shared" task is done; its comment says who and when.
+        await closeProposalTasksOnAcceptance(tx, p, {
+          by: { via: "client", signatureName },
+          at: now,
+          acceptedItems: accepted,
+          partial,
+        });
 
         const leadId = await advanceJourneyForProposal(
           tx,

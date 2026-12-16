@@ -14,21 +14,23 @@
  * Mapping:
  *   Client profile  →  Acceptable scheme risk ratings
  *   ────────────────────────────────────────────────────────
- *   conservative    →  low, moderate
- *   moderate        →  low, moderate, high
- *   aggressive      →  low, moderate, high, very_high
+ *   conservative    →  low, low_to_moderate
+ *   moderate        →  low … high (Moderate counts here, not under conservative)
+ *   aggressive      →  every level
+ *   very_aggressive →  every level
  *
- * "low / moderate / high / very_high" mirrors AMFI's riskometer dial.
+ * Schemes carry any of the riskometer's six levels, in this order: low,
+ * low_to_moderate, moderate, moderately_high, high, very_high.
  */
 
 export type ClientProfile = "conservative" | "moderate" | "aggressive" | "very_aggressive" | null | undefined;
-export type SchemeRisk = "low" | "moderate" | "high" | "very_high" | null | undefined;
+export type SchemeRisk = "low" | "low_to_moderate" | "moderate" | "moderately_high" | "high" | "very_high" | null | undefined;
 
 const ALLOWED: Record<NonNullable<ClientProfile>, SchemeRisk[]> = {
-  conservative: ["low", "moderate"],
-  moderate: ["low", "moderate", "high"],
-  aggressive: ["low", "moderate", "high", "very_high"],
-  very_aggressive: ["low", "moderate", "high", "very_high"],
+  conservative: ["low", "low_to_moderate"],
+  moderate: ["low", "low_to_moderate", "moderate", "moderately_high", "high"],
+  aggressive: ["low", "low_to_moderate", "moderate", "moderately_high", "high", "very_high"],
+  very_aggressive: ["low", "low_to_moderate", "moderate", "moderately_high", "high", "very_high"],
 };
 
 export interface SchemeLine {
@@ -130,7 +132,9 @@ function riskGap(profile: NonNullable<ClientProfile>, risk: NonNullable<SchemeRi
   };
   const riskLvl: Record<NonNullable<SchemeRisk>, number> = {
     low: 1,
+    low_to_moderate: 2,
     moderate: 2,
+    moderately_high: 3,
     high: 3,
     very_high: 4,
   };

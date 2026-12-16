@@ -16,7 +16,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { mobileFirmAccess, mobileOwnerScope } from "@/lib/mobile/access";
+import { mobileOwnerScope, mobileSeesAll } from "@/lib/mobile/access";
 import { can } from "@/lib/auth/rbac";
 import { investors, users } from "@/db/schema";
 import { buildCommandQueue } from "@/lib/command-center/queue";
@@ -29,7 +29,7 @@ const BAND_LABEL: Record<string, string> = { now: "Act now", today: "Today", soo
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
-    const ownerView = session.mobile ? mobileFirmAccess(session) : can(session.roles, "dashboard.view.owner", session.permissions);
+    const ownerView = session.mobile ? mobileSeesAll(session, "dashboard.view.owner") : can(session.roles, "dashboard.view.owner", session.permissions);
     const url = new URL(req.url);
     const userParam = ownerView ? url.searchParams.get("user") : null;
     const clientId = url.searchParams.get("client") || undefined;
