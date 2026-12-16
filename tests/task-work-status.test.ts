@@ -67,6 +67,7 @@ describe("the step a task reads as", () => {
 
 describe("Zoho write-back Status", () => {
   const ctx: MapCtx = { user: () => undefined, contact: () => undefined, lead: () => undefined, scheme: () => undefined };
+  const same = (m: ReturnType<typeof mapTask>) => ("same" in m && m.same ? m.same : {}) as Record<string, (t: Record<string, unknown>) => boolean>;
   const task = (status: string, meta: Record<string, unknown> = {}): TaskRow => ({
     id: "t", title: "SIP — Asha", type: "custom", description: null, remarks: null, priority: "normal", status, department: null,
     assignee_id: null, created_by_id: null, started_at: null, due_at: null, created_at: "2026-12-10T05:00:00Z", investor_id: null, lead_id: null,
@@ -81,13 +82,13 @@ describe("Zoho write-back Status", () => {
   it("is the step picked in Aina, and a different closing word is a change", () => {
     const m = mapTask(task("cancelled", { workStatus: "rejected", zohoStatus: "Not Solved" }), ctx);
     expect(m.data?.Status).toBe("Rejected");
-    expect(m.same!.Status({ Status: "Not Solved" })).toBe(false);
-    expect(m.same!.Status({ Status: "Rejected" })).toBe(true);
+    expect(same(m).Status({ Status: "Not Solved" })).toBe(false);
+    expect(same(m).Status({ Status: "Rejected" })).toBe(true);
   });
   it("keeps Zoho's own word on an imported task nobody changed", () => {
     const m = mapTask(task("in_progress", { zohoStatus: "Link Sent" }), ctx);
     expect(m.data?.Status).toBe("Link Sent");
-    expect(m.same!.Status({ Status: "Link Sent" })).toBe(true);
+    expect(same(m).Status({ Status: "Link Sent" })).toBe(true);
   });
 });
 
