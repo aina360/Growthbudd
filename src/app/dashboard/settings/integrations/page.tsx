@@ -5,7 +5,7 @@ import { ChevronLeft, Webhook, Check, AlertCircle, ExternalLink } from "lucide-r
 import VartifyConnectCard from "./VartifyConnectCard";
 import { ZohoIntegrationCard } from "@/components/integrations/ZohoIntegrationCard";
 import { RtaMailbackCard } from "@/components/integrations/RtaMailbackCard";
-import { NseMfKycCard } from "@/components/integrations/NseMfKycCard";
+import { NseMfCard } from "@/components/integrations/NseMfCard";
 import { Msg91ConnectCard } from "@/components/integrations/Msg91ConnectCard";
 import { StatusChip } from "@/components/common/StatusChip";
 
@@ -15,12 +15,6 @@ const INTEGRATIONS = [
     desc: "Place SIPs, lumpsum, redemption orders. Requires your BSE member code + user id.",
     envCheck: () => !!process.env.BSE_STAR_MEMBER_CODE,
     setupSteps: ["Get BSE membership (₹50K one-time setup)", "Add credentials in your tenant config", "We orchestrate orders on your behalf"],
-  },
-  {
-    name: "NSE NMF II — transactions",
-    desc: "Alternative to BSE for transaction execution. (KYC status by PAN is the NSE MF Invest card above.)",
-    envCheck: () => false,
-    setupSteps: ["NSE registration required", "Per-tenant credentials"],
   },
   {
     name: "Razorpay",
@@ -62,8 +56,8 @@ export default function IntegrationsPage() {
       {/* Self-serve: direct RTA mailback auto-import via email forwarding. */}
       <RtaMailbackCard />
 
-      {/* Self-serve: the firm's own NSE MF Invest keys — KYC status by PAN from the KRA. */}
-      <NseMfKycCard />
+      {/* Self-serve: the firm's own NSE MF Invest keys — KYC status by PAN, and orders / SIPs / mandates. */}
+      <NseMfCard />
 
       <div className="grid grid-cols-1 gap-3">
         {INTEGRATIONS.map((i) => {

@@ -158,6 +158,9 @@ export type Capability =
   // and the policy register — for an Insurance Head who does not otherwise see
   // every client.
   | "insurance.view.all"
+  // Orders, XSIPs and mandates on NSE MF Invest (lib/nse/), on clients the
+  // user may edit — and only once the firm has switched NSE orders on.
+  | "nse.transact"
   // Compliance + DDQ + risk profile + consent + SOP
   | "compliance.view"
   | "induction.view"
@@ -313,6 +316,9 @@ const MATRIX: Record<Capability, Role[]> = {
   // by an explicit tick (owner through the hard-case in can()). Without it the
   // command centre shows the viewer's own book.
   "insurance.view.all": [],
+
+  // NSE MF Invest orders — the people who already place business for a client.
+  "nse.transact": ["rm", "branch_head", "back_office", "ops"],
 
   // Compliance + adjacent
   "compliance.view": ["compliance"],

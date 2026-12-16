@@ -118,6 +118,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "insurance.write": { group: "Planning & Products", label: "Create & edit insurance policies" },
   "insurance.view.all": { group: "Planning & Products", label: "See the whole firm's insurance book", hint: "For an Insurance Head" },
   "goal.manage": { group: "Planning & Products", label: "Manage client goals" },
+  "nse.transact": { group: "Planning & Products", label: "Place orders, SIPs and mandates on NSE", hint: "Only on clients they can edit" },
 
   // ── Workflows & Marketing ───────────────────────────────────────────────
   "workflow.view": { group: "Workflows & Marketing", label: "View workflow rules" },

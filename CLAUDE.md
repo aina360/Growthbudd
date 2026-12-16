@@ -784,6 +784,39 @@ doing nothing 1; "The Missing Metric" has no 4, as each of its first three answe
 by part, not by tag. `tests/evaluation-diagnostic-level2.test.ts` pins the counts and scoring. The PDF uses a new `question` block and `labels` (title, tag, notes, footer) on `renderCalcPdf`, so a
 non-calculator report is not headed "illustration" or footed with the mutual-fund disclaimer.
 
+## NSE MF Invest — orders, SIPs and mandates (2026-12-16)
+
+Every firm can connect its own NSE MF Invest (NMF II) member account at
+Settings → Integrations → NSE MF Invest (`NseMfCard`): Login User ID, member
+code, API secret, license key, UAT / live, then whitelist our egress IP with
+NSE and tick "Orders". The same keys serve the KYC check
+(`lib/kyc/credentials.ts`, `getNseOrderSettings` is null unless connected AND
+orders on). Protocol: NSE's v1.9.6 PDF. Code: `lib/nse/payloads.ts` (pure,
+tested in `tests/nse-payloads.test.ts`), `lib/nse/service.ts` (every NSE call),
+tables `nse_schemes` / `nse_mandates` / `nse_orders` (migration 0354), the
+client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`.
+
+- **The client's NSE UCC is `investors.nse_ucc_code`**, linked by finding it
+  on NSE's client master by PAN (the PAN must match). `nse_can_code` is the MFU
+  CAN — a different thing. UCC registration itself (183 columns) is not built.
+- **An NSE call never runs inside a DB transaction.** The row is written
+  `submitting` with a 20-character `member_unique_id` first, then the answer
+  is recorded. A lost answer (network, 5xx, unreadable) is `unknown` and the
+  30-minute status sync finds it by that id — it is never re-sent.
+- **Bank account numbers are never stored or shown**: a mandate on a bank NSE
+  already holds sends `bankIndex`, and the server re-reads the account from
+  NSE's client master. Only `account_masked` is kept.
+- **Who**: `nse.transact` (RM, branch head, back office, ops; owner implicit)
+  AND edit rights on that client (`lib/nse/access.ts`). EUIN: typed → the
+  client's RM → the firm's default → the tenant's principal EUIN.
+- **Worker**: scheme master daily 07:00 IST (`nse-scheme-sync`); order,
+  XSIP and mandate status every 30 min in market hours. An approved mandate
+  sets the client's `mandate_status` active with the UMRN.
+- **Unverified until the first live call**: the PBKDF2 / AES constants of
+  NSE's encrypted password, the scheme-master column names
+  (`parseSchemeMaster` matches by header words) and the XSIP report's status
+  words.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered

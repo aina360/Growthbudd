@@ -1,6 +1,7 @@
 /**
  * The firm's NSE MF Invest connection — used to fetch each client's KYC status
- * from the KRA by PAN (lib/kyc/).
+ * from the KRA by PAN (lib/kyc/) and, once the firm switches orders on, to
+ * place orders, XSIPs and mandates on NSE (lib/nse/).
  *
  *   GET    → status (never a secret)
  *   POST   → save the credentials NSE issued to the firm (encrypted)
@@ -37,6 +38,11 @@ const Body = z.object({
   memberCode: z.string().trim().min(1).max(30),
   env: z.enum(["live", "uat"]).default("live"),
   autoRefresh: z.boolean().default(true),
+  transactions: z.boolean().optional(),
+  defaultEuin: z.string().trim().regex(/^(E\d{6})?$/i, "EUIN is E followed by 6 digits").nullable().optional(),
+  subBrokerArn: z.string().trim().regex(/^(ARN-\d{1,10})?$/i, "ARN is ARN- followed by digits").nullable().optional(),
+  subBrokerCode: z.string().trim().max(15).nullable().optional(),
+  dematPhysical: z.enum(["P", "C", "N"]).optional(),
   apiSecret: z.string().max(500).optional(),
   licenseKey: z.string().max(500).optional(),
 });
@@ -47,11 +53,19 @@ export async function POST(req: NextRequest) {
   if (denied) return denied;
   const parsed = Body.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Enter the Login User ID and member code NSE gave you." }, { status: 400 });
+    const first = parsed.error.issues[0];
+    const msg = first && ["defaultEuin", "subBrokerArn"].includes(String(first.path[0])) ? first.message : "Enter the Login User ID and member code NSE gave you.";
+    return NextResponse.json({ error: msg }, { status: 400 });
   }
+  const d = parsed.data;
+  const clean = {
+    ...d,
+    defaultEuin: d.defaultEuin === undefined ? undefined : d.defaultEuin ? d.defaultEuin.toUpperCase() : null,
+    subBrokerArn: d.subBrokerArn === undefined ? undefined : d.subBrokerArn ? d.subBrokerArn.toUpperCase() : null,
+  };
   const meta = clientMetaFromHeaders(req.headers);
   const err = await withTenant(session.tenantId, async (tx) => {
-    const e = await saveNseCredentials(tx, session.tenantId, parsed.data);
+    const e = await saveNseCredentials(tx, session.tenantId, clean);
     if (!e) {
       await recordAudit(tx, {
         tenantId: session.tenantId,
@@ -62,6 +76,11 @@ export async function POST(req: NextRequest) {
           memberCode: parsed.data.memberCode,
           env: parsed.data.env,
           autoRefresh: parsed.data.autoRefresh,
+          transactions: parsed.data.transactions,
+          defaultEuin: clean.defaultEuin,
+          subBrokerArn: clean.subBrokerArn,
+          subBrokerCode: parsed.data.subBrokerCode,
+          dematPhysical: parsed.data.dematPhysical,
           secretsChanged: !!(parsed.data.apiSecret || parsed.data.licenseKey),
         },
         ...meta,
