@@ -14,7 +14,7 @@
  * Every step up to Won Lead is a LEAD step: the Leads board shows it, and the
  * lead becomes a client only at Won Lead. The stage keys are the standard SOP
  * keys, so automations, the Zoho write-back and imports keep working; what
- * differs is the firm's stored order and names (migration 0354), the moves
+ * differs is the firm's stored order and names (migration 0360), the moves
  * added for this flow, the buttons on each step and the board's columns.
  *
  * Plain module — read by the server (engine, auto-advance) and the browser
@@ -66,7 +66,7 @@ export function wcfwIsAhead(currentKey: string, targetKey: string): boolean {
   return wcfwIndex(targetKey) > wcfwIndex(currentKey);
 }
 
-/** The We Care names, as Zoho called them. Stored on the firm's stages by 0354; used where the code labels a stage. */
+/** The We Care names, as Zoho called them. Stored on the firm's stages by 0360; used where the code labels a stage. */
 export const WCFW_STAGE_NAMES: Record<string, string> = {
   new: "New",
   call_done: "Call Done",
