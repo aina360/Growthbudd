@@ -448,7 +448,8 @@ export const taskCatalog: SubjectCatalog = {
       ops: COMMON_ENUM_OPS,
       enumValues: ["low", "normal", "high", "urgent"],
     },
-    { key: "assignee_id", label: "Assignee", type: "uuid", sql: "tk.assignee_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
+    { key: "assignee_id", label: "Assigned To", type: "uuid", sql: "tk.assignee_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
+    { key: "created_by_id", label: "Assigned By", type: "uuid", sql: "tk.created_by_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "due_at", label: "Due date", type: "datetime", sql: "tk.due_at", ops: COMMON_DATE_OPS },
     { key: "sla_due_at", label: "SLA due", type: "datetime", sql: "tk.sla_due_at", ops: COMMON_DATE_OPS },
     {
