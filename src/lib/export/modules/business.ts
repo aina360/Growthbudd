@@ -319,7 +319,7 @@ export const businessEntriesExport: ExportModule = {
     { key: "scheme_code", label: "Scheme code", group: "Line", sql: raw("bl.scheme_code") },
     { key: "asset_class", label: "Asset class", group: "Line", sql: nice(raw("bl.asset_class")) },
     { key: "asset_category", label: "Asset category", group: "Line", sql: raw("bl.asset_category") },
-    { key: "amount", label: "Line amount", group: "Line", sql: raw("bl.amount"), kind: "money", default: true },
+    { key: "amount", label: "Amount", group: "Line", sql: raw("bl.amount"), kind: "money", default: true },
     { key: "units", label: "Units", group: "Line", sql: raw("bl.units"), kind: "number" },
     { key: "frequency", label: "Frequency", group: "Line", sql: nice(raw("bl.frequency")) },
     { key: "sip_day", label: "SIP day", group: "Line", sql: raw("bl.sip_date") },
