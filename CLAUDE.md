@@ -3412,6 +3412,30 @@ the folio. Firms without dated legs are valued exactly as before.
   alone, one statement filed about 2,400 of Investment Options' folios on a twin
   or a relative; `scripts/io-refile-folios.ts` moves them back from a reviewed list.
 
+## The assistant prepares work — the user approves
+
+Aina Copilot (`src/lib/ai/assistant/`) can PREPARE a task, a task for each
+client in a list (up to 50), or a review meeting (2026-12-16, migration 0358).
+It never creates anything itself.
+
+- **A proposal is an `ai_actions` row** (raw SQL, not in the Drizzle schema),
+  shown in the chat as an `aina-action` fence that `Markdown.tsx` renders as
+  `AiActionCard`. Both the local engine (`proposeFromText`, matcher "action")
+  and the LLM (`propose_*` tools in `actions.ts`) push drafts onto
+  `ctx.proposals`; the chat route stores them with the message.
+- **Approval runs the CRM's own create routes as the user** —
+  `POST /api/ai/actions/[id]` calls the `POST` of `/api/tasks` and
+  `/api/review-meetings` (`execute.ts`), so every permission, scope check,
+  notification and audit those routes have applies. Never write a task or
+  meeting row from the assistant directly.
+- **Approval can only narrow.** The client must be the proposed one or one of
+  its candidates; a bulk list can only lose clients. Each bulk task carries an
+  idempotency key per (action, client), and a row is claimed before it runs,
+  so a double click never creates twice. A meeting that clashes with the RM's
+  calendar comes back as a "Book anyway" button.
+- Dates and times are India local (`action-parse.ts`, pure and tested):
+  "kal 4 baje", "next Friday", "20 Dec", "parso subah".
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |

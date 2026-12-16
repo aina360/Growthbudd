@@ -18,6 +18,7 @@ import { runAssistantTool, type AssistantCtx } from "./tools";
 import { classifyScope, REFUSAL_TEXT, ADVICE_TEXT } from "./scope";
 import { draftMessage } from "./drafts";
 import { isHowToQuestion, findHowTo, howToIndex } from "./howto";
+import { proposeFromText } from "./actions";
 import type { LogRow } from "./learning";
 
 const inr = (n: any) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
@@ -80,7 +81,7 @@ function clientsTable(clients: any[]): string {
   return `| Client | AUM | SIP/mo | Segment | KYC |\n| --- | ---: | ---: | --- | --- |\n${rows}`;
 }
 
-type Meta = { userName: string; firmName: string; snapshot: FirmSnapshot };
+type Meta = { userName: string; firmName: string; snapshot: FirmSnapshot; /** The part as typed (matchers get it lower-cased). */ raw?: string };
 
 /** A matcher: given the (lower-cased) sub-question, either returns a Markdown
  *  answer or null (not my intent). Ordered most-specific first. */
@@ -132,7 +133,7 @@ const MATCHERS: Matcher[] = [
   },
   (_ctx, q, m) => {
     if (!/\b(who\s+are\s+you|what\s+are\s+you|what\s+can\s+you\s+do|what\s+do\s+you\s+do|help\b|what\s+do\s+you\s+know|how\s+do\s+you\s+work|capabilities)\b/i.test(q)) return null;
-    return `I'm **Aina CRM Copilot**, the copilot for **${m.firmName}**. Two things I do:\n\n**1. Answer from your live CRM data**\n- **Clients** — filter by segment, city, KYC, SIP, AUM, dormancy; top clients; breakdowns by segment / RM / city\n- **Business** — booked business by period, month-by-month trend\n- **Ops** — leads, tasks, review meetings, insurance renewals, client birthdays\n- **Data quality** — missing KYC / nominee / RM / city, dormant clients\n\n**2. Explain how Aina CRM works** — *"how do I convert a lead to a client?"*, *"how do I import from CAMS?"*, *"how do I set up an automation?"*\n\nI can also **draft** a client email / WhatsApp / SMS. Try *"top 10 clients by AUM"*, *"business trend last 6 months"*, or *"how do I risk-profile a client?"*.`;
+    return `I'm **Aina CRM Copilot**, the copilot for **${m.firmName}**. Three things I do:\n\n**1. Answer from your live CRM data**\n- **Clients** — filter by segment, city, KYC, SIP, AUM, dormancy; top clients; breakdowns by segment / RM / city\n- **Business** — booked business by period, month-by-month trend\n- **Ops** — leads, tasks, review meetings, insurance renewals, client birthdays\n- **Data quality** — missing KYC / nominee / RM / city, dormant clients\n\n**2. Explain how Aina CRM works** — *"how do I convert a lead to a client?"*, *"how do I import from CAMS?"*, *"how do I set up an automation?"*\n\n**3. Prepare work for you to approve** — *\"remind me to call Ramesh Patel tomorrow at 11\"*, *\"schedule a review with Priya Shah on Friday 4 pm\"*, *\"create a call task for all dormant clients\"*. You check the card and press approve; nothing happens until you do.\n\nI can also **draft** a client email / WhatsApp / SMS. Try *"top 10 clients by AUM"*, *"business trend last 6 months"*, or *"how do I risk-profile a client?"*.`;
   },
 
   // ---- HOW-TO / process questions — must beat every data matcher, otherwise
@@ -141,6 +142,23 @@ const MATCHERS: Matcher[] = [
     if (!isHowToQuestion(q)) return null;
     const guide = findHowTo(q);
     return guide ? guide.body : howToIndex();
+  },
+
+  // ---- Instructions: "create a task to call Ramesh tomorrow", "schedule a
+  // review with Priya on Friday 4 pm", "call task for all dormant clients".
+  // Prepares a proposal card the user approves (actions.ts) — never acts.
+  // Before every data matcher: "create a task for my top 10 clients" is an
+  // instruction, not a client list. ----
+  async (ctx, q, m) => {
+    try {
+      // As typed, so a title keeps "CAS" and names keep their capitals.
+      const r = await proposeFromText(ctx, m.raw ?? q);
+      return r ? r.text : null;
+    } catch (e: any) {
+      // Never answer an instruction with an unrelated figure.
+      console.error("[assistant] proposal failed:", e?.message ?? e);
+      return "I couldn't prepare that just now — please try again in a moment.";
+    }
   },
 
   // ---- Client 360 (single client, by name) — before the list matcher ----
@@ -427,7 +445,7 @@ const MATCHERS: Matcher[] = [
 ];
 
 // Intent name per matcher (SAME ORDER) — used for the learning log + learned routing.
-const INTENT_NAMES = ["greeting", "thanks", "help", "howto", "customer_360", "client_list", "breakdown", "business", "birthdays", "renewals", "meetings", "data_quality", "trend", "aum_trend", "rm_performance", "draft", "metric"];
+const INTENT_NAMES = ["greeting", "thanks", "help", "howto", "action", "customer_360", "client_list", "breakdown", "business", "birthdays", "renewals", "meetings", "data_quality", "trend", "aum_trend", "rm_performance", "draft", "metric"];
 const BY_INTENT = new Map<string, Matcher>(MATCHERS.map((fn, i) => [INTENT_NAMES[i], fn]));
 
 // Intents that should NEVER become a chat title (greetings, refusals, help).
@@ -465,8 +483,9 @@ async function answerOne(ctx: AssistantCtx, part: string, meta: Meta): Promise<{
   if (scope === "investment_advice") return { text: ADVICE_TEXT, intent: "refusal" };
 
   const q = part.toLowerCase();
+  const withRaw: Meta = { ...meta, raw: part };
   for (let i = 0; i < MATCHERS.length; i++) {
-    const r = await MATCHERS[i](ctx, q, meta);
+    const r = await MATCHERS[i](ctx, q, withRaw);
     if (r) return { text: r, intent: INTENT_NAMES[i] };
   }
   return null;

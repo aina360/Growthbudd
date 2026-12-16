@@ -10,6 +10,7 @@
 import React from "react";
 import Link from "next/link";
 import { AinaChart, type ChartSpec } from "@/components/ai/AinaChart";
+import { AiActionCard } from "@/components/ai/AiActionCard";
 
 let keySeq = 0;
 const k = () => `md-${keySeq++}`;
@@ -73,7 +74,13 @@ export function Markdown({ text }: { text: string }) {
       i++;
       while (i < lines.length && !/^```\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
       if (i < lines.length) i++; // consume closing ```
-      if (info === "aina-chart") {
+      if (info === "aina-action") {
+        // A task / meeting the assistant prepared — a card the user approves.
+        try {
+          const { id } = JSON.parse(body.join("\n")) as { id?: string };
+          if (id) blocks.push(<AiActionCard key={k()} id={id} />);
+        } catch { /* malformed → skip silently */ }
+      } else if (info === "aina-chart") {
         try {
           const spec = JSON.parse(body.join("\n")) as ChartSpec;
           blocks.push(<AinaChart key={k()} spec={spec} />);
