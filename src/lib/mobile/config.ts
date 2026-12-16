@@ -83,8 +83,8 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
     .orderBy(asc(masterValues.sortOrder), asc(masterValues.label));
   const masters: MobileConfig["masters"] = {};
   for (const r of masterRows) {
-    if (!r.label) continue;
-    (masters[r.type] ??= []).push({ key: r.key, label: r.label });
+    // A blank label is kept: a client category with no name reads "Category X".
+    (masters[r.type] ??= []).push({ key: r.key, label: r.label ?? "" });
   }
 
   const defs = await tx
