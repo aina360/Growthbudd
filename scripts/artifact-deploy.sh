@@ -88,6 +88,12 @@ done
 docker images mfd-app --format '{{.Tag}}' | grep '^prev-' | sort -r | tail -n +3 | while read -r old; do
   docker rmi "mfd-app:$old" >/dev/null 2>&1 && echo "dropped old rollback image mfd-app:$old" || echo "kept mfd-app:$old (in use)"
 done
+# Step 5 also tags every release mfd-app:<commit>. Left on, that tag keeps the image
+# for ever and the disk fills (16 Dec 2026). The serving image keeps :latest and the
+# two rollback images keep :prev-*. No -f: Docker refuses one a container still uses.
+{ docker images mfd-app --format '{{.Tag}}' | grep -E '^[0-9a-f]{12}$' || true; } | while read -r rel; do
+  docker rmi "mfd-app:$rel" >/dev/null 2>&1 && echo "dropped release tag mfd-app:$rel" || echo "kept mfd-app:$rel (in use)"
+done
 docker image prune -f >/dev/null 2>&1 || true
 rm -rf "$HOME"/artifact-staging/* 2>/dev/null || true          # earlier deploys' downloads
 df -h / | tail -1 | awk '{print "=== disk before: " $3 " used, " $4 " free (" $5 ") ==="}'
