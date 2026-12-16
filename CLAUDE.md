@@ -142,6 +142,28 @@ match on `folios` picks the trigram index, ~0.7 ms a row.
 
 ---
 
+## The mobile app follows the CRM (2026-12-16)
+
+The firm's rule: a change made in the CRM — firm-wide or for one firm — reaches
+the app in that firm's login, without waiting for an app release.
+
+- **Who sees what** stays the app's own-book default (an RM their book, a
+  branch head their branch; owner / ops / back office the firm —
+  `lib/mobile/access.ts`), but a capability TICKED for a person beyond their
+  roles' defaults widens the app as it widens the web (`mobileStepUp`), one
+  UNTICKED for a firm-wide role takes the firm view away (`mobileSeesAll`),
+  and both shared-book switches (`sharedClientBook`, `clientBookEverywhere`)
+  open the app's client book (`mobileOwnBookApplies`). A branch head with no
+  branch sees their own work, never nothing. New mobile scoping goes through
+  these helpers — never a hard-coded role list.
+- **Per-firm settings reach the app through `GET /api/mobile/config`**
+  (`lib/mobile/config.ts`): every feature flag, the modules this person may
+  open, the firm's masters, custom fields and the task request types after its
+  switches. A new per-firm setting the app must honour goes in that feed; a
+  new feature flag must say what it does in the app.
+- **App code ships over the air** (EAS Update, channel `production`); only a
+  native change needs a store build. See `mobile/README`.
+
 ## The Filter AST — one query language, three consumers
 
 `src/lib/filter/ast.ts` defines a recursive JSON AST: groups (`AND`/`OR` with `not`) of predicates (`field op value`). Three consumers:
@@ -573,6 +595,14 @@ the client page's Overview tab.
   board has a "Later" column and tile. Started from the card ("Client wants it
   later") or the New opportunity dialog (Now / Later). Diwali dates are a
   table in later-core — add the next year as the calendar rolls on.
+
+## An accepted proposal finishes its tasks (2026-12-16)
+
+`closeProposalTasksOnAcceptance` (`lib/proposals/accepted-tasks.ts`) completes the "Proposal shared" task (and an open
+change-request or "declined" task, on this version or one it replaced) and comments on it: India date and time, the client
+(link) or the team member / workflow rule acting for them, and the client's name, email and PAN (whole, unless the licence
+hides it). Called by the client link, the CRM status change and the workflow rule; **a new way of accepting a proposal must
+call it**. Proposals accepted before this were not rewritten.
 
 ## A lead's PAN (2026-12-10)
 

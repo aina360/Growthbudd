@@ -18,7 +18,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { mobileFirmAccess, mobileMeetingScope, mobileMetricScope, mobileTaskScope } from "@/lib/mobile/access";
+import { mobileMeetingScope, mobileMetricScope, mobileSeesAll, mobileTaskScope } from "@/lib/mobile/access";
 import { requireSession } from "@/lib/auth/session";
 import { getActiveClients, getAUM, getOpenLeads, getReviewsDue, getSipBook } from "@/lib/metrics";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -35,7 +35,7 @@ export async function GET() {
   try {
     const session = await requireSession();
     const roles = session.roles ?? [];
-    const seesAll = session.mobile ? mobileFirmAccess(session) : roles.some((r) => FIRM_WIDE.includes(r));
+    const seesAll = session.mobile ? mobileSeesAll(session, "dashboard.view.owner") : roles.some((r) => FIRM_WIDE.includes(r));
     const scope = seesAll ? { tenantId: session.tenantId } : mobileMetricScope(session);
     const taskScope = session.mobile ? mobileTaskScope(session) : sql`(${worksOnSql(session.userId, "")} OR ${seesAll})`;
     const meetingScope = seesAll ? sql`TRUE` : mobileMeetingScope(session, "m");

@@ -18,6 +18,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, eventsOutbox } from "@/db/schema";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
+import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
 import { proposalOwnerId } from "@/lib/proposals/public-link";
 import { loadViewableProposal } from "@/lib/proposals/access";
 import { purgeProposal } from "@/lib/proposals/purge";
@@ -177,6 +178,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (patch.status === "sent") {
           await advanceJourneyForProposal(tx, after, "proposal.sent", `Proposal ${before.proposalNumber} marked sent.`, session.userId);
         } else if (patch.status === "accepted" || patch.status === "partially_approved") {
+          // Its tasks are done, with a comment naming who recorded the yes. Not
+          // again when it was already accepted (accepted → partly accepted).
+          if (!["accepted", "partially_approved", "executed"].includes(before.status)) {
+            await closeProposalTasksOnAcceptance(tx, after, {
+              by: { via: "staff", userId: session.userId },
+              at: after.acceptedAt ?? new Date(),
+              acceptedItems: (after as { acceptedItems?: number[] | null }).acceptedItems ?? null,
+              partial: patch.status === "partially_approved",
+            });
+          }
           const leadId = await advanceJourneyForProposal(tx, after, "proposal.accepted", `Proposal ${before.proposalNumber} marked ${patch.status === "accepted" ? "accepted" : "partly accepted"} by ${session.userId === before.preparedByUserId ? "its RM" : "a colleague"}.`, session.userId);
           // The same event the client's own acceptance writes: firm workflows
           // and the request-documents recipe listen for it, and onboarding

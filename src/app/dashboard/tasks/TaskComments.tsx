@@ -291,11 +291,11 @@ export function TaskComments({ taskId, currentUserId }: { taskId: string; curren
           {comments.map((c) => (
             <div key={c.id} className="group flex gap-2.5 items-start">
               <div className="size-6 rounded-full bg-secondary border text-2xs font-bold text-muted-foreground flex items-center justify-center flex-shrink-0 mt-0.5">
-                {initials(c.authorName)}
+                {initials(c.authorName ?? (c.authorId ? null : "System"))}
               </div>
               <div className="flex-1 min-w-0 bg-secondary border border-slate-100 rounded-lg p-2.5">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-2xs font-semibold text-foreground truncate">{c.authorName ?? "Someone"}</span>
+                  <span className="text-2xs font-semibold text-foreground truncate">{c.authorName ?? (c.authorId ? "Someone" : "System")}</span>
                   <span className="text-2xs text-muted-foreground">{whenLabel(c.createdAt)}</span>
                   {wasEdited(c) && (
                     <span className="text-2xs text-muted-foreground shrink-0" title={`Edited ${whenLabel(c.updatedAt!)}`}>· edited</span>

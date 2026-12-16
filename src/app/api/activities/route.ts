@@ -155,9 +155,11 @@ export async function POST(req: NextRequest) {
         const subj = await tx.execute(subjectLookupSql(b.subjectType, b.subjectId));
         const sr = subj.rows[0] as any;
         if (!sr) return { notFound: true as const };
+        // In the app: a client or lead the app shows this person (own book,
+        // branch, the firm's shared-book switches, ticked access).
         if (session.mobile && !mobileFirmAccess(session)) {
-          if (session.roles.includes("branch_head") && (!session.branchId || sr.branch_id !== session.branchId)) return { forbidden: true as const };
-          if (!session.roles.includes("branch_head") && session.roles.includes("rm") && (b.subjectType === "investor" ? sr.rm_id : sr.owner_id) !== session.userId) return { forbidden: true as const };
+          if (b.subjectType === "investor" && !(await loadViewableInvestor(tx, session, b.subjectId))) return { forbidden: true as const };
+          if (b.subjectType === "lead" && !(await loadViewableLead(tx, session, b.subjectId))) return { forbidden: true as const };
         }
 
         // The subject must be one the caller can see (client / lead scope).

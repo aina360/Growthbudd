@@ -63,7 +63,11 @@ export function softwareLd(description: string, features: string[]) {
     description,
     featureList: features,
     publisher: { "@id": ORG_ID },
-    offers: { "@type": "Offer", priceCurrency: "INR", price: "9499", url: `${SITE_URL}/#contact`, availability: "https://schema.org/InStock" },
+    // ₹15,000 per user a year + GST (DEFAULT_PRICING.perUserYearlyPaise); the AUM-based maintenance fee is on /pricing.
+    offers: {
+      "@type": "Offer", priceCurrency: "INR", price: "15000", url: `${SITE_URL}/pricing`, availability: "https://schema.org/InStock",
+      priceSpecification: { "@type": "UnitPriceSpecification", price: "15000", priceCurrency: "INR", unitText: "per user per year", valueAddedTaxIncluded: false },
+    },
   };
 }
 

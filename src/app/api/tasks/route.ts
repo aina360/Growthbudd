@@ -1,4 +1,5 @@
 import { handleApiError } from "@/lib/api/error-handler";
+import { resolveTaskOwner } from "@/lib/tasks/owner-server";
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
@@ -59,6 +60,8 @@ const Body = z.object({
    *  column. Defaults to 'open' for the normal create flow. */
   status: z.enum(["open", "in_progress", "blocked", "completed", "cancelled"]).default("open"),
   assigneeId: z.string().uuid().optional(),
+  /** Who the task is from (flag taskOwnerPicker; lib/tasks/owner). Blank = the person entering it. */
+  ownerId: z.string().uuid().optional(),
   /** Teammates who work on it with the assignee. */
   collaboratorIds: z.array(z.string().uuid()).max(MAX_COLLABORATORS).optional(),
   dueAt: z.string().optional(),
@@ -348,6 +351,9 @@ export async function POST(req: NextRequest) {
         .where(and(eq(users.id, assigneeId), eq(users.tenantId, session.tenantId)))
         .limit(1);
       if (!u) throw Object.assign(new Error("assignee not found in this firm"), { status: 400 });
+      // The task owner ("assigned by"): the person entering it, or a teammate it
+      // is entered on behalf of. Who keyed it stays in meta.enteredById + audit.
+      const ownerId = await resolveTaskOwner(tx, session, body.ownerId);
       const collaboratorIds = cleanCollaborators(body.collaboratorIds, assigneeId);
       await assertCollaborators(tx, session, collaboratorIds, canEditAll);
 
@@ -446,7 +452,7 @@ export async function POST(req: NextRequest) {
         status: body.status,
         assigneeId,
         collaboratorIds,
-        createdById: session.userId,
+        createdById: ownerId,
         entryDate: body.entryDate ?? null, // null → the database sets today (India)
         dueAt: body.dueAt ? new Date(body.dueAt) : null,
         slaDueAt,
@@ -482,6 +488,7 @@ export async function POST(req: NextRequest) {
             m.businessEntryIds = lineBooking.entryIds;
           }
           if (templateId) m.templateId = templateId;
+          if (ownerId !== session.userId) m.enteredById = session.userId;
           return Object.keys(m).length ? m : undefined;
         })(),
       } as any);
@@ -498,7 +505,7 @@ export async function POST(req: NextRequest) {
         action: "task.create",
         entityType: "task",
         entityId: id,
-        after: { title: body.title, type: body.type, assigneeId, priority: body.priority } as any,
+        after: { title: body.title, type: body.type, assigneeId, priority: body.priority, ...(ownerId !== session.userId ? { ownerId } : {}) } as any,
         ...meta,
       });
 
@@ -517,8 +524,10 @@ export async function POST(req: NextRequest) {
 
       // Notify the assignee when someone *else* assigns them a task (no self-ping).
       if (assigneeId !== session.userId) {
+        // Named as the task's owner: a task entered on someone's behalf is from
+        // them (unless it is their own task, then the person who entered it).
         const actor = (
-          await tx.select({ name: users.name }).from(users).where(eq(users.id, session.userId)).limit(1)
+          await tx.select({ name: users.name }).from(users).where(eq(users.id, assigneeId === ownerId ? session.userId : ownerId)).limit(1)
         )[0];
         await createNotification(tx, {
           tenantId: session.tenantId,
@@ -528,7 +537,7 @@ export async function POST(req: NextRequest) {
           body: actor?.name ? `${actor.name} assigned this task to you` : "A task was assigned to you",
           linkUrl: "/dashboard/tasks?view=assigned_to_me",
           severity: body.priority === "urgent" || body.priority === "high" ? "warning" : "info",
-          meta: { task_id: id, assigned_by: session.userId, priority: body.priority },
+          meta: { task_id: id, assigned_by: ownerId, ...(ownerId !== session.userId ? { entered_by: session.userId } : {}), priority: body.priority },
         });
       }
       // Collaborators are told the task is shared with them.

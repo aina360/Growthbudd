@@ -18,6 +18,7 @@
  *
  * Pure; tested in tests/zoho-writeback.test.ts.
  */
+import { workStatusLabel, workStatusOf, workStatusPicked } from "@/lib/tasks/work-status";
 import { LEAD_STAGE, RISK_BAND, TASK_STATUS, leadSource } from "@/lib/imports/zoho/modules";
 import { reviewFrequencyFromZoho } from "@/lib/imports/zoho/contacts";
 import { classifyAssetClass } from "@/lib/business/asset-class";
@@ -489,6 +490,11 @@ function requestTypeOf(r: TaskRow): string | undefined {
 }
 
 export function mapTask(r: TaskRow, ctx: MapCtx): Mapped {
+  // Zoho's Status is the task's work step (lib/tasks/work-status): the one picked
+  // in Aina, else Zoho's own word while it still agrees, else the status's word —
+  // which is exactly TASK_TO_ZOHO for a task with no step.
+  const stepLabel = workStatusLabel(workStatusOf(r));
+  const stepPicked = workStatusPicked(r);
   if (r.investor_id && !ctx.contact(r.investor_id)) return { waitFor: "The client is not in Zoho yet" };
   if (!r.investor_id && r.lead_id && !ctx.lead(r.lead_id)) return { waitFor: "The lead is not in Zoho yet" };
   const m = r.meta ?? {};
@@ -502,7 +508,7 @@ export function mapTask(r: TaskRow, ctx: MapCtx): Mapped {
       Task_Subject: text(subject),
       Request_For: req,
       Type_of_Request: pick(["Financial", "Non Financial", "Equity Team", "Daily work", "Insurance Team", "IT Team"], m.zohoType) ?? requestTypeOf(r),
-      Status: TASK_TO_ZOHO[status],
+      Status: stepLabel,
       Priority: PRIORITY_TO_ZOHO[r.priority],
       Client_Name: ref(ctx.contact(r.investor_id)),
       Lead: ref(r.investor_id ? undefined : ctx.lead(r.lead_id)),
@@ -518,7 +524,11 @@ export function mapTask(r: TaskRow, ctx: MapCtx): Mapped {
     createOnly: ["Request_For", "Type_of_Request", "Start_From", "Transact_Through", "EUIN_No"],
     same: {
       Task_Subject: (t) => norm(r.title) === norm([t.Request_For, t.Task_Subject].filter(Boolean).join(" — ")) || norm(t.Task_Subject) === norm(subject) || norm(t.Task_Subject) === norm(r.title),
-      Status: (t) => (TASK_STATUS[norm(t.Status)] ?? "open") === status || norm(t.Status) === norm(TASK_TO_ZOHO[status]),
+      // A step picked in Aina must read the same word in Zoho ("Not Solved" is not
+      // "Rejected", though both close the task); otherwise the status decides.
+      Status: (t) => stepPicked
+        ? norm(t.Status) === norm(stepLabel)
+        : (TASK_STATUS[norm(t.Status)] ?? "open") === status || norm(t.Status) === norm(TASK_TO_ZOHO[status]),
       Priority: (t) => {
         const z = norm(t.Priority);
         const want = r.priority === "urgent" ? "high" : r.priority;
