@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, asc, sql } from "drizzle-orm";
-import { Briefcase, CheckCircle2, HeartPulse, Plus, ShieldCheck, Upload } from "lucide-react";
+import { Briefcase, CheckCircle2, HeartPulse, ShieldCheck, Upload } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { insuranceAgencies } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -17,7 +17,7 @@ import { Pager } from "@/components/common/Pager";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { ExportButton } from "@/components/export/ExportButton";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
-import { Button, buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/button-class";
 import { AgencyDialog } from "@/components/agencies/AgencyDialog";
 import { AgenciesTable } from "@/components/agencies/AgenciesTable";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
@@ -62,10 +62,6 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
     return { rows, filteredTotal: filtered?.c ?? 0, stats, insurers, advancedOptions };
   });
 
-  const newButton = canManage && (
-    <AgencyDialog insurers={data.insurers} trigger={<Button variant="primary" icon={<Plus className="size-4" aria-hidden />}>New agency</Button>} />
-  );
-
   return (
     <div className="space-y-6 max-w-7xl">
       <PageHeaderCard
@@ -79,7 +75,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
                 <Upload className="size-4" aria-hidden /> Import
               </Link>
             )}
-            {newButton}
+            {canManage && <AgencyDialog insurers={data.insurers} />}
           </>
         }
       />

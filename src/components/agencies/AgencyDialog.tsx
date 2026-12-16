@@ -4,6 +4,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
@@ -34,7 +35,12 @@ const blank = (a?: AgencyFormValue) => ({
   remarks: a?.remarks ?? "",
 });
 
-export function AgencyDialog({ agency, insurers, trigger }: { agency?: AgencyFormValue; insurers: string[]; trigger: ReactNode }) {
+export function AgencyDialog({ agency, insurers, trigger }: {
+  agency?: AgencyFormValue;
+  insurers: string[];
+  /** The button that opens it. Left out: "New agency" — a server page must not build it. */
+  trigger?: ReactNode;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -87,7 +93,9 @@ export function AgencyDialog({ agency, insurers, trigger }: { agency?: AgencyFor
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogTrigger asChild>
+        {trigger ?? <Button variant="primary" icon={<Plus className="size-4" aria-hidden />}>New agency</Button>}
+      </DialogTrigger>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{agency ? "Edit agency" : "New agency"}</DialogTitle>

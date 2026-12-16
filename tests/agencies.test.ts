@@ -73,3 +73,12 @@ describe("the Advanced filter", () => {
     expect(q.sql).toContain("agency_code");
   });
 });
+
+describe("the page", () => {
+  // A server page calling a function from a "use client" file fails only when it
+  // is opened: tsc, lint and every other check pass.
+  it("takes the button's look from the server-safe file", () => {
+    const file = readFileSync("src/app/dashboard/agencies/page.tsx", "utf8");
+    expect(file).not.toMatch(/buttonClass[^\n]*"@\/components\/ui\/Button"/);
+  });
+});
