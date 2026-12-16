@@ -345,11 +345,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <th className="text-left">Mandate</th>
-                  <th className="text-left">Bank</th>
-                  <th className="text-right">Limit</th>
-                  <th className="text-left">Status</th>
-                  <th className="relative">
+                  <th className="px-3 py-2 text-left">Mandate</th>
+                  <th className="px-3 py-2 text-left">Bank</th>
+                  <th className="px-3 py-2 text-right">Limit</th>
+                  <th className="px-3 py-2 text-left">Status</th>
+                  <th className="px-3 py-2 relative">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -357,20 +357,20 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
               <tbody>
                 {data.mandates.map((m) => (
                   <tr key={m.id}>
-                    <td>
+                    <td className="px-3 py-2.5 align-top">
                       <div className="font-mono">{m.mandateId ?? "—"}</div>
                       <div className="text-xs text-muted-foreground">{m.mandateType === "E" ? "eNACH" : "Physical / scan"}{m.umrn ? ` · UMRN ${m.umrn}` : ""}</div>
                     </td>
-                    <td>
+                    <td className="px-3 py-2.5 align-top">
                       <div>{m.bankName ?? m.ifsc ?? "—"}</div>
                       <div className="font-mono text-xs text-muted-foreground">{m.accountMasked}</div>
                     </td>
-                    <td className="text-right tabular-nums">{formatMoney(m.amount)}</td>
-                    <td>
+                    <td className="px-3 py-2.5 align-top text-right tabular-nums">{formatMoney(m.amount)}</td>
+                    <td className="px-3 py-2.5 align-top">
                       {mandateBadge(m)}
                       {m.remark && m.status !== "approved" && <div className="mt-1 text-xs text-muted-foreground">{m.remark}</div>}
                     </td>
-                    <td className="whitespace-nowrap text-right">
+                    <td className="px-3 py-2.5 align-top whitespace-nowrap text-right">
                       {act && m.status === "pending" && m.mandateType === "E" && (
                         <>
                           <button type="button" className="btn-icon" aria-label="Copy the client's authorisation link" title="Copy link" onClick={() => mandateAction(m, "link")}>
@@ -405,11 +405,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <th className="text-left">Date</th>
-                  <th className="text-left">Order</th>
-                  <th className="text-right">Amount</th>
-                  <th className="text-left">Status</th>
-                  <th className="relative">
+                  <th className="px-3 py-2 text-left">Date</th>
+                  <th className="px-3 py-2 text-left">Order</th>
+                  <th className="px-3 py-2 text-right">Amount</th>
+                  <th className="px-3 py-2 text-left">Status</th>
+                  <th className="px-3 py-2 relative">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -422,11 +422,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                   const shareable = open || (o.kind === "purchase" && (o.paymentStatus === "requested" || o.paymentStatus === "pending") && !!o.paymentLink);
                   return (
                     <tr key={o.id}>
-                      <td className="whitespace-nowrap">
+                      <td className="px-3 py-2.5 align-top whitespace-nowrap">
                         {formatDate(o.placedAt ?? o.createdAt)}
                         {o.placedByName && <div className="text-xs text-muted-foreground">{o.placedByName}</div>}
                       </td>
-                      <td>
+                      <td className="px-3 py-2.5 align-top">
                         <div>
                           <span className="font-medium">{KIND_LABEL[o.kind]}</span> · {o.schemeName ?? o.schemeCode}
                           {o.toSchemeName ? <> → {o.toSchemeName}</> : null}
@@ -440,10 +440,10 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                         </div>
                         <OrderProgress o={o} basketSize={o.basketRef ? basketSize.get(o.basketRef) : undefined} />
                       </td>
-                      <td className="text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 align-top text-right tabular-nums whitespace-nowrap">
                         {o.allUnits ? "All units" : o.units ? `${Number(o.units).toLocaleString("en-IN")} units` : formatMoney(o.amount)}
                       </td>
-                      <td>
+                      <td className="px-3 py-2.5 align-top">
                         <div className="flex flex-wrap gap-1">
                           {orderBadge(o)}
                           {paymentBadge(o)}
@@ -451,7 +451,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                         {(o.exchangeRemark || o.error) && o.status !== "accepted" && <div className="mt-1 text-xs text-muted-foreground">{o.error ?? o.exchangeRemark}</div>}
                         {o.paymentStatus === "failed" && o.paymentRemark && <div className="mt-1 text-xs text-muted-foreground">{o.paymentRemark}</div>}
                       </td>
-                      <td className="whitespace-nowrap text-right">
+                      <td className="px-3 py-2.5 align-top whitespace-nowrap text-right">
                         {act && open && o.exchangeRef && (
                           <>
                             <button type="button" className="btn-icon" aria-label="Copy the client's authorisation link" title={o.authLink ? "Copy link" : "Get link"} onClick={() => orderAction(o, "link")}>

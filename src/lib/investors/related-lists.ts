@@ -17,7 +17,8 @@ import { formatDate, formatMoney, humanise } from "@/lib/format";
 
 export type CellTone = "success" | "warning" | "danger" | "info" | "neutral";
 export type Cell = { text: string; tone?: CellTone; muted?: boolean };
-export type RelatedRow = { id: string; href?: string; cells: Cell[] };
+/** `riskProfileId`: the first cell opens that risk profile's PDF instead of a link. */
+export type RelatedRow = { id: string; href?: string; riskProfileId?: string; cells: Cell[] };
 
 export type RelatedListKey =
   | "open_tasks" | "closed_tasks" | "service_requests" | "calls" | "open_meetings" | "closed_meetings"
@@ -138,6 +139,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY a.occurred_at DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rel-activity",
         cells: [
           dateTime(x.occurred_at),
           { text: x.kind === "visit" ? "Visit" : `${x.direction === "inbound" ? "Incoming" : "Outgoing"} call` },
@@ -167,7 +169,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          WHERE a.tenant_id = ${t(c)} AND a.subject_type = 'investor' AND a.subject_id = ${i(c)}
            AND NULLIF(btrim(COALESCE(a.notes, '')), '') IS NOT NULL
          ORDER BY a.occurred_at DESC ${page(c)}`);
-      return r.map((x) => ({ id: x.id, cells: [text(x.notes.replace(/\s+/g, " ")), text(x.by), date(x.occurred_at)] }));
+      return r.map((x) => ({ id: x.id, href: "#rl-sec-notes", cells: [text(x.notes.replace(/\s+/g, " ")), text(x.by), date(x.occurred_at)] }));
     },
   },
   opportunities: {
@@ -194,7 +196,7 @@ const DEFS: Record<RelatedListKey, Def> = {
           FROM folios f
          WHERE f.tenant_id = ${t(c)} AND f.investor_id = ${i(c)}
          ORDER BY f.aum DESC NULLS LAST, f.folio_number ${page(c)}`);
-      return r.map((x) => ({ id: x.id, cells: [text(x.folio_number), text(x.amc_name), text(x.rta?.toUpperCase()), money(x.aum)] }));
+      return r.map((x) => ({ id: x.id, href: "#rel-folios", cells: [text(x.folio_number), text(x.amc_name), text(x.rta?.toUpperCase()), money(x.aum)] }));
     },
   },
   transactions: {
@@ -208,6 +210,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY x.order_date DESC NULLS LAST, x.created_at DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rl-sec-transactions",
         cells: [date(x.order_date), text(x.scheme_name), text(x.type ? humanise(x.type) : ""), money(x.amount), statusCell(x.status)],
       }));
     },
@@ -223,6 +226,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY p.amount DESC NULLS LAST ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rel-sips",
         cells: [
           text(x.scheme_name),
           { text: `${formatMoney(x.amount)}${x.frequency && x.frequency !== "monthly" ? ` · ${humanise(x.frequency)}` : ""}` },
@@ -304,6 +308,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY e.expected_on ASC NULLS LAST ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rl-sec-expected_inflows",
         cells: [text(x.source_type ? humanise(x.source_type) : ""), money(x.expected_amount), date(x.expected_on), statusCell(x.status)],
       }));
     },
@@ -319,6 +324,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY COALESCE(r.profile_date, r.created_at::date) DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        riskProfileId: x.id,
         cells: [
           date(x.profile_date),
           text(x.final_category ? humanise(x.final_category) : ""),
