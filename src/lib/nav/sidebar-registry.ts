@@ -89,6 +89,7 @@ export const SIDEBAR_REGISTRY: SidebarEntry[] = [
   { group: "Team", href: "/dashboard/induction", label: "Induction" },
   { group: "Team", href: "/dashboard/announcements", label: "Announcements" },
   { group: "Team", href: "/dashboard/evaluation", label: "Evaluation" },
+  { group: "Team", href: "/dashboard/team-usage", label: "Team Usage" },
   // Data & Admin
   { group: "Data & Admin", href: "/dashboard/rta-imports", label: "RTA File Imports" },
   { group: "Data & Admin", href: "/dashboard/reconciliation", label: "Holdings Reconciliation" },
