@@ -131,13 +131,29 @@ import {
   type RelatedListDef,
 } from "@/components/common/RelatedLists";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
-import { CLIENT_RELATED_LIST_FLAG, loadRelatedCounts, relatedItems } from "@/lib/investors/related-counts";
+import { CLIENT_RELATED_LIST_FLAG, loadRelatedCounts, relatedItems, type RelatedItem } from "@/lib/investors/related-counts";
 import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
+import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels";
 
-/** The Related List's counts — streamed in on their own so the page never waits for them. */
-async function RelatedListLoader(props: { tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number }) {
+/**
+ * The Related List's counts, loaded once and streamed into both the side
+ * list and the folding cards, so the page never waits for them. Lists whose
+ * field the firm has switched off are left out (the rows API refuses them too).
+ */
+async function loadRelatedListItems(props: {
+  tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number;
+  showRisk: boolean; showSip: boolean;
+}): Promise<RelatedItem[]> {
   const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx, props.tenantId, props.investorId));
-  return <ClientRelatedList items={relatedItems(props.investorId, counts, props)} />;
+  return relatedItems(props.investorId, counts, props).filter(
+    (i) => (i.key !== "risk_profiles" || props.showRisk) && (i.key !== "sips" || props.showSip),
+  );
+}
+async function RelatedListLoader({ items, userId }: { items: Promise<RelatedItem[]>; userId: string }) {
+  return <ClientRelatedList items={await items} userId={userId} />;
+}
+async function RelatedPanelsLoader({ items, userId, investorId }: { items: Promise<RelatedItem[]>; userId: string; investorId: string }) {
+  return <ClientRelatedPanels items={await items} userId={userId} investorId={investorId} />;
 }
 
 /**
@@ -150,6 +166,7 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
   { key: "opportunities", label: "Opportunities — products the client wants next" },
   { key: "summary", label: "Review schedule" },
   { key: "notes", label: "Notes" },
+  { key: "related_lists", label: "Related lists" },
   // Portfolio
   { key: "valuation", label: "Portfolio summary, statements & reports" },
   { key: "holdings", label: "Holdings" },
@@ -184,7 +201,7 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
  */
 function investorDetailTabs(counts: { holdings: number }) {
   return [
-    { key: "overview", label: "Overview", sections: ["health", "opportunities", "summary", "notes"] },
+    { key: "overview", label: "Overview", sections: ["health", "opportunities", "summary", "notes", "related_lists"] },
     {
       key: "portfolio",
       label: "Portfolio",
@@ -478,6 +495,20 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const personal = hasPersonalDetails(inv.investorCategory);
   const adult = hasAdultDetails(inv.investorCategory);
   const nominates = canNominate(inv.investorCategory);
+  // Related List counts (We Care): one load, shared by the side list and the cards.
+  const relatedItemsPromise = relatedListOn
+    ? loadRelatedListItems({
+        tenantId: session.tenantId,
+        investorId: inv.id,
+        nominees: showNominee ? Math.max((Array.isArray(inv.nominees) ? inv.nominees.length : 0), inv.nomineeName ? 1 : 0) : 0,
+        nominates: showNominee && nominates,
+        referrals: (Array.isArray(inv.referrals) ? inv.referrals.length : 0) + data.referredLeads.length,
+        showRisk,
+        showSip,
+      })
+    : null;
+  // A failed count load shows no list; it never breaks the page.
+  relatedItemsPromise?.catch(() => {});
   const typeDetails = ((inv as any).typeDetails ?? {}) as ClientTypeDetails;
   // Derived client-360 insights (all from already-loaded data).
   const completeness = clientCompleteness(inv as any);
@@ -679,13 +710,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       {relatedListOn && (
         <aside className="mb-4 lg:mb-0 lg:self-stretch">
           <Suspense fallback={<div className="card-surface h-64 animate-pulse" aria-hidden />}>
-            <RelatedListLoader
-              tenantId={session.tenantId}
-              investorId={inv.id}
-              nominees={showNominee ? Math.max((Array.isArray(inv.nominees) ? inv.nominees.length : 0), inv.nomineeName ? 1 : 0) : 0}
-              nominates={showNominee && nominates}
-              referrals={(Array.isArray(inv.referrals) ? inv.referrals.length : 0) + data.referredLeads.length}
-            />
+            {relatedItemsPromise && <RelatedListLoader items={relatedItemsPromise} userId={session.userId} />}
           </Suspense>
         </aside>
       )}
@@ -733,6 +758,15 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       <RelatedListSection moduleKey="investors-detail" sectionKey="notes">
         <RecordNotes subject={{ type: "investor", id: inv.id }} internalNote={inv.notes} />
       </RelatedListSection>
+
+      {/* Every related list as a folding card (We Care, design B1). */}
+      {relatedItemsPromise && (
+        <RelatedListSection moduleKey="investors-detail" sectionKey="related_lists">
+          <Suspense fallback={<div className="card-surface h-40 animate-pulse" aria-hidden />}>
+            <RelatedPanelsLoader items={relatedItemsPromise} userId={session.userId} investorId={inv.id} />
+          </Suspense>
+        </RelatedListSection>
+      )}
 
       {/* ──────────────────────────── Portfolio ───────────────────────────── */}
 
