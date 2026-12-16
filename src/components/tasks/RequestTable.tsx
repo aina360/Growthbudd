@@ -17,6 +17,8 @@ import { Copy, Plus, Trash2 } from "lucide-react";
 import { ThemeSelect } from "@/components/ui/ThemeSelect";
 import { Select } from "@/components/ui/Select";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
+import { HeldSchemeCell, useHeldSchemes } from "@/components/tasks/HeldSchemeCell";
+import { heldKindOf } from "@/lib/tasks/held-schemes";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { lineColumnLabel, lineColumns, modeOptions, type LineMode } from "@/lib/tasks/request-lines";
@@ -88,6 +90,7 @@ export const lineNum = (s: string): number | null => {
 
 const DAYS: [string, string][] = [["", "—"], ...Array.from({ length: 28 }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])];
 const CELL = "h-8 py-0 text-xs";
+const NO_SCHEME = { schemeName: "", schemeCode: "", amcName: "", assetCategory: "", folio: "" };
 const NA = <span className="block px-1 text-xs text-muted-foreground">—</span>;
 
 export function RequestTable({
@@ -121,6 +124,8 @@ export function RequestTable({
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
   const options = requestTypesFor(category, more, ownList);
   const searchable = ownList && category === "non_financial";
+  // A redemption, a SIP stop … picks from what the row's member already has.
+  const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
@@ -153,6 +158,8 @@ export function RequestTable({
     const req = REQUEST_TYPE_BY_KEY[key];
     const cols = lineColumns(req);
     const l = lines[i];
+    // A scheme picked from one of their lists does not carry to a request that picks differently.
+    const otherList = heldKindOf(key) !== heldKindOf(l.requestKey) && !!l.schemeName;
     setLine(i, {
       requestKey: key,
       ...(asksInsuranceType(key) ? {} : { insuranceType: "" }),
@@ -172,6 +179,7 @@ export function RequestTable({
       ...(req && REQUEST_TYPE_BY_KEY[l.requestKey] && (req.catalog === false) !== (REQUEST_TYPE_BY_KEY[l.requestKey].catalog === false)
         ? { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }
         : {}),
+      ...(otherList ? NO_SCHEME : {}),
     });
   };
 
@@ -220,7 +228,13 @@ export function RequestTable({
                   <td className="px-2 py-2 pt-3.5 text-muted-foreground tabular-nums">{i + 1}</td>
                   {family && (
                     <td className="px-2 py-1.5">
-                      <ThemeSelect value={l.investorId || defaultMember} onChange={(v) => setLine(i, { investorId: v })} className={CELL} aria-label={`Row ${i + 1} member`}>
+                      <ThemeSelect
+                        value={l.investorId || defaultMember}
+                        // Another member holds other schemes.
+                        onChange={(v) => setLine(i, { investorId: v, ...(heldKindOf(l.requestKey) && v !== (l.investorId || defaultMember) ? NO_SCHEME : {}) })}
+                        className={CELL}
+                        aria-label={`Row ${i + 1} member`}
+                      >
                         {members.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.name}
@@ -274,7 +288,25 @@ export function RequestTable({
                     {cols.has("scheme") || cols.has("fromScheme") ? (
                       <div className="space-y-1.5">
                         {cols.has("fromScheme") && <SchemeCell which="fromScheme" req={req!} line={l} row={i} onChange={(p) => setLine(i, p)} />}
-                        {cols.has("scheme") && <SchemeCell which="scheme" req={req!} line={l} row={i} onChange={(p) => setLine(i, p)} />}
+                        {cols.has("scheme") &&
+                          (heldKindOf(l.requestKey) ? (
+                            <HeldSchemeCell
+                              key={`${l.requestKey}:${l.investorId || defaultMember}`}
+                              kind={heldKindOf(l.requestKey)!}
+                              clientPicked={!!(l.investorId || defaultMember)}
+                              held={held[l.investorId || defaultMember]}
+                              schemeName={l.schemeName}
+                              folio={l.folio}
+                              row={i}
+                              // The folio comes with the scheme. The registrar's own scheme code is not a
+                              // Scheme Master code, so only the name travels.
+                              onPick={(o) => setLine(i, { schemeName: o.schemeName, schemeCode: "", amcName: o.amcName, assetCategory: o.category, folio: o.folio })}
+                              onClear={() => setLine(i, NO_SCHEME)}
+                              search={<SchemeCell which="scheme" req={req!} line={l} row={i} onChange={(p) => setLine(i, p)} />}
+                            />
+                          ) : (
+                            <SchemeCell which="scheme" req={req!} line={l} row={i} onChange={(p) => setLine(i, p)} />
+                          ))}
                       </div>
                     ) : (
                       NA
