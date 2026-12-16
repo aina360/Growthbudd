@@ -24,7 +24,7 @@ import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-adv
 import { findRmConflicts } from "@/lib/review-meetings/conflicts";
 import { isRecordOnlyStatus } from "@/lib/review-meetings/status-choices";
 import { formatDate } from "@/lib/format";
-import { mobileOwnerScope } from "@/lib/mobile/access";
+import { mobileMeetingScope } from "@/lib/mobile/access";
 import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { meetingTaskSubject } from "@/lib/review-meetings/subject";
@@ -113,9 +113,8 @@ export async function GET(req: NextRequest) {
       session.tenantId,
       async (tx) => {
         const filters: any[] = [sql`m.tenant_id = ${session.tenantId}::uuid`];
-        // A meeting I attend is mine too, alongside the ones I own.
-        const iAttend = attendeeIs("user", session.userId);
-        if (session.mobile) filters.push(sql`(${mobileOwnerScope(session, "m.rm_id")} OR ${iAttend})`);
+        // A meeting I attend is mine too, alongside the ones I own (mobileMeetingScope).
+        if (session.mobile) filters.push(mobileMeetingScope(session, "m"));
         // Own + attended meetings; with manage.all, also those whose client /
         // lead the viewer may see (lib/review-meetings/scope.ts).
         filters.push(await meetingScopeSql(tx, session, "m"));
@@ -144,9 +143,8 @@ export async function GET(req: NextRequest) {
         `);
 
         // Stats ribbon — the 4 fixed metrics, scoped to tenant (+ RM for .assigned).
-        const iAttendStats = attendeeIs("user", session.userId, sql.raw("review_meetings.attendees"));
         const scopeStats = session.mobile
-          ? sql` AND (${mobileOwnerScope(session, "review_meetings.rm_id")} OR ${iAttendStats})`
+          ? sql` AND ${mobileMeetingScope(session, "review_meetings")}`
           : sql``;
         const statsScope = await meetingScopeSql(tx, session, "review_meetings");
         const statsRes = await tx.execute(sql`

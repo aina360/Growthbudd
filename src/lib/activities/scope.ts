@@ -16,7 +16,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
-import { mobileFirmAccess } from "@/lib/mobile/access";
+import { mobileSeesAll } from "@/lib/mobile/access";
 import { leadScopeSql } from "@/lib/leads/access";
 import { familyScopeSql } from "@/lib/families/access";
 
@@ -54,7 +54,7 @@ export async function activityScopeSql(tx: any, session: SessionUser, alias = "a
   if (!(await dataWallApplies(tx, session))) return sql`TRUE`;
   const own = sql`${sql.raw(`${alias}.owner_user_id`)} = ${session.userId}::uuid`;
   const firmWide = can(session.roles, "dashboard.view.owner", session.permissions)
-    || (!!session.mobile && mobileFirmAccess(session));
+    || (!!session.mobile && mobileSeesAll(session, "dashboard.view.owner"));
   if (!firmWide) return own;
   return sql`(${own} OR ${await activitySubjectVisibleSql(tx, session, alias)})`;
 }

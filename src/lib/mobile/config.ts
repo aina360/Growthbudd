@@ -1,0 +1,114 @@
+/**
+ * The mobile app's settings feed (GET /api/mobile/config) — everything the
+ * app needs to look and behave like THIS firm's CRM for THIS person, read
+ * live, so a change made in the CRM reaches the app without an app release
+ * (the firm's rule of 2026-12-16):
+ *
+ *   flags         every feature flag the firm has (package + its overrides)
+ *   navBlocked    sidebar modules this person cannot open — the CRM layout's
+ *                 three gates: platform Module Controls, the firm's nav grant,
+ *                 the person's own module grant (an owner gets the firm's set)
+ *   allowedFields the firm's field allow-list (null = every field)
+ *   masters       the firm's own dropdown lists (Settings → Masters); a type
+ *                 the firm has no active values for is left out, and the app
+ *                 keeps its built-in list (the CRM's useMasterLabels rule)
+ *   customFields  the firm's custom fields for clients and leads
+ *   requestTypes  the task request types this firm offers, per category,
+ *                 after its moreServiceTypes / ownServiceList switches
+ *
+ * Who sees which records is NOT here — the APIs apply it on every request.
+ */
+import { createHash } from "crypto";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import type { Tx } from "@/db/client";
+import { customFieldDefs, masterValues, users } from "@/db/schema";
+import type { SessionUser } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { loadModuleControls } from "@/lib/platform/module-controls";
+import { ALL_NAV_ITEMS, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
+import {
+  MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, requestTypesFor, type RequestType,
+} from "@/lib/tasks/request-types";
+
+/** The master lists the app's forms draw from. */
+export const APP_MASTER_TYPES = [
+  "lead_source", "interest_product", "service_request_type", "task_priority", "client_category",
+  "goal_type", "occupation", "income_range", "meeting_type", "relationship",
+  "business_product_type", "business_platform",
+] as const;
+
+export type MobileConfig = {
+  version: string;
+  flags: Record<string, unknown>;
+  navBlocked: string[];
+  allowedFields: string[] | null;
+  masters: Record<string, Array<{ key: string; label: string }>>;
+  customFields: Record<"investor" | "lead", Array<{
+    key: string; label: string; type: string; options: string[] | null; required: boolean;
+    section: string | null; showInHeader: boolean; sortOrder: number;
+  }>>;
+  requestTypes: Record<"financial" | "non_financial" | "insurance", RequestType[]>;
+};
+
+export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<MobileConfig> {
+  const license = await loadTenantLicense(session.tenantId, session.roles);
+  const flags = (license.featureFlags ?? {}) as Record<string, unknown>;
+
+  // Sidebar gates (the dashboard layout's canSee, minus role / capability
+  // gates, which the app applies from /api/me capabilities).
+  const [controls, [me]] = await Promise.all([
+    loadModuleControls(),
+    tx.select({ enabledModules: users.enabledModules }).from(users).where(eq(users.id, session.userId)).limit(1),
+  ]);
+  const firmSet = new Set(tenantAccessibleNavKeys({
+    allowedNav: license.allowedNav, enabledModules: license.enabledModules, enabledFeatures: license.enabledFeatures,
+  }));
+  const isOwner = session.roles.includes("owner");
+  const userModules = me?.enabledModules ?? null;
+  const navBlocked = ALL_NAV_ITEMS.map((i) => i.key).filter((key) => {
+    if (controls[key] === "disabled") return true;
+    if (!isGatableNav(key)) return false;
+    if (!firmSet.has(key)) return true;
+    return !isOwner && userModules !== null && !userModules.includes(key);
+  });
+
+  const masterRows = await tx
+    .select({ type: masterValues.masterType, key: masterValues.key, label: masterValues.label })
+    .from(masterValues)
+    .where(and(
+      eq(masterValues.tenantId, session.tenantId),
+      inArray(masterValues.masterType, [...APP_MASTER_TYPES]),
+      eq(masterValues.isActive, true),
+    ))
+    .orderBy(asc(masterValues.sortOrder), asc(masterValues.label));
+  const masters: MobileConfig["masters"] = {};
+  for (const r of masterRows) {
+    if (!r.label) continue;
+    (masters[r.type] ??= []).push({ key: r.key, label: r.label });
+  }
+
+  const defs = await tx
+    .select()
+    .from(customFieldDefs)
+    .where(eq(customFieldDefs.tenantId, session.tenantId))
+    .orderBy(asc(customFieldDefs.sortOrder), asc(customFieldDefs.label));
+  const customFields: MobileConfig["customFields"] = { investor: [], lead: [] };
+  for (const d of defs) {
+    customFields[d.entity].push({
+      key: d.key, label: d.label, type: d.type, options: d.options ?? null, required: d.required,
+      section: d.section ?? null, showInHeader: d.showInHeader, sortOrder: d.sortOrder,
+    });
+  }
+
+  const more = flags[MORE_SERVICE_TYPES_FLAG] === true;
+  const own = flags[OWN_SERVICE_LIST_FLAG] === true;
+  const requestTypes: MobileConfig["requestTypes"] = {
+    financial: requestTypesFor("financial", more, own),
+    non_financial: requestTypesFor("non_financial", more, own),
+    insurance: requestTypesFor("insurance", more, own),
+  };
+
+  const body = { flags, navBlocked, allowedFields: license.allowedFields ?? null, masters, customFields, requestTypes };
+  const version = createHash("sha1").update(JSON.stringify(body)).digest("hex").slice(0, 16);
+  return { version, ...body };
+}

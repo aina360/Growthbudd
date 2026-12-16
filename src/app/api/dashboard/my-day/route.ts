@@ -27,7 +27,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { mobileFirmAccess, mobileOwnerScope } from "@/lib/mobile/access";
+import { mobileSeesAll } from "@/lib/mobile/access";
+import { investorScopeSql } from "@/lib/investors/access";
 import { can } from "@/lib/auth/rbac";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
     const roles = session.roles ?? [];
-    const seesAll = session.mobile ? mobileFirmAccess(session) : roles.some((r) => FIRM_WIDE.includes(r)) || can(roles, "dashboard.view.owner", (session as any).permissions);
+    const seesAll = session.mobile ? mobileSeesAll(session, "dashboard.view.owner") : roles.some((r) => FIRM_WIDE.includes(r)) || can(roles, "dashboard.view.owner", (session as any).permissions);
     const uid = session.userId;
     const dateParam = parseDate(req.nextUrl.searchParams.get("date"));
 
@@ -59,7 +60,13 @@ export async function GET(req: NextRequest) {
         const rmScope = sql` AND (m.rm_id = ${uid}::uuid OR COALESCE(m.attendees, '[]'::jsonb) @> ${JSON.stringify([{ kind: "user", refId: uid }])}::jsonb)`;
         const ownerScope = sql` AND l.owner_id = ${uid}::uuid`;
         const myTask = sql`(${worksOnSql(uid, "t")} OR ${subTaskAssignedToSql(sql`t.meta`, uid)})`;
-        const invScope = (a: string) => session.mobile ? sql` AND ${mobileOwnerScope(session, `${a}.rm_id`)}` : seesAll ? sql`` : sql` AND ${sql.raw(a)}.rm_id = ${uid}::uuid`;
+        // In the app a client is in My Day when it is in the app's client list
+        // (own book, the firm's shared-book switches, desk heads, ticks).
+        const appClients = session.mobile
+          ? (can(roles, "investor.view.all", session.permissions) || can(roles, "investor.view.assigned", session.permissions)
+            ? await investorScopeSql(tx, session, "i") : sql`FALSE`)
+          : null;
+        const invScope = (a: string) => appClients ? sql` AND ${appClients}` : seesAll ? sql`` : sql` AND ${sql.raw(a)}.rm_id = ${uid}::uuid`;
 
         // The selected day [dayStart, dayEnd) and whether it is today.
         const dayStart = dateParam ? sql`${dateParam}::date` : sql`date_trunc('day', now())::date`;

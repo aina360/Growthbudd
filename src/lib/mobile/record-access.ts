@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/jwt";
-import { mobileFirmAccess, mobileOwnerScope, mobileTaskScope } from "./access";
+import { mobileFirmAccess, mobileMeetingScope, mobileTaskScope } from "./access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
 
@@ -15,7 +15,7 @@ export async function assertMobileRecordPath(s: SessionUser, pathname: string) {
   const table = match[1] === "tasks" ? "tasks" : "review_meetings";
   const visible = await withTenant(s.tenantId, async tx => (await tx.execute(sql`SELECT id FROM ${sql.raw(table)}
     WHERE tenant_id = ${s.tenantId}::uuid AND id = ${match[2]}::uuid
-    AND ${table === "tasks" ? mobileTaskScope(s) : mobileOwnerScope(s, "review_meetings.rm_id")} LIMIT 1`)).rows[0]);
+    AND ${table === "tasks" ? mobileTaskScope(s) : mobileMeetingScope(s, "review_meetings")} LIMIT 1`)).rows[0]);
   if (!visible) throw Object.assign(new Error("Record not found"), { status: 404 });
 }
 
