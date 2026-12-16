@@ -135,7 +135,7 @@ import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
 
 /** The Related List's counts — streamed in on their own so the page never waits for them. */
 async function RelatedListLoader(props: { tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number }) {
-  const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx as any, props.tenantId, props.investorId));
+  const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx, props.tenantId, props.investorId));
   return <ClientRelatedList items={relatedItems(props.investorId, counts, props)} />;
 }
 
@@ -681,9 +681,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
             <RelatedListLoader
               tenantId={session.tenantId}
               investorId={inv.id}
-              nominees={showNominee ? Math.max(((inv.nominees as any[] | null) ?? []).length, inv.nomineeName ? 1 : 0) : 0}
+              nominees={showNominee ? Math.max((Array.isArray(inv.nominees) ? inv.nominees.length : 0), inv.nomineeName ? 1 : 0) : 0}
               nominates={showNominee && nominates}
-              referrals={((inv.referrals as any[] | null) ?? []).length + data.referredLeads.length}
+              referrals={(Array.isArray(inv.referrals) ? inv.referrals.length : 0) + data.referredLeads.length}
             />
           </Suspense>
         </aside>

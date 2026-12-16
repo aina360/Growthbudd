@@ -12,6 +12,7 @@
  * is of records about THIS client, the same rows its sections show.
  */
 import { sql } from "drizzle-orm";
+import type { Tx } from "@/db/client";
 import { taskIsAbout } from "@/lib/dashboard/my/window";
 
 export const CLIENT_RELATED_LIST_FLAG = "clientRelatedList";
@@ -90,7 +91,6 @@ export function relatedItems(
   return items;
 }
 
-type Tx = { execute: (q: any) => Promise<any> };
 
 /** Every count in one round trip. */
 export async function loadRelatedCounts(tx: Tx, tenantId: string, investorId: string): Promise<RelatedCounts> {
@@ -126,7 +126,7 @@ export async function loadRelatedCounts(tx: Tx, tenantId: string, investorId: st
          AND m.tenant_id = ${t} AND m.family_id = me.family_id AND m.id <> me.id
          AND m.deleted_at IS NULL AND m.merged_into_id IS NULL)::int AS family_members
   `);
-  const r = ((res as any).rows ?? res)[0] ?? {};
+  const r = ((res.rows ?? [])[0] ?? {}) as Record<string, unknown>;
   const n = (k: string) => Number(r[k] ?? 0) || 0;
   return {
     openTasks: n("open_tasks"), closedTasks: n("closed_tasks"), serviceRequests: n("service_requests"),

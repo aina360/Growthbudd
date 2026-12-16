@@ -26,7 +26,7 @@ export async function ClientFilterNote({
   clearHref: string;
 }) {
   if (!investorId) return null;
-  const inv = await withTenant(session.tenantId, (tx) => loadViewableInvestor(tx as any, session, investorId));
+  const inv = await withTenant(session.tenantId, (tx) => loadViewableInvestor(tx, session, investorId));
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
       <span>
