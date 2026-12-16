@@ -13,6 +13,8 @@ import { roleLabel } from "@/lib/families/roles";
 
 export type Recipient = { type: "investor" | "lead" | "family"; id: string; name: string };
 type Mode = Recipient["type"];
+/** A row of GET /api/families — the database's own column names. */
+type FamilyRow = { id: string; family_name: string | null; head_name: string | null };
 
 const initials = (name: string) =>
   name
@@ -40,9 +42,12 @@ export function RecipientPicker({
   const [mode, setMode] = useState<Mode>(value?.type ?? "investor");
   const [leadQuery, setLeadQuery] = useState("");
   const [leadResults, setLeadResults] = useState<any[]>([]);
-  const [familyOptions, setFamilyOptions] = useState<any[]>([]);
+  /** Null while the first answer is on its way. */
+  const [familyOptions, setFamilyOptions] = useState<FamilyRow[] | null>(null);
   const [familyQuery, setFamilyQuery] = useState("");
+  const [familyError, setFamilyError] = useState(false);
   const [familyMembers, setFamilyMembers] = useState<any[]>([]);
+  const [familyHeadId, setFamilyHeadId] = useState<string | null>(null);
 
   // Follow a recipient set from outside (a ?investorId= prefill, an edit load).
   useEffect(() => {
@@ -62,20 +67,31 @@ export function RecipientPicker({
     return () => clearTimeout(t);
   }, [leadQuery, mode]);
 
-  // Families are few per firm; load them all when the family mode opens.
+  // Search on the server: a firm has more families than one page of the list.
   useEffect(() => {
     if (mode !== "family") return;
     let dead = false;
-    fetch("/api/families")
-      .then((r) => r.json())
-      .then((j) => {
-        if (!dead) setFamilyOptions(j.families ?? []);
-      })
-      .catch(() => {});
+    const q = familyQuery.trim();
+    const t = setTimeout(
+      () => {
+        fetch(`/api/families?limit=30${q ? `&q=${encodeURIComponent(q)}` : ""}`)
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .then((j) => {
+            if (dead) return;
+            setFamilyOptions(j.families ?? []);
+            setFamilyError(false);
+          })
+          .catch(() => {
+            if (!dead) setFamilyError(true);
+          });
+      },
+      q ? 220 : 0,
+    );
     return () => {
       dead = true;
+      clearTimeout(t);
     };
-  }, [mode]);
+  }, [mode, familyQuery]);
 
   // A picked family loads its members for the optional "address to" choice.
   useEffect(() => {
@@ -87,18 +103,15 @@ export function RecipientPicker({
     fetch(`/api/families/${value.id}/full`)
       .then((r) => (r.ok ? r.json() : { members: [] }))
       .then((j) => {
-        if (!dead) setFamilyMembers(j.members ?? []);
+        if (dead) return;
+        setFamilyMembers(j.members ?? []);
+        setFamilyHeadId(j.primary?.id ?? null);
       })
       .catch(() => {});
     return () => {
       dead = true;
     };
   }, [value?.type, value?.id]);
-
-  const filteredFamilies = familyOptions.filter((f) => {
-    const q = familyQuery.trim().toLowerCase();
-    return !q || (f.familyName ?? f.headName ?? "").toLowerCase().includes(q);
-  });
 
   const switchMode = (m: Mode) => {
     setMode(m);
@@ -164,7 +177,7 @@ export function RecipientPicker({
                       active={familyMemberId === m.id}
                       onClick={() => onFamilyMember(m.id)}
                       title={m.name}
-                      sub={`${m.familyRole || m.family_role ? roleLabel(m.familyRole ?? m.family_role) : "Member"}${m.isPrimary || m.is_primary ? " · Head" : ""}`}
+                      sub={`${m.familyRole ? roleLabel(m.familyRole) : "Member"}${m.id === familyHeadId ? " · Head" : ""}`}
                     />
                   ))}
                 </div>
@@ -180,12 +193,14 @@ export function RecipientPicker({
               className="input-base"
               aria-label="Search families"
             />
-            {familyOptions.length === 0 ? (
+            {familyError ? (
+              <p className="text-2xs text-destructive mt-1">Families could not be loaded.</p>
+            ) : familyOptions === null ? (
               <p className="text-2xs text-muted-foreground mt-1">Loading families…</p>
             ) : (
               <ul className="mt-1 card-elevated max-h-72 overflow-y-auto scrollbar-thin">
-                {filteredFamilies.slice(0, 30).map((f: any) => {
-                  const display = f.familyName ?? (f.headName ? `${f.headName} Family` : "Family");
+                {familyOptions.map((f) => {
+                  const display = f.family_name || (f.head_name ? `${f.head_name} Family` : "Family");
                   return (
                     <li key={f.id}>
                       <button
@@ -196,14 +211,16 @@ export function RecipientPicker({
                         <Avatar name={display} />
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold text-sm truncate">{display}</div>
-                          <div className="text-2xs text-muted-foreground">Head · {f.headName ?? "—"}</div>
+                          <div className="text-2xs text-muted-foreground">Head · {f.head_name || "—"}</div>
                         </div>
                       </button>
                     </li>
                   );
                 })}
-                {filteredFamilies.length === 0 && (
-                  <li className="px-3 py-3 text-xs text-muted-foreground text-center">No families match “{familyQuery}”.</li>
+                {familyOptions.length === 0 && (
+                  <li className="px-3 py-3 text-xs text-muted-foreground text-center">
+                    {familyQuery.trim() ? `No families match “${familyQuery}”.` : "No families yet."}
+                  </li>
                 )}
               </ul>
             )}
