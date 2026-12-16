@@ -6,12 +6,12 @@
  * (the password encryption, the report status words, the order fields). This
  * proves them in minutes instead of on a client's first order.
  *
- * - Every step is a REPORT call: nothing is created on NSE, in any
- *   environment.
- * - On UAT only, and only when the owner types a test client code and scheme,
- *   it also places a ₹ test purchase and cancels it at once — the one way to
- *   prove the order fields. In Live that step is never run: it would be a real
- *   order.
+ * - In Live every step is a REPORT call: nothing is created on NSE.
+ * - On UAT keys only it also proves the two things a firm buys this for:
+ *   it REGISTERS a made-up test client (UCC, then FATCA) through the same
+ *   mapping a real client takes, then places a small purchase for it and
+ *   cancels it at once. A UAT test client code typed by the owner is used
+ *   instead of registering one. None of this ever runs on Live keys.
  * - Nothing here writes to a client, an order or a mandate. The result is
  *   kept on the connection (encrypted with the keys) for the card to show.
  * - NSE is never called inside a database transaction.
@@ -20,7 +20,8 @@ import { withTenant, type Tx } from "@/db/client";
 import { getNseCredentials, getNseOrderSettings, noteNseState, type NseHealthStep, type NseHealthSummary } from "@/lib/kyc/credentials";
 import { nsePost, type NseCredentials } from "@/lib/kyc/nse-client";
 import { recordAudit } from "@/lib/audit";
-import { healthOk, judgeReport } from "./health-core";
+import { healthOk, judgeReport, uatTestRegistration } from "./health-core";
+import { fatcaPayload, uccPayload, validateUcc } from "./ucc";
 import { sql } from "drizzle-orm";
 import {
   NSE_PATHS,
@@ -29,6 +30,7 @@ import {
   indiaTodayIso,
   lifecyclePayload,
   newMemberRef,
+  readRegAnswer,
   orderCancelPayload,
   orderPayload,
   planReportPayload,
@@ -43,6 +45,10 @@ export type HealthOptions = {
   testClientCode?: string | null;
   testSchemeCode?: string | null;
   testAmount?: number | null;
+  /** UAT only: a PAN to register the test client under (else a made-up one). */
+  testPan?: string | null;
+  /** UAT only: false skips registering a test client. */
+  testRegister?: boolean;
 };
 
 async function step(key: string, label: string, fn: () => Promise<Pick<NseHealthStep, "status" | "detail">>): Promise<NseHealthStep> {
@@ -65,10 +71,19 @@ async function firmFacts(tx: Tx, tenantId: string) {
         WHERE tenant_id = ${tenantId}::uuid AND kind = 'purchase' AND exchange_ref IS NOT NULL
         ORDER BY created_at DESC LIMIT 1) AS last_purchase_ref,
       (SELECT count(*)::int FROM investors
-        WHERE tenant_id = ${tenantId}::uuid AND nse_ucc_code IS NOT NULL AND deleted_at IS NULL) AS linked
+        WHERE tenant_id = ${tenantId}::uuid AND nse_ucc_code IS NOT NULL AND deleted_at IS NULL) AS linked,
+      (SELECT json_build_object('code', scheme_code, 'min', min_purchase) FROM nse_schemes
+        WHERE tenant_id = ${tenantId}::uuid AND purchase_allowed
+          AND COALESCE(min_purchase, 0) <= 5000
+        ORDER BY min_purchase NULLS LAST, scheme_code LIMIT 1) AS test_scheme
   `);
-  const row = (r.rows[0] ?? {}) as { schemes?: number; last_purchase_ref?: string | null; linked?: number };
-  return { schemes: Number(row.schemes ?? 0), lastPurchaseRef: row.last_purchase_ref ?? null, linked: Number(row.linked ?? 0) };
+  const row = (r.rows[0] ?? {}) as { schemes?: number; last_purchase_ref?: string | null; linked?: number; test_scheme?: { code: string; min: string | number | null } | null };
+  return {
+    schemes: Number(row.schemes ?? 0),
+    lastPurchaseRef: row.last_purchase_ref ?? null,
+    linked: Number(row.linked ?? 0),
+    testScheme: row.test_scheme ? { code: String(row.test_scheme.code), min: Number(row.test_scheme.min ?? 0) || 0 } : null,
+  };
 }
 
 export async function runNseHealthCheck(
@@ -166,53 +181,93 @@ export async function runNseHealthCheck(
     detail: base.startsWith("https://") ? `${base}/api/webhooks/nse-payment/…` : "The CRM has no public https address set (APP_URL); payments are still followed every 30 minutes.",
   });
 
-  // 5. UAT only: a test order, placed and cancelled.
-  const code = (opts.testClientCode ?? "").trim();
-  const scheme = (opts.testSchemeCode ?? "").trim();
+  // 5. UAT only: register a test client, then a purchase placed and cancelled.
+  const typedCode = (opts.testClientCode ?? "").trim().toUpperCase();
+  const typedScheme = (opts.testSchemeCode ?? "").trim();
   if (creds.env !== "uat") {
-    steps.push({ key: "test_order", label: "Test order", status: "skip", detail: "Never run in Live — it would be a real order. Run the check on UAT keys to try one." });
-  } else if (!code || !scheme) {
-    steps.push({ key: "test_order", label: "Test order", status: "skip", detail: "Type a UAT test client code and scheme code to place and cancel a test purchase." });
+    const live = "Never run in Live — it would create a real client or order. Run the check on UAT keys to try it.";
+    steps.push({ key: "test_ucc", label: "Test client registration", status: "skip", detail: live });
+    steps.push({ key: "test_order", label: "Test order", status: "skip", detail: live });
   } else if (!loggedIn) {
+    steps.push(needLogin("test_ucc", "Test client registration"));
     steps.push(needLogin("test_order", "Test order"));
   } else {
-    let placedRef: string | null = null;
-    steps.push(await step("test_order", "Test order (UAT purchase)", async () => {
-      const amount = opts.testAmount && opts.testAmount > 0 ? opts.testAmount : 1000;
-      const r = await nsePost(creds, NSE_PATHS.order, orderPayload({
-        kind: "purchase",
-        clientCode: code,
-        schemeCode: scheme,
-        buySellType: "FRESH",
-        amount,
-        dematPhysical: pre.orders?.dematPhysical ?? "P",
-        euin: pre.orders?.defaultEuin ?? null,
-        subBrokerArn: pre.orders?.subBrokerArn ?? null,
-        subBrokerCode: pre.orders?.subBrokerCode ?? null,
-        memberUniqueId: newMemberRef("P"),
-        remarks: "CRM health check",
-      }));
-      if (!r.ok) return judgeReport(r);
-      const a = readOrderAnswer(r.body);
-      if (!a) return { status: "warn", detail: "NSE answered, but not in the shape the CRM reads orders in." };
-      if (!a.success) return { status: "fail", detail: `NSE rejected it: ${a.remark ?? a.status ?? "no reason given"}` };
-      placedRef = a.ref;
-      return { status: "pass", detail: `Accepted as order ${a.ref ?? "(no number)"}.` };
-    }));
-    if (placedRef) {
-      const ref: string = placedRef;
-      steps.push(await step("test_cancel", "Test order cancelled", async () => {
-        const r = await nsePost(creds, NSE_PATHS.orderCancel, orderCancelPayload(code, ref, "CRM health check"));
+    let code = typedCode;
+    if (typedCode) {
+      steps.push({ key: "test_ucc", label: "Test client registration", status: "skip", detail: `Using the test client code ${typedCode} you typed.` });
+    } else if (opts.testRegister === false) {
+      steps.push({ key: "test_ucc", label: "Test client registration", status: "skip", detail: "Switched off for this run." });
+    } else {
+      const form = uatTestRegistration({ pan: opts.testPan });
+      let registered = false;
+      steps.push(await step("test_ucc", "Test client registration (UCC)", async () => {
+        const errs = validateUcc(form, today);
+        if (errs.length) return { status: "fail", detail: `The CRM's own check refused the test client: ${errs.join(" ")}` };
+        const r = await nsePost(creds, NSE_PATHS.uccRegister, uccPayload(form));
         if (!r.ok) return judgeReport(r);
-        const a = readCancelAnswer(r.body);
-        if (!a) return { status: "warn", detail: `NSE answered, but not in the shape the CRM reads. Cancel order ${ref} on NSE.` };
-        return a.success ? { status: "pass", detail: "Cancelled." } : { status: "fail", detail: `Not cancelled (${a.remark ?? a.status}). Cancel order ${ref} on NSE.` };
+        const a = readRegAnswer(r.body);
+        if (!a) return { status: "warn", detail: "NSE answered, but not in the shape the CRM reads registrations in." };
+        if (!a.success) return { status: "fail", detail: `NSE refused it: ${a.remark ?? a.status ?? "no reason given"}` };
+        registered = true;
+        return { status: "pass", detail: `Registered test client ${form.clientCode} (PAN ${form.primary.pan}).` };
       }));
+      if (registered) {
+        code = form.clientCode;
+        steps.push(await step("test_fatca", "Test FATCA declaration", async () => {
+          const r = await nsePost(creds, NSE_PATHS.fatca, fatcaPayload(form, "AINA CRM HEALTH CHECK"));
+          if (!r.ok) return judgeReport(r);
+          const a = readRegAnswer(r.body);
+          if (!a) return { status: "warn", detail: "NSE answered, but not in the shape the CRM reads." };
+          return a.success ? { status: "pass", detail: "Filed." } : { status: "fail", detail: `NSE refused it: ${a.remark ?? a.status ?? "no reason given"}` };
+        }));
+      }
+    }
+
+    const scheme = typedScheme || pre.facts.testScheme?.code || "";
+    if (!code) {
+      steps.push({ key: "test_order", label: "Test order", status: "skip", detail: "No test client — the registration did not go through, and no test client code was typed." });
+    } else if (!scheme) {
+      steps.push({ key: "test_order", label: "Test order", status: "skip", detail: "No scheme to buy — use Refresh schemes, or type a scheme code." });
+    } else {
+      let placedRef: string | null = null;
+      const min = typedScheme ? 0 : pre.facts.testScheme?.min ?? 0;
+      const amount = opts.testAmount && opts.testAmount > 0 ? opts.testAmount : Math.max(1000, Math.ceil(min));
+      steps.push(await step("test_order", "Test order (UAT purchase)", async () => {
+        const r = await nsePost(creds, NSE_PATHS.order, orderPayload({
+          kind: "purchase",
+          clientCode: code,
+          schemeCode: scheme,
+          buySellType: "FRESH",
+          amount,
+          dematPhysical: pre.orders?.dematPhysical ?? "P",
+          euin: pre.orders?.defaultEuin ?? null,
+          subBrokerArn: pre.orders?.subBrokerArn ?? null,
+          subBrokerCode: pre.orders?.subBrokerCode ?? null,
+          memberUniqueId: newMemberRef("P"),
+          remarks: "CRM health check",
+        }));
+        if (!r.ok) return judgeReport(r);
+        const a = readOrderAnswer(r.body);
+        if (!a) return { status: "warn", detail: "NSE answered, but not in the shape the CRM reads orders in." };
+        if (!a.success) return { status: "fail", detail: `NSE rejected ₹${amount.toLocaleString("en-IN")} in ${scheme} for ${code}: ${a.remark ?? a.status ?? "no reason given"}` };
+        placedRef = a.ref;
+        return { status: "pass", detail: `₹${amount.toLocaleString("en-IN")} in ${scheme} for ${code} accepted as order ${a.ref ?? "(no number)"}.` };
+      }));
+      if (placedRef) {
+        const ref: string = placedRef;
+        steps.push(await step("test_cancel", "Test order cancelled", async () => {
+          const r = await nsePost(creds, NSE_PATHS.orderCancel, orderCancelPayload(code, ref, "CRM health check"));
+          if (!r.ok) return judgeReport(r);
+          const a = readCancelAnswer(r.body);
+          if (!a) return { status: "warn", detail: `NSE answered, but not in the shape the CRM reads. Cancel order ${ref} on NSE.` };
+          return a.success ? { status: "pass", detail: "Cancelled." } : { status: "fail", detail: `Not cancelled (${a.remark ?? a.status}). Cancel order ${ref} on NSE.` };
+        }));
+      }
     }
   }
 
   const result: NseHealthSummary = { at: new Date().toISOString(), env: creds.env, steps };
-  const healthy = healthOk(steps.filter((s) => s.key !== "test_order" || s.status !== "skip"));
+  const healthy = healthOk(steps);
   await withTenant(tenantId, async (tx) => {
     await noteNseState(tx, tenantId, {
       lastHealth: result,

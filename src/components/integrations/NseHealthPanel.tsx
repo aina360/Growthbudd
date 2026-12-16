@@ -2,9 +2,9 @@
 
 /**
  * The NSE health check on the Settings card (lib/nse/health.ts): one button
- * that tries every call the CRM makes and lists what answered. On UAT keys the
- * owner may add a test client code and scheme to place and cancel a test
- * purchase; on Live that step never runs.
+ * that tries every call the CRM makes and lists what answered. On UAT keys it
+ * also registers a test client and places and cancels a test purchase (a test
+ * client code or scheme typed here is used instead); on Live neither runs.
  */
 
 import { useState } from "react";
@@ -36,7 +36,7 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
       const res = await fetch("/api/integrations/nse-mf/health", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(env === "uat" && code.trim() && scheme.trim() ? { testClientCode: code.trim(), testSchemeCode: scheme.trim() } : {}),
+        body: JSON.stringify(env === "uat" ? { testClientCode: code.trim() || null, testSchemeCode: scheme.trim() || null } : {}),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) toast.error(j.error ?? "The health check could not run");
@@ -65,10 +65,10 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
 
       {env === "uat" && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="UAT test client code" hint="Optional — places a test purchase and cancels it">
+          <Field label="UAT test client code" hint="Blank: the check registers a test client">
             {(id, d) => <input id={id} aria-describedby={d} className="input-base w-full font-mono" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />}
           </Field>
-          <Field label="Scheme code">
+          <Field label="Scheme code" hint="Blank: picked from the scheme list">
             {(id, d) => <input id={id} aria-describedby={d} className="input-base w-full font-mono" value={scheme} onChange={(e) => setScheme(e.target.value)} autoComplete="off" />}
           </Field>
         </div>

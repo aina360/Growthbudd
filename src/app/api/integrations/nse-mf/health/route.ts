@@ -1,8 +1,8 @@
 /**
  * POST /api/integrations/nse-mf/health — run the NSE health check
  * (lib/nse/health.ts): every report call the CRM makes, the firm's own
- * settings, and on UAT keys an optional test purchase that is cancelled at
- * once. Owner only, like the connection itself.
+ * settings, and on UAT keys a test client registered (UCC + FATCA) and a test
+ * purchase placed and cancelled. Owner only, like the connection itself.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -16,6 +16,8 @@ const Body = z.object({
   testClientCode: z.string().trim().max(20).optional().nullable(),
   testSchemeCode: z.string().trim().max(40).optional().nullable(),
   testAmount: z.number().positive().max(100000).optional().nullable(),
+  testPan: z.string().trim().regex(/^[A-Za-z]{5}\d{4}[A-Za-z]$/).optional().nullable().or(z.literal("")),
+  testRegister: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {

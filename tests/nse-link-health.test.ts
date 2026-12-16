@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { candidateFromRow, classifyCandidate, mayLink, resumeFrom, scanWindows } from "@/lib/nse/ucc-link-core";
-import { healthOk, judgeReport } from "@/lib/nse/health-core";
+import { healthOk, judgeReport, testPan, uatTestRegistration } from "@/lib/nse/health-core";
+import { fatcaPayload, uccPayload, validateUcc } from "@/lib/nse/ucc";
 import { describeOrder } from "@/lib/nse/events-core";
 import { NSE_RECIPES } from "@/lib/recipes/nse_orders";
 import { ALL_RECIPES } from "@/lib/recipes";
@@ -104,5 +105,26 @@ describe("NSE reminders and recipes", () => {
       // Auto tasks are off firm-wide: an NSE recipe must not depend on one.
       expect(r.graph.nodes.some((x: { type: string }) => x.type === "create_task")).toBe(false);
     }
+  });
+});
+
+describe("the UAT test registration", () => {
+  it("is a made-up individual that passes the CRM's own checks", () => {
+    const f = uatTestRegistration();
+    expect(validateUcc(f, "2026-12-16")).toEqual([]);
+    expect(f.clientCode).toMatch(/^AH\d{8}$/);
+    expect(f.primary.pan).toMatch(/^[A-Z]{3}P[A-Z]\d{4}[A-Z]$/);
+    const rec = uccPayload(f).reg_details[0] as Record<string, string>;
+    expect(rec.client_code).toBe(f.clientCode);
+    expect(rec.tax_status).toBe("01");
+    expect(rec.nomination_opt).toBe("Y");
+    expect(rec.account_no_1).toMatch(/^\d{14}$/);
+    expect((fatcaPayload(f, "X").reg_details[0] as Record<string, string>).pan_rp).toBe(f.primary.pan);
+  });
+  it("uses a PAN the owner typed", () => {
+    expect(uatTestRegistration({ pan: "abcpd1234k" }).primary.pan).toBe("ABCPD1234K");
+  });
+  it("makes PAN-shaped values", () => {
+    for (let i = 0; i < 50; i++) expect(testPan()).toMatch(/^[A-Z]{3}P[A-Z]\d{4}[A-Z]$/);
   });
 });

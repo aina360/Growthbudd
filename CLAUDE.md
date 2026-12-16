@@ -844,9 +844,13 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   wa.me fallback. NSE's own "resend" is still there.
 - **Health check** (`lib/nse/health.ts`, Settings card, owner): every report
   call the sync makes, plus the firm's settings, step by step. Only reports in
-  Live; on UAT keys an optional test purchase is placed and cancelled at once.
-  Nothing is written to a client or order; the result is kept encrypted with
-  the keys (`lastHealth`).
+  Live. On UAT keys it also proves the end-to-end path: it registers a
+  made-up client (`uatTestRegistration`, built through the same
+  `draftFromClient` → `uccPayload` a real client takes), files its FATCA, then
+  buys a scheme from the firm's list for it and cancels the order at once. A
+  UAT client code or scheme typed by the owner replaces the made-up one.
+  Nothing is written to a CRM client or order; the result is kept encrypted
+  with the keys (`lastHealth`).
 - **Linking existing client codes** (`lib/nse/ucc-scan.ts`, page
   `/dashboard/nse-orders/link-clients`, owner, migration 0357): NSE's client
   master is read a week at a time (its limit), a few weeks per request, with
