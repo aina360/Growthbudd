@@ -833,6 +833,24 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   hits `/api/webhooks/nse-payment/<token>` (the order's random token); the
   body is never trusted — it only triggers `checkPayment`, which asks NSE.
   The 30-minute sync follows open payments through order_lifecycle.
+  **A purchase asks for payment at once** (the firm's request, 2026-12-16):
+  placing it opens "How will the client pay?" — mode, the client's NSE bank
+  (masked), an approved mandate (one whose limit covers the order is
+  preselected). NSE's `short_url` from purchase_payment is then THE link the
+  client gets (Copy, Email, WhatsApp — `send-link.ts`, `orderLink`): one link
+  to approve the order and pay by the chosen method, instead of the bare
+  authorisation link, which leaves the mode to the client. "Later" leaves the
+  order unpaid and the ₹ button stays on it.
+- **A fund has several NSE scheme codes by amount band** (the normal code up
+  to ~₹2 lakh, "L1" codes above): `pickPurchaseScheme` moves a purchase to the
+  code of the same ISIN whose min / max fit the amount, or stops with NSE's
+  limits — NSE otherwise rejects with "Order Amount is less than minimum
+  specified for scheme". The scheme picker shows each code's range, and loads
+  NSE's scheme list there when the firm's list is still empty.
+- **Mandates the client already has on NSE** are imported
+  (`importClientMandates`, MANDATE_STATUS by client code) on linking a UCC,
+  once a session from the client's NSE card, and on Fetch mandates / Check
+  status — matched by mandate id or member number, never duplicated.
 - **When NSE accepts an order** (`lib/nse/follow-through.ts`, in the sync's
   transaction, each step in a savepoint): a DRAFT Business Entry is created
   once (`business_entry_id`, `entryDraftFor`), and a purchase / SIP moves the

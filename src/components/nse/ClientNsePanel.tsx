@@ -165,6 +165,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   const [uccOpen, setUccOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [paying, setPaying] = useState<Order | null>(null);
+  const [justPlaced, setJustPlaced] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/investors/${investorId}/nse`, { cache: "no-store" });
@@ -404,7 +405,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                 {data.orders.map((o) => {
                   const open = o.status === "placed";
                   const unpaid = o.kind === "purchase" && (o.status === "placed" || o.status === "accepted") && o.paymentStatus !== "paid" && o.paymentStatus !== "requested" && o.paymentStatus !== "pending";
-                  const shareable = open || (o.kind === "purchase" && o.paymentStatus === "requested" && !!o.paymentLink);
+                  const shareable = open || (o.kind === "purchase" && (o.paymentStatus === "requested" || o.paymentStatus === "pending") && !!o.paymentLink);
                   return (
                     <tr key={o.id}>
                       <td className="whitespace-nowrap">
@@ -482,10 +483,22 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
       </div>
 
       {registerOpen && <UccRegisterDialog investorId={investorId} onClose={() => setRegisterOpen(false)} onSaved={load} />}
-      {paying && <PayDialog investorId={investorId} order={paying} mandates={approved} onClose={() => setPaying(null)} onSaved={load} />}
+      {paying && <PayDialog investorId={investorId} order={paying} mandates={approved} justPlaced={paying.id === justPlaced} onClose={() => setPaying(null)} onSaved={load} />}
       {uccOpen && <UccDialog investorId={investorId} current={data.ucc} onClose={() => setUccOpen(false)} onSaved={load} />}
       {mandateOpen && <MandateDialog investorId={investorId} onClose={() => setMandateOpen(false)} onSaved={load} />}
-      {orderOpen && <OrderDialog investorId={investorId} mandates={approved} onClose={() => setOrderOpen(false)} onSaved={load} />}
+      {orderOpen && (
+        <OrderDialog
+          investorId={investorId}
+          mandates={approved}
+          onClose={() => setOrderOpen(false)}
+          onSaved={load}
+          onPlaced={(o) => {
+            // A purchase is not complete until NSE knows how it is paid: ask now.
+            setJustPlaced(o.id);
+            setPaying(o);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -818,7 +831,7 @@ function SchemePicker({ purpose, value, onPick }: { purpose: "purchase" | "redem
 
 type OrderKind = Order["kind"];
 
-function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: string; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void> }) {
+function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { investorId: string; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void>; onPlaced?: (o: Order) => void }) {
   const toast = useToast();
   const today = todayIso();
   const [kind, setKind] = useState<OrderKind>("purchase");
@@ -898,7 +911,7 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
                 : `SIP of ${formatMoney(f.amount)} ${when} in ${scheme.schemeName}, mandate ${f.mandateId}.`;
     const yes = await confirmDialog({
       title: "Send this to NSE?",
-      message: `${summary} The client then authorises it on NSE's link${kind === "purchase" ? " and pays" : ""}.`,
+      message: `${summary} ${kind === "purchase" ? "Next you choose how the client pays; the client then approves and pays on NSE's link." : "The client then authorises it on NSE's link."}`,
       confirmLabel: "Place on NSE",
     });
     if (!yes) return;
@@ -907,6 +920,13 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
       const { ok, j } = await post(`/api/investors/${investorId}/nse/orders`, body);
       if (!ok) return toast.error(j.error ?? "Could not place the order");
       const o = j.order as Order;
+      if (o.status === "placed" && o.kind === "purchase" && o.exchangeRef && onPlaced) {
+        toast.success(`Placed on NSE (#${o.exchangeRef}). Now choose how the client pays.`);
+        await onSaved();
+        onClose();
+        onPlaced(o);
+        return;
+      }
       if (o.status === "placed") {
         if (o.authLink) {
           await navigator.clipboard?.writeText(o.authLink);
@@ -1097,25 +1117,27 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
 const PAY_MODES = [
   ["UPI", "UPI (collect request to the client's UPI app)"],
   ["NETBANKING", "Net banking (a link the client opens)"],
-  ["MANDATE", "Debit an approved mandate"],
+  ["MANDATE", "Mandate (debit an approved mandate)"],
   ["NEFT", "NEFT — already transferred"],
   ["RTGS", "RTGS — already transferred"],
   ["CHEQUE", "Cheque"],
 ] as const;
 
-function PayDialog({ investorId, order, mandates, onClose, onSaved }: { investorId: string; order: Order; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void> }) {
+function PayDialog({ investorId, order, mandates, justPlaced, onClose, onSaved }: { investorId: string; order: Order; mandates: Mandate[]; justPlaced?: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
   const toast = useToast();
   const today = todayIso();
   const [banks, setBanks] = useState<Bank[] | null>(null);
   const [saving, setSaving] = useState(false);
+  // A mandate whose limit covers the order is easiest for the client; else net banking.
+  const covering = mandates.filter((m) => Number(m.amount ?? 0) >= Number(order.amount ?? 0));
   const [f, setF] = useState({
-    mode: "UPI" as (typeof PAY_MODES)[number][0],
+    mode: (covering.length ? "MANDATE" : "NETBANKING") as (typeof PAY_MODES)[number][0],
     bank: "",
     vpa: "",
     utr: "",
     chequeNo: "",
     chequeDate: today,
-    mandateId: mandates[0]?.mandateId ?? "",
+    mandateId: (covering[0] ?? mandates[0])?.mandateId ?? "",
   });
 
   useEffect(() => {
@@ -1146,11 +1168,11 @@ function PayDialog({ investorId, order, mandates, onClose, onSaved }: { investor
       });
       if (!ok) return toast.error(j.error ?? "NSE did not take the payment");
       const o = j.order as Order;
-      if (f.mode === "UPI") toast.success("Collect request sent — the client approves it in their UPI app.");
-      else if (f.mode === "NETBANKING" && o.paymentLink) {
+      if (o.paymentLink) {
         await navigator.clipboard?.writeText(o.paymentLink);
-        toast.success("Payment link copied — send it to the client.");
-      } else toast.success("Recorded with NSE — the status check confirms it.");
+        toast.success("NSE's payment link is copied. Send it by Email or WhatsApp on the order; the client approves and pays there.");
+      } else if (f.mode === "UPI") toast.success("Collect request sent — the client approves it in their UPI app.");
+      else toast.success("Recorded with NSE — the status check confirms it.");
       await onSaved();
       onClose();
     } finally {
@@ -1162,7 +1184,7 @@ function PayDialog({ investorId, order, mandates, onClose, onSaved }: { investor
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Pay through NSE</DialogTitle>
+          <DialogTitle>{justPlaced ? "How will the client pay?" : "Pay through NSE"}</DialogTitle>
         </DialogHeader>
         <p className="mt-2 text-sm text-muted-foreground">
           {order.schemeName ?? order.schemeCode} · {formatMoney(order.amount)} · <span className="font-mono">#{order.exchangeRef}</span>
@@ -1223,6 +1245,7 @@ function PayDialog({ investorId, order, mandates, onClose, onSaved }: { investor
                   {mandates.map((m) => (
                     <option key={m.id} value={m.mandateId ?? ""}>
                       {m.mandateId} · limit {formatMoney(m.amount)} · {m.bankName ?? m.accountMasked}
+                      {Number(m.amount ?? 0) < Number(order.amount ?? 0) ? " · below this order" : ""}
                     </option>
                   ))}
                 </select>
@@ -1234,8 +1257,8 @@ function PayDialog({ investorId, order, mandates, onClose, onSaved }: { investor
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={saving} disabled={(needsBank && !f.bank) || (f.mode === "MANDATE" && !f.mandateId)} onClick={pay}>
-            {f.mode === "UPI" ? "Send collect request" : f.mode === "NETBANKING" ? "Get payment link" : "Record payment"}
+          <Button variant="primary" loading={saving} disabled={(needsBank && !f.bank) || (f.mode === "MANDATE" && !f.mandateId) || (f.mode === "UPI" && !f.vpa)} onClick={pay}>
+            {f.mode === "UPI" ? "Send collect request" : f.mode === "NETBANKING" || f.mode === "MANDATE" ? "Get payment link" : "Record payment"}
           </Button>
         </DialogFooter>
       </DialogContent>

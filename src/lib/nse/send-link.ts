@@ -60,9 +60,10 @@ export async function sendNseLink(
         const [o] = await tx.select().from(nseOrders).where(and(eq(nseOrders.id, target.id), eq(nseOrders.tenantId, tenantId))).limit(1);
         if (!o) return { ok: false, error: "Order not found", status: 404 };
         investorId = o.investorId;
-        // Net banking: the payment link is the one the client needs.
-        link = o.paymentStatus === "requested" && o.paymentLink ? o.paymentLink : o.authLink;
-        what = o.paymentStatus === "requested" && o.paymentLink ? "payment" : WHAT[o.kind] ?? "request";
+        // Once the payment is set, NSE's payment link (method and bank chosen) is the one the client needs.
+        const payLink = o.paymentLink && (o.paymentStatus === "requested" || o.paymentStatus === "pending") ? o.paymentLink : null;
+        link = payLink ?? o.authLink;
+        what = payLink ? "order and payment" : WHAT[o.kind] ?? "request";
       } else if (target.kind === "mandate") {
         const [m] = await tx.select().from(nseMandates).where(and(eq(nseMandates.id, target.id), eq(nseMandates.tenantId, tenantId))).limit(1);
         if (!m) return { ok: false, error: "Mandate not found", status: 404 };

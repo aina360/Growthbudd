@@ -585,6 +585,8 @@ export async function orderLink(tenantId: string, orderId: string): Promise<{ ok
   const pre = await withTenant(tenantId, async (tx) => ({ creds: await getNseOrderSettings(tx, tenantId), order: await loadOrder(tx, tenantId, orderId) }));
   if (!pre.creds) return notEnabled;
   if (!pre.order?.exchangeRef) return { ok: false, error: "NSE has not given this order a number yet.", status: 400 };
+  // With the payment set, NSE's payment link carries the method and bank; hand that one out.
+  if (pre.order.paymentLink && (pre.order.paymentStatus === "requested" || pre.order.paymentStatus === "pending")) return { ok: true, link: pre.order.paymentLink };
   const link = await fetchAuthLink(pre.creds, pre.order.kind, pre.order.exchangeRef);
   if (!link) return { ok: false, error: "NSE has no link for this order (it may already be authorised)." };
   await withTenant(tenantId, (tx) => tx.update(nseOrders).set({ authLink: link, updatedAt: new Date() }).where(eq(nseOrders.id, orderId)));
