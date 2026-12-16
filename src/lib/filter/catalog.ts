@@ -92,6 +92,7 @@ export interface SubjectCatalog {
     | "campaign"
     | "reconciliation_exception"
     | "scheme"
+    | "agency"
     | "leave_application"
     | "fixed_deposit"
     | "expected_inflow"
