@@ -2346,6 +2346,13 @@ Found for Ahpal, Attitude and Nimesh C Shah, the firms with the biggest files:
   (3) the cause (a password set per request) was not said anywhere — the RTA
   Mailback card and the banner now say it. Not fixable in code: the registrar's form
   asks for the password on every request.
+- **A report link that answers with a WEB PAGE is searched once for the file** (2026-12-16, Ahpal: every large CAMS
+  WBR49 / WBR2 mail carried one www.camsonline.com link and all read "link returned a web page, not a file").
+  `fetchRtaDownload` (`lib/rta/mailback-download.ts`) now reads the page (300 KB cap) and follows ONE level of
+  `findFileLinksInPage` — anchors, form actions, a meta refresh, a script's location / window.open — on the approved
+  hosts only (same allowlist, redirect and size checks), and a refusal says what the page was (`describePage`: title
+  and first words). The cause on Ahpal's page is NOT yet known: if their mails still fail, read that wording first
+  (expired link, login, captcha) before changing the fetcher again. `tests/rta-mailback-download-page.test.ts`.
 - **A refused ZIP now says what was tried and what the archive is** (2026-11-16): `rta.password_rejected`
   rows read "none of the N different passwords tried … [ZIP: AES-256, 1 file]" (`describeZip`,
   `lib/rta/unzip.ts`). N counts DIFFERENT passwords — a typed one equal to a saved one adds nothing, so

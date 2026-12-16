@@ -171,13 +171,67 @@ function filenameFor(u: URL, contentDisposition: string | null, buf: Buffer): st
   return /\.(zip|csv|txt|xls|xlsx|xlsb|xlsm|dbf)$/i.test(name) ? name : name + sniffExtension(buf);
 }
 
+/** Largest web page read when looking for the real download link inside it. */
+const PAGE_BYTES = 300_000;
+
+const FILE_LINK = /\.(zip|csv|txt|xls|xlsx|xlsb|xlsm|dbf)(\?|#|$)/i;
+const DOWNLOADISH = /download|mailback|getfile|report|attachment|\.ashx|\.aspx\?/i;
+
+/**
+ * The file links a registrar's download PAGE points to (2026-12-16, Ahpal: every large CAMS
+ * WBR49 / WBR2 mail carried one link, www.camsonline.com, that answered with a web page, so
+ * the biggest reports never imported). Looks in anchors, form actions, a meta refresh and a
+ * script's location / window.open, resolves each against the page's own address and keeps
+ * only links on the approved registrar hosts. Pure; the caller follows at most one level.
+ */
+export function findFileLinksInPage(html: string, base: URL): string[] {
+  const raw: string[] = [];
+  for (const m of html.matchAll(/\b(?:href|src|action|data-(?:url|href|download))\s*=\s*["']([^"']+)["']/gi)) raw.push(m[1]);
+  for (const m of html.matchAll(/<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*["'][^"']*?url\s*=\s*([^"'>\s]+)/gi)) raw.push(m[1]);
+  for (const m of html.matchAll(/(?:location(?:\.href)?\s*=|location\.(?:replace|assign)\s*\(|window\.open\s*\()\s*["']([^"']+)["']/gi)) raw.push(m[1]);
+  for (const m of html.matchAll(/https?:\/\/[^\s<>"')\]\\]+/gi)) raw.push(m[0]);
+
+  const out: string[] = [];
+  for (const r of raw) {
+    let abs: URL;
+    try {
+      abs = new URL(r.replace(/&amp;/g, "&").trim(), base);
+    } catch {
+      continue;
+    }
+    const u = safeUrl(abs.toString());
+    if (!u || u.toString() === base.toString()) continue;
+    if (NEVER_A_REPORT.test(resolveTrackedUrl(u.toString()))) continue;
+    const s = resolveTrackedUrl(u.toString());
+    if (!FILE_LINK.test(s) && !DOWNLOADISH.test(s)) continue;
+    if (!out.includes(u.toString())) out.push(u.toString());
+  }
+  // A direct file first, then a download endpoint.
+  return out.sort((a, b) => Number(!FILE_LINK.test(resolveTrackedUrl(a))) - Number(!FILE_LINK.test(resolveTrackedUrl(b))));
+}
+
+/** The page's title and a little of its text, so a refused link says WHAT page it was. */
+export function describePage(html: string): string {
+  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, " ").trim().slice(0, 80);
+  const text = html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 140);
+  return [title ? `title "${title}"` : "", text ? `text "${text}"` : ""].filter(Boolean).join(", ");
+}
+
 /**
  * Download one report. Returns null (never throws) when the URL isn't allowed,
  * the response isn't a file, or it exceeds the cap — the caller logs the reason
  * and moves on rather than failing the whole message.
  */
 export async function fetchRtaDownload(
-  rawUrl: string
+  rawUrl: string,
+  /** 0 for a mail's own link; 1 for a link found INSIDE a web page — never followed further. */
+  depth = 0
 ): Promise<{ ok: true; file: RtaDownload } | { ok: false; reason: string }> {
   let current = safeUrl(rawUrl);
   if (!current) return { ok: false, reason: "URL is not an https link on an approved CAMS/KFintech domain" };
@@ -211,11 +265,30 @@ export async function fetchRtaDownload(
     if (/text\/html/.test(ctype)) {
       const dest = resolveTrackedUrl(current.toString());
       const portal = /\.aspx|login|signin/i.test(dest);
+      // A landing page often holds the real file link (or redirects to it with a meta refresh /
+      // script). Look once, on the approved hosts only; the file itself is then checked like any other.
+      let page = "";
+      const declaredPage = Number(res.headers.get("content-length") ?? 0);
+      if (!declaredPage || declaredPage <= 2 * 1024 * 1024) {
+        try {
+          page = (await res.text()).slice(0, PAGE_BYTES);
+        } catch {
+          page = "";
+        }
+      }
+      if (depth === 0 && page) {
+        for (const next of findFileLinksInPage(page, current).slice(0, 2)) {
+          const followed = await fetchRtaDownload(next, 1);
+          if (followed.ok) return followed;
+        }
+      }
+      const seen = page ? describePage(page) : "";
+      const what = seen ? ` (${seen})` : "";
       return {
         ok: false,
         reason: portal
-          ? "the report link opens a portal page that requires a login, so it cannot be fetched automatically — ask the registrar to deliver this report as an EMAIL ATTACHMENT instead of a download link"
-          : "link returned a web page, not a file — download it manually and upload it",
+          ? `the report link opens a portal page that requires a login${what}, so it cannot be fetched automatically — ask the registrar to deliver this report as an EMAIL ATTACHMENT instead of a download link`
+          : `link returned a web page, not a file${what} — download it manually and upload it`,
       };
     }
     // Open-tracking pixels answer 200 with a tiny image. Never a report.
