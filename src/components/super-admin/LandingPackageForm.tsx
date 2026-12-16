@@ -165,8 +165,8 @@ export function LandingPackageForm({ initial }: { initial?: LandingPackageInitia
         </Field>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Price label" hint="e.g. ₹9,499 — leave blank for custom.">
-            <input className={inputCls} value={priceLabel} onChange={(e) => setPriceLabel(e.target.value)} placeholder="₹9,499" />
+          <Field label="Price label" hint="e.g. ₹15,000 — leave blank for custom.">
+            <input className={inputCls} value={priceLabel} onChange={(e) => setPriceLabel(e.target.value)} placeholder="₹15,000" />
           </Field>
           <Field label="Unit label" hint="e.g. / user / year">
             <input className={inputCls} value={unitLabel} onChange={(e) => setUnitLabel(e.target.value)} placeholder="/ user / year" />
@@ -174,7 +174,7 @@ export function LandingPackageForm({ initial }: { initial?: LandingPackageInitia
           <Field label="Setup label" hint="One-time setup, e.g. ₹45,000">
             <input className={inputCls} value={setupLabel} onChange={(e) => setSetupLabel(e.target.value)} placeholder="₹45,000" />
           </Field>
-          <Field label="Seats label" hint="e.g. 3 users = ₹28,497 / year">
+          <Field label="Seats label" hint="e.g. 3 users = ₹45,000 / year">
             <input className={inputCls} value={seatsLabel} onChange={(e) => setSeatsLabel(e.target.value)} />
           </Field>
         </div>
