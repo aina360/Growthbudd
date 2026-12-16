@@ -25,6 +25,9 @@ import { reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { CollaboratorNames } from "@/components/tasks/CollaboratorNames";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, worksOnTask } from "@/lib/tasks/collaborators";
+import {
+  TASK_WORK_STATUS_FLAG, WORK_STATUSES, isFinancialTask, workStatusNeedsReason, workStatusOf,
+} from "@/lib/tasks/work-status";
 
 interface TaskDetailDrawerProps {
   task: Task & {
@@ -89,6 +92,16 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
   const [status, setStatus] = useState(task.status);
+  // A Financial task's work step replaces the Status box (flag taskFinancialWorkStatus).
+  const [workStatusOn, setWorkStatusOn] = useState(false);
+  const usesWorkStatus = workStatusOn && isFinancialTask(task);
+  const [step, setStep] = useState<string>(() => workStatusOf(task));
+  const [stepReason, setStepReason] = useState<string>(() => String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? ""));
+  useEffect(() => {
+    fetch("/api/me").then((r) => (r.ok ? r.json() : null))
+      .then((j) => setWorkStatusOn(j?.license?.featureFlags?.[TASK_WORK_STATUS_FLAG] === true))
+      .catch(() => {});
+  }, []);
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>(() => collaboratorsOf(task));
@@ -215,6 +228,16 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     }
   }
 
+  // Re-read the step when the status changes elsewhere (Complete, a save) or
+  // the saved step does — not on every refresh, which would undo a pick.
+  const tm = (task.meta ?? {}) as Record<string, unknown>;
+  const savedStepKey = `${tm.workStatus ?? ""}|${tm.workStatusReason ?? ""}|${tm.zohoStatus ?? ""}`;
+  useEffect(() => {
+    setStep(workStatusOf({ status, meta: task.meta }));
+    setStepReason(String(tm.workStatusReason ?? ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, task.id, savedStepKey]);
+
   useEffect(() => {
     setTitle(task.title);
     setDescription(task.description ?? "");
@@ -243,6 +266,15 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   }, [task.id]);
 
   async function handleSave() {
+    // The work step: sent only when it (or its reason) changed; it sets the status.
+    const savedStep = workStatusOf(task);
+    const savedReason = String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? "");
+    const stepChanged = usesWorkStatus && step !== "completed"
+      && (step !== savedStep || (workStatusNeedsReason(step) && stepReason.trim() !== savedReason));
+    if (stepChanged && workStatusNeedsReason(step) && !stepReason.trim()) {
+      setErr("Give the reason for this status.");
+      return;
+    }
     setLoading(true);
     setErr(null);
     try {
@@ -270,6 +302,11 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         slaDueAt: slaDate ? new Date(slaDate).toISOString() : null,
         remarks: finalRemarks || undefined,
       };
+      if (stepChanged) {
+        delete payload.status;
+        payload.workStatus = step;
+        if (workStatusNeedsReason(step)) payload.workStatusReason = stepReason.trim();
+      }
       // Only send the reminder when the user changed it (avoids re-arming).
       if (reminderDirty) payload.remindAt = computeRemindAt();
       // Tags are no longer edited here, so they are not sent: a save leaves a
@@ -286,6 +323,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         throw new Error(data?.error ?? `Failed to save task changes`);
       }
       setNewRemark("");
+      if (stepChanged && data?.status) setStatus(data.status);
       if (data?.remarks) {
         setRemarksHistory(data.remarks);
       }
@@ -483,6 +521,17 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label htmlFor={`${uid}-status`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Status</label>
+              {usesWorkStatus ? (
+                <SelectField id={`${uid}-status`}
+                  value={step}
+                  onChange={(e) => setStep(e.target.value)}
+                  size="sm"
+                  className="w-full"
+                >
+                  {step === "completed" && <option value="completed">Completed</option>}
+                  {WORK_STATUSES.map((w) => <option key={w.key} value={w.key}>{w.label}</option>)}
+                </SelectField>
+              ) : (
               <SelectField id={`${uid}-status`}
                 value={status}
                 onChange={(e) => setStatus(e.target.value as any)}
@@ -495,6 +544,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 <option value="completed">Completed</option>
                 <option value="cancelled">Cancelled</option>
               </SelectField>
+              )}
             </div>
 
             <div>
@@ -511,6 +561,22 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 <option value="urgent">Urgent</option>
               </SelectField>
             </div>
+
+            {usesWorkStatus && step !== "completed" && workStatusNeedsReason(step) && (
+              <div className="col-span-2">
+                <label htmlFor={`${uid}-step-reason`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">
+                  Reason <span className="text-destructive">*</span>
+                </label>
+                <textarea id={`${uid}-step-reason`}
+                  value={stepReason}
+                  onChange={(e) => setStepReason(e.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  placeholder={`Why is it ${WORK_STATUSES.find((w) => w.key === step)?.label ?? ""}?`}
+                  className="input-base text-xs py-2"
+                />
+              </div>
+            )}
 
             <div>
               <label htmlFor={`${uid}-entry-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Entry Date</label>

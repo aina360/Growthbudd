@@ -19,6 +19,8 @@ import { classifyAssetClass } from "@/lib/business/asset-class";
 import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
+import { isFieldAllowed } from "@/lib/auth/field-gate";
 
 /**
  * Per-product-type behaviour for each Schemes line. Only Mutual Fund uses the
@@ -172,11 +174,16 @@ export function BusinessEntryForm({
   // A SIP line's start date (flag sipStartDate). The value is kept and sent
   // back whether or not the box shows, so an edit never wipes it.
   const [startDateOn, setStartDateOn] = useState(false);
+  // The client search shows PAN and CAN under each name (flag clientPickerIds);
+  // the PAN only where the firm's licence shows PAN at all.
+  const [pickerIds, setPickerIds] = useState<{ on: boolean; pan: boolean }>({ on: false, pan: false });
   useEffect(() => {
     fetch("/api/me").then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         setPhysicalOn(j?.license?.featureFlags?.businessEntryPhysical === true);
         setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
+        const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
+        setPickerIds({ on: idsOn, pan: idsOn && isFieldAllowed(j?.license, "investor", "pan") });
       }).catch(() => {});
   }, []);
   const isPhysical = physicalOn && /physical/i.test(platform);
@@ -314,7 +321,7 @@ export function BusinessEntryForm({
       <div className="card-surface p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div className="sm:col-span-2 lg:col-span-1">
           <Label>Client</Label>
-          <ClientField value={clientName} onPick={(c) => { setInvestorId(c.id); setClientName(c.name); }} onText={(v) => { setClientName(v); setInvestorId(""); }} />
+          <ClientField ids={pickerIds} value={clientName} onPick={(c) => { setInvestorId(c.id); setClientName(c.name); }} onText={(v) => { setClientName(v); setInvestorId(""); }} />
         </div>
         <div>
           <Label>Product type</Label>
@@ -581,10 +588,10 @@ function Input({ value, onChange, placeholder }: { value: string; onChange: (v: 
 }
 
 /** Inline client search over /api/investors (free-text allowed for prospects). */
-function ClientField({ value, onPick, onText }: { value: string; onPick: (c: { id: string; name: string }) => void; onText: (v: string) => void }) {
+function ClientField({ value, onPick, onText, ids }: { value: string; onPick: (c: { id: string; name: string }) => void; onText: (v: string) => void; ids: { on: boolean; pan: boolean } }) {
   const [q, setQ] = useState(value);
   const [open, setOpen] = useState(false);
-  const [results, setResults] = useState<Array<{ id: string; name: string; email?: string | null }>>([]);
+  const [results, setResults] = useState<Array<{ id: string; name: string; email?: string | null } & ClientPickerIds>>([]);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const reqId = useRef(0);
@@ -598,7 +605,7 @@ function ClientField({ value, onPick, onText }: { value: string; onPick: (c: { i
       try {
         const j = await fetch(`/api/investors?q=${encodeURIComponent(query)}&limit=20`).then((r) => r.json()).catch(() => ({}));
         const list = (j.investors ?? j.rows ?? j.data ?? []) as any[];
-        if (id === reqId.current) setResults(list.map((x) => ({ id: x.id, name: x.name, email: x.email })));
+        if (id === reqId.current) setResults(list.map((x) => ({ id: x.id, name: x.name, email: x.email, ...clientPickerIds(x, ids.pan) })));
       } finally {
         if (id === reqId.current) setBusy(false);
       }
@@ -614,7 +621,7 @@ function ClientField({ value, onPick, onText }: { value: string; onPick: (c: { i
           onChange={(e) => onChange(e.target.value)}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
-          placeholder="Search clients or type a name…"
+          placeholder={ids.on ? (ids.pan ? "Search by name, PAN, mobile or email…" : "Search by name, mobile or email…") : "Search clients or type a name…"}
           className="w-full h-9 rounded-lg border border-border bg-card pl-9 pr-3 text-sm focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
         />
         {busy && <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 size-3.5 animate-spin text-brand-cyan" />}
@@ -626,7 +633,15 @@ function ClientField({ value, onPick, onText }: { value: string; onPick: (c: { i
               <button type="button" onMouseDown={(e) => { e.preventDefault(); onPick({ id: r.id, name: r.name }); setQ(r.name); setOpen(false); }}
                 className="w-full text-left rounded-md px-2.5 py-1.5 text-xs hover:bg-secondary transition">
                 <span className="font-medium">{r.name}</span>
-                {r.email && <span className="text-muted-foreground"> · {r.email}</span>}
+                {ids.on ? (
+                  (r.pan || r.can || r.email) && (
+                    <span className="block text-muted-foreground">
+                      {[r.pan && `PAN ${r.pan}`, r.can && `CAN ${r.can}`, r.email].filter(Boolean).join(" · ")}
+                    </span>
+                  )
+                ) : (
+                  r.email && <span className="text-muted-foreground"> · {r.email}</span>
+                )}
               </button>
             </li>
           ))}

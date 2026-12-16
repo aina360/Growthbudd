@@ -29,6 +29,8 @@ import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { RequestEdit, TASK_REQUEST_EDIT_FLAG, applyRequestEdit } from "@/lib/tasks/request-edit";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
+import { formatDate } from "@/lib/format";
 import { tasks, users, taskChecklist } from "@/db/schema";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, sameMembers, worksOnTask } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
@@ -115,6 +117,10 @@ const Patch = z.object({
     .optional(),
   /** Correct the request's scheme rows (flag taskRequestEdit) — lib/tasks/request-edit. */
   requestEdit: RequestEdit.optional(),
+  /** A Financial task's work step (flag taskFinancialWorkStatus) — lib/tasks/work-status.
+   *  Sets the task's status from the step; three steps need a reason. */
+  workStatus: z.enum(WORK_STATUS_KEYS).optional(),
+  workStatusReason: z.string().trim().max(2000).optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -165,7 +171,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // checklist + approval verbs live outside the column patch — pull them out.
     // checklist is merged into meta inside the tx; the approval verbs drive the
     // lifecycle branch below.
-    const { checklist, approvalAction, approvalNote, requestEdit, ...rest } = parse.data;
+    // A work step decides the status; the step and its reason go into meta below.
+    const { workStatus, workStatusReason } = parse.data;
+    if (workStatus) {
+      if ((await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_WORK_STATUS_FLAG] !== true) {
+        return NextResponse.json({ error: "Work status is not switched on for this firm." }, { status: 403 });
+      }
+      if (workStatusNeedsReason(workStatus) && !workStatusReason) {
+        return NextResponse.json({ error: `Give the reason for “${workStatusLabel(workStatus)}”.`, field: "workStatusReason" }, { status: 400 });
+      }
+      parse.data.status = statusForWorkStatus(workStatus);
+    }
+    const { checklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ...rest } = parse.data;
     if (requestEdit && (await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_REQUEST_EDIT_FLAG] !== true) {
       return NextResponse.json({ error: "Editing a request is not switched on for this firm." }, { status: 403 });
     }
@@ -241,6 +258,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         const r = applyRequestEdit(patch.meta ?? before.meta, requestEdit);
         if ("error" in r) throw Object.assign(new Error(r.error), { status: 400 });
         patch.meta = r.meta;
+      }
+      // The work step: only on a Financial task. The reason is kept on the task
+      // and logged at the top of the remarks (which Zoho receives as Reason).
+      if (workStatus) {
+        if (!isFinancialTask(before)) throw Object.assign(new Error("Work status is only for Financial tasks."), { status: 400 });
+        const reason = workStatusNeedsReason(workStatus) ? workStatusReason! : null;
+        const meta: Record<string, unknown> = { ...((patch.meta ?? before.meta) as Record<string, unknown> ?? {}), workStatus };
+        if (reason) meta.workStatusReason = reason;
+        else delete meta.workStatusReason;
+        patch.meta = meta;
+        if (reason) {
+          const entry = `[${formatDate(new Date(), "dateTime")}] ${workStatusLabel(workStatus)}: ${reason}`;
+          const log = patch.remarks ?? before.remarks ?? "";
+          patch.remarks = log ? `${entry}\n\n${log}` : entry;
+        }
       }
       // A reassignment target must be a user in this tenant.
       if (parse.data.assigneeId !== undefined) {
