@@ -9,8 +9,8 @@
  * client has nothing on NSE yet.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { ArrowRightLeft, Copy, IndianRupee, Link2, Mail, MessageCircle, Plus, RefreshCw, Search, Send, UserPlus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRightLeft, Copy, Download, IndianRupee, Link2, Mail, MessageCircle, Plus, RefreshCw, Search, Send, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Field } from "@/components/ui/Field";
@@ -179,6 +179,38 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
     void load();
   }, [load]);
 
+  // Mandates the client already has on NSE: fetched once per browser session for a linked client.
+  const [importing, setImporting] = useState(false);
+  const importMandates = useCallback(async (quiet: boolean) => {
+    setImporting(true);
+    try {
+      const { ok, j } = await post(`/api/investors/${investorId}/nse`, { action: "import_mandates" });
+      if (!ok) {
+        if (!quiet) toast.error(j.error ?? "Could not read the mandates from NSE");
+        return;
+      }
+      if (!quiet || j.imported?.added) {
+        toast.success(j.imported?.found ? `${j.imported.found} mandate(s) on NSE${j.imported.added ? `, ${j.imported.added} new` : ""}` : "No mandates on NSE for this UCC");
+      }
+      await load();
+    } finally {
+      setImporting(false);
+    }
+  }, [investorId, load, toast]);
+  const autoImported = useRef(false);
+  useEffect(() => {
+    if (!data || autoImported.current || !data.ucc || !data.canAct || !data.enabled) return;
+    autoImported.current = true;
+    const key = `nse-mandates:${investorId}:${data.ucc}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* private mode: fetch anyway */
+    }
+    void importMandates(true);
+  }, [data, investorId, importMandates]);
+
   if (failed || !data) return null;
   if (!data.enabled && !data.orders.length && !data.mandates.length) return null;
   const act = data.canAct && data.enabled;
@@ -188,7 +220,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
     try {
       const { ok, j } = await post(`/api/investors/${investorId}/nse`, { action: "refresh" });
       if (!ok) toast.error(j.error ?? "Could not check with NSE");
-      else toast.success(j.orders?.changed || j.mandates?.changed ? "Updated from NSE" : "No change on NSE");
+      else toast.success(j.orders?.changed || j.mandates?.changed || j.imported?.added ? "Updated from NSE" : "No change on NSE");
       await load();
     } finally {
       setRefreshing(false);
@@ -273,6 +305,9 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
           )}
           {act && data.ucc && (
             <>
+              <Button size="sm" variant="ghost" loading={importing} onClick={() => importMandates(false)} icon={<Download className="size-4" aria-hidden />}>
+                Fetch mandates
+              </Button>
               <Button size="sm" onClick={() => setMandateOpen(true)} icon={<Plus className="size-4" aria-hidden />}>
                 Mandate
               </Button>
@@ -682,24 +717,54 @@ function MandateDialog({ investorId, onClose, onSaved }: { investorId: string; o
 
 const FREQS = ["MONTHLY", "WEEKLY", "FORTNIGHTLY", "QUARTERLY", "SEMI-ANNUAL", "ANNUAL"] as const;
 
+/** NSE lists one fund under several codes by amount band: show each code's limits. */
+function schemeRange(s: Scheme): string | null {
+  const min = Number(s.minPurchase ?? 0);
+  const max = Number(s.maxPurchase ?? 0);
+  const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  if (min > 0 && max > 0 && max < 1e8) return `${inr(min)} – ${inr(max)}`;
+  if (min > 0) return `from ${inr(min)}`;
+  return null;
+}
+
 function SchemePicker({ purpose, value, onPick }: { purpose: "purchase" | "redemption" | "sip"; value: Scheme | null; onPick: (s: Scheme | null) => void }) {
   const [q, setQ] = useState("");
   const [list, setList] = useState<Scheme[]>([]);
+  const [empty, setEmpty] = useState<{ listLoaded: boolean; lastError: string | null } | null>(null);
+  const [loadingList, setLoadingList] = useState(false);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (q.trim().length < 2) {
       setList([]);
+      setEmpty(null);
       return;
     }
     const ctl = new AbortController();
     const t = setTimeout(async () => {
       const res = await fetch(`/api/nse/schemes?for=${purpose}&q=${encodeURIComponent(q.trim())}`, { signal: ctl.signal }).catch(() => null);
-      if (res?.ok) setList(((await res.json()) as { schemes: Scheme[] }).schemes);
+      if (!res?.ok) return;
+      const j = (await res.json()) as { schemes: Scheme[]; listLoaded?: boolean; lastError?: string | null };
+      setList(j.schemes);
+      setEmpty(j.schemes.length ? null : { listLoaded: j.listLoaded ?? true, lastError: j.lastError ?? null });
     }, 250);
     return () => {
       clearTimeout(t);
       ctl.abort();
     };
-  }, [q, purpose]);
+  }, [q, purpose, tick]);
+
+  // The firm's NSE scheme list is loaded nightly; when it is still empty, load it from here.
+  async function loadList() {
+    setLoadingList(true);
+    try {
+      const res = await fetch("/api/integrations/nse-mf/schemes", { method: "POST" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) setEmpty({ listLoaded: false, lastError: j.error ?? "NSE did not send its scheme list" });
+      else setTick((n) => n + 1);
+    } finally {
+      setLoadingList(false);
+    }
+  }
 
   if (value) {
     return (
@@ -723,13 +788,30 @@ function SchemePicker({ purpose, value, onPick }: { purpose: "purchase" | "redem
             <li key={s.schemeCode}>
               <button type="button" className="w-full px-3 py-2 text-left hover:bg-secondary" onClick={() => onPick(s)}>
                 <div>{s.schemeName}</div>
-                <div className="font-mono text-xs text-muted-foreground">{s.schemeCode}</div>
+                <div className="text-xs text-muted-foreground">
+                  <span className="font-mono">{s.schemeCode}</span>
+                  {schemeRange(s) && <span> · {schemeRange(s)}</span>}
+                </div>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {q.trim().length >= 2 && list.length === 0 && <p className="mt-1 text-xs text-muted-foreground">No scheme found. If NSE&apos;s list has not been loaded, load it in Settings → Integrations.</p>}
+      {q.trim().length >= 2 && list.length === 0 && empty && (
+        empty.listLoaded ? (
+          <p className="mt-1 text-xs text-muted-foreground">No scheme found.</p>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-secondary/70 px-3 py-2 text-xs">
+            <span className="text-muted-foreground">
+              NSE&apos;s scheme list is not loaded yet.
+              {empty.lastError && <span className="text-destructive"> NSE: {empty.lastError}</span>}
+            </span>
+            <Button size="sm" loading={loadingList} icon={<RefreshCw className="size-3.5" aria-hidden />} onClick={loadList}>
+              {loadingList ? "Loading from NSE…" : "Load from NSE"}
+            </Button>
+          </div>
+        )
+      )}
     </div>
   );
 }

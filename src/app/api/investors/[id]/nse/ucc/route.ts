@@ -19,7 +19,7 @@ import { withTenant } from "@/db/client";
 import { investors } from "@/db/schema/investors";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { loadNseClient } from "@/lib/nse/access";
-import { findUccsByPan, uccDetails } from "@/lib/nse/service";
+import { findUccsByPan, importClientMandates, uccDetails } from "@/lib/nse/service";
 
 export const dynamic = "force-dynamic";
 
@@ -93,7 +93,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ...meta,
       });
     });
-    return NextResponse.json({ ok: true, ucc: clientCode });
+    // The mandates the client already has under that code come onto the card at once.
+    const mandates = clientCode ? await importClientMandates(session.tenantId, session.userId, id) : null;
+    return NextResponse.json({ ok: true, ucc: clientCode, mandatesFound: mandates?.ok ? mandates.found : null });
   } catch (e) {
     return handleApiError(e);
   }

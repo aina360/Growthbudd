@@ -3,7 +3,9 @@
  *
  *   GET  → { enabled, connected, ucc, canAct, mandates, orders }
  *   POST { action: "refresh" } → read NSE's reports for this client's open
- *        orders and mandates now (nse.transact + edit rights on the client).
+ *        orders and mandates now, and bring in every mandate NSE holds for
+ *        the client's UCC (nse.transact + edit rights on the client).
+ *   POST { action: "import_mandates" } → only the latter.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
@@ -15,7 +17,7 @@ import { nseMandates, nseOrders } from "@/db/schema/nse";
 import { users } from "@/db/schema/users";
 import { getNseState } from "@/lib/kyc/credentials";
 import { loadNseClient } from "@/lib/nse/access";
-import { syncMandates, syncOrders } from "@/lib/nse/service";
+import { importClientMandates, syncMandates, syncOrders } from "@/lib/nse/service";
 
 export const dynamic = "force-dynamic";
 
@@ -113,12 +115,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const session = await requireSession();
     requireCap(session.roles, "nse.transact", session.permissions);
     const body = await req.json().catch(() => ({}));
-    if (body?.action !== "refresh") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+    if (body?.action !== "refresh" && body?.action !== "import_mandates") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     const a = await withTenant(session.tenantId, (tx) => loadNseClient(tx, session, id, "act"));
     if (!a.ok) return NextResponse.json({ error: a.error }, { status: a.status });
+    const imported = a.client.nseUccCode ? await importClientMandates(session.tenantId, session.userId, id) : null;
+    if (body.action === "import_mandates") {
+      if (!imported) return NextResponse.json({ error: "The client has no NSE UCC." }, { status: 400 });
+      if (!imported.ok) return NextResponse.json({ error: imported.error }, { status: imported.status ?? 502 });
+      return NextResponse.json({ ok: true, imported });
+    }
     const [o, m] = [await syncOrders(session.tenantId, id), await syncMandates(session.tenantId, id)];
     if (!o.ok) return NextResponse.json({ error: o.error }, { status: o.status ?? 502 });
-    return NextResponse.json({ ok: true, orders: o, mandates: m.ok ? m : null });
+    return NextResponse.json({ ok: true, orders: o, mandates: m.ok ? m : null, imported: imported?.ok ? imported : null, importError: imported && !imported.ok ? imported.error : null });
   } catch (e) {
     return handleApiError(e);
   }

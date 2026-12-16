@@ -781,6 +781,119 @@ export type NseUccMatch = {
   banks: NseBank[];
 };
 
+/** MANDATE_STATUS for one client: NSE ignores every other filter when only the client code is sent. */
+// ─── amount bands: one fund, several NSE scheme codes ───────────────────────
+
+/**
+ * NSE lists a fund more than once: a normal code, and "L1"-style codes whose
+ * minimum starts around ₹2 lakh. They share the ISIN and often the name, so an
+ * RM easily picks the wrong one and NSE rejects the order ("Order Amount is
+ * less than minimum specified for scheme").
+ */
+export type SchemeBand = {
+  schemeCode: string;
+  isin: string | null;
+  purchaseAllowed: boolean;
+  minPurchase: string | number | null;
+  additionalMinPurchase: string | number | null;
+  maxPurchase: string | number | null;
+};
+
+const money = (v: string | number | null | undefined): number | null => {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** true / false when the scheme master says; null when it gives no limits. */
+export function bandFits(s: SchemeBand, amount: number, additional: boolean): boolean | null {
+  const min = additional ? money(s.additionalMinPurchase) ?? money(s.minPurchase) : money(s.minPurchase);
+  const max = money(s.maxPurchase);
+  if (min == null && max == null) return null;
+  if (min != null && amount < min) return false;
+  if (max != null && amount > max) return false;
+  return true;
+}
+
+const LARGE_BAND = /[-_ ]?L\d+$/i;
+
+/** The code to buy for this amount: the one picked, the same fund's code for this amount, or why neither. */
+export function pickPurchaseScheme<T extends SchemeBand>(
+  chosen: T,
+  siblings: T[],
+  amount: number,
+  additional: boolean
+): { ok: true; scheme: T; switched: boolean } | { ok: false; error: string } {
+  const fits = bandFits(chosen, amount, additional);
+  if (fits === true) return { ok: true, scheme: chosen, switched: false };
+  const others = siblings.filter((x) => x.schemeCode !== chosen.schemeCode && x.purchaseAllowed);
+  if (fits === false) {
+    const better = others
+      .filter((x) => bandFits(x, amount, additional) === true)
+      .sort((a, b) => (money(a.minPurchase) ?? 0) - (money(b.minPurchase) ?? 0))[0];
+    if (better) return { ok: true, scheme: better, switched: true };
+    const min = additional ? money(chosen.additionalMinPurchase) ?? money(chosen.minPurchase) : money(chosen.minPurchase);
+    const max = money(chosen.maxPurchase);
+    const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+    const range = [min != null ? `at least ${inr(min)}` : null, max != null ? `at most ${inr(max)}` : null].filter(Boolean).join(" and ");
+    return { ok: false, error: `NSE takes ${range} in ${chosen.schemeCode}${additional ? " (additional purchase)" : ""}.` };
+  }
+  // No limits in the scheme master: below ₹2 lakh, never the large-amount code when a normal one exists.
+  if (LARGE_BAND.test(chosen.schemeCode) && amount < 200000) {
+    const normal = others.find((x) => !LARGE_BAND.test(x.schemeCode));
+    if (normal) return { ok: true, scheme: normal, switched: true };
+  }
+  return { ok: true, scheme: chosen, switched: false };
+}
+
+export function clientMandatesPayload(clientCode: string) {
+  return { mandate_id: "", client_code: clientCode, from_date: "", to_date: "", memberMandateIds: "" };
+}
+
+/** One MANDATE_STATUS row as an nse_mandates row. The account is kept masked only. */
+export type ImportedMandate = {
+  mandateId: string;
+  memberMandateNo: string;
+  mandateType: "X" | "E";
+  amount: string;
+  accountMasked: string | null;
+  bankName: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  status: "approved" | "rejected" | "cancelled" | "pending";
+  exchangeStatus: string | null;
+  umrn: string | null;
+  remark: string | null;
+};
+
+export function mandateFromReport(row: Record<string, unknown>, clientCode: string): ImportedMandate | null {
+  const mandateId = s(row.mandateId ?? row.mandate_id);
+  if (!mandateId) return null;
+  const code = s(row.clientCode ?? row.client_code);
+  if (code && code.toUpperCase() !== clientCode.toUpperCase()) return null;
+  const amount = Number(s(row.amount).replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const collection = s(row.mandateCollectionType).toUpperCase();
+  const type = s(row.mandateType).toUpperCase();
+  const acct = s(row.bankAccountNumber ?? row.bank_account_number);
+  const exchangeStatus = s(row.status) || null;
+  return {
+    mandateId,
+    // NSE's own member mandate id when it has one; else a key that cannot clash with ours.
+    memberMandateNo: s(row.memberMandateId ?? row.member_mandate_id) || `NSE-${mandateId}`,
+    mandateType: /E-?NACH/.test(collection) ? "E" : type === "E" ? "E" : "X",
+    amount: amount.toFixed(2),
+    accountMasked: acct ? maskAccount(acct) : null,
+    bankName: s(row.bankName) || null,
+    startDate: isoFromNse(row.startDate),
+    endDate: isoFromNse(row.endDate),
+    status: mandateStatusFromReport(exchangeStatus) ?? "pending",
+    exchangeStatus,
+    umrn: s(row.umrnNo ?? row.umrn) || null,
+    remark: s(row.remarks) || null,
+  };
+}
+
 export function clientMasterPayload(q: { pan?: string; clientCode?: string }) {
   return { client_code: q.clientCode ?? "", pan: q.pan ?? "", PAN: q.pan ?? "", from_date: "", to_date: "" };
 }

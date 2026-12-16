@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { candidateFromRow, classifyCandidate, mayLink, resumeFrom, scanWindows } from "@/lib/nse/ucc-link-core";
 import { healthOk, judgeReport, testPan, uatTestRegistration } from "@/lib/nse/health-core";
 import { fatcaPayload, uccPayload, validateUcc } from "@/lib/nse/ucc";
+import { bandFits, clientMandatesPayload, mandateFromReport, pickPurchaseScheme } from "@/lib/nse/payloads";
 import { describeOrder } from "@/lib/nse/events-core";
 import { NSE_RECIPES } from "@/lib/recipes/nse_orders";
 import { ALL_RECIPES } from "@/lib/recipes";
@@ -126,5 +127,61 @@ describe("the UAT test registration", () => {
   });
   it("makes PAN-shaped values", () => {
     for (let i = 0; i < 50; i++) expect(testPan()).toMatch(/^[A-Z]{3}P[A-Z]\d{4}[A-Z]$/);
+  });
+});
+
+describe("a client's existing NSE mandates", () => {
+  // NSE's own MANDATE_STATUS sample row (v1.9.6).
+  const row = {
+    mandateId: "2024012510001", clientCode: "K0281", clientName: "krushanakant desai", memberCode: "70790",
+    bankName: "HDFC BANK", amount: "200000", registrationDate: "25/01/2024", status: "APPROVED",
+    umrnNo: "HDFC7010000088990010", remarks: " ", approvedDate: "27/01/2024", bankAccountNumber: "50100101675862",
+    mandateCollectionType: "ENACH", mandateType: "X", startDate: "25/01/2024", endDate: "31/12/2050", memberMandateId: "11",
+  };
+  it("reads NSE's row, keeping only the last four digits of the account", () => {
+    expect(mandateFromReport(row, "k0281")).toEqual({
+      mandateId: "2024012510001", memberMandateNo: "11", mandateType: "E", amount: "200000.00",
+      accountMasked: "XXXX5862", bankName: "HDFC BANK", startDate: "2024-01-25", endDate: "2050-12-31",
+      status: "approved", exchangeStatus: "APPROVED", umrn: "HDFC7010000088990010", remark: null,
+    });
+  });
+  it("keys a mandate NSE gives no member id by NSE's own id", () => {
+    expect(mandateFromReport({ ...row, memberMandateId: "" }, "K0281")?.memberMandateNo).toBe("NSE-2024012510001");
+  });
+  it("ignores another client's row and rows without an id or amount", () => {
+    expect(mandateFromReport(row, "OTHER")).toBeNull();
+    expect(mandateFromReport({ ...row, mandateId: "" }, "K0281")).toBeNull();
+    expect(mandateFromReport({ ...row, amount: "0" }, "K0281")).toBeNull();
+  });
+  it("asks NSE by client code alone", () => {
+    expect(clientMandatesPayload("K0281")).toEqual({ mandate_id: "", client_code: "K0281", from_date: "", to_date: "", memberMandateIds: "" });
+  });
+});
+
+describe("the NSE scheme code that fits the amount", () => {
+  const normal = { schemeCode: "NIFLX-GR", isin: "INF204K01K15", purchaseAllowed: true, minPurchase: "500", additionalMinPurchase: "100", maxPurchase: "199999.99" };
+  const large = { schemeCode: "NIFLX-GR-L1", isin: "INF204K01K15", purchaseAllowed: true, minPurchase: "200000", additionalMinPurchase: "200000", maxPurchase: "99999999" };
+  it("keeps a code the amount fits", () => {
+    expect(pickPurchaseScheme(normal, [normal, large], 50000, false)).toEqual({ ok: true, scheme: normal, switched: false });
+  });
+  it("moves ₹50,000 picked on the large-amount code to the normal one", () => {
+    expect(pickPurchaseScheme(large, [normal, large], 50000, false)).toEqual({ ok: true, scheme: normal, switched: true });
+  });
+  it("moves ₹5 lakh to the large-amount code", () => {
+    expect(pickPurchaseScheme(normal, [normal, large], 500000, false)).toMatchObject({ ok: true, scheme: large, switched: true });
+  });
+  it("says NSE's limits when no code of the fund fits", () => {
+    const r = pickPurchaseScheme(normal, [normal], 100, false);
+    expect(r).toEqual({ ok: false, error: "NSE takes at least ₹500 and at most ₹1,99,999.99 in NIFLX-GR." });
+  });
+  it("uses the additional-purchase minimum for an additional purchase", () => {
+    expect(bandFits(normal, 100, true)).toBe(true);
+    expect(bandFits(normal, 100, false)).toBe(false);
+  });
+  it("without limits, never sends a small amount to an L1 code", () => {
+    const n = { ...normal, minPurchase: null, additionalMinPurchase: null, maxPurchase: null };
+    const l = { ...large, minPurchase: null, additionalMinPurchase: null, maxPurchase: null };
+    expect(pickPurchaseScheme(l, [n, l], 5000, false)).toMatchObject({ scheme: n, switched: true });
+    expect(pickPurchaseScheme(n, [n, l], 5000, false)).toMatchObject({ scheme: n, switched: false });
   });
 });

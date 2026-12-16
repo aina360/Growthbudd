@@ -37,6 +37,9 @@ import {
   linkProductType,
   mandatePayload,
   mandateStatusFromReport,
+  clientMandatesPayload,
+  pickPurchaseScheme,
+  mandateFromReport,
   maskAccount,
   newMemberRef,
   orderCancelPayload,
@@ -314,12 +317,23 @@ export async function placeOrder(
     if (!client.nseUccCode) return { ok: false as const, error: "Link the client's NSE UCC first.", status: 400 };
     const findScheme = async (code: string) =>
       (await tx.select().from(nseSchemes).where(and(eq(nseSchemes.tenantId, tenantId), eq(nseSchemes.schemeCode, code))).limit(1))[0] ?? null;
-    const scheme = await findScheme(o.schemeCode);
+    let scheme = await findScheme(o.schemeCode);
     const missing = { ok: false as const, error: "That scheme is not in NSE's scheme list for the firm. Refresh the list in Settings → Integrations.", status: 400 };
     if (!scheme) return missing;
     const toScheme = o.kind === "switch" || o.kind === "stp" ? await findScheme(o.toSchemeCode) : null;
     if ((o.kind === "switch" || o.kind === "stp") && !toScheme) return missing;
     if (o.kind === "purchase" && !scheme.purchaseAllowed) return { ok: false as const, error: "NSE does not allow purchases in this scheme.", status: 400 };
+    if (o.kind === "purchase" && o.amount > 0) {
+      // The same fund under its other NSE codes (same ISIN, else same name): the amount picks the code.
+      const siblings = await tx
+        .select()
+        .from(nseSchemes)
+        .where(and(eq(nseSchemes.tenantId, tenantId), scheme.isin ? eq(nseSchemes.isin, scheme.isin) : eq(nseSchemes.schemeName, scheme.schemeName)))
+        .limit(20);
+      const band = pickPurchaseScheme(scheme, siblings, o.amount, o.buySellType === "ADDITIONAL");
+      if (!band.ok) return { ok: false as const, error: band.error, status: 400 };
+      scheme = band.scheme;
+    }
     if ((o.kind === "redemption" || o.kind === "swp") && !scheme.redemptionAllowed) return { ok: false as const, error: "NSE does not allow redemptions in this scheme.", status: 400 };
     if (o.kind === "xsip" && !scheme.sipAllowed) return { ok: false as const, error: "NSE does not allow SIPs in this scheme.", status: 400 };
     if ((o.kind === "switch" || o.kind === "stp") && toScheme && !toScheme.purchaseAllowed) return { ok: false as const, error: "NSE does not allow money into the target scheme.", status: 400 };
@@ -1114,6 +1128,100 @@ export async function syncMandates(tenantId: string, onlyInvestor?: string): Pro
     }
   }, SYS);
   return { ok: true, checked: pre.open.length, changed };
+}
+
+/**
+ * Every mandate NSE holds for this client's UCC — registered in the CRM or
+ * not — onto the client's NSE card, so an existing mandate can carry a SIP.
+ * Known ones are refreshed, new ones added; nothing is ever deleted. The
+ * client record's mandate fields are filled only when it has no active one.
+ */
+export async function importClientMandates(
+  tenantId: string,
+  userId: string | null,
+  investorId: string
+): Promise<{ ok: true; found: number; added: number; updated: number } | Fail> {
+  const pre = await withTenant(tenantId, async (tx) => {
+    const settings = await getNseOrderSettings(tx, tenantId);
+    const [c] = await tx
+      .select({ code: investors.nseUccCode, mandateStatus: investors.mandateStatus })
+      .from(investors)
+      .where(and(eq(investors.id, investorId), eq(investors.tenantId, tenantId)))
+      .limit(1);
+    return { settings, client: c ?? null };
+  }, SYS);
+  if (!pre.settings) return notEnabled;
+  const code = pre.client?.code;
+  if (!code) return { ok: false, error: "The client has no NSE UCC.", status: 400 };
+
+  const r = await nsePost(pre.settings, NSE_PATHS.mandateStatus, clientMandatesPayload(code));
+  if (!r.ok) return { ok: false, error: callError(r), status: 502 };
+  const rep = readReport(r.body);
+  if (!rep.ok) return { ok: false, error: `NSE: ${rep.error}`, status: 502 };
+  const rows = rep.rows.map((row) => mandateFromReport(row, code)).filter((m): m is NonNullable<typeof m> => !!m);
+  if (!rows.length) return { ok: true, found: 0, added: 0, updated: 0 };
+
+  const now = new Date();
+  let added = 0;
+  let updated = 0;
+  await withTenant(tenantId, async (tx) => {
+    for (const m of rows) {
+      // A mandate the CRM registered is matched by NSE's mandate id too, in case NSE drops our member id.
+      const [known] = await tx
+        .select({ id: nseMandates.id })
+        .from(nseMandates)
+        .where(and(eq(nseMandates.tenantId, tenantId), sql`(${nseMandates.mandateId} = ${m.mandateId} OR ${nseMandates.memberMandateNo} = ${m.memberMandateNo})`))
+        .limit(1);
+      const facts = {
+        mandateId: m.mandateId,
+        amount: m.amount,
+        bankName: m.bankName,
+        startDate: m.startDate,
+        endDate: m.endDate,
+        status: m.status,
+        exchangeStatus: m.exchangeStatus,
+        umrn: m.umrn,
+        remark: m.remark,
+        lastSyncedAt: now,
+        updatedAt: now,
+      };
+      if (known) {
+        await tx.update(nseMandates).set({ ...facts, investorId: sql`COALESCE(${nseMandates.investorId}, ${investorId}::uuid)` }).where(eq(nseMandates.id, known.id));
+        updated++;
+      } else {
+        await tx.insert(nseMandates).values({
+          tenantId,
+          investorId,
+          clientCode: code,
+          memberMandateNo: m.memberMandateNo,
+          mandateType: m.mandateType,
+          accountMasked: m.accountMasked,
+          createdBy: userId,
+          ...facts,
+        });
+        added++;
+      }
+    }
+    const best = rows.filter((m) => m.status === "approved").sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+    if (best && pre.client?.mandateStatus !== "active") {
+      await tx
+        .update(investors)
+        .set({ mandateStatus: "active", mandateRefNo: best.umrn ?? best.mandateId, mandateAmount: best.amount })
+        .where(and(eq(investors.id, investorId), eq(investors.tenantId, tenantId)));
+    }
+    if (added) {
+      await recordAudit(tx, {
+        tenantId,
+        actorUserId: userId ?? undefined,
+        actorType: userId ? undefined : "system",
+        action: "nse.mandates_imported",
+        entityType: "investor",
+        entityId: investorId,
+        after: { clientCode: code, added, mandateIds: rows.map((m) => m.mandateId) },
+      });
+    }
+  }, SYS);
+  return { ok: true, found: rows.length, added, updated };
 }
 
 // ─── the worker's runs ──────────────────────────────────────────────────────
