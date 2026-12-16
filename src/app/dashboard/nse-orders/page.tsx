@@ -22,10 +22,10 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 const VIEWS: Array<[string, string]> = [["waiting", "Waiting"], ["problems", "Rejected / invalid"], ["mandates", "Mandates"], ["all", "All orders"]];
 
-const KIND: Record<string, string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP" };
+const KIND: Record<string, string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP", switch: "Switch", stp: "STP", swp: "SWP" };
 
 function statusBadge(kind: string, status: string) {
-  const sip = kind === "xsip";
+  const sip = kind === "xsip" || kind === "stp" || kind === "swp";
   if (status === "placed") return <Badge tone="warning">{sip ? "Client to authorise" : kind === "purchase" ? "Client to authorise & pay" : "Client to authorise"}</Badge>;
   if (status === "accepted") return <Badge tone="success">{sip ? "Active" : "Valid"}</Badge>;
   if (status === "approved") return <Badge tone="success">Approved</Badge>;
@@ -41,6 +41,8 @@ type OrderRow = {
   client_name: string | null;
   client_code: string;
   kind: string;
+  to_scheme_name: string | null;
+  payment_status: string | null;
   scheme_name: string | null;
   amount: string | null;
   units: string | null;
@@ -93,7 +95,7 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
           ? sql`o.status IN ('rejected', 'invalid') AND o.created_at > now() - interval '30 days'`
           : sql`TRUE`;
     const r = await tx.execute(sql`
-      SELECT o.id, o.investor_id, i.name AS client_name, o.client_code, o.kind, o.scheme_name, o.amount::text AS amount,
+      SELECT o.id, o.investor_id, i.name AS client_name, o.client_code, o.kind, o.scheme_name, o.to_scheme_name, o.payment_status, o.amount::text AS amount,
              o.units::text AS units, o.all_units, o.exchange_ref, o.status,
              COALESCE(o.error, o.exchange_remark) AS note,
              COALESCE(o.placed_at, o.created_at) AS at, u.name AS placed_by
@@ -186,13 +188,19 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
                   </td>
                   <td>
                     <span className="font-medium">{KIND[o.kind] ?? o.kind}</span> · {o.scheme_name}
+                    {o.to_scheme_name ? <> → {o.to_scheme_name}</> : null}
                     {o.exchange_ref && <div className="font-mono text-xs text-muted-foreground">#{o.exchange_ref}</div>}
                   </td>
                   <td className="text-right tabular-nums whitespace-nowrap">
                     {o.all_units ? "All units" : o.units ? `${Number(o.units).toLocaleString("en-IN")} units` : formatMoney(o.amount)}
                   </td>
                   <td>
-                    {statusBadge(o.kind, o.status)}
+                    <div className="flex flex-wrap gap-1">
+                      {statusBadge(o.kind, o.status)}
+                      {o.payment_status === "paid" && <Badge tone="success">Paid</Badge>}
+                      {o.payment_status === "failed" && <Badge tone="danger">Payment failed</Badge>}
+                      {(o.payment_status === "requested" || o.payment_status === "pending") && <Badge tone="warning">Payment pending</Badge>}
+                    </div>
                     {o.note && o.status !== "accepted" && <div className="mt-1 text-xs text-muted-foreground">{o.note}</div>}
                   </td>
                   <td>{o.placed_by ?? "—"}</td>

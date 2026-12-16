@@ -16,6 +16,7 @@ import {
   Target,
   TrendingUp,
   Repeat,
+  Shuffle,
   FileSignature,
   Shield,
   UserCog, GraduationCap, School,
@@ -238,6 +239,8 @@ const NAV: NavSection[] = [
         roles: ["owner", "branch_head", "rm", "back_office", "ops"] },
       { href: "/dashboard/fixed-deposits", label: "Fixed Deposits", icon: Landmark,
         roles: ["owner", "branch_head", "rm", "back_office", "ops", "compliance"] },
+      // Orders, SIPs, STPs, SWPs and mandates placed on NSE MF Invest (2026-12-16).
+      { href: "/dashboard/nse-orders", label: "NSE Orders", icon: Shuffle, caps: ["nse.transact"] },
       // Daily brokerage + DMAT accounts — We Care's Zoho "Equity" module (2026-11-20).
       { href: "/dashboard/equity", label: "Equity desk", icon: LineChart, flag: "zohoImport",
         caps: ["reports.business", "reports.manage"] },

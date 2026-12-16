@@ -2,6 +2,7 @@
  * POST /api/nse/mandates/[id] — the client's eNACH authorisation for a mandate.
  *   { action: "link" }   → NSE's link, fetched again
  *   { action: "resend" } → NSE emails / texts it to the client again
+ *   { action: "send", channel } → the link to the client by email / WhatsApp (dispatch())
  * nse.transact + edit rights on the mandate's client.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -14,10 +15,11 @@ import { withTenant } from "@/db/client";
 import { nseMandates } from "@/db/schema/nse";
 import { loadNseClient } from "@/lib/nse/access";
 import { mandateLink, resendAuthorisation } from "@/lib/nse/service";
+import { sendNseLink } from "@/lib/nse/send-link";
 
 export const dynamic = "force-dynamic";
 
-const Body = z.object({ action: z.enum(["link", "resend"]) });
+const Body = z.object({ action: z.enum(["link", "resend", "send"]), channel: z.enum(["email", "whatsapp"]).optional() });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -37,6 +39,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return a.ok ? { ok: true as const, mandateId: m.mandateId } : a;
     });
     if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status });
+    if (parsed.data.action === "send") {
+      const r = await sendNseLink(session.tenantId, session.userId, { kind: "mandate", id }, parsed.data.channel ?? "email");
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status ?? 400 });
+      return NextResponse.json(r);
+    }
     if (parsed.data.action === "link") {
       const r = await mandateLink(session.tenantId, id);
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status ?? 502 });

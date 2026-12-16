@@ -809,11 +809,39 @@ NSE and tick "Orders". The same keys serve the KYC check
 orders on). Protocol: NSE's v1.9.6 PDF. Code: `lib/nse/payloads.ts` (pure,
 tested in `tests/nse-payloads.test.ts`), `lib/nse/service.ts` (every NSE call),
 tables `nse_schemes` / `nse_mandates` / `nse_orders` (migration 0354), the
-client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`.
+client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
+(sidebar Business → NSE Orders, `nse.transact`).
 
 - **The client's NSE UCC is `investors.nse_ucc_code`**, linked by finding it
   on NSE's client master by PAN (the PAN must match). `nse_can_code` is the MFU
-  CAN — a different thing. UCC registration itself (183 columns) is not built.
+  CAN — a different thing.
+- **Registering a new client on NSE** ("Register on NSE", `UccRegisterDialog`,
+  `lib/nse/ucc.ts`, table `nse_ucc_registrations`, migration 0356): the form
+  opens filled from the client master and every coded field is a dropdown.
+  CLIENTCOMMON183 sends the 179 keys of NSE's own sample. The full bank
+  account is typed once and stored masked (`redactUccPayload`). Success links
+  the code, files FATCA for an individual / minor / NRI (an entity files on
+  NSE's portal) and fetches the CL_ACT activation link. The code lists (tax
+  status, occupation, STATE, relations, declarations) are the exchanges'
+  common UCC masters — NSE's PDF does not print them.
+- **Orders**: purchase, redemption and switch (transaction/NORMAL, /SWITCH —
+  a switch's ref is its switch-out number); XSIP, STP and SWP registrations.
+  An SWP's pay-out account is read from NSE, never typed. STP/SWP status
+  comes from their registration reports; cancel via STP_CAN / SWP_CAN.
+- **Payment** (`payForOrder`): UPI collect, net-banking link, mandate debit,
+  or NEFT/RTGS/cheque already made. The bank is read from NSE. NSE's callback
+  hits `/api/webhooks/nse-payment/<token>` (the order's random token); the
+  body is never trusted — it only triggers `checkPayment`, which asks NSE.
+  The 30-minute sync follows open payments through order_lifecycle.
+- **When NSE accepts an order** (`lib/nse/follow-through.ts`, in the sync's
+  transaction, each step in a savepoint): a DRAFT Business Entry is created
+  once (`business_entry_id`, `entryDraftFor`), and a purchase / SIP moves the
+  client's open MF opportunity from "Transaction" to Operations' review via
+  `runStepAction("order_placed")` — never to Won, which waits for the RTA.
+- **Sending a link to the client** (`lib/nse/send-link.ts`) goes through
+  `dispatch()`: email with the `nse_authorise` starter template, WhatsApp
+  with an approved template mentioning NSE / authorise, else free text plus a
+  wa.me fallback. NSE's own "resend" is still there.
 - **An NSE call never runs inside a DB transaction.** The row is written
   `submitting` with a 20-character `member_unique_id` first, then the answer
   is recorded. A lost answer (network, 5xx, unreadable) is `unknown` and the
@@ -829,8 +857,10 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`.
   sets the client's `mandate_status` active with the UMRN.
 - **Unverified until the first live call**: the PBKDF2 / AES constants of
   NSE's encrypted password, the scheme-master column names
-  (`parseSchemeMaster` matches by header words) and the XSIP report's status
-  words.
+  (`parseSchemeMaster` matches by header words), the XSIP / STP / SWP report
+  status words, the UCC and FATCA code values and state codes, the switch's
+  GET_LINK id and the SWP amount key (NSE's sample spells it
+  `installmenamount`; both are sent).
 
 ## Fresh KYC — Online or Physical KYC
 

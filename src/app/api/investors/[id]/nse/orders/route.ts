@@ -1,6 +1,6 @@
 /**
- * POST /api/investors/[id]/nse/orders — place a purchase or redemption, or
- * register an XSIP, on NSE MF Invest for this client. nse.transact + edit
+ * POST /api/investors/[id]/nse/orders — place a purchase, redemption or
+ * switch, or register an XSIP, STP or SWP, on NSE MF Invest for this client. nse.transact + edit
  * rights on the client, and the firm must have switched NSE orders on.
  * Answers with the order row (status placed / rejected / unknown) and, when
  * NSE gives one, the client's authorisation link.
@@ -13,12 +13,23 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { withTenant } from "@/db/client";
 import { loadNseClient } from "@/lib/nse/access";
 import { placeOrder } from "@/lib/nse/service";
-import { XSIP_FREQUENCIES } from "@/lib/nse/payloads";
+import { PLAN_FREQUENCIES, XSIP_FREQUENCIES } from "@/lib/nse/payloads";
 
 export const dynamic = "force-dynamic";
 
 const money = z.coerce.number().positive().max(1e10);
 const euin = z.string().trim().regex(/^(E\d{6})?$/i, "EUIN is E followed by 6 digits").nullable().optional();
+
+const plan = {
+  frequency: z.enum(PLAN_FREQUENCIES),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  installments: z.coerce.number().int().min(1).max(1200),
+  amount: money.nullable().optional(),
+  units: z.coerce.number().positive().max(1e10).nullable().optional(),
+  firstOrderToday: z.boolean().default(false),
+  folioNo: z.string().trim().max(20).nullable().optional(),
+  euin,
+};
 
 const Body = z.discriminatedUnion("kind", [
   z.object({
@@ -49,6 +60,29 @@ const Body = z.discriminatedUnion("kind", [
     firstOrderToday: z.boolean().default(false),
     folioNo: z.string().trim().max(20).nullable().optional(),
     euin,
+  }),
+  z.object({
+    kind: z.literal("switch"),
+    schemeCode: z.string().trim().min(1).max(30),
+    toSchemeCode: z.string().trim().min(1).max(30),
+    buySellType: z.enum(["FRESH", "ADDITIONAL"]),
+    amount: money.nullable().optional(),
+    units: z.coerce.number().positive().max(1e10).nullable().optional(),
+    allUnits: z.boolean().optional(),
+    folioNo: z.string().trim().max(20).nullable().optional(),
+    euin,
+  }),
+  z.object({
+    kind: z.literal("stp"),
+    schemeCode: z.string().trim().min(1).max(30),
+    toSchemeCode: z.string().trim().min(1).max(30),
+    buySellType: z.enum(["FRESH", "ADDITIONAL"]),
+    ...plan,
+  }),
+  z.object({
+    kind: z.literal("swp"),
+    schemeCode: z.string().trim().min(1).max(30),
+    ...plan,
   }),
 ]);
 

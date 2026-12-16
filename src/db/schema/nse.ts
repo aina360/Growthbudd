@@ -4,7 +4,9 @@
  *
  *   nse_schemes   NSE's scheme master for the firm (its own AMC mapping)
  *   nse_mandates  NACH / eNACH mandates registered on NSE for a client
- *   nse_orders    purchase / redemption orders and XSIP registrations
+ *   nse_orders    purchase / redemption / switch orders and XSIP / STP / SWP
+ *                 registrations, with the payment and the business-entry draft
+ *   nse_ucc_registrations  registering a client on NSE (0356)
  */
 
 import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -72,10 +74,12 @@ export const nseMandates = pgTable(
   })
 );
 
-export const NSE_ORDER_KINDS = ["purchase", "redemption", "xsip"] as const;
+export const NSE_ORDER_KINDS = ["purchase", "redemption", "xsip", "switch", "stp", "swp"] as const;
 export type NseOrderKind = (typeof NSE_ORDER_KINDS)[number];
 export const NSE_ORDER_STATUSES = ["submitting", "unknown", "rejected", "placed", "accepted", "invalid", "cancelled"] as const;
 export type NseOrderStatus = (typeof NSE_ORDER_STATUSES)[number];
+export const NSE_PAYMENT_STATUSES = ["requested", "pending", "paid", "failed"] as const;
+export type NsePaymentStatus = (typeof NSE_PAYMENT_STATUSES)[number];
 
 export const nseOrders = pgTable(
   "nse_orders",
@@ -88,6 +92,9 @@ export const nseOrders = pgTable(
     schemeCode: text("scheme_code"),
     schemeName: text("scheme_name"),
     amcCode: text("amc_code"),
+    /** Switch / STP: the scheme moved into. */
+    toSchemeCode: text("to_scheme_code"),
+    toSchemeName: text("to_scheme_name"),
     buySellType: text("buy_sell_type"),
     amount: numeric("amount", { precision: 18, scale: 2 }),
     units: numeric("units", { precision: 18, scale: 3 }),
@@ -107,6 +114,16 @@ export const nseOrders = pgTable(
     exchangeRemark: text("exchange_remark"),
     error: text("error"),
     authLink: text("auth_link"),
+    linkSentAt: timestamp("link_sent_at", { withTimezone: true }),
+    paymentMode: text("payment_mode"),
+    paymentStatus: text("payment_status", { enum: NSE_PAYMENT_STATUSES }),
+    paymentRef: text("payment_ref"),
+    paymentLink: text("payment_link"),
+    paymentRemark: text("payment_remark"),
+    paymentRequestedAt: timestamp("payment_requested_at", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paymentToken: text("payment_token"),
+    businessEntryId: uuid("business_entry_id"),
     request: jsonb("request"),
     response: jsonb("response"),
     placedBy: uuid("placed_by").references(() => users.id, { onDelete: "set null" }),
@@ -117,5 +134,31 @@ export const nseOrders = pgTable(
   (t) => ({
     memberUidIdx: uniqueIndex("nse_orders_member_uid_idx").on(t.tenantId, t.memberUniqueId),
     investorIdx: index("nse_orders_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
+  })
+);
+
+export const NSE_UCC_REG_STATUSES = ["submitting", "unknown", "failed", "registered"] as const;
+
+export const nseUccRegistrations = pgTable(
+  "nse_ucc_registrations",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    investorId: uuid("investor_id").references(() => investors.id, { onDelete: "set null" }),
+    clientCode: text("client_code").notNull(),
+    status: text("status", { enum: NSE_UCC_REG_STATUSES }).notNull().default("submitting"),
+    remark: text("remark"),
+    fatcaStatus: text("fatca_status", { enum: ["not_sent", "failed", "filed"] }),
+    fatcaRemark: text("fatca_remark"),
+    authLink: text("auth_link"),
+    /** Account numbers masked before storing. */
+    request: jsonb("request"),
+    response: jsonb("response"),
+    fatcaResponse: jsonb("fatca_response"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => ({
+    investorIdx: index("nse_ucc_registrations_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
   })
 );

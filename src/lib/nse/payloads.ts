@@ -11,6 +11,18 @@ import crypto from "crypto";
 
 export const NSE_PATHS = {
   order: "/nsemfdesk/api/v2/transaction/NORMAL",
+  switch: "/nsemfdesk/api/v2/transaction/SWITCH",
+  stp: "/nsemfdesk/api/v2/registration/product/STP",
+  swp: "/nsemfdesk/api/v2/registration/product/SWP",
+  stpCancel: "/nsemfdesk/api/v2/cancellation/STP_CAN",
+  swpCancel: "/nsemfdesk/api/v2/cancellation/SWP_CAN",
+  stpReport: "/nsemfdesk/api/v2/reports/STP_REG_REPORT",
+  swpReport: "/nsemfdesk/api/v2/reports/SWP_REG_REPORT",
+  payment: "/nsemfdesk/api/v2/payments/purchase_payment",
+  upiStatus: "/nsemfdesk/api/v2/payments/upi_status_check",
+  orderLifecycle: "/nsemfdesk/api/v2/reports/order_lifecycle",
+  uccRegister: "/nsemfdesk/api/v2/registration/CLIENTCOMMON183",
+  fatca: "/nsemfdesk/api/v2/registration/FATCA",
   xsip: "/nsemfdesk/api/v2/registration/product/XSIP",
   xsipReport: "/nsemfdesk/api/v2/reports/XSIP_REG_REPORT",
   orderCancel: "/nsemfdesk/api/v2/cancellation/ORDER_CAN",
@@ -73,7 +85,7 @@ const ALNUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
  * Our reference for one request — 20 characters (NSE's limit), unique per
  * firm. "A" + a kind letter + 18 random characters.
  */
-export function newMemberRef(kind: "P" | "R" | "X" | "M"): string {
+export function newMemberRef(kind: "P" | "R" | "X" | "M" | "S" | "T" | "W"): string {
   const bytes = crypto.randomBytes(18);
   let s = "";
   for (const b of bytes) s += ALNUM[b % ALNUM.length];
@@ -313,8 +325,350 @@ export function xsipCancelPayload(clientCode: string, regNo: string, reasonCode:
 }
 
 /** GET_LINK / RESEND_COMM product type for what we placed. */
-export function linkProductType(kind: "purchase" | "redemption" | "xsip" | "mandate"): string {
-  return kind === "purchase" ? "PUR" : kind === "redemption" ? "RED" : kind === "xsip" ? "XSIP_REG" : "MANDATE_AUTH";
+export function linkProductType(kind: "purchase" | "redemption" | "xsip" | "switch" | "stp" | "swp" | "mandate" | "ucc"): string {
+  switch (kind) {
+    case "purchase":
+      return "PUR";
+    case "redemption":
+      return "RED";
+    case "xsip":
+      return "XSIP_REG";
+    case "switch":
+      return "SWH_REG";
+    case "stp":
+      return "STP_REG";
+    case "swp":
+      return "SWP_REG";
+    case "ucc":
+      return "CL_ACT";
+    default:
+      return "MANDATE_AUTH";
+  }
+}
+
+// ─── switch ─────────────────────────────────────────────────────────────────
+
+export type SwitchInput = {
+  clientCode: string;
+  fromSchemeCode: string;
+  toSchemeCode: string;
+  buySellType: "FRESH" | "ADDITIONAL";
+  amount?: number | null;
+  units?: number | null;
+  allUnits?: boolean;
+  folioNo?: string | null;
+  dematPhysical: DematPhysical;
+  euin: string | null;
+  subBrokerArn: string | null;
+  subBrokerCode: string | null;
+  memberUniqueId: string;
+  mobile?: string | null;
+  email?: string | null;
+};
+
+export function validateSwitch(x: SwitchInput): string[] {
+  const e: string[] = [];
+  if (!x.clientCode) e.push("The client has no NSE UCC.");
+  if (!x.fromSchemeCode || !x.toSchemeCode) e.push("Pick both schemes.");
+  if (x.fromSchemeCode && x.fromSchemeCode === x.toSchemeCode) e.push("Switch into a different scheme.");
+  if (x.euin && !EUIN_RE.test(x.euin)) e.push("EUIN must be E followed by 6 digits.");
+  if (x.dematPhysical === "P" && !x.folioNo) e.push("A switch needs the folio number.");
+  const ways = [x.allUnits ? 1 : 0, x.units && x.units > 0 ? 1 : 0, x.amount && x.amount > 0 ? 1 : 0].reduce((a, b) => a + b, 0);
+  if (ways !== 1) e.push("Switch either all units, a number of units, or an amount.");
+  if (x.dematPhysical !== "P" && x.amount && x.amount > 0) e.push("A demat switch is by units.");
+  if (x.dematPhysical !== "P" && x.allUnits) e.push("A demat switch cannot be all units.");
+  return e;
+}
+
+export function switchPayload(x: SwitchInput) {
+  const units = !x.allUnits && x.units && x.units > 0 ? x.units : null;
+  const amount = x.allUnits || units ? null : x.amount && x.amount > 0 ? x.amount : null;
+  return {
+    transaction_details: [
+      {
+        order_ref_number: "",
+        from_scheme_code: x.fromSchemeCode,
+        to_scheme_code: x.toSchemeCode,
+        buy_sell_type: x.buySellType,
+        client_code: x.clientCode,
+        demat_physical: x.dematPhysical,
+        amount: amount != null ? amt(amount) : "",
+        units: units != null ? units.toFixed(3) : "",
+        all_units: x.allUnits ? "Y" : "N",
+        folio_no: x.folioNo ?? "",
+        remarks: "Placed from Aina CRM",
+        kyc_flag: "Y",
+        sub_broker_code: x.subBrokerCode ?? "",
+        euin_number: x.euin ?? "",
+        euin_declaration: x.euin ? "Y" : "N",
+        sub_broker_arn: x.subBrokerArn ?? "",
+        mobile_no: x.mobile ?? "",
+        email: x.email ?? "",
+        filler1: "",
+        filler2: "",
+        filler3: "",
+        member_unique_id: x.memberUniqueId,
+      },
+    ],
+  };
+}
+
+/** SWITCH answer: trxn_so_order_id (switch-out, our reference) + trxn_si_order_id. */
+export function readSwitchAnswer(body: unknown): (NseAnswer & { inRef: string | null }) | null {
+  const r = firstRecord(body);
+  if (!r) return null;
+  const status = s(r.trxn_status).toUpperCase() || null;
+  return {
+    success: status === "TRXN SUCCESS",
+    ref: s(r.trxn_so_order_id) || s(r.trxn_order_id) || null,
+    inRef: s(r.trxn_si_order_id) || null,
+    remark: s(r.trxn_remark) || null,
+    status,
+  };
+}
+
+// ─── STP / SWP registration ─────────────────────────────────────────────────
+
+export const PLAN_FREQUENCIES = ["MONTHLY", "WEEKLY", "FORTNIGHTLY", "QUARTERLY", "SEMI-ANNUAL", "ANNUAL"] as const;
+export type PlanFrequency = (typeof PLAN_FREQUENCIES)[number];
+
+type PlanCommon = {
+  clientCode: string;
+  folioNo?: string | null;
+  /** ISO date; today or later. */
+  startDate: string;
+  frequency: PlanFrequency;
+  installments: number;
+  /** Physical: an amount or units; demat: units only. */
+  amount?: number | null;
+  units?: number | null;
+  firstOrderToday: boolean;
+  dematPhysical: DematPhysical;
+  euin: string | null;
+  subBrokerArn: string | null;
+  subBrokerCode: string | null;
+  memberUniqueId: string;
+  mobile?: string | null;
+  email?: string | null;
+};
+
+export type StpInput = PlanCommon & { fromSchemeCode: string; toSchemeCode: string; buySellType: "FRESH" | "ADDITIONAL" };
+export type SwpInput = PlanCommon & { schemeCode: string; accountNo: string };
+
+function validatePlan(p: PlanCommon, todayIso: string, what: string): string[] {
+  const e: string[] = [];
+  if (!p.clientCode) e.push("The client has no NSE UCC.");
+  if (p.dematPhysical === "P" && !p.folioNo) e.push(`An ${what} needs the folio number.`);
+  if (!PLAN_FREQUENCIES.includes(p.frequency)) e.push("Pick a frequency.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.startDate)) e.push("Pick the start date.");
+  else if (p.startDate < todayIso) e.push("The start date cannot be in the past.");
+  if (!Number.isInteger(p.installments) || p.installments < 1 || p.installments > 1200) e.push("Enter the number of instalments.");
+  const hasAmount = !!(p.amount && p.amount > 0);
+  const hasUnits = !!(p.units && p.units > 0);
+  if (p.dematPhysical === "P" ? hasAmount === hasUnits : !hasUnits || hasAmount) {
+    e.push(p.dematPhysical === "P" ? "Enter either an amount or units per instalment." : "A demat plan is by units per instalment.");
+  }
+  if (p.euin && !EUIN_RE.test(p.euin)) e.push("EUIN must be E followed by 6 digits.");
+  if (p.dematPhysical === "P" && !p.mobile && !p.email) e.push("The client needs a mobile number or an email address on file.");
+  return e;
+}
+
+export function validateStp(x: StpInput, todayIso: string): string[] {
+  const e = validatePlan(x, todayIso, "STP");
+  if (!x.fromSchemeCode || !x.toSchemeCode) e.unshift("Pick both schemes.");
+  else if (x.fromSchemeCode === x.toSchemeCode) e.unshift("Transfer into a different scheme.");
+  return e;
+}
+
+export function validateSwp(x: SwpInput, todayIso: string): string[] {
+  const e = validatePlan(x, todayIso, "SWP");
+  if (!x.schemeCode) e.unshift("Pick a scheme.");
+  if (!x.accountNo) e.push("The client has no bank account on NSE to pay the withdrawals into.");
+  return e;
+}
+
+const planUnits = (p: PlanCommon) => (p.units && p.units > 0 ? p.units.toFixed(3) : "");
+const planAmount = (p: PlanCommon) => (p.dematPhysical === "P" && p.amount && p.amount > 0 ? amt(p.amount) : "");
+
+export function stpPayload(x: StpInput) {
+  return {
+    reg_data: [
+      {
+        client_code: x.clientCode,
+        from_scheme_code: x.fromSchemeCode,
+        to_scheme_code: x.toSchemeCode,
+        buy_sell_type: x.buySellType,
+        transaction_mode: x.dematPhysical === "P" ? "P" : "D",
+        folio_no: x.folioNo ?? "",
+        internal_ref_number: "",
+        start_date: dmy(x.startDate),
+        frequency_type: x.frequency,
+        no_of_transfers: String(x.installments),
+        to_date: "",
+        installment_amount: planAmount(x),
+        installment_units: planUnits(x),
+        first_order_today: x.firstOrderToday ? "Y" : "N",
+        sub_broker_code: x.subBrokerCode ?? "",
+        euin_declaration: x.euin ? "Y" : "N",
+        euin_number: x.euin ?? "",
+        remarks: "",
+        // The table calls it sub_broker_arn, NSE's sample sub_broker_arn_code.
+        sub_broker_arn: x.subBrokerArn ?? "",
+        sub_broker_arn_code: x.subBrokerArn ?? "",
+        mobile: x.mobile ?? "",
+        email: x.email ?? "",
+        member_unique_id: x.memberUniqueId,
+      },
+    ],
+  };
+}
+
+export function swpPayload(x: SwpInput) {
+  const amount = planAmount(x);
+  return {
+    reg_data: [
+      {
+        client_code: x.clientCode,
+        scheme_code: x.schemeCode,
+        trans_mode: x.dematPhysical === "P" ? "P" : "D",
+        folio_no: x.folioNo ?? "",
+        internal_ref_no: "",
+        start_date: dmy(x.startDate),
+        frequency_type: x.frequency,
+        no_of_withdrawals: String(x.installments),
+        end_date: "",
+        installment_amount: amount,
+        // NSE's sample spells it this way; the table does not.
+        installmenamount: amount,
+        installment_units: planUnits(x),
+        first_order_today: x.firstOrderToday ? "Y" : "N",
+        sub_broker_code: x.subBrokerCode ?? "",
+        euin_declaration: x.euin ? "Y" : "N",
+        euin_number: x.euin ?? "",
+        remarks: "",
+        sub_broker_arn: x.subBrokerArn ?? "",
+        mobile: x.mobile ?? "",
+        email: x.email ?? "",
+        account_no: x.accountNo,
+        member_unique_id: x.memberUniqueId,
+      },
+    ],
+  };
+}
+
+export function planCancelPayload(kind: "stp" | "swp", clientCode: string, regNo: string, remarks: string) {
+  const key = kind === "stp" ? "stp_reg_no" : "swp_reg_no";
+  return { can_data: [{ client_code: clientCode, [key]: regNo, remarks: (remarks || "Cancelled from Aina CRM").slice(0, 100) }] };
+}
+
+/** STP / SWP registration report by registration numbers, else by our references. */
+export function planReportPayload(kind: "stp" | "swp", regIds: string[], memberIds: string[], fromIso: string, toIso: string) {
+  const idKey = kind === "stp" ? "stp_reg_id" : "swp_reg_id";
+  return regIds.length
+    ? { [idKey]: regIds.join(","), client_code: "", from_date: "", to_date: "", member_unique_ids: "" }
+    : { [idKey]: "", client_code: "", from_date: dmyDash(fromIso), to_date: dmyDash(toIso), member_unique_ids: memberIds.join(",") };
+}
+
+/** The registration number in an STP / SWP report row. */
+export function planReportRef(kind: "stp" | "swp", row: Record<string, unknown>): string {
+  return s(row[kind === "stp" ? "stp_registration_no" : "swp_registration_no"]);
+}
+
+// ─── payment for purchase orders ────────────────────────────────────────────
+
+export const PAYMENT_MODES = ["UPI", "NETBANKING", "MANDATE", "NEFT", "RTGS", "CHEQUE"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+export type PaymentInput = {
+  mode: PaymentMode;
+  clientCode: string;
+  orderIds: string[];
+  mandateId?: string | null;
+  accountNo?: string | null;
+  ifsc?: string | null;
+  vpa?: string | null;
+  utr?: string | null;
+  chequeNo?: string | null;
+  /** ISO date. */
+  chequeDate?: string | null;
+  callbackUrl?: string | null;
+};
+
+const VPA_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
+
+export function validatePayment(p: PaymentInput, todayIso: string): string[] {
+  const e: string[] = [];
+  if (!p.clientCode) e.push("The client has no NSE UCC.");
+  if (!p.orderIds.length) e.push("Pick an order to pay for.");
+  if (p.orderIds.length > 50) e.push("NSE takes at most 50 orders in one payment.");
+  const needsBank = p.mode === "UPI" || p.mode === "NETBANKING" || p.mode === "CHEQUE";
+  if (needsBank && (!p.accountNo || !p.ifsc)) e.push("Pick the client's bank account.");
+  if (p.mode === "MANDATE" && !p.mandateId) e.push("Pick an approved mandate.");
+  if (p.mode === "UPI" && !VPA_RE.test((p.vpa ?? "").trim())) e.push("Enter the client's UPI ID (name@bank).");
+  if ((p.mode === "NEFT" || p.mode === "RTGS") && !/^[A-Za-z0-9]{6,30}$/.test((p.utr ?? "").trim())) e.push("Enter the UTR number of the transfer.");
+  if (p.mode === "CHEQUE") {
+    if (!/^\d{6,7}$/.test((p.chequeNo ?? "").trim())) e.push("Enter the cheque number.");
+    const d = p.chequeDate ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) e.push("Pick the cheque date.");
+    else if (d < addDaysIso(todayIso, -90) || d > addDaysIso(todayIso, 3)) e.push("NSE takes a cheque dated within the last 90 days or the next 3.");
+  }
+  return e;
+}
+
+export function paymentPayload(p: PaymentInput): Record<string, string> {
+  const body: Record<string, string> = {
+    payment_mode: p.mode,
+    client_code: p.clientCode,
+    order_ids: p.orderIds.join(","),
+  };
+  if (p.mode === "MANDATE") body.mandate_id = p.mandateId ?? "";
+  if (p.mode === "UPI" || p.mode === "NETBANKING" || p.mode === "CHEQUE") {
+    body.bank_account_no = (p.accountNo ?? "").replace(/\s+/g, "");
+    body.ifsc = (p.ifsc ?? "").toUpperCase();
+  }
+  if (p.mode === "UPI") body.vpa = (p.vpa ?? "").trim();
+  if (p.mode === "NEFT" || p.mode === "RTGS") body.neft_rtgs_utr_no = (p.utr ?? "").trim();
+  if (p.mode === "CHEQUE") {
+    body.cheque_no = (p.chequeNo ?? "").trim();
+    body.cheque_date = dmy(p.chequeDate ?? "");
+  }
+  if ((p.mode === "UPI" || p.mode === "NETBANKING") && p.callbackUrl) body.callback_url = p.callbackUrl;
+  return body;
+}
+
+export function readPaymentAnswer(body: unknown): { success: boolean; link: string | null; remark: string | null; ref: string | null } | null {
+  if (!body || typeof body !== "object") return null;
+  const o = body as Record<string, unknown>;
+  const st = s(o.status).toLowerCase();
+  if (!st) return null;
+  return {
+    success: st === "success",
+    link: s(o.short_url) || null,
+    remark: s(o.remark) || null,
+    ref: s(o.nse_upi_ref_no) || s(o.nse_nb_ref_no) || s(o.basket_id) || null,
+  };
+}
+
+/** A payment status word (UPI check, net-banking callback, order lifecycle) → ours; null = not known yet. */
+export function paymentStatusFrom(v: unknown): "paid" | "failed" | "pending" | null {
+  const x = s(v).toUpperCase();
+  if (!x) return null;
+  if (x === "SUCCESS" || x === "CAPTURED" || x === "PAID") return "paid";
+  if (/FAIL|EXPIRED|REJECT|REFUND/.test(x)) return "failed";
+  if (/PENDING|CREATED|AUTHORI[SZ]ED|INITIATED/.test(x)) return "pending";
+  return null;
+}
+
+/** order_lifecycle by order numbers (purchase orders). */
+export function lifecyclePayload(orderIds: string[], todayIso: string) {
+  return {
+    from_date: dmyDash(addDaysIso(todayIso, -6)),
+    to_date: dmyDash(todayIso),
+    Product_type: "PUR",
+    product_type: "PUR",
+    product_id: orderIds.join(","),
+    client_code: "",
+  };
 }
 
 // ─── answers ────────────────────────────────────────────────────────────────
