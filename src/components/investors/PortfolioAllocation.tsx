@@ -45,7 +45,7 @@ export function PortfolioAllocation({
   hideGaps = false,
 }: {
   /**
-   * We Care (flag clientPageTidy): a record gap is not a result — AMCs with
+   * The client page (Design B): a record gap is not a result — AMCs with
    * no value are left out, the asset-class side is dropped when no scheme
    * carries a class, and the card is not shown when nothing real is left.
    */

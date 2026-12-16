@@ -23,6 +23,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, MessageCircle, Send, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { ROUND_BUTTON } from "@/components/ui/round-button-class";
 import { SelectField } from "@/components/ui/SelectField";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { notify } from "@/components/ui/Toast";
@@ -53,7 +54,10 @@ export function SendTemplateButtons({
   name,
   email,
   phone,
+  iconOnly = false,
 }: {
+  /** Round icon buttons (the client page's profile card); the label is the accessible name. */
+  iconOnly?: boolean;
   type: "investor" | "lead";
   id: string;
   name: string;
@@ -63,8 +67,21 @@ export function SendTemplateButtons({
   const [channel, setChannel] = useState<Channel | null>(null);
   return (
     <>
-      <Button icon={<Mail className="size-4" />} onClick={() => setChannel("email")}>Send mail</Button>
-      <Button icon={<MessageCircle className="size-4" />} onClick={() => setChannel("whatsapp")}>Send WhatsApp</Button>
+      {iconOnly ? (
+        <>
+          <button type="button" className={ROUND_BUTTON} aria-label="Send WhatsApp" title="Send WhatsApp" onClick={() => setChannel("whatsapp")}>
+            <MessageCircle className="size-4" aria-hidden />
+          </button>
+          <button type="button" className={ROUND_BUTTON} aria-label="Send mail" title="Send mail" onClick={() => setChannel("email")}>
+            <Mail className="size-4" aria-hidden />
+          </button>
+        </>
+      ) : (
+        <>
+          <Button icon={<Mail className="size-4" />} onClick={() => setChannel("email")}>Send mail</Button>
+          <Button icon={<MessageCircle className="size-4" />} onClick={() => setChannel("whatsapp")}>Send WhatsApp</Button>
+        </>
+      )}
       {channel && (
         <SendDialog
           channel={channel}

@@ -1,6 +1,6 @@
 /**
  * The viewer's arrangement of the client page's related lists ("Arrange" on
- * the side list, We Care): their own order, and lists they have hidden. Kept
+ * the side list): their own order, and lists they have hidden. Kept
  * in this browser per person (useRelatedArrangement, ClientRelatedList).
  * Plain module so the side list, the cards and tests share one rule.
  */

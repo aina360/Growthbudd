@@ -107,7 +107,7 @@ export function BlueprintStageBar({
   onConvertClick,
   quiet = false,
 }: {
-  /** We Care's client page (flag clientPageTidy): no Owner chip, stage description or Tip line. */
+  /** The client page (Design B): no Owner chip, stage description or Tip line. */
   quiet?: boolean;
   leadId: string;
   phase?: "lead" | "client";

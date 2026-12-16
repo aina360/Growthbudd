@@ -29,7 +29,7 @@ export function CrossSellCard({
   investorId: string;
   initial: CrossSellMap | null;
   /**
-   * We Care (flag clientPageTidy): each product is a row of one-click chips
+   * The client page (Design B): each product is a row of one-click chips
    * that saves at once, instead of nine dropdowns and a Save button. Clicking
    * the chosen chip again clears it.
    */

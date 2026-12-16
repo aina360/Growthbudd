@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Related List on the client page (We Care; flag clientRelatedList) — every
+ * Related List on the client page (every firm since Design B) — every
  * kind of record about the client with its count, Zoho style. A line links
  * to its folding card (`#rp-<key>`, ClientRelatedPanels), which opens and
  * scrolls into view; InvestorDetailTabs switches to the Overview tab first.
@@ -11,7 +11,7 @@
  * highlighted while scrolling, and "Arrange" — reorder or hide lists, kept
  * per person in this browser and applied to the cards too.
  *
- * From `lg` it is a sticky column beside the tabs; below that, one
+ * From `xl` it is a sticky column under the profile; below that, one
  * "Related list" button that folds the same lines open.
  */
 import { useEffect, useMemo, useState } from "react";
@@ -247,7 +247,7 @@ export function ClientRelatedList({ items, userId }: { items: RelatedItem[]; use
       <style>{`.rl-flash{animation:rl-flash 1.8s ease}@keyframes rl-flash{0%,60%{box-shadow:0 0 0 3px hsl(var(--primary)/.45)}100%{box-shadow:0 0 0 3px hsl(var(--primary)/0)}}`}</style>
 
       {/* Phone and tablet: one button that folds the list open. */}
-      <div className="lg:hidden card-surface">
+      <div className="xl:hidden card-surface">
         <button
           type="button"
           aria-expanded={open}
@@ -270,8 +270,8 @@ export function ClientRelatedList({ items, userId }: { items: RelatedItem[]; use
       {/* Desktop: a column that stays in view while the page scrolls. */}
       <nav
         aria-label="Related list"
-        className="hidden lg:block sticky top-20 overflow-y-auto card-surface px-2 py-3"
-        style={{ maxHeight: "calc(100vh - 6rem)" }}
+        className="hidden xl:block sticky top-32 overflow-y-auto card-surface px-2 py-3"
+        style={{ maxHeight: "calc(100vh - 9rem)" }}
       >
         {header}
         {body ?? <Lines items={shown} active={active} />}

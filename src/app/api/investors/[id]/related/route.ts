@@ -1,6 +1,6 @@
 /**
- * The rows behind the client page's related-list cards (We Care; flag
- * clientRelatedList — design B1, 2026-12-16).
+ * The rows behind the client page's related-list cards (every firm since
+ * Design B, 2026-12-16).
  *
  *   GET /api/investors/:id/related?list=<key>&offset=0&limit=5   one list's rows
  *   GET /api/investors/:id/related?previews=<key>,<key>           each card's one-line preview
@@ -17,7 +17,6 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { handleApiError } from "@/lib/api/error-handler";
 import { loadViewableInvestor } from "@/lib/investors/access";
-import { CLIENT_RELATED_LIST_FLAG } from "@/lib/investors/related-counts";
 import {
   isRelatedListKey,
   loadRelatedPreviews,
@@ -36,9 +35,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const session = await requireSession();
     const license = await loadTenantLicense(session.tenantId, session.roles);
-    if (license.featureFlags?.[CLIENT_RELATED_LIST_FLAG] !== true) {
-      return NextResponse.json({ error: "Not available" }, { status: 404 });
-    }
     const showAum = isFieldAllowed(license, "investor", "aum");
     const hidden = new Set<RelatedListKey>();
     if (!(isFieldAllowed(license, "investor", "risk_profile") || isFieldAllowed(license, "investor", "risk"))) hidden.add("risk_profiles");

@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Related lists as folding cards on the client page (We Care; flag
- * clientRelatedList — design B1, chosen 2026-12-16).
+ * Related lists as folding cards on the client page (every firm since
+ * Design B, 2026-12-16; cards are design B1).
  *
  * One card per kind of record about the client. Closed, a card still says
  * something useful — the count, a red "late" marker where work is overdue,
@@ -168,7 +168,7 @@ export function ClientRelatedPanels({ investorId, userId, items: allItems }: { i
         const st = lists[item.key];
         const more = st && st.rows.length < item.count;
         return (
-          <div key={item.key} id={`rp-${item.key}`} className="card-surface scroll-mt-24 overflow-hidden">
+          <div key={item.key} id={`rp-${item.key}`} className="card-surface scroll-mt-36 overflow-hidden">
             <div className="flex items-center gap-2.5 px-3 py-2.5 sm:px-4">
               <button
                 type="button"
@@ -273,7 +273,7 @@ export function ClientRelatedPanels({ investorId, userId, items: allItems }: { i
               {empty.map((item) => {
                 const Icon = ICONS[item.key] ?? FolderOpen;
                 return (
-                  <li key={item.key} id={`rp-${item.key}`} className="flex scroll-mt-24 items-center gap-2 rounded-md py-1 text-sm">
+                  <li key={item.key} id={`rp-${item.key}`} className="flex scroll-mt-36 items-center gap-2 rounded-md py-1 text-sm">
                     <Icon className="size-4 text-muted-foreground" aria-hidden />
                     <span className="flex-1 text-muted-foreground">{item.label}</span>
                     {item.newHref && (

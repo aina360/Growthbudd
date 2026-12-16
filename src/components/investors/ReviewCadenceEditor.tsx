@@ -40,7 +40,7 @@ export function ReviewCadenceEditor({
   fromFamily = false,
   quiet = false,
 }: {
-  /** We Care (flag clientPageTidy): no explanation line under the title. */
+  /** The client page (Design B): no explanation line under the title. */
   quiet?: boolean;
   investorId: string;
   reviewFrequency: ReviewFrequency | null;

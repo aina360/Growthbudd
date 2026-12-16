@@ -1,5 +1,5 @@
 /**
- * "Last contact · Next" under the client's name (We Care, flag clientPageTidy).
+ * "Last contact · Next" under the client's name (client page, Design B).
  *
  * Last contact is the latest real touch: a logged call, visit or message, a
  * completed meeting, an email or WhatsApp a person sent (or the client sent

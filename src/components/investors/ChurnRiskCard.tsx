@@ -32,7 +32,7 @@ export function ChurnRiskCard({
   currentValueInr,
   plain = false,
 }: {
-  /** We Care (flag clientPageTidy): "36 months", not "36mo". */
+  /** The client page (Design B): "36 months", not "36mo". */
   plain?: boolean;
   result: ChurnResult;
   investorId: string;

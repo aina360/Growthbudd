@@ -34,7 +34,7 @@ type ApiData = {
   current?: { name: string; order: number };
 };
 
-export function InvestorBlueprintStageBar({ investorId, investorName, quiet = false }: { investorId: string; investorName?: string; /** We Care (flag clientPageTidy): no explanation text. */ quiet?: boolean }) {
+export function InvestorBlueprintStageBar({ investorId, investorName, quiet = false }: { investorId: string; investorName?: string; /** The client page (Design B): no explanation text. */ quiet?: boolean }) {
   const [data, setData] = useState<ApiData | null>(null);
   const [err, setErr] = useState(false);
   const [kycOpen, setKycOpen] = useState(false);

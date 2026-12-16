@@ -46,6 +46,8 @@ import {
   FileText,
   Activity,
   MoreHorizontal,
+  Repeat,
+  FolderOpen,
   type LucideIcon,
 } from "lucide-react";
 
@@ -68,6 +70,8 @@ const ICONS: Record<string, LucideIcon> = {
   details: FileText,
   activity: Activity,
   more: MoreHorizontal,
+  sips: Repeat,
+  documents: FolderOpen,
 };
 
 export function InvestorDetailTabs({

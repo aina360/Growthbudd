@@ -3442,10 +3442,17 @@ feeds the morning brief's "Top actions".
   (`<th className="relative">`). `sr-only` is absolutely positioned; in an
   unpositioned `.table-scroll` it escapes the clip and widened the whole page
   to 1063px on a phone.
-- **Client 360 summary** (brief §40): `ClientSummaryStrip` +
-  `lib/investors/summary.ts` put family, RM, AUM, SIP, last meeting, next
-  review, risk, open work and insurance at the top of the client page, with
-  the same missing-data wording as the desk.
+- **The client page is Design B** (2026-12-16, every firm): a left column
+  with the profile (call / WhatsApp / mail / ⋯, Log call / visit), the details
+  card (RM and Category change in place) and the Related List; on the right
+  `ClientHeadlineTiles` (AUM, SIP book, last contact, next review — "—" with
+  the reason, never ₹0), the journey bar and six tabs (Overview · Portfolio ·
+  SIPs & goals · KYC & profile · Activity · Documents). Overview opens on
+  **Needs attention** (`lib/investors/needs-attention.ts`): the setup
+  checklist, the health deductions and late work as one list, blockers first,
+  each with its button; the health score is a chip on it. An email or
+  WhatsApp a person sends from the client counts as contact
+  (`markClientContacted`); automated sends do not.
 
 ### Operations Dashboard (was `?scope=ops`)
 

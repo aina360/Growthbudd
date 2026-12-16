@@ -62,7 +62,7 @@ const LOST_REASONS = [
   "Not eligible (medical / underwriting)", "Other",
 ];
 
-export function OpportunitiesPanel({ investorId, investorName, quiet = false }: { investorId: string; investorName: string; /** We Care (flag clientPageTidy): no explanation line. */ quiet?: boolean }) {
+export function OpportunitiesPanel({ investorId, investorName, quiet = false }: { investorId: string; investorName: string; /** The client page (Design B): no explanation line. */ quiet?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();

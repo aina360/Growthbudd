@@ -15,10 +15,17 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { UserCheck, UserX } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { MENU_ICON, MENU_ITEM } from "@/components/ui/menu-item-class";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { notify } from "@/components/ui/Toast";
 
-export function ClientActiveToggle({ investorId, name, status }: { investorId: string; name: string; status: string | null }) {
+export function ClientActiveToggle({
+  investorId, name, status, menuItem = false,
+}: {
+  investorId: string; name: string; status: string | null;
+  /** Drawn as a row of the record's More menu (the client page's Design B). */
+  menuItem?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   if (status === "exited" || status === "closed") return null;
@@ -65,6 +72,14 @@ export function ClientActiveToggle({ investorId, name, status }: { investorId: s
     }
   }
 
+  if (menuItem) {
+    return (
+      <button type="button" className={MENU_ITEM} disabled={busy} onClick={run}>
+        {inactive ? <UserCheck className={MENU_ICON} aria-hidden /> : <UserX className={MENU_ICON} aria-hidden />}
+        {inactive ? "Mark active" : "Mark inactive"}
+      </button>
+    );
+  }
   return (
     <Button variant="secondary" loading={busy} onClick={run}
       icon={inactive ? <UserCheck className="size-4" aria-hidden /> : <UserX className="size-4" aria-hidden />}>

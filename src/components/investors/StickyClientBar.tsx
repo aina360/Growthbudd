@@ -3,7 +3,7 @@
 /**
  * A slim bar with the client's name and the everyday actions (Log call, Send
  * mail, Send WhatsApp) that appears under the app's top bar once the client
- * header has scrolled away (We Care, flag clientPageTidy). The page is long;
+ * header has scrolled away (client page, Design B). The page is long;
  * without it the buttons were a scroll back up away.
  *
  * Placed right after the header: a zero-height sticky holder, so it takes no
@@ -40,12 +40,12 @@ export function StickyClientBar({ name, children }: { name: string; children: Re
       <div
         aria-hidden={!show}
         inert={!show}
-        className={`card-surface flex items-center gap-3 px-4 py-2 shadow-md transition-all duration-150 ${
+        className={`card-surface flex items-center gap-3 overflow-hidden px-4 py-2 shadow-md transition-all duration-150 ${
           show ? "translate-y-2 opacity-100" : "pointer-events-none -translate-y-2 opacity-0"
         }`}
       >
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>
+        <div className="flex shrink-0 items-center gap-2">{children}</div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 /**
- * Related List — Zoho-style counts on the client page (We Care, 2026-12-16;
- * flag `clientRelatedList`).
+ * Related List — Zoho-style counts on the client page (2026-12-16;
+ * every firm since Design B).
  *
  * One line per kind of record about the client, with how many there are. A
  * click jumps to that list's folding card (`#rp-<key>`, ClientRelatedPanels;
@@ -15,7 +15,6 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { taskIsAbout } from "@/lib/dashboard/my/window";
 
-export const CLIENT_RELATED_LIST_FLAG = "clientRelatedList";
 
 export type RelatedCounts = {
   openTasks: number;
@@ -73,7 +72,7 @@ export function relatedItems(
   c: RelatedCounts,
   extra: {
     nominees: number; referrals: number; nominates: boolean;
-    /** Notes jump to the page's own Notes card (with its Add box) instead of a card of their own — clientPageTidy. */
+    /** Notes jump to the page's own Notes card (with its Add box) instead of a card of their own (Design B). */
     notesInline?: boolean;
   },
 ): RelatedItem[] {

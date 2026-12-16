@@ -1,5 +1,5 @@
 /**
- * Client page Related List (We Care, flag clientRelatedList; design B1 of
+ * Client page Related List (every firm since Design B; cards are design B1 of
  * 2026-12-16): which lines show, where each one jumps, that every line has a
  * loader behind its card, and the viewer's arrangement.
  */
@@ -83,7 +83,7 @@ describe("arrangeItems", () => {
   });
 });
 
-describe("the tidier client page (clientPageTidy)", () => {
+describe("the client page (Design B)", () => {
   it("sends Notes to the page's own Notes card, so notes are not listed twice", () => {
     const items = relatedItems(ID, zero, { nominees: 0, referrals: 0, nominates: true, notesInline: true });
     expect(items.find((i) => i.key === "notes")?.href).toBe("#rl-sec-notes");
@@ -100,5 +100,35 @@ describe("the tidier client page (clientPageTidy)", () => {
     expect(sendCounts("queued")).toBe(true);
     expect(sendCounts("skipped")).toBe(false);
     expect(sendCounts("failed")).toBe(false);
+  });
+});
+
+describe("Needs attention (client page Design B)", async () => {
+  const { needsAttention } = await import("../src/lib/investors/needs-attention");
+  const base = {
+    investorId: "c1", risk: "ok" as const, kyc: true, nominee: true, bank: true,
+    emailVerified: true, phoneVerified: true, missingFields: [], lateTasks: 0,
+    reviewOverdueSince: null, sipWithoutValue: false, healthFactors: [], formatDate: (s: string) => s.slice(0, 10),
+  };
+
+  it("is empty when nothing is wrong", () => {
+    expect(needsAttention(base)).toEqual([]);
+  });
+
+  it("puts blockers first, then late work, then record gaps", () => {
+    const items = needsAttention({
+      ...base, risk: "expired", kyc: false, nominee: false, lateTasks: 2, sipWithoutValue: true,
+      reviewOverdueSince: "2026-12-01T00:00:00.000Z",
+      healthFactors: [{ key: "contact", label: "No contact recorded" }, { key: "kyc", label: "KYC pending" }],
+    });
+    expect(items.map((i) => i.key)).toEqual(["risk", "kyc", "tasks", "review", "sip_value", "contact", "nominee"]);
+    expect(items[0].text).toBe("Risk profile is due for review");
+    expect(items[2].text).toBe("2 tasks overdue");
+  });
+
+  it("never asks for what the client type or the firm does not track", () => {
+    const items = needsAttention({ ...base, nominee: null, bank: null, kyc: null, risk: null, emailVerified: null, phoneVerified: false });
+    expect(items.map((i) => i.key)).toEqual(["verify"]);
+    expect(items[0].text).toBe("Phone not verified");
   });
 });

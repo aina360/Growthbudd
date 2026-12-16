@@ -10,7 +10,7 @@ import { formatMoney } from "@/lib/format";
 import type { FdRow, FdTotals } from "@/lib/fixed-deposits/service";
 import { FdTable } from "./FdTable";
 
-export function ClientFdPanel({ investorId, canEdit, quiet = false }: { investorId: string; canEdit: boolean; /** We Care (flag clientPageTidy): no explanation line. */ quiet?: boolean }) {
+export function ClientFdPanel({ investorId, canEdit, quiet = false }: { investorId: string; canEdit: boolean; /** The client page (Design B): no explanation line. */ quiet?: boolean }) {
   const [data, setData] = useState<{ rows: FdRow[]; totals: FdTotals } | null>(null);
   const [failed, setFailed] = useState(false);
 

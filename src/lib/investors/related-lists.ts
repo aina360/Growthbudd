@@ -1,6 +1,6 @@
 /**
- * Related lists on the client page (We Care, 2026-12-16; flag
- * `clientRelatedList`) — the rows behind each folding card (design B1).
+ * Related lists on the client page (every firm since Design B,
+ * 2026-12-16) — the rows behind each folding card (design B1).
  *
  * One definition per list: its columns and a loader that returns the rows as
  * display cells, newest-relevant first. The card's count comes from

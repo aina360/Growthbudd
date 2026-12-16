@@ -2,7 +2,7 @@
 
 /**
  * Change the client's Relationship manager or Category straight from the
- * summary row (We Care, flag clientPageTidy) — the way Zoho edits a field in
+ * summary row (client page, Design B) — the way Zoho edits a field in
  * place — instead of opening Edit client for one field. Saves through the
  * same PATCH /api/investors/:id as the edit page, so its permission checks,
  * the RM-change side effects and the audit trail all apply.
