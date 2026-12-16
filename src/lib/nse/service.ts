@@ -24,6 +24,7 @@ import { recordAudit } from "@/lib/audit";
 import { getNseCredentials, getNseOrderSettings, noteNseState, type NseOrderSettings } from "@/lib/kyc/credentials";
 import { nsePost, type NseCredentials, type NseHttpResult } from "@/lib/kyc/nse-client";
 import { onNseOrderAccepted } from "./follow-through";
+import { emitNseReminders, notePaymentChange } from "./reminders";
 import { randomBytes } from "node:crypto";
 import { draftFromClient, fatcaPayload, redactUccPayload, uccPayload, validateUcc, type ClientForUcc, type UccForm } from "./ucc";
 import {
@@ -988,6 +989,20 @@ export async function syncOrders(tenantId: string, onlyInvestor?: string): Promi
         .where(eq(nseOrders.id, o.id))
         .returning();
       if (updated && c?.patch.status === "accepted" && o.status !== "accepted") await onNseOrderAccepted(tx, tenantId, updated);
+      if (c?.patch.paymentStatus && c.patch.paymentStatus !== o.paymentStatus) {
+        await notePaymentChange(tx, tenantId, o, o.paymentStatus, c.patch.paymentStatus, c.patch.paymentMode ?? o.paymentMode);
+      }
+      if (c?.patch.status === "invalid" && o.status !== "invalid" && o.investorId) {
+        await tx.insert(eventsOutbox).values({
+          tenantId,
+          kind: "nse.order_rejected",
+          entityType: "investor",
+          entityId: o.investorId,
+          before: { status: o.status },
+          after: { orderId: o.id, kind: o.kind, schemeName: o.schemeName, amount: o.amount == null ? null : Number(o.amount), exchangeRef: o.exchangeRef, reason: c.patch.exchangeRemark ?? c.patch.exchangeStatus ?? null },
+          meta: { trigger: onlyInvestor ? "manual" : "sync" },
+        });
+      }
       if (c && c.patch.status && c.patch.status !== o.status && o.investorId) {
         await tx.insert(eventsOutbox).values({
           tenantId,
@@ -1089,7 +1104,7 @@ export async function syncMandates(tenantId: string, onlyInvestor?: string): Pro
       }
       if (m.investorId) await tx.insert(eventsOutbox).values({
         tenantId,
-        kind: next === "approved" ? "nse.mandate_approved" : "nse.mandate_status_changed",
+        kind: next === "approved" ? "nse.mandate_approved" : next === "rejected" ? "nse.mandate_rejected" : "nse.mandate_status_changed",
         entityType: "investor",
         entityId: m.investorId,
         before: { status: m.status },
@@ -1125,6 +1140,7 @@ export async function runNseStatusSync(): Promise<{ tenants: number; orders: num
       if (!on) continue;
       const a = await syncOrders(tenantId);
       const b = await syncMandates(tenantId);
+      await emitNseReminders(tenantId);
       if (a.ok) {
         orders += a.checked;
         changed += a.changed;
@@ -1318,12 +1334,14 @@ export async function checkPayment(tenantId: string, orderId: string): Promise<{
     }
   }
   if (!next || (next === o.paymentStatus && mode === o.paymentMode && ref === o.paymentRef)) return { ok: true, order: o };
+  const nextStatus = next;
   const order = await withTenant(tenantId, async (tx) => {
     const [row] = await tx
       .update(nseOrders)
-      .set({ paymentStatus: next, paymentMode: mode, paymentRef: ref, paidAt: next === "paid" ? o.paidAt ?? new Date() : o.paidAt, updatedAt: new Date() })
+      .set({ paymentStatus: nextStatus, paymentMode: mode, paymentRef: ref, paidAt: nextStatus === "paid" ? o.paidAt ?? new Date() : o.paidAt, updatedAt: new Date() })
       .where(eq(nseOrders.id, o.id))
       .returning();
+    await notePaymentChange(tx, tenantId, o, o.paymentStatus, nextStatus, mode);
     return row;
   }, SYS);
   return { ok: true, order };

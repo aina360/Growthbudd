@@ -14,6 +14,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { formatDate, formatMoney } from "@/lib/format";
+import { buttonClass } from "@/components/ui/button-class";
 
 export const dynamic = "force-dynamic";
 
@@ -110,7 +111,16 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-4">
-      <PageHeaderCard title="NSE Orders" />
+      <PageHeaderCard
+        title="NSE Orders"
+        actions={
+          session.roles.includes("owner") ? (
+            <Link href="/dashboard/nse-orders/link-clients" className={buttonClass("secondary")}>
+              Link client codes
+            </Link>
+          ) : undefined
+        }
+      />
       <nav className="dash-seg w-fit" aria-label="View">
         {VIEWS.map(([k, label]) => (
           <Link key={k} href={`/dashboard/nse-orders?view=${k}`} aria-current={view === k ? "page" : undefined} className="dash-seg-item">

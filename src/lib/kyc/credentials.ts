@@ -44,7 +44,17 @@ type Stored = {
   lastSchemeCount?: number | null;
   lastSchemeError?: string | null;
   lastOrderSyncAt?: string | null;
+  /** The last health check (lib/nse/health.ts): when, where, and each step's verdict. */
+  lastHealth?: NseHealthSummary | null;
+  /** Linking existing client codes (lib/nse/ucc-scan.ts): NSE serves its client
+   *  list a week at a time, so the scan keeps where it got to. */
+  uccScanFrom?: string | null;
+  uccScanNext?: string | null;
+  uccScanDoneAt?: string | null;
 };
+
+export type NseHealthStep = { key: string; label: string; status: "pass" | "warn" | "fail" | "skip"; detail: string };
+export type NseHealthSummary = { at: string; env: NseEnv; steps: NseHealthStep[] };
 
 export type NseDematPhysical = "P" | "C" | "N";
 
@@ -80,6 +90,10 @@ export type NseMfState = {
   lastSchemeCount: number | null;
   lastSchemeError: string | null;
   lastOrderSyncAt: string | null;
+  lastHealth: NseHealthSummary | null;
+  uccScanFrom: string | null;
+  uccScanNext: string | null;
+  uccScanDoneAt: string | null;
 };
 
 async function readRow(tx: Tx, tenantId: string) {
@@ -152,6 +166,10 @@ export async function getNseState(tx: Tx, tenantId: string): Promise<NseMfState>
     lastSchemeCount: c?.lastSchemeCount ?? null,
     lastSchemeError: c?.lastSchemeError ?? null,
     lastOrderSyncAt: c?.lastOrderSyncAt ?? null,
+    lastHealth: c?.lastHealth ?? null,
+    uccScanFrom: c?.uccScanFrom ?? null,
+    uccScanNext: c?.uccScanNext ?? null,
+    uccScanDoneAt: c?.uccScanDoneAt ?? null,
   };
 }
 
@@ -229,7 +247,7 @@ export async function saveNseCredentials(tx: Tx, tenantId: string, input: SaveNs
 }
 
 /** Merge run-state fields (test result, last error, last nightly run). Never touches the keys. */
-export async function noteNseState(tx: Tx, tenantId: string, patch: Partial<Pick<Stored, "lastTestAt" | "lastTestOk" | "lastError" | "lastErrorAt" | "lastRunAt" | "lastRunChecked" | "lastRunChanged" | "lastSchemeSyncAt" | "lastSchemeCount" | "lastSchemeError" | "lastOrderSyncAt">>) {
+export async function noteNseState(tx: Tx, tenantId: string, patch: Partial<Pick<Stored, "lastTestAt" | "lastTestOk" | "lastError" | "lastErrorAt" | "lastRunAt" | "lastRunChecked" | "lastRunChanged" | "lastSchemeSyncAt" | "lastSchemeCount" | "lastSchemeError" | "lastOrderSyncAt" | "lastHealth" | "uccScanFrom" | "uccScanNext" | "uccScanDoneAt">>) {
   const r = await readRow(tx, tenantId);
   if (!r) return;
   await writeRow(tx, tenantId, { ...r.cfg, ...patch }, r.isActive);

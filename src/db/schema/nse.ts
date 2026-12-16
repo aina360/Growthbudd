@@ -7,6 +7,8 @@
  *   nse_orders    purchase / redemption / switch orders and XSIP / STP / SWP
  *                 registrations, with the payment and the business-entry draft
  *   nse_ucc_registrations  registering a client on NSE (0356)
+ *   nse_ucc_candidates     client codes read from NSE's client list, to link
+ *                          to CRM clients in one pass (0357)
  */
 
 import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -115,6 +117,9 @@ export const nseOrders = pgTable(
     error: text("error"),
     authLink: text("auth_link"),
     linkSentAt: timestamp("link_sent_at", { withTimezone: true }),
+    /** When the one-off "not authorised" / "not paid" reminder events went out (0357). */
+    authReminderAt: timestamp("auth_reminder_at", { withTimezone: true }),
+    paymentReminderAt: timestamp("payment_reminder_at", { withTimezone: true }),
     paymentMode: text("payment_mode"),
     paymentStatus: text("payment_status", { enum: NSE_PAYMENT_STATUSES }),
     paymentRef: text("payment_ref"),
@@ -160,5 +165,32 @@ export const nseUccRegistrations = pgTable(
   },
   (t) => ({
     investorIdx: index("nse_ucc_registrations_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
+  })
+);
+
+export const NSE_UCC_CANDIDATE_STATUSES = ["pending", "linked", "dismissed"] as const;
+
+/** A client code from NSE's client list, waiting to be linked to a CRM client (0357). */
+export const nseUccCandidates = pgTable(
+  "nse_ucc_candidates",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    clientCode: text("client_code").notNull(),
+    pan: text("pan"),
+    name: text("name"),
+    taxStatus: text("tax_status"),
+    holding: text("holding"),
+    clientType: text("client_type"),
+    seenWeek: date("seen_week"),
+    status: text("status", { enum: NSE_UCC_CANDIDATE_STATUSES }).notNull().default("pending"),
+    investorId: uuid("investor_id").references(() => investors.id, { onDelete: "set null" }),
+    linkedBy: uuid("linked_by").references(() => users.id, { onDelete: "set null" }),
+    linkedAt: timestamp("linked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    codeUq: uniqueIndex("nse_ucc_candidates_code_uq").on(t.tenantId, t.clientCode),
+    panIdx: index("nse_ucc_candidates_pan_idx").on(t.tenantId, t.pan),
   })
 );

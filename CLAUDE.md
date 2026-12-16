@@ -842,6 +842,28 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   `dispatch()`: email with the `nse_authorise` starter template, WhatsApp
   with an approved template mentioning NSE / authorise, else free text plus a
   wa.me fallback. NSE's own "resend" is still there.
+- **Health check** (`lib/nse/health.ts`, Settings card, owner): every report
+  call the sync makes, plus the firm's settings, step by step. Only reports in
+  Live; on UAT keys an optional test purchase is placed and cancelled at once.
+  Nothing is written to a client or order; the result is kept encrypted with
+  the keys (`lastHealth`).
+- **Linking existing client codes** (`lib/nse/ucc-scan.ts`, page
+  `/dashboard/nse-orders/link-clients`, owner, migration 0357): NSE's client
+  master is read a week at a time (its limit), a few weeks per request, with
+  the cursor kept on the connection so a closed tab resumes. Codes land in
+  `nse_ucc_candidates` (no bank account) and are matched by PAN only, at read
+  time (`ucc-link-core.ts`): exact → "Link all"; several clients, a client
+  with another code, or one client with two codes → a person picks. Every link
+  re-checks inside the write and is audited `investor.nse_ucc_linked`.
+- **Automation** (`lib/recipes/nse_orders.ts`, six recipes, switched on from
+  the NSE card): events `nse.order_awaiting_client` / `nse.payment_pending`
+  (once per order, 24 h, orders under a week old — `lib/nse/reminders.ts`,
+  run in the 30-minute sync), `nse.payment_failed` / `nse.payment_received`,
+  `nse.order_rejected`, `nse.mandate_approved` / `nse.mandate_rejected`. The
+  RM is told by notification: auto TASKS are off firm-wide
+  (`workflow/actions/create_task.ts`), so an NSE recipe must not use one.
+  Event criteria only accept allow-listed fields
+  (`filter/event-fields.ts`), which is why each case has its own event kind.
 - **An NSE call never runs inside a DB transaction.** The row is written
   `submitting` with a 20-character `member_unique_id` first, then the answer
   is recorded. A lost answer (network, 5xx, unreadable) is `unknown` and the
