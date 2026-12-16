@@ -71,9 +71,13 @@ const sec = (key: string) => `#rl-sec-${key}`;
 export function relatedItems(
   investorId: string,
   c: RelatedCounts,
-  extra: { nominees: number; referrals: number; nominates: boolean },
+  extra: {
+    nominees: number; referrals: number; nominates: boolean;
+    /** Notes jump to the page's own Notes card (with its Add box) instead of a card of their own — clientPageTidy. */
+    notesInline?: boolean;
+  },
 ): RelatedItem[] {
-  const p = (key: string) => `#rp-${key}`;
+  const p = (key: string) => (key === "notes" && extra.notesInline ? "#rl-sec-notes" : `#rp-${key}`);
   const items: RelatedItem[] = [
     { key: "open_tasks", group: "Work", label: "Open tasks", count: c.openTasks, href: p("open_tasks"), alert: c.lateTasks, newHref: `/dashboard/tasks/new?investorId=${investorId}&from=client`, newLabel: "New task" },
     { key: "closed_tasks", group: "Work", label: "Closed tasks", count: c.closedTasks, href: p("closed_tasks") },

@@ -135,9 +135,12 @@ export function GuidedStageActions({
   currentStage,
   pipeline,
   flow,
+  hideTip = false,
   onOpenDialog,
   onAfterAdvance,
 }: {
+  /** No "Tip:" line under the buttons (We Care's client page). */
+  hideTip?: boolean;
   leadId: string;
   /** The client this lead became — the `{investorId}` in a step's link. */
   investorId?: string | null;
@@ -182,6 +185,8 @@ export function GuidedStageActions({
   const [teamUsers, setTeamUsers] = useState<Array<{ id: string; name: string }>>([]);
   // Required when transitioning to "ucc_activated" — stored on the client master.
   const [uccNumber, setUccNumber] = useState("");
+  // We Care: which code it is — NSE IIN fills the client's CAN (NSE) field.
+  const [codePlatform, setCodePlatform] = useState<"nse" | "mfu" | "bse">("nse");
   // Required when transitioning to "mandate_activated" — stored on the client.
   const [mandateBanks, setMandateBanks] = useState<Array<{ bankName?: string; accountMasked?: string; ifsc?: string; accountType?: string }>>([]);
   const [mandateBankIdx, setMandateBankIdx] = useState("");
@@ -727,6 +732,7 @@ export function GuidedStageActions({
               }
             : undefined,
           uccNumber: isUccActivated ? uccNumber.trim() : undefined,
+          codePlatform: isUccActivated && flow === "wcfw" ? codePlatform : undefined,
           mandateBank: isMandateActivated ? (selectedBank?.bankName ?? mandateBankName.trim()) : undefined,
           mandateIfsc: isMandateActivated ? selectedBank?.ifsc : undefined,
           mandateAccountMasked: isMandateActivated ? selectedBank?.accountMasked : undefined,
@@ -786,7 +792,7 @@ export function GuidedStageActions({
       </div>
 
       {/* Hint row for the first action */}
-      {actions[0]?.hint && (
+      {actions[0]?.hint && !hideTip && (
         <p className="text-xs text-muted-foreground leading-snug">
           <span className="font-medium">Tip:</span> {actions[0].hint}
         </p>
@@ -1100,10 +1106,20 @@ export function GuidedStageActions({
             {/* UCC number — required for "UCC activated"; saved on the client. */}
             {transitioningAction.targetStage === "ucc_activated" && (
               <div className="space-y-1 border-t border-b border-border py-3">
-                <label className="text-xs text-foreground font-medium">
-                  {codeName} number <span className="text-rose-500">*</span>
+                {flow === "wcfw" && (
+                  <div className="dash-seg mb-2" role="group" aria-label="Which code">
+                    {([["nse", "NSE IIN"], ["mfu", "MFU CAN"], ["bse", "BSE UCC"]] as const).map(([k, l]) => (
+                      <button key={k} type="button" aria-pressed={codePlatform === k} onClick={() => setCodePlatform(k)}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <label htmlFor="journey-code-number" className="text-xs text-foreground font-medium">
+                  {flow === "wcfw" ? (codePlatform === "nse" ? "IIN" : codePlatform === "mfu" ? "CAN" : "UCC") : codeName} number <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="journey-code-number"
                   type="text"
                   required
                   value={uccNumber}

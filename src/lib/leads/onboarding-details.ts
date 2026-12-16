@@ -17,6 +17,8 @@ import type { Tx } from "@/db/client";
 export type LeadOnboardingDetails = {
   /** IIN (NSE) / CAN (MFU) / UCC number typed at "IIN / CAN Activated". */
   iinCan?: string;
+  /** What the code is: NSE IIN (the CAN (NSE) field), MFU CAN or BSE UCC. Absent on older leads. */
+  iinCanPlatform?: "nse" | "mfu" | "bse";
   /** India date KYC was marked done, and by whom. */
   kycDoneOn?: string;
   kycDoneBy?: string;
@@ -43,7 +45,20 @@ export async function applyLeadOnboarding(tx: Tx, tenantId: string, leadId: stri
   if (!d || typeof d !== "object") return;
 
   const code = typeof d.iinCan === "string" ? d.iinCan.trim() : "";
-  if (code) {
+  // An NSE IIN / BSE UCC fills its own field when the client has none yet;
+  // otherwise (an MFU CAN, an older lead, or a field already holding another
+  // code) it joins the client's other codes.
+  const col = d.iinCanPlatform === "nse" ? sql`nse_can_code` : d.iinCanPlatform === "bse" ? sql`bse_ucc_code` : null;
+  let placed = false;
+  if (code && col) {
+    const r = await tx.execute(sql`
+      UPDATE investors SET ${col} = ${code}, updated_at = now()
+       WHERE id = ${investorId}::uuid AND tenant_id = ${tenantId}::uuid
+         AND (NULLIF(btrim(${col}), '') IS NULL OR upper(btrim(${col})) = upper(${code}))
+      RETURNING id`);
+    placed = r.rows.length > 0;
+  }
+  if (code && !placed) {
     await tx.execute(sql`
       UPDATE investors
          SET ucc_codes = CASE

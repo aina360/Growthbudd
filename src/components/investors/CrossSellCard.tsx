@@ -24,9 +24,16 @@ import {
 export function CrossSellCard({
   investorId,
   initial,
+  chips = false,
 }: {
   investorId: string;
   initial: CrossSellMap | null;
+  /**
+   * We Care (flag clientPageTidy): each product is a row of one-click chips
+   * that saves at once, instead of nine dropdowns and a Save button. Clicking
+   * the chosen chip again clears it.
+   */
+  chips?: boolean;
 }) {
   const router = useRouter();
   const [map, setMap] = useState<CrossSellMap>(initial ?? {});
@@ -41,14 +48,14 @@ export function CrossSellCard({
     setSaved(false);
   }
 
-  async function save() {
+  async function save(next: CrossSellMap = map) {
     setBusy(true);
     setErr(null);
     try {
       const res = await fetch(`/api/investors/${investorId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ crossSell: map }),
+        body: JSON.stringify({ crossSell: next }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -75,6 +82,40 @@ export function CrossSellCard({
         )}
       </div>
 
+      {chips ? (
+        <ul className="divide-y divide-border/60">
+          {CROSS_SELL_PRODUCTS.map(([key, label]) => (
+            <li key={key} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+              <span className="text-sm">{label}</span>
+              <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
+                {CROSS_SELL_STATUSES.map(([v, l]) => {
+                  const on = map[key] === v;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={on}
+                      onClick={() => {
+                        const next = { ...map };
+                        if (on) delete next[key];
+                        else next[key] = v;
+                        setMap(next);
+                        void save(next);
+                      }}
+                      className={`inline-flex min-h-6 items-center rounded-full border px-2.5 text-xs font-medium transition-colors ${
+                        on ? crossSellStatusTone(v) : "border-border text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      }`}
+                    >
+                      {l}
+                    </button>
+                  );
+                })}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
       <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
         {CROSS_SELL_PRODUCTS.map(([key, label]) => (
           <div key={key} className="flex items-center justify-between gap-2">
@@ -92,6 +133,7 @@ export function CrossSellCard({
           </div>
         ))}
       </div>
+      )}
 
       {opps.length > 0 && (
         <div className="mt-4 pt-3 border-t">
@@ -114,13 +156,23 @@ export function CrossSellCard({
         </div>
       )}
 
+      {chips ? (
+        (err || saved || busy) && (
+          <div className="mt-2 flex justify-end text-xs">
+            {busy ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Saving" />
+              : err ? <span className="text-destructive">{err}</span>
+              : <span className="inline-flex items-center gap-0.5 text-success"><Check className="size-3" /> Saved</span>}
+          </div>
+        )
+      ) : (
       <div className="flex items-center gap-2 justify-end mt-4 pt-3 border-t">
         {err && <span className="text-xs text-rose-600">{err}</span>}
         {saved && <span className="text-xs text-emerald-600 inline-flex items-center gap-0.5"><Check className="size-3" /> Saved</span>}
-        <button onClick={save} disabled={busy} className="btn-primary text-xs inline-flex items-center gap-1">
+        <button onClick={() => void save()} disabled={busy} className="btn-primary text-xs inline-flex items-center gap-1">
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save holdings
         </button>
       </div>
+      )}
     </div>
   );
 }

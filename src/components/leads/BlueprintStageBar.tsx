@@ -105,7 +105,10 @@ export function BlueprintStageBar({
   phase,
   convertedInvestorId,
   onConvertClick,
+  quiet = false,
 }: {
+  /** We Care's client page (flag clientPageTidy): no Owner chip, stage description or Tip line. */
+  quiet?: boolean;
   leadId: string;
   phase?: "lead" | "client";
   convertedInvestorId?: string | null;
@@ -276,7 +279,7 @@ export function BlueprintStageBar({
               Due in {Math.ceil(current.slaRemainingDays!)}d
             </span>
           )}
-          {current.ownerRole && (
+          {current.ownerRole && !quiet && (
             <span className="chip bg-secondary text-2xs capitalize">
               Owner: {current.ownerRole.replace(/_/g, " ")}
             </span>
@@ -426,7 +429,7 @@ export function BlueprintStageBar({
             What's next?
           </span>
         </div>
-        {current.description && (
+        {current.description && !quiet && (
           <p className="text-xs text-muted-foreground">{current.description}</p>
         )}
 
@@ -439,6 +442,7 @@ export function BlueprintStageBar({
           currentStage={current.key}
           pipeline={data?.pipeline}
           flow={data?.flow}
+          hideTip={quiet}
           onOpenDialog={(kind) => {
             // Bubble up to the page so the existing LeadActions dialogs
             // (LogActivity, LogPastMeeting, etc.) can open.

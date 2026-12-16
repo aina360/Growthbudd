@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { relatedItems, type RelatedCounts } from "@/lib/investors/related-counts";
 import { isRelatedListKey, statusCell } from "@/lib/investors/related-lists";
 import { arrangeItems } from "@/lib/investors/related-arrange";
+import { lastKindLabel } from "@/lib/investors/last-next";
+import { sendCounts } from "@/lib/investors/client-page-tidy";
 
 const zero: RelatedCounts = {
   openTasks: 0, closedTasks: 0, serviceRequests: 0, activity: 0, calls: 0, meetings: 0, openMeetings: 0,
@@ -78,5 +80,25 @@ describe("arrangeItems", () => {
     expect(out[0]).toBe("documents");
     expect(out).not.toContain("calls");
     expect(arrangeItems(items, { order, hidden: ["calls"] }, true).map((i) => i.key)).toContain("calls");
+  });
+});
+
+describe("the tidier client page (clientPageTidy)", () => {
+  it("sends Notes to the page's own Notes card, so notes are not listed twice", () => {
+    const items = relatedItems(ID, zero, { nominees: 0, referrals: 0, nominates: true, notesInline: true });
+    expect(items.find((i) => i.key === "notes")?.href).toBe("#rl-sec-notes");
+    expect(items.find((i) => i.key === "calls")?.href).toBe("#rp-calls");
+  });
+  it("names the last touch the way a person would", () => {
+    expect(lastKindLabel("call")).toBe("Call");
+    expect(lastKindLabel("meeting")).toBe("Meeting");
+    expect(lastKindLabel("in_whatsapp")).toBe("WhatsApp from client");
+    expect(lastKindLabel("whatever")).toBe("Contact");
+  });
+  it("counts a send as contact only once it left or is queued", () => {
+    expect(sendCounts("sent")).toBe(true);
+    expect(sendCounts("queued")).toBe(true);
+    expect(sendCounts("skipped")).toBe(false);
+    expect(sendCounts("failed")).toBe(false);
   });
 });

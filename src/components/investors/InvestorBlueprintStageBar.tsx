@@ -34,7 +34,7 @@ type ApiData = {
   current?: { name: string; order: number };
 };
 
-export function InvestorBlueprintStageBar({ investorId, investorName }: { investorId: string; investorName?: string }) {
+export function InvestorBlueprintStageBar({ investorId, investorName, quiet = false }: { investorId: string; investorName?: string; /** We Care (flag clientPageTidy): no explanation text. */ quiet?: boolean }) {
   const [data, setData] = useState<ApiData | null>(null);
   const [err, setErr] = useState(false);
   const [kycOpen, setKycOpen] = useState(false);
@@ -71,6 +71,7 @@ export function InvestorBlueprintStageBar({ investorId, investorName }: { invest
           leadId={data.leadId}
           phase="client"
           convertedInvestorId={investorId}
+          quiet={quiet}
         />
         {/* The journey's "Map Family" button opens this (MapFamilyDialog). */}
         <MapFamilyHost investorId={investorId} investorName={investorName ?? "this client"} />
@@ -131,7 +132,8 @@ export function InvestorBlueprintStageBar({ investorId, investorName }: { invest
         </ol>
       </div>
 
-      <div className="text-xs text-muted-foreground bg-secondary/40 rounded-lg p-2.5 border border-border/60 flex items-start gap-2">
+      {/* The KYC step above is itself the button; the paragraph only explains it. */}
+      {!quiet && <div className="text-xs text-muted-foreground bg-secondary/40 rounded-lg p-2.5 border border-border/60 flex items-start gap-2">
         <Sparkles className="size-3.5 mt-0.5 flex-shrink-0 text-brand-cyan" />
         <span>
           This client was added directly (not converted from a lead), so the
@@ -142,7 +144,7 @@ export function InvestorBlueprintStageBar({ investorId, investorName }: { invest
           </button>{" "}
           to start a fresh Online or Physical KYC as a task.
         </span>
-      </div>
+      </div>}
       {kycOpen && <KycRouteDialog investorId={investorId} investorName={investorName ?? "this client"} onClose={() => setKycOpen(false)} />}
     </div>
   );

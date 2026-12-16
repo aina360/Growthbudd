@@ -103,6 +103,9 @@ import { ClientActiveToggle } from "@/components/investors/ClientActiveToggle";
 import { ClientReportButton } from "@/components/investors/ClientReportButton";
 import { CLIENT_REPORT_FLAG } from "@/lib/investors/client-report-sections";
 import { ClientSummaryStrip } from "@/components/investors/ClientSummaryStrip";
+import { ClientLastNextLine } from "@/components/investors/ClientLastNextLine";
+import { StickyClientBar } from "@/components/investors/StickyClientBar";
+import { CLIENT_PAGE_TIDY_FLAG } from "@/lib/investors/client-page-tidy";
 import { ClientReadinessStrip } from "@/components/investors/ClientReadinessStrip";
 import { PanReveal } from "@/components/investors/PanReveal";
 import { HoldingsTable } from "@/components/investors/HoldingsTable";
@@ -142,7 +145,7 @@ import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels"
  */
 async function loadRelatedListItems(props: {
   tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number;
-  showRisk: boolean; showSip: boolean;
+  showRisk: boolean; showSip: boolean; notesInline?: boolean;
 }): Promise<RelatedItem[]> {
   const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx, props.tenantId, props.investorId));
   return relatedItems(props.investorId, counts, props).filter(
@@ -252,6 +255,14 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const referralDetails = license.featureFlags?.[REFERRAL_DETAILS_FLAG] === true;
   // The Related List — counts beside the tabs, Zoho style (a firm switch).
   const relatedListOn = license.featureFlags?.[CLIENT_RELATED_LIST_FLAG] === true;
+  // We Care's tidier page (flag clientPageTidy): setup on top, a last-contact
+  // line, RM / category changed in place, the action bar kept in view, no
+  // repeated lists or explanation text. `tidyCards` = the related-list cards
+  // are there to stand in for the Engagement tab's short lists.
+  const tidy = license.featureFlags?.[CLIENT_PAGE_TIDY_FLAG] === true;
+  const tidyCards = tidy && relatedListOn;
+  const canEditClient =
+    can(session.roles, "investor.edit.all", session.permissions) || can(session.roles, "investor.edit.assigned", session.permissions);
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showAum = isFieldAllowed(license, "investor", "aum");
@@ -505,6 +516,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         referrals: (Array.isArray(inv.referrals) ? inv.referrals.length : 0) + data.referredLeads.length,
         showRisk,
         showSip,
+        notesInline: tidy,
       })
     : null;
   // A failed count load shows no list; it never breaks the page.
@@ -598,6 +610,43 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
     </div>
   );
 
+  // What is still missing to make this client transaction-ready, and the
+  // button that completes it.
+  const readiness = (
+    <ClientReadinessStrip
+      investorId={inv.id}
+      kyc={showKyc ? isKycDone(inv.kycStatus) : null}
+      risk={showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null}
+      nominee={showNominee && nominates ? !!inv.nomineeName || ((inv.nominees as any[] | null)?.length ?? 0) > 0 || !!typeDetails.nominationOptOut : null}
+      bank={showBank ? !!(inv.bankAccountNumberMasked || inv.bankName) : null}
+      emailVerified={inv.email ? !!inv.emailVerifiedAt : null}
+      phoneVerified={inv.phone ? !!inv.phoneVerifiedAt : null}
+      missingFields={missingFields}
+      action={
+        <OnboardingWizardButton
+          investorId={inv.id}
+          label="Complete setup"
+          className={buttonClass("secondary", "sm")}
+          investor={{
+            email: inv.email, phone: inv.phone, whatsappPhone: inv.whatsappPhone,
+            kycStatus: inv.kycStatus, panAadhaarLinkStatus: inv.panAadhaarLinkStatus, nameAsPerPan: inv.nameAsPerPan,
+            riskProfile: inv.riskProfile, nomineeName: inv.nomineeName, nomineeRelation: inv.nomineeRelation,
+            bankName: inv.bankName, bankAccountNumberMasked: inv.bankAccountNumberMasked, bankIfsc: inv.bankIfsc,
+          }}
+        />
+      }
+      verify={
+        <VerifyContact
+          investorId={inv.id}
+          hasEmail={!!inv.email}
+          hasPhone={!!inv.phone}
+          emailVerified={!!inv.emailVerifiedAt}
+          phoneVerified={!!inv.phoneVerifiedAt}
+        />
+      }
+    />
+  );
+
   return (
     <div className="max-w-7xl space-y-4">
       {/* WHO, and what to do. The name, status and how to reach them; the
@@ -667,11 +716,33 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
             </span>
           ))}
           {showSegment && inv.segmentTag && <Badge raw>{inv.segmentTag}</Badge>}
-          <span className="text-xs">Client since {inv.onboardedAt ? formatDate(inv.onboardedAt) : "—"}</span>
+          {tidy && !inv.onboardedAt ? (
+            <span className="text-xs">
+              Client since{" "}
+              {canEditClient ? (
+                <Link href={`/dashboard/investors/${inv.id}/edit`} className="font-medium text-primary hover:underline">add date</Link>
+              ) : "not recorded"}
+            </span>
+          ) : (
+            <span className="text-xs">Client since {inv.onboardedAt ? formatDate(inv.onboardedAt) : "—"}</span>
+          )}
           <BestTimeBadge session={{ tenantId: session.tenantId, userId: session.userId, branchId: session.branchId, roles: session.roles }} investorId={inv.id} />
         </div>
         {contactRow}
+        {tidy && (
+          <Suspense fallback={<div className="mt-2 h-5" aria-hidden />}>
+            <ClientLastNextLine session={session} investorId={inv.id} />
+          </Suspense>
+        )}
       </PageHeaderCard>
+
+      {/* The everyday actions, kept in view once the header scrolls away. */}
+      {tidy && (
+        <StickyClientBar name={inv.name}>
+          <LogActivityButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} label="Log call / visit" variant="primary" />
+          <SendTemplateButtons type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
+        </StickyClientBar>
+      )}
 
       {/* The relationship at a glance (RM brief §40) — family, RM, AUM, SIP,
           last meeting, next review, risk, open work, insurance — above the
@@ -695,12 +766,18 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
             // The A–D relationship category, not the investor TYPE behind showCategory.
             category: isFieldAllowed(license, "investor", "client_category"),
           }}
+          tidy={tidy ? { canEdit: canEditClient, relatedCards: tidyCards } : undefined}
         />
       </Suspense>
 
       {/* The client journey (blueprint) — where this client is on the
           onboarding path. Above the tabs, so it is seen on every tab. */}
-      {showBlueprint && <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} />}
+      {/* We Care: what still stops this client transacting comes first — it is
+          the blocker. Elsewhere it sits at the foot of every tab. Renders
+          nothing once everything is in. */}
+      {tidy && readiness}
+
+      {showBlueprint && <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} quiet={tidy} />}
 
       {/* The Related List (a firm switch): a column of counts beside the tabs. */}
       {relatedListOn && (
@@ -731,6 +808,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       {/* Composite health score — derived from existing fields, no extra query */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="health">
         <ClientHealthCard
+          plain={tidy}
           investor={inv as any}
           hasOpenSrBreach={!!data.health?.factors.some((f) => f.key === "sr")}
         />
@@ -738,7 +816,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* Another product this existing client wants — each with its own journey. */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="opportunities">
-        <OpportunitiesPanel investorId={inv.id} investorName={inv.name} />
+        <OpportunitiesPanel investorId={inv.id} investorName={inv.name} quiet={tidy} />
       </RelatedListSection>
 
       {/* Review schedule — how often, when last, when next (drives the review-due reminder). */}
@@ -750,6 +828,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           lastReviewAt={inv.lastReviewAt ? new Date(inv.lastReviewAt).toISOString() : null}
           nextReviewAt={inv.nextReviewAt ? new Date(inv.nextReviewAt).toISOString() : null}
           fromFamily={!!data.family?.reviewFrequency}
+          quiet={tidy}
         />
       </RelatedListSection>
 
@@ -864,7 +943,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           {/* Portfolio allocation — derives from already-loaded folios */}
           <RelatedListSection moduleKey="investors-detail" sectionKey="allocation">
             <div className="space-y-4">
-              <PortfolioAllocation folios={data.folios as any} holdings={v.holdings} />
+              <PortfolioAllocation folios={data.folios as any} holdings={v.holdings} hideGaps={tidy} />
               {showRisk && <SuitabilityCard suitability={suitability} />}
             </div>
           </RelatedListSection>
@@ -982,6 +1061,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           {showAum && data.churn && (
             <RelatedListSection moduleKey="investors-detail" sectionKey="churn">
             <ChurnRiskCard
+              plain={tidy}
               investorId={inv.id}
               result={data.churn}
               name={inv.name}
@@ -996,7 +1076,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       {/* Expected inflows and cross-sell — shown for every client (recording
           what they hold elsewhere is useful before they've invested a rupee). */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="fixed_deposits">
-        <ClientFdPanel investorId={inv.id} canEdit={canEditFds(session)} />
+        <ClientFdPanel investorId={inv.id} canEdit={canEditFds(session)} quiet={tidy} />
       </RelatedListSection>
 
       {/* NSE MF Invest — the client's UCC, mandates and orders; renders nothing
@@ -1010,7 +1090,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       </RelatedListSection>
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="cross_sell">
-        <CrossSellCard investorId={inv.id} initial={(inv as any).crossSell ?? null} />
+        <CrossSellCard investorId={inv.id} initial={(inv as any).crossSell ?? null} chips={tidy} />
       </RelatedListSection>
 
       {/* ─────────────────────────── KYC & Profile ────────────────────────── */}
@@ -1296,6 +1376,37 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* What happened, and what is open: the timeline with the open tasks,
           service requests and messaging consent beside it. */}
+      {tidyCards ? (
+      // We Care: tasks, meetings and requests are the related-list cards now,
+      // so this is the timeline with the feedback tools and consent in one line.
+      <RelatedListSection moduleKey="investors-detail" sectionKey="related">
+        <div className="space-y-3">
+          <div className="card-surface flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 text-sm">
+            <ConsentLine consents={data.consents} />
+            <span className="ml-auto flex flex-wrap items-center gap-3">
+              <ClientNpsChip requests={data.serviceRequests} />
+              {data.serviceRequests.some((r) => r.type === "feedback" && r.csatRating != null) && (
+                <DownloadButton
+                  url={`/api/investors/${inv.id}/feedback/pdf?download=1`}
+                  filename="Client_Feedback.pdf"
+                  className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                  title="Download this client's feedback report"
+                >
+                  <Download className="size-3.5" /> Feedback PDF
+                </DownloadButton>
+              )}
+              <SendRiskProfileLinkButton investorId={inv.id} kind="feedback" />
+            </span>
+          </div>
+          <div id="rel-activity" className="scroll-mt-24">
+            <RecordTimeline
+              items={timeline}
+              emptyMessage="Nothing logged yet. Log a call or visit, add a task or send a message and it shows up here."
+            />
+          </div>
+        </div>
+      </RelatedListSection>
+      ) : (
       <RelatedListSection moduleKey="investors-detail" sectionKey="related">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div id="rel-activity" className="lg:col-span-2 scroll-mt-24">
@@ -1393,6 +1504,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         </aside>
       </div>
       </RelatedListSection>
+      )}
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="emails">
         <EmailRelatedList entityType="investor" entityId={inv.id} entityName={inv.name} entityEmail={inv.email} canSend={can(session.roles, "communication.send", session.permissions)} />
@@ -1453,41 +1565,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       </div>
       </div>
 
-      {/* What is still missing to make this client transaction-ready, and the
-          button that completes it. At the foot of every tab; renders nothing
-          once everything is in. */}
-      <ClientReadinessStrip
-        investorId={inv.id}
-        kyc={showKyc ? isKycDone(inv.kycStatus) : null}
-        risk={showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null}
-        nominee={showNominee && nominates ? !!inv.nomineeName || ((inv.nominees as any[] | null)?.length ?? 0) > 0 || !!typeDetails.nominationOptOut : null}
-        bank={showBank ? !!(inv.bankAccountNumberMasked || inv.bankName) : null}
-        emailVerified={inv.email ? !!inv.emailVerifiedAt : null}
-        phoneVerified={inv.phone ? !!inv.phoneVerifiedAt : null}
-        missingFields={missingFields}
-        action={
-          <OnboardingWizardButton
-            investorId={inv.id}
-            label="Complete setup"
-            className={buttonClass("secondary", "sm")}
-            investor={{
-              email: inv.email, phone: inv.phone, whatsappPhone: inv.whatsappPhone,
-              kycStatus: inv.kycStatus, panAadhaarLinkStatus: inv.panAadhaarLinkStatus, nameAsPerPan: inv.nameAsPerPan,
-              riskProfile: inv.riskProfile, nomineeName: inv.nomineeName, nomineeRelation: inv.nomineeRelation,
-              bankName: inv.bankName, bankAccountNumberMasked: inv.bankAccountNumberMasked, bankIfsc: inv.bankIfsc,
-            }}
-          />
-        }
-        verify={
-          <VerifyContact
-            investorId={inv.id}
-            hasEmail={!!inv.email}
-            hasPhone={!!inv.phone}
-            emailVerified={!!inv.emailVerifiedAt}
-            phoneVerified={!!inv.phoneVerifiedAt}
-          />
-        }
-      />
+      {!tidy && readiness}
     </div>
   );
 }
@@ -1571,6 +1649,35 @@ function Section({
 
 function EmptyRow({ text }: { text: string }) {
   return <div className="text-sm text-muted-foreground text-center py-6">{text}</div>;
+}
+
+/**
+ * Messaging consent in one line (We Care, flag clientPageTidy) instead of a
+ * card of nine dashes: what each channel has granted or opted out of. A
+ * service message goes out unless the client opted out (lib/comms/consent-rule),
+ * so "nothing recorded" is a record gap, not a block.
+ */
+function ConsentLine({ consents }: { consents: Array<{ channel: string; scope: string; status: string }> }) {
+  const names: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", sms: "SMS" };
+  const parts = (["whatsapp", "email", "sms"] as const)
+    .map((ch) => {
+      const rows = (consents ?? []).filter((c) => c.channel === ch);
+      if (rows.length === 0) return null;
+      const say = (scope: string, word: string) => {
+        const r = rows.find((c) => c.scope === scope);
+        if (!r) return null;
+        return r.status === "granted" ? word : `${word} opted out`;
+      };
+      const bits = [say("transactional", "service"), say("marketing", "marketing")].filter(Boolean);
+      return bits.length ? `${names[ch]}: ${bits.join(", ")}` : null;
+    })
+    .filter(Boolean);
+  return (
+    <span>
+      <span className="text-muted-foreground">Consent:</span>{" "}
+      {parts.length ? parts.join(" · ") : <span className="text-muted-foreground">nothing recorded</span>}
+    </span>
+  );
 }
 
 function ConsentChip({ label, granted }: { label: string; granted: boolean }) {

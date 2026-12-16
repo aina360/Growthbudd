@@ -42,7 +42,14 @@ function bucketize(category: string | undefined): string {
 export function PortfolioAllocation({
   folios,
   holdings,
+  hideGaps = false,
 }: {
+  /**
+   * We Care (flag clientPageTidy): a record gap is not a result — AMCs with
+   * no value are left out, the asset-class side is dropped when no scheme
+   * carries a class, and the card is not shown when nothing real is left.
+   */
+  hideGaps?: boolean;
   folios: FolioWithSchemes[];
   /**
    * The client's live holdings. When they carry a value the card is built from
@@ -104,8 +111,12 @@ export function PortfolioAllocation({
       value,
       pct: totalFolioAum > 0 ? (value / totalFolioAum) * 100 : 0,
     }))
+    .filter((a) => !hideGaps || a.value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, 5);
+  if (hideGaps && allocationEntries.length === 0 && amcEntries.length === 0) return null;
+  const showClasses = !hideGaps || allocationEntries.length > 0;
+  const showAmcs = !hideGaps || amcEntries.length > 0;
 
   return (
     <div className="border rounded-lg bg-card p-5">
@@ -114,9 +125,11 @@ export function PortfolioAllocation({
           <PieChartIcon className="size-4 text-muted-foreground" />
           Portfolio allocation
         </h2>
-        <span className="text-xs text-muted-foreground">
-          Asset class + AMC concentration
-        </span>
+        {!hideGaps && (
+          <span className="text-xs text-muted-foreground">
+            Asset class + AMC concentration
+          </span>
+        )}
       </div>
 
       {folios.length === 0 && live.length === 0 ? (
@@ -124,9 +137,9 @@ export function PortfolioAllocation({
           No folios yet — allocation will appear once transactions are imported.
         </p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className={`grid grid-cols-1 gap-5 ${showClasses && showAmcs ? "md:grid-cols-2" : ""}`}>
           {/* Asset class breakdown */}
-          <div>
+          {showClasses && <div>
             <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground mb-2">
               By asset class
             </div>
@@ -165,10 +178,10 @@ export function PortfolioAllocation({
                 </ul>
               </>
             )}
-          </div>
+          </div>}
 
           {/* AMC concentration */}
-          <div>
+          {showAmcs && <div>
             <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground mb-2 flex items-center gap-1.5">
               <Building2 className="size-3" /> Top AMCs
             </div>
@@ -223,7 +236,7 @@ export function PortfolioAllocation({
                 this client's book — diversify before the next review.
               </p>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>

@@ -71,7 +71,8 @@ function CellView({ c, first }: { c: Cell; first: boolean }) {
 export function ClientRelatedPanels({ investorId, userId, items: allItems }: { investorId: string; userId: string; items: RelatedItem[] }) {
   // The viewer's order and hidden lists ("Arrange" on the side list).
   const { arr } = useRelatedArrangement(userId);
-  const items = useMemo(() => arrangeItems(allItems, arr), [allItems, arr]);
+  // A list that lives elsewhere on the page (Notes, on the tidier page) has no card here.
+  const items = useMemo(() => arrangeItems(allItems, arr).filter((i) => i.href.startsWith("#rp-")), [allItems, arr]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [lists, setLists] = useState<Record<string, ListState>>({});
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -84,7 +85,7 @@ export function ClientRelatedPanels({ investorId, userId, items: allItems }: { i
 
   // Each card's preview line, in one request after the page has painted.
   useEffect(() => {
-    const keys = allItems.filter((i) => i.count > 0).map((i) => i.key).join(",");
+    const keys = allItems.filter((i) => i.count > 0 && i.href.startsWith("#rp-")).map((i) => i.key).join(",");
     if (!keys) return;
     let live = true;
     fetch(`/api/investors/${investorId}/related?previews=${keys}`)

@@ -18,6 +18,8 @@ import type { ReactNode } from "react";
 import { withTenant } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { loadClientSummary } from "@/lib/investors/summary";
+import { loadClientCategories } from "@/lib/investors/client-categories-server";
+import { SummaryInlineEdit } from "@/components/investors/SummaryInlineEdit";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { formatCount, formatDate, formatMoney, humanise } from "@/lib/format";
@@ -48,19 +50,32 @@ const Gap = ({ children }: { children: ReactNode }) => (
 );
 
 export async function ClientSummaryStrip({
-  session, investorId, investorName, show,
+  session, investorId, investorName, show, tidy,
 }: {
   session: Pick<SessionUser, "tenantId" | "userId" | "branchId" | "roles">;
   investorId: string;
   investorName: string;
   show: Show;
+  /**
+   * We Care's tidier page (flag clientPageTidy): RM and Category change in
+   * place for someone who may edit the client, and the counts open the
+   * related-list cards (#rp-…) rather than the Engagement tab's old lists.
+   */
+  tidy?: { canEdit: boolean; relatedCards: boolean };
 }) {
-  const s = await withTenant(session.tenantId, (tx) => loadClientSummary(tx, session.tenantId, investorId), {
+  const loaded = await withTenant(session.tenantId, async (tx) => {
+    const summary = await loadClientSummary(tx, session.tenantId, investorId);
+    const categories = summary && tidy?.canEdit && show.category ? (await loadClientCategories(tx, summary.category)).options : null;
+    return { summary, categories };
+  }, {
     userId: session.userId,
     branchId: session.branchId ?? undefined,
     roles: session.roles,
   });
+  const s = loaded.summary;
   if (!s) return null;
+  const cards = !!tidy?.relatedCards;
+  const anchor = (old: string, card: string) => (cards ? card : old);
 
   // Compared as India calendar days: a UTC slice would call a review due
   // today "overdue" between midnight and 05:30.
@@ -77,11 +92,21 @@ export async function ClientSummaryStrip({
         </Cell>
         {show.category && (
           <Cell label="Category">
-            {s.category ? <Badge raw>{s.category}</Badge> : <Gap>Not set</Gap>}
+            {loaded.categories ? (
+              <SummaryInlineEdit investorId={investorId} field="category" value={s.category} options={loaded.categories} label="Category">
+                {s.category ? <Badge raw>{s.category}</Badge> : <Gap>Not set</Gap>}
+              </SummaryInlineEdit>
+            ) : s.category ? <Badge raw>{s.category}</Badge> : <Gap>Not set</Gap>}
           </Cell>
         )}
         {show.rm && (
-          <Cell label="Relationship manager">{s.rm ?? <Gap>Not assigned</Gap>}</Cell>
+          <Cell label="Relationship manager">
+            {tidy?.canEdit ? (
+              <SummaryInlineEdit investorId={investorId} field="rm" value={s.rmId} label="Relationship manager">
+                {s.rm ?? <Gap>Not assigned</Gap>}
+              </SummaryInlineEdit>
+            ) : s.rm ?? <Gap>Not assigned</Gap>}
+          </Cell>
         )}
         {show.aum && (
           <Cell label="Current AUM">
@@ -89,11 +114,11 @@ export async function ClientSummaryStrip({
           </Cell>
         )}
         {show.sip && (
-          <Cell label="SIP book" href="#rel-sips">
+          <Cell label="SIP book" href={anchor("#rel-sips", "#rp-sips")}>
             {s.sipBook > 0 ? <span className="tabular-nums">{formatMoney(s.sipBook)} / month</span> : <Gap>No active SIP</Gap>}
           </Cell>
         )}
-        <Cell label="Last meeting" href="#rel-activity">
+        <Cell label="Last meeting" href={anchor("#rel-activity", "#rp-closed_meetings")}>
           {s.lastMeeting ? formatDate(s.lastMeeting) : <Gap>No meeting recorded</Gap>}
         </Cell>
         <Cell label="Next review">
@@ -112,7 +137,7 @@ export async function ClientSummaryStrip({
           )}
         </Cell>
         {show.risk && (
-          <Cell label="Risk profile" href="#rel-risk">
+          <Cell label="Risk profile" href={anchor("#rel-risk", "#rp-risk_profiles")}>
             {s.riskCategory ? (
               <span>
                 {humanise(s.riskCategory)}
@@ -125,10 +150,10 @@ export async function ClientSummaryStrip({
             )}
           </Cell>
         )}
-        <Cell label="Open tasks" href="#rel-tasks">
+        <Cell label="Open tasks" href={anchor("#rel-tasks", "#rp-open_tasks")}>
           {s.openTasks > 0 ? <span className="tabular-nums">{formatCount(s.openTasks)}</span> : <Gap>None open</Gap>}
         </Cell>
-        <Cell label="Open queries" href="#rel-srs">
+        <Cell label="Open queries" href={anchor("#rel-srs", "#rp-service_requests")}>
           {s.openQueries > 0 ? <span className="tabular-nums">{formatCount(s.openQueries)}</span> : <Gap>None open</Gap>}
         </Cell>
         <Cell label="Pending proposal" href={s.pendingProposals > 0 ? "/dashboard/proposals" : undefined}>
