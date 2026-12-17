@@ -112,6 +112,7 @@ export function EmployeeEditForm({
   meetings = [],
   stats = {},
   tenantNavKeys = [],
+  hiddenCapabilities = [],
   canManage = true,
   isSelf = false,
 }: {
@@ -125,6 +126,8 @@ export function EmployeeEditForm({
   branches?: { id: string; name: string }[];
   /** Sidebar item hrefs the firm can open (the pool an owner can grant). */
   tenantNavKeys?: string[];
+  /** Permissions this firm does not have (a one-firm feature), so they are not offered. */
+  hiddenCapabilities?: string[];
   docs?: any[];
   logs?: any[];
   tasks?: any[];
@@ -180,6 +183,10 @@ export function EmployeeEditForm({
     setSaved(false);
   };
 
+  const capabilityGroups = ALL_CAPABILITIES.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => !hiddenCapabilities.includes(i.key)),
+  })).filter((g) => g.items.length > 0);
   const isOwnerRole = v.roles.includes("owner");
   // The firm's accessible sidebar items, grouped — the pool the owner grants from.
   const tenantNavSet = new Set(tenantNavKeys);
@@ -570,7 +577,7 @@ export function EmployeeEditForm({
                     setCustomActive(e.target.checked);
                     if (e.target.checked && (!v.permissions || v.permissions.length === 0)) {
                       const defaults: string[] = [];
-                      ALL_CAPABILITIES.forEach((grp) => {
+                      capabilityGroups.forEach((grp) => {
                         grp.items.forEach((item) => {
                           if (can(v.roles, item.key as Capability)) {
                             defaults.push(item.key);
@@ -588,7 +595,7 @@ export function EmployeeEditForm({
 
             {customActive && (
               <div className="space-y-4 max-h-[300px] overflow-y-auto border rounded-md p-3 bg-card scrollbar-thin">
-                {ALL_CAPABILITIES.map((grp) => (
+                {capabilityGroups.map((grp) => (
                   <div key={grp.group} className="space-y-1.5">
                     <div className="text-2xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-0.5">
                       {grp.group}

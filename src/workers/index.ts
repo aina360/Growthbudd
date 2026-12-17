@@ -26,6 +26,7 @@ import { startZohoSyncWorker } from "./zoho-sync";
 import { startZohoAttachmentsWorker } from "./zoho-attachments";
 import { startRtaImportWorker, enqueueRerunsForAllFirms, enqueueRescansForAllFirms, enqueueSipReapplyForAllFirms } from "./rta-import-worker";
 import { startDailyBriefingWorker } from "./daily-briefing";
+import { startDailyTaskReportWorker } from "./daily-task-report";
 import { startWeeklyDigestWorker } from "./weekly-digest";
 import { runDailyOpsScan } from "./daily-ops-scanner";
 import { runKycRefresh } from "@/lib/kyc/refresh";
@@ -197,6 +198,8 @@ if (groups.includes("rta")) {
 // a plain interval registration is correct here (not scheduleDaily/local-time).
 if (groups.includes("briefing")) {
   stops.push(startDailyBriefingWorker());
+  // Yesterday's task report by email, for the firms with the switch on.
+  stops.push(startDailyTaskReportWorker());
   // Monday "your firm this week" digest for owners/branch heads (9 AM IST).
   stops.push(startWeeklyDigestWorker());
 }

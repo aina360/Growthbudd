@@ -101,6 +101,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   // ── Tasks & Service ─────────────────────────────────────────────────────
   "task.view.all": { group: "Tasks & Service", label: "View all tasks" },
   "task.view.assigned": { group: "Tasks & Service", label: "View assigned tasks only" },
+  "task.report.download": { group: "Tasks & Service", label: "Download daily task report", hint: "Owner / Admin logins only" },
   "task.edit.all": { group: "Tasks & Service", label: "Edit all tasks" },
   "task.edit.assigned": { group: "Tasks & Service", label: "Edit assigned tasks only" },
   "service_request.view.all": { group: "Tasks & Service", label: "View all service requests" },

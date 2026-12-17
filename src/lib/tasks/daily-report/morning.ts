@@ -1,0 +1,111 @@
+/**
+ * The morning email of yesterday's task report (Investment Options, 2026-12-17).
+ *
+ * Who receives it is the firm's own setting, `dashboard_settings.settings.dailyTaskReport.to`
+ * (written by migration 0374) — never a constant here: a firm that is given the switch without an
+ * address is sent nothing, so one firm's tasks can never go to another's inbox.
+ *
+ * Once per day: the day is claimed on that row before the send and given back if the send fails.
+ */
+
+import { sql } from "drizzle-orm";
+import { withSystem, withTenant } from "@/db/client";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { recordAudit } from "@/lib/audit";
+import { sendSystemEmail } from "@/lib/comms/system-email";
+import { buildDailyReportPdf } from "./build";
+import { DAILY_TASK_REPORT_FLAG, dailyReportFileName, indiaDay, indiaHour, previousDay, showDay } from "./core";
+
+export const SEND_FROM_HOUR = 8;
+export const SEND_UNTIL_HOUR = 12;
+const KEY = "dailyTaskReport";
+
+export type SendOutcome = "sent" | "not_due" | "off" | "no_recipient" | "already_sent" | "failed";
+
+/** Send this firm's report of yesterday, if it is the morning and it has not gone yet. */
+export async function sendMorningReport(tenantId: string, now: Date = new Date()): Promise<SendOutcome> {
+  const hour = indiaHour(now);
+  if (hour < SEND_FROM_HOUR || hour >= SEND_UNTIL_HOUR) return "not_due";
+  const license = await loadTenantLicense(tenantId);
+  if (license.featureFlags?.[DAILY_TASK_REPORT_FLAG] !== true || license.isRestricted) return "off";
+
+  const date = previousDay(indiaDay(now));
+
+  const claim = await withTenant(tenantId, async (tx) => {
+    const row = await tx.execute(sql`
+      SELECT settings -> ${KEY}::text AS v FROM dashboard_settings WHERE tenant_id = ${tenantId}::uuid FOR UPDATE
+    `);
+    const v = (row.rows[0] as { v?: { to?: unknown; sentFor?: unknown } } | undefined)?.v;
+    const to = typeof v?.to === "string" ? v.to.trim() : "";
+    if (!to) return { outcome: "no_recipient" as const };
+    if (v?.sentFor === date) return { outcome: "already_sent" as const };
+    await tx.execute(sql`
+      UPDATE dashboard_settings
+         SET settings = jsonb_set(settings, ${`{${KEY},sentFor}`}::text[], to_jsonb(${date}::text))
+       WHERE tenant_id = ${tenantId}::uuid
+    `);
+    return { outcome: "claimed" as const, to, before: typeof v?.sentFor === "string" ? v.sentFor : null };
+  });
+  if (claim.outcome !== "claimed") return claim.outcome;
+
+  const giveBack = () =>
+    withTenant(tenantId, (tx) =>
+      tx.execute(sql`
+        UPDATE dashboard_settings
+           SET settings = jsonb_set(settings, ${`{${KEY},sentFor}`}::text[], to_jsonb(${claim.before ?? ""}::text))
+         WHERE tenant_id = ${tenantId}::uuid
+      `),
+    );
+
+  try {
+    const { pdf, report, firmName } = await buildDailyReportPdf(tenantId, date, now);
+    const completed = report.sections.reduce((n, s) => n + s.completed, 0);
+    const lines = [
+      `Daily task report of ${showDay(date)} — ${firmName}`,
+      "",
+      `Tasks of the day: ${report.totalTasks} (${completed} completed, ${report.totalTasks - completed} pending)`,
+      `All tasks still pending: ${report.pendingTotal.pending} (${report.pendingTotal.overdue} overdue)`,
+      "",
+      "The full report is attached. It can also be downloaded for any date from the Tasks page.",
+    ];
+    const result = await sendSystemEmail({
+      tenantId,
+      to: claim.to,
+      subject: `Daily task report — ${showDay(date)}`,
+      text: lines.join("\n"),
+      idempotencyKey: `daily-task-report:${tenantId}:${date}`,
+      attachments: [{ filename: dailyReportFileName(date), content: pdf }],
+    });
+    if (!result.sent) {
+      await giveBack();
+      console.error(`[daily-task-report] not sent for ${tenantId}: ${result.reason} ${result.detail ?? ""}`);
+      return "failed";
+    }
+    await withTenant(tenantId, (tx) =>
+      recordAudit(tx, {
+        tenantId,
+        actorType: "system",
+        action: "task.daily_report_emailed",
+        entityType: "tenant",
+        entityId: tenantId,
+        meta: { date, to: claim.to, tasks: report.totalTasks },
+      }),
+    );
+    return "sent";
+  } catch (e) {
+    await giveBack();
+    throw e;
+  }
+}
+
+/** Firms with the switch on. The licence is checked again per firm before anything is read. */
+export async function firmsWithDailyReport(): Promise<string[]> {
+  return withSystem(async (tx) => {
+    const r = await tx.execute(sql`
+      SELECT DISTINCT tenant_id AS id
+        FROM subscriptions
+       WHERE feature_flags_override ->> ${DAILY_TASK_REPORT_FLAG}::text = 'true'
+    `);
+    return (r.rows as Array<{ id: string }>).map((x) => x.id);
+  });
+}

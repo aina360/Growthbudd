@@ -1257,6 +1257,22 @@ entry carrying the time and their name; someone else's is its own entry
   predate 0284 show their creation from the task row and a note that earlier edits are not
   itemised. `/api/audit?entityType=task` does NOT check task access — do not build on it.
 
+## Tasks — the daily report, PDF and morning email (2026-12-17, Investment Options)
+
+Tasks → **Daily report** (before QA queue): pick a day, download a PDF — that day's tasks team member by team member (task,
+assigned date, due date, assigned by, assigned to, status), a per-member summary page, and a last page of everything still
+pending. Code `lib/tasks/daily-report/` (`core.ts` pure rules and figures), `GET /api/tasks/daily-report`.
+
+- **A day's tasks** are those assigned, due, completed or worked on by a person (`task_history`) that day; cancelled and
+  deleted ones are left out. Status is as it stood that day; the pending page is as on the moment it is made.
+- **Only that firm**: switch `dailyTaskReport` (migration 0374). **Download**: Owner / Admin only, and the permission
+  `task.report.download` in their permission list can be unticked (hidden from other firms' permission editor).
+- **Morning email**: the `daily-task-report` worker, 8 am India time (retries until noon, once per day), to
+  `dashboard_settings.settings.dailyTaskReport.to` — set by 0374, never a constant in code, so another firm given the
+  switch sends nothing until an address is set for it.
+
+---
+
 ## Personal targets — Settings → Targets & quota (2026-11-24)
 
 Each team member's FY targets are set in **Settings → Targets & quota** and are exactly the seven cards of the

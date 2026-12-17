@@ -10,6 +10,9 @@ import { tasks, users, investors, leads } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { DailyReportButton } from "@/components/tasks/DailyReportButton";
+import { canDownloadDailyReport } from "@/lib/tasks/daily-report/access";
+import { indiaDay, previousDay } from "@/lib/tasks/daily-report/core";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
@@ -108,6 +111,8 @@ export default async function TasksPage({
   // tasksDefaultMine: the page opens on "Assigned to me"; "All tasks" is
   // then ?view=all (Investment Options, 2026-12-07).
   const tenantFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
+  // Daily task report (one firm): Owner / Admin with its download permission.
+  const showDailyReport = await canDownloadDailyReport(session);
   const mineDefault = tenantFlags.tasksDefaultMine === true;
   const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
@@ -405,6 +410,7 @@ export default async function TasksPage({
         title={<><ListChecks className="size-6 text-muted-foreground" /> Tasks</>}
         actions={
           <div className="flex flex-wrap gap-2">
+            {showDailyReport && <DailyReportButton today={indiaDay()} yesterday={previousDay(indiaDay())} />}
             <Link href="/dashboard/tasks/qa" className={buttonClass("secondary")}>QA queue</Link>
             {can(session.roles, "task.edit.all", session.permissions) && (
               <Link href="/dashboard/tasks/import" className={buttonClass("secondary")}>

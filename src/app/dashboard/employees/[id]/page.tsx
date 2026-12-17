@@ -11,6 +11,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { tenantAccessibleNavKeys } from "@/config/nav-access";
 import { formatINR, formatDate } from "@/lib/utils";
 import { EmployeeEditForm } from "@/components/employees/EmployeeEditForm";
+import { DAILY_TASK_REPORT_CAP, DAILY_TASK_REPORT_FLAG } from "@/lib/tasks/daily-report/core";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { getEntitlement, currentFyStart } from "@/lib/leave/policy";
 import { aliveClient } from "@/lib/metrics/scope";
@@ -307,6 +308,9 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           enabledModules: ((emp as any).enabledModules as string[] | null) ?? null,
           customLeaveEntitlements: (emp as any).customLeaveEntitlements as Record<string, number> | null,
         }}
+        hiddenCapabilities={
+          license.featureFlags?.[DAILY_TASK_REPORT_FLAG] === true ? [] : [DAILY_TASK_REPORT_CAP]
+        }
         tenantNavKeys={tenantAccessibleNavKeys({
           allowedNav: license.allowedNav,
           enabledModules: license.enabledModules,
