@@ -21,6 +21,7 @@ import { Users } from "lucide-react";
 import { InvestorsKanban, type InvestorRow } from "@/components/investors/InvestorsKanban";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { WCFW_LEAD_FLOW_FLAG } from "@/lib/blueprints/wcfw-flow";
 import { legacyFilterHref } from "@/lib/filter/url-ast";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { dormancyDays, type HealthBand } from "@/lib/investors/health";
@@ -79,6 +80,9 @@ export default async function InvestorsPage({
 }) {
   const session = await requireSession();
   const license = await loadTenantLicense(session.tenantId, session.roles);
+  // We Care's journey keeps documents, KYC, IIN / CAN and mandate on the lead,
+  // so its Clients board shows only the steps after conversion.
+  const wcfwBoard = license.featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const showPan = isFieldAllowed(license, "investor", "pan");
   const showAum = isFieldAllowed(license, "investor", "aum");
   const showSip = isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip");
@@ -290,6 +294,15 @@ export default async function InvestorsPage({
           stageMap[row.investor_id] = { leadId: row.lead_id, stageKey: row.stage_key };
         }
       }
+      // RM names for the cards' footer (the Leads board shows the owner there).
+      const rmIds = [...new Set(r.map((i) => i.rmId).filter(Boolean))] as string[];
+      const rmNames: Record<string, string> = {};
+      if (rmIds.length) {
+        const rmRows = await tx.execute(sql`
+          SELECT id, name FROM users
+           WHERE tenant_id = ${session.tenantId}::uuid AND id IN (${sql.join(rmIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
+        for (const u of rmRows.rows as { id: string; name: string | null }[]) if (u.name) rmNames[u.id] = u.name;
+      }
       kanbanRows = r.map((i) => {
         const linked = stageMap[i.id];
         return {
@@ -306,6 +319,7 @@ export default async function InvestorsPage({
             updatedAt: i.updatedAt,
           },
           leadId: linked?.leadId ?? null,
+          rmName: i.rmId ? rmNames[i.rmId] ?? null : null,
           stageKey: linked?.stageKey ?? "add_in_review_sheet",
         };
       });
@@ -640,12 +654,14 @@ export default async function InvestorsPage({
           <div className="flex items-center justify-between mb-3 px-1">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <LayoutGrid className="size-3.5" />
-              <span className="font-medium">Client onboarding pipeline</span>
+              <span className="font-medium">{wcfwBoard ? "Clients after conversion" : "Client onboarding pipeline"}</span>
               <span>·</span>
               <span>{kanbanRows.length} clients</span>
             </div>
             <span className="text-2xs text-muted-foreground">
-              Drag a card to move stages (works for clients converted from a lead)
+              {wcfwBoard
+                ? "Documents, KYC, IIN / CAN and mandate are on the Leads board"
+                : "Drag a card to move stages (works for clients converted from a lead)"}
             </span>
           </div>
           {kanbanRows.length === 0 ? (
@@ -653,7 +669,7 @@ export default async function InvestorsPage({
               No clients yet — add some or convert a lead to populate the pipeline.
             </div>
           ) : (
-            <InvestorsKanban initialRows={kanbanRows} />
+            <InvestorsKanban initialRows={kanbanRows} flow={wcfwBoard ? "wcfw" : "standard"} />
           )}
         </div>
       ) : rows.length === 0 ? (

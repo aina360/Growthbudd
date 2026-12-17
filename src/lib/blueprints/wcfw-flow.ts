@@ -281,3 +281,28 @@ export function stageActionsFor(flow: LeadFlow | null | undefined, stage: string
   if (flow === "wcfw" && Object.prototype.hasOwnProperty.call(WCFW_STAGE_ACTIONS, stage)) return WCFW_STAGE_ACTIONS[stage];
   return STAGE_ACTIONS[stage] ?? [];
 }
+
+/**
+ * The Clients board for We Care (2026-12-17). Documents, KYC, IIN / CAN,
+ * mandate and the first transaction are LEAD steps here, so a client's board
+ * holds only what comes after conversion. A client converted before this
+ * journey and still parked on one of those steps sits in "Onboarding from
+ * before" until someone moves it on — never silently moved.
+ */
+export const WCFW_FROM_BEFORE = "__from_before";
+export const WCFW_CLIENT_BOARD: ReadonlyArray<{ key: string; label: string; tone: string }> = [
+  { key: WCFW_FROM_BEFORE, label: "Older onboarding", tone: "amber" },
+  { key: "family_mapping", label: "Family Mapping", tone: "cyan" },
+  { key: "update_information", label: "Update Information", tone: "cyan" },
+  { key: "add_in_review_sheet", label: "Review", tone: "emerald" },
+];
+
+/** Which column of We Care's Clients board a client's journey step falls in. */
+export function wcfwClientBoardColumn(stageKey: string | null | undefined): string {
+  const s = (stageKey ?? "").trim().toLowerCase();
+  if (s === "family_mapping" || s === "update_information" || s === "add_in_review_sheet") return s;
+  // Won Lead is where conversion leaves the journey: the next step is Family Mapping.
+  if (s === "won_lead") return "family_mapping";
+  if (s && s !== WCFW_LEAD_PHASE_LAST_KEY && wcfwPhase(s) === "lead") return WCFW_FROM_BEFORE;
+  return "add_in_review_sheet";
+}
