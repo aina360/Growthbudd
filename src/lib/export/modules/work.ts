@@ -15,6 +15,7 @@ import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
+import { taskSearchSql } from "@/lib/tasks/search";
 import { dateRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
@@ -123,7 +124,7 @@ export const tasksExport: ExportModule = {
     if (approval === "mine" && !canViewAll) conds.push(sql`tasks.created_by_id = ${session.userId}::uuid`);
 
     const q = (sp.q ?? "").trim();
-    if (q) conds.push(sql`(tasks.title ILIKE ${`%${q}%`} OR tasks.description ILIKE ${`%${q}%`} OR au.name ILIKE ${`%${q}%`})`);
+    if (q) conds.push(await taskSearchSql(tx, session, q, sql`au.name`));
     conds.push(...inFilter(params.get("priority"), sql`tasks.priority`));
     conds.push(...inFilter(params.get("type"), sql`tasks.type`));
     conds.push(...inFilter(params.get("department"), sql`tasks.department`));

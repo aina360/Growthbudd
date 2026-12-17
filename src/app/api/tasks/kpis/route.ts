@@ -8,7 +8,7 @@
 
 import { handleApiError } from "@/lib/api/error-handler";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
@@ -17,6 +17,7 @@ import { taskKpiSelect, taskKpiSelectUnfinished, normalizeTaskKpis } from "@/lib
 import { subTaskAssignedToSql, taskScopeSql } from "@/lib/tasks/scope";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileTaskScope } from "@/lib/mobile/access";
+import { taskSearchSql } from "@/lib/tasks/search";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
         else conds.push(await taskScopeSql(tx, session, "tasks"));
         if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
         else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
-        if (q) conds.push(or(ilike(tasks.title, `%${q}%`), ilike(tasks.description, `%${q}%`), ilike(users.name, `%${q}%`))!);
+        if (q) conds.push(await taskSearchSql(tx, session, q, sql`${users.name}`));
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));

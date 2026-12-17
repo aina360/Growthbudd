@@ -1,6 +1,6 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ClientFilterNote } from "@/components/investors/ClientFilterNote";
-import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { FileUp, Plus, ListChecks } from "lucide-react";
 import Link from "next/link";
@@ -28,6 +28,7 @@ import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
 import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
+import { taskSearchSql } from "@/lib/tasks/search";
 import { TeamTaskStrip } from "./TeamTaskStrip";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
@@ -214,9 +215,7 @@ export default async function TasksPage({
     }
 
     if (investorFilter) conds.push(taskIsAbout("tasks", sql`${investorFilter}::uuid`));
-    if (q) {
-      conds.push(or(ilike(tasks.title, `%${q}%`), ilike(tasks.description, `%${q}%`), ilike(users.name, `%${q}%`))!);
-    }
+    if (q) conds.push(await taskSearchSql(tx, session, q, sql`${users.name}`));
     if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
     if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
     if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
@@ -431,7 +430,7 @@ export default async function TasksPage({
         const toolbar = (
       <CompactFilterBar
         bare
-        searchPlaceholder="Search by title or description…"
+        searchPlaceholder="Search by title, client or lead…"
         sort={
           !isKanban
             ? {

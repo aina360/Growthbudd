@@ -2,7 +2,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { resolveTaskOwner } from "@/lib/tasks/owner-server";
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
@@ -25,6 +25,7 @@ import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { MAX_COLLABORATORS, cleanCollaborators } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
+import { taskSearchSql } from "@/lib/tasks/search";
 
 export const dynamic = "force-dynamic";
 
@@ -233,7 +234,7 @@ export async function GET(req: NextRequest) {
           conds.push(eq(tasks.approvalStatus, "pending"));
           if (!canViewAll) conds.push(eq(tasks.createdById, session.userId));
         }
-        if (q) conds.push(or(ilike(tasks.title, `%${q}%`), ilike(tasks.description, `%${q}%`), ilike(users.name, `%${q}%`))!);
+        if (q) conds.push(await taskSearchSql(tx, session, q, sql`${users.name}`));
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
         if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
