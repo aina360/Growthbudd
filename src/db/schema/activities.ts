@@ -60,6 +60,10 @@ export const activities = pgTable(
     subject: text("subject"),
     /** Outcome / notes captured by the RM. */
     notes: text("notes"),
+    /** Why the call was made — a key of CALL_PURPOSES (lib/activities/call-fields). */
+    purpose: text("purpose"),
+    /** What the client said — a key of CALL_RESULTS (lib/activities/call-fields). */
+    result: text("result"),
 
     /** When the interaction actually happened (not when it was logged). */
     occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(),

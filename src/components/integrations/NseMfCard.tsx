@@ -20,6 +20,8 @@ import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { buttonClass } from "@/components/ui/button-class";
 import { formatRelative } from "@/lib/utils";
+import { NseHealthPanel, type HealthSummary } from "./NseHealthPanel";
+import { NseAutomationsPanel } from "./NseAutomationsPanel";
 
 type DP = "P" | "C" | "N";
 
@@ -46,6 +48,8 @@ type State = {
   lastSchemeCount: number | null;
   lastSchemeError: string | null;
   lastOrderSyncAt: string | null;
+  lastHealth: HealthSummary | null;
+  uccScanDoneAt: string | null;
   egressIp: string;
 };
 
@@ -220,7 +224,7 @@ export function NseMfCard() {
               </li>
               <li>Make sure that user&apos;s Member Desk role allows Client Registration, Order Entry, SIP, Mandate and Reports — NSE checks each API against it.</li>
               <li>Enter the details below, save, and press <strong>Test connection</strong>. Try UAT first if NSE gave you UAT keys.</li>
-              <li>Switch on <strong>Orders</strong>, load the scheme list, and link each client&apos;s NSE UCC from their page.</li>
+              <li>Run the <strong>Health check</strong>, switch on <strong>Orders</strong>, load the scheme list, and <strong>link existing client codes</strong>.</li>
             </ol>
           </details>
 
@@ -259,6 +263,9 @@ export function NseMfCard() {
               )}
             </div>
           )}
+
+          {state.connected && !editing && <NseHealthPanel env={state.env} last={state.lastHealth} onDone={load} />}
+          {state.connected && state.transactions && !editing && <NseAutomationsPanel />}
 
           {editing && (
             <div className="space-y-4">
@@ -345,6 +352,9 @@ export function NseMfCard() {
                     <Button loading={syncing} icon={<RefreshCw className="size-3.5" aria-hidden />} onClick={refreshSchemes}>
                       Load scheme list
                     </Button>
+                    <Link href="/dashboard/nse-orders/link-clients" className={buttonClass("secondary")}>
+                      Link existing client codes
+                    </Link>
                     <Link href="/dashboard/nse-orders" className={buttonClass("ghost")}>
                       NSE orders
                     </Link>

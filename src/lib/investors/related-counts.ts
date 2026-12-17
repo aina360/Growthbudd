@@ -81,7 +81,7 @@ export function relatedItems(
     { key: "open_tasks", group: "Work", label: "Open tasks", count: c.openTasks, href: p("open_tasks"), alert: c.lateTasks, newHref: `/dashboard/tasks/new?investorId=${investorId}&from=client`, newLabel: "New task" },
     { key: "closed_tasks", group: "Work", label: "Closed tasks", count: c.closedTasks, href: p("closed_tasks") },
     { key: "service_requests", group: "Work", label: "Service requests", count: c.serviceRequests, href: p("service_requests"), newHref: "/dashboard/service-requests/new", newLabel: "New request" },
-    { key: "calls", group: "Work", label: "Calls and visits", count: c.calls, href: p("calls") },
+    { key: "calls", group: "Work", label: "Calls and visits", count: c.calls, href: p("calls"), newHref: `/dashboard/calls/new?investorId=${investorId}`, newLabel: "Log call" },
     { key: "open_meetings", group: "Work", label: "Open meetings", count: c.openMeetings, href: p("open_meetings"), newHref: `/dashboard/review-meetings/new?investorId=${investorId}`, newLabel: "Schedule" },
     { key: "closed_meetings", group: "Work", label: "Closed meetings", count: c.closedMeetings, href: p("closed_meetings") },
     { key: "notes", group: "Work", label: "Notes", count: c.notes, href: p("notes") },
@@ -120,8 +120,10 @@ export async function loadRelatedCounts(tx: Tx, tenantId: string, investorId: st
          AND t.status IN ('completed','cancelled'))::int AS closed_tasks,
       (SELECT count(*) FROM service_requests s WHERE s.tenant_id = ${t} AND s.investor_id = ${i})::int AS service_requests,
       (SELECT count(*) FROM activities a WHERE a.tenant_id = ${t} AND a.subject_type = 'investor' AND a.subject_id = ${i})::int AS activity,
-      (SELECT count(*) FROM activities a WHERE a.tenant_id = ${t} AND a.subject_type = 'investor' AND a.subject_id = ${i}
-         AND a.kind IN ('call','visit'))::int AS calls,
+      ((SELECT count(*) FROM activities a WHERE a.tenant_id = ${t} AND a.subject_type = 'investor' AND a.subject_id = ${i}
+         AND a.kind IN ('call','visit'))
+       + (SELECT count(*) FROM tasks t WHERE t.tenant_id = ${t} AND t.deleted_at IS NULL AND t.type = 'call'
+         AND t.status NOT IN ('completed','cancelled') AND ${taskIsAbout("t", i)}))::int AS calls,
       (SELECT count(*) FROM review_meetings m WHERE m.tenant_id = ${t}
          AND (m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text))))::int AS meetings,
       (SELECT count(*) FROM review_meetings m WHERE m.tenant_id = ${t}

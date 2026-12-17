@@ -2,14 +2,15 @@
 
 /**
  * "NSE MF Invest" on the client page: the client's NSE UCC, mandates and
- * orders, and — for someone who may act on this client — New order (buy /
- * redeem / SIP), Register mandate, cancel, the client's authorisation link and
- * a resend. Hidden while the firm has not switched NSE orders on and the
+ * orders, and — for someone who may act on this client — Register on NSE (a
+ * new UCC), New order (buy / redeem / switch / SIP / STP / SWP), Register
+ * mandate, Pay, cancel, the client's authorisation link — copied, resent by
+ * NSE, or sent by the firm's own email / WhatsApp. Hidden while the firm has not switched NSE orders on and the
  * client has nothing on NSE yet.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { ArrowRightLeft, Copy, Link2, Plus, RefreshCw, Search, Send, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRightLeft, Copy, Download, FileUp, IndianRupee, Link2, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Send, Trash2, TrendingUp, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Field } from "@/components/ui/Field";
@@ -18,6 +19,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { formatDate, formatMoney } from "@/lib/format";
+import { UccRegisterDialog } from "./UccRegisterDialog";
+import { FormsDialog, OrderProgress, SipChangeDialog, type ProgressOrder } from "./NseOrderExtras";
+import { addMonthsIso } from "@/lib/nse/payloads";
 
 type Mandate = {
   id: string;
@@ -38,9 +42,16 @@ type Mandate = {
 
 type Order = {
   id: string;
-  kind: "purchase" | "redemption" | "xsip";
+  kind: "purchase" | "redemption" | "xsip" | "switch" | "stp" | "swp";
   schemeCode: string | null;
   schemeName: string | null;
+  toSchemeName: string | null;
+  paymentMode: string | null;
+  paymentStatus: "requested" | "pending" | "paid" | "failed" | null;
+  paymentRemark: string | null;
+  paymentLink: string | null;
+  linkSentAt: string | null;
+  businessEntryId: string | null;
   buySellType: string | null;
   amount: string | null;
   units: string | null;
@@ -59,7 +70,7 @@ type Order = {
   placedAt: string | null;
   createdAt: string;
   placedByName: string | null;
-};
+} & ProgressOrder;
 
 type PanelData = {
   connected: boolean;
@@ -70,16 +81,33 @@ type PanelData = {
   canAct: boolean;
   mandates: Mandate[];
   orders: Order[];
+  documents: Array<{ id: string; kind: "mandate" | "fatca" | "aof" | "cheque"; reference: string | null; fileName: string; status: "uploaded" | "failed"; remark: string | null; createdAt: string }>;
 };
 
 type Bank = { index: number; accountType: string; accountMasked: string; ifsc: string; bankName: string; isDefault: boolean };
 type UccMatch = { clientCode: string; name: string; pan: string | null; holding: string | null; taxStatus: string | null; clientType: string | null; banks: Bank[] };
 type Scheme = { schemeCode: string; schemeName: string; amcCode: string | null; isin: string | null; minPurchase: string | null; additionalMinPurchase: string | null; maxPurchase: string | null };
 
-const KIND_LABEL: Record<Order["kind"], string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP" };
+const KIND_LABEL: Record<Order["kind"], string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP", switch: "Switch", stp: "STP", swp: "SWP" };
+const isPlan = (k: Order["kind"]) => k === "xsip" || k === "stp" || k === "swp";
+
+function paymentBadge(o: Order) {
+  if (o.kind !== "purchase" || !o.paymentStatus) return null;
+  const mode = o.paymentMode ? ` · ${o.paymentMode === "NETBANKING" ? "Net banking" : o.paymentMode}` : "";
+  switch (o.paymentStatus) {
+    case "paid":
+      return <Badge tone="success">Paid{mode}</Badge>;
+    case "failed":
+      return <Badge tone="danger">Payment failed{mode}</Badge>;
+    case "requested":
+      return <Badge tone="warning">Client to pay{mode}</Badge>;
+    default:
+      return <Badge tone="info">Payment pending{mode}</Badge>;
+  }
+}
 
 function orderBadge(o: Order) {
-  const sip = o.kind === "xsip";
+  const sip = isPlan(o.kind);
   switch (o.status) {
     case "placed":
       return <Badge tone="warning">{sip ? "Registered — client to authorise" : o.kind === "purchase" ? "Client to authorise & pay" : "Client to authorise"}</Badge>;
@@ -138,6 +166,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   const [orderOpen, setOrderOpen] = useState(false);
   const [mandateOpen, setMandateOpen] = useState(false);
   const [uccOpen, setUccOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [paying, setPaying] = useState<Order[] | null>(null);
+  const [justPlaced, setJustPlaced] = useState<string | null>(null);
+  const [sipChange, setSipChange] = useState<{ order: Order; mode: "pause" | "resume" | "topup" } | null>(null);
+  const [formsOpen, setFormsOpen] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/investors/${investorId}/nse`, { cache: "no-store" });
@@ -152,6 +185,38 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
     void load();
   }, [load]);
 
+  // Mandates the client already has on NSE: fetched once per browser session for a linked client.
+  const [importing, setImporting] = useState(false);
+  const importMandates = useCallback(async (quiet: boolean) => {
+    setImporting(true);
+    try {
+      const { ok, j } = await post(`/api/investors/${investorId}/nse`, { action: "import_mandates" });
+      if (!ok) {
+        if (!quiet) toast.error(j.error ?? "Could not read the mandates from NSE");
+        return;
+      }
+      if (!quiet || j.imported?.added) {
+        toast.success(j.imported?.found ? `${j.imported.found} mandate(s) on NSE${j.imported.added ? `, ${j.imported.added} new` : ""}` : "No mandates on NSE for this UCC");
+      }
+      await load();
+    } finally {
+      setImporting(false);
+    }
+  }, [investorId, load, toast]);
+  const autoImported = useRef(false);
+  useEffect(() => {
+    if (!data || autoImported.current || !data.ucc || !data.canAct || !data.enabled) return;
+    autoImported.current = true;
+    const key = `nse-mandates:${investorId}:${data.ucc}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* private mode: fetch anyway */
+    }
+    void importMandates(true);
+  }, [data, investorId, importMandates]);
+
   if (failed || !data) return null;
   if (!data.enabled && !data.orders.length && !data.mandates.length) return null;
   const act = data.canAct && data.enabled;
@@ -161,7 +226,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
     try {
       const { ok, j } = await post(`/api/investors/${investorId}/nse`, { action: "refresh" });
       if (!ok) toast.error(j.error ?? "Could not check with NSE");
-      else toast.success(j.orders?.changed || j.mandates?.changed ? "Updated from NSE" : "No change on NSE");
+      else toast.success(j.orders?.changed || j.mandates?.changed || j.imported?.added ? "Updated from NSE" : "No change on NSE");
       await load();
     } finally {
       setRefreshing(false);
@@ -180,8 +245,8 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
 
   async function cancel(o: Order) {
     const yes = await confirmDialog({
-      title: o.kind === "xsip" ? "Cancel this SIP on NSE?" : "Cancel this order on NSE?",
-      message: `${o.schemeName ?? o.schemeCode} — NSE ${o.kind === "xsip" ? "registration" : "order"} ${o.exchangeRef}. This cannot be undone.`,
+      title: isPlan(o.kind) ? `Cancel this ${KIND_LABEL[o.kind]} on NSE?` : "Cancel this order on NSE?",
+      message: `${o.schemeName ?? o.schemeCode} — NSE ${isPlan(o.kind) ? "registration" : "order"} ${o.exchangeRef}. This cannot be undone.`,
       confirmLabel: "Cancel on NSE",
       tone: "danger",
     });
@@ -201,7 +266,30 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
     } else toast.success("NSE has sent the client the authorisation again");
   }
 
+  async function sendLink(url: string, channel: "email" | "whatsapp") {
+    const { ok, j } = await post(url, { action: "send", channel });
+    if (!ok) return toast.error(j.error ?? "Could not send");
+    if (j.sent) toast.success(j.message);
+    else if (channel === "whatsapp" && j.waMeUrl) {
+      toast.info(`${j.message} Opening WhatsApp to send it yourself.`);
+      window.open(j.waMeUrl, "_blank", "noopener");
+    } else toast.error(j.message);
+    await load();
+  }
+
+  async function checkPayment(o: Order) {
+    const { ok, j } = await post(`/api/nse/orders/${o.id}`, { action: "check_payment" });
+    if (!ok) return toast.error(j.error ?? "NSE did not answer");
+    toast.success("Payment status checked with NSE");
+    await load();
+  }
+
   const approved = data.mandates.filter((m) => m.status === "approved" && m.mandateId);
+  const isUnpaid = (o: Order) =>
+    o.kind === "purchase" && !!o.exchangeRef && (o.status === "placed" || o.status === "accepted") && o.paymentStatus !== "paid" && o.paymentStatus !== "requested" && o.paymentStatus !== "pending";
+  const unpaidBuys = data.orders.filter(isUnpaid);
+  const basketSize = new Map<string, number>();
+  for (const o of data.orders) if (o.basketRef) basketSize.set(o.basketRef, (basketSize.get(o.basketRef) ?? 0) + 1);
 
   return (
     <section id="nse" className="card-surface scroll-mt-24 p-5">
@@ -216,6 +304,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {act && !data.ucc && (
+            <Button size="sm" onClick={() => setRegisterOpen(true)} icon={<UserPlus className="size-4" aria-hidden />}>
+              Register on NSE
+            </Button>
+          )}
           {act && (
             <Button size="sm" variant="ghost" onClick={() => setUccOpen(true)}>
               {data.ucc ? "Change UCC" : "Link UCC"}
@@ -223,6 +316,12 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
           )}
           {act && data.ucc && (
             <>
+              <Button size="sm" variant="ghost" loading={importing} onClick={() => importMandates(false)} icon={<Download className="size-4" aria-hidden />}>
+                Fetch mandates
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setFormsOpen(true)} icon={<FileUp className="size-4" aria-hidden />}>
+                Forms
+              </Button>
               <Button size="sm" onClick={() => setMandateOpen(true)} icon={<Plus className="size-4" aria-hidden />}>
                 Mandate
               </Button>
@@ -246,11 +345,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <th className="text-left">Mandate</th>
-                  <th className="text-left">Bank</th>
-                  <th className="text-right">Limit</th>
-                  <th className="text-left">Status</th>
-                  <th className="relative">
+                  <th className="px-3 py-2 text-left">Mandate</th>
+                  <th className="px-3 py-2 text-left">Bank</th>
+                  <th className="px-3 py-2 text-right">Limit</th>
+                  <th className="px-3 py-2 text-left">Status</th>
+                  <th className="px-3 py-2 relative">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -258,27 +357,33 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
               <tbody>
                 {data.mandates.map((m) => (
                   <tr key={m.id}>
-                    <td>
+                    <td className="px-3 py-2.5 align-top">
                       <div className="font-mono">{m.mandateId ?? "—"}</div>
                       <div className="text-xs text-muted-foreground">{m.mandateType === "E" ? "eNACH" : "Physical / scan"}{m.umrn ? ` · UMRN ${m.umrn}` : ""}</div>
                     </td>
-                    <td>
+                    <td className="px-3 py-2.5 align-top">
                       <div>{m.bankName ?? m.ifsc ?? "—"}</div>
                       <div className="font-mono text-xs text-muted-foreground">{m.accountMasked}</div>
                     </td>
-                    <td className="text-right tabular-nums">{formatMoney(m.amount)}</td>
-                    <td>
+                    <td className="px-3 py-2.5 align-top text-right tabular-nums">{formatMoney(m.amount)}</td>
+                    <td className="px-3 py-2.5 align-top">
                       {mandateBadge(m)}
                       {m.remark && m.status !== "approved" && <div className="mt-1 text-xs text-muted-foreground">{m.remark}</div>}
                     </td>
-                    <td className="whitespace-nowrap text-right">
+                    <td className="px-3 py-2.5 align-top whitespace-nowrap text-right">
                       {act && m.status === "pending" && m.mandateType === "E" && (
                         <>
                           <button type="button" className="btn-icon" aria-label="Copy the client's authorisation link" title="Copy link" onClick={() => mandateAction(m, "link")}>
                             <Link2 className="size-4" aria-hidden />
                           </button>
-                          <button type="button" className="btn-icon" aria-label="Resend the authorisation to the client" title="Resend to client" onClick={() => mandateAction(m, "resend")}>
+                          <button type="button" className="btn-icon" aria-label="Resend the authorisation to the client" title="NSE resends to client" onClick={() => mandateAction(m, "resend")}>
                             <Send className="size-4" aria-hidden />
+                          </button>
+                          <button type="button" className="btn-icon" aria-label="Email the link to the client" title="Email from the firm" onClick={() => sendLink(`/api/nse/mandates/${m.id}`, "email")}>
+                            <Mail className="size-4" aria-hidden />
+                          </button>
+                          <button type="button" className="btn-icon" aria-label="Send the link on WhatsApp" title="WhatsApp from the firm" onClick={() => sendLink(`/api/nse/mandates/${m.id}`, "whatsapp")}>
+                            <MessageCircle className="size-4" aria-hidden />
                           </button>
                         </>
                       )}
@@ -300,11 +405,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <th className="text-left">Date</th>
-                  <th className="text-left">Order</th>
-                  <th className="text-right">Amount</th>
-                  <th className="text-left">Status</th>
-                  <th className="relative">
+                  <th className="px-3 py-2 text-left">Date</th>
+                  <th className="px-3 py-2 text-left">Order</th>
+                  <th className="px-3 py-2 text-right">Amount</th>
+                  <th className="px-3 py-2 text-left">Status</th>
+                  <th className="px-3 py-2 relative">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -312,41 +417,87 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
               <tbody>
                 {data.orders.map((o) => {
                   const open = o.status === "placed";
+                  const unpaid = isUnpaid(o);
+                  const runningSip = o.kind === "xsip" && o.status === "accepted" && !!o.exchangeRef;
+                  const shareable = open || (o.kind === "purchase" && (o.paymentStatus === "requested" || o.paymentStatus === "pending") && !!o.paymentLink);
                   return (
                     <tr key={o.id}>
-                      <td className="whitespace-nowrap">
+                      <td className="px-3 py-2.5 align-top whitespace-nowrap">
                         {formatDate(o.placedAt ?? o.createdAt)}
                         {o.placedByName && <div className="text-xs text-muted-foreground">{o.placedByName}</div>}
                       </td>
-                      <td>
+                      <td className="px-3 py-2.5 align-top">
                         <div>
                           <span className="font-medium">{KIND_LABEL[o.kind]}</span> · {o.schemeName ?? o.schemeCode}
+                          {o.toSchemeName ? <> → {o.toSchemeName}</> : null}
                         </div>
                         <div className="text-xs text-muted-foreground">
                           {o.exchangeRef ? <span className="font-mono">#{o.exchangeRef}</span> : null}
                           {o.folioNo ? ` · Folio ${o.folioNo}` : ""}
-                          {o.kind === "xsip" && o.frequency ? ` · ${o.frequency.toLowerCase()} from ${formatDate(o.startDate)}, ${o.installments} instalments` : ""}
+                          {isPlan(o.kind) && o.frequency ? ` · ${o.frequency.toLowerCase()} from ${formatDate(o.startDate)}, ${o.installments} instalments` : ""}
+                          {o.linkSentAt ? ` · link sent ${formatDate(o.linkSentAt)}` : ""}
+                          {o.businessEntryId ? " · business entry drafted" : ""}
                         </div>
+                        <OrderProgress o={o} basketSize={o.basketRef ? basketSize.get(o.basketRef) : undefined} />
                       </td>
-                      <td className="text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 align-top text-right tabular-nums whitespace-nowrap">
                         {o.allUnits ? "All units" : o.units ? `${Number(o.units).toLocaleString("en-IN")} units` : formatMoney(o.amount)}
                       </td>
-                      <td>
-                        {orderBadge(o)}
+                      <td className="px-3 py-2.5 align-top">
+                        <div className="flex flex-wrap gap-1">
+                          {orderBadge(o)}
+                          {paymentBadge(o)}
+                        </div>
                         {(o.exchangeRemark || o.error) && o.status !== "accepted" && <div className="mt-1 text-xs text-muted-foreground">{o.error ?? o.exchangeRemark}</div>}
+                        {o.paymentStatus === "failed" && o.paymentRemark && <div className="mt-1 text-xs text-muted-foreground">{o.paymentRemark}</div>}
                       </td>
-                      <td className="whitespace-nowrap text-right">
+                      <td className="px-3 py-2.5 align-top whitespace-nowrap text-right">
                         {act && open && o.exchangeRef && (
                           <>
                             <button type="button" className="btn-icon" aria-label="Copy the client's authorisation link" title={o.authLink ? "Copy link" : "Get link"} onClick={() => orderAction(o, "link")}>
                               {o.authLink ? <Copy className="size-4" aria-hidden /> : <Link2 className="size-4" aria-hidden />}
                             </button>
-                            <button type="button" className="btn-icon" aria-label="Resend the authorisation to the client" title="Resend to client" onClick={() => orderAction(o, "resend")}>
+                            <button type="button" className="btn-icon" aria-label="Resend the authorisation to the client" title="NSE resends to client" onClick={() => orderAction(o, "resend")}>
                               <Send className="size-4" aria-hidden />
                             </button>
                           </>
                         )}
-                        {act && o.exchangeRef && (open || (o.kind === "xsip" && o.status === "accepted")) && (
+                        {act && shareable && (o.authLink || o.paymentLink) && (
+                          <>
+                            <button type="button" className="btn-icon" aria-label="Email the link to the client" title="Email from the firm" onClick={() => sendLink(`/api/nse/orders/${o.id}`, "email")}>
+                              <Mail className="size-4" aria-hidden />
+                            </button>
+                            <button type="button" className="btn-icon" aria-label="Send the link on WhatsApp" title="WhatsApp from the firm" onClick={() => sendLink(`/api/nse/orders/${o.id}`, "whatsapp")}>
+                              <MessageCircle className="size-4" aria-hidden />
+                            </button>
+                          </>
+                        )}
+                        {act && runningSip && !o.pausedFrom && (
+                          <button type="button" className="btn-icon" aria-label="Pause this SIP on NSE" title="Pause SIP" onClick={() => setSipChange({ order: o, mode: "pause" })}>
+                            <Pause className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && runningSip && o.pausedFrom && (
+                          <button type="button" className="btn-icon" aria-label="Resume this SIP on NSE" title="Resume SIP" onClick={() => setSipChange({ order: o, mode: "resume" })}>
+                            <Play className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && runningSip && (
+                          <button type="button" className="btn-icon" aria-label="Top up this SIP every year" title="Top up SIP" onClick={() => setSipChange({ order: o, mode: "topup" })}>
+                            <TrendingUp className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && unpaid && o.exchangeRef && (
+                          <button type="button" className="btn-icon" aria-label="Take payment through NSE" title="Pay through NSE" onClick={() => setPaying([o])}>
+                            <IndianRupee className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && o.kind === "purchase" && (o.paymentStatus === "requested" || o.paymentStatus === "pending") && (
+                          <button type="button" className="btn-icon" aria-label="Check the payment with NSE" title="Check payment" onClick={() => checkPayment(o)}>
+                            <RefreshCw className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && o.exchangeRef && (open || (isPlan(o.kind) && o.status === "accepted")) && (
                           <button type="button" className="btn-icon" aria-label="Cancel on NSE" title="Cancel on NSE" onClick={() => cancel(o)}>
                             <X className="size-4" aria-hidden />
                           </button>
@@ -361,9 +512,35 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
         )}
       </div>
 
+      {registerOpen && <UccRegisterDialog investorId={investorId} onClose={() => setRegisterOpen(false)} onSaved={load} />}
+      {paying && (
+        <PayDialog
+          investorId={investorId}
+          orders={paying}
+          others={unpaidBuys.filter((o) => !paying.some((p) => p.id === o.id))}
+          mandates={approved}
+          justPlaced={paying.some((p) => p.id === justPlaced)}
+          onClose={() => setPaying(null)}
+          onSaved={load}
+        />
+      )}
+      {sipChange && <SipChangeDialog order={sipChange.order} mode={sipChange.mode} onClose={() => setSipChange(null)} onSaved={load} />}
+      {formsOpen && <FormsDialog investorId={investorId} pan={data.pan} mandates={data.mandates} documents={data.documents ?? []} onClose={() => setFormsOpen(false)} onSaved={load} />}
       {uccOpen && <UccDialog investorId={investorId} current={data.ucc} onClose={() => setUccOpen(false)} onSaved={load} />}
       {mandateOpen && <MandateDialog investorId={investorId} onClose={() => setMandateOpen(false)} onSaved={load} />}
-      {orderOpen && <OrderDialog investorId={investorId} mandates={approved} onClose={() => setOrderOpen(false)} onSaved={load} />}
+      {orderOpen && (
+        <OrderDialog
+          investorId={investorId}
+          mandates={approved}
+          onClose={() => setOrderOpen(false)}
+          onSaved={load}
+          onPlaced={(placed) => {
+            // A purchase is not complete until NSE knows how it is paid: ask now — the whole cart at once.
+            setJustPlaced(placed[0].id);
+            setPaying(placed);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -595,24 +772,54 @@ function MandateDialog({ investorId, onClose, onSaved }: { investorId: string; o
 
 const FREQS = ["MONTHLY", "WEEKLY", "FORTNIGHTLY", "QUARTERLY", "SEMI-ANNUAL", "ANNUAL"] as const;
 
+/** NSE lists one fund under several codes by amount band: show each code's limits. */
+function schemeRange(s: Scheme): string | null {
+  const min = Number(s.minPurchase ?? 0);
+  const max = Number(s.maxPurchase ?? 0);
+  const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  if (min > 0 && max > 0 && max < 1e8) return `${inr(min)} – ${inr(max)}`;
+  if (min > 0) return `from ${inr(min)}`;
+  return null;
+}
+
 function SchemePicker({ purpose, value, onPick }: { purpose: "purchase" | "redemption" | "sip"; value: Scheme | null; onPick: (s: Scheme | null) => void }) {
   const [q, setQ] = useState("");
   const [list, setList] = useState<Scheme[]>([]);
+  const [empty, setEmpty] = useState<{ listLoaded: boolean; lastError: string | null } | null>(null);
+  const [loadingList, setLoadingList] = useState(false);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (q.trim().length < 2) {
       setList([]);
+      setEmpty(null);
       return;
     }
     const ctl = new AbortController();
     const t = setTimeout(async () => {
       const res = await fetch(`/api/nse/schemes?for=${purpose}&q=${encodeURIComponent(q.trim())}`, { signal: ctl.signal }).catch(() => null);
-      if (res?.ok) setList(((await res.json()) as { schemes: Scheme[] }).schemes);
+      if (!res?.ok) return;
+      const j = (await res.json()) as { schemes: Scheme[]; listLoaded?: boolean; lastError?: string | null };
+      setList(j.schemes);
+      setEmpty(j.schemes.length ? null : { listLoaded: j.listLoaded ?? true, lastError: j.lastError ?? null });
     }, 250);
     return () => {
       clearTimeout(t);
       ctl.abort();
     };
-  }, [q, purpose]);
+  }, [q, purpose, tick]);
+
+  // The firm's NSE scheme list is loaded nightly; when it is still empty, load it from here.
+  async function loadList() {
+    setLoadingList(true);
+    try {
+      const res = await fetch("/api/integrations/nse-mf/schemes", { method: "POST" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) setEmpty({ listLoaded: false, lastError: j.error ?? "NSE did not send its scheme list" });
+      else setTick((n) => n + 1);
+    } finally {
+      setLoadingList(false);
+    }
+  }
 
   if (value) {
     return (
@@ -636,22 +843,42 @@ function SchemePicker({ purpose, value, onPick }: { purpose: "purchase" | "redem
             <li key={s.schemeCode}>
               <button type="button" className="w-full px-3 py-2 text-left hover:bg-secondary" onClick={() => onPick(s)}>
                 <div>{s.schemeName}</div>
-                <div className="font-mono text-xs text-muted-foreground">{s.schemeCode}</div>
+                <div className="text-xs text-muted-foreground">
+                  <span className="font-mono">{s.schemeCode}</span>
+                  {schemeRange(s) && <span> · {schemeRange(s)}</span>}
+                </div>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {q.trim().length >= 2 && list.length === 0 && <p className="mt-1 text-xs text-muted-foreground">No scheme found. If NSE&apos;s list has not been loaded, load it in Settings → Integrations.</p>}
+      {q.trim().length >= 2 && list.length === 0 && empty && (
+        empty.listLoaded ? (
+          <p className="mt-1 text-xs text-muted-foreground">No scheme found.</p>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-secondary/70 px-3 py-2 text-xs">
+            <span className="text-muted-foreground">
+              NSE&apos;s scheme list is not loaded yet.
+              {empty.lastError && <span className="text-destructive"> NSE: {empty.lastError}</span>}
+            </span>
+            <Button size="sm" loading={loadingList} icon={<RefreshCw className="size-3.5" aria-hidden />} onClick={loadList}>
+              {loadingList ? "Loading from NSE…" : "Load from NSE"}
+            </Button>
+          </div>
+        )
+      )}
     </div>
   );
 }
 
-function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: string; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void> }) {
+type OrderKind = Order["kind"];
+
+function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { investorId: string; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void>; onPlaced?: (orders: Order[]) => void }) {
   const toast = useToast();
   const today = todayIso();
-  const [kind, setKind] = useState<"purchase" | "redemption" | "xsip">("purchase");
+  const [kind, setKind] = useState<OrderKind>("purchase");
   const [scheme, setScheme] = useState<Scheme | null>(null);
+  const [toScheme, setToScheme] = useState<Scheme | null>(null);
   const [saving, setSaving] = useState(false);
   const [f, setF] = useState({
     buySellType: "FRESH" as "FRESH" | "ADDITIONAL",
@@ -664,45 +891,116 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
     installments: "60",
     mandateId: mandates[0]?.mandateId ?? "",
     firstOrderToday: false,
+    stepUp: false,
+    stepUpAmount: "",
+    stepUpFrequency: "annual" as "annual" | "semi-annual",
   });
+  // The cart: several purchases placed together, then paid in one go.
+  const [cart, setCart] = useState<Array<{ scheme: Scheme; buySellType: "FRESH" | "ADDITIONAL"; amount: number; folioNo: string | null }>>([]);
+  const lineReady = !!scheme && Number(f.amount) > 0 && (f.buySellType === "FRESH" || !!f.folioNo);
+  function addToCart() {
+    if (!scheme || !lineReady) return;
+    setCart((c) => [...c, { scheme, buySellType: f.buySellType, amount: Number(f.amount), folioNo: f.folioNo || null }]);
+    setScheme(null);
+    setF((x) => ({ ...x, amount: "", folioNo: "", buySellType: "FRESH" }));
+  }
+  const stepUpStart = addMonthsIso(f.startDate, f.stepUpFrequency === "annual" ? 12 : 6);
 
-  const purpose = kind === "xsip" ? "sip" : kind;
+  const twoSchemes = kind === "switch" || kind === "stp";
+  const purpose = kind === "xsip" ? "sip" : kind === "purchase" ? "purchase" : "redemption";
   const min = scheme ? Number((f.buySellType === "ADDITIONAL" ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0) : 0;
+  const byWhat = f.redeemBy === "all" ? "all units" : f.redeemBy === "units" ? `${f.units} units` : formatMoney(f.amount);
+
+  async function placeCart() {
+    const lines = [...cart, ...(lineReady && scheme ? [{ scheme, buySellType: f.buySellType, amount: Number(f.amount), folioNo: f.folioNo || null }] : [])];
+    if (!lines.length) return toast.error("Pick a scheme and amount");
+    const total = lines.reduce((a, l) => a + l.amount, 0);
+    const yes = await confirmDialog({
+      title: "Send this to NSE?",
+      message: `Buy ${lines.map((l) => `${formatMoney(l.amount)} of ${l.scheme.schemeName}`).join("; ")} — ${formatMoney(total)} in all. Next you choose how the client pays for all of it; the client then approves and pays on one NSE link.`,
+      confirmLabel: lines.length > 1 ? `Place ${lines.length} orders` : "Place on NSE",
+    });
+    if (!yes) return;
+    setSaving(true);
+    const placed: Order[] = [];
+    const problems: string[] = [];
+    try {
+      for (const l of lines) {
+        const { ok, j } = await post(`/api/investors/${investorId}/nse/orders`, { kind: "purchase", schemeCode: l.scheme.schemeCode, buySellType: l.buySellType, amount: l.amount, folioNo: l.folioNo });
+        const o = j.order as Order | undefined;
+        if (ok && o?.status === "placed" && o.exchangeRef) placed.push(o);
+        else problems.push(`${l.scheme.schemeName}: ${!ok ? j.error ?? "not placed" : o?.status === "rejected" ? `NSE rejected it — ${o.error ?? o.exchangeRemark ?? ""}` : "NSE's answer did not arrive; the status check will find it — do not place it again"}`);
+      }
+    } finally {
+      setSaving(false);
+    }
+    if (problems.length) toast.error(problems.join(" · "));
+    await onSaved();
+    onClose();
+    if (placed.length) {
+      toast.success(`Placed on NSE: ${placed.length} order${placed.length > 1 ? "s" : ""}. Now choose how the client pays.`);
+      onPlaced?.(placed);
+    }
+  }
 
   async function place() {
+    if (kind === "purchase" && onPlaced) return placeCart();
     if (!scheme) return toast.error("Pick a scheme");
+    if (twoSchemes && !toScheme) return toast.error("Pick the scheme the money goes into");
+    const out = {
+      allUnits: f.redeemBy === "all",
+      units: f.redeemBy === "units" ? Number(f.units) : null,
+      amount: f.redeemBy === "amount" ? Number(f.amount) : null,
+    };
+    const planFields = {
+      frequency: f.frequency,
+      startDate: f.startDate,
+      installments: Number(f.installments),
+      firstOrderToday: f.firstOrderToday,
+      folioNo: f.folioNo || null,
+      units: f.redeemBy === "units" ? Number(f.units) : null,
+      amount: f.redeemBy === "units" ? null : Number(f.amount),
+    };
     const body =
       kind === "purchase"
         ? { kind, schemeCode: scheme.schemeCode, buySellType: f.buySellType, amount: Number(f.amount), folioNo: f.folioNo || null }
         : kind === "redemption"
-          ? {
-              kind,
-              schemeCode: scheme.schemeCode,
-              folioNo: f.folioNo,
-              allUnits: f.redeemBy === "all",
-              units: f.redeemBy === "units" ? Number(f.units) : null,
-              amount: f.redeemBy === "amount" ? Number(f.amount) : null,
-            }
-          : {
-              kind,
-              schemeCode: scheme.schemeCode,
-              amount: Number(f.amount),
-              frequency: f.frequency,
-              startDate: f.startDate,
-              installments: Number(f.installments),
-              mandateId: f.mandateId,
-              firstOrderToday: f.firstOrderToday,
-              folioNo: f.folioNo || null,
-            };
+          ? { kind, schemeCode: scheme.schemeCode, folioNo: f.folioNo, ...out }
+          : kind === "switch"
+            ? { kind, schemeCode: scheme.schemeCode, toSchemeCode: toScheme!.schemeCode, buySellType: f.buySellType, folioNo: f.folioNo || null, ...out }
+            : kind === "stp"
+              ? { kind, schemeCode: scheme.schemeCode, toSchemeCode: toScheme!.schemeCode, buySellType: f.buySellType, ...planFields }
+              : kind === "swp"
+                ? { kind, schemeCode: scheme.schemeCode, ...planFields }
+                : {
+                    kind,
+                    schemeCode: scheme.schemeCode,
+                    amount: Number(f.amount),
+                    frequency: f.frequency,
+                    startDate: f.startDate,
+                    installments: Number(f.installments),
+                    mandateId: f.mandateId,
+                    firstOrderToday: f.firstOrderToday,
+                    folioNo: f.folioNo || null,
+                    stepUp: f.stepUp ? { amount: Number(f.stepUpAmount), frequency: f.stepUpFrequency, startDate: stepUpStart, endDate: null } : null,
+                  };
+    const each = f.redeemBy === "units" ? `${f.units} units` : formatMoney(f.amount);
+    const when = `${f.frequency.toLowerCase()} from ${formatDate(f.startDate)}, ${f.installments} instalments`;
     const summary =
       kind === "redemption"
-        ? `Redeem ${f.redeemBy === "all" ? "all units" : f.redeemBy === "units" ? `${f.units} units` : formatMoney(f.amount)} of ${scheme.schemeName}, folio ${f.folioNo}.`
+        ? `Redeem ${byWhat} of ${scheme.schemeName}, folio ${f.folioNo}.`
         : kind === "purchase"
           ? `Buy ${formatMoney(f.amount)} of ${scheme.schemeName}${f.buySellType === "ADDITIONAL" ? ` in folio ${f.folioNo}` : ""}.`
-          : `SIP of ${formatMoney(f.amount)} ${f.frequency.toLowerCase()} in ${scheme.schemeName} from ${formatDate(f.startDate)}, ${f.installments} instalments, mandate ${f.mandateId}.`;
+          : kind === "switch"
+            ? `Switch ${byWhat} from ${scheme.schemeName} to ${toScheme!.schemeName}${f.folioNo ? `, folio ${f.folioNo}` : ""}.`
+            : kind === "stp"
+              ? `STP of ${each} ${when}, from ${scheme.schemeName} to ${toScheme!.schemeName}.`
+              : kind === "swp"
+                ? `SWP of ${each} ${when}, from ${scheme.schemeName} to the client's bank on NSE.`
+                : `SIP of ${formatMoney(f.amount)} ${when} in ${scheme.schemeName}, mandate ${f.mandateId}.`;
     const yes = await confirmDialog({
       title: "Send this to NSE?",
-      message: `${summary} The client then authorises it on NSE's link${kind === "purchase" ? " and pays" : ""}.`,
+      message: `${summary} ${kind === "purchase" ? "Next you choose how the client pays; the client then approves and pays on NSE's link." : "The client then authorises it on NSE's link."}`,
       confirmLabel: "Place on NSE",
     });
     if (!yes) return;
@@ -725,18 +1023,84 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
     }
   }
 
-  const tab = (k: typeof kind, label: string) => (
+  const tab = (k: OrderKind, label: string) => (
     <button
       type="button"
       aria-pressed={kind === k}
-      className={`rounded-md px-3 py-1.5 text-sm ${kind === k ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+      className={`shrink-0 rounded-md px-3 py-1.5 text-sm ${kind === k ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
       onClick={() => {
         setKind(k);
         setScheme(null);
+        setToScheme(null);
+        setF((x) => ({ ...x, redeemBy: "amount" }));
       }}
     >
       {label}
     </button>
+  );
+
+  const money = (label: string) => (
+    <Field label={label} required hint={kind === "purchase" && min > 0 ? `Minimum ${formatMoney(min)}` : undefined}>
+      {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} />}
+    </Field>
+  );
+  const folio = (required: boolean) => (
+    <Field label="Folio" required={required} optional={!required}>
+      {(id) => <input id={id} className="input-base w-full font-mono" value={f.folioNo} onChange={(e) => setF({ ...f, folioNo: e.target.value.trim() })} />}
+    </Field>
+  );
+  const freshOrAdditional = (label: string) => (
+    <Field label={label}>
+      {(id) => (
+        <select id={id} className="input-base w-full" value={f.buySellType} onChange={(e) => setF({ ...f, buySellType: e.target.value as "FRESH" | "ADDITIONAL" })}>
+          <option value="FRESH">Fresh (new folio)</option>
+          <option value="ADDITIONAL">Additional (existing folio)</option>
+        </select>
+      )}
+    </Field>
+  );
+  const unitsField = (
+    <Field label="Units" required>
+      {(id) => <input id={id} inputMode="decimal" className="input-base w-full" value={f.units} onChange={(e) => setF({ ...f, units: e.target.value.replace(/[^\d.]/g, "") })} />}
+    </Field>
+  );
+  const byPicker = (allowAll: boolean) => (
+    <Field label={allowAll ? "How much" : "Each instalment in"}>
+      {(id) => (
+        <select id={id} className="input-base w-full" value={f.redeemBy} onChange={(e) => setF({ ...f, redeemBy: e.target.value as typeof f.redeemBy })}>
+          <option value="amount">An amount</option>
+          <option value="units">A number of units</option>
+          {allowAll && <option value="all">All units</option>}
+        </select>
+      )}
+    </Field>
+  );
+  const schedule = (
+    <>
+      <Field label="Frequency">
+        {(id) => (
+          <select id={id} className="input-base w-full" value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as typeof f.frequency })}>
+            {FREQS.map((x) => (
+              <option key={x} value={x}>
+                {x.charAt(0) + x.slice(1).toLowerCase()}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Start date" required hint="NSE checks the date is one the scheme allows">
+        {(id) => <DateField id={id} className="input-base w-full" value={f.startDate} min={today} onChange={(e) => setF({ ...f, startDate: e.target.value })} aria-label="Start date" />}
+      </Field>
+      <Field label="Instalments" required>
+        {(id) => <input id={id} inputMode="numeric" className="input-base w-full" value={f.installments} onChange={(e) => setF({ ...f, installments: e.target.value.replace(/\D/g, "") })} />}
+      </Field>
+    </>
+  );
+  const firstToday = (
+    <label className="flex items-center gap-2 sm:col-span-2">
+      <input type="checkbox" checked={f.firstOrderToday} onChange={(e) => setF({ ...f, firstOrderToday: e.target.checked })} />
+      First instalment today
+    </label>
   );
 
   return (
@@ -745,86 +1109,73 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
         <DialogHeader>
           <DialogTitle>New order on NSE</DialogTitle>
         </DialogHeader>
-        <div className="mt-3 inline-flex gap-1 rounded-lg bg-secondary p-1">
+        <div className="mt-3 flex max-w-full gap-1 overflow-x-auto rounded-lg bg-secondary p-1">
           {tab("purchase", "Buy")}
           {tab("redemption", "Redeem")}
+          {tab("switch", "Switch")}
           {tab("xsip", "SIP")}
+          {tab("stp", "STP")}
+          {tab("swp", "SWP")}
         </div>
         <div className="mt-4 space-y-3 text-sm">
-          <Field label="Scheme" required>
+          <Field label={twoSchemes ? "From scheme" : "Scheme"} required>
             {() => <SchemePicker purpose={purpose} value={scheme} onPick={setScheme} />}
           </Field>
+          {twoSchemes && (
+            <Field label="Into scheme" required>
+              {() => <SchemePicker purpose="purchase" value={toScheme} onPick={setToScheme} />}
+            </Field>
+          )}
 
           {kind === "purchase" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Purchase">
-                {(id) => (
-                  <select id={id} className="input-base w-full" value={f.buySellType} onChange={(e) => setF({ ...f, buySellType: e.target.value as "FRESH" | "ADDITIONAL" })}>
-                    <option value="FRESH">Fresh (new folio)</option>
-                    <option value="ADDITIONAL">Additional (existing folio)</option>
-                  </select>
-                )}
-              </Field>
-              <Field label="Amount (₹)" required hint={min > 0 ? `Minimum ${formatMoney(min)}` : undefined}>
-                {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} />}
-              </Field>
-              {f.buySellType === "ADDITIONAL" && (
-                <Field label="Folio" required>
-                  {(id) => <input id={id} className="input-base w-full font-mono" value={f.folioNo} onChange={(e) => setF({ ...f, folioNo: e.target.value.trim() })} />}
-                </Field>
+              {freshOrAdditional("Purchase")}
+              {money("Amount (₹)")}
+              {f.buySellType === "ADDITIONAL" && folio(true)}
+              {onPlaced && (
+                <div className="sm:col-span-2">
+                  <Button size="sm" variant="ghost" disabled={!lineReady} onClick={addToCart} icon={<Plus className="size-4" aria-hidden />}>
+                    Add another scheme
+                  </Button>
+                </div>
+              )}
+              {cart.length > 0 && (
+                <ul className="divide-y divide-border rounded-md bg-secondary/60 px-3 sm:col-span-2">
+                  {cart.map((l, i) => (
+                    <li key={`${l.scheme.schemeCode}-${i}`} className="flex items-center justify-between gap-2 py-1.5">
+                      <span className="min-w-0">
+                        <span className="block truncate">{l.scheme.schemeName}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {l.buySellType === "ADDITIONAL" ? `Folio ${l.folioNo}` : "New folio"}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 tabular-nums">
+                        {formatMoney(l.amount)}
+                        <button type="button" className="btn-icon" aria-label={`Remove ${l.scheme.schemeName}`} onClick={() => setCart((c) => c.filter((_, j) => j !== i))}>
+                          <Trash2 className="size-4" aria-hidden />
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}
 
-          {kind === "redemption" && (
+          {(kind === "redemption" || kind === "switch") && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Folio" required>
-                {(id) => <input id={id} className="input-base w-full font-mono" value={f.folioNo} onChange={(e) => setF({ ...f, folioNo: e.target.value.trim() })} />}
-              </Field>
-              <Field label="Redeem">
-                {(id) => (
-                  <select id={id} className="input-base w-full" value={f.redeemBy} onChange={(e) => setF({ ...f, redeemBy: e.target.value as typeof f.redeemBy })}>
-                    <option value="amount">An amount</option>
-                    <option value="units">A number of units</option>
-                    <option value="all">All units</option>
-                  </select>
-                )}
-              </Field>
-              {f.redeemBy === "amount" && (
-                <Field label="Amount (₹)" required>
-                  {(id) => <input id={id} inputMode="decimal" className="input-base w-full" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} />}
-                </Field>
-              )}
-              {f.redeemBy === "units" && (
-                <Field label="Units" required>
-                  {(id) => <input id={id} inputMode="decimal" className="input-base w-full" value={f.units} onChange={(e) => setF({ ...f, units: e.target.value.replace(/[^\d.]/g, "") })} />}
-                </Field>
-              )}
+              {folio(kind === "redemption")}
+              {byPicker(true)}
+              {f.redeemBy === "amount" && money("Amount (₹)")}
+              {f.redeemBy === "units" && unitsField}
+              {kind === "switch" && freshOrAdditional("Into")}
             </div>
           )}
 
           {kind === "xsip" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Instalment (₹)" required>
-                {(id) => <input id={id} inputMode="decimal" className="input-base w-full" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} />}
-              </Field>
-              <Field label="Frequency">
-                {(id) => (
-                  <select id={id} className="input-base w-full" value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value as typeof f.frequency })}>
-                    {FREQS.map((x) => (
-                      <option key={x} value={x}>
-                        {x.charAt(0) + x.slice(1).toLowerCase()}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              <Field label="Start date" required hint="NSE checks the date is one the scheme allows">
-                {(id, d) => <DateField id={id} className="input-base w-full" value={f.startDate} min={today} onChange={(e) => setF({ ...f, startDate: e.target.value })} aria-label="Start date" />}
-              </Field>
-              <Field label="Instalments" required>
-                {(id) => <input id={id} inputMode="numeric" className="input-base w-full" value={f.installments} onChange={(e) => setF({ ...f, installments: e.target.value.replace(/\D/g, "") })} />}
-              </Field>
+              {money("Instalment (₹)")}
+              {schedule}
               <Field label="Mandate" required hint={mandates.length ? undefined : "No approved mandate yet — register one first, or type an existing NSE mandate ID"}>
                 {(id, d) =>
                   mandates.length ? (
@@ -840,13 +1191,39 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
                   )
                 }
               </Field>
-              <Field label="Folio" optional>
-                {(id) => <input id={id} className="input-base w-full font-mono" value={f.folioNo} onChange={(e) => setF({ ...f, folioNo: e.target.value.trim() })} />}
-              </Field>
+              {folio(false)}
+              {firstToday}
               <label className="flex items-center gap-2 sm:col-span-2">
-                <input type="checkbox" checked={f.firstOrderToday} onChange={(e) => setF({ ...f, firstOrderToday: e.target.checked })} />
-                First instalment today
+                <input type="checkbox" checked={f.stepUp} onChange={(e) => setF({ ...f, stepUp: e.target.checked })} />
+                Step up the instalment
               </label>
+              {f.stepUp && (
+                <>
+                  <Field label="Increase by (₹)" required hint={`From ${formatDate(stepUpStart)}`}>
+                    {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full" value={f.stepUpAmount} onChange={(e) => setF({ ...f, stepUpAmount: e.target.value.replace(/[^\d.]/g, "") })} />}
+                  </Field>
+                  <Field label="Every">
+                    {(id) => (
+                      <select id={id} className="input-base w-full" value={f.stepUpFrequency} onChange={(e) => setF({ ...f, stepUpFrequency: e.target.value as "annual" | "semi-annual" })}>
+                        <option value="annual">Year</option>
+                        <option value="semi-annual">Six months</option>
+                      </select>
+                    )}
+                  </Field>
+                </>
+              )}
+            </div>
+          )}
+
+          {(kind === "stp" || kind === "swp") && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {byPicker(false)}
+              {f.redeemBy === "units" ? unitsField : money("Instalment (₹)")}
+              {schedule}
+              {folio(false)}
+              {kind === "stp" && freshOrAdditional("Into")}
+              {firstToday}
+              {kind === "swp" && <p className="text-xs text-muted-foreground sm:col-span-2">Paid into the client&apos;s default bank on their NSE record.</p>}
             </div>
           )}
         </div>
@@ -854,8 +1231,214 @@ function OrderDialog({ investorId, mandates, onClose, onSaved }: { investorId: s
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={saving} disabled={!scheme} onClick={place}>
-            Place on NSE
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={kind === "purchase" && onPlaced ? !cart.length && !lineReady : !scheme || (twoSchemes && !toScheme) || (kind === "xsip" && f.stepUp && !(Number(f.stepUpAmount) > 0))}
+            onClick={place}
+          >
+            {kind === "purchase" && cart.length ? `Place ${cart.length + (lineReady ? 1 : 0)} orders` : "Place on NSE"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Pay through NSE ────────────────────────────────────────────────────────
+
+const PAY_MODES = [
+  ["UPI", "UPI (collect request to the client's UPI app)"],
+  ["NETBANKING", "Net banking (a link the client opens)"],
+  ["MANDATE", "Mandate (debit an approved mandate)"],
+  ["NEFT", "NEFT — already transferred"],
+  ["RTGS", "RTGS — already transferred"],
+  ["CHEQUE", "Cheque"],
+] as const;
+
+function PayDialog({
+  investorId,
+  orders,
+  others,
+  mandates,
+  justPlaced,
+  onClose,
+  onSaved,
+}: {
+  investorId: string;
+  /** The orders being paid; the first is the one the payment is sent from. */
+  orders: Order[];
+  /** The client's other unpaid purchases, which may join this payment (the cart). */
+  others: Order[];
+  mandates: Mandate[];
+  justPlaced?: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const today = todayIso();
+  const order = orders[0];
+  const [banks, setBanks] = useState<Bank[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [extra, setExtra] = useState<string[]>([]);
+  const paying = [...orders, ...others.filter((o) => extra.includes(o.id))];
+  const total = paying.reduce((a, o) => a + Number(o.amount ?? 0), 0);
+  // A mandate whose limit covers the payment is easiest for the client; else net banking.
+  const covering = mandates.filter((m) => Number(m.amount ?? 0) >= total);
+  const [f, setF] = useState({
+    mode: (covering.length ? "MANDATE" : "NETBANKING") as (typeof PAY_MODES)[number][0],
+    bank: "",
+    vpa: "",
+    utr: "",
+    chequeNo: "",
+    chequeDate: today,
+    mandateId: (covering[0] ?? mandates[0])?.mandateId ?? "",
+  });
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch(`/api/investors/${investorId}/nse/ucc`, { cache: "no-store" });
+      const j = await res.json().catch(() => ({}));
+      const list: Bank[] = res.ok ? j.match?.banks ?? [] : [];
+      setBanks(list);
+      const dflt = list.find((b) => b.isDefault) ?? list[0];
+      if (dflt) setF((x) => ({ ...x, bank: String(dflt.index) }));
+    })();
+  }, [investorId]);
+
+  const needsBank = f.mode === "UPI" || f.mode === "NETBANKING" || f.mode === "CHEQUE";
+
+  async function pay() {
+    setSaving(true);
+    try {
+      const { ok, j } = await post(`/api/nse/orders/${order.id}`, {
+        action: "pay",
+        mode: f.mode,
+        bankIndex: needsBank && f.bank ? Number(f.bank) : null,
+        vpa: f.mode === "UPI" ? f.vpa : null,
+        utr: f.mode === "NEFT" || f.mode === "RTGS" ? f.utr : null,
+        chequeNo: f.mode === "CHEQUE" ? f.chequeNo : null,
+        chequeDate: f.mode === "CHEQUE" ? f.chequeDate : null,
+        mandateId: f.mode === "MANDATE" ? f.mandateId : null,
+        alsoOrderIds: paying.slice(1).map((o) => o.id),
+      });
+      if (!ok) return toast.error(j.error ?? "NSE did not take the payment");
+      const o = j.order as Order;
+      if (o.paymentLink) {
+        await navigator.clipboard?.writeText(o.paymentLink);
+        toast.success("NSE's payment link is copied. Send it by Email or WhatsApp on the order; the client approves and pays there.");
+      } else if (f.mode === "UPI") toast.success("Collect request sent — the client approves it in their UPI app.");
+      else toast.success("Recorded with NSE — the status check confirms it.");
+      await onSaved();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{justPlaced ? "How will the client pay?" : "Pay through NSE"}</DialogTitle>
+        </DialogHeader>
+        <ul className="mt-2 divide-y divide-border text-sm">
+          {orders.map((o) => (
+            <li key={o.id} className="flex items-center justify-between gap-2 py-1">
+              <span className="min-w-0 truncate">
+                {o.schemeName ?? o.schemeCode} <span className="font-mono text-xs text-muted-foreground">#{o.exchangeRef}</span>
+              </span>
+              <span className="shrink-0 tabular-nums">{formatMoney(o.amount)}</span>
+            </li>
+          ))}
+          {others.map((o) => (
+            <li key={o.id} className="flex items-center justify-between gap-2 py-1">
+              <label className="flex min-w-0 items-center gap-2">
+                <input type="checkbox" checked={extra.includes(o.id)} onChange={(e) => setExtra((x) => (e.target.checked ? [...x, o.id] : x.filter((y) => y !== o.id)))} />
+                <span className="truncate text-muted-foreground">
+                  Also pay {o.schemeName ?? o.schemeCode} <span className="font-mono text-xs">#{o.exchangeRef}</span>
+                </span>
+              </label>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{formatMoney(o.amount)}</span>
+            </li>
+          ))}
+          {paying.length > 1 && (
+            <li className="flex items-center justify-between gap-2 py-1 font-medium">
+              <span>{paying.length} orders, one payment</span>
+              <span className="tabular-nums">{formatMoney(total)}</span>
+            </li>
+          )}
+        </ul>
+        <div className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+          <Field label="How the client pays" className="sm:col-span-2">
+            {(id) => (
+              <select id={id} className="input-base w-full" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as typeof f.mode })}>
+                {PAY_MODES.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {needsBank && (
+            <Field label="From bank" className="sm:col-span-2" hint={banks && !banks.length ? "Could not read the client's banks from NSE" : "The banks on the client's NSE record"}>
+              {(id, d) =>
+                banks === null ? (
+                  <div className="h-9 animate-pulse rounded-md bg-secondary/60" aria-label="Loading banks" />
+                ) : (
+                  <select id={id} aria-describedby={d} className="input-base w-full" value={f.bank} onChange={(e) => setF({ ...f, bank: e.target.value })}>
+                    {banks.map((b) => (
+                      <option key={b.index} value={String(b.index)}>
+                        {[b.bankName || b.ifsc, b.accountMasked, b.isDefault ? "default" : ""].filter(Boolean).join(" · ")}
+                      </option>
+                    ))}
+                  </select>
+                )
+              }
+            </Field>
+          )}
+          {f.mode === "UPI" && (
+            <Field label="Client's UPI ID" required className="sm:col-span-2">
+              {(id) => <input id={id} className="input-base w-full" placeholder="name@bank" value={f.vpa} onChange={(e) => setF({ ...f, vpa: e.target.value.trim() })} autoComplete="off" />}
+            </Field>
+          )}
+          {(f.mode === "NEFT" || f.mode === "RTGS") && (
+            <Field label="UTR number" required className="sm:col-span-2">
+              {(id) => <input id={id} className="input-base w-full font-mono" value={f.utr} onChange={(e) => setF({ ...f, utr: e.target.value.trim().toUpperCase() })} autoComplete="off" />}
+            </Field>
+          )}
+          {f.mode === "CHEQUE" && (
+            <>
+              <Field label="Cheque number" required>
+                {(id) => <input id={id} inputMode="numeric" className="input-base w-full font-mono" value={f.chequeNo} onChange={(e) => setF({ ...f, chequeNo: e.target.value.replace(/\D/g, "") })} />}
+              </Field>
+              <Field label="Cheque date" required>
+                {(id) => <DateField id={id} className="input-base w-full" value={f.chequeDate} onChange={(e) => setF({ ...f, chequeDate: e.target.value })} />}
+              </Field>
+            </>
+          )}
+          {f.mode === "MANDATE" && (
+            <Field label="Mandate" required className="sm:col-span-2" hint={mandates.length ? undefined : "No approved mandate on this client"}>
+              {(id, d) => (
+                <select id={id} aria-describedby={d} className="input-base w-full" value={f.mandateId} onChange={(e) => setF({ ...f, mandateId: e.target.value })}>
+                  {mandates.map((m) => (
+                    <option key={m.id} value={m.mandateId ?? ""}>
+                      {m.mandateId} · limit {formatMoney(m.amount)} · {m.bankName ?? m.accountMasked}
+                      {Number(m.amount ?? 0) < total ? " · below this payment" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={saving} disabled={(needsBank && !f.bank) || (f.mode === "MANDATE" && !f.mandateId) || (f.mode === "UPI" && !f.vpa)} onClick={pay}>
+            {f.mode === "UPI" ? "Send collect request" : f.mode === "NETBANKING" || f.mode === "MANDATE" ? "Get payment link" : "Record payment"}
           </Button>
         </DialogFooter>
       </DialogContent>

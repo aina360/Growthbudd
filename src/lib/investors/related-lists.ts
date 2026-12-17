@@ -10,6 +10,7 @@
  * Every loader filters by tenant AND client. The caller (the API route) has
  * already checked the viewer may open this client.
  */
+import { callTypeLabel, callTypeOf, outcomeLabel, resultLabel } from "@/lib/activities/call-fields";
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { taskIsAbout } from "@/lib/dashboard/my/window";
@@ -17,7 +18,8 @@ import { formatDate, formatMoney, humanise } from "@/lib/format";
 
 export type CellTone = "success" | "warning" | "danger" | "info" | "neutral";
 export type Cell = { text: string; tone?: CellTone; muted?: boolean };
-export type RelatedRow = { id: string; href?: string; cells: Cell[] };
+/** `riskProfileId`: the first cell opens that risk profile's PDF instead of a link. */
+export type RelatedRow = { id: string; href?: string; riskProfileId?: string; cells: Cell[] };
 
 export type RelatedListKey =
   | "open_tasks" | "closed_tasks" | "service_requests" | "calls" | "open_meetings" | "closed_meetings"
@@ -127,24 +129,51 @@ const DEFS: Record<RelatedListKey, Def> = {
     },
   },
   calls: {
-    columns: ["When", "Type", "Outcome", "By"],
+    columns: ["Subject", "When", "Type", "Result", "Owner"],
     previewPrefix: "Latest",
+    // Scheduled calls (open tasks of type "call") first, soonest first; then
+    // the calls and visits that happened, newest first. Each opens its page.
     load: async (c) => {
-      const r = await rows<{ id: string; occurred_at: string; kind: string; direction: string | null; status: string | null; subject: string | null; by: string | null }>(c, sql`
-        SELECT a.id, a.occurred_at, a.kind, a.direction, a.status, a.subject, u.name AS by
-          FROM activities a LEFT JOIN users u ON u.id = a.owner_user_id
-         WHERE a.tenant_id = ${t(c)} AND a.subject_type = 'investor' AND a.subject_id = ${i(c)}
-           AND a.kind IN ('call','visit')
-         ORDER BY a.occurred_at DESC ${page(c)}`);
-      return r.map((x) => ({
-        id: x.id,
-        cells: [
-          dateTime(x.occurred_at),
-          { text: x.kind === "visit" ? "Visit" : `${x.direction === "inbound" ? "Incoming" : "Outgoing"} call` },
-          x.status ? statusCell(x.status) : text(x.subject),
-          text(x.by),
-        ],
-      }));
+      const r = await rows<{
+        src: "task" | "call"; id: string; at: string; kind: string | null; direction: string | null;
+        status: string | null; subject: string | null; result: string | null; by: string | null;
+      }>(c, sql`
+        SELECT * FROM (
+          SELECT 'task'::text AS src, t.id, t.due_at AS at, 'call'::text AS kind, NULL::text AS direction,
+                 'scheduled'::text AS status, regexp_replace(t.title, '^Call:\\s*', '') AS subject, NULL::text AS result,
+                 u.name AS by, 0 AS grp
+            FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
+           WHERE t.tenant_id = ${t(c)} AND t.deleted_at IS NULL AND t.type = 'call'
+             AND t.status NOT IN ('completed','cancelled') AND ${taskIsAbout("t", i(c))}
+          UNION ALL
+          SELECT 'call', a.id, a.occurred_at, a.kind, a.direction, a.status, a.subject, a.result, u.name, 1
+            FROM activities a LEFT JOIN users u ON u.id = a.owner_user_id
+           WHERE a.tenant_id = ${t(c)} AND a.subject_type = 'investor' AND a.subject_id = ${i(c)}
+             AND a.kind IN ('call','visit')
+        ) x
+        ORDER BY grp, CASE WHEN grp = 0 THEN at END ASC NULLS LAST, at DESC ${page(c)}`);
+      return r.map((x) => {
+        if (x.src === "task") {
+          return {
+            id: x.id,
+            href: `/dashboard/tasks/${x.id}`,
+            cells: [text(x.subject, "Call"), dateTime(x.at), { text: "Scheduled", tone: "warning" as const }, text(""), text(x.by)],
+          };
+        }
+        const type = callTypeOf({ kind: x.kind ?? "call", direction: x.direction, status: x.status });
+        const failed = ["no_answer", "busy", "failed", "left_voicemail", "no_show"].includes(String(x.status ?? ""));
+        return {
+          id: x.id,
+          href: `/dashboard/calls/${x.id}`,
+          cells: [
+            text(x.subject, callTypeLabel(type)),
+            dateTime(x.at),
+            { text: callTypeLabel(type) },
+            failed ? { text: outcomeLabel(x.status) ?? humanise(String(x.status)), tone: "danger" as const } : text(resultLabel(x.result) ?? ""),
+            text(x.by),
+          ],
+        };
+      });
     },
   },
   open_meetings: {
@@ -167,7 +196,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          WHERE a.tenant_id = ${t(c)} AND a.subject_type = 'investor' AND a.subject_id = ${i(c)}
            AND NULLIF(btrim(COALESCE(a.notes, '')), '') IS NOT NULL
          ORDER BY a.occurred_at DESC ${page(c)}`);
-      return r.map((x) => ({ id: x.id, cells: [text(x.notes.replace(/\s+/g, " ")), text(x.by), date(x.occurred_at)] }));
+      return r.map((x) => ({ id: x.id, href: "#rl-sec-notes", cells: [text(x.notes.replace(/\s+/g, " ")), text(x.by), date(x.occurred_at)] }));
     },
   },
   opportunities: {
@@ -194,7 +223,7 @@ const DEFS: Record<RelatedListKey, Def> = {
           FROM folios f
          WHERE f.tenant_id = ${t(c)} AND f.investor_id = ${i(c)}
          ORDER BY f.aum DESC NULLS LAST, f.folio_number ${page(c)}`);
-      return r.map((x) => ({ id: x.id, cells: [text(x.folio_number), text(x.amc_name), text(x.rta?.toUpperCase()), money(x.aum)] }));
+      return r.map((x) => ({ id: x.id, href: "#rel-folios", cells: [text(x.folio_number), text(x.amc_name), text(x.rta?.toUpperCase()), money(x.aum)] }));
     },
   },
   transactions: {
@@ -208,6 +237,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY x.order_date DESC NULLS LAST, x.created_at DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rl-sec-transactions",
         cells: [date(x.order_date), text(x.scheme_name), text(x.type ? humanise(x.type) : ""), money(x.amount), statusCell(x.status)],
       }));
     },
@@ -223,6 +253,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY p.amount DESC NULLS LAST ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rel-sips",
         cells: [
           text(x.scheme_name),
           { text: `${formatMoney(x.amount)}${x.frequency && x.frequency !== "monthly" ? ` · ${humanise(x.frequency)}` : ""}` },
@@ -304,6 +335,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY e.expected_on ASC NULLS LAST ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        href: "#rl-sec-expected_inflows",
         cells: [text(x.source_type ? humanise(x.source_type) : ""), money(x.expected_amount), date(x.expected_on), statusCell(x.status)],
       }));
     },
@@ -319,6 +351,7 @@ const DEFS: Record<RelatedListKey, Def> = {
          ORDER BY COALESCE(r.profile_date, r.created_at::date) DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id,
+        riskProfileId: x.id,
         cells: [
           date(x.profile_date),
           text(x.final_category ? humanise(x.final_category) : ""),

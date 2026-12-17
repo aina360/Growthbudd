@@ -18,11 +18,16 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { withSystem, withTenant, type Tx } from "@/db/client";
 import { investors } from "@/db/schema/investors";
-import { nseMandates, nseOrders, nseSchemes, type NseOrderKind, type NseOrderStatus } from "@/db/schema/nse";
+import { nseMandates, nseOrders, nseSchemes, nseUccRegistrations, type NseOrderKind, type NseOrderStatus } from "@/db/schema/nse";
 import { eventsOutbox } from "@/db/schema/outbox";
 import { recordAudit } from "@/lib/audit";
 import { getNseCredentials, getNseOrderSettings, noteNseState, type NseOrderSettings } from "@/lib/kyc/credentials";
 import { nsePost, type NseCredentials, type NseHttpResult } from "@/lib/kyc/nse-client";
+import { onNseOrderAccepted } from "./follow-through";
+import { emitNseReminders, notePaymentChange } from "./reminders";
+import { trackOrders } from "./tracking";
+import { randomBytes } from "node:crypto";
+import { draftFromClient, fatcaPayload, redactUccPayload, uccPayload, validateUcc, type ClientForUcc, type UccForm } from "./ucc";
 import {
   NSE_PATHS,
   addDaysIso,
@@ -33,6 +38,9 @@ import {
   linkProductType,
   mandatePayload,
   mandateStatusFromReport,
+  clientMandatesPayload,
+  pickPurchaseScheme,
+  mandateFromReport,
   maskAccount,
   newMemberRef,
   orderCancelPayload,
@@ -51,6 +59,25 @@ import {
   xsipPayload,
   xsipStatusFromReport,
   isoFromNse,
+  validateSwitch,
+  switchPayload,
+  readSwitchAnswer,
+  validateStp,
+  stpPayload,
+  validateSwp,
+  swpPayload,
+  planCancelPayload,
+  planReportPayload,
+  planReportRef,
+  lifecyclePayload,
+  paymentStatusFrom,
+  validatePayment,
+  paymentPayload,
+  readPaymentAnswer,
+  validateBasket,
+  type PaymentMode,
+  type StepUpInput,
+  type PlanFrequency,
   type MandateInput,
   type NseUccMatch,
   type XsipFrequency,
@@ -60,13 +87,13 @@ const SYS = { roles: ["system"] };
 
 export type Fail = { ok: false; error: string; status?: number };
 
-function callError(r: Extract<NseHttpResult, { ok: false }>): string {
+export function callError(r: Extract<NseHttpResult, { ok: false }>): string {
   if (r.kind === "auth") return "NSE refused the firm's login. Check the keys and that NSE has whitelisted this server's IP for the API user (Settings → Integrations).";
   if (r.kind === "network") return "NSE did not answer. Try again in a minute.";
   return r.message;
 }
 
-const notEnabled: Fail = { ok: false, error: "The firm has not switched on orders through NSE (Settings → Integrations → NSE MF Invest).", status: 400 };
+export const notEnabled: Fail = { ok: false, error: "The firm has not switched on orders through NSE (Settings → Integrations → NSE MF Invest).", status: 400 };
 
 // ─── UCC ────────────────────────────────────────────────────────────────────
 
@@ -83,7 +110,7 @@ export async function findUccsByPan(tenantId: string, pan: string): Promise<{ ok
 }
 
 /** The UCC's full record from NSE (bank account numbers included) — server side only. */
-async function fetchUccRecord(creds: NseCredentials, clientCode: string): Promise<Record<string, unknown> | Fail> {
+export async function fetchUccRecord(creds: NseCredentials, clientCode: string): Promise<Record<string, unknown> | Fail> {
   const r = await nsePost(creds, NSE_PATHS.clientMaster, clientMasterPayload({ clientCode }));
   if (!r.ok) return { ok: false, error: callError(r) };
   const rep = readReport(r.body);
@@ -171,6 +198,17 @@ export async function syncSchemes(tenantId: string): Promise<{ ok: true; count: 
 
 // ─── orders ─────────────────────────────────────────────────────────────────
 
+type Plan = {
+  frequency: PlanFrequency;
+  startDate: string;
+  installments: number;
+  amount?: number | null;
+  units?: number | null;
+  firstOrderToday: boolean;
+  folioNo?: string | null;
+  euin?: string | null;
+};
+
 export type NewOrder =
   | {
       kind: "purchase";
@@ -200,7 +238,21 @@ export type NewOrder =
       firstOrderToday: boolean;
       folioNo?: string | null;
       euin?: string | null;
-    };
+      stepUp?: StepUpInput | null;
+    }
+  | {
+      kind: "switch";
+      schemeCode: string;
+      toSchemeCode: string;
+      buySellType: "FRESH" | "ADDITIONAL";
+      amount?: number | null;
+      units?: number | null;
+      allUnits?: boolean;
+      folioNo?: string | null;
+      euin?: string | null;
+    }
+  | ({ kind: "stp"; schemeCode: string; toSchemeCode: string; buySellType: "FRESH" | "ADDITIONAL" } & Plan)
+  | ({ kind: "swp"; schemeCode: string } & Plan);
 
 type Client = { id: string; nseUccCode: string | null; phone: string | null; email: string | null; rmId: string | null };
 
@@ -221,9 +273,28 @@ const phone10 = (p: string | null) => {
 
 export type OrderRow = typeof nseOrders.$inferSelect;
 
+const REF_KIND: Record<NseOrderKind, "P" | "R" | "X" | "S" | "T" | "W"> = { purchase: "P", redemption: "R", xsip: "X", switch: "S", stp: "T", swp: "W" };
+
+/** The account NSE pays a client's withdrawals into: the UCC's default bank, read on the server. */
+async function payoutAccount(tenantId: string, clientId: string): Promise<string | Fail> {
+  const pre = await withTenant(tenantId, async (tx) => {
+    const creds = await getNseOrderSettings(tx, tenantId);
+    const [c] = await tx.select({ code: investors.nseUccCode }).from(investors).where(and(eq(investors.id, clientId), eq(investors.tenantId, tenantId))).limit(1);
+    return { creds, code: c?.code ?? null };
+  });
+  if (!pre.creds) return notEnabled;
+  if (!pre.code) return { ok: false, error: "Link the client's NSE UCC first.", status: 400 };
+  const rec = await fetchUccRecord(pre.creds, pre.code);
+  if ("ok" in rec && rec.ok === false) return rec as Fail;
+  const r = rec as Record<string, unknown>;
+  const idx = [1, 2, 3, 4, 5].find((i) => /^Y/i.test(String(r[`default_bank_flag_${i}`] ?? "").trim()) && String(r[`account_no_${i}`] ?? "").trim())
+    ?? [1, 2, 3, 4, 5].find((i) => String(r[`account_no_${i}`] ?? "").trim());
+  return idx ? String(r[`account_no_${idx}`]).trim() : { ok: false, error: "The client has no bank account on NSE.", status: 400 };
+}
+
 /**
- * Place an order or register an XSIP for one client. The caller has checked
- * the user's rights on the client.
+ * Place an order (purchase, redemption, switch) or register an XSIP, STP or
+ * SWP for one client. The caller has checked the user's rights on the client.
  */
 export async function placeOrder(
   tenantId: string,
@@ -232,6 +303,12 @@ export async function placeOrder(
   o: NewOrder
 ): Promise<{ ok: true; order: OrderRow } | Fail> {
   const today = indiaTodayIso();
+  let swpAccount = "";
+  if (o.kind === "swp") {
+    const acct = await payoutAccount(tenantId, clientId);
+    if (typeof acct !== "string") return acct;
+    swpAccount = acct;
+  }
   const pre = await withTenant(tenantId, async (tx) => {
     const settings = await getNseOrderSettings(tx, tenantId);
     if (!settings) return notEnabled;
@@ -242,27 +319,42 @@ export async function placeOrder(
       .limit(1);
     if (!client) return { ok: false as const, error: "Client not found", status: 404 };
     if (!client.nseUccCode) return { ok: false as const, error: "Link the client's NSE UCC first.", status: 400 };
-    const [scheme] = await tx
-      .select()
-      .from(nseSchemes)
-      .where(and(eq(nseSchemes.tenantId, tenantId), eq(nseSchemes.schemeCode, o.schemeCode)))
-      .limit(1);
-    if (!scheme) return { ok: false as const, error: "That scheme is not in NSE's scheme list for the firm. Refresh the list in Settings → Integrations.", status: 400 };
+    const findScheme = async (code: string) =>
+      (await tx.select().from(nseSchemes).where(and(eq(nseSchemes.tenantId, tenantId), eq(nseSchemes.schemeCode, code))).limit(1))[0] ?? null;
+    let scheme = await findScheme(o.schemeCode);
+    const missing = { ok: false as const, error: "That scheme is not in NSE's scheme list for the firm. Refresh the list in Settings → Integrations.", status: 400 };
+    if (!scheme) return missing;
+    const toScheme = o.kind === "switch" || o.kind === "stp" ? await findScheme(o.toSchemeCode) : null;
+    if ((o.kind === "switch" || o.kind === "stp") && !toScheme) return missing;
     if (o.kind === "purchase" && !scheme.purchaseAllowed) return { ok: false as const, error: "NSE does not allow purchases in this scheme.", status: 400 };
-    if (o.kind === "redemption" && !scheme.redemptionAllowed) return { ok: false as const, error: "NSE does not allow redemptions in this scheme.", status: 400 };
+    if (o.kind === "purchase" && o.amount > 0) {
+      // The same fund under its other NSE codes (same ISIN, else same name): the amount picks the code.
+      const siblings = await tx
+        .select()
+        .from(nseSchemes)
+        .where(and(eq(nseSchemes.tenantId, tenantId), scheme.isin ? eq(nseSchemes.isin, scheme.isin) : eq(nseSchemes.schemeName, scheme.schemeName)))
+        .limit(20);
+      const band = pickPurchaseScheme(scheme, siblings, o.amount, o.buySellType === "ADDITIONAL");
+      if (!band.ok) return { ok: false as const, error: band.error, status: 400 };
+      scheme = band.scheme;
+    }
+    if ((o.kind === "redemption" || o.kind === "swp") && !scheme.redemptionAllowed) return { ok: false as const, error: "NSE does not allow redemptions in this scheme.", status: 400 };
     if (o.kind === "xsip" && !scheme.sipAllowed) return { ok: false as const, error: "NSE does not allow SIPs in this scheme.", status: 400 };
+    if ((o.kind === "switch" || o.kind === "stp") && toScheme && !toScheme.purchaseAllowed) return { ok: false as const, error: "NSE does not allow money into the target scheme.", status: 400 };
+    let mandateLimit: number | null = null;
     if (o.kind === "xsip") {
       const [m] = await tx
-        .select({ status: nseMandates.status })
+        .select({ status: nseMandates.status, amount: nseMandates.amount })
         .from(nseMandates)
         .where(and(eq(nseMandates.tenantId, tenantId), eq(nseMandates.mandateId, o.mandateId), eq(nseMandates.clientCode, client.nseUccCode)))
         .limit(1);
       // A mandate registered outside the CRM is NSE's to judge; one we know must be approved.
       if (m && m.status !== "approved") return { ok: false as const, error: "That mandate is not approved yet.", status: 400 };
+      mandateLimit = m?.amount != null ? Number(m.amount) : null;
     }
 
     const euin = await euinFor(tx, tenantId, client, o.euin, settings);
-    const ref = newMemberRef(o.kind === "purchase" ? "P" : o.kind === "redemption" ? "R" : "X");
+    const ref = newMemberRef(REF_KIND[o.kind]);
     const common = {
       clientCode: client.nseUccCode,
       dematPhysical: settings.dematPhysical,
@@ -277,47 +369,109 @@ export async function placeOrder(
     let payload: unknown;
     let errors: string[];
     let path: string;
-    if (o.kind === "xsip") {
-      const x = {
-        ...common,
-        memberCode: settings.memberCode,
-        amcCode: scheme.amcCode ?? "",
-        schemeCode: scheme.schemeCode,
-        amount: o.amount,
-        frequency: o.frequency,
-        startDate: o.startDate,
-        installments: o.installments,
-        mandateId: o.mandateId,
-        firstOrderToday: o.firstOrderToday,
-        folioNo: o.folioNo ?? null,
-      };
-      errors = validateXsip(x, today);
-      payload = errors.length ? null : xsipPayload(x);
-      path = NSE_PATHS.xsip;
-    } else {
-      const x = {
-        ...common,
-        kind: o.kind,
-        schemeCode: scheme.schemeCode,
-        buySellType: o.kind === "purchase" ? o.buySellType : undefined,
-        amount: o.amount ?? null,
-        units: o.kind === "redemption" ? o.units ?? null : null,
-        allUnits: o.kind === "redemption" ? !!o.allUnits : false,
-        folioNo: o.folioNo ?? null,
-        remarks: "Placed from Aina CRM",
-      };
-      errors = validateOrder(x);
-      if (o.kind === "purchase" && !errors.length) {
-        const min = Number((o.buySellType === "ADDITIONAL" ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0);
-        const max = Number(scheme.maxPurchase ?? 0);
-        if (min > 0 && o.amount < min) errors.push(`The minimum for this scheme is ₹${min.toLocaleString("en-IN")}.`);
-        if (max > 0 && o.amount > max) errors.push(`The maximum for this scheme is ₹${max.toLocaleString("en-IN")}.`);
+    switch (o.kind) {
+      case "xsip": {
+        const x = {
+          ...common,
+          memberCode: settings.memberCode,
+          amcCode: scheme.amcCode ?? "",
+          schemeCode: scheme.schemeCode,
+          amount: o.amount,
+          frequency: o.frequency,
+          startDate: o.startDate,
+          installments: o.installments,
+          mandateId: o.mandateId,
+          firstOrderToday: o.firstOrderToday,
+          folioNo: o.folioNo ?? null,
+          stepUp: o.stepUp ?? null,
+          mandateLimit,
+        };
+        errors = validateXsip(x, today);
+        payload = errors.length ? null : xsipPayload(x);
+        path = NSE_PATHS.xsip;
+        break;
       }
-      payload = errors.length ? null : orderPayload(x);
-      path = NSE_PATHS.order;
+      case "switch": {
+        const x = {
+          ...common,
+          fromSchemeCode: scheme.schemeCode,
+          toSchemeCode: toScheme!.schemeCode,
+          buySellType: o.buySellType,
+          amount: o.amount ?? null,
+          units: o.units ?? null,
+          allUnits: !!o.allUnits,
+          folioNo: o.folioNo ?? null,
+        };
+        errors = validateSwitch(x);
+        payload = errors.length ? null : switchPayload(x);
+        path = NSE_PATHS.switch;
+        break;
+      }
+      case "stp": {
+        const x = {
+          ...common,
+          fromSchemeCode: scheme.schemeCode,
+          toSchemeCode: toScheme!.schemeCode,
+          buySellType: o.buySellType,
+          frequency: o.frequency,
+          startDate: o.startDate,
+          installments: o.installments,
+          amount: o.amount ?? null,
+          units: o.units ?? null,
+          firstOrderToday: o.firstOrderToday,
+          folioNo: o.folioNo ?? null,
+        };
+        errors = validateStp(x, today);
+        payload = errors.length ? null : stpPayload(x);
+        path = NSE_PATHS.stp;
+        break;
+      }
+      case "swp": {
+        const x = {
+          ...common,
+          schemeCode: scheme.schemeCode,
+          accountNo: swpAccount,
+          frequency: o.frequency,
+          startDate: o.startDate,
+          installments: o.installments,
+          amount: o.amount ?? null,
+          units: o.units ?? null,
+          firstOrderToday: o.firstOrderToday,
+          folioNo: o.folioNo ?? null,
+        };
+        errors = validateSwp(x, today);
+        payload = errors.length ? null : swpPayload(x);
+        path = NSE_PATHS.swp;
+        break;
+      }
+      default: {
+        const x = {
+          ...common,
+          kind: o.kind,
+          schemeCode: scheme.schemeCode,
+          buySellType: o.kind === "purchase" ? o.buySellType : undefined,
+          amount: o.amount ?? null,
+          units: o.kind === "redemption" ? o.units ?? null : null,
+          allUnits: o.kind === "redemption" ? !!o.allUnits : false,
+          folioNo: o.folioNo ?? null,
+          remarks: "Placed from Aina CRM",
+        };
+        errors = validateOrder(x);
+        if (o.kind === "purchase" && !errors.length) {
+          const min = Number((o.buySellType === "ADDITIONAL" ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0);
+          const max = Number(scheme.maxPurchase ?? 0);
+          if (min > 0 && o.amount < min) errors.push(`The minimum for this scheme is ₹${min.toLocaleString("en-IN")}.`);
+          if (max > 0 && o.amount > max) errors.push(`The maximum for this scheme is ₹${max.toLocaleString("en-IN")}.`);
+        }
+        payload = errors.length ? null : orderPayload(x);
+        path = NSE_PATHS.order;
+      }
     }
     if (errors.length) return { ok: false as const, error: errors.join(" "), status: 400 };
 
+    const byUnits = "units" in o && !!o.units && !("allUnits" in o && o.allUnits);
+    const allUnits = "allUnits" in o ? !!o.allUnits : false;
+    const plan = o.kind === "xsip" || o.kind === "stp" || o.kind === "swp";
     const [row] = await tx
       .insert(nseOrders)
       .values({
@@ -328,17 +482,20 @@ export async function placeOrder(
         schemeCode: scheme.schemeCode,
         schemeName: scheme.schemeName,
         amcCode: scheme.amcCode,
-        buySellType: o.kind === "purchase" ? o.buySellType : null,
-        amount: o.kind === "redemption" ? (o.allUnits || o.units ? null : o.amount != null ? String(o.amount) : null) : String(o.amount),
-        units: o.kind === "redemption" && !o.allUnits && o.units ? String(o.units) : null,
-        allUnits: o.kind === "redemption" ? !!o.allUnits : false,
+        toSchemeCode: toScheme?.schemeCode ?? null,
+        toSchemeName: toScheme?.schemeName ?? null,
+        buySellType: "buySellType" in o ? o.buySellType : null,
+        amount: allUnits || byUnits ? null : o.amount != null && o.amount > 0 ? String(o.amount) : null,
+        units: byUnits && "units" in o ? String(o.units) : null,
+        allUnits,
         folioNo: o.folioNo || null,
         dematPhysical: settings.dematPhysical,
-        frequency: o.kind === "xsip" ? o.frequency : null,
-        startDate: o.kind === "xsip" ? o.startDate : null,
-        installments: o.kind === "xsip" ? o.installments : null,
+        frequency: plan ? o.frequency : null,
+        startDate: plan ? o.startDate : null,
+        installments: plan ? o.installments : null,
         mandateId: o.kind === "xsip" ? o.mandateId : null,
-        firstOrderToday: o.kind === "xsip" ? o.firstOrderToday : false,
+        firstOrderToday: plan ? o.firstOrderToday : false,
+        sipChanges: o.kind === "xsip" && o.stepUp ? { stepUp: { ...o.stepUp, endDate: o.stepUp.endDate ?? null } } : null,
         euin,
         memberUniqueId: ref,
         status: "submitting",
@@ -351,7 +508,9 @@ export async function placeOrder(
   if (!pre.ok) return pre;
 
   const call = await nsePost(pre.settings, pre.path, pre.payload);
-  const answer = call.ok ? (pre.row.kind === "xsip" ? readRegAnswer(call.body) : readOrderAnswer(call.body)) : null;
+  const kind = pre.row.kind;
+  const sw = call.ok && kind === "switch" ? readSwitchAnswer(call.body) : null;
+  const answer = !call.ok ? null : kind === "switch" ? sw : kind === "xsip" || kind === "stp" || kind === "swp" ? readRegAnswer(call.body) : readOrderAnswer(call.body);
 
   let status: NseOrderStatus;
   let error: string | null = null;
@@ -391,7 +550,7 @@ export async function placeOrder(
       action: `nse.${row.kind}.${status === "placed" ? "placed" : status}`,
       entityType: "investor",
       entityId: row.investorId,
-      after: { orderId: row.id, scheme: row.schemeCode, amount: row.amount, units: row.units, allUnits: row.allUnits, exchangeRef: row.exchangeRef, status, error },
+      after: { orderId: row.id, scheme: row.schemeCode, toScheme: row.toSchemeCode, amount: row.amount, units: row.units, allUnits: row.allUnits, exchangeRef: row.exchangeRef, switchInRef: sw?.inRef ?? null, status, error },
     });
     if (status === "placed" && row.investorId) {
       await tx.insert(eventsOutbox).values({
@@ -399,7 +558,7 @@ export async function placeOrder(
         kind: "nse.order_placed",
         entityType: "investor",
         entityId: row.investorId,
-        after: { orderId: row.id, kind: row.kind, schemeCode: row.schemeCode, schemeName: row.schemeName, amount: row.amount, exchangeRef: row.exchangeRef },
+        after: { orderId: row.id, kind: row.kind, schemeCode: row.schemeCode, schemeName: row.schemeName, toSchemeName: row.toSchemeName, amount: row.amount, exchangeRef: row.exchangeRef },
         meta: { actorUserId: userId },
       });
     }
@@ -418,7 +577,7 @@ export async function placeOrder(
   return { ok: true, order };
 }
 
-async function fetchAuthLink(creds: NseCredentials, kind: NseOrderKind | "mandate", ref: string): Promise<string | null> {
+async function fetchAuthLink(creds: NseCredentials, kind: NseOrderKind | "mandate" | "ucc", ref: string): Promise<string | null> {
   const r = await nsePost(creds, NSE_PATHS.getLink, { productType: linkProductType(kind), productRefId: ref });
   if (!r.ok || !r.body || typeof r.body !== "object") return null;
   const link = String((r.body as Record<string, unknown>).firstHolderLink ?? "").trim();
@@ -435,6 +594,8 @@ export async function orderLink(tenantId: string, orderId: string): Promise<{ ok
   const pre = await withTenant(tenantId, async (tx) => ({ creds: await getNseOrderSettings(tx, tenantId), order: await loadOrder(tx, tenantId, orderId) }));
   if (!pre.creds) return notEnabled;
   if (!pre.order?.exchangeRef) return { ok: false, error: "NSE has not given this order a number yet.", status: 400 };
+  // With the payment set, NSE's payment link carries the method and bank; hand that one out.
+  if (pre.order.paymentLink && (pre.order.paymentStatus === "requested" || pre.order.paymentStatus === "pending")) return { ok: true, link: pre.order.paymentLink };
   const link = await fetchAuthLink(pre.creds, pre.order.kind, pre.order.exchangeRef);
   if (!link) return { ok: false, error: "NSE has no link for this order (it may already be authorised)." };
   await withTenant(tenantId, (tx) => tx.update(nseOrders).set({ authLink: link, updatedAt: new Date() }).where(eq(nseOrders.id, orderId)));
@@ -472,11 +633,14 @@ export async function cancelOrder(
   if (!o.exchangeRef) return { ok: false, error: "NSE has not given this order a number, so there is nothing to cancel there.", status: 400 };
   if (o.status === "cancelled" || o.status === "rejected" || o.status === "invalid") return { ok: false, error: "This order is already closed.", status: 400 };
 
-  const payload =
+  // A switch is cancelled like an order, by its switch-out number.
+  const [payload, path] =
     o.kind === "xsip"
-      ? xsipCancelPayload(o.clientCode, o.exchangeRef, reason.code ?? "13", reason.text ?? "")
-      : orderCancelPayload(o.clientCode, o.exchangeRef, reason.text || "Cancelled from Aina CRM");
-  const call = await nsePost(pre.creds, o.kind === "xsip" ? NSE_PATHS.xsipCancel : NSE_PATHS.orderCancel, payload);
+      ? [xsipCancelPayload(o.clientCode, o.exchangeRef, reason.code ?? "13", reason.text ?? ""), NSE_PATHS.xsipCancel]
+      : o.kind === "stp" || o.kind === "swp"
+        ? [planCancelPayload(o.kind, o.clientCode, o.exchangeRef, reason.text ?? ""), o.kind === "stp" ? NSE_PATHS.stpCancel : NSE_PATHS.swpCancel]
+        : [orderCancelPayload(o.clientCode, o.exchangeRef, reason.text || "Cancelled from Aina CRM"), NSE_PATHS.orderCancel];
+  const call = await nsePost(pre.creds, path, payload);
   if (!call.ok) return { ok: false, error: callError(call) };
   const a = readCancelAnswer(call.body);
   if (!a?.success) return { ok: false, error: a?.remark || "NSE did not cancel it." };
@@ -660,7 +824,7 @@ async function openOrders(tx: Tx, tenantId: string, onlyInvestor?: string): Prom
     .where(
       and(
         eq(nseOrders.tenantId, tenantId),
-        inArray(nseOrders.status, ["submitting", "unknown", "placed"]),
+        sql`(${nseOrders.status} IN ('submitting', 'unknown', 'placed') OR (${nseOrders.kind} = 'purchase' AND ${nseOrders.status} = 'accepted' AND ${nseOrders.paymentStatus} IN ('requested', 'pending')))`,
         sql`${nseOrders.createdAt} > now() - interval '30 days'`,
         sql`(${nseOrders.status} <> 'submitting' OR ${nseOrders.createdAt} < now() - interval '5 minutes')`,
         onlyInvestor ? eq(nseOrders.investorId, onlyInvestor) : undefined
@@ -690,7 +854,7 @@ export async function syncOrders(tenantId: string, onlyInvestor?: string): Promi
 
   // Purchase / redemption: ORDER_STATUS (final), else PROV_ORDERS (today's),
   // by our reference — 50 per call, in 7-day windows (NSE's limits).
-  const trades = pre.open.filter((o) => o.kind !== "xsip");
+  const trades = pre.open.filter((o) => o.kind === "purchase" || o.kind === "redemption" || o.kind === "switch");
   for (const batch of chunks(trades, 50)) {
     const oldest = batch.reduce((m, o) => (o.createdAt < m ? o.createdAt : m), batch[0].createdAt);
     const from = indiaTodayIso(oldest);
@@ -778,14 +942,92 @@ export async function syncOrders(tenantId: string, onlyInvestor?: string): Promi
     }
   }
 
+  // STP / SWP: their registration reports, by number, else by our reference.
+  for (const kind of ["stp", "swp"] as const) {
+    const plans = pre.open.filter((o) => o.kind === kind);
+    for (const batch of chunks(plans, 50)) {
+      const withRef = batch.filter((o) => o.exchangeRef);
+      const body = withRef.length === batch.length
+        ? planReportPayload(kind, withRef.map((o) => o.exchangeRef!), [], today, today)
+        : planReportPayload(kind, [], batch.map((o) => o.memberUniqueId), addDaysIso(today, -30), today);
+      const r = await nsePost(creds, kind === "stp" ? NSE_PATHS.stpReport : NSE_PATHS.swpReport, body);
+      if (!r.ok) {
+        lastError = callError(r);
+        if (r.kind === "auth") break;
+        continue;
+      }
+      const rep = readReport(r.body);
+      if (!rep.ok) {
+        lastError = rep.error;
+        continue;
+      }
+      for (const o of batch) {
+        const row = rep.rows.find((x) => (o.exchangeRef && planReportRef(kind, x) === o.exchangeRef) || String(x.member_unique_id ?? "").trim() === o.memberUniqueId);
+        if (!row) continue;
+        const ref = planReportRef(kind, row) || o.exchangeRef;
+        const exStatus = String(row.status ?? "").trim() || null;
+        const next = xsipStatusFromReport(exStatus) ?? "placed";
+        if (next !== o.status || ref !== o.exchangeRef || exStatus !== o.exchangeStatus) {
+          changes.push({ order: o, patch: { status: next, exchangeRef: ref, exchangeStatus: exStatus, placedAt: o.placedAt ?? new Date() } });
+        }
+      }
+    }
+  }
+
+  // Payment for purchases waiting on it: NSE's order lifecycle report.
+  const unpaid = pre.open.filter((o) => o.kind === "purchase" && o.exchangeRef && o.paymentStatus !== "paid" && o.paymentStatus !== "failed");
+  for (const batch of chunks(unpaid, 50)) {
+    const r = await nsePost(creds, NSE_PATHS.orderLifecycle, lifecyclePayload(batch.map((o) => o.exchangeRef!), today));
+    if (!r.ok) {
+      lastError = callError(r);
+      if (r.kind === "auth") break;
+      continue;
+    }
+    const rep = readReport(r.body);
+    if (!rep.ok) continue;
+    for (const o of batch) {
+      const row = rep.rows.find((x) => String(x.product_id ?? "").trim() === o.exchangeRef);
+      if (!row) continue;
+      const pay = paymentStatusFrom(row.payment_status);
+      if (pay && pay !== o.paymentStatus) {
+        changes.push({
+          order: o,
+          patch: {
+            paymentStatus: pay,
+            paymentMode: String(row.mode_of_payment ?? "").trim() || o.paymentMode,
+            paymentRef: String(row.payment_reference_number ?? "").trim() || o.paymentRef,
+            paidAt: pay === "paid" ? o.paidAt ?? new Date() : o.paidAt,
+          },
+        });
+      }
+    }
+  }
+
   const now = new Date();
   await withTenant(tenantId, async (tx) => {
     for (const o of pre.open) {
-      const c = changes.find((x) => x.order.id === o.id);
-      await tx
+      const mine = changes.filter((x) => x.order.id === o.id);
+      const c = mine.length ? { order: o, patch: Object.assign({}, ...mine.map((x) => x.patch)) as Partial<OrderRow> } : null;
+      const [updated] = await tx
         .update(nseOrders)
         .set({ ...(c?.patch ?? {}), lastSyncedAt: now, updatedAt: now })
-        .where(eq(nseOrders.id, o.id));
+        .where(eq(nseOrders.id, o.id))
+        .returning();
+      if (updated && c?.patch.status === "accepted" && o.status !== "accepted") await onNseOrderAccepted(tx, tenantId, updated);
+      if (c?.patch.paymentStatus && c.patch.paymentStatus !== o.paymentStatus) {
+        await notePaymentChange(tx, tenantId, o, o.paymentStatus, c.patch.paymentStatus, c.patch.paymentMode ?? o.paymentMode);
+      }
+      if (c?.patch.status === "invalid" && o.status !== "invalid" && o.investorId) {
+        await tx.insert(eventsOutbox).values({
+          tenantId,
+          kind: "nse.order_rejected",
+          entityType: "investor",
+          entityId: o.investorId,
+          before: { status: o.status },
+          after: { orderId: o.id, kind: o.kind, schemeName: o.schemeName, amount: o.amount == null ? null : Number(o.amount), exchangeRef: o.exchangeRef, reason: c.patch.exchangeRemark ?? c.patch.exchangeStatus ?? null },
+          meta: { trigger: onlyInvestor ? "manual" : "sync" },
+        });
+      }
       if (c && c.patch.status && c.patch.status !== o.status && o.investorId) {
         await tx.insert(eventsOutbox).values({
           tenantId,
@@ -800,7 +1042,7 @@ export async function syncOrders(tenantId: string, onlyInvestor?: string): Promi
     }
     await noteNseState(tx, tenantId, { lastOrderSyncAt: now.toISOString(), ...(lastError ? { lastError, lastErrorAt: now.toISOString() } : {}) });
   }, SYS);
-  return { ok: true, checked: pre.open.length, changed: changes.filter((c) => c.patch.status !== c.order.status).length };
+  return { ok: true, checked: pre.open.length, changed: new Set(changes.filter((c) => c.patch.status && c.patch.status !== c.order.status).map((c) => c.order.id)).size };
 }
 
 /** Mandates waiting on the bank: MANDATE_STATUS by our numbers. Approved → the client's mandate is active. */
@@ -887,7 +1129,7 @@ export async function syncMandates(tenantId: string, onlyInvestor?: string): Pro
       }
       if (m.investorId) await tx.insert(eventsOutbox).values({
         tenantId,
-        kind: next === "approved" ? "nse.mandate_approved" : "nse.mandate_status_changed",
+        kind: next === "approved" ? "nse.mandate_approved" : next === "rejected" ? "nse.mandate_rejected" : "nse.mandate_status_changed",
         entityType: "investor",
         entityId: m.investorId,
         before: { status: m.status },
@@ -897,6 +1139,100 @@ export async function syncMandates(tenantId: string, onlyInvestor?: string): Pro
     }
   }, SYS);
   return { ok: true, checked: pre.open.length, changed };
+}
+
+/**
+ * Every mandate NSE holds for this client's UCC — registered in the CRM or
+ * not — onto the client's NSE card, so an existing mandate can carry a SIP.
+ * Known ones are refreshed, new ones added; nothing is ever deleted. The
+ * client record's mandate fields are filled only when it has no active one.
+ */
+export async function importClientMandates(
+  tenantId: string,
+  userId: string | null,
+  investorId: string
+): Promise<{ ok: true; found: number; added: number; updated: number } | Fail> {
+  const pre = await withTenant(tenantId, async (tx) => {
+    const settings = await getNseOrderSettings(tx, tenantId);
+    const [c] = await tx
+      .select({ code: investors.nseUccCode, mandateStatus: investors.mandateStatus })
+      .from(investors)
+      .where(and(eq(investors.id, investorId), eq(investors.tenantId, tenantId)))
+      .limit(1);
+    return { settings, client: c ?? null };
+  }, SYS);
+  if (!pre.settings) return notEnabled;
+  const code = pre.client?.code;
+  if (!code) return { ok: false, error: "The client has no NSE UCC.", status: 400 };
+
+  const r = await nsePost(pre.settings, NSE_PATHS.mandateStatus, clientMandatesPayload(code));
+  if (!r.ok) return { ok: false, error: callError(r), status: 502 };
+  const rep = readReport(r.body);
+  if (!rep.ok) return { ok: false, error: `NSE: ${rep.error}`, status: 502 };
+  const rows = rep.rows.map((row) => mandateFromReport(row, code)).filter((m): m is NonNullable<typeof m> => !!m);
+  if (!rows.length) return { ok: true, found: 0, added: 0, updated: 0 };
+
+  const now = new Date();
+  let added = 0;
+  let updated = 0;
+  await withTenant(tenantId, async (tx) => {
+    for (const m of rows) {
+      // A mandate the CRM registered is matched by NSE's mandate id too, in case NSE drops our member id.
+      const [known] = await tx
+        .select({ id: nseMandates.id })
+        .from(nseMandates)
+        .where(and(eq(nseMandates.tenantId, tenantId), sql`(${nseMandates.mandateId} = ${m.mandateId} OR ${nseMandates.memberMandateNo} = ${m.memberMandateNo})`))
+        .limit(1);
+      const facts = {
+        mandateId: m.mandateId,
+        amount: m.amount,
+        bankName: m.bankName,
+        startDate: m.startDate,
+        endDate: m.endDate,
+        status: m.status,
+        exchangeStatus: m.exchangeStatus,
+        umrn: m.umrn,
+        remark: m.remark,
+        lastSyncedAt: now,
+        updatedAt: now,
+      };
+      if (known) {
+        await tx.update(nseMandates).set({ ...facts, investorId: sql`COALESCE(${nseMandates.investorId}, ${investorId}::uuid)` }).where(eq(nseMandates.id, known.id));
+        updated++;
+      } else {
+        await tx.insert(nseMandates).values({
+          tenantId,
+          investorId,
+          clientCode: code,
+          memberMandateNo: m.memberMandateNo,
+          mandateType: m.mandateType,
+          accountMasked: m.accountMasked,
+          createdBy: userId,
+          ...facts,
+        });
+        added++;
+      }
+    }
+    const best = rows.filter((m) => m.status === "approved").sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+    if (best && pre.client?.mandateStatus !== "active") {
+      await tx
+        .update(investors)
+        .set({ mandateStatus: "active", mandateRefNo: best.umrn ?? best.mandateId, mandateAmount: best.amount })
+        .where(and(eq(investors.id, investorId), eq(investors.tenantId, tenantId)));
+    }
+    if (added) {
+      await recordAudit(tx, {
+        tenantId,
+        actorUserId: userId ?? undefined,
+        actorType: userId ? undefined : "system",
+        action: "nse.mandates_imported",
+        entityType: "investor",
+        entityId: investorId,
+        after: { clientCode: code, added, mandateIds: rows.map((m) => m.mandateId) },
+      });
+    }
+  }, SYS);
+  return { ok: true, found: rows.length, added, updated };
 }
 
 // ─── the worker's runs ──────────────────────────────────────────────────────
@@ -923,6 +1259,9 @@ export async function runNseStatusSync(): Promise<{ tenants: number; orders: num
       if (!on) continue;
       const a = await syncOrders(tenantId);
       const b = await syncMandates(tenantId);
+      await emitNseReminders(tenantId);
+      // Instalments, allotments and pay-outs (each order at most every 3 hours).
+      await trackOrders(tenantId).catch((err) => console.error(`[nse-track] tenant ${tenantId} failed:`, (err as Error)?.message));
       if (a.ok) {
         orders += a.checked;
         changed += a.changed;
@@ -984,3 +1323,345 @@ export async function testNseLogin(creds: NseCredentials): Promise<{ ok: true } 
 }
 
 export { firstRecord };
+
+// ─── payment through NSE ────────────────────────────────────────────────────
+
+export type NewPayment = {
+  mode: PaymentMode;
+  /** Which of the client's banks on NSE (1–5) — UPI, net banking, cheque. Read on the server. */
+  bankIndex?: number | null;
+  vpa?: string | null;
+  utr?: string | null;
+  chequeNo?: string | null;
+  chequeDate?: string | null;
+  mandateId?: string | null;
+};
+
+function appBase(): string {
+  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
+}
+
+/**
+ * Collect the money for a purchase through NSE's payment service. UPI sends
+ * a collect request to the client's UPI app; net banking returns a link the
+ * client opens; a mandate debits it; NEFT/RTGS and cheque record what the
+ * client already did. The bank account is read from NSE, never typed.
+ */
+export async function payForOrder(
+  tenantId: string,
+  userId: string,
+  orderId: string,
+  p: NewPayment & { alsoOrderIds?: string[] | null }
+): Promise<{ ok: true; order: OrderRow; orders: OrderRow[] } | Fail> {
+  const ids = [orderId, ...(p.alsoOrderIds ?? []).filter((x) => x && x !== orderId)];
+  return payForOrders(tenantId, userId, [...new Set(ids)], p);
+}
+
+/**
+ * The cart: one payment for several purchases of the same client. NSE takes
+ * up to 50 order ids, answers with one basket and one link, and the orders
+ * share the payment token so its callback re-checks all of them.
+ */
+export async function payForOrders(
+  tenantId: string,
+  userId: string,
+  orderIds: string[],
+  p: NewPayment
+): Promise<{ ok: true; order: OrderRow; orders: OrderRow[] } | Fail> {
+  const pre = await withTenant(tenantId, async (tx) => {
+    const creds = await getNseOrderSettings(tx, tenantId);
+    const rows = orderIds.length ? await tx.select().from(nseOrders).where(and(eq(nseOrders.tenantId, tenantId), inArray(nseOrders.id, orderIds))) : [];
+    const first = rows[0];
+    let mandateLimit: number | null = null;
+    if (p.mode === "MANDATE" && p.mandateId && first) {
+      const [m] = await tx
+        .select({ amount: nseMandates.amount })
+        .from(nseMandates)
+        .where(and(eq(nseMandates.tenantId, tenantId), eq(nseMandates.mandateId, p.mandateId), eq(nseMandates.clientCode, first.clientCode)))
+        .limit(1);
+      mandateLimit = m?.amount != null ? Number(m.amount) : null;
+    }
+    return { creds, rows, mandateLimit };
+  });
+  if (!pre.creds) return notEnabled;
+  const orders = orderIds.map((id) => pre.rows.find((r) => r.id === id)).filter((r): r is OrderRow => !!r);
+  if (orders.length !== orderIds.length) return { ok: false, error: "Order not found", status: 404 };
+  if (orders.some((o) => o.investorId !== orders[0].investorId)) return { ok: false, error: "Orders paid together must be for the same client.", status: 400 };
+  if (orders.some((o) => o.kind !== "purchase")) return { ok: false, error: "Only a purchase is paid for here; a SIP is paid by its mandate.", status: 400 };
+  if (orders.some((o) => !o.exchangeRef)) return { ok: false, error: "NSE has not given an order a number yet.", status: 400 };
+  if (orders.some((o) => o.status === "rejected" || o.status === "cancelled" || o.status === "invalid")) return { ok: false, error: "An order is no longer live.", status: 400 };
+  if (orders.some((o) => o.paymentStatus === "paid")) return { ok: false, error: "An order is already paid.", status: 400 };
+  const basketErrors = validateBasket(
+    orders.map((o) => ({ clientCode: o.clientCode, kind: o.kind, exchangeRef: o.exchangeRef, amount: o.amount != null ? Number(o.amount) : null })),
+    p.mode,
+    pre.mandateLimit
+  );
+  if (basketErrors.length) return { ok: false, error: basketErrors.join(" "), status: 400 };
+  const clientCode = orders[0].clientCode;
+
+  let accountNo: string | null = null;
+  let ifsc: string | null = null;
+  if (p.mode === "UPI" || p.mode === "NETBANKING" || p.mode === "CHEQUE") {
+    const rec = await fetchUccRecord(pre.creds, clientCode);
+    if ("ok" in rec && rec.ok === false) return rec as Fail;
+    const r = rec as Record<string, unknown>;
+    const idx = p.bankIndex ?? [1, 2, 3, 4, 5].find((i) => /^Y/i.test(String(r[`default_bank_flag_${i}`] ?? "").trim())) ?? 1;
+    accountNo = String(r[`account_no_${idx}`] ?? "").trim() || null;
+    ifsc = String(r[`ifsc_code_${idx}`] ?? "").trim().toUpperCase() || null;
+    if (!accountNo) return { ok: false, error: "That bank is not on the client's NSE record.", status: 400 };
+  }
+
+  const token = randomBytes(18).toString("base64url");
+  const base = appBase();
+  const input = {
+    mode: p.mode,
+    clientCode,
+    orderIds: orders.map((o) => o.exchangeRef as string),
+    mandateId: p.mandateId ?? null,
+    accountNo,
+    ifsc,
+    vpa: p.vpa ?? null,
+    utr: p.utr ?? null,
+    chequeNo: p.chequeNo ?? null,
+    chequeDate: p.chequeDate ?? null,
+    callbackUrl: base ? `${base}/api/webhooks/nse-payment/${token}` : null,
+  };
+  const errors = validatePayment(input, indiaTodayIso());
+  if (errors.length) return { ok: false, error: errors.join(" "), status: 400 };
+
+  const call = await nsePost(pre.creds, NSE_PATHS.payment, paymentPayload(input));
+  const ans = call.ok ? readPaymentAnswer(call.body) : null;
+  const failed = !call.ok || !ans || !ans.success;
+  const remark = !call.ok ? callError(call) : !ans ? "NSE's answer could not be read." : ans.remark;
+  // A transfer or cheque already made is recorded; NSE confirms it in the order lifecycle.
+  const status = failed ? "failed" : p.mode === "UPI" || p.mode === "NETBANKING" ? "requested" : "pending";
+  const typedRef = p.mode === "NEFT" || p.mode === "RTGS" ? (p.utr ?? "").trim() : p.mode === "CHEQUE" ? (p.chequeNo ?? "").trim() : null;
+
+  const saved = await withTenant(tenantId, async (tx) => {
+    const out: OrderRow[] = [];
+    for (const o of orders) {
+      const [row] = await tx
+        .update(nseOrders)
+        .set({
+          paymentMode: p.mode,
+          paymentStatus: status,
+          paymentRef: ans?.ref ?? typedRef,
+          paymentLink: ans?.link ?? null,
+          paymentRemark: remark,
+          paymentRequestedAt: new Date(),
+          paymentToken: failed ? null : token,
+          basketRef: orders.length > 1 && !failed ? ans?.basket ?? null : o.basketRef,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(nseOrders.id, o.id), eq(nseOrders.tenantId, tenantId)))
+        .returning();
+      await recordAudit(tx, {
+        tenantId,
+        actorUserId: userId,
+        action: failed ? "nse.payment.failed" : "nse.payment.requested",
+        entityType: "investor",
+        entityId: row.investorId,
+        after: { orderId: row.id, exchangeRef: row.exchangeRef, mode: p.mode, status, remark, together: orders.length > 1 ? orders.map((x) => x.exchangeRef) : undefined },
+      });
+      out.push(row);
+    }
+    return out;
+  });
+  if (failed) return { ok: false, error: remark || "NSE did not take the payment." };
+  return { ok: true, order: saved[0], orders: saved };
+}
+
+export async function checkPayment(tenantId: string, orderId: string): Promise<{ ok: true; order: OrderRow } | Fail> {
+  const pre = await withTenant(tenantId, async (tx) => ({ creds: await getNseOrderSettings(tx, tenantId), order: await loadOrder(tx, tenantId, orderId) }), SYS);
+  if (!pre.creds) return notEnabled;
+  const o = pre.order;
+  if (!o) return { ok: false, error: "Order not found", status: 404 };
+  let next: "paid" | "failed" | "pending" | null = null;
+  let mode = o.paymentMode;
+  let ref = o.paymentRef;
+  if (o.paymentMode === "UPI" && o.paymentRef) {
+    const r = await nsePost(pre.creds, NSE_PATHS.upiStatus, { nse_upi_ref_no: o.paymentRef, client_code: o.clientCode });
+    if (!r.ok) return { ok: false, error: callError(r) };
+    const b = (r.body ?? {}) as Record<string, unknown>;
+    next = paymentStatusFrom(b.status ?? b.upi_status ?? b.payment_status);
+  } else if (o.exchangeRef) {
+    const r = await nsePost(pre.creds, NSE_PATHS.orderLifecycle, lifecyclePayload([o.exchangeRef], indiaTodayIso()));
+    if (!r.ok) return { ok: false, error: callError(r) };
+    const rep = readReport(r.body);
+    if (!rep.ok) return { ok: false, error: rep.error };
+    const row = rep.rows.find((x) => String(x.product_id ?? "").trim() === o.exchangeRef);
+    if (row) {
+      next = paymentStatusFrom(row.payment_status);
+      mode = String(row.mode_of_payment ?? "").trim() || mode;
+      ref = String(row.payment_reference_number ?? "").trim() || ref;
+    }
+  }
+  if (!next || (next === o.paymentStatus && mode === o.paymentMode && ref === o.paymentRef)) return { ok: true, order: o };
+  const nextStatus = next;
+  const order = await withTenant(tenantId, async (tx) => {
+    const [row] = await tx
+      .update(nseOrders)
+      .set({ paymentStatus: nextStatus, paymentMode: mode, paymentRef: ref, paidAt: nextStatus === "paid" ? o.paidAt ?? new Date() : o.paidAt, updatedAt: new Date() })
+      .where(eq(nseOrders.id, o.id))
+      .returning();
+    await notePaymentChange(tx, tenantId, o, o.paymentStatus, nextStatus, mode);
+    return row;
+  }, SYS);
+  return { ok: true, order };
+}
+
+/** NSE's payment callback names our token; the body is never trusted — we ask NSE. */
+export async function onPaymentCallback(token: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return false;
+  // A cart's orders share one token: re-check every one of them.
+  const hits = await withSystem((tx) => tx.select({ id: nseOrders.id, tenantId: nseOrders.tenantId }).from(nseOrders).where(eq(nseOrders.paymentToken, token)).limit(50));
+  if (!hits.length) return false;
+  for (const h of hits) await checkPayment(h.tenantId, h.id);
+  return true;
+}
+
+// ─── registering a client on NSE (CLIENTCOMMON183 + FATCA) ─────────────────
+
+export type UccRegRow = typeof nseUccRegistrations.$inferSelect;
+
+/** A first draft of the NSE record from the client master. */
+export async function uccDraft(tenantId: string, clientId: string): Promise<{ ok: true; form: UccForm; last: UccRegRow | null } | Fail> {
+  return withTenant(tenantId, async (tx) => {
+    const settings = await getNseOrderSettings(tx, tenantId);
+    if (!settings) return notEnabled;
+    const [c] = await tx.select().from(investors).where(and(eq(investors.id, clientId), eq(investors.tenantId, tenantId))).limit(1);
+    if (!c) return { ok: false as const, error: "Client not found", status: 404 };
+    const td = (c.typeDetails ?? {}) as { nominationOptOut?: boolean; guardian?: ClientForUcc["guardian"]; nri?: ClientForUcc["nri"] };
+    const banks = (c.bankAccounts ?? []) as { ifsc?: string; isPrimary?: boolean }[];
+    const bank = banks.find((b) => b.isPrimary) ?? banks[0];
+    const input: ClientForUcc = {
+      name: c.name,
+      pan: c.pan ?? "",
+      dob: c.dob ?? null,
+      gender: c.gender ?? null,
+      email: c.email ?? null,
+      phone: c.phone ?? null,
+      investorCategory: c.investorCategory ?? null,
+      taxStatus: c.taxStatus ?? null,
+      occupation: c.occupation ?? null,
+      incomeRange: c.incomeRange ?? null,
+      modeOfHolding: c.modeOfHolding ?? null,
+      birthPlace: c.birthPlace ?? null,
+      ckycNumber: c.ckycNumber ?? null,
+      mobileRelation: c.mobileRelation ?? null,
+      emailRelation: c.emailRelation ?? null,
+      address: (c.address ?? null) as ClientForUcc["address"],
+      nominees: (c.nominees ?? null) as ClientForUcc["nominees"],
+      nominationOptOut: !!td.nominationOptOut,
+      guardian: td.guardian ?? null,
+      nri: td.nri ?? null,
+      secondHolderFirstName: c.secondHolderFirstName ?? null,
+      secondHolderLastName: c.secondHolderLastName ?? null,
+      bankIfsc: bank?.ifsc ?? null,
+      firmDematPhysical: settings.dematPhysical,
+    };
+    const [last] = await tx
+      .select()
+      .from(nseUccRegistrations)
+      .where(and(eq(nseUccRegistrations.tenantId, tenantId), eq(nseUccRegistrations.investorId, clientId)))
+      .orderBy(desc(nseUccRegistrations.createdAt))
+      .limit(1);
+    return { ok: true as const, form: draftFromClient(input), last: last ?? null };
+  });
+}
+
+/**
+ * Send the client's record to NSE. On success the code is linked to the
+ * client, FATCA is filed for an individual / minor / NRI, and NSE's
+ * activation link (the client confirms their details) is fetched. The full
+ * bank account is sent once and stored masked.
+ */
+export async function registerUcc(
+  tenantId: string,
+  userId: string,
+  clientId: string,
+  form: UccForm
+): Promise<{ ok: true; reg: UccRegRow } | Fail> {
+  const errors = validateUcc(form, indiaTodayIso());
+  if (errors.length) return { ok: false, error: errors.join(" "), status: 400 };
+  const body = uccPayload(form);
+  const code = body.reg_details[0].client_code;
+  const pre = await withTenant(tenantId, async (tx) => {
+    const settings = await getNseOrderSettings(tx, tenantId);
+    if (!settings) return notEnabled;
+    const [c] = await tx
+      .select({ id: investors.id, nseUccCode: investors.nseUccCode })
+      .from(investors)
+      .where(and(eq(investors.id, clientId), eq(investors.tenantId, tenantId)))
+      .limit(1);
+    if (!c) return { ok: false as const, error: "Client not found", status: 404 };
+    if (c.nseUccCode) return { ok: false as const, error: `The client is already linked to NSE code ${c.nseUccCode}.`, status: 409 };
+    const [taken] = await tx
+      .select({ id: investors.id })
+      .from(investors)
+      .where(and(eq(investors.tenantId, tenantId), eq(investors.nseUccCode, code)))
+      .limit(1);
+    if (taken) return { ok: false as const, error: `Another client already uses NSE code ${code}.`, status: 409 };
+    const [row] = await tx
+      .insert(nseUccRegistrations)
+      .values({ tenantId, investorId: clientId, clientCode: code, status: "submitting", request: redactUccPayload(body), createdBy: userId })
+      .returning();
+    return { ok: true as const, settings, row };
+  });
+  if (!pre.ok) return pre;
+
+  const call = await nsePost(pre.settings, NSE_PATHS.uccRegister, body);
+  const ans = call.ok ? readRegAnswer(call.body) : null;
+  const status: UccRegRow["status"] = !call.ok ? (call.kind === "auth" || (call.kind === "http" && (call.status ?? 500) < 500) ? "failed" : "unknown") : !ans ? "unknown" : ans.success ? "registered" : "failed";
+  const remark = !call.ok ? callError(call) : ans?.remark ?? (ans ? null : "NSE's answer could not be read; check the code on NSE before trying again.");
+
+  // FATCA, then NSE's activation link — only once the client exists on NSE.
+  let fatcaStatus: UccRegRow["fatcaStatus"] = "not_sent";
+  let fatcaRemark: string | null = null;
+  let fatcaResponse: unknown = null;
+  let authLink: string | null = null;
+  if (status === "registered") {
+    if (form.fatca.file) {
+      const user = await withTenant(tenantId, async (tx) => {
+        const r = await tx.execute(sql`SELECT name FROM users WHERE id = ${userId}::uuid`);
+        return String((r.rows[0] as { name?: string } | undefined)?.name ?? "Aina CRM");
+      });
+      const f = await nsePost(pre.settings, NSE_PATHS.fatca, fatcaPayload(form, user));
+      const fa = f.ok ? readRegAnswer(f.body) : null;
+      fatcaResponse = f.ok ? f.body : { error: f.message };
+      fatcaStatus = fa?.success ? "filed" : "failed";
+      fatcaRemark = !f.ok ? callError(f) : fa?.remark ?? (fa ? null : "NSE's FATCA answer could not be read.");
+    }
+    authLink = await fetchAuthLink(pre.settings, "ucc", code);
+  }
+
+  const reg = await withTenant(tenantId, async (tx) => {
+    const [row] = await tx
+      .update(nseUccRegistrations)
+      .set({
+        status,
+        remark,
+        response: call.ok ? (call.body as object) : { error: call.message, kind: call.kind, status: call.status ?? null },
+        fatcaStatus,
+        fatcaRemark,
+        fatcaResponse: fatcaResponse as object | null,
+        authLink,
+        updatedAt: new Date(),
+      })
+      .where(eq(nseUccRegistrations.id, pre.row.id))
+      .returning();
+    if (status === "registered") {
+      await tx.update(investors).set({ nseUccCode: code, updatedAt: new Date() }).where(and(eq(investors.id, clientId), eq(investors.tenantId, tenantId)));
+    }
+    await recordAudit(tx, {
+      tenantId,
+      actorUserId: userId,
+      action: `nse.ucc.${status}`,
+      entityType: "investor",
+      entityId: clientId,
+      after: { clientCode: code, status, remark, fatcaStatus, fatcaRemark },
+    });
+    return row;
+  });
+  return { ok: true, reg };
+}

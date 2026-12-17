@@ -21,6 +21,7 @@ import { mobileActivityScope } from "@/lib/mobile/access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { ACTIVITY_DIRECTIONS, ACTIVITY_STATUSES, activities } from "@/db/schema";
 import { activityScopeSql } from "@/lib/activities/scope";
+import { CALL_PURPOSE_KEYS, CALL_RESULT_KEYS } from "@/lib/activities/call-fields";
 import { rewriteLeadNoteBlock, safeNoteText } from "@/lib/notes/lead-note-blocks";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         SELECT a.id, a.kind, a.direction, a.status, a.subject, a.notes,
                a.occurred_at, a.duration_sec, a.next_followup_at,
                a.subject_type, a.subject_id, a.subject_name, a.subject_phone,
-               a.owner_user_id, a.location_label, a.geo_lat, a.geo_lng,
+               a.owner_user_id, a.location_label, a.geo_lat, a.geo_lng, a.purpose, a.result,
                u.name AS owner_name
         FROM activities a
         LEFT JOIN users u ON u.id = a.owner_user_id
@@ -61,6 +62,11 @@ const Patch = z.object({
   durationSec: z.number().int().min(0).max(86400).nullable().optional(),
   occurredAt: z.string().datetime().optional(),
   nextFollowupAt: z.string().datetime().nullable().optional(),
+  /** A call may become a visit and back (the call page's Edit); other kinds stay what they are. */
+  kind: z.enum(["call", "visit"]).optional(),
+  purpose: z.enum(CALL_PURPOSE_KEYS).nullable().optional(),
+  result: z.enum(CALL_RESULT_KEYS).nullable().optional(),
+  ownerUserId: z.string().uuid().optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -96,6 +102,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (d.durationSec !== undefined) patch.durationSec = d.durationSec;
         if (d.occurredAt !== undefined) patch.occurredAt = new Date(d.occurredAt);
         if (d.nextFollowupAt !== undefined) patch.nextFollowupAt = d.nextFollowupAt ? new Date(d.nextFollowupAt) : null;
+        if (d.kind !== undefined && (before.kind === "call" || before.kind === "visit")) patch.kind = d.kind;
+        if (d.purpose !== undefined) patch.purpose = d.purpose;
+        if (d.result !== undefined) patch.result = d.result;
+        if (d.ownerUserId !== undefined && d.ownerUserId !== before.ownerUserId) {
+          const ok = await tx.execute(sql`
+            SELECT 1 FROM users WHERE id = ${d.ownerUserId}::uuid AND tenant_id = ${session.tenantId}::uuid
+               AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'`);
+          if (!ok.rows.length) throw Object.assign(new Error("Pick an active team member as the call owner."), { status: 400 });
+          patch.ownerUserId = d.ownerUserId;
+        }
 
         const next = await tx
           .update(activities)

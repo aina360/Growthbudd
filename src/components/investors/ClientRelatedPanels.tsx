@@ -16,6 +16,7 @@
  * card opens (/api/investors/:id/related), so a client with 900 transactions
  * costs nothing until someone looks.
  */
+import { RiskProfileName } from "@/components/risk-profile/RiskProfileName";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -219,7 +220,9 @@ export function ClientRelatedPanels({ investorId, userId, items: allItems }: { i
                             <tr key={r.id} className="border-t">
                               {r.cells.map((c, k) => (
                                 <td key={k} className={`px-4 py-2 align-top ${k === 0 ? "max-w-sm" : "whitespace-nowrap"}`}>
-                                  {k === 0 && r.href ? (
+                                  {k === 0 && r.riskProfileId ? (
+                                    <span className="text-primary"><RiskProfileName name={c.text || "Risk profile"} profileId={r.riskProfileId} /></span>
+                                  ) : k === 0 && r.href ? (
                                     r.href.startsWith("#") ? (
                                       <a href={r.href} className="line-clamp-2 font-medium text-primary hover:underline">{c.text}</a>
                                     ) : (

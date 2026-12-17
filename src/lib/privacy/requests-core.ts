@@ -132,4 +132,6 @@ export const LEAD_ERASE_PATCH: Record<string, string | null | object> = {
   notes: null,
   tags: [],
   kycData: null,
+  // IIN / CAN, UCC, mandate and KYC references captured on the lead journey.
+  onboardingDetails: null,
 };

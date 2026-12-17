@@ -51,6 +51,7 @@ export const SIDEBAR_REGISTRY: SidebarEntry[] = [
   { group: "Business", href: "/dashboard/transactions", label: "MF Transactions" },
   { group: "Business", href: "/dashboard/business-entries", label: "Business Entries" },
   { group: "Business", href: "/dashboard/fixed-deposits", label: "Fixed Deposits" },
+  { group: "Business", href: "/dashboard/nse-orders", label: "NSE Orders" },
   { group: "Business", href: "/dashboard/expected-inflows", label: "Expected Inflows" },
   // Insights
   { group: "Insights", href: "/dashboard/reports", label: "Reports" },

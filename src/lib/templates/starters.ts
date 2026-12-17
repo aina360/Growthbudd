@@ -232,6 +232,33 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     variables: [{ key: "name", type: "string", source: "lead.name", fallback: "there" }],
   },
   {
+    key: "nse_authorise",
+    channel: "email",
+    category: "transactional",
+    name: "NSE — authorise your request",
+    description: "Sent from the client page: NSE's link for the client to authorise an order, SIP, mandate or their new NSE account ({{nse_link}}).",
+    body: {
+      subject: "Please authorise your {{nse_what}} with {{tenant_display_name}}",
+      blocks: [
+        { type: "header", title: "One step from you" },
+        {
+          type: "text",
+          content:
+            "Hi {{client_name}},\n\nAs discussed, we have placed your {{nse_what}} on NSE. NSE asks you to confirm it yourself, by OTP:",
+        },
+        { type: "button", label: "Authorise on NSE", url: "{{nse_link}}" },
+        {
+          type: "text",
+          content:
+            "The link is NSE's own and is only for you. If you did not ask for this, please call us before you open it.\n\nWarm regards,\n{{tenant_display_name}}",
+        },
+      ],
+      textFallback:
+        "Hi {{client_name}}, please authorise your {{nse_what}} on NSE: {{nse_link}} — {{tenant_display_name}}",
+    },
+    variables: [{ key: "client_name", type: "string", source: "investor.name", fallback: "there" }],
+  },
+  {
     key: "birthday_wish",
     channel: "email",
     category: "marketing",

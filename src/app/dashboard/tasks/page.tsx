@@ -74,6 +74,8 @@ export default async function TasksPage({
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
   const deptFilter = (sp.department ?? "").split(",").filter(Boolean);
   const assigneeFilter = (sp.assignee ?? "").split(",").filter(Boolean);
+  // "Assigned by" — who the task is from (created_by_id, as the "Assigned by me" view reads it).
+  const assignedByFilter = (sp.assigned_by ?? "").split(",").filter(Boolean);
   // branch — the dashboard's tasks link for a branch: tasks assigned to someone
   // in it (tasks are a staff fact — lib/metrics staffWhere).
   const branchFilter = (sp.branch ?? "").split(",").filter(Boolean);
@@ -249,6 +251,8 @@ export default async function TasksPage({
     const dr = dateRangeCond(sp, "created", "(tasks.created_at AT TIME ZONE 'Asia/Kolkata')::date");
     if (dr) conds.push(dr);
 
+    if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
+
     // assignee — user ids, comma-separated (the dashboard's RM filter). Applied
     // last, so the "By team member" counts can be taken over everything else.
     const beforeAssignee = [...conds];
@@ -338,7 +342,7 @@ export default async function TasksPage({
       .limit(isKanban ? 300 : PAGE_SIZE)
       .offset(isKanban ? 0 : (page - 1) * PAGE_SIZE);
 
-    // Roster for the "Assignee" filter (so owners can see tasks by RM).
+    // Roster for the "Assigned to" / "Assigned by" filters.
     const rmRows = await tx.execute(sql`
       SELECT id, name FROM users
       WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active'
@@ -500,7 +504,10 @@ export default async function TasksPage({
             ],
           },
           ...(canViewAll && rmOptions.length
-            ? [{ type: "multi" as const, key: "assignee", label: "Assignee", options: rmOptions }]
+            ? [
+                { type: "multi" as const, key: "assignee", label: "Assigned To", options: rmOptions },
+                { type: "multi" as const, key: "assigned_by", label: "Assigned By", options: rmOptions },
+              ]
             : []),
           {
             type: "multi" as const,

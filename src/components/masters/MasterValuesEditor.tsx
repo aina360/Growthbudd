@@ -62,12 +62,18 @@ export function MasterValuesEditor({
 
   async function toggleActive(v: Value) {
     setBusy(true);
+    setErr(null);
     try {
-      await fetch(`/api/masters/${masterType}?key=${encodeURIComponent(v.key)}`, {
+      const res = await fetch(`/api/masters/${masterType}?key=${encodeURIComponent(v.key)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ isActive: !v.isActive }),
       });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setErr(j.error ?? "Could not change it");
+        return;
+      }
       router.refresh();
     } finally {
       setBusy(false);

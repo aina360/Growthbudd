@@ -164,11 +164,19 @@ export function InvestorDetailTabs({
   // animation that keeps holding transform / opacity traps every popup opened
   // inside the section (position: fixed is then measured from the section, and
   // the sections after it are drawn over the popup).
+  // On the first tab, a section no tab lists still shows (a card added to the
+  // page but not to a tab is never lost); on every other tab only that tab's
+  // sections show, so such a card cannot follow the user from tab to tab.
+  const onFirst = active === tabs[0]?.key;
   const css =
-    [...managed]
-      .filter((k) => !activeSet.has(k))
-      .map((k) => `[data-rl-module="${moduleKey}"][data-rl-section="${k}"]{display:none!important;}`)
-      .join("\n") +
+    (onFirst
+      ? [...managed]
+          .filter((k) => !activeSet.has(k))
+          .map((k) => `[data-rl-module="${moduleKey}"][data-rl-section="${k}"]{display:none!important;}`)
+          .join("\n")
+      : `[data-rl-module="${moduleKey}"][data-rl-section]${[...activeSet]
+          .map((k) => `:not([data-rl-section="${k}"])`)
+          .join("")}{display:none!important;}`) +
     "\n" +
     [...activeSet]
       .map((k) => `[data-rl-module="${moduleKey}"][data-rl-section="${k}"]{animation:nd-tab-in .28s ease backwards;}`)
@@ -184,7 +192,7 @@ export function InvestorDetailTabs({
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="inline-flex max-w-full items-center gap-1 overflow-x-auto scrollbar-none rounded-xl border border-border bg-secondary/60 p-1"
+        className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-border bg-secondary/60 p-1"
       >
         {tabs.map((t) => {
           const Icon = t.icon ?? ICONS[t.key];

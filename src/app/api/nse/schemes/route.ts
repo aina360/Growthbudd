@@ -1,12 +1,15 @@
 /**
  * GET /api/nse/schemes?q=&for=purchase|redemption|sip — search the firm's NSE
  * scheme list (name, scheme code or ISIN) for the order forms. 25 at most.
+ * With no match it also says whether the firm's list is loaded at all, and
+ * NSE's last error, so the form can load it there instead of a dead end.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { requireSession } from "@/lib/auth/session";
 import { withTenant } from "@/db/client";
 import { nseSchemes } from "@/db/schema/nse";
+import { getNseState } from "@/lib/kyc/credentials";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +25,8 @@ export async function GET(req: NextRequest) {
   if (purpose === "purchase") filters.push(eq(nseSchemes.purchaseAllowed, true));
   if (purpose === "redemption") filters.push(eq(nseSchemes.redemptionAllowed, true));
   if (purpose === "sip") filters.push(eq(nseSchemes.sipAllowed, true));
-  const rows = await withTenant(session.tenantId, (tx) =>
-    tx
+  const out = await withTenant(session.tenantId, async (tx) => {
+    const rows = await tx
       .select({
         schemeCode: nseSchemes.schemeCode,
         schemeName: nseSchemes.schemeName,
@@ -35,8 +38,12 @@ export async function GET(req: NextRequest) {
       })
       .from(nseSchemes)
       .where(and(...filters))
-      .orderBy(asc(nseSchemes.schemeName))
-      .limit(25)
-  );
-  return NextResponse.json({ schemes: rows });
+      .orderBy(asc(nseSchemes.schemeName), sql`${nseSchemes.minPurchase} NULLS LAST`)
+      .limit(25);
+    if (rows.length) return { schemes: rows };
+    const [c] = await tx.select({ n: sql<number>`count(*)::int` }).from(nseSchemes).where(eq(nseSchemes.tenantId, session.tenantId));
+    const state = await getNseState(tx, session.tenantId);
+    return { schemes: rows, listLoaded: Number(c?.n ?? 0) > 0, lastError: state.lastSchemeError ?? null };
+  });
+  return NextResponse.json(out);
 }

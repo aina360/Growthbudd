@@ -809,11 +809,113 @@ NSE and tick "Orders". The same keys serve the KYC check
 orders on). Protocol: NSE's v1.9.6 PDF. Code: `lib/nse/payloads.ts` (pure,
 tested in `tests/nse-payloads.test.ts`), `lib/nse/service.ts` (every NSE call),
 tables `nse_schemes` / `nse_mandates` / `nse_orders` (migration 0354), the
-client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`.
+client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
+(sidebar Business → NSE Orders, `nse.transact`).
 
 - **The client's NSE UCC is `investors.nse_ucc_code`**, linked by finding it
   on NSE's client master by PAN (the PAN must match). `nse_can_code` is the MFU
-  CAN — a different thing. UCC registration itself (183 columns) is not built.
+  CAN — a different thing.
+- **Registering a new client on NSE** ("Register on NSE", `UccRegisterDialog`,
+  `lib/nse/ucc.ts`, table `nse_ucc_registrations`, migration 0356): the form
+  opens filled from the client master and every coded field is a dropdown.
+  CLIENTCOMMON183 sends the 179 keys of NSE's own sample. The full bank
+  account is typed once and stored masked (`redactUccPayload`). Success links
+  the code, files FATCA for an individual / minor / NRI (an entity files on
+  NSE's portal) and fetches the CL_ACT activation link. The code lists (tax
+  status, occupation, STATE, relations, declarations) are the exchanges'
+  common UCC masters — NSE's PDF does not print them.
+- **Orders**: purchase, redemption and switch (transaction/NORMAL, /SWITCH —
+  a switch's ref is its switch-out number); XSIP, STP and SWP registrations.
+  An SWP's pay-out account is read from NSE, never typed. STP/SWP status
+  comes from their registration reports; cancel via STP_CAN / SWP_CAN.
+- **Payment** (`payForOrder`): UPI collect, net-banking link, mandate debit,
+  or NEFT/RTGS/cheque already made. The bank is read from NSE. NSE's callback
+  hits `/api/webhooks/nse-payment/<token>` (the order's random token); the
+  body is never trusted — it only triggers `checkPayment`, which asks NSE.
+  The 30-minute sync follows open payments through order_lifecycle.
+  **A purchase asks for payment at once** (the firm's request, 2026-12-16):
+  placing it opens "How will the client pay?" — mode, the client's NSE bank
+  (masked), an approved mandate (one whose limit covers the order is
+  preselected). NSE's `short_url` from purchase_payment is then THE link the
+  client gets (Copy, Email, WhatsApp — `send-link.ts`, `orderLink`): one link
+  to approve the order and pay by the chosen method, instead of the bare
+  authorisation link, which leaves the mode to the client. "Later" leaves the
+  order unpaid and the ₹ button stays on it.
+- **A fund has several NSE scheme codes by amount band** (the normal code up
+  to ~₹2 lakh, "L1" codes above): `pickPurchaseScheme` moves a purchase to the
+  code of the same ISIN whose min / max fit the amount, or stops with NSE's
+  limits — NSE otherwise rejects with "Order Amount is less than minimum
+  specified for scheme". The scheme picker shows each code's range, and loads
+  NSE's scheme list there when the firm's list is still empty.
+- **Mandates the client already has on NSE** are imported
+  (`importClientMandates`, MANDATE_STATUS by client code) on linking a UCC,
+  once a session from the client's NSE card, and on Fetch mandates / Check
+  status — matched by mandate id or member number, never duplicated.
+- **When NSE accepts an order** (`lib/nse/follow-through.ts`, in the sync's
+  transaction, each step in a savepoint): a DRAFT Business Entry is created
+  once (`business_entry_id`, `entryDraftFor`), and a purchase / SIP moves the
+  client's open MF opportunity from "Transaction" to Operations' review via
+  `runStepAction("order_placed")` — never to Won, which waits for the RTA.
+- **Sending a link to the client** (`lib/nse/send-link.ts`) goes through
+  `dispatch()`: email with the `nse_authorise` starter template, WhatsApp
+  with an approved template mentioning NSE / authorise, else free text plus a
+  wa.me fallback. NSE's own "resend" is still there.
+- **Health check** (`lib/nse/health.ts`, Settings card, owner): every report
+  call the sync makes, plus the firm's settings, step by step. Only reports in
+  Live. On UAT keys it also proves the end-to-end path: it registers a
+  made-up client (`uatTestRegistration`, built through the same
+  `draftFromClient` → `uccPayload` a real client takes), files its FATCA, then
+  buys a scheme from the firm's list for it and cancels the order at once. A
+  UAT client code or scheme typed by the owner replaces the made-up one.
+  Nothing is written to a CRM client or order; the result is kept encrypted
+  with the keys (`lastHealth`).
+- **Linking existing client codes** (`lib/nse/ucc-scan.ts`, page
+  `/dashboard/nse-orders/link-clients`, owner, migration 0357): NSE's client
+  master is read a week at a time (its limit), a few weeks per request, with
+  the cursor kept on the connection so a closed tab resumes. Codes land in
+  `nse_ucc_candidates` (no bank account) and are matched by PAN only, at read
+  time (`ucc-link-core.ts`): exact → "Link all"; several clients, a client
+  with another code, or one client with two codes → a person picks. Every link
+  re-checks inside the write and is audited `investor.nse_ucc_linked`.
+- **Automation** (`lib/recipes/nse_orders.ts`, six recipes, switched on from
+  the NSE card): events `nse.order_awaiting_client` / `nse.payment_pending`
+  (once per order, 24 h, orders under a week old — `lib/nse/reminders.ts`,
+  run in the 30-minute sync), `nse.payment_failed` / `nse.payment_received`,
+  `nse.order_rejected`, `nse.mandate_approved` / `nse.mandate_rejected`. The
+  RM is told by notification: auto TASKS are off firm-wide
+  (`workflow/actions/create_task.ts`), so an NSE recipe must not use one.
+  Event criteria only accept allow-listed fields
+  (`filter/event-fields.ts`), which is why each case has its own event kind.
+- **The cart** (2026-12-17, migration 0363): New order → Buy takes several
+  schemes ("Add another scheme"); each is placed as its own NSE order, then
+  ONE "How will the client pay?" covers them all (`payForOrders`, one
+  purchase_payment with every order id — max 50, same client code, purchases
+  only, a mandate's limit ≥ the total; `validateBasket`). Every row gets the
+  same payment link and token, and `basket_ref` = NSE's basket id. Pay on any
+  unpaid order offers the client's other unpaid purchases as "Also pay".
+- **SIP changes** (`lib/nse/sip-changes.ts`, actions on a running SIP):
+  Pause / Resume (XSIP_PAUSE — a future date before the next instalment; NSE
+  skips the next TWO; never a daily SIP; `paused_from`, cleared by the
+  tracker two periods later); Top-up (SIP_TOPUP, annual only, whole years on
+  the SIP's own day, needs the client's mobile or email, then the client
+  authorises on GET_LINK SIP_TOPUP). Step-up is set only when the SIP is
+  registered (New order → SIP → "Step up the instalment"; base + one step
+  must stay below the mandate's limit). All three live in `sip_changes`.
+- **Tracking** (`lib/nse/tracking.ts`, in the 30-minute sync and on Check
+  status): a running SIP's next instalment, instalments and money paid, and
+  last paid date (XSIP_INST_DUE_REPORT); a purchase's units, NAV, folio and
+  date (ALLOTMENT_STATEMENT, 30-day windows); a redemption's pay-out
+  (REDEMPTION_PAYOUT_NON_DEMAT — its date is MONTH first). An order is
+  re-read at most every 3 hours, purchases / redemptions for 45 days.
+  `sipLooksBehind`: nothing reported paid a week past the expected
+  instalment — shown in amber, a fact about NSE's record, not a verdict.
+  NSE Orders has a "SIP instalments" view, behind first.
+- **Signed forms** (`lib/nse/uploads.ts`, client card → Forms): a physical
+  mandate's scan, the account opening form, a cancelled cheque (the bank is
+  picked from the client's NSE record and re-read on the server) and a
+  non-individual's FATCA form, JPG / PNG / PDF up to 5 MB. The file goes to
+  NSE and is NOT kept; `nse_documents` records what was sent (mandate id,
+  masked account, PAN last 4) and NSE's answer.
 - **An NSE call never runs inside a DB transaction.** The row is written
   `submitting` with a 20-character `member_unique_id` first, then the answer
   is recorded. A lost answer (network, 5xx, unreadable) is `unknown` and the
@@ -829,8 +931,10 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`.
   sets the client's `mandate_status` active with the UMRN.
 - **Unverified until the first live call**: the PBKDF2 / AES constants of
   NSE's encrypted password, the scheme-master column names
-  (`parseSchemeMaster` matches by header words) and the XSIP report's status
-  words.
+  (`parseSchemeMaster` matches by header words), the XSIP / STP / SWP report
+  status words, the UCC and FATCA code values and state codes, the switch's
+  GET_LINK id and the SWP amount key (NSE's sample spells it
+  `installmenamount`; both are sent).
 
 ## Fresh KYC — Online or Physical KYC
 
@@ -991,6 +1095,12 @@ else the business date as before. RTA matching still waits from the business dat
 request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a searchable dropdown. Its new types are
 `own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
 their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
+
+**The client's own schemes** (2026-12-16, every firm): a Redemption or Additional purchase row lists the schemes the row's
+member holds, SIP modification / SIP stop their running SIPs, SIP rejection follow-up their open rejections — each with its
+folio, which fills the Folio box (`lib/tasks/held-schemes`, `GET /api/investors/[id]/held-schemes`, `HeldSchemeCell`). The
+Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
+the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
 
 ## Redemption task — Online / Offline (one firm only)
 
@@ -2006,6 +2116,11 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
   same way (`lib/families/shared-details.ts`, 2026-10-13; see "Client types").
 - Do not put Category, Relationship Manager, Review frequency or First
   meeting date back on the create form.
+
+**One relationship list** (2026-12-16, migration 0361): Settings → Dropdown options → Family Relationships edits
+`family_relationship_types`, the list every family picker reads (`lib/families/relationship-master`), and the app's
+config feed sends the same one. The `master_values` rows of type `relationship` are no longer read. Self / Head stays;
+a firm's own relationship is deleted only when no client holds it.
 
 ## Client types — the client master follows the type
 

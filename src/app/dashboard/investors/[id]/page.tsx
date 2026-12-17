@@ -7,7 +7,7 @@ import { attendeeIs } from "@/lib/review-meetings/attendees";
 import { Suspense } from "react";
 import {
   Phone, Mail, MessageCircle, MapPin, AlertTriangle, User2, ShieldCheck, ArrowRight, Wallet,
-  Download, FileText, Receipt, CalendarPlus, ListPlus, TrendingUp, PieChart, Percent, Sparkles,
+  Download, FileText, Receipt, CalendarPlus, ListPlus, Plus, TrendingUp, PieChart, Percent, Sparkles,
   Home, ChevronRight,
 } from "lucide-react";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
@@ -38,7 +38,7 @@ import { formatMoney, formatPercent } from "@/lib/format";
 import { fromActivities, fromCommunications, fromMeetings, fromServiceRequests, fromTasks, mergeTimeline } from "@/lib/timeline";
 import { TASK_DEAD } from "@/lib/metrics/tasks";
 import { SR_CLOSED } from "@/lib/metrics/service";
-import { CheckInButton, LogActivityButton } from "@/components/activities/ActivityLogger";
+import { CheckInButton } from "@/components/activities/ActivityLogger";
 import { ChangeLogButton } from "@/components/common/ChangeLog";
 import { ClientMasterDownload } from "@/components/investors/ClientMasterDownload";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
@@ -180,6 +180,7 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
   { key: "transactions", label: "Transaction history" },
   { key: "churn", label: "Churn risk" },
   { key: "fixed_deposits", label: "Fixed deposits" },
+  { key: "nse", label: "NSE MF Invest" },
   { key: "expected_inflows", label: "Expected inflows" },
   { key: "cross_sell", label: "Cross-sell / holdings elsewhere" },
   // SIPs & goals
@@ -214,7 +215,7 @@ function investorDetailTabs(counts: { holdings: number }) {
     {
       key: "portfolio",
       label: "Portfolio",
-      sections: ["valuation", "holdings", "allocation", "transactions", "churn", "fixed_deposits", "expected_inflows", "cross_sell"],
+      sections: ["valuation", "holdings", "allocation", "transactions", "churn", "fixed_deposits", "nse", "expected_inflows", "cross_sell"],
       count: counts.holdings > 0 ? counts.holdings : undefined,
     },
     { key: "sips", label: "SIPs & goals", sections: ["sips_goals", "sip_health"] },
@@ -639,7 +640,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* The everyday actions, kept in view once the profile scrolls away. */}
       <StickyClientBar name={inv.name}>
-        <LogActivityButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} label="Log call / visit" variant="primary" />
+        <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("primary", "sm")}>
+          <Plus className="size-4" aria-hidden /> Log call / visit
+        </Link>
         <SendTemplateButtons iconOnly type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
       </StickyClientBar>
 
@@ -706,7 +709,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           </div>
           {/* A grid cell stretches its button to the card's width. */}
           <div className="mt-4 grid">
-            <LogActivityButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} label="Log call / visit" variant="primary" />
+            <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("primary", "md", "w-full")}>
+              <Plus className="size-4" aria-hidden /> Log call / visit
+            </Link>
           </div>
           {((showPhone && inv.phone) || (showEmail && inv.email) || place) && (
             <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
@@ -850,7 +855,11 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
               phoneVerified={!!inv.phoneVerifiedAt}
             />
           }
-          log={<LogActivityButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} label="Log call" variant="secondary" />}
+          log={
+            <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("secondary", "sm")}>
+              <Plus className="size-4" aria-hidden /> Log call
+            </Link>
+          }
         />
       </RelatedListSection>
 
@@ -900,16 +909,16 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           instead of five empty cards. */}
       {!hasPortfolio && (
         <RelatedListSection moduleKey="investors-detail" sectionKey="valuation">
-          <div className="rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
-            <Wallet className="size-8 mx-auto text-muted-foreground/60" />
-            <div className="mt-3 text-sm font-medium">No portfolio loaded yet</div>
-            <p className="mt-1 text-sm text-muted-foreground max-w-sm mx-auto">
-              {showAum && Number(inv.aum ?? 0) > 0
-                ? "The AUM on record came from an import without holdings. Import their folios from a CAMS / KFintech file to see holdings, live value and SIP health here."
-                : "This client has no holdings or transactions loaded. Import their folios from a CAMS / KFintech file to see live valuation, XIRR and SIP health here."}
-            </p>
-            <Link href="/dashboard/rta-imports" className={buttonClass("primary", "sm", "mt-4")}>
-              Import their portfolio <ArrowRight className="size-3.5" />
+          <div className="card-surface flex flex-wrap items-center gap-3 p-5">
+            <Wallet className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium">No portfolio loaded yet</div>
+              <div className="text-sm text-muted-foreground">
+                {showAum && Number(inv.aum ?? 0) > 0 ? "AUM on record, but no folios." : "No folios or transactions."}
+              </div>
+            </div>
+            <Link href="/dashboard/rta-imports" className={buttonClass("secondary", "sm")}>
+              Import portfolio <ArrowRight className="size-3.5" />
             </Link>
           </div>
         </RelatedListSection>

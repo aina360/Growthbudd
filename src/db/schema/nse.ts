@@ -4,7 +4,12 @@
  *
  *   nse_schemes   NSE's scheme master for the firm (its own AMC mapping)
  *   nse_mandates  NACH / eNACH mandates registered on NSE for a client
- *   nse_orders    purchase / redemption orders and XSIP registrations
+ *   nse_orders    purchase / redemption / switch orders and XSIP / STP / SWP
+ *                 registrations, with the payment and the business-entry draft
+ *   nse_ucc_registrations  registering a client on NSE (0356)
+ *   nse_ucc_candidates     client codes read from NSE's client list, to link
+ *                          to CRM clients in one pass (0357)
+ *   nse_documents          signed forms sent to NSE — never the file (0363)
  */
 
 import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -72,10 +77,27 @@ export const nseMandates = pgTable(
   })
 );
 
-export const NSE_ORDER_KINDS = ["purchase", "redemption", "xsip"] as const;
+export type NseSipChanges = {
+  stepUp?: { amount: number; frequency: "semi-annual" | "annual"; startDate: string; endDate: string | null };
+  topUp?: {
+    amount: number;
+    startDate: string;
+    endDate: string;
+    status: "registered" | "failed" | "unknown";
+    remark: string | null;
+    regId: string | null;
+    link: string | null;
+    at: string;
+  };
+  pause?: { from: string; at: string; remark: string | null };
+};
+
+export const NSE_ORDER_KINDS = ["purchase", "redemption", "xsip", "switch", "stp", "swp"] as const;
 export type NseOrderKind = (typeof NSE_ORDER_KINDS)[number];
 export const NSE_ORDER_STATUSES = ["submitting", "unknown", "rejected", "placed", "accepted", "invalid", "cancelled"] as const;
 export type NseOrderStatus = (typeof NSE_ORDER_STATUSES)[number];
+export const NSE_PAYMENT_STATUSES = ["requested", "pending", "paid", "failed"] as const;
+export type NsePaymentStatus = (typeof NSE_PAYMENT_STATUSES)[number];
 
 export const nseOrders = pgTable(
   "nse_orders",
@@ -88,6 +110,9 @@ export const nseOrders = pgTable(
     schemeCode: text("scheme_code"),
     schemeName: text("scheme_name"),
     amcCode: text("amc_code"),
+    /** Switch / STP: the scheme moved into. */
+    toSchemeCode: text("to_scheme_code"),
+    toSchemeName: text("to_scheme_name"),
     buySellType: text("buy_sell_type"),
     amount: numeric("amount", { precision: 18, scale: 2 }),
     units: numeric("units", { precision: 18, scale: 3 }),
@@ -107,6 +132,42 @@ export const nseOrders = pgTable(
     exchangeRemark: text("exchange_remark"),
     error: text("error"),
     authLink: text("auth_link"),
+    linkSentAt: timestamp("link_sent_at", { withTimezone: true }),
+    /** When the one-off "not authorised" / "not paid" reminder events went out (0357). */
+    authReminderAt: timestamp("auth_reminder_at", { withTimezone: true }),
+    paymentReminderAt: timestamp("payment_reminder_at", { withTimezone: true }),
+    paymentMode: text("payment_mode"),
+    paymentStatus: text("payment_status", { enum: NSE_PAYMENT_STATUSES }),
+    paymentRef: text("payment_ref"),
+    paymentLink: text("payment_link"),
+    paymentRemark: text("payment_remark"),
+    paymentRequestedAt: timestamp("payment_requested_at", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paymentToken: text("payment_token"),
+    businessEntryId: uuid("business_entry_id"),
+    /** Cart: NSE's basket for the purchases paid together (0363). */
+    basketRef: text("basket_ref"),
+    /** SIP pause: from when the next two instalments are skipped; null = running. */
+    pausedFrom: date("paused_from"),
+    /** SIP step-up (set at registration) and annual top-up, as sent and answered. */
+    sipChanges: jsonb("sip_changes").$type<NseSipChanges>(),
+    /** SIP instalments, as NSE's instalment-due report gives them. */
+    nextDueDate: date("next_due_date"),
+    instalmentsPaid: integer("instalments_paid"),
+    amountPaid: numeric("amount_paid", { precision: 18, scale: 2 }),
+    lastPaidDate: date("last_paid_date"),
+    /** Units allotted (purchase / switch), from NSE's allotment statement. */
+    allottedUnits: numeric("allotted_units", { precision: 18, scale: 4 }),
+    allottedNav: numeric("allotted_nav", { precision: 18, scale: 4 }),
+    allottedAmount: numeric("allotted_amount", { precision: 18, scale: 2 }),
+    allottedOn: date("allotted_on"),
+    allottedFolio: text("allotted_folio"),
+    /** Redemption pay-out, from NSE's pay-out report. */
+    payoutAmount: numeric("payout_amount", { precision: 18, scale: 2 }),
+    payoutOn: date("payout_on"),
+    payoutStatus: text("payout_status"),
+    payoutMode: text("payout_mode"),
+    trackedAt: timestamp("tracked_at", { withTimezone: true }),
     request: jsonb("request"),
     response: jsonb("response"),
     placedBy: uuid("placed_by").references(() => users.id, { onDelete: "set null" }),
@@ -117,5 +178,83 @@ export const nseOrders = pgTable(
   (t) => ({
     memberUidIdx: uniqueIndex("nse_orders_member_uid_idx").on(t.tenantId, t.memberUniqueId),
     investorIdx: index("nse_orders_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
+  })
+);
+
+export const NSE_UCC_REG_STATUSES = ["submitting", "unknown", "failed", "registered"] as const;
+
+export const nseUccRegistrations = pgTable(
+  "nse_ucc_registrations",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    investorId: uuid("investor_id").references(() => investors.id, { onDelete: "set null" }),
+    clientCode: text("client_code").notNull(),
+    status: text("status", { enum: NSE_UCC_REG_STATUSES }).notNull().default("submitting"),
+    remark: text("remark"),
+    fatcaStatus: text("fatca_status", { enum: ["not_sent", "failed", "filed"] }),
+    fatcaRemark: text("fatca_remark"),
+    authLink: text("auth_link"),
+    /** Account numbers masked before storing. */
+    request: jsonb("request"),
+    response: jsonb("response"),
+    fatcaResponse: jsonb("fatca_response"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => ({
+    investorIdx: index("nse_ucc_registrations_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
+  })
+);
+
+export const NSE_UCC_CANDIDATE_STATUSES = ["pending", "linked", "dismissed"] as const;
+
+/** A client code from NSE's client list, waiting to be linked to a CRM client (0357). */
+export const nseUccCandidates = pgTable(
+  "nse_ucc_candidates",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    clientCode: text("client_code").notNull(),
+    pan: text("pan"),
+    name: text("name"),
+    taxStatus: text("tax_status"),
+    holding: text("holding"),
+    clientType: text("client_type"),
+    seenWeek: date("seen_week"),
+    status: text("status", { enum: NSE_UCC_CANDIDATE_STATUSES }).notNull().default("pending"),
+    investorId: uuid("investor_id").references(() => investors.id, { onDelete: "set null" }),
+    linkedBy: uuid("linked_by").references(() => users.id, { onDelete: "set null" }),
+    linkedAt: timestamp("linked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    codeUq: uniqueIndex("nse_ucc_candidates_code_uq").on(t.tenantId, t.clientCode),
+    panIdx: index("nse_ucc_candidates_pan_idx").on(t.tenantId, t.pan),
+  })
+);
+
+export const NSE_DOCUMENT_KINDS = ["mandate", "fatca", "aof", "cheque"] as const;
+export type NseDocumentKind = (typeof NSE_DOCUMENT_KINDS)[number];
+
+/** A signed form sent to NSE (0363). The file is never kept, nor an account number. */
+export const nseDocuments = pgTable(
+  "nse_documents",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    investorId: uuid("investor_id").references(() => investors.id, { onDelete: "set null" }),
+    clientCode: text("client_code").notNull(),
+    kind: text("kind", { enum: NSE_DOCUMENT_KINDS }).notNull(),
+    reference: text("reference"),
+    fileName: text("file_name").notNull(),
+    fileSize: integer("file_size"),
+    status: text("status", { enum: ["uploaded", "failed"] }).notNull(),
+    remark: text("remark"),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => ({
+    investorIdx: index("nse_documents_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
   })
 );

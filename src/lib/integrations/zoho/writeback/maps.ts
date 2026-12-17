@@ -18,6 +18,7 @@
  *
  * Pure; tested in tests/zoho-writeback.test.ts.
  */
+import { zohoCallResult } from "@/lib/activities/call-fields";
 import { workStatusLabel, workStatusOf, workStatusPicked } from "@/lib/tasks/work-status";
 import { LEAD_STAGE, RISK_BAND, TASK_STATUS, leadSource } from "@/lib/imports/zoho/modules";
 import { reviewFrequencyFromZoho } from "@/lib/imports/zoho/contacts";
@@ -553,6 +554,8 @@ export type CallRow = {
   notes: string | null;
   direction: string | null;
   status: string | null;
+  /** The client's response (lib/activities/call-fields); absent on rows read before 0365. */
+  result?: string | null;
   occurred_at: string | Date;
   duration_sec: number | null;
   owner_user_id: string | null;
@@ -575,6 +578,7 @@ export function mapCall(r: CallRow, ctx: MapCtx): Mapped {
       // Zoho refuses a zero-length inbound / outbound call; one logged with no length goes as one second.
       Call_Duration: mmss(missed ? r.duration_sec : Math.max(1, Number(r.duration_sec) || 0)),
       Description: longText(r.notes),
+      Call_Result: zohoCallResult({ status: r.status, result: r.result ?? null }) ?? undefined,
       Who_Id: ref(who),
       ...(lead ? { What_Id: { id: lead }, $se_module: "Leads" } : {}),
       Owner: ref(ctx.user(r.owner_user_id)),

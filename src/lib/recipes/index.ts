@@ -33,6 +33,7 @@ import { rmScorecardRecipe } from "./rm_scorecard";
 import { complaintSlaRecipe } from "./complaint_sla";
 import { minorToMajorRecipe } from "./minor_to_major";
 import { mandateFailureRetryRecipe } from "./mandate_failure_retry";
+import { NSE_RECIPES } from "./nse_orders";
 import { goalDriftAlert } from "./goal_drift_alert";
 import { riskProfileExpiryRecipe } from "./risk_profile_expiry";
 import { serviceRequestEscalationRecipe } from "./service_request_escalation";
@@ -129,4 +130,6 @@ export const ALL_RECIPES: RecipeDef[] = [
   insuranceRenewedCrossSellRecipe,
   familyLinkedReviewRecipe,
   newBusinessThankYouRecipe,
+  // ── NSE MF Invest follow-ups (lib/nse/reminders.ts and service.ts write the events) ──
+  ...NSE_RECIPES,
 ];
