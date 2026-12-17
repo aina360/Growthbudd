@@ -14,6 +14,7 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { investorScopeSql, loadViewableInvestor } from "@/lib/investors/access";
 import { RiskProfileWizard } from "@/components/risk-profile/RiskProfileWizard";
+import { loadRiskDraft } from "@/lib/risk-profile/drafts";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { loadActiveTemplate } from "@/lib/risk-profile/template";
 import { formatDate } from "@/lib/format";
@@ -50,7 +51,8 @@ export default async function NewRiskProfilePage({
       const scope = await investorScopeSql(tx, session, "i")
         .catch((e: any) => { if (e?.status === 403) return sql`FALSE`; throw e; });
       const r = await tx.execute(sql`
-        SELECT i.id, i.name, i.pan, i.segment_tag, i.risk_profile, i.risk_profile_signed_at
+        SELECT i.id, i.name, i.pan, i.segment_tag, i.risk_profile, i.risk_profile_signed_at,
+          EXISTS (SELECT 1 FROM risk_profile_drafts d WHERE d.investor_id = i.id) AS has_draft
         FROM investors i
         WHERE i.status = 'active' AND i.deleted_at IS NULL AND ${scope}
         ${searchCond}
@@ -98,7 +100,10 @@ export default async function NewRiskProfilePage({
                     className="block px-4 py-3 hover:bg-secondary/60 flex items-center justify-between"
                   >
                     <div>
-                      <div className="font-medium">{i.name}</div>
+                      <div className="font-medium flex items-center gap-2">
+                        {i.name}
+                        {i.has_draft && <span className="chip bg-secondary text-muted-foreground">Draft saved</span>}
+                      </div>
                       <div className="text-xs text-muted-foreground font-mono mt-0.5">{i.pan}</div>
                     </div>
                     <div className="text-right">
@@ -126,19 +131,22 @@ export default async function NewRiskProfilePage({
   }
 
   // Load the investor + the active tenant template + launch wizard
-  const { investor, template } = await withTenant(session.tenantId, async (tx) => {
+  const { investor, template, draft } = await withTenant(session.tenantId, async (tx) => {
     // Data scope: only a client in the viewer's book (404 otherwise).
     const inv = /^[0-9a-f-]{36}$/i.test(sp.investorId!)
       ? await loadViewableInvestor(tx, session, sp.investorId!)
           .catch((e: any) => { if (e?.status === 403) return null; throw e; })
       : null;
     const tpl = await loadActiveTemplate(tx, session.tenantId);
-    return { investor: inv, template: tpl };
+    const saved = inv ? await loadRiskDraft(tx, session.tenantId, inv.id) : null;
+    return { investor: inv, template: tpl, draft: saved };
   });
   if (!investor) notFound();
 
   return (
     <RiskProfileWizard
+      key={investor.id}
+      draft={draft}
       investor={{
         id: investor.id,
         name: investor.name,

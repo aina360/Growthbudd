@@ -30,6 +30,7 @@ export const DELETE_EXEMPT: readonly RegExp[] = [
   /^\/api\/tasks\/[^/]+\/watchers$/, // stop watching a task
   /^\/api\/families\/[^/]+\/members$/, // unmapping, which has its own "Remove clients from families"
   /^\/api\/sop-links$/, // unlinking an SOP from a process or task type
+  /^\/api\/risk-profiles\/draft$/, // discarding unfinished answers; no profile is removed
   /^\/api\/employees\/[^/]+$/, // removing a team member's access ("Manage team & permissions")
   /^\/api\/investors\/[^/]+\/portal-access$/, // revoking a client's portal login
   /^\/api\/integrations\/nse-mf$/, // disconnecting an integration

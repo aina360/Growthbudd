@@ -29,6 +29,8 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { listRiskDrafts } from "@/lib/risk-profile/drafts";
+import { DiscardDraftButton } from "@/components/risk-profile/DiscardDraftButton";
 
 export const dynamic = "force-dynamic";
 
@@ -160,7 +162,14 @@ export default async function RiskProfilesPage({
       LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}
     `);
 
+    // Saved, unsigned questionnaires the viewer may carry on with — whichever
+    // tab is open, since a draft's client can sit under any of them.
+    const drafts = canManage
+      ? await listRiskDrafts(tx, session.tenantId, sql`(${await investorScopeSql(tx, session, "i")} AND ${search})`)
+      : [];
+
     return {
+      drafts,
       advancedOptions: await loadAdvancedFilterOptions(tx, "investor", "i", base),
       counts,
       notProfiledAll,
@@ -254,6 +263,33 @@ export default async function RiskProfilesPage({
           );
         })}
       </div>
+
+      {data.drafts.length > 0 && (
+        <div className="card-surface">
+          <div className="border-b border-border px-4 py-2.5">
+            <div className="font-semibold">Saved drafts ({data.drafts.length.toLocaleString("en-IN")})</div>
+            <div className="text-xs text-muted-foreground">Answers recorded, waiting for the client&apos;s sign-off.</div>
+          </div>
+          <ul className="divide-y">
+            {data.drafts.map((d) => (
+              <li key={d.investorId} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div>
+                  <span className="font-medium">{d.name}</span>
+                  <span className="text-xs text-muted-foreground ml-2">
+                    Saved {formatDate(d.savedAt, "dateTime")}{d.savedBy ? ` by ${d.savedBy}` : ""}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <DiscardDraftButton investorId={d.investorId} name={d.name} />
+                  <Link href={`/dashboard/risk-profiles/new?investorId=${d.investorId}`} className="btn-accent text-xs px-3 py-1">
+                    Resume <ArrowRight className="size-3" />
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Table */}
       {/* Keyed on tab + page: a selection never carries over to rows you can't see. */}

@@ -11,10 +11,13 @@
 import { useMemo, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, CheckCircle2, Loader2, ShieldCheck, Download, Mail, KeyRound, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, CheckCircle2, Loader2, ShieldCheck, Download, Mail, KeyRound, Upload, Save } from "lucide-react";
 import { DownloadButton, OpenDocButton } from "@/components/common/SecureLinkButtons";
 import { ageBandOption, ageFromDob } from "@/lib/risk-profile/age-band";
 import { formatDate } from "@/lib/format";
+import { answersThatStillFit, resumeStep, type RiskDraftView } from "@/lib/risk-profile/draft-core";
+import { discardRiskDraft } from "@/components/risk-profile/DiscardDraftButton";
+import { useToast } from "@/components/ui/Toast";
 
 type Option = { value: string; label: string; score: number };
 type Question = { key: string; label: string; helperText?: string; type: "single"; options: Option[] };
@@ -24,17 +27,27 @@ type Template = { name: string; description?: string; questions: Question[]; ban
 export function RiskProfileWizard({
   investor,
   template,
+  draft,
 }: {
   investor: { id: string; name: string; pan: string; dob: string | null };
   template: Template;
+  /** A saved, unsigned questionnaire to carry on with. */
+  draft?: RiskDraftView | null;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const toast = useToast();
+  // The saved answers the questionnaire still offers. A saved draft reopens at
+  // the sign-off, or at the first question the firm has since added or changed.
+  const [saved] = useState(() => (draft ? answersThatStillFit(template.questions, draft.answers) : {}));
+  const [step, setStep] = useState(() => (draft ? resumeStep(template.questions, saved) : 0));
+  const [answers, setAnswers] = useState<Record<string, string>>(saved);
   // The age question answers itself from the date of birth on file.
   const dobAge = ageFromDob(investor.dob);
-  const [age, setAge] = useState<string>(dobAge != null ? String(dobAge) : "");
-  const [remarks, setRemarks] = useState("");
+  const [age, setAge] = useState<string>(dobAge != null ? String(dobAge) : draft?.age != null ? String(draft.age) : "");
+  const [remarks, setRemarks] = useState(draft?.remarks ?? "");
+  const [resumed, setResumed] = useState(Boolean(draft));
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [doneId, setDoneId] = useState<string | null>(null);
@@ -189,6 +202,45 @@ export function RiskProfileWizard({
     setAnswers((s) => ({ ...s, [q.key]: value }));
   }
 
+  // Keeps the answers for later, without a sign-off: nothing on the client changes.
+  async function saveDraft() {
+    setDraftBusy(true);
+    setErr(null);
+    try {
+      const numAge = Number(age);
+      const res = await fetch("/api/risk-profiles/draft", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          investorId: investor.id,
+          age: age !== "" && Number.isFinite(numAge) && numAge >= 1 && numAge <= 120 ? Math.round(numAge) : undefined,
+          answers,
+          rmRemarks: remarks || undefined,
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErr(j.error ?? `Couldn't save the draft (${res.status})`);
+        return;
+      }
+      setDraftSaved(true);
+      router.refresh();
+    } catch {
+      setErr("Couldn't save the draft. Check the connection and try again.");
+    } finally {
+      setDraftBusy(false);
+    }
+  }
+
+  async function startOver() {
+    if (!(await discardRiskDraft(investor.id, investor.name, toast))) return;
+    setAnswers({});
+    setAge(dobAge != null ? String(dobAge) : "");
+    setRemarks("");
+    setStep(0);
+    setResumed(false);
+  }
+
   async function submit() {
     setBusy(true);
     setErr(null);
@@ -270,6 +322,37 @@ export function RiskProfileWizard({
 
   const firstName = investor.name.split(" ")[0] || "the client";
 
+  if (draftSaved) {
+    return (
+      <div className="max-w-3xl mx-auto">
+        <div className="card-surface p-8 text-center space-y-5">
+          <div className="size-14 mx-auto rounded-full bg-secondary grid place-items-center">
+            <Save className="size-7 text-muted-foreground" />
+          </div>
+          <div>
+            <h1 className="page-title">Draft saved</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              <span className="font-medium text-foreground">{investor.name}</span>&apos;s answers are kept. When they can
+              give the code, open this draft from Risk Profiles and collect the sign-off.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">Their risk profile does not change until then.</p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Link href="/dashboard/risk-profiles" className="btn-primary">
+              Back to risk profiles
+            </Link>
+            <button type="button" onClick={() => router.push(`/dashboard/investors/${investor.id}`)} className="btn-secondary">
+              Go to client
+            </button>
+            <button type="button" onClick={() => { setDraftSaved(false); setResumed(false); }} className="btn-ghost text-sm">
+              Collect the code now
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-3xl mx-auto">
       <Link
@@ -312,6 +395,19 @@ export function RiskProfileWizard({
           <div className="h-full brand-gradient transition-all duration-300" style={{ width: `${progress}%` }} />
         </div>
       </div>
+
+      {resumed && draft && (
+        <div className="card-surface p-4 mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm">
+            Resumed the draft saved on {formatDate(draft.savedAt, "dateTime")}
+            {draft.savedBy ? ` by ${draft.savedBy}` : ""}.
+            {Object.keys(saved).length < N && " The questionnaire has changed since, so answer the remaining questions."}
+          </p>
+          <button type="button" onClick={startOver} className="btn-ghost text-xs">
+            Start over
+          </button>
+        </div>
+      )}
 
       {/* Body */}
       <div className="card-surface p-6 mt-4">
@@ -523,7 +619,8 @@ export function RiskProfileWizard({
                 <>
                   <p className="text-sm text-muted-foreground">
                     For compliance, {firstName} confirms this risk profile with a one-time code sent to their
-                    email. Verify to enable submit.
+                    email. Verify to enable submit. If they can&apos;t give the code now, use <span className="font-medium text-foreground">Save draft</span> below
+                    and send a new one later.
                   </p>
 
                   {!otpSent ? (
@@ -587,6 +684,11 @@ export function RiskProfileWizard({
           <span style={{ color: live.band.color ?? undefined }}>{live.band.label}</span>
         </div>
         {onReview ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={saveDraft} disabled={busy || draftBusy || !canAdvance} className="btn-secondary">
+            {draftBusy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+            {draftBusy ? "Saving…" : "Save draft"}
+          </button>
           <button
             onClick={submit}
             disabled={busy || !canAdvance || !signOffReady}
@@ -596,6 +698,7 @@ export function RiskProfileWizard({
             {busy ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
             {busy ? "Saving…" : signOffReady ? "Submit profile" : signMode === "signature" ? "Upload signature to submit" : "Verify email to submit"}
           </button>
+          </div>
         ) : (
           <button
             onClick={() => setStep((s) => Math.min(N, s + 1))}

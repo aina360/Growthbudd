@@ -703,6 +703,14 @@ response kept in `risk_profile_responses`) for one who has. Nothing is saved at 
 - `/rp/` is in `PUBLIC_PATH_PREFIXES` and `robots.ts`. The front door shows the privacy-notice link; consent is not ticked because it only finds a record the
   firm already holds.
 
+## Risk profile — Save draft
+
+For a client who cannot give the OTP yet: the wizard's review step has **Save draft** (`risk_profile_drafts`,
+migration 0373, one per client; `PUT` / `DELETE /api/risk-profiles/draft`). Opening that client's wizard from anywhere
+resumes at the sign-off (at the first unanswered question if the questionnaire changed), and Risk Profiles lists the
+**Saved drafts**. A draft is not a profile: nothing reads it as one. A trigger removes it once the client signs off by
+any route (a staff-typed category, `rm_entry`, leaves it). Web only; the app has no draft yet.
+
 ## Leads — buttons by team member (2026-12-08, one firm only)
 
 Akshar Invest. The Leads board AND list show the **Owner / Admin** the Tasks module's "By team member" card

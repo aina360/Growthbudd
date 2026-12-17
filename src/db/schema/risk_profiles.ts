@@ -11,7 +11,7 @@
  * filters) without joining this table everywhere.
  */
 
-import { boolean, date, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 
 export const riskProfileResponses = pgTable(
@@ -95,6 +95,28 @@ export const riskProfileResponses = pgTable(
     investorLatestIdx: index("rpr_investor_signed_idx").on(t.tenantId, t.investorId, t.signedAt),
     nextReviewIdx: index("rpr_next_review_idx").on(t.tenantId, t.nextReviewAt),
     categoryIdx: index("rpr_category_idx").on(t.tenantId, t.finalCategory),
+  })
+);
+
+/**
+ * A questionnaire recorded but not signed off ("Save draft"), one per client.
+ * Not a risk profile. A trigger removes it once the client signs off a profile
+ * (migration 0373).
+ */
+export const riskProfileDrafts = pgTable(
+  "risk_profile_drafts",
+  {
+    id,
+    tenantId,
+    investorId: uuid("investor_id").notNull(),
+    age: integer("age"),
+    answers: jsonb("answers").$type<Record<string, string>>().notNull().default({}),
+    rmRemarks: text("rm_remarks"),
+    savedById: uuid("saved_by_id"),
+    ...timestamps,
+  },
+  (t) => ({
+    clientIdx: uniqueIndex("risk_profile_drafts_client_idx").on(t.tenantId, t.investorId),
   })
 );
 
