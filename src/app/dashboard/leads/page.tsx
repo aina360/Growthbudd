@@ -442,7 +442,7 @@ export default async function LeadsPage({
       {/* Restores the last-used view (kanban/list) when arriving with no ?view param. */}
       <LeadsViewPersist explicitView={sp.view ?? null} />
       {/* Header */}
-      <PageHeaderCard title={<><UserPlus className="size-6 text-muted-foreground" /> Leads</>} actions={<><div className="flex gap-2 items-center">
+      <PageHeaderCard title={<><UserPlus className="size-6 text-muted-foreground" /> Leads</>} actions={<><div className="flex gap-2 items-center flex-wrap">
           {/* One primary action, one secondary, the rest behind ⋯. The old
               "Module" dropdown (Pipeline Board, Lifecycle) lives in ⋯ now, and
               the Kanban / List toggle sits with the other view controls in the

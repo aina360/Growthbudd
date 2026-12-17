@@ -67,7 +67,7 @@ export default async function AttendanceGridPage({
 
   return (
     <div className="space-y-5 max-w-[1400px]">
-      <PageHeaderCard title={<><Grid3x3 className="size-6 text-muted-foreground" /> Monthly attendance</>} actions={<><div className="flex items-center gap-3">
+      <PageHeaderCard title={<><Grid3x3 className="size-6 text-muted-foreground" /> Monthly attendance</>} actions={<><div className="flex items-center gap-3 flex-wrap">
           <Link href={`/dashboard/attendance/grid?month=${shiftMonth(month, -1)}`} className="btn-ghost text-sm inline-flex items-center gap-1"><ChevronLeft className="size-4" /> {shiftMonth(month, -1)}</Link>
           <span className="font-bold tabular-nums">{label}</span>
           <Link href={`/dashboard/attendance/grid?month=${shiftMonth(month, 1)}`} className="btn-ghost text-sm inline-flex items-center gap-1">{shiftMonth(month, 1)} <ChevronRight className="size-4" /></Link>

@@ -314,9 +314,9 @@ export function RuleBuilder({
           const active = step === n;
           const done = step > n;
           return (
-            <div key={n} className="flex items-center gap-2 flex-1">
+            <div key={n} className="flex min-w-0 items-center gap-2 flex-1">
               <div
-                className={`size-7 rounded-full grid place-items-center text-xs font-semibold ${done
+                className={`size-7 shrink-0 rounded-full grid place-items-center text-xs font-semibold ${done
                     ? "bg-emerald-500 text-white"
                     : active
                       ? "bg-brand-cyan text-white"
@@ -325,7 +325,7 @@ export function RuleBuilder({
               >
                 {done ? "✓" : n}
               </div>
-              <div className={`text-xs ${active ? "font-semibold" : "text-muted-foreground"}`}>{label}</div>
+              <div className={`text-xs ${active ? "font-semibold" : "hidden text-muted-foreground sm:block"}`}>{label}</div>
               {n < 4 && <div className={`flex-1 h-px ${done ? "bg-emerald-300" : "bg-border"}`} />}
             </div>
           );

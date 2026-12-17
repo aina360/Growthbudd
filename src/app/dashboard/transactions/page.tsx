@@ -436,7 +436,7 @@ export default async function TransactionsPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Repeat className="size-6 text-muted-foreground" /> MF Transactions</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><Repeat className="size-6 text-muted-foreground" /> MF Transactions</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="transactions" />
           <Link href="/dashboard/transactions/import" className="btn-secondary">
             <FileUp className="size-4" /> Import

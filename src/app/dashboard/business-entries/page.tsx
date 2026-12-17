@@ -141,7 +141,7 @@ export default async function BusinessEntriesPage({
 
   return (
     <div className="space-y-6 max-w-6xl">
-      <PageHeaderCard title={<><Briefcase className="size-6 text-muted-foreground" /> Business Entries</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><Briefcase className="size-6 text-muted-foreground" /> Business Entries</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <Link href="/dashboard/business-entries/dashboard" className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <LayoutDashboard className="size-4" /> Dashboard
           </Link>

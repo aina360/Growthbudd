@@ -124,6 +124,7 @@ export default async function TaglineCheckPage() {
             No approved templates yet. Templates go through the compliance gate on submit anyway.
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground border-b">
               <tr>
@@ -163,6 +164,7 @@ export default async function TaglineCheckPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

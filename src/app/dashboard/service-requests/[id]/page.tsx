@@ -65,14 +65,14 @@ export default async function ServiceRequestDetailPage({ params }: { params: Pro
         <ChevronLeft className="size-4" /> Back to service requests
       </Link>
 
-      <div className="card-surface p-6 flex items-start gap-4">
-        <div className="size-12 rounded-lg bg-brand-cyan-light grid place-items-center">
+      <div className="card-surface p-6 flex flex-wrap items-start gap-4">
+        <div className="size-12 shrink-0 rounded-lg bg-brand-cyan-light grid place-items-center">
           <LifeBuoy className="size-6 text-muted-foreground" />
         </div>
         <PageHeaderCard
       title={<>{TYPE_LABEL[sr.type] ?? sr.type}</>}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className={`chip capitalize ${STATUS_TONE[sr.status] ?? ""}`}>{sr.status.replace(/_/g, " ")}</span>
           {/* Delete for good — never a complaint, which can only be closed (lib/service-requests/delete.ts). */}
           {sr.type !== "complaint" && can(session.roles, "service_request.delete", session.permissions) && (

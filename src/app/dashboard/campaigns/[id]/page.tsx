@@ -104,13 +104,13 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       </Link>
 
       <div className="border rounded-lg bg-card p-6">
-        <div className="flex items-start gap-4">
-          <div className="size-12 rounded-lg bg-primary/10 grid place-items-center">
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="size-12 shrink-0 rounded-lg bg-primary/10 grid place-items-center">
             <Icon className="size-6 text-primary" />
           </div>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
 <PageHeaderCard title={<>{c.name}</>} />
-<div className="flex items-center gap-3 mt-1 text-sm">
+<div className="flex flex-wrap items-center gap-3 mt-1 text-sm">
               <span className="capitalize">{c.channel}</span>
               <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_COLORS[c.status]}`}>{c.status}</span>
               <span className={`text-xs px-2 py-0.5 rounded-full ${c.approvalStatus === "approved" || c.approvalStatus === "not_required" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
@@ -158,7 +158,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
         <Stat label="Blocked / Skipped" value={skipped} tone={skipped > 0 ? "amber" : "muted"} sub="no contact / consent" />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="border rounded-lg bg-card p-5">
           <h2 className="font-semibold mb-3">Template</h2>
           {tpl ? (

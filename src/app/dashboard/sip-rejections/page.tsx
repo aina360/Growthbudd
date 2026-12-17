@@ -298,7 +298,7 @@ export default async function SipRejectionsPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><XOctagon className="size-6 text-muted-foreground" /> SIP Rejections</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><XOctagon className="size-6 text-muted-foreground" /> SIP Rejections</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <NewSipRejectionButton />
           <ExportButton module="sip-rejections" />
           <Link href="/dashboard/reports/sip_recovery_monthly" className="btn-secondary text-xs">
@@ -322,7 +322,7 @@ export default async function SipRejectionsPage({
         </div>
       )}
 
-      <div className="grid grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <Stat icon={AlertTriangle} label="Total" value={data.total} />
         <Stat icon={Clock} label="Pending" value={data.pending} tone={data.pending > 0 ? "amber" : "muted"} />
         <Stat icon={Clock} label="In progress" value={data.inProgress} />

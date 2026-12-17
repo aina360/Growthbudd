@@ -53,13 +53,13 @@ export function Pager({
   const to = Math.min(total, page * pageSize);
 
   return (
-    <div className="flex items-center justify-between gap-3 px-1 pt-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-sm">
       <span className="text-muted-foreground text-xs">
         Showing <span className="font-medium text-foreground">{from.toLocaleString("en-IN")}</span>–
         <span className="font-medium text-foreground">{to.toLocaleString("en-IN")}</span> of{" "}
         <span className="font-medium text-foreground">{total.toLocaleString("en-IN")}</span>
       </span>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           onClick={() => go(page - 1)}

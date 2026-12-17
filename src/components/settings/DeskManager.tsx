@@ -231,13 +231,13 @@ function BranchDesks({
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
                 placeholder="Desk name"
-                className="flex-1 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
+                className="flex-1 min-w-0 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
               />
               <input
                 value={editCode}
                 onChange={(e) => setEditCode(e.target.value)}
                 placeholder="Code"
-                className="w-20 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
+                className="w-20 shrink-0 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
               />
               <button
                 type="button"
@@ -294,13 +294,13 @@ function BranchDesks({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="New desk name (e.g. DK)"
-            className="flex-1 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
+            className="flex-1 min-w-0 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
           />
           <input
             value={newCode}
             onChange={(e) => setNewCode(e.target.value)}
             placeholder="Code"
-            className="w-20 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
+            className="w-20 shrink-0 rounded-md border border-border px-2 py-1 text-sm focus:outline-none focus:border-brand-cyan"
           />
           <button
             type="button"

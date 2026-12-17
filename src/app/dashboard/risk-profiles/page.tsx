@@ -196,7 +196,7 @@ export default async function RiskProfilesPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><ShieldCheck className="size-6 text-muted-foreground" /> Risk Profiles</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><ShieldCheck className="size-6 text-muted-foreground" /> Risk Profiles</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="risk-profiles" />
           {canManage && <BulkAssignByAge initialBands={data.bands} />}
           {canManage && <UploadRiskProfileButton />}

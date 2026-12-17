@@ -150,7 +150,7 @@ export function ServiceRequestDetailEditor({
             {PRIORITIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!responded && (
             <button onClick={() => patch({ markResponded: true }, "First response recorded.")} disabled={busy} className="btn-ghost text-xs">
               <PhoneCall className="size-3.5" /> Mark first response

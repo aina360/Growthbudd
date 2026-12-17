@@ -196,7 +196,7 @@ export default async function CampaignsPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Megaphone className="size-6 text-muted-foreground" /> Marketing Campaigns</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><Megaphone className="size-6 text-muted-foreground" /> Marketing Campaigns</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="campaigns" />
           <Link href="/dashboard/reports/campaign_conversion" className="btn-secondary text-xs">
             <FileText className="size-3.5" /> Conversion report
@@ -207,7 +207,7 @@ export default async function CampaignsPage({
         </div></>} />
 
       {/* KPI strip */}
-      <div className="grid grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <Link href="/dashboard/campaigns?status=scheduled,sending,sent" className="block transition-transform hover:scale-[1.01]">
           <Stat icon={Megaphone} label="Active" value={data.s.active ?? 0} tone="emerald" active={sp.status === "scheduled,sending,sent"} />
         </Link>

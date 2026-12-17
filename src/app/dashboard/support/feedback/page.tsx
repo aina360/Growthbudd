@@ -80,7 +80,7 @@ export default async function FeedbackPage() {
   return (
     <div className="space-y-6 max-w-7xl">
       <PageHeaderCard title={<><MessageSquare className="size-6 text-violet-600" />
-            Client Feedback</>} actions={<div className="flex items-center gap-2">{/* Branded PDF of the score, its breakdown and every response.
+            Client Feedback</>} actions={<div className="flex items-center gap-2 flex-wrap">{/* Branded PDF of the score, its breakdown and every response.
             DownloadButton keeps the /api path out of the anchor href. */}
         <DownloadButton
           url="/api/support/feedback/pdf?download=1"
@@ -96,7 +96,7 @@ export default async function FeedbackPage() {
         </Link>
         {canSend && <SendNpsSurvey />}</div>} />
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="border rounded-lg p-5 bg-card relative overflow-hidden">
           <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Net Promoter Score

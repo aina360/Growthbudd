@@ -1602,7 +1602,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <ChevronLeft className="size-4" /> Back to reports
       </Link>
 
-      <PageHeaderCard title={<><BarChart3 className="size-5" /> {report.title}</>} actions={<><div className="flex items-center gap-3">
+      <PageHeaderCard title={<><BarChart3 className="size-5" /> {report.title}</>} actions={<><div className="flex items-center gap-3 flex-wrap">
           <span className="text-xs text-muted-foreground">{capped ? `First ${LIST_LIMIT.toLocaleString("en-IN")} rows` : `${rows.length} rows`}</span>
           <ReportExportButtons
             rows={JSON.parse(JSON.stringify(rows))}
