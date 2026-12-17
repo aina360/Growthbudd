@@ -45,9 +45,9 @@ import { fmtDate } from "../../lib/format";
 import { clientPickerLine } from "../investors/picker";
 import { PanExistsNotice } from "../investors/PanExistsNotice";
 import {
-  NOMINEE_ID_TYPES, nomineeBody, nomineeRowsError, encodeReferralPick, applyReferralPicks, referralBody, referralRow, existingFrom409,
+  NOMINEE_FOUR_ID_TYPES_FLAG, nomineeIdTypes, nomineeBody, nomineeRowsError, encodeReferralPick, applyReferralPicks, referralBody, referralRow, existingFrom409,
 } from "../investors/client-form";
-import { nomineeIdentityLayout } from "../investors/firm-flags";
+import { firmFlag, nomineeIdentityLayout } from "../investors/firm-flags";
 
 /** Loaded on first use: the notice is UI (buttons, animation) and this spec is read by plain-logic tests. */
 const existingClientNotice = (): typeof import("../investors/ExistingClientNotice").ExistingClientNotice =>
@@ -493,7 +493,7 @@ export const investorForm: FormSpec = {
             { key: "dob", label: "Date of birth", type: "date", maxToday: true },
             { key: "mobile", label: "Mobile", type: "tel" },
             // A firm on the Identity Number layout: which ID, then its number — no PAN, no Aadhaar.
-            { key: "idType", label: "Identity Type", type: "select", visibleIf: () => nomineeIdentityLayout(), options: (r) => withCurrent([...NOMINEE_ID_TYPES], r.idType) },
+            { key: "idType", label: "Identity Type", type: "select", visibleIf: () => nomineeIdentityLayout(), options: (r) => withCurrent(nomineeIdTypes(firmFlag(NOMINEE_FOUR_ID_TYPES_FLAG)), r.idType) },
             { key: "pan", label: "Identity Number", placeholder: "Identity number", autoCapitalize: "characters", transform: upper, visibleIf: () => nomineeIdentityLayout() },
             { key: "pan", label: "PAN", autoCapitalize: "characters", transform: upper, visibleIf: () => !nomineeIdentityLayout() },
             { key: "aadhaarLast4", label: "Aadhaar no", placeholder: "last 4 digits only", keyboard: "number-pad" as any, transform: (x) => x.replace(/\D/g, "").slice(0, 4), visibleIf: () => !nomineeIdentityLayout() },

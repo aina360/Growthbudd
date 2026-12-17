@@ -93,7 +93,7 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
-import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
+import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
 import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
@@ -776,6 +776,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
+      [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,

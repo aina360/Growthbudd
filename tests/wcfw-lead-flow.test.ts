@@ -103,3 +103,18 @@ describe("We Care's lead journey", () => {
     expect(wcfwStageDisplay("meeting_done")).toBe("Meeting Done");
   });
 });
+
+describe("We Care's Clients board", () => {
+  it("holds only the steps after conversion", async () => {
+    const { wcfwClientBoardColumn, WCFW_FROM_BEFORE } = await import("@/lib/blueprints/wcfw-flow");
+    expect(wcfwClientBoardColumn("family_mapping")).toBe("family_mapping");
+    expect(wcfwClientBoardColumn("update_information")).toBe("update_information");
+    expect(wcfwClientBoardColumn("add_in_review_sheet")).toBe("add_in_review_sheet");
+    expect(wcfwClientBoardColumn("won_lead")).toBe("family_mapping");
+    expect(wcfwClientBoardColumn("request_documents")).toBe(WCFW_FROM_BEFORE);
+    expect(wcfwClientBoardColumn("kyc_pending")).toBe(WCFW_FROM_BEFORE);
+    expect(wcfwClientBoardColumn("mandate_create")).toBe(WCFW_FROM_BEFORE);
+    expect(wcfwClientBoardColumn(null)).toBe("add_in_review_sheet");
+    expect(wcfwClientBoardColumn("insurance_quote")).toBe("add_in_review_sheet");
+  });
+});

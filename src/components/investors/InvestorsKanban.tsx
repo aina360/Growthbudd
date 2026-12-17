@@ -37,6 +37,8 @@ import {
 } from "@dnd-kit/core";
 import { Loader2 } from "lucide-react";
 import { formatINR, formatRelative } from "@/lib/utils";
+import { TONE_STYLES } from "@/components/leads/LeadsKanban";
+import { WCFW_CLIENT_BOARD, WCFW_FROM_BEFORE, WCFW_STAGE_NAMES, wcfwClientBoardColumn, wcfwStageDisplay } from "@/lib/blueprints/wcfw-flow";
 
 export type InvestorRow = {
   investor: {
@@ -53,6 +55,8 @@ export type InvestorRow = {
   };
   /** Source lead id — null for direct-import investors. */
   leadId: string | null;
+  /** The client's relationship manager, for the card's footer. */
+  rmName?: string | null;
   /** Current blueprint stage key (client-phase). Defaults to "add_in_review_sheet" for direct imports. */
   stageKey: string;
 };
@@ -92,21 +96,19 @@ export const CLIENT_PHASE_STAGES: Stage[] = [
   { key: "add_in_review_sheet", label: "Active Client", tone: "emerald" },
 ];
 
-const TONE_BORDER: Record<string, string> = {
-  blue: "border-blue-300",
-  cyan: "border-cyan-300",
-  amber: "border-amber-300",
-  violet: "border-violet-300",
-  indigo: "border-indigo-300",
-  emerald: "border-emerald-300",
-  rose: "border-rose-300",
-};
 
 export function InvestorsKanban({
   initialRows,
+  flow = "standard",
 }: {
   initialRows: InvestorRow[];
+  /** "wcfw" = We Care's journey: the board holds only the steps after conversion. */
+  flow?: "standard" | "wcfw";
 }) {
+  const wcfw = flow === "wcfw";
+  const stages: readonly Stage[] = wcfw ? WCFW_CLIENT_BOARD : CLIENT_PHASE_STAGES;
+  const columnOf = (stageKey: string) =>
+    wcfw ? wcfwClientBoardColumn(stageKey) : CLIENT_PHASE_STAGES.some((s) => s.key === stageKey) ? stageKey : "add_in_review_sheet";
   const router = useRouter();
   const [rows, setRows] = useState(initialRows);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
@@ -116,13 +118,11 @@ export function InvestorsKanban({
 
   const byStage = useMemo(() => {
     const map: Record<string, InvestorRow[]> = {};
-    for (const s of CLIENT_PHASE_STAGES) map[s.key] = [];
-    for (const r of rows) {
-      const key = r.stageKey && map[r.stageKey] ? r.stageKey : "add_in_review_sheet";
-      map[key].push(r);
-    }
+    for (const s of stages) map[s.key] = [];
+    for (const r of rows) map[columnOf(r.stageKey)].push(r);
     return map;
-  }, [rows]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, wcfw]);
 
   function handleDragStart(e: DragStartEvent) {
     setActiveId(String(e.active.id));
@@ -133,9 +133,11 @@ export function InvestorsKanban({
     const invId = String(e.active.id);
     const targetStage = e.over?.id ? String(e.over.id) : null;
     if (!targetStage) return;
+    // "Older onboarding" is not a step of the journey: nothing moves into it.
+    if (targetStage === WCFW_FROM_BEFORE) return;
     const current = rows.find((r) => r.investor.id === invId);
     if (!current) return;
-    if (current.stageKey === targetStage) return;
+    if (current.stageKey === targetStage || columnOf(current.stageKey) === targetStage) return;
     if (!current.leadId) {
       // Direct-import — no source lead, no blueprint instance to advance.
       return;
@@ -196,15 +198,22 @@ export function InvestorsKanban({
           <button onClick={() => setError(null)} className="hover:opacity-70 text-sm font-semibold">✕</button>
         </div>
       )}
-      <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="overflow-x-auto pb-2">
-        <div className="flex gap-3 min-w-max">
-          {CLIENT_PHASE_STAGES.map((s) => (
+      <DndContext
+        id="clients-kanban"
+        sensors={sensors}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        autoScroll={{ enabled: true, threshold: { x: 0.12, y: 0 }, acceleration: 4, interval: 10 }}
+      >
+      <div className="overflow-x-auto scrollbar-thin pb-2 -mx-1 px-1">
+        <div className="flex gap-3">
+          {stages.map((s) => (
             <KanbanColumn
               key={s.key}
               stage={s}
               rows={byStage[s.key] ?? []}
               savingIds={savingIds}
+              showStep={s.key === WCFW_FROM_BEFORE}
             />
           ))}
         </div>
@@ -221,31 +230,43 @@ function KanbanColumn({
   stage,
   rows,
   savingIds,
+  showStep = false,
 }: {
   stage: Stage;
   rows: InvestorRow[];
   savingIds: Set<string>;
+  /** Name the journey step each card is on (the "Older onboarding" column). */
+  showStep?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.key });
+  // The Leads board's column, so the two boards read the same.
+  const tone = TONE_STYLES[stage.tone as keyof typeof TONE_STYLES] ?? TONE_STYLES.slate;
   return (
     <div
       ref={setNodeRef}
-      className={`w-72 flex-shrink-0 rounded-xl border bg-card ${TONE_BORDER[stage.tone] ?? "border-border"} ${
-        isOver ? "ring-2 ring-brand-cyan/40 bg-secondary/30" : ""
-      }`}
+      className={`flex-1 min-w-56 rounded-xl border ${
+        isOver ? `${tone.ring} ring-2 ring-offset-1 border-transparent` : "border-border/70"
+      } ${tone.bg} flex flex-col transition-shadow duration-150`}
     >
-      <div className={`px-3 py-2 border-b ${TONE_BORDER[stage.tone] ?? "border-border"} flex items-center justify-between`}>
-        <div className="text-xs font-bold uppercase tracking-wider">{stage.label}</div>
-        <div className="text-2xs text-muted-foreground tabular-nums">{rows.length}</div>
+      <div className="px-3 pt-3 pb-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`size-2 rounded-full ${tone.strip} flex-shrink-0`} />
+          <span className={`text-2xs font-bold uppercase tracking-wide whitespace-nowrap ${tone.text}`}>{stage.label}</span>
+        </div>
+        <span className={`chip text-2xs ${tone.chip} font-bold tabular-nums flex-shrink-0`}>{rows.length}</span>
       </div>
-      <div className="p-2 space-y-2 min-h-[120px] max-h-[70vh] overflow-y-auto">
+      <div className={`h-0.5 ${tone.strip} mx-3 rounded-full opacity-60`} />
+      <div className="p-2 space-y-2 flex-1 min-h-[120px] max-h-[70vh] overflow-y-auto">
         {rows.length === 0 ? (
-          <div className="text-2xs text-muted-foreground text-center py-6 italic">
-            No clients here
-          </div>
+          <div className="flex items-center justify-center h-24 text-2xs text-muted-foreground">No clients here</div>
         ) : (
           rows.map((r) => (
-            <InvestorCard key={r.investor.id} row={r} saving={savingIds.has(r.investor.id)} />
+            <InvestorCard
+              key={r.investor.id}
+              row={r}
+              saving={savingIds.has(r.investor.id)}
+              step={showStep ? `At: ${WCFW_STAGE_NAMES[r.stageKey] ?? wcfwStageDisplay(r.stageKey)}` : null}
+            />
           ))
         )}
       </div>
@@ -253,30 +274,37 @@ function KanbanColumn({
   );
 }
 
+function initialsOf(name: string) {
+  return name
+    .split(" ")
+    .map((n) => n[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+}
+
+/** The Leads board's card, with a client's facts in its slots. */
 function InvestorCard({
   row,
   dragging,
   saving,
+  step,
 }: {
   row: InvestorRow;
   dragging?: boolean;
   saving?: boolean;
+  /** The journey step the client is still on, when the column does not say it. */
+  step?: string | null;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: row.investor.id,
     disabled: !row.leadId, // direct-import clients aren't draggable
   });
-  const style = transform
-    ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` }
-    : undefined;
+  const style = transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined;
   const aum = row.investor.aum ? Number(row.investor.aum) : 0;
   const sip = row.investor.activeSipAmount ? Number(row.investor.activeSipAmount) : 0;
-  const initials = row.investor.name
-    .split(" ")
-    .map((n) => n[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+  const pan = row.investor.pan && row.investor.pan !== "—" && !row.investor.pan.startsWith("NOPAN") ? row.investor.pan : null;
 
   return (
     <div
@@ -284,40 +312,60 @@ function InvestorCard({
       style={style}
       {...attributes}
       {...listeners}
-      className={`group rounded-lg border bg-card p-2.5 ${
-        row.leadId ? "cursor-grab active:cursor-grabbing" : "cursor-default opacity-90"
-      } ${isDragging || dragging ? "opacity-50 shadow-xl" : "hover:shadow-md"} transition-shadow`}
+      className={`group relative rounded-lg bg-card border border-l-[3px] border-l-primary/60 p-2.5 text-xs transition-all duration-150 ${
+        row.leadId ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+      } ${isDragging || dragging ? "opacity-30 border-brand-cyan" : "hover:shadow-md hover:-translate-y-0.5 border-border/70"}`}
     >
-      <div className="flex items-start gap-2">
-        <div className="size-7 rounded-full brand-gradient text-white grid place-items-center text-2xs font-bold flex-shrink-0">
-          {initials}
-        </div>
-        <div className="flex-1 min-w-0">
-          <Link
-            href={`/dashboard/investors/${row.investor.id}`}
-            className="text-sm font-medium hover:underline truncate block"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {row.investor.name}
-          </Link>
-          <div className="text-2xs font-mono text-muted-foreground">{row.investor.pan}</div>
-        </div>
-        {saving && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
+      {saving && <Loader2 className="absolute top-1.5 right-1.5 size-3 animate-spin text-brand-cyan" />}
+
+      <div className="min-w-0 pr-6">
+        <Link
+          href={`/dashboard/investors/${row.investor.id}`}
+          className="font-semibold text-foreground text-xs inline-block max-w-full truncate align-bottom hover:underline"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {row.investor.name}
+        </Link>
+        {pan && <div className="text-2xs text-muted-foreground tabular-nums truncate mt-0.5">{pan}</div>}
       </div>
-      <div className="mt-2 flex items-center justify-between text-2xs text-muted-foreground">
-        <span className="tabular-nums">{aum > 0 ? `AUM ${formatINR(aum)}` : "—"}</span>
-        <span className="tabular-nums">{sip > 0 ? `SIP ${formatINR(sip)}` : "—"}</span>
-      </div>
-      {row.investor.segmentTag && (
-        <span className="mt-1.5 inline-block text-2xs px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground">
-          {row.investor.segmentTag}
+
+      {step && (
+        <div className="mt-1.5">
+          <span className="chip text-2xs inline-flex items-center gap-1 border border-border text-muted-foreground">{step}</span>
+        </div>
+      )}
+
+      <div className="mt-2 flex items-center gap-1.5">
+        {row.investor.segmentTag && (
+          <span className="chip text-2xs truncate bg-secondary text-secondary-foreground">{row.investor.segmentTag}</span>
+        )}
+        <span className="ml-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
+          {aum > 0 ? `AUM ${formatINR(aum)}` : sip > 0 ? `SIP ${formatINR(sip)}` : ""}
         </span>
-      )}
-      {!row.leadId && (
-        <div className="mt-1.5 text-2xs text-muted-foreground italic">
-          Direct entry · pinned
-        </div>
-      )}
+      </div>
+
+      <div className="mt-2 pt-2 border-t border-border/60 flex items-center gap-2">
+        {row.rmName ? (
+          <span
+            className="size-6 shrink-0 rounded-full bg-secondary text-foreground/80 grid place-items-center text-2xs font-semibold"
+            title={`RM: ${row.rmName}`}
+            aria-label={`RM: ${row.rmName}`}
+          >
+            {initialsOf(row.rmName)}
+          </span>
+        ) : (
+          <span
+            className="size-6 shrink-0 rounded-full border border-dashed border-border grid place-items-center text-2xs text-muted-foreground"
+            title="No RM assigned"
+            aria-label="No RM assigned"
+          >
+            ?
+          </span>
+        )}
+        <span className="ml-auto text-2xs tabular-nums text-muted-foreground">
+          {aum > 0 && sip > 0 ? `SIP ${formatINR(sip)}` : row.leadId ? "" : "Direct entry"}
+        </span>
+      </div>
     </div>
   );
 }

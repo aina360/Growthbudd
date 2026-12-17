@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NOMINEE_ID_TYPES } from "./nominee-identity";
+import { NOMINEE_ID_TYPE_VALUES } from "./nominee-identity";
 
 /**
  * A single nominee on a client (investor) record. Stored in the
@@ -15,7 +15,7 @@ export const NomineeSchema = z.object({
   mobile: z.string().max(20).optional(),
   pan: z.string().max(15).optional(),
   /** Which ID the number above is, for a firm on the Identity Number layout. "" = not chosen. */
-  idType: z.enum(["", ...NOMINEE_ID_TYPES]).optional(),
+  idType: z.enum(["", ...NOMINEE_ID_TYPE_VALUES]).optional(),
   /**
    * Set only by registrar files and onboarding; the client forms have no box for
    * it and send back what is stored. A stored figure outside 0–100 is therefore

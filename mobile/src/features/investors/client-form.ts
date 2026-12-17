@@ -22,6 +22,15 @@ export const NOMINEE_IDENTITY_FLAG = "nomineeIdentityNumber";
 /** The kinds of ID a nominee's Identity Number can be (the Identity Type dropdown). */
 export const NOMINEE_ID_TYPES = ["Aadhaar Card", "PAN Card", "Passport", "Voter ID", "Driving License"] as const;
 
+/** Copy of the web's second switch: Khushi Wealth's four kinds, no Voter ID. */
+export const NOMINEE_FOUR_ID_TYPES_FLAG = "nomineeFourIdTypes";
+export const NOMINEE_FOUR_ID_TYPES = ["PAN Card", "Passport", "Driving Licence", "Aadhaar Card"] as const;
+const NOMINEE_ID_TYPE_VALUES: readonly string[] = [...NOMINEE_ID_TYPES, "Driving Licence"];
+
+export function nomineeIdTypes(fourTypes: boolean): string[] {
+  return [...(fourTypes ? NOMINEE_FOUR_ID_TYPES : NOMINEE_ID_TYPES)];
+}
+
 /** The server's limit on a nominee's PAN / Identity Number. */
 export const NOMINEE_ID_MAX = 15;
 
@@ -34,7 +43,7 @@ const size = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v 
 
 /** A form row → the API nominee (web NomineeSchema). */
 export function nomineeBody(n: Record<string, any>) {
-  const idType = (NOMINEE_ID_TYPES as readonly string[]).includes(n.idType) ? (n.idType as string) : undefined;
+  const idType = NOMINEE_ID_TYPE_VALUES.includes(n.idType) ? (n.idType as string) : undefined;
   const aadhaar = typeof n.aadhaarLast4 === "string" && /^\d{4}$/.test(n.aadhaarLast4.trim()) ? n.aadhaarLast4.trim() : undefined;
   return {
     name: String(n.name ?? "").trim(),

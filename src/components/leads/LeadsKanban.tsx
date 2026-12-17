@@ -74,12 +74,13 @@ type Stage = {
   aliases: readonly string[];
 };
 
-type ToneStyle = { strip: string; bg: string; chip: string; text: string; ring: string };
+export type ToneStyle = { strip: string; bg: string; chip: string; text: string; ring: string };
 
 // Keyed by StageTone so a colour added to lib/leads/stages.ts without a style
 // here fails the typecheck. "purple" (Proposal Sent, migration 0222) shipped
 // without one and crashed the whole Leads page on production.
-const TONE_STYLES: Record<StageTone | "violet", ToneStyle> = {
+// Shared with the Clients board (InvestorsKanban), so the two boards look alike.
+export const TONE_STYLES: Record<StageTone | "violet", ToneStyle> = {
   blue:    { strip: "bg-blue-500",    bg: "bg-blue-50/40",    chip: "bg-blue-50 text-blue-700",       text: "text-blue-700",    ring: "ring-blue-400" },
   cyan:    { strip: "bg-cyan-500",    bg: "bg-cyan-50/40",    chip: "bg-cyan-50 text-cyan-700",       text: "text-cyan-700",    ring: "ring-cyan-400" },
   amber:   { strip: "bg-amber-500",   bg: "bg-amber-50/40",   chip: "bg-amber-50 text-amber-700",     text: "text-amber-700",   ring: "ring-amber-400" },

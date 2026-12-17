@@ -15,7 +15,7 @@ import { DateField } from "@/components/ui/DateField";
 import { SelectField } from "@/components/ui/SelectField";
 import { NOMINEE_RELATIONS, withCurrent } from "@/lib/investors/client-types";
 import { useFirmFlag } from "@/components/common/FirmFlags";
-import { NOMINEE_IDENTITY_FLAG, NOMINEE_ID_TYPES, nomineeWords } from "@/lib/investors/nominee-identity";
+import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG, nomineeIdTypes, nomineeWords } from "@/lib/investors/nominee-identity";
 
 export function NomineesField({
   value,
@@ -29,6 +29,7 @@ export function NomineesField({
   // A firm on the Identity Number layout: one number, one document, no Aadhaar.
   const identity = useFirmFlag(NOMINEE_IDENTITY_FLAG);
   const words = nomineeWords(identity);
+  const idTypes = nomineeIdTypes(useFirmFlag(NOMINEE_FOUR_ID_TYPES_FLAG));
 
   function update(i: number, patch: Partial<Nominee>) {
     onChange(value.map((n, idx) => (idx === i ? { ...n, ...patch } : n)));
@@ -105,7 +106,7 @@ export function NomineesField({
                 <div className="text-xs font-medium mb-1">Identity Type</div>
                 <SelectField value={n.idType ?? ""} onChange={(e) => update(i, { idType: e.target.value as Nominee["idType"] })} className="w-full" placeholder="Select">
                   <option value="">Select</option>
-                  {withCurrent([...NOMINEE_ID_TYPES], n.idType).map((t) => <option key={t} value={t}>{t}</option>)}
+                  {withCurrent(idTypes, n.idType).map((t) => <option key={t} value={t}>{t}</option>)}
                 </SelectField>
               </label>
             )}
