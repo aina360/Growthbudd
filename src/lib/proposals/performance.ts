@@ -28,17 +28,17 @@ export async function refreshProposalPerformance(tenantId: string, proposalId: s
         .limit(1))[0],
     );
     if (!row || !(BEFORE_SENDING as readonly string[]).includes(row.status as string)) return;
-    const products = Array.isArray(row.products) ? (row.products as any[]) : [];
+    const products = Array.isArray(row.products) ? row.products : [];
     if (!performanceStale(products)) return;
     const next = await withSchemePerformance(products, products);
     await withTenant(tenantId, (tx) =>
       tx
         .update(proposals)
-        .set({ products: next as any })
+        .set({ products: next })
         .where(and(
           eq(proposals.id, proposalId),
           eq(proposals.tenantId, tenantId),
-          inArray(proposals.status, [...BEFORE_SENDING] as any),
+          inArray(proposals.status, [...BEFORE_SENDING]),
           eq(proposals.updatedAt, row.updatedAt),
         )),
     );

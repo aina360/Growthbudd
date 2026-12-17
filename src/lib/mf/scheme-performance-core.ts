@@ -17,6 +17,8 @@
  *     understates what an investor earned.
  */
 
+import { xirr, type CashFlow } from "@/lib/finance/xirr";
+
 const DAY = 86_400_000;
 
 export type NavPoint = { t: number; nav: number };
@@ -39,6 +41,11 @@ export type SchemePerformance = {
   y3: number | null;
   y5: number | null;
   y10: number | null;
+  /** What a monthly SIP of ₹1 would have done over the last 3 / 5 years
+   *  (scale by the line's monthly amount) — a SIP is judged by its XIRR,
+   *  not by point-to-point returns. Absent when the scheme is younger. */
+  sip3y?: SipResult | null;
+  sip5y?: SipResult | null;
   /** Set when no figure may be shown. */
   withheld?: "young" | "idcw";
   /** First NAV on record — the launch date when the history starts after mfapi's 2006 start. */
@@ -79,6 +86,55 @@ export function trailingReturns(points: NavPoint[]): TrailingReturns {
   };
 }
 
+export type SipResult = {
+  /** Instalments paid (₹1 each). */
+  months: number;
+  /** Value today of those instalments. */
+  valuePerRupee: number;
+  /** % a year, money-weighted. */
+  xirr: number | null;
+};
+
+/** NAV on the day, or the first one after it (an instalment on a holiday is
+ *  bought at the next NAV). */
+function navOnOrAfter(points: NavPoint[], target: number): NavPoint | null {
+  let lo = 0, hi = points.length - 1, best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].t >= target) { best = mid; hi = mid - 1; } else lo = mid + 1;
+  }
+  return best >= 0 ? points[best] : null;
+}
+
+/** A ₹1 monthly SIP over the last `years`, valued at the latest NAV. */
+export function sipReturn(points: NavPoint[], years: number): SipResult | null {
+  if (points.length < 2) return null;
+  const latest = points[points.length - 1];
+  const end = new Date(latest.t);
+  const months = years * 12;
+  // First instalment `months` months before the latest NAV, then monthly.
+  const startMs = Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months, end.getUTCDate());
+  if (startMs < points[0].t - 4 * DAY) return null; // the scheme is younger
+  const flows: CashFlow[] = [];
+  let units = 0;
+  for (let k = 0; k < months; k++) {
+    const due = Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months + k, end.getUTCDate());
+    const p = navOnOrAfter(points, due);
+    if (!p || p.t > latest.t) break;
+    units += 1 / p.nav;
+    flows.push({ date: new Date(p.t), amount: -1 });
+  }
+  if (flows.length < months - 1) return null;
+  const value = units * latest.nav;
+  flows.push({ date: new Date(latest.t), amount: value });
+  const r = xirr(flows);
+  return {
+    months: flows.length - 1,
+    valuePerRupee: Math.round(value * 10000) / 10000,
+    xirr: r == null || !Number.isFinite(r) ? null : Math.round(r * 10000) / 100,
+  };
+}
+
 export const IDCW = /\b(idcw|dividend|payout|bonus)\b/i;
 
 /** The proposal's snapshot from a scheme's NAVs (ascending). Pure — tested. */
@@ -95,13 +151,13 @@ export function performanceFrom(schemeCode: string, schemeName: string | null | 
   };
   const withheld = IDCW.test(schemeName ?? "") ? "idcw" : r.y1 == null ? "young" : undefined;
   if (withheld) return { ...base, y1: null, y3: null, y5: null, y10: null, withheld };
-  return { ...base, y1: round(r.y1), y3: round(r.y3), y5: round(r.y5), y10: round(r.y10) };
+  return { ...base, y1: round(r.y1), y3: round(r.y3), y5: round(r.y5), y10: round(r.y10), sip3y: sipReturn(points, 3), sip5y: sipReturn(points, 5) };
 }
 
 /** A cached figure re-judged for this line's own name (IDCW is a name test). */
 export function reName(p: SchemePerformance | null, schemeName?: string | null): SchemePerformance | null {
   if (!p || !schemeName || p.withheld === "young") return p;
-  if (IDCW.test(schemeName) && p.withheld !== "idcw") return { ...p, y1: null, y3: null, y5: null, y10: null, withheld: "idcw" };
+  if (IDCW.test(schemeName) && p.withheld !== "idcw") return { ...p, y1: null, y3: null, y5: null, y10: null, sip3y: null, sip5y: null, withheld: "idcw" };
   return p;
 }
 
@@ -120,10 +176,26 @@ export function performanceText(p: SchemePerformance | null | undefined): string
 
 export const formatReturnPct = pct;
 
+const lakh = (v: number) =>
+  v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(2)} L` : `₹${Math.round(v).toLocaleString("en-IN")}`;
+
+/** "₹15,000 a month for the last 5 years: ₹9.00 L in, ₹12.41 L today (XIRR 13.8%)"
+ *  — the longest SIP period the scheme has, for this line's monthly amount
+ *  (₹10,000 when the line has none). `rupee` swaps the ₹ sign (PDF fonts). */
+export function sipText(p: SchemePerformance | null | undefined, monthly?: number | null, rupee = "₹"): string | null {
+  if (!p || p.withheld) return null;
+  const s = p.sip5y ?? p.sip3y;
+  if (!s || s.xirr == null) return null;
+  const years = p.sip5y ? 5 : 3;
+  const m = monthly && monthly > 0 ? monthly : 10000;
+  const t = `${lakh(m)} a month for the last ${years} years: ${lakh(m * s.months)} in, ${lakh(m * s.valuePerRupee)} today (XIRR ${pct(s.xirr)})`;
+  return rupee === "₹" ? t : t.split("₹").join(rupee);
+}
+
 /** Never trust a figure the browser sent — performance is the server's. */
 export function strip<T extends Record<string, any>>(it: T): T {
   if (!it || typeof it !== "object" || (!("performance" in it) && !("toPerformance" in it))) return it;
-  const { performance: _p, toPerformance: _t, ...rest } = it as any;
+  const { performance: _p, toPerformance: _t, ...rest } = it as Record<string, unknown>;
   return rest as T;
 }
 

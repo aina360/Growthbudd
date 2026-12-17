@@ -30,8 +30,8 @@ import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { ProposalTimeline } from "@/components/proposals/ProposalTimeline";
-import { itemAmountText, itemKindLabel } from "@/lib/proposals/items";
-import { performanceText } from "@/lib/mf/scheme-performance-core";
+import { itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
+import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
 
 const TYPE_LABEL: Record<string, string> = {
   comprehensive: "Comprehensive",
@@ -471,6 +471,12 @@ function PastReturns({ it }: { it: any }) {
           )}
         </p>
       ))}
+      {recommendationType(it) === "sip" && sipText(it.performance, it.monthlyAmount) && (
+        <p>
+          <span className="text-muted-foreground">SIP in this scheme: </span>
+          <span className="font-semibold tabular-nums">{sipText(it.performance, it.monthlyAmount)}</span>
+        </p>
+      )}
     </div>
   );
 }

@@ -25,7 +25,7 @@ import type { ProposalSnapshot } from "@/lib/proposals/snapshot";
 import { equityAfter, lineFit } from "@/lib/proposals/fit";
 import { isUnnamed, itemKindLabel, recommendationType, totals } from "@/lib/proposals/items";
 import { riskometerLevel } from "@/lib/mf/scheme-risk";
-import { performanceText, reName } from "@/lib/mf/scheme-performance-core";
+import { performanceText, reName, sipText } from "@/lib/mf/scheme-performance-core";
 import { formatDate } from "@/lib/format";
 import { INSURERS } from "@/lib/insurance/insurers";
 
@@ -343,7 +343,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
             placeholder="Search your Scheme Master…"
           />
         </div>
-        <SchemeReturns code={item.schemeCode} name={item.schemeName} />
+        <SchemeReturns code={item.schemeCode} name={item.schemeName} sipMonthly={rt === "sip" ? item.monthlyAmount ?? null : undefined} />
       </div>
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">AMC</span>
@@ -594,8 +594,8 @@ function OtherRow({ item, onPatch }: { item: Other; onPatch: (p: Partial<Other>)
 
 /** The picked scheme's past returns — what the proposal will show the client
  *  (the server fills the saved figures; this only previews them). */
-function SchemeReturns({ code, name }: { code?: string; name?: string }) {
-  const [state, setState] = useState<{ code: string; text: string | null; asOf: string | null } | null>(null);
+function SchemeReturns({ code, name, sipMonthly }: { code?: string; name?: string; sipMonthly?: number | null }) {
+  const [state, setState] = useState<{ code: string; text: string | null; asOf: string | null; perf: any } | null>(null);
   useEffect(() => {
     if (!code) { setState(null); return; }
     let live = true;
@@ -604,9 +604,9 @@ function SchemeReturns({ code, name }: { code?: string; name?: string }) {
       .then((j) => {
         if (!live) return;
         const p = j?.performance ? reName(j.performance, name ?? null) : null;
-        setState({ code, text: performanceText(p), asOf: p && !p.withheld ? p.asOf : null });
+        setState({ code, text: performanceText(p), asOf: p && !p.withheld ? p.asOf : null, perf: p });
       })
-      .catch(() => live && setState({ code, text: null, asOf: null }));
+      .catch(() => live && setState({ code, text: null, asOf: null, perf: null }));
     return () => { live = false; };
   }, [code, name]);
   if (!code || !state || state.code !== code || !state.text) return null;
@@ -614,6 +614,9 @@ function SchemeReturns({ code, name }: { code?: string; name?: string }) {
     <p className="mt-1 text-2xs text-muted-foreground tabular-nums">
       Past returns: <span className="font-medium text-foreground">{state.text}</span>
       {state.asOf ? ` · NAV as on ${formatDate(state.asOf)}` : ""}
+      {sipMonthly !== undefined && sipText(state.perf, sipMonthly) ? (
+        <span className="block">SIP: {sipText(state.perf, sipMonthly)}</span>
+      ) : null}
     </p>
   );
 }

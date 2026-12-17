@@ -40,7 +40,7 @@ import { embedPdfFonts, pdfSanitize } from "@/lib/pdf/fonts";
 import { MANDATORY_RISK_DISCLAIMER } from "@/lib/comms/compliance";
 import { itemMonthly, itemOneTime, itemRiskLabel, recommendationType } from "@/lib/proposals/items";
 import { formatPhone } from "@/lib/utils";
-import type { SchemePerformance } from "@/lib/mf/scheme-performance-core";
+import { sipText, type SchemePerformance } from "@/lib/mf/scheme-performance-core";
 
 export type ProposalBrand = {
   displayName?: string | null;
@@ -665,17 +665,20 @@ export async function renderProposalPdf(args: {
   // point returns of the Regular plan from AMFI NAVs. A scheme under a year
   // old, or an IDCW option, shows the reason instead of a figure.
   {
-    type Row = { name: string; p: SchemePerformance };
+    type Row = { name: string; p: SchemePerformance; sip: string | null };
     const rows: Row[] = [];
     const seen = new Set<string>();
     for (const it of products) {
       if ((it?.kind ?? "mf") !== "mf") continue;
-      const pairs: Array<[unknown, SchemePerformance | undefined]> = [[it.schemeName, it.performance]];
-      if (recommendationType(it) === "stp") pairs.push([it.toSchemeName, it.toPerformance]);
-      for (const [name, perf] of pairs) {
+      const rt = recommendationType(it);
+      const pairs: Array<[unknown, SchemePerformance | undefined, string | null]> = [
+        [it.schemeName, it.performance, rt === "sip" ? sipText(it.performance, n(it.monthlyAmount), CUR) : null],
+      ];
+      if (rt === "stp") pairs.push([it.toSchemeName, it.toPerformance, null]);
+      for (const [name, perf, sip] of pairs) {
         if (!perf?.schemeCode || seen.has(perf.schemeCode)) continue;
         seen.add(perf.schemeCode);
-        rows.push({ name: String(name ?? "Scheme"), p: perf });
+        rows.push({ name: String(name ?? "Scheme"), p: perf, sip: sip ? clean(`SIP: ${sip}`) : null });
       }
     }
     if (rows.length) {
@@ -695,12 +698,15 @@ export async function renderProposalPdf(args: {
       cur.y -= 6;
       for (const r of rows) {
         const nameLines = wrapParas(clean(r.name), bold, 8.6, nameW - 12).slice(0, 2);
-        const rowH = 13 + (nameLines.length - 1) * 11 + 10.5 + 9;
+        const sipLines = r.sip ? wrapParas(r.sip, helv, 7, usable - 4).slice(0, 2) : [];
+        const rowH = 13 + (nameLines.length - 1) * 11 + 10.5 + sipLines.length * 9.5 + 9;
         ensure(rowH);
         const top = cur.y;
         const y0 = top - 13;
         nameLines.forEach((ln, k) => text(ln, M, y0 - k * 11, 8.6, bold, INK));
-        text(clean(`NAV as on ${fmtDate(r.p.asOf)}`), M, y0 - (nameLines.length - 1) * 11 - 10.5, 7, helv, MUTED);
+        const navY = y0 - (nameLines.length - 1) * 11 - 10.5;
+        text(clean(`NAV as on ${fmtDate(r.p.asOf)}`), M, navY, 7, helv, MUTED);
+        sipLines.forEach((ln, k) => text(ln, M, navY - (k + 1) * 9.5, 7, helv, BODY));
         if (r.p.withheld) {
           const why = r.p.withheld === "idcw"
             ? "Not shown for an IDCW option: payouts lower the NAV."
@@ -721,7 +727,7 @@ export async function renderProposalPdf(args: {
       }
       cur.y -= 12;
       para(
-        "Returns of the Regular plan, point to point, compounded annually (CAGR), calculated from the NAVs published by AMFI. A dash means the scheme is younger than the period. Past performance may or may not be sustained in future and is not a guarantee of future returns.",
+        `Returns of the Regular plan, point to point, compounded annually (CAGR), calculated from the NAVs published by AMFI. A dash means the scheme is younger than the period.${rows.some((r) => r.sip) ? " SIP figures assume the stated amount invested on the same date each month, valued at the latest NAV (XIRR)." : ""} Past performance may or may not be sustained in future and is not a guarantee of future returns.`,
         { size: 7.2, color: BODY, lh: 9.9 },
       );
       cur.y -= 18;

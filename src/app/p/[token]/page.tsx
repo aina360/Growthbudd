@@ -23,9 +23,9 @@ import { proposals, tenants } from "@/db/schema";
 import { resolveShareToken } from "@/lib/share-tokens";
 import { formatDate } from "@/lib/format";
 import { PROPOSAL_ACCEPTANCE_TEXT } from "@/lib/proposals/public-link";
-import { itemAmountText, itemKindLabel, itemName, itemRiskLabel } from "@/lib/proposals/items";
+import { itemAmountText, itemKindLabel, itemName, itemRiskLabel, recommendationType } from "@/lib/proposals/items";
 import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
-import { performanceText } from "@/lib/mf/scheme-performance-core";
+import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
 import { PublicProposalApproval } from "@/components/public/PublicProposalApproval";
 import { loadProposalAppetite } from "@/lib/proposals/appetite";
 
@@ -134,7 +134,9 @@ function returnsLine(it: any): string | null {
   if (it?.kind !== "mf") return null;
   const t = performanceText(it.performance);
   if (!t) return null;
-  return it.performance.withheld ? t : `Past returns: ${t} (NAV as on ${formatDate(it.performance.asOf)})`;
+  if (it.performance.withheld) return t;
+  const sip = recommendationType(it) === "sip" ? sipText(it.performance, it.monthlyAmount) : null;
+  return `Past returns: ${t} (NAV as on ${formatDate(it.performance.asOf)})${sip ? `. SIP: ${sip}` : ""}`;
 }
 
 function ErrorScreen({ message }: { message: string }) {
