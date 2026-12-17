@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
         // agents in Vartify's app, automations, broadcasts, the phone app and
         // our own API sends — as { message: { id, conversation_id, … } }.
         if (payload?.message?.conversation_id != null) {
-          await handleVartifySent(payload.message, firm?.tenantId ?? null, payload);
+          if ((await handleVartifySent(payload.message, firm?.tenantId ?? null, payload)) === "retry") return retryLater();
           break;
         }
         // Outbound echo — advance our delivery status if it carries one.
@@ -135,9 +135,15 @@ export async function POST(req: NextRequest) {
         const status = String(m?.status ?? "").toLowerCase();
         const reason = m?.error ? [m.error.code, m.error.message].filter(Boolean).join(": ") || undefined : undefined;
         const ids = [m?.provider_message_id, m?.id != null ? `vartify:${m.id}` : null].filter(Boolean) as string[];
+        let found = false;
         for (const id of ids) {
-          if (await updateMessageStatus(id, status, reason)) break;
+          if (await updateMessageStatus(id, status, reason)) { found = true; break; }
         }
+        // Order is not guaranteed: a status can beat its message.sent (and the
+        // CRM's own send saves its id only when it finishes). A fresh one is
+        // asked for again — Vartify retries in a minute; an old one is dropped
+        // (a message to a number the CRM does not have).
+        if (!found && ids.length && ageSeconds(m?.changed_at ?? payload?.timestamp) < 180) return retryLater();
         break;
       }
       case "contact.created":
@@ -285,9 +291,22 @@ async function handleVartifyMessage(message: any, firmTenantId: string | null, r
   // payload is enough only when it carries one — else ask for the message.
   const own = message.provider_message_id ? toChatMessage({ ...message, direction: "in" }) : null;
   const full = own ?? (await findMessage(cfg, tenantId, conversationId, String(message.id), 1).catch(() => null));
-  const text = full ? chatMessageSummary(full) : String(message.body ?? "");
+  // The payload's own type / file describe it when the API lookup fails.
+  const described = full ?? (message.type ? toChatMessage({ ...message, direction: "in" }) : null);
+  const text = described ? chatMessageSummary(described) : String(message.body ?? "");
   const messageId = full ? vartifyExternalId(full) : `vartify:${message.id}`;
-  await handleInbound({ from, to: "", text, messageId, raw, tenantId });
+  const name = String(raw?.contact?.name ?? message?.sender_name ?? "").trim() || undefined;
+  await handleInbound({ from, to: "", text, messageId, raw, tenantId, name });
+}
+
+/** Any non-2xx makes Vartify try again: after 1 min, 5 min, 1 h, 1 day, 1 day. */
+function retryLater() {
+  return NextResponse.json({ retry: true }, { status: 503 });
+}
+
+function ageSeconds(iso: unknown): number {
+  const t = typeof iso === "string" ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? 0 : (Date.now() - t) / 1000;
 }
 
 function payloadPhone(message: any, raw: any): string | null {
@@ -330,7 +349,7 @@ const OUT_STATUS: Record<string, "sent" | "delivered" | "read" | "failed"> = {
  * agent replying in Vartify's app, an automation, a broadcast, the phone) is
  * added to that client's or lead's history.
  */
-async function handleVartifySent(message: any, firmTenantId: string | null, raw: any) {
+async function handleVartifySent(message: any, firmTenantId: string | null, raw: any): Promise<"retry" | void> {
   const tenantId = firmTenantId ?? (await resolveTenant("", raw?.workspace_id ?? null));
   if (!tenantId) {
     console.warn("[webhook:vartify] message.sent with no firm — register the webhook with ?firm=<id> (Settings → Integrations)");
@@ -363,6 +382,17 @@ async function handleVartifySent(message: any, firmTenantId: string | null, raw:
   if (!from) return;
 
   const at = cm.at && !Number.isNaN(Date.parse(cm.at)) ? new Date(cm.at) : new Date();
+  // Vartify sends message.sent for the CRM's own sends too, and the CRM saves
+  // a send's id only when its transaction commits. A message seen for the
+  // first time is therefore taken on Vartify's retry a minute later, by when
+  // a CRM send is in the log and this becomes a status update above.
+  if (ageSeconds(cm.at || raw?.timestamp) < 45) {
+    const known2 = await withTenant(tenantId, async (tx) => {
+      const who = await matchSubject(tx, tenantId, from!);
+      return !!(who.investorId || who.leadId);
+    });
+    return known2 ? "retry" : undefined;
+  }
   const investorId = await withTenant(tenantId, async (tx) => {
     const who = await matchSubject(tx, tenantId, from!);
     if (!who.investorId && !who.leadId) return null;
@@ -415,6 +445,8 @@ async function handleInbound(msg: {
   raw: any;
   /** Already known (the per-firm link) — skips the lookup. */
   tenantId?: string;
+  /** The sender's WhatsApp / Vartify contact name, for a lead made from them. */
+  name?: string;
 }) {
   const { from, to, text, messageId: providerMsgId, workspaceId, raw } = msg;
   if (!from) return;
@@ -467,7 +499,7 @@ async function handleInbound(msg: {
           .insert(leads)
           .values({
             tenantId,
-            name: `WhatsApp: ${from}`,
+            name: msg.name ? msg.name.slice(0, 120) : `WhatsApp: ${from}`,
             phone: from,
             phoneNormalized: fromNorm,
             source: "other",

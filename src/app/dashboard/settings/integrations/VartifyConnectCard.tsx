@@ -347,6 +347,26 @@ function IncomingMessages({ status, onSaved }: { status: Status | null; onSaved:
     }
   }
 
+  // One click: the CRM creates the webhook in Vartify and keeps its secret.
+  async function connect() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const res = await fetch("/api/settings/integrations/vartify/webhook", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setNote(data?.error ?? "Could not connect incoming messages");
+      else {
+        onSaved({ ...status!, webhookSecretSet: true });
+        const others = (data.others ?? []) as string[];
+        setNote(others.length
+          ? `Connected. Vartify also sends to ${others.join(", ")} — delete that webhook in Vartify if it is an old link to this CRM.`
+          : "Connected.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveSecret() {
     setBusy(true);
     setNote(null);
@@ -376,8 +396,19 @@ function IncomingMessages({ status, onSaved }: { status: Status | null; onSaved:
           {status.webhookSecretSet ? "Secret saved" : "Secret not saved"}
         </span>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={connect}
+          disabled={busy}
+          className="text-xs px-2.5 py-1 rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50"
+        >
+          {busy ? "Connecting…" : status.webhookSecretSet ? "Reconnect" : "Connect"}
+        </button>
+        <span className="text-xs text-muted-foreground">Needs the <span className="font-mono">webhooks:write</span> permission on the token.</span>
+      </div>
       <p className="text-xs text-muted-foreground">
-        In Vartify → Settings → Webhooks, add this link for the events <span className="font-mono">message.received</span>, <span className="font-mono">message.sent</span> and <span className="font-mono">message.status</span>, then paste the secret Vartify shows (it starts <span className="font-mono">whsec_</span>).
+        Or by hand: in Vartify → Settings → Webhooks, add this link for <span className="font-mono">message.received</span>, <span className="font-mono">message.sent</span> and <span className="font-mono">message.status</span>, then paste the <span className="font-mono">whsec_</span> secret.
       </p>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded border bg-background px-2 py-1 text-xs" title={status.inboundUrl}>{status.inboundUrl}</code>

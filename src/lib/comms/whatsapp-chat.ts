@@ -163,7 +163,7 @@ export async function sendChatFile(
 
   // 2. The send, outside any transaction; 3. its outcome.
   try {
-    const sent = await sendAttachment(prep.cfg, prep.conversationId, file, caption || undefined);
+    const sent = await sendAttachment(prep.cfg, prep.conversationId, file, caption || undefined, session.name || undefined);
     invalidateThread(tenantId, prep.conversationId);
     await withTenant(tenantId, (tx) =>
       tx.update(communications)

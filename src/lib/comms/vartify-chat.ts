@@ -33,7 +33,7 @@ class VartifyError extends Error {
   }
 }
 
-async function call<T = any>(cfg: VartifyCfg, method: "get" | "post", path: string, data?: unknown, timeout = 15_000): Promise<T> {
+async function call<T = any>(cfg: VartifyCfg, method: "get" | "post" | "delete", path: string, data?: unknown, timeout = 15_000): Promise<T> {
   try {
     const res = await axios.request({
       method,
@@ -46,7 +46,7 @@ async function call<T = any>(cfg: VartifyCfg, method: "get" | "post", path: stri
   } catch (err: any) {
     const status = err?.response?.status as number | undefined;
     if (status === 429) throw new VartifyError("WhatsApp is busy (Vartify rate limit) — trying again in a moment.", 429);
-    if (status === 401 || status === 403) throw new VartifyError("Vartify refused the firm's token — check it in Settings → Integrations (it needs contacts:read, conversations:read, messages:write).", status);
+    if (status === 401 || status === 403) throw new VartifyError("Vartify refused the firm's token — check it in Settings → Integrations (it needs contacts:read, conversations:read, messages:write and webhooks:write).", status);
     throw new VartifyError(`Vartify: ${describeError(err)}`, status);
   }
 }
@@ -192,10 +192,13 @@ export async function sendAttachment(
   conversationId: number,
   file: { bytes: Buffer; name: string; type: string },
   caption?: string,
+  sentBy?: string,
 ): Promise<{ id: string | null; providerMessageId: string | null; status: string }> {
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(file.bytes)], { type: file.type }), file.name);
   if (caption) form.append("caption", caption);
+  // The name Vartify's inbox shows as the sender (else the token's owner, "API").
+  if (sentBy) form.append("sent_by", sentBy);
   const res = await call(cfg, "post", `/conversations/${conversationId}/attachment`, form, 60_000);
   const d = res?.data ?? res ?? {};
   return {
@@ -261,6 +264,53 @@ export async function fetchMedia(
   } catch (err: any) {
     throw new VartifyError(`Vartify file: ${describeError(err)}`, err?.response?.status);
   }
+}
+
+/** The events the CRM handles (lib: app/api/webhooks/vartify). */
+export const WEBHOOK_EVENTS = ["message.received", "message.sent", "message.status"] as const;
+
+/**
+ * Point the firm's Vartify workspace at the CRM: create a webhook for
+ * WEBHOOK_EVENTS (Vartify shows its whsec_ secret only in this answer), then
+ * delete any older webhook of this token's user with the same link, so a
+ * message never arrives twice. Webhooks with another link are reported, never
+ * touched. Needs the webhooks:write permission on the token.
+ */
+export async function registerWebhook(
+  cfg: VartifyCfg, url: string,
+): Promise<{ id: string; secret: string; removed: number; others: string[] }> {
+  let existing: any[] = [];
+  try {
+    existing = list(await call(cfg, "get", "/webhooks"));
+  } catch (e) {
+    if (e instanceof VartifyError && e.status === 403) throw webhooksPermission();
+    throw e;
+  }
+  let created: any;
+  try {
+    created = await call(cfg, "post", "/webhooks", { url, events: [...WEBHOOK_EVENTS], description: "Aina CRM" });
+  } catch (e) {
+    if (e instanceof VartifyError && e.status === 403) throw webhooksPermission();
+    throw e;
+  }
+  const d = created?.data ?? created ?? {};
+  const secret = typeof d.secret === "string" ? d.secret : "";
+  if (!secret || d.id == null) throw new VartifyError("Vartify did not return the webhook's secret — try again.", 502);
+  let removed = 0;
+  const others: string[] = [];
+  for (const w of existing) {
+    if (w?.id == null || String(w.id) === String(d.id)) continue;
+    if (String(w.url ?? "") === url) {
+      await call(cfg, "delete", `/webhooks/${w.id}`).then(() => removed++, () => undefined);
+    } else if (w.url) {
+      others.push(String(w.url));
+    }
+  }
+  return { id: String(d.id), secret, removed, others };
+}
+
+function webhooksPermission() {
+  return new VartifyError("The firm's Vartify token needs the webhooks:write permission to connect incoming messages. Add it in Vartify → Settings → API Tokens (or create a token with it), save it here, and try again.", 403);
 }
 
 export { VartifyError };
