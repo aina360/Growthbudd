@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { toConversationSummary,
   chatMessageSummary, phoneKey, pickContact, pickConversation, toChatMessage, vartifyExternalId, windowClosesAt,
 } from "@/lib/comms/vartify-chat-core";
 
@@ -70,5 +70,20 @@ describe("finding the conversation", () => {
   it("closes the window 24 hours after the last inbound", () => {
     expect(windowClosesAt("2026-12-17T09:41:12+00:00")).toBe("2026-12-18T09:41:12.000Z");
     expect(windowClosesAt(null)).toBeNull();
+  });
+});
+
+describe("toConversationSummary", () => {
+  it("reads Vartify's conversation list row", () => {
+    const v = toConversationSummary({
+      id: 412, channel: "whatsapp", unread_count: 2, last_message_at: "2026-12-17T10:42:05+00:00",
+      contact: { id: 9051, name: "Priya Shah", phone_e164: "+919876543210" },
+      last_message: { body: "Is this still available?", direction: "in", status: "delivered", sent_at: "2026-12-17T10:42:05+00:00" },
+    });
+    expect(v).toMatchObject({ conversationId: 412, phone: "+919876543210", unread: 2, lastDirection: "inbound", lastBody: "Is this still available?" });
+  });
+  it("skips other channels and rows with no number", () => {
+    expect(toConversationSummary({ id: 1, channel: "instagram", contact: { phone_e164: "+911" } })).toBeNull();
+    expect(toConversationSummary({ id: 2, channel: "whatsapp", contact: { name: "x" } })).toBeNull();
   });
 });

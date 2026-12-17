@@ -15,7 +15,7 @@ import axios from "axios";
 import type { Tx } from "@/db/client";
 import { getTenantIntegration } from "./integrations";
 import { authHeaders, describeError, toApiBase } from "./adapters/vartify";
-import { pickContact, pickConversation, toChatMessage, phoneKey, type ChatMessage } from "./vartify-chat-core";
+import { pickContact, pickConversation, toChatMessage, phoneKey, toConversationSummary, type ChatMessage, type VartifyConversation } from "./vartify-chat-core";
 
 export type VartifyCfg = { apiKey: string; baseUrl: string };
 
@@ -154,8 +154,36 @@ export function invalidateThread(tenantId: string, conversationId: number | null
 }
 
 /** Clear unread in Vartify and send the customer blue ticks. Best effort. */
-export async function markConversationRead(cfg: VartifyCfg, conversationId: number): Promise<void> {
+export async function markConversationRead(cfg: VartifyCfg, conversationId: number, tenantId?: string): Promise<void> {
   await call(cfg, "post", `/conversations/${conversationId}/read`).catch(() => undefined);
+  // The unread count on WhatsApp Chats clears at once, not after the cache.
+  if (tenantId) convListCache.delete(tenantId);
+}
+
+/** The firm's chats as Vartify lists them, shared by everyone for 30 s (one
+ *  token's 60 calls a minute serve the whole firm). */
+const convListCache = new Map<string, Entry<VartifyConversation[]>>();
+const CONV_LIST_TTL = 30_000;
+const CONV_LIST_MAX = 50;
+
+export async function listConversations(cfg: VartifyCfg, tenantId: string): Promise<VartifyConversation[]> {
+  const hit = fresh(convListCache, tenantId, CONV_LIST_TTL);
+  if (hit) return hit;
+  const out: VartifyConversation[] = [];
+  // per_page is honoured once Vartify ships it (max 100); until then 25 a page.
+  let path = `/conversations?per_page=${CONV_LIST_MAX}`;
+  for (let i = 0; i < 3 && path && out.length < CONV_LIST_MAX; i++) {
+    const r = await call(cfg, "get", path);
+    for (const c of list(r)) {
+      const v = toConversationSummary(c);
+      if (v) out.push(v);
+    }
+    const next = r?.meta?.next_cursor;
+    path = next ? `/conversations?per_page=${CONV_LIST_MAX}&cursor=${encodeURIComponent(String(next))}` : "";
+  }
+  const v = out.slice(0, CONV_LIST_MAX);
+  put(convListCache, tenantId, v);
+  return v;
 }
 
 /** Send a file the agent picked (Vartify: multipart `file` + optional `caption`). */

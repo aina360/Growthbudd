@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
       await withTenant(session.tenantId, (tx) => recordInbound(tx, session.tenantId, subject, thread.messages)).catch((e) =>
         console.warn("[whatsapp-chat] could not record inbound:", e?.message),
       );
-      if (sp.get("read") === "1") await markConversationRead(cfg, conv.conversationId);
+      if (sp.get("read") === "1") await markConversationRead(cfg, conv.conversationId, session.tenantId);
     }
     return NextResponse.json({
       connected: true,

@@ -377,7 +377,7 @@ function IncomingMessages({ status, onSaved }: { status: Status | null; onSaved:
         </span>
       </div>
       <p className="text-xs text-muted-foreground">
-        In Vartify → Settings → Webhooks, add this link for the <span className="font-mono">message.received</span> event, then paste the secret Vartify shows.
+        In Vartify → Settings → Webhooks, add this link for the events <span className="font-mono">message.received</span>, <span className="font-mono">message.sent</span> and <span className="font-mono">message.status</span>, then paste the secret Vartify shows (it starts <span className="font-mono">whsec_</span>).
       </p>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate rounded border bg-background px-2 py-1 text-xs" title={status.inboundUrl}>{status.inboundUrl}</code>

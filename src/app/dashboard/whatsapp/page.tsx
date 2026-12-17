@@ -29,7 +29,7 @@ export default async function WhatsAppChatsPage({
     linked = await withTenant(session.tenantId, (tx) => loadChatSubject(tx, session, type, id))
       .then((s) => ({
         type: s.type, id, name: s.name, phone: s.phone,
-        lastAt: new Date().toISOString(), lastDirection: "outbound" as const, lastStatus: "", preview: "", awaiting: false,
+        lastAt: new Date().toISOString(), lastDirection: "outbound" as const, lastStatus: "", preview: "", awaiting: false, unread: 0,
       }))
       .catch(() => null);
   }

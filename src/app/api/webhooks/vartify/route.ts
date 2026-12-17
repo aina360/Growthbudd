@@ -43,7 +43,8 @@ import { captureError } from "@/lib/observability/capture";
 import { vartifyWhatsappAdapter } from "@/lib/comms/adapters/vartify";
 import { getTenantIntegration } from "@/lib/comms/integrations";
 import { conversationPhone, findMessage, vartifyConfigFor } from "@/lib/comms/vartify-chat";
-import { chatMessageSummary, phoneKey, vartifyExternalId } from "@/lib/comms/vartify-chat-core";
+import { chatMessageSummary, phoneKey, toChatMessage, vartifyExternalId, type ChatMessage } from "@/lib/comms/vartify-chat-core";
+import { markClientContacted } from "@/lib/investors/client-page-tidy";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -111,6 +112,13 @@ export async function POST(req: NextRequest) {
         break;
       }
       case "message.sent": {
+        // Vartify's shape (announced 2026-12-17): every outgoing message —
+        // agents in Vartify's app, automations, broadcasts, the phone app and
+        // our own API sends — as { message: { id, conversation_id, … } }.
+        if (payload?.message?.conversation_id != null) {
+          await handleVartifySent(payload.message, firm?.tenantId ?? null, payload);
+          break;
+        }
         // Outbound echo — advance our delivery status if it carries one.
         const status = String(data?.status ?? "sent").toLowerCase();
         await updateMessageStatus(
@@ -118,6 +126,18 @@ export async function POST(req: NextRequest) {
           status,
           data?.error?.code ?? data?.error_code
         );
+        break;
+      }
+      case "message.status": {
+        // { id, provider_message_id, conversation_id, status, changed_at, error }.
+        // Never goes backwards (applyMonotonicStatus agrees); read implies delivered.
+        const m = payload?.message ?? payload?.data ?? payload;
+        const status = String(m?.status ?? "").toLowerCase();
+        const reason = m?.error ? [m.error.code, m.error.message].filter(Boolean).join(": ") || undefined : undefined;
+        const ids = [m?.provider_message_id, m?.id != null ? `vartify:${m.id}` : null].filter(Boolean) as string[];
+        for (const id of ids) {
+          if (await updateMessageStatus(id, status, reason)) break;
+        }
         break;
       }
       case "contact.created":
@@ -164,13 +184,13 @@ function extractText(d: any): string {
   ).toString();
 }
 
-async function updateMessageStatus(externalId: string, status: string, errorCode?: string) {
-  if (!externalId || !status) return;
+async function updateMessageStatus(externalId: string, status: string, errorCode?: string): Promise<boolean> {
+  if (!externalId || !status) return false;
   // Meta/Wapi statuses already match our enum (delivered/read/failed/sent).
   // Unknown statuses pass through; the monotonic helper treats them as rank 0.
   const ourStatus = status;
 
-  await withSystem(async (tx) => {
+  return withSystem(async (tx) => {
     const rows = await applyMonotonicStatus(tx, {
       externalId,
       channel: "whatsapp",
@@ -187,6 +207,7 @@ async function updateMessageStatus(externalId: string, status: string, errorCode
         after: { external_id: externalId, status: ourStatus, error_code: errorCode },
       } as any);
     }
+    return rows.length > 0;
   });
 }
 
@@ -253,15 +274,136 @@ async function handleVartifyMessage(message: any, firmTenantId: string | null, r
   const cfg = await withSystem((tx) => vartifyConfigFor(tx, tenantId));
   if (!cfg) return;
   const conversationId = Number(message.conversation_id);
-  const from = await conversationPhone(cfg, conversationId);
+  // Vartify is adding the number, type and file to this event; until then
+  // they come from the API.
+  const from = payloadPhone(message, raw) ?? (await conversationPhone(cfg, conversationId));
   if (!from) {
     console.warn(`[webhook:vartify] conversation ${conversationId} has no phone — inbound not filed`);
     return;
   }
-  const full = await findMessage(cfg, tenantId, conversationId, String(message.id), 1).catch(() => null);
+  // The open chat files messages by provider id (vartifyExternalId), so the
+  // payload is enough only when it carries one — else ask for the message.
+  const own = message.provider_message_id ? toChatMessage({ ...message, direction: "in" }) : null;
+  const full = own ?? (await findMessage(cfg, tenantId, conversationId, String(message.id), 1).catch(() => null));
   const text = full ? chatMessageSummary(full) : String(message.body ?? "");
   const messageId = full ? vartifyExternalId(full) : `vartify:${message.id}`;
   await handleInbound({ from, to: "", text, messageId, raw, tenantId });
+}
+
+function payloadPhone(message: any, raw: any): string | null {
+  const p = message?.phone_e164 ?? message?.contact?.phone_e164 ?? raw?.contact?.phone_e164 ?? null;
+  return p ? String(p) : null;
+}
+
+/** The client or lead a number belongs to — never creates one (an outgoing
+ *  message to a stranger has no record to land on). */
+async function matchSubject(tx: any, tenantId: string, from: string): Promise<{ investorId: string | null; leadId: string | null }> {
+  const key = phoneKey(from);
+  if (key.length !== 10) return { investorId: null, leadId: null };
+  const inv = await tx.execute(sql`
+    SELECT id FROM investors
+    WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND merged_into_id IS NULL
+      AND (right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 10) = ${key}
+        OR right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 10) = ${key})
+    ORDER BY (status IN ('closed', 'exited')) ASC, updated_at DESC
+    LIMIT 1
+  `);
+  const investorId = (inv.rows[0] as { id?: string } | undefined)?.id ?? null;
+  if (investorId) return { investorId, leadId: null };
+  const ld = await tx.execute(sql`
+    SELECT id FROM leads
+    WHERE tenant_id = ${tenantId} AND lost_reason IS DISTINCT FROM '__deleted__'
+      AND right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 10) = ${key}
+    ORDER BY updated_at DESC
+    LIMIT 1
+  `);
+  return { investorId: null, leadId: (ld.rows[0] as { id?: string } | undefined)?.id ?? null };
+}
+
+const OUT_STATUS: Record<string, "sent" | "delivered" | "read" | "failed"> = {
+  queued: "sent", sent: "sent", delivered: "delivered", read: "read", failed: "failed",
+};
+
+/**
+ * `message.sent`: a message went out from Vartify. One the CRM sent is already
+ * in the log (same provider id) — only its status moves. Anything else (an
+ * agent replying in Vartify's app, an automation, a broadcast, the phone) is
+ * added to that client's or lead's history.
+ */
+async function handleVartifySent(message: any, firmTenantId: string | null, raw: any) {
+  const tenantId = firmTenantId ?? (await resolveTenant("", raw?.workspace_id ?? null));
+  if (!tenantId) {
+    console.warn("[webhook:vartify] message.sent with no firm — register the webhook with ?firm=<id> (Settings → Integrations)");
+    return;
+  }
+  const cm: ChatMessage | null = toChatMessage({ ...message, direction: message.direction ?? "out" });
+  if (!cm || cm.direction !== "outbound") return;
+  const ids = [cm.providerMessageId, `vartify:${cm.id}`].filter(Boolean) as string[];
+  const status = OUT_STATUS[cm.status] ?? "sent";
+
+  const known = await withTenant(tenantId, async (tx) => {
+    const r = await tx.execute(sql`
+      SELECT external_id FROM communications
+      WHERE tenant_id = ${tenantId} AND channel = 'whatsapp'
+        AND external_id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})
+      LIMIT 1
+    `);
+    return (r.rows[0] as { external_id?: string } | undefined)?.external_id ?? null;
+  });
+  if (known) {
+    await updateMessageStatus(known, status, cm.error ?? undefined);
+    return;
+  }
+
+  let from = payloadPhone(message, raw);
+  if (!from) {
+    const cfg = await withSystem((tx) => vartifyConfigFor(tx, tenantId));
+    if (cfg) from = await conversationPhone(cfg, Number(message.conversation_id));
+  }
+  if (!from) return;
+
+  const at = cm.at && !Number.isNaN(Date.parse(cm.at)) ? new Date(cm.at) : new Date();
+  const investorId = await withTenant(tenantId, async (tx) => {
+    const who = await matchSubject(tx, tenantId, from!);
+    if (!who.investorId && !who.leadId) return null;
+    const subject = who.investorId ? sql`investor_id = ${who.investorId}` : sql`lead_id = ${who.leadId}`;
+    // A send the CRM has started but not finished hears about itself here
+    // first; its own row takes the id when the send returns.
+    const pending = await tx.execute(sql`
+      SELECT 1 FROM communications
+      WHERE tenant_id = ${tenantId} AND ${subject} AND channel = 'whatsapp' AND direction = 'outbound'
+        AND external_id IS NULL AND status = 'queued' AND created_at > now() - interval '10 minutes'
+      LIMIT 1
+    `);
+    if (pending.rows.length) return null;
+    await tx
+      .insert(communications)
+      .values({
+        tenantId,
+        investorId: who.investorId,
+        leadId: who.leadId,
+        channel: "whatsapp",
+        direction: "outbound",
+        status,
+        statusReason: status === "failed" ? cm.error : null,
+        externalId: ids[0],
+        templateKey: cm.template,
+        payload: {
+          text: chatMessageSummary(cm),
+          source: "vartify",
+          sentBy: cm.sentBy,
+          senderName: cm.senderName,
+          template: cm.template,
+        },
+        createdAt: at,
+        sentAt: at,
+        failedAt: status === "failed" ? at : null,
+      })
+      .onConflictDoNothing();
+    return cm.sentBy === "human" ? who.investorId : null;
+  });
+  // An agent writing to a client in Vartify's app is contact, as from the CRM.
+  if (investorId) await markClientContacted(tenantId, investorId);
 }
 
 async function handleInbound(msg: {
@@ -301,8 +443,8 @@ async function handleInbound(msg: {
       SELECT id FROM investors
       WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND merged_into_id IS NULL
         AND (phone = ${from} OR whatsapp_phone = ${from}
-             OR (${key.length === 10} AND (right(regexp_replace(coalesce(whatsapp_phone, ''), '\D', '', 'g'), 10) = ${key}
-                                        OR right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10) = ${key})))
+             OR (${key.length === 10} AND (right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 10) = ${key}
+                                        OR right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 10) = ${key})))
       ORDER BY (status IN ('closed', 'exited')) ASC, updated_at DESC
       LIMIT 1
     `);
@@ -314,7 +456,7 @@ async function handleInbound(msg: {
         SELECT id FROM leads
         WHERE tenant_id = ${tenantId} AND lost_reason IS DISTINCT FROM '__deleted__'
           AND (phone = ${from} OR phone_normalized = ${fromNorm}
-               OR (${key.length === 10} AND right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10) = ${key}))
+               OR (${key.length === 10} AND right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 10) = ${key}))
         ORDER BY updated_at DESC
         LIMIT 1
       `);

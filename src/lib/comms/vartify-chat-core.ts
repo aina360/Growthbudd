@@ -116,6 +116,37 @@ export function chatMessageSummary(m: ChatMessage): string {
 }
 
 /** Files an agent may send from the CRM (Vartify: 20 MB, images/video/audio/PDF/Office). */
+/** One row of Vartify's GET /conversations (the workspace's chats, newest first). */
+export type VartifyConversation = {
+  conversationId: number;
+  phone: string;
+  name: string | null;
+  unread: number;
+  lastAt: string | null;
+  lastDirection: "inbound" | "outbound" | null;
+  lastBody: string;
+  lastStatus: string | null;
+};
+
+export function toConversationSummary(c: any): VartifyConversation | null {
+  if (!c || c.id == null) return null;
+  if (c.channel && String(c.channel).toLowerCase() !== "whatsapp") return null;
+  const phone = str(c.contact?.phone_e164) ?? str(c.phone_e164);
+  if (!phone) return null;
+  const lm = c.last_message && typeof c.last_message === "object" ? c.last_message : null;
+  const dir = lm?.direction == null ? null : String(lm.direction).toLowerCase() === "in" ? "inbound" : "outbound";
+  return {
+    conversationId: Number(c.id),
+    phone,
+    name: str(c.contact?.name),
+    unread: Math.max(0, Number(c.unread_count ?? 0) || 0),
+    lastAt: str(lm?.sent_at) ?? str(c.last_message_at),
+    lastDirection: dir,
+    lastBody: String(lm?.body ?? ""),
+    lastStatus: str(lm?.status),
+  };
+}
+
 export const ATTACH_MAX_BYTES = 20 * 1024 * 1024;
 export const ATTACH_ACCEPT = [
   "image/jpeg", "image/png", "image/webp",

@@ -151,8 +151,8 @@ export function WhatsAppInbox({ linked }: {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
-                      <span className={`min-w-0 flex-1 truncate text-sm ${c.awaiting ? "font-semibold" : "font-medium"}`}>{c.name}</span>
-                      <span className={`shrink-0 text-2xs tabular-nums ${c.awaiting ? "font-semibold text-emerald-700" : "text-muted-foreground"}`}>{when(c.lastAt)}</span>
+                      <span className={`min-w-0 flex-1 truncate text-sm ${c.awaiting || c.unread ? "font-semibold" : "font-medium"}`}>{c.name}</span>
+                      <span className={`shrink-0 text-2xs tabular-nums ${c.awaiting || c.unread ? "font-semibold text-emerald-700" : "text-muted-foreground"}`}>{when(c.lastAt)}</span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -160,7 +160,13 @@ export function WhatsAppInbox({ linked }: {
                         {c.preview || "—"}
                       </span>
                       {c.type === "lead" && <span className="shrink-0 rounded bg-secondary px-1.5 text-2xs text-muted-foreground">Lead</span>}
-                      {c.awaiting && <span className="size-2.5 shrink-0 rounded-full bg-emerald-500" aria-label="Awaiting reply" />}
+                      {c.unread > 0 ? (
+                        <span className="min-w-5 shrink-0 rounded-full bg-emerald-500 px-1.5 text-center text-2xs font-semibold tabular-nums text-white" aria-label={`${c.unread} unread`}>
+                          {c.unread > 99 ? "99+" : c.unread}
+                        </span>
+                      ) : c.awaiting ? (
+                        <span className="size-2.5 shrink-0 rounded-full bg-emerald-500" aria-label="Awaiting reply" />
+                      ) : null}
                     </span>
                   </span>
                 </button>
