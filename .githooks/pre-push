@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Pre-push: run the fast CI guards on your machine, so a push does not become a red deploy.
+# These are the same checks CI runs (each is a plain node script, a few seconds in all).
+# Install once per clone:   npm run hooks:install
+# Skip once (rarely):       SKIP_PREPUSH=1 git push      (or git push --no-verify)
+# Also typecheck:           PREPUSH_TYPECHECK=1 git push  (slower: runs tsc --noEmit like CI)
+set -u
+[ "${SKIP_PREPUSH:-}" = "1" ] && { echo "[pre-push] skipped (SKIP_PREPUSH=1)"; exit 0; }
+
+# Nothing to check when the push only deletes a branch.
+only_deletes=1
+while read -r _lref lsha _rref _rsha; do
+  [ "$lsha" != "0000000000000000000000000000000000000000" ] && only_deletes=0
+done
+[ "$only_deletes" = 1 ] && exit 0
+
+cd "$(git rev-parse --show-toplevel)" || exit 0
+command -v node >/dev/null 2>&1 || { echo "[pre-push] node not found - skipping local checks (CI will run them)"; exit 0; }
+
+fail=0
+run() {
+  local name="$1"; shift
+  if out=$("$@" 2>&1); then
+    echo "[pre-push] ok    $name"
+  else
+    echo "[pre-push] FAIL  $name"; echo "$out" | tail -12 | sed 's/^/           /'; fail=1
+  fi
+}
+
+run "as-any ratchet        (npm run check:asany)"       node scripts/check-as-any.mjs
+run "RBAC guard            (npm run check:rbac)"        node scripts/check-require-cap.mjs
+run "migration numbering   (npm run check:migrations)"  node scripts/check-migration-dups.mjs
+run "hardcoded colours     (npm run check:colors)"      node scripts/check-hardcoded-colors.mjs
+run "math-convention imports (npm run check:mathimports)" node scripts/check-math-imports.mjs
+
+if [ "${PREPUSH_TYPECHECK:-}" = "1" ]; then
+  if [ -x node_modules/.bin/tsc ]; then run "typecheck (tsc --noEmit)" node_modules/.bin/tsc --noEmit
+  else echo "[pre-push] typecheck skipped: node_modules missing (run npm ci)"; fi
+fi
+
+if [ "$fail" != 0 ]; then
+  echo; echo "[pre-push] Push stopped: CI would fail on the above. Fix it, or SKIP_PREPUSH=1 git push to override."
+  exit 1
+fi
+exit 0

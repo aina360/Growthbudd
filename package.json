@@ -19,6 +19,7 @@
     "check:types": "tsc --noEmit",
     "check:colors": "node scripts/check-hardcoded-colors.mjs",
     "check:asany": "node scripts/check-as-any.mjs",
+    "hooks:install": "git config core.hooksPath .githooks && echo \"pre-push hook installed (SKIP_PREPUSH=1 to bypass once)\"",
     "check:mathimports": "node scripts/check-math-imports.mjs",
     "test:unit": "vitest run",
     "check:calc": "tsx scripts/check-calc-math.ts",

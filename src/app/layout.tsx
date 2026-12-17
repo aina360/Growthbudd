@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { NavProgress } from "@/components/layout/NavProgress";
 import { NumberWheelGuard } from "@/components/layout/NumberWheelGuard";
 
-const inter = Inter({
-  subsets: ["latin"],
+// Inter, shipped with the app (src/fonts) instead of fetched from Google at build time:
+// a Google Fonts hiccup used to fail the whole image build (deploy runs 606, 636, 696).
+const inter = localFont({
+  src: "../fonts/inter-latin-wght-normal.woff2",
+  weight: "100 900",
   display: "swap",
   variable: "--font-inter",
 });

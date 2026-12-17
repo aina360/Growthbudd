@@ -4088,6 +4088,22 @@ For staging or longer-lived environments, run `next start` behind a
 process supervisor (pm2 / systemd / Docker `restart: unless-stopped`)
 so the OS handles crash recovery for you.
 
+### Why a push turned red, and the two guards against it (2026-12-17)
+
+Of the last 100 deploy runs 89 passed; the 10 that failed were the `as any` ratchet (4), the image build failing
+to fetch a Google font (3), and tests for a new column / feature (3). A red run never reaches production (CI or
+the disk gate stops it first), but each one is a wasted deploy.
+
+- **Fonts are files, not a build-time download.** Inter and Plus Jakarta Sans live in `src/fonts/` (variable
+  woff2, latin, SIL OFL licences beside them) and load with `next/font/local` (`app/layout.tsx`,
+  `lib/landing/font.ts`). Never import `next/font/google` again: `tests/fonts-self-hosted.test.ts` fails on it.
+  A new face = a woff2 in `src/fonts/` + `localFont`.
+- **Pre-push hook** (`.githooks/pre-push`): runs the fast CI guards (`check:asany`, `check:rbac`, `check:migrations`,
+  `check:colors`, `check:mathimports`) before a push leaves the laptop. Install once per clone with
+  `npm run hooks:install`; `PREPUSH_TYPECHECK=1 git push` adds `tsc --noEmit`; `SKIP_PREPUSH=1 git push` bypasses
+  it once. It is not run in CI or Docker (nothing sets `core.hooksPath` there), so it cannot break a build.
+- Fix the code when a ratchet fails (type the value) — never raise a baseline.
+
 ### How a push reaches production — the verified artifact (2026-10-15)
 
 The production box **never builds**. A push to `main` runs ONE workflow
