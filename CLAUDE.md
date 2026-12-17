@@ -1350,6 +1350,54 @@ hourly `review-due-reminder` worker) were turned off for every firm on
 (`next_review_at`) still shows on the client, the dashboards and the Families
 "Review due" filter. Do not put the worker back.
 
+## Client login — clients see their own investments
+
+`/client` (migration 0364, `src/lib/client-portal/`, APIs under
+`/api/client/`, pages under `src/app/client/`). Built 2026-12-16 from a
+research pass on what Indian MFD client logins offer and what SEBI, AMFI and
+the DPDP Act allow a distributor to show.
+
+- **Off until the firm switches it on** (Settings → Client login,
+  `client_portal_settings`), and staff can switch one client off from the
+  client page's ⋯ → Client login (`client_portal_status.disabled_at`, which
+  also ends their sessions). The same dialog invites by WhatsApp (the RM's
+  own, a wa.me link) or email and records `invited_at`.
+- **Sign-in is a code to the contact already on the record** — never a
+  password, never a contact the client types in fresh. Mobile matches on the
+  last 10 digits, email lower-cased. 6 digits, 10 minutes, 5 tries, 60 s
+  between sends, 5 an hour; only the hash is stored. The send API answers the
+  same whether or not the number is a client. Several clients on one number
+  (a family) get "who is signing in". Outside production with no SMS/email
+  configured the code is printed in the server log.
+- **The session** is `mfd_client` = `<tenant>.<token>` (only the token's hash
+  is stored, `client_sessions`): 30 minutes idle, 12 hours at most. It is not
+  a staff session — `/dashboard` still needs `mfd_session`. Every client API
+  goes through `clientForApi()` / `readClientSession()`; `check:rbac` skips
+  `client/` for that reason.
+- **Family**: the head sees minors always, and an adult member only once that
+  member shares from their own Profile (`client_family_shares`, DPDP consent).
+  A member sees only themself. Writes (goals, links, requests) only for
+  yourself, or by the head for a minor (`mayEditFor`).
+- **Goals ARE the CRM's goals.** A client adds one (`targetMode` today, the
+  firm's 12% / 6% defaults, the RM is notified) and links folios and SIPs with
+  a % through the same `linked_folios` / `folio_allocations` /
+  `linked_sips` / `sip_allocations` columns, capped at 100% per holding
+  across goals; `recomputeOneGoal` then runs. No scheme recommendations.
+- **Reports** reuse the staff renderers: valuation
+  (`renderValuationStatementPdf`), capital gains by FY
+  (`renderTaxPackagePdf`), goal (`renderGoalPdf`), and the transaction
+  statement page (`loadAccountStatement`). Every download is audited
+  (`client_login.download`).
+- **Requests** go through `openServiceRequest` (max 5 open; a complaint goes
+  to the compliance officer, else the owner). **Privacy rights** go through
+  `createPrivacyRequest` with the compliance officer as actor.
+- **Every page carries the distributor chrome**: firm, "AMFI-registered
+  Mutual Fund Distributor", ARN, the market-risk line, Disclosures, Privacy
+  notice, SCORES, SMART ODR. Never "adviser", "planner" or "financial plan";
+  never a commission figure. A value nobody has is "—", never ₹0.
+- One transaction runs one query at a time: in these loaders, await in
+  sequence — never `Promise.all` on the same `tx`.
+
 ## Fixed deposits
 
 Bank / corporate / NBFC / post-office FDs a client placed through the firm —
