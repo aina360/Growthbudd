@@ -197,9 +197,9 @@ export async function loadGoals(tx: Tx, investorId: string): Promise<ClientGoal[
 
 type AllocRow = { id: string; linked_folios: string[] | null; linked_sips: string[] | null; folio_allocations: Array<{ folioId: string; allocationPct: number }> | null; sip_allocations: Array<{ sipId: string; allocationPct: number }> | null };
 
-type Alloc = { folioId?: string; sipId?: string; allocationPct: number };
+export type Alloc = { folioId?: string; sipId?: string; allocationPct: number };
 
-const pctOf = (id: string, linked: string[] | null, allocs: Alloc[] | null, key: "folioId" | "sipId") => {
+export const pctOf = (id: string, linked: string[] | null, allocs: Alloc[] | null, key: "folioId" | "sipId") => {
   if (!(linked ?? []).includes(id)) return 0;
   const a = (allocs ?? []).find((x) => x[key] === id);
   return a ? Number(a.allocationPct) : 100;

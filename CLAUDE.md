@@ -1383,6 +1383,17 @@ the DPDP Act allow a distributor to show.
   a % through the same `linked_folios` / `folio_allocations` /
   `linked_sips` / `sip_allocations` columns, capped at 100% per holding
   across goals; `recomputeOneGoal` then runs. No scheme recommendations.
+- **The Goals pages are a route** (2026-12-17, the firm picked design "Goal
+  GPS v2"): `/client/goals` draws each goal as a stop on a road (evenly
+  spaced, each with its date — a time scale crushed every near goal into one
+  corner), goal cards with a ring, and "Not linked to a goal" with inline
+  linking; `/client/goals/[id]` adds the arrival month, milestones and a
+  what-if (SIP, yearly step-up, return ±2 points) with a path chart. One
+  formula, `lib/client-portal/goal-gps.ts` over `goal-planning/calc`, with
+  the goal's glide-path rate and no step-up for today's plan, so the client's
+  status equals `computeGoal()`'s (tested). The what-if's only action is a
+  service REQUEST to the RM ("Ask … to set this up"); nothing changes a SIP
+  from the client login. SVG ink is hex from `components/client-portal/gps/look.ts`.
 - **Reports** reuse the staff renderers: valuation
   (`renderValuationStatementPdf`), capital gains by FY
   (`renderTaxPackagePdf`), goal (`renderGoalPdf`), and the transaction
