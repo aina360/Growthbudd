@@ -99,7 +99,7 @@ export function AddCommissionEntry({ segment = null }: {
 
       {open && (
         <div className="fixed inset-0 bg-black/40 z-50 grid place-items-center p-4" onClick={() => !busy && setOpen(false)}>
-          <div className="card-surface w-full max-w-lg p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+          <div className="card-surface w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="font-semibold">Record commission received</h2>
               <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>

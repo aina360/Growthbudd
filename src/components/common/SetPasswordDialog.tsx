@@ -52,7 +52,7 @@ export function SetPasswordDialog({ url, name, extraBody, onClose }: { url: stri
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/35 p-4" role="dialog" aria-modal="true" aria-label={`Set ${name}'s password`} onClick={() => !busy && onClose()}>
-      <div className="w-full max-w-md rounded-xl border bg-card p-5 text-left shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-md rounded-xl border bg-card p-5 text-left shadow-xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3">
           <h3 className="min-w-0 flex-1 text-base font-semibold">{done ? `Password set for ${name}` : `Set a new password for ${name}`}</h3>
           <button type="button" className="btn-icon" aria-label="Close" disabled={busy} onClick={onClose}><X className="size-4" /></button>

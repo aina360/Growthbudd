@@ -761,7 +761,7 @@ function LostReasonDialog({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4">
-      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div>
           <h3 className="text-base font-semibold text-foreground">
             Mark Lost · {leadName}
@@ -843,7 +843,7 @@ function ConvertDialog({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
-      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div>
           <h3 className="text-base font-semibold text-foreground">Convert to client · {leadName}</h3>
           <p className="text-xs text-muted-foreground mt-1">

@@ -159,7 +159,7 @@ function LinkToFamilyDialog({
     <div className="fixed inset-0 z-50 bg-foreground/35 backdrop-blur-[1px] grid place-items-center p-4" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-lg border bg-popover text-popover-foreground shadow-xl p-5 animate-scale-in"
+        className="w-full max-w-md rounded-lg border bg-popover text-popover-foreground shadow-xl p-5 max-h-[90vh] overflow-y-auto animate-scale-in"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

@@ -66,7 +66,7 @@ export function ProductInterestDialog({
 
   return (
     <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-card border border-border rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-foreground" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-card border border-border rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-foreground" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-border pb-3">
           <Sparkles className="size-5 text-emerald-600" />
           <h3 className="font-bold text-base">Won Lead — what is {leadName ? leadName : "the client"} investing in?</h3>
