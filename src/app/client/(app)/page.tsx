@@ -3,11 +3,13 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { InlineEmpty } from "@/components/common/EmptyState";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { forViewed } from "@/lib/client-portal/context";
 import { asOnLabel } from "@/lib/client-portal/core";
-import { loadFds, loadGoals, loadPolicies, loadProfile, loadRequests, loadSips, loadValuation } from "@/lib/client-portal/data";
-import { GOAL_STATUS, PageTitle, ProgressBar, Tile, TileRow, money, pct } from "@/components/client-portal/bits";
+import { loadFds, loadPolicies, loadProfile, loadRequests, loadSips, loadValuation } from "@/lib/client-portal/data";
+import { PageTitle, ProgressBar, Tile, TileRow, money, pct } from "@/components/client-portal/bits";
+import { loadGoalGps } from "@/lib/client-portal/goal-gps-data";
+import { STATE, stateBadge } from "@/components/client-portal/gps/look";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +21,7 @@ export default async function ClientHome() {
     const profile = await loadProfile(tx, id);
     const v = await loadValuation(tx, id);
     const sips = await loadSips(tx, id);
-    const goals = await loadGoals(tx, id);
+    const goals = (await loadGoalGps(tx, id)).goals;
     const policies = await loadPolicies(tx, id);
     const fds = await loadFds(tx, id);
     const requests = await loadRequests(tx, id);
@@ -82,15 +84,16 @@ export default async function ClientHome() {
             {goals.length === 0 ? <InlineEmpty message="No goal yet." action={{ href: "/client/goals", label: "Add a goal" }} /> : (
               <ul className="space-y-3">
                 {goals.slice(0, 4).map((g) => {
-                  const st = GOAL_STATUS[g.status] ?? { label: g.status, tone: "neutral" as const };
+                  // The Goals page's live verdict, so the two pages never disagree.
+                  const progress = g.target > 0 ? (g.value / g.target) * 100 : 0;
                   return (
                     <li key={g.id} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-sm">
                         <Link href={`/client/goals/${g.id}`} className="font-medium hover:underline truncate">{g.name}</Link>
-                        <Badge tone={st.tone}>{st.label}</Badge>
+                        <Badge tone={g.onHold ? "neutral" : STATE[g.state].tone} raw>{g.onHold ? "On hold" : stateBadge(g.state, g.shortPerMonth, (n) => formatMoney(n, { scale: "full" }))}</Badge>
                       </div>
-                      <ProgressBar value={g.progressPct} tone={g.status === "behind_track" ? "warning" : g.progressPct >= 100 ? "success" : "primary"} />
-                      <div className="text-2xs text-muted-foreground">{money(g.currentValue)} of {money(g.targetAmount)} · by {formatDate(g.targetDate, "monthYear")}</div>
+                      <ProgressBar value={progress} tone={g.state === "behind" ? "warning" : g.state === "reached" || g.state === "on_track" ? "success" : "primary"} />
+                      <div className="text-2xs text-muted-foreground">{money(g.value)} of {money(g.target)} · by {formatDate(g.targetDate, "monthYear")}</div>
                     </li>
                   );
                 })}
