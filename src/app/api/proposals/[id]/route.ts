@@ -16,6 +16,7 @@ import { require as requireCap, can } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, eventsOutbox } from "@/db/schema";
+import { fillMissingPerformance, withSchemePerformance } from "@/lib/mf/scheme-performance";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
 import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
@@ -92,6 +93,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         { status: 400 }
       );
     }
+    // Each scheme's past returns — fetched before the transaction (network).
+    if (Array.isArray(parse.data.products)) parse.data.products = await withSchemePerformance(parse.data.products);
     const clientMeta = clientMetaFromHeaders(req.headers);
     // Same rule as GET: managers edit any proposal, everyone else their own.
     const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
@@ -134,6 +137,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       // If products are updated, compute the new totals.
       if (patch.products) {
+        // A scheme whose returns could not be fetched keeps the stored ones.
+        patch.products = fillMissingPerformance(patch.products, before.products);
         const totals = proposalTotals(patch.products);
         patch.totalInvestment = totals.totalInvestment != null ? String(totals.totalInvestment) : null;
         patch.expectedCorpus = totals.expectedCorpus != null ? String(totals.expectedCorpus) : null;

@@ -31,6 +31,8 @@ type Item = {
   amc: string | null;
   /** Riskier than the client's risk profile. */
   beyond?: boolean;
+  /** "Past returns 1Y 12.4% · 3Y 15.0% (NAV as on 16 Dec 2026)", or null. */
+  returns?: string | null;
 };
 
 type ProposalView = {
@@ -347,6 +349,9 @@ function ItemLine({ item, muted }: { item: Item; muted?: boolean }) {
               .filter(Boolean)
               .join(" · ")}
           </div>
+          {item.returns && (
+            <div className="text-2xs text-muted-foreground mt-0.5 tabular-nums">{item.returns}</div>
+          )}
           {item.beyond && (
             <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-2xs font-medium text-amber-800">
               <AlertTriangle className="size-3" /> Beyond your risk appetite

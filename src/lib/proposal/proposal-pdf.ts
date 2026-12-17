@@ -40,6 +40,7 @@ import { embedPdfFonts, pdfSanitize } from "@/lib/pdf/fonts";
 import { MANDATORY_RISK_DISCLAIMER } from "@/lib/comms/compliance";
 import { itemMonthly, itemOneTime, itemRiskLabel, recommendationType } from "@/lib/proposals/items";
 import { formatPhone } from "@/lib/utils";
+import type { SchemePerformance } from "@/lib/mf/scheme-performance-core";
 
 export type ProposalBrand = {
   displayName?: string | null;
@@ -657,6 +658,74 @@ export async function renderProposalPdf(args: {
       cur.y = top - 20;
     }
     cur.y -= 24;
+  }
+
+  // ── Past performance of the recommended schemes ──
+  // Frozen on the proposal by the server (lib/mf/scheme-performance): point-to-
+  // point returns of the Regular plan from AMFI NAVs. A scheme under a year
+  // old, or an IDCW option, shows the reason instead of a figure.
+  {
+    type Row = { name: string; p: SchemePerformance };
+    const rows: Row[] = [];
+    const seen = new Set<string>();
+    for (const it of products) {
+      if ((it?.kind ?? "mf") !== "mf") continue;
+      const pairs: Array<[unknown, SchemePerformance | undefined]> = [[it.schemeName, it.performance]];
+      if (recommendationType(it) === "stp") pairs.push([it.toSchemeName, it.toPerformance]);
+      for (const [name, perf] of pairs) {
+        if (!perf?.schemeCode || seen.has(perf.schemeCode)) continue;
+        seen.add(perf.schemeCode);
+        rows.push({ name: String(name ?? "Scheme"), p: perf });
+      }
+    }
+    if (rows.length) {
+      const PERIODS = ([["1 year", "y1"], ["3 years", "y3"], ["5 years", "y5"], ["10 years", "y10"]] as const)
+        .filter(([, k]) => rows.some((r) => r.p[k] != null));
+      const periods = PERIODS.length ? PERIODS : ([["1 year", "y1"]] as const);
+      const pw = 0.11;
+      const nameW = usable * (1 - pw * periods.length);
+      sectionTitle("Past performance", 46 + Math.min(rows.length, 3) * 30);
+      // Heads
+      periods.forEach(([h], k) => {
+        const x = M + nameW + (k + 1) * pw * usable;
+        label(h.toUpperCase(), x - labelWidth(h.toUpperCase()), cur.y);
+      });
+      label("SCHEME", M, cur.y);
+      hairline(cur.y - 6, M, M + usable, RULE, 0.9);
+      cur.y -= 6;
+      for (const r of rows) {
+        const nameLines = wrapParas(clean(r.name), bold, 8.6, nameW - 12).slice(0, 2);
+        const rowH = 13 + (nameLines.length - 1) * 11 + 10.5 + 9;
+        ensure(rowH);
+        const top = cur.y;
+        const y0 = top - 13;
+        nameLines.forEach((ln, k) => text(ln, M, y0 - k * 11, 8.6, bold, INK));
+        text(clean(`NAV as on ${fmtDate(r.p.asOf)}`), M, y0 - (nameLines.length - 1) * 11 - 10.5, 7, helv, MUTED);
+        if (r.p.withheld) {
+          const why = r.p.withheld === "idcw"
+            ? "Not shown for an IDCW option: payouts lower the NAV."
+            : "Under a year old: no returns are shown yet.";
+          const w = helv.widthOfTextAtSize(why, 7.6);
+          text(why, M + usable - w, y0, 7.6, helv, MUTED);
+        } else {
+          periods.forEach(([, key], k) => {
+            const v = r.p[key];
+            const val = v == null ? "-" : `${v.toFixed(1)}%`;
+            const x = M + nameW + (k + 1) * pw * usable;
+            const f = v == null ? helv : bold;
+            text(val, x - f.widthOfTextAtSize(val, 8.8), y0, 8.8, f, v == null ? MUTED : INK);
+          });
+        }
+        hairline(top - rowH, M, M + usable, LINE, 0.6);
+        cur.y = top - rowH;
+      }
+      cur.y -= 12;
+      para(
+        "Returns of the Regular plan, point to point, compounded annually (CAGR), calculated from the NAVs published by AMFI. A dash means the scheme is younger than the period. Past performance may or may not be sustained in future and is not a guarantee of future returns.",
+        { size: 7.2, color: BODY, lh: 9.9 },
+      );
+      cur.y -= 18;
+    }
   }
 
   // ── Assumptions and suitability ──

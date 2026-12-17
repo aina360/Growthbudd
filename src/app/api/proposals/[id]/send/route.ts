@@ -51,6 +51,7 @@ import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
 import { loadProposalAppetite, type ProposalAppetite } from "@/lib/proposals/appetite";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
+import { refreshProposalPerformance } from "@/lib/proposals/performance";
 import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
 import { formatDate, formatINR } from "@/lib/utils";
@@ -274,6 +275,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // Managers send any proposal; everyone else only their own (mirrors the
     // collection GET scope).
     const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+
+    // A draft's past returns are brought up to date before it goes out.
+    if (!preview) await refreshProposalPerformance(session.tenantId, id);
 
     return await withTenant(session.tenantId, async (tx) => {
       const p = (await tx.select().from(proposals).where(and(eq(proposals.id, id), eq(proposals.tenantId, session.tenantId))).limit(1))[0];

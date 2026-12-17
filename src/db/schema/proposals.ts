@@ -1,3 +1,4 @@
+import type { SchemePerformance } from "@/lib/mf/scheme-performance-core";
 import {
   index,
   integer,
@@ -205,6 +206,11 @@ export type ProposalLineItem =
       /** Why the RM kept a scheme above the client's risk band. */
       suitabilityReason?: string;
       notes?: string;
+      /** Past returns, filled by the SERVER on save and send (never from the
+       *  browser) and frozen with the proposal — lib/mf/scheme-performance. */
+      performance?: SchemePerformance;
+      /** STP: the target scheme's past returns. */
+      toPerformance?: SchemePerformance;
     }
   | {
       kind: "insurance";

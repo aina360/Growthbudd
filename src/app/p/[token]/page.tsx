@@ -25,6 +25,7 @@ import { formatDate } from "@/lib/format";
 import { PROPOSAL_ACCEPTANCE_TEXT } from "@/lib/proposals/public-link";
 import { itemAmountText, itemKindLabel, itemName, itemRiskLabel } from "@/lib/proposals/items";
 import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
+import { performanceText } from "@/lib/mf/scheme-performance-core";
 import { PublicProposalApproval } from "@/components/public/PublicProposalApproval";
 import { loadProposalAppetite } from "@/lib/proposals/appetite";
 
@@ -111,6 +112,7 @@ export default async function PublicProposalApprovalPage({
               goal: (it?.goal as string | undefined) ?? null,
               amc: (it?.amcName ?? it?.insurer ?? it?.manager ?? it?.company ?? null) as string | null,
               beyond: beyond.has(i),
+              returns: returnsLine(it),
             })),
           }}
           acceptanceText={PROPOSAL_ACCEPTANCE_TEXT}
@@ -119,11 +121,20 @@ export default async function PublicProposalApprovalPage({
 
       <footer className="max-w-3xl mx-auto px-4 py-6 text-2xs text-muted-foreground text-center">
         Mutual fund investments are subject to market risks. Read all scheme related documents carefully.
+        {products.some((it) => returnsLine(it)) ? " Past performance may or may not be sustained in future." : null}
         {tenant?.arn ? <> · {firm} · {formatArn(tenant.arn)}</> : null}
         <PrivacyNoticeLink tenantId={info.tenantId} firmName={firm} className="mt-2" />
       </footer>
     </div>
   );
+}
+
+/** The scheme's past returns as frozen on the proposal, for the client's page. */
+function returnsLine(it: any): string | null {
+  if (it?.kind !== "mf") return null;
+  const t = performanceText(it.performance);
+  if (!t) return null;
+  return it.performance.withheld ? t : `Past returns: ${t} (NAV as on ${formatDate(it.performance.asOf)})`;
 }
 
 function ErrorScreen({ message }: { message: string }) {
