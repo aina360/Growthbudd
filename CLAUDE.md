@@ -966,6 +966,27 @@ Clearing the date returns an Inactive client to Active; SIPs stay stopped. The
 RTA SIP import (`processSipBook`) does not turn a stopped SIP of a deceased
 client back to Active. The client page shows a "Deceased" banner.
 
+## Client profile — the Timeline (2026-12-17)
+
+The client page's **View Timeline** button (under Log call / visit, `ClientTimelineButton`) opens the task Timeline's popup over
+`GET /api/investors/[id]/history`: when the client was added, every profile change (from → to), documents added or removed,
+onboarding stage moves and records merged in (`lib/investors/history.ts`, wording in `history-format.ts`).
+
+- **Written by the database** (migration 0370): triggers on `investors` and `compliance_documents` write `client_history`. Never write
+  it from application code. A new profile column goes in BOTH lists of the trigger, in a new migration, and in `CLIENT_FIELD_LABELS`
+  (`tests/client-history.test.ts`). Figures the CRM works out (AUM, SIP book, health, last contact) are not tracked.
+- The column is `client_id`, not `investor_id`, so merge and the placeholder sweep leave it alone. Rows go when the client is erased.
+- PAN is always masked, and a field the viewer's licence hides is left out. Changes before 0370 are not listed (⋯ → Change history has
+  the CRM edits).
+- **Who** is the signed-in person on every route: `requireSession` notes them (`openActorSlot`, lib/tenant-context.ts) and `withTenant`
+  sets `app.user_id` from it, for this and the task / opportunity Timelines. No signed-in person (imports, client links, jobs) reads
+  "System".
+
+**Saving over a record that moved on** (same day): the client edit form is never refused because the record changed while it was open.
+It sends only the fields edited on it (`lib/investors/form-changes.ts`; review frequency and its days go together, and only the edited
+parts of the address are written), so both sets of changes are kept and each has its own Timeline lines. When both changed the same
+field the later save wins. `PATCH /api/investors/[id]` writes only what it carries: never send it a whole form again.
+
 ## Find Duplicates — search (2026-12-02)
 
 The search box on `/dashboard/duplicates` (`?q=`, `DuplicateSearch`, matcher `lib/investors/duplicate-search.ts`, pure and tested)

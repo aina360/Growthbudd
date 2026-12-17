@@ -6,9 +6,10 @@
  * narrow pop-up; the firm asked for a full page, so every section now sits on
  * one screen and saves once.
  *
- * Saves via PATCH /api/investors/[id] (optimistic concurrency on updatedAt),
- * then returns to the client. Computed figures (AUM, lifetime flows) stay
- * read-only.
+ * Saves via PATCH /api/investors/[id], then returns to the client. Only what
+ * was changed on this form is sent (lib/investors/form-changes.ts), so a record
+ * that moved on while the form was open keeps its newer values and takes these
+ * edits on top. Computed figures (AUM, lifetime flows) stay read-only.
  *
  * The CLIENT TYPE comes first and shapes the rest (lib/investors/client-types.ts):
  * a minor shows its guardian, an HUF its Karta and coparceners, an entity its
@@ -43,6 +44,7 @@ import { notify } from "@/components/ui/Toast";
 import { ClientTypeSections, type GuardianLink } from "@/components/investors/ClientTypeSections";
 import { UccCodesField } from "@/components/investors/UccCodesField";
 import { cleanUccCodes } from "@/lib/investors/ucc";
+import { changedFields } from "@/lib/investors/form-changes";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
 import { isGrownUp } from "@/lib/investors/minor-pan";
 import { humanise } from "@/lib/format";
@@ -219,6 +221,9 @@ export function ClientDetailsForm({
     }));
   }
 
+  // The form as it was opened: a save sends only what differs from this.
+  const [opened] = useState(() => ({ f, typeDetails, guardianId: guardianLink.id }));
+
   // The firm's own occupation list (Settings → Masters → Occupations).
   const occupations = useMasterLabels("occupation", OCCUPATIONS);
 
@@ -252,106 +257,25 @@ export function ClientDetailsForm({
       return setErr(`${at?.message ?? "Check the details"}${at?.path?.length ? ` (${at.path.join(" › ")})` : ""}.`);
     }
 
+    const changes: any = {
+      ...(panChanged ? { pan } : {}),
+      ...changedFields(payloadOf(opened), payloadOf({ f, typeDetails, guardianId: guardianLink.id }), [
+        ["reviewFrequency", "reviewFrequencyDays"],
+      ]),
+    };
+    if (!Object.keys(changes).length) {
+      notify.success("No changes to save");
+      return router.push(backHref);
+    }
+    // Lets the server change just the parts of the address that were edited here.
+    if (changes.address) changes.addressAsOpened = payloadOf(opened).address;
+
     setBusy(true);
     try {
-      const inSet = (v: string | null | undefined, allowed: string[]) => (v && allowed.includes(v) ? v : undefined);
-      const emailOk = (v: string) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
-      const payload: any = {
-        ...(panChanged ? { pan } : {}),
-        name: f.name.trim(),
-        nameAsPerPan: f.nameAsPerPan || null,
-        maritalStatus: f.maritalStatus || null,
-        motherName: f.motherName || null,
-        birthPlace: f.birthPlace || null,
-        // 4 digits or nothing — a half-typed value is dropped rather than
-        // failing the whole save with a schema error.
-        aadhaarLast4: f.aadhaarLast4 ? (/^\d{4}$/.test(f.aadhaarLast4) ? f.aadhaarLast4 : undefined) : null,
-        dob: f.dob || null,
-        gender: inSet(f.gender, ["M", "F", "O"]) ?? null,
-        phone: f.phone || null,
-        alternatePhone: f.alternatePhone || null,
-        whatsappPhone: f.whatsappPhone || null,
-        email: emailOk(f.email) ? f.email || "" : undefined,
-        // A family member's address is the head's — not sent from here.
-        ...(addressFromFamily ? {} : {
-          address: {
-            line1: f.line1 || undefined,
-            city: f.city || undefined,
-            state: f.state || undefined,
-            pincode: f.pincode || undefined,
-            country: f.country || undefined,
-          },
-        }),
-        occupation: f.occupation || null,
-        incomeRange: f.incomeRange || null,
-        employerName: f.employerName || null,
-        mobileRelation: f.mobileRelation || null,
-        emailRelation: f.emailRelation || null,
-        modeOfHolding: f.modeOfHolding || null,
-        householdType: f.householdType || null,
-        residencyStatus: inSet(f.residencyStatus, ["indian_resident", "nri", "oci", "pio", "foreign_national"]) ?? null,
-        taxStatus: f.taxStatus || null,
-        panAadhaarLinkStatus: inSet(f.panAadhaarLinkStatus, ["linked", "not_linked", "pending", "not_applicable"]) ?? null,
-        ckycNumber: f.ckycNumber || null,
-        kycValidatedAt: f.kycValidatedAt || null,
-        kraName: f.kraName || null,
-        fatcaStatus: inSet(f.fatcaStatus, ["pending", "verified", "expired"]) ?? null,
-        investorCategory: inSet(f.investorCategory, [...CLIENT_TYPE_KEYS]),
-        typeDetails: details,
-        segmentTag: inSet(f.segmentTag, ["HNI", "Affluent", "Retail", "NRI", "Corporate"]),
-        clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null,
-        // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
-        // the two is set, so the API's computeNextReview picks the right basis.
-        // A family's cadence is the family's — not sent from here.
-        ...(reviewFromFamily ? {} : {
-          reviewFrequency: /^days_\d+$/.test(f.reviewFrequency)
-            ? null
-            : inSet(f.reviewFrequency, ["monthly", "quarterly", "half_yearly", "annual"]) ?? null,
-          reviewFrequencyDays: /^days_\d+$/.test(f.reviewFrequency) ? Number(f.reviewFrequency.slice(5)) : null,
-        }),
-        rmId: f.rmId || undefined,
-        kycStatus: inSet(f.kycStatus, KYC_STATUSES),
-        // A minor's risk profile is the guardian's; the minor links the guardian.
-        ...(kind === "minor"
-          ? { guardianInvestorId: guardianLink.id ?? (guardian ? null : undefined) }
-          : { riskProfile: inSet(f.riskProfile, ["conservative", "moderate", "aggressive", "very_aggressive"]) }),
-        // Only an individual can nominate; the API ignores a list for anyone else.
-        ...(canNominate(f.investorCategory)
-          ? {
-              nominees: f.nominees
-                .map((n) => ({ ...n, name: (n.name || "").trim(), relation: (n.relation || "").trim() || undefined }))
-                .filter((n) => n.name),
-            }
-          : {}),
-        bankAccounts: f.bankAccounts
-          .map((b) => ({
-            bankName: (b.bankName || "").trim(),
-            accountMasked: (b.accountMasked || "").trim() || undefined,
-            ifsc: (b.ifsc || "").trim().toUpperCase() || undefined,
-          }))
-          .filter((b) => b.bankName),
-        bseUccCode: f.bseUccCode || null,
-        nseCanCode: f.nseCanCode || null,
-        uccCodes: cleanUccCodes(f.uccCodes),
-        mandateStatus: inSet(f.mandateStatus, MANDATE_STATUSES),
-        mandateRefNo: f.mandateRefNo || null,
-        onboardedAt: f.onboardedAt || undefined,
-        // null clears the date; the API recomputes nextReviewAt from a NEW
-        // lastReviewAt unless an explicit nextReviewAt is also supplied.
-        lastReviewAt: f.lastReviewAt || null,
-        nextReviewAt: f.nextReviewAt || null,
-        anniversaryDate: f.anniversaryDate || null,
-        dateOfDemise: f.dateOfDemise || null,
-        status: inSet(f.status, CLIENT_STATUSES),
-        notes: f.notes,
-        // Optimistic-concurrency token: the version we loaded. The API rejects
-        // (409) if someone else saved in the meantime.
-        expectedUpdatedAt: investor.updatedAt ?? undefined,
-      };
       const res = await fetch(`/api/investors/${investor.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(changes),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -372,6 +296,103 @@ export function ClientDetailsForm({
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The API's fields for one state of the form (as opened, or as it is now). */
+  function payloadOf({ f, typeDetails, guardianId }: typeof opened) {
+    const kind = clientTypeDef(f.investorCategory).kind;
+    const details = cleanTypeDetails(f.investorCategory, typeDetails);
+    const inSet = (v: string | null | undefined, allowed: string[]) => (v && allowed.includes(v) ? v : undefined);
+    const emailOk = (v: string) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+    const payload: Record<string, unknown> = {
+      name: f.name.trim(),
+      nameAsPerPan: f.nameAsPerPan || null,
+      maritalStatus: f.maritalStatus || null,
+      motherName: f.motherName || null,
+      birthPlace: f.birthPlace || null,
+      // 4 digits or nothing — a half-typed value is dropped rather than
+      // failing the whole save with a schema error.
+      aadhaarLast4: f.aadhaarLast4 ? (/^\d{4}$/.test(f.aadhaarLast4) ? f.aadhaarLast4 : undefined) : null,
+      dob: f.dob || null,
+      gender: inSet(f.gender, ["M", "F", "O"]) ?? null,
+      phone: f.phone || null,
+      alternatePhone: f.alternatePhone || null,
+      whatsappPhone: f.whatsappPhone || null,
+      email: emailOk(f.email) ? f.email || "" : undefined,
+      // A family member's address is the head's — not sent from here.
+      ...(addressFromFamily ? {} : {
+        address: {
+          line1: f.line1 || undefined,
+          city: f.city || undefined,
+          state: f.state || undefined,
+          pincode: f.pincode || undefined,
+          country: f.country || undefined,
+        },
+      }),
+      occupation: f.occupation || null,
+      incomeRange: f.incomeRange || null,
+      employerName: f.employerName || null,
+      mobileRelation: f.mobileRelation || null,
+      emailRelation: f.emailRelation || null,
+      modeOfHolding: f.modeOfHolding || null,
+      householdType: f.householdType || null,
+      residencyStatus: inSet(f.residencyStatus, ["indian_resident", "nri", "oci", "pio", "foreign_national"]) ?? null,
+      taxStatus: f.taxStatus || null,
+      panAadhaarLinkStatus: inSet(f.panAadhaarLinkStatus, ["linked", "not_linked", "pending", "not_applicable"]) ?? null,
+      ckycNumber: f.ckycNumber || null,
+      kycValidatedAt: f.kycValidatedAt || null,
+      kraName: f.kraName || null,
+      fatcaStatus: inSet(f.fatcaStatus, ["pending", "verified", "expired"]) ?? null,
+      investorCategory: inSet(f.investorCategory, [...CLIENT_TYPE_KEYS]),
+      typeDetails: details,
+      segmentTag: inSet(f.segmentTag, ["HNI", "Affluent", "Retail", "NRI", "Corporate"]),
+      clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null,
+      // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
+      // the two is set, so the API's computeNextReview picks the right basis.
+      // A family's cadence is the family's — not sent from here.
+      ...(reviewFromFamily ? {} : {
+        reviewFrequency: /^days_\d+$/.test(f.reviewFrequency)
+          ? null
+          : inSet(f.reviewFrequency, ["monthly", "quarterly", "half_yearly", "annual"]) ?? null,
+        reviewFrequencyDays: /^days_\d+$/.test(f.reviewFrequency) ? Number(f.reviewFrequency.slice(5)) : null,
+      }),
+      rmId: f.rmId || undefined,
+      kycStatus: inSet(f.kycStatus, KYC_STATUSES),
+      // A minor's risk profile is the guardian's; the minor links the guardian.
+      ...(kind === "minor"
+        ? { guardianInvestorId: guardianId ?? (guardian ? null : undefined) }
+        : { riskProfile: inSet(f.riskProfile, ["conservative", "moderate", "aggressive", "very_aggressive"]) }),
+      // Only an individual can nominate; the API ignores a list for anyone else.
+      ...(canNominate(f.investorCategory)
+        ? {
+            nominees: f.nominees
+              .map((n) => ({ ...n, name: (n.name || "").trim(), relation: (n.relation || "").trim() || undefined }))
+              .filter((n) => n.name),
+          }
+        : {}),
+      bankAccounts: f.bankAccounts
+        .map((b) => ({
+          bankName: (b.bankName || "").trim(),
+          accountMasked: (b.accountMasked || "").trim() || undefined,
+          ifsc: (b.ifsc || "").trim().toUpperCase() || undefined,
+        }))
+        .filter((b) => b.bankName),
+      bseUccCode: f.bseUccCode || null,
+      nseCanCode: f.nseCanCode || null,
+      uccCodes: cleanUccCodes(f.uccCodes),
+      mandateStatus: inSet(f.mandateStatus, MANDATE_STATUSES),
+      mandateRefNo: f.mandateRefNo || null,
+      onboardedAt: f.onboardedAt || undefined,
+      // null clears the date; the API recomputes nextReviewAt from a NEW
+      // lastReviewAt unless an explicit nextReviewAt is also supplied.
+      lastReviewAt: f.lastReviewAt || null,
+      nextReviewAt: f.nextReviewAt || null,
+      anniversaryDate: f.anniversaryDate || null,
+      dateOfDemise: f.dateOfDemise || null,
+      status: inSet(f.status, CLIENT_STATUSES),
+      notes: f.notes,
+    };
+    return payload;
   }
 
   return (

@@ -22,6 +22,7 @@ import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
+import { mergeAddress } from "@/lib/investors/form-changes";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
 import { isGrownUp, isGuardiansPan } from "@/lib/investors/minor-pan";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
@@ -84,11 +85,18 @@ const PRE_MANDATE_STAGES = new Set([
   "ucc_create", "ucc_activated", "mandate_create",
 ]);
 
+// A PATCH writes only the fields it carries, over the record as it is now. A form
+// sends what was changed on it (lib/investors/form-changes.ts), so a record that
+// moved on while it was open is never refused and keeps its newer values.
+const AddressShape = z.object({
+  line1: z.string().max(300).optional(),
+  city: z.string().max(120).optional(),
+  state: z.string().max(120).optional(),
+  pincode: z.string().max(12).optional(),
+  country: z.string().max(80).optional(),
+});
+
 const Patch = z.object({
-  /** Optimistic concurrency token — the updatedAt the client loaded. If the row
-   *  has changed since, the save is rejected (409) so two RMs don't silently
-   *  clobber each other. Optional: callers that don't send it skip the check. */
-  expectedUpdatedAt: z.string().optional(),
   name: z.string().optional(),
   // Master identity — editable so RMs can fix typos. PAN is checked and
   // uppercased in the handler; an empty value leaves it unchanged. (DOB is below.)
@@ -175,16 +183,9 @@ const Patch = z.object({
   occupation: z.string().max(120).nullable().optional(),
   incomeRange: z.string().max(60).nullable().optional(),
   employerName: z.string().max(200).nullable().optional(),
-  address: z
-    .object({
-      line1: z.string().max(300).optional(),
-      city: z.string().max(120).optional(),
-      state: z.string().max(120).optional(),
-      pincode: z.string().max(12).optional(),
-      country: z.string().max(80).optional(),
-    })
-    .nullable()
-    .optional(),
+  address: AddressShape.nullable().optional(),
+  /** The address as the form showed it: then only the parts edited there are written. */
+  addressAsOpened: AddressShape.optional(),
   serviceTier: z.enum(["A", "B", "C"]).nullable().optional(),
   // A code from the firm's Client Categories master (checked in the handler, against its list).
   clientCategory: z.string().trim().min(1).max(6).nullable().optional(),
@@ -363,14 +364,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         }
       }
 
-      // Optimistic concurrency: reject if the record moved under the editor.
-      // 1s tolerance absorbs sub-second clock/serialisation drift.
-      if (parse.data.expectedUpdatedAt && before.updatedAt) {
-        const dbTs = new Date(before.updatedAt as any).getTime();
-        const expTs = new Date(parse.data.expectedUpdatedAt).getTime();
-        if (Number.isFinite(expTs) && Math.abs(dbTs - expTs) > 1000) return "stale" as const;
-      }
-
       // Reassigning the RM must stay inside the firm: a uuid from another tenant
       // is a valid uuid but would orphan the client under an RM who can't see
       // them. Verify the target user belongs to this tenant before assigning.
@@ -390,7 +383,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // holds is refused the way the unique index would refuse it, with a
       // message instead of a constraint error (and no name: that client may be
       // outside the editor's book).
-      const { pan: typedPan, ...fields } = parse.data;
+      const { pan: typedPan, addressAsOpened, ...fields } = parse.data;
+      if (fields.address && addressAsOpened) {
+        fields.address = mergeAddress(before.address, addressAsOpened, fields.address);
+      }
       const panPatch: { pan?: string } = {};
       // Set when a client filed as a minor takes their own PAN at 18 or older:
       // the key they were filed under, remembered for the registrar import.
@@ -465,9 +461,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         typePatch.typeDetails = cleanTypeDetails(nextType, (parse.data.typeDetails ?? (before as any).typeDetails) as any);
       }
       delete (fields as any).typeDetails;
-      if (parse.data.investorCategory !== undefined) {
-        typePatch.isMinor = nextType === "minor";
-        if (singleHoldingOnly(nextType)) typePatch.modeOfHolding = "Single";
+      if (parse.data.investorCategory !== undefined) typePatch.isMinor = nextType === "minor";
+      if ((parse.data.investorCategory !== undefined || parse.data.modeOfHolding !== undefined) && singleHoldingOnly(nextType)) {
+        typePatch.modeOfHolding = "Single";
       }
       // An adult with their own PAN is not a minor, whatever the record said.
       if (leftMinorKey) {
@@ -723,7 +719,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result === "pan_taken") return NextResponse.json({ error: PAN_TAKEN, field: "pan" }, { status: 409 });
     if (result === "referrer_self") return NextResponse.json({ error: "A client cannot be their own referrer.", field: "referredByInvestorId" }, { status: 400 });
     if (result === "referrer_not_found") return NextResponse.json({ error: "That client was not found in your book.", field: "referredByInvestorId" }, { status: 400 });
-    if (result === "stale") return NextResponse.json({ error: "This client was changed by someone else since you opened it. Reload and re-apply your edits." }, { status: 409 });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(result);
   } catch (err: any) {

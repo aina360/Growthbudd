@@ -29,6 +29,7 @@ import {
 } from "./jwt";
 import { isSessionOrDeviceRevoked } from "./revocation";
 import { withSharedClientBook } from "./shared-book";
+import { openActorSlot } from "@/lib/tenant-context";
 
 // Re-export the Edge-safe surface so existing `@/lib/auth/session` imports
 // (signSession in the auth routes, verifySession/SESSION_COOKIE, the type) are
@@ -125,10 +126,15 @@ async function readSession(): Promise<SessionUser | null> {
  * Server-side helper that throws if no session. Use in API routes that
  * absolutely require auth — turns a missing OR revoked session into a clean 401.
  */
-export async function requireSession(): Promise<SessionUser> {
-  const session = await getSession();
-  if (!session) throw new AuthError("not authenticated", 401);
-  return session;
+export function requireSession(): Promise<SessionUser> {
+  // Opened before any await, so the route that awaits this inherits it and its
+  // database writes are credited to this person (lib/tenant-context.ts).
+  const signedIn = openActorSlot();
+  return getSession().then((session) => {
+    if (!session) throw new AuthError("not authenticated", 401);
+    signedIn(session.userId, session.tenantId);
+    return session;
+  });
 }
 
 /**

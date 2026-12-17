@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
-import { noteTenant } from "@/lib/tenant-context";
+import { noteTenant, signedInUser } from "@/lib/tenant-context";
 import { Pool, type PoolClient } from "pg";
 import * as schema from "./schema";
 
@@ -156,7 +156,9 @@ export async function withTenant<T>(
     // All of them in ONE statement: each tx.execute is a network round trip,
     // and this runs at the start of every transaction in the app.
     const sets = [sql`set_config('app.tenant_id', ${tenantId}, true)`];
-    if (opts?.userId) sets.push(sql`set_config('app.user_id', ${opts.userId}, true)`);
+    // Who the record Timelines credit: the caller's user, else whoever signed in to this request.
+    const userId = opts?.userId ?? signedInUser(tenantId);
+    if (userId) sets.push(sql`set_config('app.user_id', ${userId}, true)`);
     if (opts?.branchId) sets.push(sql`set_config('app.branch_id', ${opts.branchId}, true)`);
     if (opts?.roles?.length) sets.push(sql`set_config('app.roles', ${opts.roles.join(",")}, true)`);
     await tx.execute(sql`SELECT ${sql.join(sets, sql`, `)}`);

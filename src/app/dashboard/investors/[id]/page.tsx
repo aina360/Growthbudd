@@ -64,6 +64,7 @@ import { SendRiskProfileLinkButton } from "@/components/risk-profile/SendRiskPro
 import { UploadRiskProfileButton } from "@/components/risk-profile/UploadRiskProfileButton";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { ClientTimelineButton } from "@/components/investors/ClientTimelineButton";
 import { InvestorBlueprintStageBar } from "@/components/investors/InvestorBlueprintStageBar";
 import { blueprintVisible } from "@/lib/blueprints/visibility";
 import { ClientGifts } from "@/components/investors/ClientGifts";
@@ -708,10 +709,11 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
             </div>
           </div>
           {/* A grid cell stretches its button to the card's width. */}
-          <div className="mt-4 grid">
+          <div className="mt-4 grid gap-2">
             <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("primary", "md", "w-full")}>
               <Plus className="size-4" aria-hidden /> Log call / visit
             </Link>
+            <ClientTimelineButton id={inv.id} />
           </div>
           {((showPhone && inv.phone) || (showEmail && inv.email) || place) && (
             <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
