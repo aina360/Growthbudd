@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth/session";
 import { mayImportZoho, zohoImportEnabled } from "@/lib/imports/zoho/access";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ZohoImport } from "@/components/imports/zoho/ZohoImport";
+import { ZohoAttachments } from "@/components/imports/zoho/ZohoAttachments";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function ZohoImportPage() {
         breadcrumb={[{ label: "Clients", href: "/dashboard/investors" }, { label: "Import", href: "/dashboard/investors/import" }, { label: "From Zoho CRM" }]}
       />
       <ZohoImport mayContacts={mayImportZoho(session, "contacts")} mayMeetings={mayImportZoho(session, "meetings")} />
+      {mayImportZoho(session, "contacts") && <ZohoAttachments />}
     </div>
   );
 }

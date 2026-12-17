@@ -75,6 +75,8 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/couriers": "Couriers",
   "/dashboard/couriers/new": "Add courier",
   "/dashboard/couriers/import": "Import",
+  "/dashboard/daily-activities": "Daily Activities",
+  "/dashboard/daily-activities/new": "Add activities",
   "/dashboard/visitors": "Visitor Register",
   "/dashboard/visitors/new": "Add visitor",
   "/dashboard/visitors/import": "Import",

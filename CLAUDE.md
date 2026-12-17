@@ -3148,6 +3148,22 @@ entry and no capability of its own: the team reads, `task.edit.*` writes, `data.
 
 ---
 
+## Daily Activities — one firm's module (2026-12-17, Khushi Wealth)
+
+Work → **Daily Activities** (`/dashboard/daily-activities`): a team member's day — Team Member (user lookup), Date and
+**Tasks done**, one line per task with a status (Completed · In Progress · Pending). Table `daily_activities` (migration
+0371, the lines in `tasks` jsonb). Code `lib/daily-activities/`, API `/api/daily-activities`, screens in
+`components/daily-activities/`. Built like the Visitor Register: **the firm switch** `dailyActivities` (group Office; on
+for ARN-195636 by migration 0371; off = no menu item, every API 404, every page calls `requireDailyActivityPage()`
+itself), no nav-access entry and no capability of its own, soft delete, audited writes.
+
+- **Who sees whose days**: `task.view.all` (owner always) sees and records everyone's; anyone else only their own — the
+  service cuts every read and write to it (`ActivityViewer`). Writing needs `task.edit.*`.
+- A person may have more than one entry for a date. No import, export or mobile screen.
+- It is not the removed Daily Job Tracker (`daily_trackers`), which stays removed.
+
+---
+
 ## Desktop alerts — pop-up and sound for every notification (2026-11-20)
 
 `lib/notifications/desktop-alerts.ts` + `NotificationBell` + `DesktopAlertsPrompt`.
