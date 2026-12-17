@@ -193,9 +193,14 @@ export function sipText(p: SchemePerformance | null | undefined, monthly?: numbe
 }
 
 /** Never trust a figure the browser sent — performance is the server's. */
+/** Line fields only the server may write — whatever the browser sends for
+ *  them is dropped before the server fills them in. */
+export const SERVER_FIELDS = ["performance", "toPerformance", "firmVerdict", "toFirmVerdict", "schemeFacts", "taxEstimate"] as const;
+
 export function strip<T extends Record<string, any>>(it: T): T {
-  if (!it || typeof it !== "object" || (!("performance" in it) && !("toPerformance" in it))) return it;
-  const { performance: _p, toPerformance: _t, ...rest } = it as Record<string, unknown>;
+  if (!it || typeof it !== "object" || !SERVER_FIELDS.some((f) => f in it)) return it;
+  const rest: Record<string, unknown> = { ...it };
+  for (const f of SERVER_FIELDS) delete rest[f];
   return rest as T;
 }
 
@@ -203,6 +208,7 @@ export function strip<T extends Record<string, any>>(it: T): T {
 export function performanceStale(products: Array<Record<string, any>>, days = 7, now = Date.now()): boolean {
   return products.some((it) => {
     if (it?.kind !== "mf" || !it.schemeCode) return false;
+    if (it.recommendationType === "switch" || it.recommendationType === "redeem") return false;
     const p = it.performance as SchemePerformance | undefined;
     if (!p || p.schemeCode !== String(it.schemeCode)) return true;
     return now - new Date(p.asOf).getTime() > days * DAY;
@@ -223,10 +229,11 @@ export function fillMissingPerformance<T extends Record<string, any>>(products: 
   return products.map((it) => {
     if (it?.kind !== "mf") return it;
     const out: Record<string, any> = { ...it };
-    if (!out.performance && it.schemeCode && byCode.has(String(it.schemeCode))) {
+    const leaving = it.recommendationType === "switch" || it.recommendationType === "redeem";
+    if (!out.performance && !leaving && it.schemeCode && byCode.has(String(it.schemeCode))) {
       out.performance = reName(byCode.get(String(it.schemeCode))!, it.schemeName);
     }
-    if (!out.toPerformance && it.recommendationType === "stp" && it.toSchemeCode && byCode.has(String(it.toSchemeCode))) {
+    if (!out.toPerformance && (it.recommendationType === "stp" || it.recommendationType === "switch") && it.toSchemeCode && byCode.has(String(it.toSchemeCode))) {
       out.toPerformance = reName(byCode.get(String(it.toSchemeCode))!, it.toSchemeName);
     }
     return out as T;

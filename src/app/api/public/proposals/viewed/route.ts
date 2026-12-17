@@ -10,8 +10,8 @@
  * those crawlers don't run scripts, so a preview no longer counts as the
  * client opening it.
  *
- * The first open moves sent → viewed and tells the RM. Later opens only
- * count. Opening after the client has answered still counts, and changes
+ * The first open moves sent → viewed and tells the RM. The third open of a
+ * proposal still undecided tells them again ("hot"). Later opens only count. Opening after the client has answered still counts, and changes
  * nothing else.
  */
 
@@ -24,6 +24,8 @@ import { loadProposalLink, proposalOwnerId } from "@/lib/proposals/public-link";
 import { firstName, notifyProposalOwner } from "@/lib/proposals/journey";
 
 export const dynamic = "force-dynamic";
+
+const HOT_OPENS = 3;
 
 export async function POST(req: NextRequest) {
   try {
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
     const first = await withTenant(link.token.tenantId!, async (tx) => {
       const now = new Date();
       const firstOpen = !p.viewedAt;
-      await tx
+      const [after] = await tx
         .update(proposals)
         .set({
           viewCount: sql`${proposals.viewCount} + 1`,
@@ -51,13 +53,24 @@ export async function POST(req: NextRequest) {
           ...(p.status === "sent" ? { status: "viewed" as any } : {}),
           updatedAt: now,
         } as any)
-        .where(eq(proposals.id, p.id));
+        .where(eq(proposals.id, p.id))
+        .returning({ viewCount: proposals.viewCount });
 
       if (firstOpen) {
         await notifyProposalOwner(tx, p, await proposalOwnerId(tx, p), {
           kind: "proposal.viewed",
           title: `${firstName(p.recipientName)} opened your proposal`,
           body: `${p.proposalNumber} — a good moment to call.`,
+        });
+      }
+      // Opened a third time and still undecided: the client is thinking about
+      // it — the best moment for a call. Once, on the third open exactly.
+      if (!firstOpen && after?.viewCount === HOT_OPENS && (p.status === "sent" || p.status === "viewed")) {
+        await notifyProposalOwner(tx, p, await proposalOwnerId(tx, p), {
+          kind: "proposal.hot",
+          title: `${firstName(p.recipientName)} has opened your proposal ${HOT_OPENS} times`,
+          body: `${p.proposalNumber} — still undecided. Call now while it is on their mind.`,
+          severity: "warning",
         });
       }
       return firstOpen;

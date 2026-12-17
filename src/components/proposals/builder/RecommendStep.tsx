@@ -14,20 +14,28 @@
  * for a reason, which goes into the suitability record.
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Layers, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { AmcSelect } from "@/components/mf/AmcSelect";
 import { SelectField } from "@/components/ui/SelectField";
 import type { ProposalLineItem, RecommendationType } from "@/db/schema/proposals";
-import type { ProposalSnapshot } from "@/lib/proposals/snapshot";
+import type { HeldScheme, ProposalSnapshot, SnapshotGoal } from "@/lib/proposals/snapshot";
+import { DEFAULT_PROPOSAL_SETTINGS, returnCapFor, CAP_LABELS, type ProposalSettings } from "@/lib/proposals/settings-core";
+import { lineHoldingNotes } from "@/lib/proposals/holdings-check";
+import { allocationAfter } from "@/lib/proposals/allocation";
+import { goalEffect } from "@/lib/proposals/goal-effect";
+import { AllocationBars } from "@/components/proposals/AllocationBars";
+import { ModelPortfolioPicker } from "./ModelPortfolioPicker";
+import type { FirmVerdict, SchemeFacts, TaxEstimate } from "@/db/schema/proposals";
 import { equityAfter, lineFit } from "@/lib/proposals/fit";
-import { isUnnamed, itemKindLabel, recommendationType, totals } from "@/lib/proposals/items";
+import { isUnnamed, itemKindLabel, recommendationType, RT_LABEL, totals } from "@/lib/proposals/items";
 import { riskometerLevel } from "@/lib/mf/scheme-risk";
 import { performanceText, reName, sipText } from "@/lib/mf/scheme-performance-core";
 import { formatDate } from "@/lib/format";
 import { INSURERS } from "@/lib/insurance/insurers";
+import { nfoClosed, nfoText } from "@/lib/mf/nfo-core";
 
 export type Item = ProposalLineItem;
 type MF = Extract<Item, { kind: "mf" }>;
@@ -38,12 +46,14 @@ type Other = Extract<Item, { kind: "other" }>;
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
-const ADD: Array<{ label: string; make: () => Item }> = [
+const ADD: Array<{ label: string; make: () => Item; needsHoldings?: boolean }> = [
   // The firm distributes Regular plans only (2026-10-07), so every MF line starts Regular.
   { label: "SIP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "sip", planType: "regular" }) },
   { label: "Lumpsum", make: () => ({ kind: "mf", schemeName: "", recommendationType: "lumpsum", planType: "regular" }) },
   { label: "SWP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "swp", planType: "regular" }) },
   { label: "STP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "stp", planType: "regular" }) },
+  { label: "Switch", make: () => ({ kind: "mf", schemeName: "", recommendationType: "switch", planType: "regular" }), needsHoldings: true },
+  { label: "Redeem", make: () => ({ kind: "mf", schemeName: "", recommendationType: "redeem", planType: "regular" }), needsHoldings: true },
   { label: "Insurance", make: () => ({ kind: "insurance", policyName: "" }) },
   { label: "PMS", make: () => ({ kind: "pms", strategyName: "" }) },
   { label: "AIF", make: () => ({ kind: "aif", fundName: "" }) },
@@ -68,6 +78,15 @@ export function RecommendStep({
   const t = useMemo(() => totals(items), [items]);
   const eq = useMemo(() => equityAfter(items, snapshot), [items, snapshot]);
   const goals = snapshot?.goals.map((g) => g.name) ?? [];
+  const held = snapshot?.holdings?.schemes ?? [];
+  const investorId = snapshot?.kind === "investor" ? snapshot.subjectId : null;
+  const settings = useProposalSettings();
+  const check = useServerCheck(items, investorId, !!locked);
+  const alloc = useMemo(() => allocationAfter(snapshot?.holdings?.allocation, items, snapshot?.holdings?.schemes), [snapshot, items]);
+  const goalRows = (snapshot?.goals ?? [])
+    .map((g) => ({ g, e: goalEffect(g, items) }))
+    .filter((x): x is { g: SnapshotGoal; e: NonNullable<ReturnType<typeof goalEffect>> } => !!x.e);
+  const [modelOpen, setModelOpen] = useState(false);
 
   const patch = (i: number, p: Partial<Item>) => setItems(items.map((it, j) => (j === i ? ({ ...it, ...p } as Item) : it)));
   const remove = (i: number) => setItems(items.filter((_, j) => j !== i));
@@ -76,13 +95,26 @@ export function RecommendStep({
     <div className="space-y-3">
       {!locked && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Add a recommendation">
-          {ADD.map((a) => (
+          {ADD.filter((a) => !a.needsHoldings || held.length > 0).map((a) => (
             // Newest at the top, as the old form did.
             <button key={a.label} type="button" onClick={() => setItems([a.make(), ...items])} className="btn-secondary text-xs">
               <Plus className="size-3.5" /> {a.label}
             </button>
           ))}
+          {settings.modelPortfolios.length > 0 && (
+            <button type="button" onClick={() => setModelOpen((o) => !o)} className="btn-secondary text-xs" aria-expanded={modelOpen}>
+              <Layers className="size-3.5" /> Model portfolio
+            </button>
+          )}
         </div>
+      )}
+      {modelOpen && !locked && (
+        <ModelPortfolioPicker
+          portfolios={settings.modelPortfolios}
+          profile={snapshot?.risk.category ?? null}
+          onCancel={() => setModelOpen(false)}
+          onAdd={(lines) => { setItems([...lines, ...items]); setModelOpen(false); }}
+        />
       )}
 
       {items.length === 0 ? (
@@ -119,12 +151,31 @@ export function RecommendStep({
                   </p>
                 )}
                 <fieldset disabled={locked} className="contents">
-                  {it.kind === "mf" && <MFRow item={it} onPatch={(p) => patch(i, p)} goals={goals} />}
+                  {it.kind === "mf" && (
+                    <MFRow
+                      item={it}
+                      onPatch={(p) => patch(i, p)}
+                      goals={goals}
+                      goalList={snapshot?.goals ?? []}
+                      held={held}
+                      settings={settings}
+                    />
+                  )}
                   {it.kind === "insurance" && <InsRow item={it} onPatch={(p) => patch(i, p)} />}
                   {it.kind === "pms" && <PMSRow item={it} onPatch={(p) => patch(i, p)} />}
                   {it.kind === "aif" && <AIFRow item={it} onPatch={(p) => patch(i, p)} />}
                   {it.kind === "other" && <OtherRow item={it} onPatch={(p) => patch(i, p)} />}
                 </fieldset>
+                {it.kind === "mf" && (
+                  <LineChecks
+                    item={it as MF}
+                    notes={lineHoldingNotes(i, items, held)}
+                    server={check.lines[i]}
+                    settings={settings}
+                    locked={locked}
+                    onPatch={(p) => patch(i, p)}
+                  />
+                )}
                 {it.kind === "mf" && fit.status !== "fits" && fit.message && (
                   <p className={`text-2xs mt-2 ${fit.status === "above" ? "text-warning" : "text-muted-foreground"}`}>{fit.message}</p>
                 )}
@@ -155,6 +206,9 @@ export function RecommendStep({
           {t.transfers > 0 && (
             <span className="text-muted-foreground">Transfers <b className="text-foreground tabular-nums">{inr(t.transfers)}</b></span>
           )}
+          {t.redemptions > 0 && (
+            <span className="text-muted-foreground">Redeemed <b className="text-foreground tabular-nums">{inr(t.redemptions)}</b></span>
+          )}
           <span className="text-muted-foreground">
             Equity after{" "}
             <b className={`tabular-nums ${eq.aboveBand ? "text-warning" : "text-foreground"}`}>{eq.pct != null ? `${Math.round(eq.pct)}%` : "—"}</b>
@@ -178,13 +232,154 @@ export function RecommendStep({
           )}
         </div>
       )}
+      {alloc && alloc.beforeTotal > 0 && (
+        <div className="rounded-lg border border-border/70 p-3">
+          <p className="text-xs font-medium mb-2">Asset mix — today and after this proposal</p>
+          <AllocationBars view={alloc} />
+        </div>
+      )}
+      {goalRows.length > 0 && (
+        <div className="rounded-lg border border-border/70 p-3 space-y-1 text-sm">
+          {goalRows.map(({ g, e }) => (
+            <p key={g.id}>
+              <span className="font-medium">{g.name}</span>
+              <span className="text-muted-foreground"> — on track for </span>
+              <span className="tabular-nums">{e.beforePct}%</span>
+              <span className="text-muted-foreground"> of the target today, </span>
+              <span className={`tabular-nums font-semibold ${e.afterPct >= 100 ? "text-success" : ""}`}>{e.afterPct}%</span>
+              <span className="text-muted-foreground"> with this proposal</span>
+            </p>
+          ))}
+        </div>
+      )}
+      {check.errors.length > 0 && !locked && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm space-y-1" role="alert">
+          <p className="font-medium text-destructive">Fix before saving</p>
+          {check.errors.map((e) => <p key={e}>{e}</p>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The firm's proposal rules (Settings → Proposals), read once. */
+function useProposalSettings(): ProposalSettings {
+  const [s, setS] = useState<ProposalSettings>(DEFAULT_PROPOSAL_SETTINGS);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/settings/proposals")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (live && j?.settings) setS(j.settings); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  return s;
+}
+
+type ServerLine = { firmVerdict: FirmVerdict | null; toFirmVerdict: FirmVerdict | null; schemeFacts: SchemeFacts | null; taxEstimate: TaxEstimate | null };
+
+/** What the save would stamp and refuse (POST /api/proposals/check), a
+ *  moment after the RM stops typing. */
+function useServerCheck(items: Item[], investorId: string | null, locked: boolean) {
+  const [state, setState] = useState<{ lines: ServerLine[]; errors: string[] }>({ lines: [], errors: [] });
+  const key = JSON.stringify(items);
+  const seq = useRef(0);
+  useEffect(() => {
+    if (locked || !items.some((it) => it.kind === "mf")) { setState({ lines: [], errors: [] }); return; }
+    const n = ++seq.current;
+    const timer = setTimeout(() => {
+      fetch("/api/proposals/check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ investorId, products: items }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (j && n === seq.current) setState({ lines: j.lines ?? [], errors: j.errors ?? [] }); })
+        .catch(() => {});
+    }, 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, investorId, locked]);
+  return state;
+}
+
+const VERDICT_TEXT: Record<FirmVerdict, string> = { pass: "Firm review: Pass", watch: "Firm review: Watch", reject: "Firm review: Reject" };
+const lakh = (n: number) =>
+  n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
+
+/** Under an MF line: what the client already holds, the firm's verdict (and a
+ *  reason for a Reject), the scheme's facts and a switch / redemption's tax. */
+function LineChecks({
+  item, notes, server, settings, locked, onPatch,
+}: {
+  item: MF;
+  notes: Array<{ tone: "info" | "warning"; text: string }>;
+  server?: ServerLine;
+  settings: ProposalSettings;
+  locked?: boolean;
+  onPatch: (p: Partial<MF>) => void;
+}) {
+  const rt = recommendationType(item);
+  const leaving = rt === "switch" || rt === "redeem";
+  const verdict = leaving ? null : server?.firmVerdict ?? null;
+  const toVerdict = rt === "stp" || rt === "switch" ? server?.toFirmVerdict ?? null : null;
+  const reject = verdict === "reject" || toVerdict === "reject";
+  const facts = leaving ? null : server?.schemeFacts;
+  const tax = leaving ? server?.taxEstimate : null;
+  const nfo = !leaving ? nfoText(item.nfo) : null;
+  if (!notes.length && !verdict && !toVerdict && !facts && !tax && !nfo) return null;
+  return (
+    <div className="mt-2 space-y-1 text-2xs">
+      {nfo && <p className={nfoClosed(item.nfo) ? "text-destructive" : "text-muted-foreground"}>{nfo}</p>}
+      {(verdict || toVerdict) && (
+        <div className="flex flex-wrap gap-1.5">
+          {verdict && <Badge tone={verdict === "reject" ? "danger" : verdict === "watch" ? "warning" : "success"} raw>{VERDICT_TEXT[verdict]}</Badge>}
+          {toVerdict && (
+            <Badge tone={toVerdict === "reject" ? "danger" : toVerdict === "watch" ? "warning" : "success"} raw>
+              {rt === "switch" ? "New scheme — " : "Target — "}{VERDICT_TEXT[toVerdict]}
+            </Badge>
+          )}
+        </div>
+      )}
+      {facts && (facts.expenseRatioPct != null || facts.benchmark) && (
+        <p className="text-muted-foreground">
+          {facts.expenseRatioPct != null && <>Expense ratio {facts.expenseRatioPct}%</>}
+          {facts.expenseRatioPct != null && facts.benchmark && " · "}
+          {facts.benchmark && <>Benchmark {facts.benchmark}</>}
+          {facts.asOf && <> · from the firm&apos;s review of {formatDate(facts.asOf)}</>}
+        </p>
+      )}
+      {notes.map((n) => (
+        <p key={n.text} className={n.tone === "warning" ? "text-warning" : "text-muted-foreground"}>{n.text}</p>
+      ))}
+      {tax && (
+        <p className="text-muted-foreground tabular-nums">
+          Tax estimate on {lakh(tax.amount)}: gain {lakh(tax.gain)}
+          {tax.gain > 0 && <> ({lakh(tax.ltGain)} long-term, {lakh(tax.stGain)} short-term{tax.equity ? ", equity rates" : ", at slab rate"})</>}
+          {tax.shortTermPct > 0 && <> · {tax.shortTermPct}% of it bought in the last year</>}
+          {tax.incomplete && <> · purchase history incomplete, so this may be low</>}
+          . Check the exit load before acting.
+        </p>
+      )}
+      {reject && settings.rejectNeedsReason && (
+        <label className="block">
+          <span className="font-medium text-muted-foreground">Reason to recommend a scheme the firm rated Reject</span>
+          <input
+            value={item.verdictReason ?? ""}
+            onChange={(e) => onPatch({ verdictReason: e.target.value })}
+            placeholder="e.g. Client already holds it and asked to continue; discussed the review."
+            className="input-base text-sm mt-1"
+            disabled={locked}
+          />
+        </label>
+      )}
     </div>
   );
 }
 
 // ─── Row editors ───────────────────────────────────────────────────────────
 
-function Num({ label, unit, value, onChange, step = "1" }: { label: string; unit?: string; value?: number; onChange: (n: number | undefined) => void; step?: string }) {
+function Num({ label, unit, value, onChange, step = "1", hint, invalid, max }: { label: string; unit?: string; value?: number; onChange: (n: number | undefined) => void; step?: string; hint?: string; invalid?: boolean; max?: number }) {
   return (
     <label className="block">
       <span className="text-2xs font-medium text-muted-foreground">
@@ -196,9 +391,12 @@ function Num({ label, unit, value, onChange, step = "1" }: { label: string; unit
         min={0}
         step={step}
         value={value ?? ""}
+        max={max}
         onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))}
-        className="input-base text-sm mt-1"
+        className={`input-base text-sm mt-1 ${invalid ? "border-destructive" : ""}`}
+        aria-invalid={invalid || undefined}
       />
+      {hint && <span className={`block text-2xs mt-0.5 ${invalid ? "text-destructive" : "text-muted-foreground"}`}>{hint}</span>}
     </label>
   );
 }
@@ -248,7 +446,9 @@ const TYPE_FIELDS: Record<RecommendationType, Array<keyof MF>> = {
   sip: ["monthlyAmount", "stepUpPct", "lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
   lumpsum: ["lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
   swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths"],
-  stp: ["toSchemeName", "toSchemeCode", "monthlyTransfer", "numInstallments"],
+  stp: ["toSchemeName", "toSchemeCode", "toCategory", "monthlyTransfer", "numInstallments"],
+  switch: ["toSchemeName", "toSchemeCode", "toCategory", "amount", "allUnits", "folioNumber"],
+  redeem: ["amount", "allUnits", "folioNumber"],
 };
 const ALL_TYPE_FIELDS = [...new Set(Object.values(TYPE_FIELDS).flat())];
 
@@ -266,9 +466,23 @@ function projectSip(sip: number, lumpsum: number, years: number, ratePct: number
   return Math.round(fvLump + corpus);
 }
 
-function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) => void; goals: string[] }) {
+function MFRow({
+  item, onPatch, goals, goalList, held, settings,
+}: {
+  item: MF;
+  onPatch: (p: Partial<MF>) => void;
+  goals: string[];
+  goalList: SnapshotGoal[];
+  held: HeldScheme[];
+  settings: ProposalSettings;
+}) {
   const rt = recommendationType(item) ?? "sip";
   const [customCat, setCustomCat] = useState(false);
+  const leaving = rt === "switch" || rt === "redeem";
+  const types: RecommendationType[] = ["sip", "lumpsum", "swp", "stp", ...(held.length || leaving ? (["switch", "redeem"] as const) : [])];
+  const cap = returnCapFor(settings, item);
+  const overCap = !!cap && item.expectedReturn != null && item.expectedReturn > cap.cap;
+  const capHint = cap ? `Firm cap ${cap.cap}% for ${CAP_LABELS[cap.cls].toLowerCase()}` : undefined;
 
   // Keep the projection current for SIP and Lumpsum lines.
   useEffect(() => {
@@ -291,7 +505,11 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
     if (next === rt) return;
     const keep = new Set(TYPE_FIELDS[next]);
     const cleared: Partial<MF> = { recommendationType: next };
-    for (const f of ALL_TYPE_FIELDS) if (!keep.has(f)) (cleared as any)[f] = undefined;
+    for (const f of ALL_TYPE_FIELDS) if (!keep.has(f)) (cleared as Record<string, unknown>)[f] = undefined;
+    // Into / out of a holding is a different scheme from a new purchase.
+    if ((next === "switch" || next === "redeem") !== leaving) Object.assign(cleared, { schemeName: "", schemeCode: undefined, category: undefined, riskRating: undefined, nfo: null });
+    // A new fund offer takes a SIP or a lumpsum only.
+    else if (item.nfo && next !== "sip" && next !== "lumpsum") Object.assign(cleared, { schemeName: "", schemeCode: undefined, nfo: null });
     onPatch(cleared);
   }
 
@@ -300,7 +518,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
       <div className="sm:col-span-3">
         <span className="text-2xs font-medium text-muted-foreground">How the money goes in</span>
         <div className="mt-1 inline-flex rounded-lg bg-secondary p-0.5 gap-0.5" role="group" aria-label="Recommendation type">
-          {(["sip", "lumpsum", "swp", "stp"] as const).map((k) => (
+          {types.map((k) => (
             <button
               key={k}
               type="button"
@@ -308,12 +526,15 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
               onClick={() => setType(k)}
               className={`px-3 py-1 text-xs rounded-md ${rt === k ? "bg-background shadow-sm font-semibold" : "text-muted-foreground"}`}
             >
-              {{ sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP" }[k]}
+              {RT_LABEL[k]}
             </button>
           ))}
         </div>
       </div>
 
+      {leaving ? (
+        <HoldingPicker item={item} held={held} onPatch={onPatch} label={rt === "switch" ? "Switch out of" : "Redeem from"} />
+      ) : (
       <div className="sm:col-span-2">
         <span className="text-2xs font-medium text-muted-foreground">
           {rt === "stp" ? "From scheme" : "Scheme"} <span className="text-rose-500">*</span>
@@ -325,11 +546,14 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
             defaultValue={item.schemeName}
             amc={item.amcName || null}
             plan="regular"
-            onClear={() => onPatch({ schemeName: "", schemeCode: undefined })}
+            nfo={rt === "sip" || rt === "lumpsum"}
+            onClear={() => onPatch({ schemeName: "", schemeCode: undefined, nfo: null })}
             onSelect={(s) =>
               onPatch({
                 schemeName: s.schemeName,
-                schemeCode: (s as any).schemeCode ?? item.schemeCode,
+                // A new fund offer has no scheme code yet: it carries its AMFI NFO id.
+                schemeCode: s.nfo ? undefined : s.schemeCode ?? item.schemeCode,
+                nfo: s.nfo ?? null,
                 amcName: s.amc ?? item.amcName,
                 category: mapSchemeCategory(s.category) ?? item.category,
                 // The scheme decides these two, so a new pick replaces the old
@@ -345,6 +569,8 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
         </div>
         <SchemeReturns code={item.schemeCode} name={item.schemeName} sipMonthly={rt === "sip" ? item.monthlyAmount ?? null : undefined} />
       </div>
+      )}
+      {!leaving && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">AMC</span>
         <div className="mt-1">
@@ -358,7 +584,9 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
           />
         </div>
       </label>
+      )}
 
+      {!leaving && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">Category</span>
         {customCat || (item.category && !MF_CATEGORIES.includes(item.category)) ? (
@@ -378,9 +606,11 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
           </select>
         )}
       </label>
+      )}
 
+      {rt !== "redeem" && (
       <label className="block">
-        <span className="text-2xs font-medium text-muted-foreground">Riskometer</span>
+        <span className="text-2xs font-medium text-muted-foreground">{rt === "switch" ? "Riskometer (new scheme)" : "Riskometer"}</span>
         <SelectField value={item.riskRating ?? ""} onChange={(e) => onPatch({ riskRating: (e.target.value || undefined) as any })} className="input-base text-sm mt-1">
           <option value="">Select…</option>
           <option value="low">Low</option>
@@ -391,6 +621,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
           <option value="very_high">Very high</option>
         </SelectField>
       </label>
+      )}
 
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">Plan</span>
@@ -408,7 +639,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
           <Num label="Annual step-up" unit="%" value={item.stepUpPct} onChange={(n) => onPatch({ stepUpPct: n })} step="0.5" />
           <Num label="Starting lumpsum" unit="₹, optional" value={item.lumpsum} onChange={(n) => onPatch({ lumpsum: n })} />
           <Num label="Term" unit="yrs" value={item.sipTermYears} onChange={(n) => onPatch({ sipTermYears: n })} />
-          <Num label="Expected return" unit="% p.a." value={item.expectedReturn} onChange={(n) => onPatch({ expectedReturn: n })} step="0.1" />
+          <Num label="Expected return" unit="% p.a." value={item.expectedReturn} onChange={(n) => onPatch({ expectedReturn: n })} step="0.1" hint={capHint} invalid={overCap} max={cap?.cap} />
           <Num label="Projected corpus" unit="₹" value={item.projectedCorpus} onChange={(n) => onPatch({ projectedCorpus: n })} />
         </>
       )}
@@ -416,7 +647,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
         <>
           <Num label="Amount" unit="₹" value={item.lumpsum} onChange={(n) => onPatch({ lumpsum: n })} />
           <Num label="Horizon" unit="yrs" value={item.sipTermYears} onChange={(n) => onPatch({ sipTermYears: n })} />
-          <Num label="Expected return" unit="% p.a." value={item.expectedReturn} onChange={(n) => onPatch({ expectedReturn: n })} step="0.1" />
+          <Num label="Expected return" unit="% p.a." value={item.expectedReturn} onChange={(n) => onPatch({ expectedReturn: n })} step="0.1" hint={capHint} invalid={overCap} max={cap?.cap} />
           <Num label="Projected value" unit="₹" value={item.projectedCorpus} onChange={(n) => onPatch({ projectedCorpus: n })} />
         </>
       )}
@@ -436,7 +667,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
                 defaultValue={item.toSchemeName ?? ""}
                 plan="regular"
                 onClear={() => onPatch({ toSchemeName: "", toSchemeCode: undefined })}
-                onSelect={(s) => onPatch({ toSchemeName: s.schemeName, toSchemeCode: (s as any).schemeCode ?? item.toSchemeCode })}
+                onSelect={(s) => onPatch({ toSchemeName: s.schemeName, toSchemeCode: s.schemeCode ?? item.toSchemeCode, toCategory: mapSchemeCategory(s.category) ?? s.category ?? undefined })}
                 placeholder="The scheme the money moves into…"
               />
             </div>
@@ -447,6 +678,33 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
         </>
       )}
 
+      {rt === "switch" && (
+        <div className="sm:col-span-2">
+          <span className="text-2xs font-medium text-muted-foreground">Switch into <span className="text-rose-500">*</span></span>
+          <div className="mt-1">
+            <SchemeAutocomplete
+              defaultValue={item.toSchemeName ?? ""}
+              plan="regular"
+              onClear={() => onPatch({ toSchemeName: "", toSchemeCode: undefined, toCategory: undefined })}
+              onSelect={(s) =>
+                onPatch({
+                  toSchemeName: s.schemeName,
+                  toSchemeCode: s.schemeCode ?? item.toSchemeCode,
+                  toCategory: mapSchemeCategory(s.category) ?? s.category ?? undefined,
+                  riskRating: riskometerLevel(s.risk?.band),
+                })
+              }
+              placeholder="The scheme the money moves into…"
+            />
+          </div>
+          <SchemeReturns code={item.toSchemeCode} name={item.toSchemeName} />
+        </div>
+      )}
+      {leaving && <ExitAmount item={item} held={held} onPatch={onPatch} />}
+
+      {!leaving && (goalList.some((g) => g.id) ? (
+        <GoalSelect item={item} goals={goalList} onPatch={onPatch} />
+      ) : (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">Goal</span>
         <input
@@ -460,10 +718,104 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
           {goals.map((g) => <option key={g} value={g} />)}
         </datalist>
       </label>
+      ))}
       <div className="sm:col-span-3">
         <Text label="Notes / rationale" value={item.notes ?? ""} onChange={(v) => onPatch({ notes: v })} placeholder="Why this scheme, in a sentence the client would understand." />
       </div>
     </div>
+  );
+}
+
+/** The holding a switch / redemption acts on — from the client's own book. */
+function HoldingPicker({ item, held, onPatch, label }: { item: MF; held: HeldScheme[]; onPatch: (p: Partial<MF>) => void; label: string }) {
+  const key = (h: HeldScheme) => `${h.schemeCode ?? h.schemeName}|${h.folioNumber ?? ""}`;
+  const current = held.find((h) => h.schemeCode === item.schemeCode && (!item.folioNumber || h.folioNumber === item.folioNumber));
+  return (
+    <label className="block sm:col-span-2">
+      <span className="text-2xs font-medium text-muted-foreground">{label} <span className="text-rose-500">*</span></span>
+      <SelectField
+        value={current ? key(current) : ""}
+        onChange={(e) => {
+          const h = held.find((x) => key(x) === e.target.value);
+          if (!h) return onPatch({ schemeName: "", schemeCode: undefined, folioNumber: undefined, category: undefined });
+          onPatch({
+            schemeName: h.schemeName,
+            schemeCode: h.schemeCode ?? undefined,
+            folioNumber: h.folioNumber ?? undefined,
+            category: mapSchemeCategory(h.category) ?? h.category ?? undefined,
+          });
+        }}
+        className="input-base text-sm mt-1"
+      >
+        <option value="">Pick a holding…</option>
+        {held.map((h) => (
+          <option key={key(h)} value={key(h)}>
+            {h.schemeName}{h.folioNumber ? ` · folio ${h.folioNumber}` : ""} · {lakh(h.value)}
+          </option>
+        ))}
+      </SelectField>
+    </label>
+  );
+}
+
+/** How much of the holding: an amount, or all of it. */
+function ExitAmount({ item, held, onPatch }: { item: MF; held: HeldScheme[]; onPatch: (p: Partial<MF>) => void }) {
+  const h = held.find((x) => x.schemeCode === item.schemeCode && (!item.folioNumber || x.folioNumber === item.folioNumber));
+  const over = !!h && !item.allUnits && Number(item.amount) > h.value;
+  return (
+    <div className="space-y-1">
+      {!item.allUnits && (
+        <Num
+          label="Amount"
+          unit="₹"
+          value={item.amount}
+          onChange={(n) => onPatch({ amount: n })}
+          hint={h ? `Holding worth ${lakh(h.value)}` : undefined}
+          invalid={over}
+        />
+      )}
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={!!item.allUnits} onChange={(e) => onPatch({ allUnits: e.target.checked || undefined, amount: e.target.checked ? undefined : item.amount })} />
+        All units{item.allUnits && h ? ` (about ${lakh(h.value)})` : ""}
+      </label>
+    </div>
+  );
+}
+
+/** The client's goals from their record; picking one links the line to it. */
+function GoalSelect({ item, goals, onPatch }: { item: MF; goals: SnapshotGoal[]; onPatch: (p: Partial<MF>) => void }) {
+  const linked = goals.find((g) => g.id && g.id === item.goalId);
+  const [typing, setTyping] = useState(!linked && !!item.goal);
+  if (typing) {
+    return (
+      <label className="block">
+        <span className="text-2xs font-medium text-muted-foreground">Goal</span>
+        <span className="mt-1 flex gap-1">
+          <input value={item.goal ?? ""} onChange={(e) => onPatch({ goal: e.target.value || undefined, goalId: undefined })} placeholder="Retirement, child's education…" className="input-base text-sm w-full" />
+          <button type="button" onClick={() => { setTyping(false); onPatch({ goal: undefined, goalId: undefined }); }} className="btn-ghost text-2xs shrink-0">List</button>
+        </span>
+      </label>
+    );
+  }
+  return (
+    <label className="block">
+      <span className="text-2xs font-medium text-muted-foreground">Goal</span>
+      <SelectField
+        value={linked?.id ?? ""}
+        onChange={(e) => {
+          if (e.target.value === "__other") { setTyping(true); onPatch({ goalId: undefined }); return; }
+          const g = goals.find((x) => x.id === e.target.value);
+          onPatch({ goalId: g?.id, goal: g?.name });
+        }}
+        className="input-base text-sm mt-1"
+      >
+        <option value="">No goal</option>
+        {goals.filter((g) => g.id).map((g) => (
+          <option key={g.id} value={g.id}>{g.name}{g.targetYear ? ` (${g.targetYear})` : ""}</option>
+        ))}
+        <option value="__other">Other goal…</option>
+      </SelectField>
+    </label>
   );
 }
 

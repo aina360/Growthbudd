@@ -9,6 +9,9 @@ import { and, eq } from "drizzle-orm";
 import { investors, users } from "@/db/schema";
 import type { ProposalBrand, ProposalClient, ProposalPreparer } from "./proposal-pdf";
 import { realEmail } from "@/lib/auth/username-login";
+import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
+import { allocationAfter, type AllocationView } from "@/lib/proposals/allocation";
+import { goalEffect } from "@/lib/proposals/goal-effect";
 
 type Tx = any;
 
@@ -30,8 +33,11 @@ export function proposalBrand(t: any): ProposalBrand {
 
 export async function loadProposalPdfPeople(
   tx: Tx,
-  p: { tenantId: string; preparedByUserId?: string | null; investorId?: string | null },
-): Promise<{ preparedBy: ProposalPreparer | null; client: ProposalClient | null }> {
+  p: {
+    tenantId: string; preparedByUserId?: string | null; investorId?: string | null;
+    familyId?: string | null; leadId?: string | null; status?: string | null; products?: unknown;
+  },
+): Promise<{ preparedBy: ProposalPreparer | null; client: ProposalClient | null; allocation: AllocationView | null; goals: string[] }> {
   const [preparer] = p.preparedByUserId
     ? await tx
         .select({ name: users.name, euin: users.euin, phone: users.phone, email: users.email, signatureUrl: users.signatureUrl })
@@ -51,5 +57,24 @@ export async function loadProposalPdfPeople(
         .where(and(eq(investors.id, p.investorId), eq(investors.tenantId, p.tenantId)))
         .limit(1)
     : [];
-  return { preparedBy: preparedBy ?? null, client: client ?? null };
+  // Today's mix vs after, and the goals it moves — while it is a proposal.
+  let allocation: AllocationView | null = null;
+  let goals: string[] = [];
+  const products = Array.isArray(p.products) ? p.products : [];
+  if (products.length && (!p.status || OPEN.has(p.status)) && (p.investorId || p.familyId)) {
+    try {
+      const snap = await loadProposalSnapshot(tx, p.tenantId, { investorId: p.investorId ?? null, familyId: p.familyId ?? null, leadId: p.leadId ?? null });
+      allocation = allocationAfter(snap?.holdings?.allocation, products, snap?.holdings?.schemes);
+      if (allocation && !(allocation.beforeTotal > 0)) allocation = null;
+      goals = (snap?.goals ?? []).flatMap((g) => {
+        const e = goalEffect(g, products);
+        return e ? [`${g.name}: on track for ${e.beforePct}% of the target today, ${e.afterPct}% with this proposal.`] : [];
+      });
+    } catch (e) {
+      console.warn("[proposal-pdf] allocation unavailable:", (e as Error)?.message);
+    }
+  }
+  return { preparedBy: preparedBy ?? null, client: client ?? null, allocation, goals };
 }
+
+const OPEN = new Set(["draft", "ready", "sent", "viewed", "changes_requested"]);

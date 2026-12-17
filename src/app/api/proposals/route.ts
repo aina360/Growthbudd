@@ -16,6 +16,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, investors, families } from "@/db/schema";
 import { withSchemePerformance } from "@/lib/mf/scheme-performance";
+import { prepareProducts } from "@/lib/proposals/prepare";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { proposalScopeSql } from "@/lib/proposals/access";
 import { loadViewableInvestor } from "@/lib/investors/access";
@@ -37,7 +38,7 @@ const LineMF = z.object({
   amcName: z.string().max(120).optional(),
   schemeCode: z.string().max(40).optional(),
   category: z.string().max(60).optional(),
-  recommendationType: z.enum(["sip", "lumpsum", "swp", "stp"]).optional(),
+  recommendationType: z.enum(["sip", "lumpsum", "swp", "stp", "switch", "redeem"]).optional(),
   planType: z.enum(["regular", "direct"]).optional(),
   monthlyAmount: z.number().min(0).optional(),
   lumpsum: z.number().min(0).optional(),
@@ -57,6 +58,16 @@ const LineMF = z.object({
   numInstallments: z.number().int().min(0).max(600).optional(),
   suitabilityReason: z.string().max(1000).optional(),
   notes: z.string().max(500).optional(),
+  goalId: z.string().uuid().optional(),
+  toCategory: z.string().max(60).optional(),
+  folioNumber: z.string().max(60).optional(),
+  amount: z.number().min(0).optional(),
+  allUnits: z.boolean().optional(),
+  verdictReason: z.string().max(1000).optional(),
+  // A new fund offer: only the id counts — the server refreshes the rest.
+  nfo: z.object({ amfiId: z.string().max(20) }).passthrough().nullable().optional(),
+  // Server-filled fields (performance, firmVerdict, schemeFacts, taxEstimate)
+  // are deliberately absent: z.object drops them, and the server adds its own.
 });
 
 const LineInsurance = z.object({
@@ -305,6 +316,13 @@ export async function POST(req: NextRequest) {
       if (!name) {
         throw Object.assign(new Error("recipient name unresolved"), { status: 400 });
       }
+
+      // The firm's verdict / scheme facts / tax estimates, then its rules.
+      const prepared = await prepareProducts(tx, session.tenantId, body.products, { investorId: resolvedInvestorId });
+      if (prepared.errors.length) {
+        throw Object.assign(new Error(prepared.errors.join(" ")), { status: 400, issues: prepared.errors });
+      }
+      body.products = prepared.products as typeof body.products;
 
       proposalNumber = await nextProposalNumber(tx, session.tenantId);
       const totals = proposalTotals(body.products);

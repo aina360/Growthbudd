@@ -28,6 +28,13 @@ import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
 import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
 import { PublicProposalApproval } from "@/components/public/PublicProposalApproval";
 import { loadProposalAppetite } from "@/lib/proposals/appetite";
+import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
+import { allocationAfter } from "@/lib/proposals/allocation";
+import { goalEffect } from "@/lib/proposals/goal-effect";
+import { factsText, taxText } from "@/lib/proposals/tax-text";
+import { nfoText } from "@/lib/mf/nfo-core";
+import { acceptOtpEmail } from "@/lib/proposals/accept-otp";
+import { maskEmail } from "@/lib/public-otp";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +59,7 @@ export default async function PublicProposalApprovalPage({
     return <ErrorScreen message="This link is not a proposal approval form." />;
   }
 
-  const { tenant, proposal, appetite } = await withSystem(async (tx) => {
+  const { tenant, proposal, appetite, snap, otpTo } = await withSystem(async (tx) => {
     const [t] = await tx.select().from(tenants).where(eq(tenants.id, info.tenantId));
     const [p] = await tx.select().from(proposals).where(eq(proposals.id, info.subjectId));
     const appetite = p
@@ -60,7 +67,14 @@ export default async function PublicProposalApprovalPage({
           investorId: p.investorId, familyId: (p as any).familyId ?? null, leadId: p.leadId, products: p.products,
         })
       : { profile: null, above: [] };
-    return { tenant: t, proposal: p, appetite };
+    // Today's mix vs after this proposal, and the goals it moves — only while
+    // it is still a proposal (after the client acts, "today" includes it).
+    const open = !!p && ["sent", "viewed", "ready", "changes_requested"].includes(String(p.status));
+    const snap = open && p
+      ? await loadProposalSnapshot(tx, info.tenantId, { investorId: p.investorId, familyId: (p as any).familyId ?? null, leadId: p.leadId }).catch(() => null)
+      : null;
+    const otpEmail = open && p ? await acceptOtpEmail(tx, info.tenantId, p) : null;
+    return { tenant: t, proposal: p, appetite, snap, otpTo: otpEmail ? maskEmail(otpEmail) : null };
   });
   const beyond = new Set(appetite.above.map((a) => a.index));
 
@@ -113,9 +127,16 @@ export default async function PublicProposalApprovalPage({
               amc: (it?.amcName ?? it?.insurer ?? it?.manager ?? it?.company ?? null) as string | null,
               beyond: beyond.has(i),
               returns: returnsLine(it),
+              extra: extraLines(it),
             })),
+            allocation: allocationAfter(snap?.holdings?.allocation, products, snap?.holdings?.schemes),
+            goals: (snap?.goals ?? []).flatMap((g) => {
+              const e = goalEffect(g, products);
+              return e ? [`${g.name}: on track for ${e.beforePct}% of the target today, ${e.afterPct}% with this proposal.`] : [];
+            }),
           }}
           acceptanceText={PROPOSAL_ACCEPTANCE_TEXT}
+          otpTo={otpTo}
         />
       </main>
 
@@ -129,9 +150,21 @@ export default async function PublicProposalApprovalPage({
   );
 }
 
+/** A scheme's expense ratio / benchmark, a switch's or redemption's tax. */
+function extraLines(it: any): string[] {
+  if (it?.kind !== "mf") return [];
+  const leaving = it.recommendationType === "switch" || it.recommendationType === "redeem";
+  return [leaving ? taxText(it.taxEstimate) : factsText(it.schemeFacts), leaving ? null : nfoText(it.nfo)].filter((x): x is string => !!x);
+}
+
 /** The scheme's past returns as frozen on the proposal, for the client's page. */
 function returnsLine(it: any): string | null {
   if (it?.kind !== "mf") return null;
+  if (it.recommendationType === "switch") {
+    const tt = performanceText(it.toPerformance);
+    if (!tt) return null;
+    return it.toPerformance.withheld ? tt : `${it.toSchemeName}: past returns ${tt} (NAV as on ${formatDate(it.toPerformance.asOf)})`;
+  }
   const t = performanceText(it.performance);
   if (!t) return null;
   if (it.performance.withheld) return t;

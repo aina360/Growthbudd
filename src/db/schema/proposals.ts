@@ -168,7 +168,27 @@ export type ProposalExecution = {
 };
 
 /** How an MF recommendation is to be invested — the old worksheet's four kinds. */
-export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp";
+/** switch / redeem act on a scheme the client already holds. */
+export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp" | "switch" | "redeem";
+export type FirmVerdict = "pass" | "watch" | "reject";
+/** Facts the firm recorded on its Scheme Master (Evaluate), stamped by the server. */
+export type SchemeFacts = { expenseRatioPct?: number | null; benchmark?: string | null; asOf?: string | null };
+/** Tax on the gain a switch / redemption would realise (FIFO over the client's
+ *  own lots, at today's NAV) — an estimate, stamped by the server. */
+export type TaxEstimate = {
+  asOf: string;
+  /** The rupee amount the estimate covers. */
+  amount: number;
+  gain: number;
+  ltGain: number;
+  stGain: number;
+  /** Equity-taxed (12.5% LTCG over ₹1.25 L a year, 20% STCG) vs slab. */
+  equity: boolean;
+  /** Share of the amount bought within the last year. */
+  shortTermPct: number;
+  /** Lots with no NAV on record — the estimate leaves them out. */
+  incomplete: boolean;
+};
 export type NewProposal = typeof proposals.$inferInsert;
 
 /**
@@ -201,6 +221,8 @@ export type ProposalLineItem =
       // STP — transfers FROM schemeName TO toSchemeName
       toSchemeName?: string;
       toSchemeCode?: string;
+      /** STP / switch: the target scheme's category (its asset class). */
+      toCategory?: string;
       monthlyTransfer?: number;
       numInstallments?: number;
       /** Why the RM kept a scheme above the client's risk band. */
@@ -209,8 +231,25 @@ export type ProposalLineItem =
       /** Past returns, filled by the SERVER on save and send (never from the
        *  browser) and frozen with the proposal — lib/mf/scheme-performance. */
       performance?: SchemePerformance;
-      /** STP: the target scheme's past returns. */
+      /** STP / switch: the target scheme's past returns. */
       toPerformance?: SchemePerformance;
+      /** The client's goal (goals.id) this line works towards; `goal` keeps its name. */
+      goalId?: string;
+      // SWITCH / REDEEM — out of a scheme the client holds (schemeName /
+      // schemeCode); a switch goes into toSchemeName / toSchemeCode.
+      folioNumber?: string;
+      /** ₹ to switch / redeem; ignored when allUnits. */
+      amount?: number;
+      allUnits?: boolean;
+      /** Why a scheme the firm rated Reject is still recommended. */
+      verdictReason?: string;
+      /** A new fund offer (no scheme code or NAV yet) — lib/mf/nfo-core. */
+      nfo?: import("@/lib/mf/nfo-core").NfoInfo | null;
+      // ── Server-filled too (stripped from what the browser sends) ──
+      firmVerdict?: FirmVerdict;
+      toFirmVerdict?: FirmVerdict;
+      schemeFacts?: SchemeFacts;
+      taxEstimate?: TaxEstimate;
     }
   | {
       kind: "insurance";

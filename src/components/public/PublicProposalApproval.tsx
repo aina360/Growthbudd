@@ -21,6 +21,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ExternalLink, FileSignature, Loader2, MessageSquareText, Clock } from "lucide-react";
 import { buttonClass } from "@/components/ui/button-class";
+import { AllocationBars } from "@/components/proposals/AllocationBars";
+import type { AllocationView } from "@/lib/proposals/allocation";
 
 type Item = {
   name: string;
@@ -33,6 +35,8 @@ type Item = {
   beyond?: boolean;
   /** "Past returns 1Y 12.4% · 3Y 15.0% (NAV as on 16 Dec 2026)", or null. */
   returns?: string | null;
+  /** Expense ratio / benchmark, a switch's or redemption's tax estimate. */
+  extra?: string[];
 };
 
 type ProposalView = {
@@ -49,6 +53,10 @@ type ProposalView = {
   changeRequestNote: string | null;
   pdfUrl: string;
   items: Item[];
+  /** The client's asset mix today vs after the proposal, while it is open. */
+  allocation?: AllocationView | null;
+  /** "Child's education: 48% → 81% of the target", per linked goal. */
+  goals?: string[];
 };
 
 type Outcome =
@@ -62,6 +70,7 @@ export function PublicProposalApproval({
   riskProfile = null,
   proposal,
   acceptanceText,
+  otpTo = null,
 }: {
   tokenId: string;
   /** The link has already been used — show what happened, no form. */
@@ -72,6 +81,8 @@ export function PublicProposalApproval({
   riskProfile?: string | null;
   proposal: ProposalView;
   acceptanceText: string;
+  /** Masked email the acceptance code goes to, when the firm asks for one. */
+  otpTo?: string | null;
 }) {
   const all = useMemo(() => proposal.items.map((_, i) => i), [proposal.items]);
   const [picked, setPicked] = useState<Set<number>>(() => new Set(all));
@@ -82,6 +93,28 @@ export function PublicProposalApproval({
   const [asking, setAsking] = useState(intent === "modify");
   const [note, setNote] = useState("");
   const [riskAck, setRiskAck] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
+
+  async function sendCode() {
+    setOtpBusy(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/public/proposals/otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tokenId }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error ?? `Something went wrong (${r.status})`);
+      setOtpSent(true);
+    } catch (e: any) {
+      setError(e?.message ?? "Could not send the code. Please try again.");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
   const acceptRef = useRef<HTMLElement>(null);
 
   // Taken schemes beyond the client's risk appetite — accepting them needs the tick.
@@ -133,6 +166,7 @@ export function PublicProposalApproval({
       return setError("Tick at least one recommendation, or use “Ask for a change”.");
     }
     if (needsAck && !riskAck) return setError("Please confirm you understand the risk, or untick those schemes.");
+    if (otpTo && !/^\d{6}$/.test(otp.trim())) return setError("Enter the 6-digit code we emailed you.");
     setBusy("accept");
     setError(null);
     try {
@@ -140,7 +174,11 @@ export function PublicProposalApproval({
       const r = await fetch("/api/public/proposals/accept", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ tokenId, signatureName: signature.trim(), acceptedItems, riskAcknowledged: needsAck ? riskAck : undefined }),
+        body: JSON.stringify({
+          tokenId, signatureName: signature.trim(), acceptedItems,
+          riskAcknowledged: needsAck ? riskAck : undefined,
+          otp: otpTo ? otp.trim() : undefined,
+        }),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data?.error ?? `Something went wrong (${r.status})`);
@@ -227,6 +265,23 @@ export function PublicProposalApproval({
             </ul>
           </section>
 
+          {(proposal.allocation || (proposal.goals?.length ?? 0) > 0) && (
+            <section className="bg-white rounded-xl shadow p-5 sm:p-6 space-y-4">
+              {proposal.allocation && (
+                <div>
+                  <h2 className="text-base font-semibold mb-3">Your investments by asset class</h2>
+                  <AllocationBars view={proposal.allocation} afterLabel="With this proposal" />
+                </div>
+              )}
+              {(proposal.goals?.length ?? 0) > 0 && (
+                <div className="space-y-1 text-sm">
+                  <h2 className="text-base font-semibold mb-1">Your goals</h2>
+                  {proposal.goals!.map((g) => <p key={g}>{g}</p>)}
+                </div>
+              )}
+            </section>
+          )}
+
           <section ref={acceptRef} className="bg-white rounded-xl shadow p-5 sm:p-6 space-y-4 scroll-mt-4">
             <h2 className="text-base font-semibold flex items-center gap-2">
               <FileSignature className="size-4 text-brand-cyan" /> Your acceptance
@@ -258,12 +313,40 @@ export function PublicProposalApproval({
               </div>
             </label>
 
+            {otpTo && (
+              <div className="rounded-lg border p-3 space-y-2">
+                <div className="text-xs font-semibold">Confirm with a code</div>
+                {!otpSent ? (
+                  <button type="button" onClick={sendCode} disabled={otpBusy} className={buttonClass("secondary", "md", "gap-2")}>
+                    {otpBusy && <Loader2 className="size-4 animate-spin" />} Email a code to {otpTo}
+                  </button>
+                ) : (
+                  <>
+                    <input
+                      id="proposal-otp"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="6-digit code"
+                      aria-label="Code from the email"
+                      className="w-40 border rounded-lg px-3 py-2 text-sm tracking-widest tabular-nums"
+                    />
+                    <div className="text-2xs text-muted-foreground">
+                      Sent to {otpTo}.{" "}
+                      <button type="button" onClick={sendCode} disabled={otpBusy} className="underline">Send again</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {error && <div className="text-xs text-rose-700 bg-rose-50 rounded-md p-2">{error}</div>}
 
             <div className="grid gap-2">
               <button
                 onClick={accept}
-                disabled={busy !== null || !signature.trim() || (proposal.items.length > 0 && picked.size === 0) || (needsAck && !riskAck)}
+                disabled={busy !== null || !signature.trim() || (proposal.items.length > 0 && picked.size === 0) || (needsAck && !riskAck) || (!!otpTo && otp.trim().length !== 6)}
                 className={buttonClass("primary", "lg", "w-full gap-2")}
               >
                 {busy === "accept" ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
@@ -352,6 +435,9 @@ function ItemLine({ item, muted }: { item: Item; muted?: boolean }) {
           {item.returns && (
             <div className="text-2xs text-muted-foreground mt-0.5 tabular-nums">{item.returns}</div>
           )}
+          {item.extra?.map((x) => (
+            <div key={x} className="text-2xs text-muted-foreground mt-0.5 tabular-nums">{x}</div>
+          ))}
           {item.beyond && (
             <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-2xs font-medium text-amber-800">
               <AlertTriangle className="size-3" /> Beyond your risk appetite

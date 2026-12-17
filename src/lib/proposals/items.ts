@@ -9,6 +9,10 @@
 
 import type { ProposalLineItem, RecommendationType } from "@/db/schema/proposals";
 
+export const RT_LABEL: Record<RecommendationType, string> = {
+  sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP", switch: "Switch", redeem: "Redeem",
+};
+
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (v: unknown): number | null => {
   const n = typeof v === "string" ? Number(v) : (v as number);
@@ -26,15 +30,15 @@ export function itemName(item: ProposalLineItem | any): string {
 export function recommendationType(item: ProposalLineItem | any): RecommendationType | null {
   if (item?.kind !== "mf") return null;
   const t = item.recommendationType as RecommendationType | undefined;
-  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp") return t;
+  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp" || t === "switch" || t === "redeem") return t;
   // Older lines carry no type: a lumpsum with no monthly amount is a lumpsum.
   return num(item.lumpsum) && !num(item.monthlyAmount) ? "lumpsum" : "sip";
 }
 
-/** Short badge text: SIP / Lumpsum / SWP / STP / Insurance / PMS / AIF / Other. */
+/** Short badge text: SIP / Lumpsum / SWP / STP / Switch / Redeem / Insurance / PMS / AIF / Other. */
 export function itemKindLabel(item: ProposalLineItem | any): string {
   const rt = recommendationType(item);
-  if (rt) return { sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP" }[rt];
+  if (rt) return RT_LABEL[rt];
   return { insurance: "Insurance", pms: "PMS", aif: "AIF", other: "Other" }[item?.kind as string] ?? "Other";
 }
 
@@ -78,8 +82,22 @@ export function itemOneTime(item: ProposalLineItem | any): number | null {
   return null;
 }
 
-/** Money moved between schemes (STP), or null. */
+/** The rupees a switch / redemption acts on: the amount, or for "all units"
+ *  the value the server estimated (null when not known). */
+export function itemExitAmount(item: ProposalLineItem | any): number | null {
+  const rt = recommendationType(item);
+  if (rt !== "switch" && rt !== "redeem") return null;
+  return item.allUnits ? num(item.taxEstimate?.amount) : num(item.amount);
+}
+
+/** Money taken out (a redemption), or null. */
+export function itemRedemption(item: ProposalLineItem | any): number | null {
+  return recommendationType(item) === "redeem" ? itemExitAmount(item) : null;
+}
+
+/** Money moved between schemes (STP, switch), or null. */
 export function itemTransfers(item: ProposalLineItem | any): number | null {
+  if (recommendationType(item) === "switch") return itemExitAmount(item);
   if (recommendationType(item) !== "stp") return null;
   const m = num(item.monthlyTransfer), n = num(item.numInstallments);
   return m && n ? m * n : m;
@@ -102,6 +120,11 @@ export function itemAmountText(item: ProposalLineItem | any): string {
     const m = num(item.monthlyTransfer);
     return m ? `${inr(m)}${num(item.numInstallments) ? ` × ${item.numInstallments}` : "/mo"} into ${item.toSchemeName ?? "the target scheme"}` : "—";
   }
+  if (rt === "switch" || rt === "redeem") {
+    const a = item.allUnits ? "All units" : num(item.amount) ? inr(item.amount) : null;
+    if (!a) return "—";
+    return rt === "switch" ? `${a} into ${item.toSchemeName || "the new scheme"}` : `${a} out`;
+  }
   if (item?.kind === "insurance") {
     const sa = num(item.sumAssured), pr = num(item.annualPremium);
     return [sa ? `${inr(sa)} cover` : null, pr ? `${inr(pr)}/yr premium` : null].filter(Boolean).join(" · ") || "—";
@@ -118,14 +141,15 @@ export function itemRiskLabel(item: ProposalLineItem | any): string | null {
 }
 
 /** Totals across a set of lines — what the builder footer and pipeline show. */
-export function totals(items: Array<ProposalLineItem | any>): { monthly: number; oneTime: number; transfers: number } {
-  let monthly = 0, oneTime = 0, transfers = 0;
+export function totals(items: Array<ProposalLineItem | any>): { monthly: number; oneTime: number; transfers: number; redemptions: number } {
+  let monthly = 0, oneTime = 0, transfers = 0, redemptions = 0;
   for (const it of items) {
     monthly += itemMonthly(it) ?? 0;
     oneTime += itemOneTime(it) ?? 0;
     transfers += itemTransfers(it) ?? 0;
+    redemptions += itemRedemption(it) ?? 0;
   }
-  return { monthly, oneTime, transfers };
+  return { monthly, oneTime, transfers, redemptions };
 }
 
 /** One rupee figure for "how big is this proposal": a year of SIP + one-time money. */

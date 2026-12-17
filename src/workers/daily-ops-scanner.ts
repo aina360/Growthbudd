@@ -56,6 +56,7 @@ import { refreshActiveSipAmount } from "@/lib/metrics/sip";
 import { recomputeAllFamilyHealth } from "@/lib/families/health-persist";
 import { recomputeAllGoals } from "@/lib/goal-planning/recompute";
 import { matchProposalExecutions } from "@/lib/proposals/execution";
+import { remindExpiringProposals } from "@/lib/proposals/expiry-reminder";
 import { checkRtaFeedHealth } from "@/lib/rta/feed-health";
 import { waitForAumRefresh } from "./aum-refresh";
 import { matchBookedBusiness } from "@/lib/business/rta-match";
@@ -701,6 +702,14 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
         }
       } catch (e) {
         console.warn(`[daily-ops] tenant ${tenantId}: proposal execution matching failed:`, (e as Error)?.message);
+      }
+
+      // ── Proposals about to lapse unanswered: tell the owner once ──────
+      try {
+        const n = await tx.transaction((sp) => remindExpiringProposals(sp, tenantId));
+        if (n > 0) console.log(`[daily-ops] tenant ${tenantId}: ${n} proposal expiry reminder(s)`);
+      } catch (e) {
+        console.warn(`[daily-ops] tenant ${tenantId}: proposal expiry reminders failed:`, (e as Error)?.message);
       }
 
       // ── RTA feed health: has this firm's registrar data stopped? ───────

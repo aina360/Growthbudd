@@ -17,6 +17,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, eventsOutbox } from "@/db/schema";
 import { fillMissingPerformance, withSchemePerformance } from "@/lib/mf/scheme-performance";
+import { prepareProducts } from "@/lib/proposals/prepare";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
 import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
@@ -139,6 +140,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (patch.products) {
         // A scheme whose returns could not be fetched keeps the stored ones.
         patch.products = fillMissingPerformance(patch.products, before.products);
+        const prepared = await prepareProducts(tx, session.tenantId, patch.products, { investorId: before.investorId });
+        if (prepared.errors.length) {
+          throw Object.assign(new Error(prepared.errors.join(" ")), { status: 400, issues: prepared.errors });
+        }
+        patch.products = prepared.products;
         const totals = proposalTotals(patch.products);
         patch.totalInvestment = totals.totalInvestment != null ? String(totals.totalInvestment) : null;
         patch.expectedCorpus = totals.expectedCorpus != null ? String(totals.expectedCorpus) : null;

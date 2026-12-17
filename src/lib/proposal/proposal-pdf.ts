@@ -38,9 +38,12 @@
 import { PDFDocument, rgb, setCharacterSpacing, type PDFFont, type PDFPage, type PDFImage, type RGB } from "pdf-lib";
 import { embedPdfFonts, pdfSanitize } from "@/lib/pdf/fonts";
 import { MANDATORY_RISK_DISCLAIMER } from "@/lib/comms/compliance";
-import { itemMonthly, itemOneTime, itemRiskLabel, recommendationType } from "@/lib/proposals/items";
+import { itemExitAmount, itemKindLabel, itemMonthly, itemOneTime, itemRiskLabel, recommendationType } from "@/lib/proposals/items";
 import { formatPhone } from "@/lib/utils";
 import { sipText, type SchemePerformance } from "@/lib/mf/scheme-performance-core";
+import { ALLOC_LABEL, ALLOC_ORDER, sharePct, type AllocationView } from "@/lib/proposals/allocation";
+import { factsText, taxText } from "@/lib/proposals/tax-text";
+import { nfoText } from "@/lib/mf/nfo-core";
 
 export type ProposalBrand = {
   displayName?: string | null;
@@ -114,8 +117,9 @@ const KIND_TITLE: Record<string, string> = {
   other: "Other investments",
   "mf:sip": "Mutual funds: SIP", "mf:lumpsum": "Mutual funds: Lumpsum",
   "mf:swp": "Mutual funds: Systematic Withdrawal Plan (SWP)", "mf:stp": "Mutual funds: Systematic Transfer Plan (STP)",
+  "mf:switch": "Mutual funds: Switch", "mf:redeem": "Mutual funds: Redemption",
 };
-const KIND_ORDER = ["mf:sip", "mf:lumpsum", "mf:stp", "mf:swp", "pms", "aif", "insurance", "other"];
+const KIND_ORDER = ["mf:sip", "mf:lumpsum", "mf:stp", "mf:switch", "mf:redeem", "mf:swp", "pms", "aif", "insurance", "other"];
 
 const TAGLINE = "AMFI Registered Mutual Fund Distributor";
 const ACKNOWLEDGEMENT =
@@ -198,6 +202,19 @@ function colsFor(kind: string): Col[] {
       { h: "Withdrawal / month", w: 0.2, align: "r", get: (it) => amt(it.monthlyWithdrawal), sum: (it) => n(it.monthlyWithdrawal) },
       { h: "Period", w: 0.2, align: "r", get: (it) => (n(it.swpPeriodMonths) ? `${it.swpPeriodMonths} months` : "-") },
     ];
+  if (kind === "mf:switch")
+    return [
+      { h: "From scheme", w: 0.34, get: (it) => it.schemeName ?? "-" },
+      { h: "Folio", w: 0.12, optional: true, get: (it) => (it.folioNumber ? String(it.folioNumber) : "-") },
+      { h: "Into scheme", w: 0.34, get: (it) => it.toSchemeName ?? "-" },
+      { h: "Amount", w: 0.2, align: "r", get: (it) => exitText(it), sum: (it) => itemExitAmount(it) },
+    ];
+  if (kind === "mf:redeem")
+    return [
+      { h: "Scheme", w: 0.56, get: (it) => it.schemeName ?? "-" },
+      { h: "Folio", w: 0.2, optional: true, get: (it) => (it.folioNumber ? String(it.folioNumber) : "-") },
+      { h: "Amount", w: 0.24, align: "r", get: (it) => exitText(it), sum: (it) => itemExitAmount(it) },
+    ];
   if (kind === "mf:stp")
     return [
       { h: "From scheme", w: 0.3, get: (it) => it.schemeName ?? "-" },
@@ -219,6 +236,15 @@ function colsFor(kind: string): Col[] {
   ];
 }
 
+/** A switch / redemption's amount: the rupees, or "All units". */
+function exitText(it: any): string {
+  if (it.allUnits) {
+    const v = itemExitAmount(it);
+    return v ? `All units (~${amt(v)})` : "All units";
+  }
+  return amt(it.amount);
+}
+
 /** Which table a line belongs in: its kind, with MF split by investment type. */
 function groupKey(it: any): string {
   const kind = it?.kind ?? "mf";
@@ -234,6 +260,8 @@ function subParts(it: any): string[] {
       it.category,
       risk ? `Risk-o-meter: ${risk}` : null,
       it.planType === "direct" ? "Direct plan" : it.planType === "regular" ? "Regular plan" : null,
+      recommendationType(it) === "switch" || recommendationType(it) === "redeem" ? null : factsText(it.schemeFacts),
+      recommendationType(it) === "switch" || recommendationType(it) === "redeem" ? null : nfoText(it.nfo),
     ].filter(Boolean).map((s) => clean(String(s)));
   }
   if (it?.kind === "aif" && it.category) return [`Category ${String(it.category).replace(/^cat/i, "")} AIF`];
@@ -269,6 +297,10 @@ export async function renderProposalPdf(args: {
   brand: ProposalBrand;
   preparedBy?: ProposalPreparer | null;
   client?: ProposalClient | null;
+  /** Today's asset mix vs after (lib/proposal/pdf-context). */
+  allocation?: AllocationView | null;
+  /** One sentence per goal this proposal moves. */
+  goals?: string[];
   generatedAt?: string;
 }): Promise<Buffer> {
   const { proposal: p, brand } = args;
@@ -674,7 +706,8 @@ export async function renderProposalPdf(args: {
       const pairs: Array<[unknown, SchemePerformance | undefined, string | null]> = [
         [it.schemeName, it.performance, rt === "sip" ? sipText(it.performance, n(it.monthlyAmount), CUR) : null],
       ];
-      if (rt === "stp") pairs.push([it.toSchemeName, it.toPerformance, null]);
+      if (rt === "switch" || rt === "redeem") pairs.length = 0; // money leaving: its scheme's returns are not the point
+      if (rt === "stp" || rt === "switch") pairs.push([it.toSchemeName, it.toPerformance, null]);
       for (const [name, perf, sip] of pairs) {
         if (!perf?.schemeCode || seen.has(perf.schemeCode)) continue;
         seen.add(perf.schemeCode);
@@ -734,6 +767,40 @@ export async function renderProposalPdf(args: {
     }
   }
 
+  // ── Asset mix today vs after, and the goals it moves ──
+  if (args.allocation || (args.goals?.length ?? 0) > 0) {
+    const a = args.allocation;
+    const rows = a ? ALLOC_ORDER.filter((k) => a.before[k] > 0 || a.after[k] > 0) : [];
+    sectionTitle(a ? "Your asset mix" : "Your goals", 40 + rows.length * 16);
+    if (a && rows.length) {
+      // Right edges of the two columns; the second heading is ~95pt wide.
+      const xs = [M + usable - 150, M + usable];
+      label("TODAY", xs[0] - labelWidth("TODAY"), cur.y);
+      label("WITH THIS PROPOSAL", xs[1] - labelWidth("WITH THIS PROPOSAL"), cur.y);
+      label("ASSET CLASS", M, cur.y);
+      hairline(cur.y - 6, M, M + usable, RULE, 0.9);
+      cur.y -= 6;
+      for (const k of rows) {
+        ensure(16);
+        const y0 = cur.y - 12;
+        text(ALLOC_LABEL[k], M, y0, 8.6, helv, INK);
+        const b = `${sharePct(a.before[k], a.beforeTotal)}%`, af = `${sharePct(a.after[k], a.afterTotal)}%`;
+        text(b, xs[0] - helv.widthOfTextAtSize(b, 8.8), y0, 8.8, helv, BODY);
+        text(af, xs[1] - bold.widthOfTextAtSize(af, 8.8), y0, 8.8, bold, INK);
+        hairline(cur.y - 17, M, M + usable, LINE, 0.6);
+        cur.y -= 17;
+      }
+      cur.y -= 10;
+      para(
+        "With this proposal: after the one-time investments, switches and redemptions and the first year of SIPs and STPs. Market movement is ignored.",
+        { size: 7.2, color: BODY, lh: 9.9 },
+      );
+      cur.y -= 8;
+    }
+    for (const g of args.goals ?? []) bullet(g);
+    cur.y -= 10;
+  }
+
   // ── Assumptions and suitability ──
   {
     const hasIllus = products.some((it) => illustrativeOf(it));
@@ -746,6 +813,10 @@ export async function renderProposalPdf(args: {
         "* Illustrative values are calculated at the assumed annual rate of return shown against each recommendation, over the period stated. They do not account for taxes or exit loads.",
         "Assumed returns are not guaranteed and are not an indication of any scheme's future performance. Mutual funds do not offer assured returns; the actual value of your investment may be higher or lower.",
       );
+    }
+    for (const it of products) {
+      const t = recommendationType(it) === "switch" || recommendationType(it) === "redeem" ? taxText(it.taxEstimate, CUR) : null;
+      if (t) notes.push(clean(`${itemKindLabel(it)} out of ${it.schemeName ?? "a scheme"}: ${t}`));
     }
     if (p.suitabilityNote && p.suitabilityNote.trim()) notes.push(`Suitability: ${clean(p.suitabilityNote)}`);
     notes.push(...reasons);

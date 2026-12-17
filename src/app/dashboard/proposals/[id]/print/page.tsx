@@ -22,6 +22,8 @@ import { ProposalPrintHelper } from "@/components/proposals/ProposalPrintHelper"
 import { fvLumpAnnual } from "@/lib/proposals/projections";
 import { fvSip } from "@/lib/goal-planning/calc";
 import { realEmail } from "@/lib/auth/username-login";
+import { itemAmountText } from "@/lib/proposals/items";
+import { taxText } from "@/lib/proposals/tax-text";
 
 export const dynamic = "force-dynamic";
 
@@ -349,6 +351,42 @@ export default async function ProposalPrintPage({
                 </div>
               )}
             </>
+          );
+        })()}
+
+        {/* Switches and redemptions — money leaving a holding */}
+        {(() => {
+          const exits = (grouped["mf"] ?? []).filter((it: any) => it.recommendationType === "switch" || it.recommendationType === "redeem");
+          if (!exits.length) return null;
+          return (
+            <div className="pp-section" style={{ marginTop: 28 }}>
+              <div className="pp-h2">Switches and redemptions</div>
+              <table className="pp-table" style={{ marginTop: 8 }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "34%" }}>From scheme</th>
+                    <th>Action</th>
+                    <th style={{ textAlign: "right" }}>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {exits.map((it: any, i: number) => (
+                    <tr key={i}>
+                      <td>
+                        {it.schemeName ?? "—"}
+                        {it.folioNumber ? <div style={{ fontSize: 11, color: "#64748b" }}>Folio {it.folioNumber}</div> : null}
+                      </td>
+                      <td>{it.recommendationType === "switch" ? `Switch into ${it.toSchemeName ?? "—"}` : "Redeem"}</td>
+                      <td style={{ textAlign: "right" }}>{itemAmountText(it)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {exits.map((it: any, i: number) => {
+                const t = taxText(it.taxEstimate);
+                return t ? <p key={i} style={{ fontSize: 11, color: "#475569", marginTop: 6 }}>{it.schemeName}: {t}</p> : null;
+              })}
+            </div>
           );
         })()}
 

@@ -50,6 +50,7 @@ import {
 } from "@/lib/proposals/journey";
 import { loadProposalAppetite } from "@/lib/proposals/appetite";
 import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
+import { acceptOtpEmail, verifyAcceptOtp } from "@/lib/proposals/accept-otp";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -110,6 +111,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Step 1a: the acceptance code, when the firm asks for one (Settings →
+    // Proposals). Checked BEFORE the claim, so a wrong code leaves the link open.
+    const otp = await withTenant(tenantIdForCheck, async (tx) => {
+      const dest = await acceptOtpEmail(tx, tenantIdForCheck, link.proposal);
+      if (!dest) return { ok: true as const, email: null };
+      const code = String(body.otp ?? "").trim();
+      if (!code) return { ok: false as const, error: "Enter the code we emailed you to confirm.", needed: true };
+      return verifyAcceptOtp(tx, tenantIdForCheck, link.token.id, code);
+    });
+    if (!otp.ok) {
+      return NextResponse.json({ error: otp.error, otpRequired: true }, { status: 400 });
+    }
+
     // Step 1b: atomically CLAIM the single-use token before doing any work, so
     // two concurrent accepts can't both record an approval + double-fire the
     // downstream onboarding. The loser aborts.
@@ -148,6 +162,7 @@ export async function POST(req: NextRequest) {
             acceptedNames,
             totalItems: products.length,
             partial,
+            ...(otp.email ? { otpVerifiedEmail: otp.email } : {}),
             ...(beyondTaken.length
               ? { riskProfile: appetite.profile, beyondAppetite: beyondTaken.map((a) => `${a.name} (${a.risk})`), riskAcknowledged: true }
               : {}),

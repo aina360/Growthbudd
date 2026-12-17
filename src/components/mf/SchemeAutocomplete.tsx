@@ -23,6 +23,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Search, Loader2, Check } from "lucide-react";
+import { nfoDay, type NfoInfo } from "@/lib/mf/nfo-core";
+
+const VERDICT_LABEL = { pass: "Firm: Pass", watch: "Firm: Watch", reject: "Firm: Reject" } as const;
 
 export type SchemeRisk = { band: number; label: string; tone: string };
 export type SchemePick = {
@@ -37,6 +40,12 @@ export type SchemePick = {
   risk?: SchemeRisk | null;
   /** Regular / Direct — the Scheme Master's Plan, else from the scheme name. */
   plan?: "regular" | "direct" | null;
+  /** The firm's own review of the scheme (Scheme Master → Evaluate), when done. */
+  verdict?: "pass" | "watch" | "reject" | null;
+  /** On the firm's shortlist. */
+  shortlisted?: boolean;
+  /** A new fund offer open on AMFI — no scheme code or NAV yet (`nfo` prop). */
+  nfo?: NfoInfo | null;
 };
 
 export function SchemeAutocomplete({
@@ -54,6 +63,7 @@ export function SchemeAutocomplete({
   id,
   "aria-describedby": describedBy,
   floating = false,
+  nfo = false,
 }: {
   onSelect: (s: SchemePick) => void;
   /** Fires on every keystroke — only meaningful with `allowFreeText`. */
@@ -69,6 +79,8 @@ export function SchemeAutocomplete({
   source?: "master" | "universe";
   /** "regular" lists Regular plans only — what a proposal may recommend. */
   plan?: "regular";
+  /** Also list the new fund offers open on AMFI today (proposals). */
+  nfo?: boolean;
   allowFreeText?: boolean;
   id?: string;
   "aria-describedby"?: string;
@@ -139,6 +151,7 @@ export function SchemeAutocomplete({
         const p = new URLSearchParams({ q: query, limit: "20", source });
         if (amc && source === "master") p.set("amc", amc);
         if (plan) p.set("plan", plan);
+        if (nfo) p.set("nfo", "1");
         const res = await fetch(`/api/mf/schemes?${p}`);
         const j = await res.json().catch(() => ({}));
         if (id === reqId.current) {
@@ -151,7 +164,7 @@ export function SchemeAutocomplete({
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [q, amc, source, plan, open, picked]);
+  }, [q, amc, source, plan, nfo, open, picked]);
 
   function pick(s: SchemePick) {
     onSelect(s);
@@ -258,6 +271,21 @@ export function SchemeAutocomplete({
                   {s.risk && (
                     <span className={`shrink-0 chip text-2xs leading-none px-1.5 py-0.5 border ${s.risk.tone}`} title={`Risk: ${s.risk.label}`}>
                       {s.risk.label}
+                    </span>
+                  )}
+                  {s.nfo && (
+                    <span className="shrink-0 chip text-2xs leading-none px-1.5 py-0.5 bg-primary/10 text-primary" title="New fund offer on AMFI">
+                      NFO{s.nfo.closesOn ? ` · closes ${nfoDay(s.nfo.closesOn)}` : ""}
+                    </span>
+                  )}
+                  {s.verdict && (
+                    <span
+                      className={`shrink-0 chip text-2xs leading-none px-1.5 py-0.5 ${
+                        s.verdict === "reject" ? "bg-destructive/10 text-destructive" : s.verdict === "watch" ? "bg-warning/10 text-warning" : "bg-success/10 text-success"
+                      }`}
+                      title="The firm's own review (Scheme Master → Evaluate)"
+                    >
+                      {VERDICT_LABEL[s.verdict]}
                     </span>
                   )}
                 </div>

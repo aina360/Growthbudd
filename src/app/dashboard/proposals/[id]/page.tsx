@@ -32,6 +32,11 @@ import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { ProposalTimeline } from "@/components/proposals/ProposalTimeline";
 import { itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
 import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
+import { allocationAfter } from "@/lib/proposals/allocation";
+import { goalEffect } from "@/lib/proposals/goal-effect";
+import { factsText, taxText } from "@/lib/proposals/tax-text";
+import { nfoText } from "@/lib/mf/nfo-core";
+import { AllocationBars } from "@/components/proposals/AllocationBars";
 
 const TYPE_LABEL: Record<string, string> = {
   comprehensive: "Comprehensive",
@@ -102,11 +107,17 @@ export default async function ProposalDetailPage({
       goals: snap?.goals ?? [],
       items: (p.products ?? []) as any[],
     });
-    return { p, inv, versions, suggestedNote, ruleProfile: snap?.risk.ruleProfile ?? null };
+    return { p, inv, versions, suggestedNote, ruleProfile: snap?.risk.ruleProfile ?? null, snap };
   });
   if (!data) notFound();
-  const { p, inv, versions, suggestedNote, ruleProfile } = data;
+  const { p, inv, versions, suggestedNote, ruleProfile, snap } = data;
   const products = (p.products ?? []) as any[];
+  // Today's mix vs after this proposal — while it is still a proposal (once
+  // acted on, "today" already includes it).
+  const alloc = ["accepted", "partially_approved", "executed", "rejected", "superseded"].includes(String(p.status))
+    ? null
+    : allocationAfter(snap?.holdings?.allocation, products, snap?.holdings?.schemes);
+  const goalLines = (snap?.goals ?? []).map((g) => ({ g, e: goalEffect(g, products) })).filter((x) => x.e);
   const accepted = Array.isArray(p.acceptedItems) ? new Set(p.acceptedItems as number[]) : null;
   const latest = versions[versions.length - 1];
   const firstName = String(p.recipientName ?? "").split(" ")[0] || "The client";
@@ -362,6 +373,7 @@ export default async function ProposalDetailPage({
                 </div>
                 <ProductDetails it={it} />
                 {it.kind === "mf" && <PastReturns it={it} />}
+                {it.kind === "mf" && <LineExtras it={it} />}
                 {it.notes && (
                   <p className="mt-2 text-xs text-muted-foreground italic">{it.notes}</p>
                 )}
@@ -373,6 +385,32 @@ export default async function ProposalDetailPage({
           </ul>
         )}
       </div>
+
+      {(alloc && alloc.beforeTotal > 0) || goalLines.length > 0 ? (
+        <div className="card-surface p-5 space-y-4">
+          {alloc && alloc.beforeTotal > 0 && (
+            <div>
+              <h2 className="section-title mb-3">Asset mix</h2>
+              <AllocationBars view={alloc} />
+            </div>
+          )}
+          {goalLines.length > 0 && (
+            <div className="space-y-1 text-sm">
+              <h2 className="section-title mb-2">Goals</h2>
+              {goalLines.map(({ g, e }) => (
+                <p key={g.id}>
+                  <span className="font-medium">{g.name}</span>
+                  <span className="text-muted-foreground"> — on track for </span>
+                  <span className="tabular-nums">{e!.beforePct}%</span>
+                  <span className="text-muted-foreground"> of the target today, </span>
+                  <span className="tabular-nums font-semibold">{e!.afterPct}%</span>
+                  <span className="text-muted-foreground"> with this proposal</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
 
       {p.disclaimer && (
         <div className="card-surface p-5">
@@ -390,6 +428,8 @@ function ProductDetails({ it }: { it: any }) {
     if (it.amcName) kv.push(["AMC", it.amcName]);
     if (it.category) kv.push(["Category", it.category]);
     if (it.recommendationType === "swp" || it.recommendationType === "stp") kv.push([it.recommendationType.toUpperCase(), itemAmountText(it)]);
+    if (it.recommendationType === "switch" || it.recommendationType === "redeem") kv.push([itemKindLabel(it), itemAmountText(it)]);
+    if (it.folioNumber) kv.push(["Folio", String(it.folioNumber)]);
     if (it.corpusRequired) kv.push(["Corpus", formatINR(Number(it.corpusRequired))]);
     if (it.lumpsum) kv.push(["Lumpsum", formatINR(Number(it.lumpsum))]);
     if (it.monthlyAmount) kv.push(["SIP", `${formatINR(Number(it.monthlyAmount))}/mo`]);
@@ -453,7 +493,7 @@ function ProductDetails({ it }: { it: any }) {
 /** The scheme's past returns, as frozen on the proposal (lib/mf/scheme-performance). */
 function PastReturns({ it }: { it: any }) {
   const rows: Array<[string | null, any]> = [[null, it.performance]];
-  if (it.recommendationType === "stp" && it.toPerformance) rows.push([it.toSchemeName ?? "Target scheme", it.toPerformance]);
+  if ((it.recommendationType === "stp" || it.recommendationType === "switch") && it.toPerformance) rows.push([it.toSchemeName ?? "Target scheme", it.toPerformance]);
   const shown = rows.filter(([, p]) => performanceText(p));
   if (!shown.length) return null;
   return (
@@ -480,3 +520,32 @@ function PastReturns({ it }: { it: any }) {
     </div>
   );
 }
+
+/** The firm's review, the scheme's facts and a switch / redemption's tax. */
+function LineExtras({ it }: { it: any }) {
+  const leaving = it.recommendationType === "switch" || it.recommendationType === "redeem";
+  const facts = leaving ? null : factsText(it.schemeFacts);
+  const nfo = leaving ? null : nfoText(it.nfo);
+  const tax = leaving ? taxText(it.taxEstimate) : null;
+  const verdicts = [
+    !leaving && it.firmVerdict ? `${it.schemeName}: ${VERDICT[it.firmVerdict as string]}` : null,
+    it.toFirmVerdict && (it.recommendationType === "stp" || it.recommendationType === "switch") ? `${it.toSchemeName}: ${VERDICT[it.toFirmVerdict as string]}` : null,
+  ].filter(Boolean);
+  if (!facts && !tax && !verdicts.length && !it.verdictReason && !nfo) return null;
+  return (
+    <div className="mt-2 space-y-0.5 text-xs">
+      {nfo && (
+        <p className="text-muted-foreground">
+          {nfo}
+          {it.nfo?.sidUrl && <> · <a href={it.nfo.sidUrl} target="_blank" rel="noreferrer" className="underline">Scheme Information Document</a></>}
+        </p>
+      )}
+      {facts && <p className="text-muted-foreground">{facts}</p>}
+      {tax && <p className="text-muted-foreground tabular-nums">{tax}</p>}
+      {verdicts.length > 0 && <p className="text-muted-foreground">Firm review — {verdicts.join(" · ")}</p>}
+      {it.verdictReason && <p className="text-warning">Recommended despite a Reject: {it.verdictReason}</p>}
+    </div>
+  );
+}
+
+const VERDICT: Record<string, string> = { pass: "Pass", watch: "Watch", reject: "Reject" };

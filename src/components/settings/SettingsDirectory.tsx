@@ -22,7 +22,7 @@ import {
   BellRing,
   Building2, Database, Users, CreditCard, MessageCircle, Mail, Webhook, ShieldCheck, KeyRound, Palette, UserCircle,
   Target, Network, ClipboardCheck, SlidersHorizontal, Search, X, LayoutTemplate, Boxes, Briefcase, Landmark, Zap, Route,
-  ListChecks, Shuffle, MessagesSquare, LayoutDashboard, Gauge, ChevronRight, type LucideIcon,
+  ListChecks, Shuffle, MessagesSquare, LayoutDashboard, Gauge, ChevronRight, FileText, type LucideIcon,
 } from "lucide-react";
 
 type Group =
@@ -58,6 +58,7 @@ const SECTIONS: Section[] = [
   { icon: Database, title: "Dropdown options", desc: "The choices your team picks from — lead sources, service types and more.", href: "/dashboard/settings/masters", group: "Clients & data", keywords: "masters picklist values lead source business entry product type platform" },
   { icon: ClipboardCheck, title: "Onboarding form fields", desc: "Which account-opening and KYC fields are mandatory.", href: "/dashboard/settings/onboarding-fields", group: "Clients & data", keywords: "kyc mandatory required account opening" },
   { icon: ShieldCheck, title: "Risk profile questionnaire", desc: "Questions, scoring and risk-category bands.", href: "/dashboard/settings/risk-profile", group: "Clients & data", keywords: "risk profiling suitability" },
+  { icon: FileText, title: "Proposals", desc: "Return caps, model portfolios and how a client accepts.", href: "/dashboard/settings/proposals", group: "Clients & data", keywords: "proposal expected return cap model portfolio basket reject verdict otp acceptance code" },
   { icon: Boxes, title: "Scheme master", desc: "Every mutual fund scheme the CRM knows.", href: "/dashboard/schemes", group: "Clients & data", keywords: "schemes funds amfi isin nav plan category master" },
   { icon: Briefcase, title: "Agency master", desc: "The insurance agencies you place business through.", href: "/dashboard/agencies", group: "Clients & data", keywords: "agency agencies agent code insurer insurance master" },
   { icon: Landmark, title: "AMC empanelments", desc: "The fund houses your firm is empanelled with.", href: "/dashboard/amc-empanelments", group: "Clients & data", keywords: "amc fund house empanelment arn" },

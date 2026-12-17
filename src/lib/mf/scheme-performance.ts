@@ -48,6 +48,9 @@ export async function getSchemePerformance(code: string, schemeName?: string | n
  *  dropped first. Bounded in time: a slow NAV source never holds up a save
  *  for long; `previous` (what the database holds) fills what could not be
  *  fetched. Call it OUTSIDE a transaction — it goes to the network. */
+const LEAVING = new Set(["switch", "redeem"]);
+const INTO = new Set(["stp", "switch"]);
+
 export async function withSchemePerformance<T extends Record<string, any>>(
   products: T[],
   previous: unknown = [],
@@ -56,8 +59,10 @@ export async function withSchemePerformance<T extends Record<string, any>>(
   const wanted = new Map<string, string | null>();
   for (const it of products) {
     if (it?.kind !== "mf") continue;
-    if (it.schemeCode) wanted.set(String(it.schemeCode), it.schemeName ?? null);
-    if (it.recommendationType === "stp" && it.toSchemeCode) wanted.set(String(it.toSchemeCode), it.toSchemeName ?? null);
+    // A switch / redemption leaves its scheme — the client needs the returns
+    // of where money GOES (an STP's or a switch's target), not where it leaves.
+    if (it.schemeCode && !LEAVING.has(it.recommendationType)) wanted.set(String(it.schemeCode), it.schemeName ?? null);
+    if (INTO.has(it.recommendationType) && it.toSchemeCode) wanted.set(String(it.toSchemeCode), it.toSchemeName ?? null);
   }
   if (!wanted.size) return products.map(strip);
 
@@ -75,9 +80,9 @@ export async function withSchemePerformance<T extends Record<string, any>>(
   const fresh = products.map((it) => {
     if (it?.kind !== "mf") return it;
     const out: Record<string, any> = strip(it);
-    const perf = it.schemeCode ? found.get(String(it.schemeCode)) : undefined;
+    const perf = it.schemeCode && !LEAVING.has(it.recommendationType) ? found.get(String(it.schemeCode)) : undefined;
     if (perf) out.performance = reName(perf, it.schemeName);
-    const toPerf = it.recommendationType === "stp" && it.toSchemeCode ? found.get(String(it.toSchemeCode)) : undefined;
+    const toPerf = INTO.has(it.recommendationType) && it.toSchemeCode ? found.get(String(it.toSchemeCode)) : undefined;
     if (toPerf) out.toPerformance = reName(toPerf, it.toSchemeName);
     return out as T;
   });

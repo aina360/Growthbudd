@@ -76,6 +76,7 @@ export * from "./firm_directors";
 export * from "./suitability_matrix";
 export * from "./portfolio_review_items";
 export * from "./scheme_nav";
+export * from "./nfo_schemes";
 export * from "./mf_schemes";
 export * from "./business_entries";
 export * from "./amfi_circulars";

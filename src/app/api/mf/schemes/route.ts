@@ -1,4 +1,5 @@
 import { handleApiError } from "@/lib/api/error-handler";
+import { indiaToday, type NfoInfo } from "@/lib/mf/nfo-core";
 /**
  * GET /api/mf/schemes?q=<text>&limit=<n>[&amc=<amc code>][&source=master|universe]
  *
@@ -11,6 +12,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  *     the shared AMFI scheme code, so calculators keep their NAV history.
  *     `masterEmpty: true` tells the picker the firm has not synced its master
  *     yet (Scheme Master → Sync from AMFI).
+ *   nfo=1 (with source=master) — also the new fund offers open on AMFI today
+ *     (nfo_schemes, lib/mf/nfo-feed.ts), after the master's rows. An NFO has
+ *     no scheme code yet: it comes back with `nfo` set and code "nfo:<id>".
  *   source=universe — the whole AMFI universe. Only the Scheme Master page uses
  *     it, to ADD a scheme to the master.
  */
@@ -28,10 +32,13 @@ import { FULL_NAMES_FLAG, fullSchemeName, inferPlanOption, planRank, type NavRow
 
 export const dynamic = "force-dynamic";
 
+type NfoRow = NfoInfo & { name: string; amc: string | null; category: string | null };
+
 type Row = {
   code: string; name: string; amc: string | null;
   category: string | null; nav: string | null; nav_date: string | null;
   plan?: string | null; risk_category?: string | null;
+  verdict?: string | null; shortlisted?: boolean | null;
   known?: PlanOption;
 };
 
@@ -68,6 +75,7 @@ export async function GET(req: NextRequest) {
     // distributor is paid on). Direct is the Scheme Master's Plan, else a
     // "Direct" in the AMFI scheme name; a scheme neither marks stays.
     const regularOnly = searchParams.get("plan") === "regular";
+    const withNfo = searchParams.get("nfo") === "1" && source === "master";
     const DIRECT_IN_NAME = String.raw`\mdirect\M`; // Postgres word boundaries
     if (q.length < 2 && !(source === "master" && amc)) return NextResponse.json({ schemes: [] });
     // Every word must appear, in any order: "hdfc flexi" finds "HDFC Flexi Cap Fund".
@@ -114,7 +122,8 @@ export async function GET(req: NextRequest) {
                COALESCE(a.name, s.amc_code) AS amc,
                COALESCE(s.category, m.scheme_category) AS category,
                COALESCE(m.nav, sn.nav)::numeric AS nav, COALESCE(m.nav_date, sn.nav_date) AS nav_date,
-               s.plan, s.risk_category
+               s.plan, s.risk_category,
+               s.evaluation->>'verdict' AS verdict, s.is_shortlisted AS shortlisted
           FROM scheme_master s
           LEFT JOIN amc_master a ON a.tenant_id = s.tenant_id AND a.code = s.amc_code
           LEFT JOIN scheme_nav sn ON sn.scheme_code = s.scheme_code
@@ -129,7 +138,21 @@ export async function GET(req: NextRequest) {
         masterEmpty = n.rows.length === 0;
       }
       const rows = r.rows as Row[];
-      return { rows: fullNames ? (await withFullNames(tx, rows)).filter(shown).slice(0, limit) : rows, masterEmpty };
+      // Open NFOs matching every word (an AMC filter matches its name loosely).
+      let nfos: NfoRow[] = [];
+      if (withNfo && (words.length || amc)) {
+        const nconds = [sql`(closes_on IS NULL OR closes_on >= ${indiaToday()}::date)`];
+        for (const w of words) nconds.push(sql`(scheme_name ILIKE ${`%${w}%`} OR amc_name ILIKE ${`%${w}%`})`);
+        if (amc) nconds.push(sql`amc_name ILIKE ${`%${amc.split(/\s+/)[0]}%`}`);
+        nfos = (await tx.execute(sql`
+          SELECT amfi_id AS "amfiId", scheme_name AS name, amc_name AS amc, scheme_category AS category,
+                 opens_on::text AS "opensOn", closes_on::text AS "closesOn", offer_price AS "offerPrice",
+                 min_amount AS "minAmount", scheme_type AS "schemeType", sid_url AS "sidUrl"
+            FROM nfo_schemes WHERE ${sql.join(nconds, sql` AND `)}
+           ORDER BY closes_on ASC NULLS LAST, scheme_name ASC LIMIT 8
+        `)).rows as NfoRow[];
+      }
+      return { rows: fullNames ? (await withFullNames(tx, rows)).filter(shown).slice(0, limit) : rows, masterEmpty: masterEmpty && !nfos.length, nfos };
     });
 
     return NextResponse.json({
@@ -147,7 +170,27 @@ export async function GET(req: NextRequest) {
         risk: storedSchemeRisk(r.risk_category) ?? deriveSchemeRisk(r.category, r.name),
         // Regular / Direct: the master's Plan, else read from the scheme name.
         plan: r.known ? r.known.plan : schemePlan(r.plan, r.name),
-      })),
+        // The firm's own review (Scheme Master → Evaluate) — master rows only.
+        verdict: r.verdict === "pass" || r.verdict === "watch" || r.verdict === "reject" ? r.verdict : null,
+        shortlisted: r.shortlisted === true,
+      })).concat(
+        (("nfos" in out ? out.nfos : undefined) ?? []).map((n: NfoRow) => ({
+          schemeCode: `nfo:${n.amfiId}`,
+          schemeName: n.name,
+          amc: n.amc,
+          category: n.category,
+          nav: null,
+          navDate: null,
+          risk: deriveSchemeRisk(n.category, n.name),
+          plan: null,
+          verdict: null,
+          shortlisted: false,
+          nfo: {
+            amfiId: n.amfiId, opensOn: n.opensOn, closesOn: n.closesOn, offerPrice: n.offerPrice,
+            minAmount: n.minAmount, schemeType: n.schemeType, sidUrl: n.sidUrl,
+          },
+        })) as never[]
+      ),
     });
   } catch (err: any) {
     return handleApiError(err);

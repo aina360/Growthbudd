@@ -24,7 +24,7 @@
 import { checkAlignment, type ClientProfile, type SchemeRisk } from "@/lib/proposal/risk-alignment";
 import { equityScheme } from "@/lib/investors/asset-class";
 import type { ProposalSnapshot } from "./snapshot";
-import { itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
+import { itemExitAmount, itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
 
 export type LineFit =
   | { status: "fits"; message: string }
@@ -50,6 +50,9 @@ const PROFILE_LABEL: Record<string, string> = {
 /** Riskometer level vs the client's risk profile, for one line. */
 export function lineFit(item: any, profile: string | null | undefined): LineFit {
   if (item?.kind !== "mf") return { status: "unknown", message: "" };
+  // Money coming OUT carries no new risk; a switch is judged by where it goes
+  // (its riskometer field is the target scheme's).
+  if (recommendationType(item) === "redeem") return { status: "unknown", message: "" };
   if (!profile) return { status: "unknown", message: "No risk profile on file — capture one to check fit." };
   const dial = item.riskRating ? TO_DIAL[item.riskRating] : null;
   if (!dial) return { status: "unknown", message: "Set the scheme's riskometer level to check fit." };
@@ -91,6 +94,15 @@ export function equityAfter(items: any[], snap: ProposalSnapshot | null): Equity
     if (it?.kind !== "mf") continue;
     const rt = recommendationType(it);
     if (rt === "swp" || rt === "stp") continue;
+    if (rt === "switch" || rt === "redeem") {
+      // Out of a holding: a redemption shrinks the book, a switch moves money
+      // from one class to another.
+      const out = itemExitAmount(it) ?? 0;
+      if (isEquityLine(it)) addedEquity -= out;
+      if (rt === "redeem") addedTotal -= out;
+      else if (equityScheme(it.toCategory || it.toSchemeName || undefined)) addedEquity += out;
+      continue;
+    }
     const money = (itemOneTime(it) ?? 0) + (itemMonthly(it) ?? 0) * 12;
     addedTotal += money;
     if (isEquityLine(it)) addedEquity += money;

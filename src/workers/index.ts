@@ -37,6 +37,7 @@ import { runMarketScan } from "./market-scanner";
 import { runFeedIngest } from "./feed-ingest";
 import { runStatementScheduler } from "./statement-scheduler";
 import { refreshNav } from "@/lib/finance/nav-feed";
+import { refreshNfos } from "@/lib/mf/nfo-feed";
 import { syncMfSchemeCatalog, enrichMfSchemes } from "@/lib/finance/mfapi";
 import { describeRun, getLastRun, recordRun } from "./scheduler-state";
 import { recordDailySnapshots } from "./firm-snapshot-recorder";
@@ -375,6 +376,12 @@ function refreshNavAndAum(tag: string, onlyIfChanged: boolean) {
  * every firm back.
  */
 scheduleDaily("nav", "nav-refresh", 6, 0, () => refreshNavAndAum("nav-refresh", false), "NAV_REFRESH_ON_BOOT");
+
+/**
+ * NFOs open on AMFI — 06:40, after the NAV refresh — so the proposal's scheme
+ * picker can offer them (lib/mf/nfo-feed.ts). Same worker group as the NAVs.
+ */
+scheduleDaily("nav", "nfo-refresh", 6, 40, () => refreshNfos(), "NFO_REFRESH_ON_BOOT");
 
 /**
  * Extra NAV passes through AMFI's publishing window (22:00 and 23:30 the night

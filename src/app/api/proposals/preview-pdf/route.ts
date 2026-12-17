@@ -21,6 +21,7 @@ import { families, leads, tenants } from "@/db/schema";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { leadScopeCondition } from "@/lib/leads/access";
 import { withSchemePerformance } from "@/lib/mf/scheme-performance";
+import { prepareProducts } from "@/lib/proposals/prepare";
 import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
 
@@ -81,9 +82,11 @@ export async function POST(req: NextRequest) {
         person = { name: l.name, email: l.email ?? null, phone: l.phone ?? null };
       }
       if (!person) return null;
+      // Stamp what the saved proposal would carry; a preview is never refused.
+      b.products = (await prepareProducts(tx, session.tenantId, b.products, { investorId, validate: false })).products;
 
       const [t] = await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1);
-      const people = await loadProposalPdfPeople(tx, { tenantId: session.tenantId, preparedByUserId: session.userId, investorId });
+      const people = await loadProposalPdfPeople(tx, { tenantId: session.tenantId, preparedByUserId: session.userId, investorId, products: b.products });
       return renderProposalPdf({
         proposal: {
           title: b.title,

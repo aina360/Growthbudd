@@ -18,7 +18,9 @@
  * belong to investors). That is reported as such, never as zeros.
  */
 
-import { loadExposureBook } from "@/lib/investors/exposure-book";
+import { loadExposureBook, type ExposureFolio } from "@/lib/investors/exposure-book";
+import { valueInvestor } from "@/lib/finance/valuation";
+import { capClass } from "./settings-core";
 import { isMinorClient } from "@/lib/investors/type-rules";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { folios, goals, investors, leads, families } from "@/db/schema";
@@ -69,12 +71,41 @@ export type ProposalSnapshot = {
     equityPct: number | null;
     /** Rupee value of the equity part, for the "equity after" estimate. */
     equityValue: number;
+    /** Each scheme held, largest first — for switch / redeem lines and the
+     *  "already holds" / same-category checks. */
+    schemes: HeldScheme[];
+    /** ₹ by asset class (equity / hybrid / debt / gold / other) — the
+     *  "before" of the before/after allocation. */
+    allocation: Record<string, number>;
   };
   /** The risk profile's equity band, when there is a profile. */
   band: { floor: number; ceiling: number } | null;
-  goals: Array<{ name: string; targetYear: number | null }>;
+  goals: Array<SnapshotGoal>;
   /** Lead stage, for a lead. */
   stage: string | null;
+};
+
+export type HeldScheme = {
+  schemeCode: string | null;
+  schemeName: string;
+  folioNumber: string | null;
+  category: string | null;
+  value: number;
+};
+
+/** A goal with what the goal maths needs (lib/goal-planning/stored, pure). */
+export type SnapshotGoal = {
+  id?: string;
+  name: string;
+  targetYear: number | null;
+  targetAmount?: number | null;
+  targetDate?: string | null;
+  currentValue?: number | null;
+  existingMonthlySip?: number | null;
+  expectedReturn?: number | null;
+  inflationPct?: number | null;
+  stepUpPct?: number | null;
+  glidePath?: string | null;
 };
 
 export async function loadProposalSnapshot(
@@ -119,7 +150,13 @@ async function investorSnapshot(tx: Tx, tenantId: string, investorId: string): P
   const summary = await loadClientSummary(tx, tenantId, investorId);
   // Holdings stored without a category take it from the AMFI master, so the
   // equity share here matches the client page and the suitability email.
-  const folioRows = await loadExposureBook(tx, tenantId, investorId);
+  let valuation: Awaited<ReturnType<typeof valueInvestor>> | null = null;
+  try {
+    valuation = await valueInvestor(tx, investorId);
+  } catch (err) {
+    console.warn("[proposal-snapshot] valuation unavailable:", (err as Error)?.message);
+  }
+  const folioRows = await loadExposureBook(tx, tenantId, investorId, valuation);
   const exposure = assetClassExposure(folioRows as any);
   const suit = assessSuitability(inv.riskProfile ?? null, exposure.equityPct, exposure.classifiedPct);
   const ladder = clientBand((await loadActiveTemplate(tx, tenantId)).bands, {
@@ -128,11 +165,16 @@ async function investorSnapshot(tx: Tx, tenantId: string, investorId: string): P
   });
 
   const goalRows = await tx
-    .select({ name: goals.name, targetDate: goals.targetDate })
+    .select({
+      id: goals.id, name: goals.name, targetDate: goals.targetDate, targetAmount: goals.targetAmount,
+      currentValue: goals.currentValue, existingMonthlySip: goals.existingMonthlySip,
+      monthlyContribution: goals.monthlyContribution, expectedReturn: goals.expectedReturn,
+      inflationPct: goals.inflationPct, stepUpPct: goals.stepUpPct, glidePath: goals.glidePath, status: goals.status,
+    })
     .from(goals)
     .where(and(eq(goals.tenantId, tenantId), eq(goals.investorId, investorId)))
     .orderBy(asc(goals.targetDate))
-    .limit(5);
+    .limit(12);
 
   const aum = summary?.aum ?? 0;
   return {
@@ -157,12 +199,24 @@ async function investorSnapshot(tx: Tx, tenantId: string, investorId: string): P
       sipBook: summary?.sipBook ?? 0,
       equityPct: exposure.equityPct,
       equityValue: exposure.equityPct != null ? (aum * exposure.equityPct) / 100 : 0,
+      ...heldSchemes(folioRows, valuation),
     },
     band: suit.band ? { floor: suit.band.floor, ceiling: suit.band.ceiling } : null,
-    goals: goalRows.map((g: any) => ({
-      name: g.name,
-      targetYear: g.targetDate ? new Date(g.targetDate).getFullYear() : null,
-    })),
+    goals: goalRows
+      .filter((g: any) => g.status !== "abandoned" && g.status !== "achieved")
+      .map((g: any) => ({
+        id: g.id,
+        name: g.name,
+        targetYear: g.targetDate ? new Date(g.targetDate).getFullYear() : null,
+        targetAmount: n(g.targetAmount),
+        targetDate: g.targetDate ? String(g.targetDate).slice(0, 10) : null,
+        currentValue: n(g.currentValue),
+        existingMonthlySip: n(g.existingMonthlySip) ?? n(g.monthlyContribution),
+        expectedReturn: n(g.expectedReturn),
+        inflationPct: n(g.inflationPct),
+        stepUpPct: n(g.stepUpPct),
+        glidePath: g.glidePath ?? null,
+      })),
     stage: null,
   };
 }
@@ -227,4 +281,39 @@ async function leadSnapshot(tx: Tx, tenantId: string, leadId: string): Promise<P
     goals: [],
     stage: l.stage ?? null,
   };
+}
+
+const n = (v: unknown): number | null => {
+  if (v == null || v === "") return null;
+  const x = Number(v);
+  return Number.isFinite(x) ? x : null;
+};
+
+/** The schemes held (largest first) and ₹ by asset class. */
+function heldSchemes(
+  folioRows: ExposureFolio[],
+  valuation: { holdings?: Array<{ schemeCode: string | null; folioNumber: string | null }> } | null
+): { schemes: HeldScheme[]; allocation: Record<string, number> } {
+  const folioOf = new Map<string, string | null>();
+  for (const h of valuation?.holdings ?? []) if (h.schemeCode) folioOf.set(String(h.schemeCode), h.folioNumber ?? null);
+  const schemes: HeldScheme[] = [];
+  const allocation: Record<string, number> = {};
+  for (const f of folioRows) {
+    for (const leg of f.schemes ?? []) {
+      const value = Number(leg.value ?? 0);
+      if (!(value > 0)) continue;
+      const code = leg.schemeCode ? String(leg.schemeCode) : null;
+      schemes.push({
+        schemeCode: code,
+        schemeName: String(leg.schemeName ?? "Scheme"),
+        folioNumber: code ? folioOf.get(code) ?? null : null,
+        category: leg.category ?? null,
+        value: Math.round(value),
+      });
+      const cls = capClass(leg.category, leg.schemeName);
+      allocation[cls] = (allocation[cls] ?? 0) + value;
+    }
+  }
+  schemes.sort((a, b) => b.value - a.value);
+  return { schemes, allocation };
 }

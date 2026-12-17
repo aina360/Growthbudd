@@ -55,6 +55,7 @@ import { refreshProposalPerformance } from "@/lib/proposals/performance";
 import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
 import { formatDate, formatINR } from "@/lib/utils";
+import { nfoClosed } from "@/lib/mf/nfo-core";
 
 export const dynamic = "force-dynamic";
 
@@ -306,6 +307,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (p.validUntil && new Date(p.validUntil as any) < new Date()) {
         return NextResponse.json({ error: "This proposal's validity date has passed — set a new date before sending, or revise it." }, { status: 409 });
       }
+      // A new fund offer that has closed can no longer be bought.
+      const closedNfo = ((p.products ?? []) as any[]).find((it) => it?.kind === "mf" && nfoClosed(it.nfo));
+      if (closedNfo) {
+        return NextResponse.json({ error: `The new fund offer ${closedNfo.schemeName} has closed — revise the proposal with another scheme.` }, { status: 409 });
+      }
 
       const hasNote = !!((p as any).suitabilityNote ?? "").toString().trim();
       const hasOverride = !!((p as any).suitabilityOverrideReason ?? "").toString().trim();
@@ -319,8 +325,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // This closes the gap where any free-text suitability note satisfied
       // the old check even for a clearly-unsuitable recommendation.
       const mfLines = ((p.products ?? []) as any[])
-        .filter((it) => it?.kind === "mf")
-        .map((it) => ({ name: it.schemeName ?? "Scheme", riskRating: it.riskRating ?? null }));
+        // A redemption takes money out — it adds no scheme risk to check.
+        .filter((it) => it?.kind === "mf" && it.recommendationType !== "redeem")
+        .map((it) => ({
+          name: (it.recommendationType === "switch" ? it.toSchemeName : it.schemeName) ?? "Scheme",
+          riskRating: it.riskRating ?? null,
+        }));
       // ── Risk profile gate: no mutual fund recommendation without the
       //    client's confirmed profile (signed, not provisional, < 12 months).
       // A MINOR needs none (2026-10-30): the guardian's profile is theirs and a
