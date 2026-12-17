@@ -266,6 +266,8 @@ export function fromActivities(rows: Row[]): TimelineItem[] {
       meta: meta || null,
       status,
       detail,
+      // A call or visit is a record of its own (the Log a call page); it opens there.
+      ...((kind === "call" || kind === "visit") && a.id ? { href: `/dashboard/calls/${a.id}` } : {}),
     }];
   });
 }
