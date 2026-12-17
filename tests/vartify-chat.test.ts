@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toConversationSummary,
+import { toConversationSummary, isOwnWebhookUrl,
   chatMessageSummary, phoneKey, pickContact, pickConversation, toChatMessage, vartifyExternalId, windowClosesAt,
 } from "@/lib/comms/vartify-chat-core";
 
@@ -85,5 +85,22 @@ describe("toConversationSummary", () => {
   it("skips other channels and rows with no number", () => {
     expect(toConversationSummary({ id: 1, channel: "instagram", contact: { phone_e164: "+911" } })).toBeNull();
     expect(toConversationSummary({ id: 2, channel: "whatsapp", contact: { name: "x" } })).toBeNull();
+  });
+});
+
+describe("isOwnWebhookUrl", () => {
+  const T = "1659badb-92a3-41fb-b56f-50e109bb622f";
+  const hosts = ["crm.ainatech.in", ".ainatech.in", "ainatech.in", "crm.firm.example"];
+  it("replaces our old and current links for this firm", () => {
+    expect(isOwnWebhookUrl("https://ainacrm.ainatech.in/api/webhooks/vartify", T, hosts)).toBe(true);
+    expect(isOwnWebhookUrl(`https://crm.ainatech.in/api/webhooks/vartify?firm=${T}`, T, hosts)).toBe(true);
+    expect(isOwnWebhookUrl("https://crm.firm.example/api/webhooks/vartify/", T, hosts)).toBe(true);
+  });
+  it("never touches another firm, another path or another host", () => {
+    expect(isOwnWebhookUrl("https://crm.ainatech.in/api/webhooks/vartify?firm=other", T, hosts)).toBe(false);
+    expect(isOwnWebhookUrl("https://ainacrm.ainatech.in/api/webhooks/aisensy", T, hosts)).toBe(false);
+    expect(isOwnWebhookUrl("https://evilainatech.in/api/webhooks/vartify", T, hosts)).toBe(false);
+    expect(isOwnWebhookUrl("https://zoho.example/api/webhooks/vartify", T, hosts)).toBe(false);
+    expect(isOwnWebhookUrl("not a url", T, hosts)).toBe(false);
   });
 });

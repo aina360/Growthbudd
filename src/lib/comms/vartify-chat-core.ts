@@ -160,3 +160,21 @@ export const ATTACH_ACCEPT = [
   "application/vnd.ms-powerpoint",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 ];
+
+/**
+ * True when a webhook link is this CRM's own Vartify endpoint for this firm:
+ * path /api/webhooks/vartify on one of our hosts, naming this firm or none
+ * (the old platform-wide link). Another firm's link is never ours to delete.
+ */
+export function isOwnWebhookUrl(link: string, tenantId: string, ourHosts: string[]): boolean {
+  let u: URL;
+  try { u = new URL(link); } catch { return false; }
+  if (u.pathname.replace(/\/+$/, "") !== "/api/webhooks/vartify") return false;
+  const firm = u.searchParams.get("firm");
+  if (firm && firm !== tenantId) return false;
+  const host = u.hostname.toLowerCase();
+  return ourHosts.some((h) => {
+    const x = h.toLowerCase();
+    return x.startsWith(".") ? host.endsWith(x) : host === x;
+  });
+}

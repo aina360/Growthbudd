@@ -272,12 +272,13 @@ export const WEBHOOK_EVENTS = ["message.received", "message.sent", "message.stat
 /**
  * Point the firm's Vartify workspace at the CRM: create a webhook for
  * WEBHOOK_EVENTS (Vartify shows its whsec_ secret only in this answer), then
- * delete any older webhook of this token's user with the same link, so a
- * message never arrives twice. Webhooks with another link are reported, never
- * touched. Needs the webhooks:write permission on the token.
+ * delete any older webhook of this token's user that points at this CRM
+ * (`isOurs`: the same link, or another of our addresses for this firm), so a
+ * message never arrives twice. Webhooks elsewhere are reported, never touched.
+ * Needs the webhooks:write permission on the token.
  */
 export async function registerWebhook(
-  cfg: VartifyCfg, url: string,
+  cfg: VartifyCfg, url: string, isOurs: (otherUrl: string) => boolean = (u) => u === url,
 ): Promise<{ id: string; secret: string; removed: number; others: string[] }> {
   let existing: any[] = [];
   try {
@@ -300,7 +301,7 @@ export async function registerWebhook(
   const others: string[] = [];
   for (const w of existing) {
     if (w?.id == null || String(w.id) === String(d.id)) continue;
-    if (String(w.url ?? "") === url) {
+    if (w.url && isOurs(String(w.url))) {
       await call(cfg, "delete", `/webhooks/${w.id}`).then(() => removed++, () => undefined);
     } else if (w.url) {
       others.push(String(w.url));
@@ -314,3 +315,4 @@ function webhooksPermission() {
 }
 
 export { VartifyError };
+export { isOwnWebhookUrl } from "./vartify-chat-core";
