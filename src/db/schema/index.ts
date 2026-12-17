@@ -103,6 +103,7 @@ export * from "./equity";
 export * from "./effort_entries";
 export * from "./calc_scenarios";
 export * from "./zoho_sync";
+export * from "./zoho_attachments";
 export * from "./financial_discovery";
 export * from "./devices";
 export * from "./user_sessions";

@@ -66,7 +66,9 @@ export async function GET() {
       return tx
         .select()
         .from(complianceDocuments)
-        .where(and(isNull(complianceDocuments.supersededById), scope))
+        // Files copied from Zoho (tens of thousands at We Care) live on their
+        // client's / lead's Documents; listing them here would swamp the vault.
+        .where(and(isNull(complianceDocuments.supersededById), scope, sql`NOT (COALESCE(${complianceDocuments.tags}, '[]'::jsonb) ? 'zoho_import')`))
         .orderBy(desc(complianceDocuments.createdAt));
     });
     return NextResponse.json({ documents: rows });
