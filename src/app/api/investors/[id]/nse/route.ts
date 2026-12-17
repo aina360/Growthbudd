@@ -100,6 +100,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           payoutMode: nseOrders.payoutMode,
           trackedAt: nseOrders.trackedAt,
           placedByName: users.name,
+          placedVia: nseOrders.placedVia,
         })
         .from(nseOrders)
         .leftJoin(users, eq(users.id, nseOrders.placedBy))

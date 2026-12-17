@@ -6,11 +6,11 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { CLIENT_NAV_ITEMS } from "./nav-items";
 
-export function ClientNavLinks() {
+export function ClientNavLinks({ hide = [] }: { hide?: string[] }) {
   const path = usePathname();
   return (
     <nav className="flex gap-1 overflow-x-auto -mx-1 px-1" aria-label="Client">
-      {CLIENT_NAV_ITEMS.map((n) => {
+      {CLIENT_NAV_ITEMS.filter((n) => !hide.includes(n.href)).map((n) => {
         const active = n.href === "/client" ? path === "/client" : path.startsWith(n.href);
         return (
           <Link

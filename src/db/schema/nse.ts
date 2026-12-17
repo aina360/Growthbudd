@@ -171,6 +171,11 @@ export const nseOrders = pgTable(
     request: jsonb("request"),
     response: jsonb("response"),
     placedBy: uuid("placed_by").references(() => users.id, { onDelete: "set null" }),
+    /** null = staff (placedBy); "client_login" = the client placed it themself (migration 0366). */
+    placedVia: text("placed_via"),
+    placedByClient: uuid("placed_by_client").references(() => investors.id, { onDelete: "set null" }),
+    /** No EUIN: the client declared they acted without the firm's advice. */
+    executionOnly: boolean("execution_only").notNull().default(false),
     placedAt: timestamp("placed_at", { withTimezone: true }),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     ...timestamps,

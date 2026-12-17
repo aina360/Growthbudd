@@ -8,6 +8,9 @@ import { can } from "@/lib/auth/rbac";
 import { loadClientFirm } from "@/lib/client-portal/firm";
 import { clientLoginAdoption, firmLoginLink } from "@/lib/client-portal/staff";
 import { ClientLoginSettings } from "@/components/client-portal/staff/ClientLoginSettings";
+import { ClientNseOrdersSettings } from "@/components/client-portal/staff/ClientNseOrdersSettings";
+import { loadClientNseSettings } from "@/lib/client-portal/nse";
+import { getNseOrderSettings } from "@/lib/kyc/credentials";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +28,8 @@ export default async function ClientLoginSettingsPage() {
     firm: await loadClientFirm(tx, session.tenantId),
     link: await firmLoginLink(tx, session.tenantId),
     adoption: await clientLoginAdoption(tx, session.tenantId),
+    nse: await loadClientNseSettings(tx, session.tenantId),
+    nseConnected: !!(await getNseOrderSettings(tx, session.tenantId)),
   }));
   const t = d.adoption.total;
   const cell = (n: number, of: number) => (of > 0 ? `${n.toLocaleString("en-IN")} · ${Math.round((n / of) * 100)}%` : n.toLocaleString("en-IN"));
@@ -32,6 +37,7 @@ export default async function ClientLoginSettingsPage() {
     <div className="max-w-4xl space-y-6">
       <PageHeaderCard title="Client login" breadcrumb={[{ label: "Settings", href: "/dashboard/settings" }, { label: "Client login" }]} />
       <ClientLoginSettings enabled={!!d.firm?.enabled} link={d.link} />
+      {d.firm?.enabled && <ClientNseOrdersSettings initial={d.nse} nseConnected={d.nseConnected} />}
       <Card>
         <CardHeader title="Who uses it" subtitle="Live clients by relationship manager." />
         <CardBody padded={false}>

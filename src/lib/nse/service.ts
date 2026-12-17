@@ -296,12 +296,18 @@ async function payoutAccount(tenantId: string, clientId: string): Promise<string
  * Place an order (purchase, redemption, switch) or register an XSIP, STP or
  * SWP for one client. The caller has checked the user's rights on the client.
  */
+/** Who placed an order: a staff user, or the client from their own login (execution-only). */
+export type PlacedBy = { userId: string } | { client: { signedInId: string } };
+
 export async function placeOrder(
   tenantId: string,
-  userId: string,
+  userId: string | PlacedBy,
   clientId: string,
   o: NewOrder
 ): Promise<{ ok: true; order: OrderRow } | Fail> {
+  const by: PlacedBy = typeof userId === "string" ? { userId } : userId;
+  const staffId = "userId" in by ? by.userId : null;
+  const viaClient = "client" in by ? by.client : null;
   const today = indiaTodayIso();
   let swpAccount = "";
   if (o.kind === "swp") {
@@ -353,7 +359,8 @@ export async function placeOrder(
       mandateLimit = m?.amount != null ? Number(m.amount) : null;
     }
 
-    const euin = await euinFor(tx, tenantId, client, o.euin, settings);
+    // A client's own order carries no EUIN: AMFI's execution-only declaration.
+    const euin = viaClient ? null : await euinFor(tx, tenantId, client, o.euin, settings);
     const ref = newMemberRef(REF_KIND[o.kind]);
     const common = {
       clientCode: client.nseUccCode,
@@ -500,7 +507,10 @@ export async function placeOrder(
         memberUniqueId: ref,
         status: "submitting",
         request: payload as object,
-        placedBy: userId,
+        placedBy: staffId,
+        placedVia: viaClient ? "client_login" : null,
+        placedByClient: viaClient?.signedInId ?? null,
+        executionOnly: !!viaClient,
       })
       .returning();
     return { ok: true as const, row, settings, payload, path };
@@ -546,7 +556,8 @@ export async function placeOrder(
       .returning();
     await recordAudit(tx, {
       tenantId,
-      actorUserId: userId,
+      actorUserId: staffId,
+      actorType: staffId ? "user" : "system",
       action: `nse.${row.kind}.${status === "placed" ? "placed" : status}`,
       entityType: "investor",
       entityId: row.investorId,
@@ -559,7 +570,7 @@ export async function placeOrder(
         entityType: "investor",
         entityId: row.investorId,
         after: { orderId: row.id, kind: row.kind, schemeCode: row.schemeCode, schemeName: row.schemeName, toSchemeName: row.toSchemeName, amount: row.amount, exchangeRef: row.exchangeRef },
-        meta: { actorUserId: userId },
+        meta: { actorUserId: staffId, placedVia: viaClient ? "client_login" : null },
       });
     }
     return row;
@@ -1364,7 +1375,8 @@ export async function payForOrder(
  */
 export async function payForOrders(
   tenantId: string,
-  userId: string,
+  /** The staff user, or null when the client pays from their own login. */
+  userId: string | null,
   orderIds: string[],
   p: NewPayment
 ): Promise<{ ok: true; order: OrderRow; orders: OrderRow[] } | Fail> {
@@ -1458,6 +1470,7 @@ export async function payForOrders(
       await recordAudit(tx, {
         tenantId,
         actorUserId: userId,
+        actorType: userId ? "user" : "system",
         action: failed ? "nse.payment.failed" : "nse.payment.requested",
         entityType: "investor",
         entityId: row.investorId,

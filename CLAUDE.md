@@ -1507,6 +1507,28 @@ the DPDP Act allow a distributor to show.
   never a commission figure. A value nobody has is "—", never ₹0.
 - One transaction runs one query at a time: in these loaders, await in
   sequence — never `Promise.all` on the same `tx`.
+- **Orders through NSE** (`/client/orders`, `lib/client-portal/nse.ts` +
+  `nse-core.ts`, APIs `/api/client/nse/…`, migration 0366): the client
+  invests once, starts a monthly SIP on an approved mandate, or withdraws from
+  a holding NSE lists by ISIN. Off until the firm switches it on (Settings →
+  Client login → Orders through NSE: which kinds, largest order, default
+  ₹5 lakh); needs the firm's NSE orders on and the client's UCC. For yourself,
+  or the head for a minor (`clientForNse`, same rule as goals).
+  - **Execution-only**: the client ticks the declaration
+    (`executionOnlyText`), the order goes with NO EUIN
+    (`placeOrder(…, { client })`), and the row says `placed_via
+    'client_login'`, `placed_by_client`, `execution_only`. Staff see "By the
+    client".
+  - **No advice**: the client names the fund (regular plans only,
+    `isDirectPlan`); nothing is suggested. A fund riskier than their profile
+    (`suitabilityWarning`, from `mf_schemes.scheme_category`) needs their
+    "I understand"; the API re-checks (409 `needsRiskAck`).
+  - **NSE's page does the approving**: a purchase asks how to pay (net
+    banking, UPI, a covering mandate) and the client goes to NSE's payment
+    link; a SIP or withdrawal goes to NSE's authorisation link. Waiting orders
+    sit on top of Orders with "Approve on NSE" / "Choose how to pay". The same
+    sync, reminders and follow-through as a staff order; the RM is notified
+    (`nse.client_order`). Every attempt is audited (`client_login.nse_order`).
 
 ## Fixed deposits
 

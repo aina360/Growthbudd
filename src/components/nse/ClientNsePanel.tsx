@@ -70,6 +70,7 @@ type Order = {
   placedAt: string | null;
   createdAt: string;
   placedByName: string | null;
+  placedVia?: string | null;
 } & ProgressOrder;
 
 type PanelData = {
@@ -424,7 +425,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                     <tr key={o.id}>
                       <td className="px-3 py-2.5 align-top whitespace-nowrap">
                         {formatDate(o.placedAt ?? o.createdAt)}
-                        {o.placedByName && <div className="text-xs text-muted-foreground">{o.placedByName}</div>}
+                        {o.placedVia === "client_login" ? (
+                          <div className="text-xs text-muted-foreground">By the client</div>
+                        ) : (
+                          o.placedByName && <div className="text-xs text-muted-foreground">{o.placedByName}</div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 align-top">
                         <div>

@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
+import { sql } from "drizzle-orm";
+import { withTenant } from "@/db/client";
 import { portalContext } from "@/lib/client-portal/context";
+import { loadClientNseSettings } from "@/lib/client-portal/nse";
 import { FirmMark, RegulatoryFooter } from "@/components/client-portal/Chrome";
 import { ClientNavLinks, LogoutButton, MemberSwitcher } from "@/components/client-portal/ClientHeaderControls";
 
@@ -12,6 +15,13 @@ export async function generateMetadata() {
 
 export default async function ClientAppLayout({ children }: { children: ReactNode }) {
   const { session, firm } = await portalContext();
+  // Orders: when the firm takes clients' own NSE orders, or this member already has some.
+  const showOrders = await withTenant(session.tenantId, async (tx) => {
+    const s = await loadClientNseSettings(tx, session.tenantId);
+    if (s.enabled && s.kinds.length) return true;
+    const r = await tx.execute(sql`SELECT 1 FROM nse_orders WHERE investor_id = ${session.viewing.id}::uuid LIMIT 1`);
+    return r.rows.length > 0;
+  });
   return (
     <div className="min-h-screen bg-secondary/40 flex flex-col">
       <header className="border-b bg-card sticky top-0 z-20">
@@ -23,7 +33,7 @@ export default async function ClientAppLayout({ children }: { children: ReactNod
               <LogoutButton />
             </div>
           </div>
-          <ClientNavLinks />
+          <ClientNavLinks hide={showOrders ? [] : ["/client/orders"]} />
         </div>
       </header>
       <main className="flex-1 mx-auto w-full max-w-5xl px-4 py-6 space-y-6">{children}</main>
