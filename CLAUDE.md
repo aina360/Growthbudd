@@ -1212,8 +1212,10 @@ nothing. A lead has no PAN. Not on the task page or the export.
 ## Tasks — the Timeline (2026-11-24)
 
 The task screen's **View Timeline** button (`TaskTimeline.tsx`) opens a popup: when
-the task was created and by whom, then every edit as its own line — field, from → to,
-when (India time), by whom — grouped by day, with a filter by field.
+the task was created and by whom, then every edit as its own line — field, from → to —
+grouped by day, with a filter by field. What one person changed in one minute is a single
+entry carrying the time and their name; someone else's is its own entry
+(`lib/timeline/group.ts`, shared by the task, opportunity and client popups).
 
 - **The history is written by the database, not by routes.** Migration 0284: the
   `tasks_record_history` trigger writes one `task_history` row per creation and per edit,

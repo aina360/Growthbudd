@@ -3,9 +3,10 @@
 /**
  * "View Timeline": a popup with a record's whole history — when it was created
  * and by whom, then every change as its own line ("Due Date was updated from
- * 08 Oct 2026 to 10 Dec 2026"), with the time and the person, newest first,
- * grouped by day (India time). Used by tasks (GET /api/tasks/[id]/history) and
- * opportunities (GET /api/opportunities/[id]/history).
+ * 08 Oct 2026 to 10 Dec 2026"), newest first under each day (India time). What
+ * one person changed in one minute is a single entry with their name; another
+ * person's changes are their own entry (lib/timeline/group.ts). Used by tasks,
+ * opportunities and clients (GET /api/…/[id]/history).
  *
  * The dialog is rendered where the button is on purpose: the task panel stops
  * clicks from reaching the backdrop that closes it, and a portal's events follow
@@ -16,6 +17,7 @@ import { useCallback, useMemo, useState } from "react";
 import { History, ListFilter, Loader2, Pencil, ClipboardCheck, Check, MessageSquare, Paperclip } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import type { ChangeLine } from "@/lib/tasks/history-format";
+import { fmtDay, groupByDayAndPerson } from "@/lib/timeline/group";
 
 type Entry = { id: string; at: string; actorName: string | null; event: string; changes: ChangeLine[]; note?: string };
 type Timeline = { entries: Entry[]; earlierEditsNotItemised: boolean };
@@ -31,14 +33,6 @@ type Item = {
   /** A second line under the sentence. */
   note?: string | null;
 };
-
-const TZ = "Asia/Kolkata";
-const fmtDay = (iso: string) =>
-  new Intl.DateTimeFormat("en-IN", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
-const fmtTime = (iso: string) =>
-  new Intl.DateTimeFormat("en-IN", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: true })
-    .format(new Date(iso))
-    .toUpperCase();
 
 const topicOf = (c: ChangeLine) => c.topic ?? (c.kind === "comment" ? "Comments" : c.kind === "attachment" ? "Attachments" : c.label);
 
@@ -109,6 +103,13 @@ function Sentence({ item, createdLabel }: { item: Item; createdLabel: string }) 
   return <span><b className="font-semibold text-foreground">{c.label}</b> was updated from {val(c.from)} to {val(c.to)}</span>;
 }
 
+function EntryIcon({ items }: { items: Item[] }) {
+  if (items.some((i) => i.created)) return <ClipboardCheck className="size-4" />;
+  if (items.every((i) => i.change?.kind === "comment")) return <MessageSquare className="size-3.5" />;
+  if (items.every((i) => i.change?.kind === "attachment")) return <Paperclip className="size-3.5" />;
+  return <Pencil className="size-3.5" />;
+}
+
 export function TimelineButton({ url, createdLabel, description, unavailable, earlierNote, className }: {
   url: string;
   /** The creation line: "Task Created". */
@@ -152,16 +153,7 @@ export function TimelineButton({ url, createdLabel, description, unavailable, ea
   const items = useMemo(() => (data ? flatten(data) : []), [data]);
   const topics = useMemo(() => [...new Set(items.map((i) => i.topic))], [items]);
   const shown = filter ? items.filter((i) => i.topic === filter) : items;
-  const days = useMemo(() => {
-    const groups: Array<{ day: string; items: Item[] }> = [];
-    for (const i of shown) {
-      const day = fmtDay(i.at);
-      const g = groups[groups.length - 1];
-      if (g && g.day === day) g.items.push(i);
-      else groups.push({ day, items: [i] });
-    }
-    return groups;
-  }, [shown]);
+  const days = useMemo(() => groupByDayAndPerson(shown), [shown]);
 
   return (
     <>
@@ -219,24 +211,30 @@ export function TimelineButton({ url, createdLabel, description, unavailable, ea
               <p className="py-8 text-center text-sm text-muted-foreground">No changes recorded yet.</p>
             ) : (
               <div>
-                {days.map((g) => (
-                  <section key={g.day} className="mb-4 last:mb-0">
-                    <div className="mb-3 inline-block rounded-md border bg-secondary/60 px-3 py-1 text-xs font-medium text-foreground">{g.day}</div>
+                {days.map((d) => (
+                  <section key={d.day} className="mb-4 last:mb-0">
+                    <div className="mb-3 inline-block rounded-md border bg-secondary/60 px-3 py-1 text-xs font-medium text-foreground">{d.day}</div>
                     <ol className="relative">
-                      {g.items.map((i, idx) => (
-                        <li key={i.key} className="relative flex gap-3 pb-5 last:pb-0">
-                          <div className="w-16 shrink-0 pt-1.5 text-right text-xs text-muted-foreground tabular-nums">{fmtTime(i.at)}</div>
+                      {d.groups.map((g, idx) => (
+                        <li key={g.key} className="relative flex gap-3 pb-5 last:pb-0">
+                          <div className="w-16 shrink-0 pt-1.5 text-right text-xs text-muted-foreground tabular-nums">{g.time}</div>
                           <div className="relative flex shrink-0 flex-col items-center">
                             <span className="z-[1] grid size-8 place-items-center rounded-full border bg-card text-muted-foreground">
-                              {i.created ? <ClipboardCheck className="size-4" /> : i.change?.kind === "comment" ? <MessageSquare className="size-3.5" /> : i.change?.kind === "attachment" ? <Paperclip className="size-3.5" /> : <Pencil className="size-3.5" />}
+                              <EntryIcon items={g.items} />
                             </span>
-                            {idx < g.items.length - 1 && <span className="absolute top-8 -bottom-5 w-px bg-border" aria-hidden />}
+                            {idx < d.groups.length - 1 && <span className="absolute top-8 -bottom-5 w-px bg-border" aria-hidden />}
                           </div>
                           <div className="min-w-0 flex-1 pt-1 text-sm text-muted-foreground">
-                            <Sentence item={i} createdLabel={createdLabel} />
-                            {i.note && <div className="mt-1 break-words border-l-2 pl-3">{i.note}</div>}
-                            <div className="mt-0.5 text-xs text-muted-foreground/80">
-                              by <span className="font-medium text-foreground/80">{i.actor}</span> · {fmtDay(i.at)}
+                            <ul className="space-y-2">
+                              {g.items.map((i) => (
+                                <li key={i.key}>
+                                  <Sentence item={i} createdLabel={createdLabel} />
+                                  {i.note && <div className="mt-1 break-words border-l-2 pl-3">{i.note}</div>}
+                                </li>
+                              ))}
+                            </ul>
+                            <div className="mt-1 text-xs text-muted-foreground/80">
+                              by <span className="font-medium text-foreground/80">{g.actor}</span> · {fmtDay(g.at)}
                             </div>
                           </div>
                         </li>
