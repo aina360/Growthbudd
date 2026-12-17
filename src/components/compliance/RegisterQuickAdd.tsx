@@ -63,7 +63,7 @@ export function RegisterQuickAdd({ register, defaultFy }: { register: Register; 
 
       {open && (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={submit} className="w-full max-w-lg rounded-xl bg-card border border-border shadow-xl p-4 space-y-3">
+          <form onSubmit={submit} className="w-full max-w-lg rounded-xl bg-card border border-border shadow-xl p-4 space-y-3 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm">{TITLE[register]}</h3>
               <button type="button" onClick={() => setOpen(false)} className="btn-icon size-7" aria-label="Close">

@@ -274,7 +274,7 @@ export function ScheduleMeetingForm({
       {/* Subject toggle — Client | Lead | Family | Other */}
       <div>
         <div className="text-xs font-semibold text-foreground/80 mb-1.5">Who is the meeting with?</div>
-        <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-1 gap-1">
+        <div className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-secondary/40 p-1 gap-1">
           {TABS.map(({ k, label, Icon }) => {
             const disabled = subjectLocked && subjectKind !== k;
             return (

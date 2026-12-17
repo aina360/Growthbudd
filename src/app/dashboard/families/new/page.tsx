@@ -10,6 +10,7 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadFamilySettings } from "@/lib/families/master";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { NewFamilyForm } from "@/components/families/NewFamilyForm";
+import { familyAddressEnabled } from "@/lib/families/address-server";
 import type { HeadCandidate } from "@/components/families/FamilyHeadPicker";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 export default async function NewFamilyPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   const investorId = one((await searchParams).investorId);
+  const withAddressAndCode = await familyAddressEnabled(session);
 
   const { namePattern, head } = await withTenant(session.tenantId, async (tx) => {
     const settings = await loadFamilySettings(tx, session.tenantId);
@@ -47,7 +49,7 @@ export default async function NewFamilyPage({ searchParams }: { searchParams: Pr
         breadcrumb={[{ label: "Families", href: "/dashboard/families" }, { label: "New family" }]}
         title={<>New family</>}
       />
-      <NewFamilyForm initialHead={head} namePattern={namePattern} />
+      <NewFamilyForm initialHead={head} namePattern={namePattern} withAddressAndCode={withAddressAndCode} />
     </div>
   );
 }

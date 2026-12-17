@@ -21,6 +21,8 @@ export type ClientSummary = {
   familyId: string | null;
   category: string | null;
   rm: string | null;
+  /** The RM's user id, for changing it in place. */
+  rmId: string | null;
   aum: number;
   sipBook: number;
   lastMeeting: string | null;
@@ -47,6 +49,7 @@ export async function loadClientSummary(tx: Tx, tenantId: string, investorId: st
            COALESCE(NULLIF(btrim(f.family_name), ''), f.head_name)                     AS family,
            upper(NULLIF(btrim(i.client_category), ''))                                 AS category,
            u.name                                                                      AS rm,
+           i.rm_id::text                                                               AS rm_id,
            i.aum::numeric AS aum, i.active_sip_amount::numeric AS sip, i.next_review_at,
            i.risk_profile, i.risk_profile_signed_at, i.risk_profile_expires_on, i.risk_profile_expiry_for,
            COALESCE(i.risk_profile_provisional, false)                                 AS provisional,
@@ -95,6 +98,7 @@ export async function loadClientSummary(tx: Tx, tenantId: string, investorId: st
     familyId: str(r.family_id),
     category: str(r.category),
     rm: str(r.rm),
+    rmId: str(r.rm_id),
     aum: num(r.aum),
     sipBook: num(r.sip),
     lastMeeting: str(r.last_meeting),

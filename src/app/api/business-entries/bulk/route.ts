@@ -19,6 +19,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { visibleClientOrOwnSql } from "@/lib/transactions/client-scope";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
     const { ids, action, value } = parsed.data;
+    if (action === "delete") requireRecordDelete(session);
     const meta = clientMetaFromHeaders(req.headers);
 
     const count = await withTenant(session.tenantId, async (tx) => {

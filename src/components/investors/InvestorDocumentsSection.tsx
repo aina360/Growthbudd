@@ -7,6 +7,7 @@
  * from the public required-documents form), with upload / download / delete.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState } from "react";
 import { FileText, Upload, Download, Trash2, Loader2, FolderOpen, UserCheck, Send, Link as LinkIcon, Copy, ExternalLink, CheckCircle2, Circle, Eye, ChevronRight, ClipboardCheck, Camera } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
@@ -604,6 +605,7 @@ function DocGroup({
   onDelete: (id: string) => void;
 }) {
   const [open, setOpen] = useState(true);
+  const canDelete = useCanDelete();
   return (
     <div>
       <button
@@ -649,9 +651,11 @@ function DocGroup({
                         <button type="button" onClick={() => onDownload(d)} disabled={busyId === d.id} className="btn-icon text-muted-foreground hover:text-foreground" aria-label="Download">
                           {busyId === d.id ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
                         </button>
-                        <button type="button" onClick={() => onDelete(d.id)} disabled={busyId === d.id} className="btn-icon text-muted-foreground hover:text-rose-600" aria-label="Delete">
-                          <Trash2 className="size-4" />
-                        </button>
+                        {canDelete && (
+                          <button type="button" onClick={() => onDelete(d.id)} disabled={busyId === d.id} className="btn-icon text-muted-foreground hover:text-rose-600" aria-label="Delete">
+                            <Trash2 className="size-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -691,15 +695,17 @@ function DocGroup({
               >
                 <Download className="size-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => onDelete(d.id)}
-                disabled={busyId === d.id}
-                className="size-8 grid place-items-center rounded-md text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-50"
-                title="Delete"
-              >
-                <Trash2 className="size-4" />
-              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(d.id)}
+                  disabled={busyId === d.id}
+                  className="size-8 grid place-items-center rounded-md text-muted-foreground hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-50"
+                  title="Delete"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              )}
             </li>
           ))}
             </ul>

@@ -299,7 +299,7 @@ export default async function ReviewMeetingsPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Calendar className="size-6 text-muted-foreground" /> Meetings</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><Calendar className="size-6 text-muted-foreground" /> Meetings</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex rounded-lg border border-border overflow-hidden text-xs">
             <Link
               href={viewHref("table")}

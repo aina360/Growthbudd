@@ -11,6 +11,7 @@
  * are a declarative spec and the endpoints are `{id}` templates.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Trash2, Loader2, ChevronDown, ChevronRight } from "lucide-react";
@@ -83,6 +84,9 @@ export function TrashTable({
 }) {
   const router = useRouter();
   const toast = useToast();
+  // Taking an employee off the team is not one of the guarded deletes.
+  const canDelete = useCanDelete();
+  const canPurge = canDelete || purgeTemplate.startsWith("/api/employees/");
   const [open, setOpen] = useState(defaultOpen);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -257,16 +261,18 @@ export function TrashTable({
               >
                 {bulk === "restore" ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} Restore
               </button>
-              <button
-                onClick={() => setConfirmBulkPurge(true)}
-                disabled={bulk !== null}
-                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-              >
-                <Trash2 className="size-3.5" /> {purgeButtonLabel}
-              </button>
+              {canPurge && (
+                <button
+                  onClick={() => setConfirmBulkPurge(true)}
+                  disabled={bulk !== null}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <Trash2 className="size-3.5" /> {purgeButtonLabel}
+                </button>
+              )}
             </>
           )}
-          {canEmptyBin && !someSelected && (
+          {canPurge && canEmptyBin && !someSelected && (
             <button
               onClick={() => setConfirmPurgeAll(true)}
               disabled={bulk !== null}
@@ -331,13 +337,15 @@ export function TrashTable({
                       <button onClick={() => restoreOne(r)} disabled={busyId === r.id || bulk !== null} className="btn-secondary text-xs inline-flex items-center gap-1 disabled:opacity-50">
                         {busyId === r.id ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} Restore
                       </button>
-                      <button
-                        onClick={() => setConfirmRowPurge(r)}
-                        disabled={busyId === r.id || bulk !== null}
-                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3.5" /> {purgeButtonLabel}
-                      </button>
+                      {canPurge && (
+                        <button
+                          onClick={() => setConfirmRowPurge(r)}
+                          disabled={busyId === r.id || bulk !== null}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3.5" /> {purgeButtonLabel}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -352,8 +360,8 @@ export function TrashTable({
         // the count in the header looks like a bug.
         <div className="px-4 py-2.5 border-t text-xs text-muted-foreground">
           Showing the {rows.length.toLocaleString("en-IN")} most recently deleted of{" "}
-          {binTotal.toLocaleString("en-IN")}. Use &ldquo;{purgeButtonLabel} all&rdquo; above to clear the bin
-          completely.
+          {binTotal.toLocaleString("en-IN")}.{canPurge && <> Use &ldquo;{purgeButtonLabel} all&rdquo; above to clear the bin
+          completely.</>}
         </div>
       )}
 

@@ -25,6 +25,8 @@ import type { ProposalSnapshot } from "@/lib/proposals/snapshot";
 import { equityAfter, lineFit } from "@/lib/proposals/fit";
 import { isUnnamed, itemKindLabel, recommendationType, totals } from "@/lib/proposals/items";
 import { riskometerLevel } from "@/lib/mf/scheme-risk";
+import { performanceText, reName, sipText } from "@/lib/mf/scheme-performance-core";
+import { formatDate } from "@/lib/format";
 import { INSURERS } from "@/lib/insurance/insurers";
 
 export type Item = ProposalLineItem;
@@ -341,6 +343,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
             placeholder="Search your Scheme Master…"
           />
         </div>
+        <SchemeReturns code={item.schemeCode} name={item.schemeName} sipMonthly={rt === "sip" ? item.monthlyAmount ?? null : undefined} />
       </div>
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">AMC</span>
@@ -437,6 +440,7 @@ function MFRow({ item, onPatch, goals }: { item: MF; onPatch: (p: Partial<MF>) =
                 placeholder="The scheme the money moves into…"
               />
             </div>
+            <SchemeReturns code={item.toSchemeCode} name={item.toSchemeName} />
           </div>
           <Num label="Monthly transfer" unit="₹/mo" value={item.monthlyTransfer} onChange={(n) => onPatch({ monthlyTransfer: n })} />
           <Num label="Instalments" value={item.numInstallments} onChange={(n) => onPatch({ numInstallments: n })} />
@@ -585,5 +589,34 @@ function OtherRow({ item, onPatch }: { item: Other; onPatch: (p: Partial<Other>)
         <Text label="Notes / rationale" value={item.notes ?? ""} onChange={(v) => onPatch({ notes: v })} placeholder="Why this product suits the client." />
       </div>
     </div>
+  );
+}
+
+/** The picked scheme's past returns — what the proposal will show the client
+ *  (the server fills the saved figures; this only previews them). */
+function SchemeReturns({ code, name, sipMonthly }: { code?: string; name?: string; sipMonthly?: number | null }) {
+  const [state, setState] = useState<{ code: string; text: string | null; asOf: string | null; perf: any } | null>(null);
+  useEffect(() => {
+    if (!code) { setState(null); return; }
+    let live = true;
+    fetch(`/api/mf/schemes/${encodeURIComponent(code)}/returns`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!live) return;
+        const p = j?.performance ? reName(j.performance, name ?? null) : null;
+        setState({ code, text: performanceText(p), asOf: p && !p.withheld ? p.asOf : null, perf: p });
+      })
+      .catch(() => live && setState({ code, text: null, asOf: null, perf: null }));
+    return () => { live = false; };
+  }, [code, name]);
+  if (!code || !state || state.code !== code || !state.text) return null;
+  return (
+    <p className="mt-1 text-2xs text-muted-foreground tabular-nums">
+      Past returns: <span className="font-medium text-foreground">{state.text}</span>
+      {state.asOf ? ` · NAV as on ${formatDate(state.asOf)}` : ""}
+      {sipMonthly !== undefined && sipText(state.perf, sipMonthly) ? (
+        <span className="block">SIP: {sipText(state.perf, sipMonthly)}</span>
+      ) : null}
+    </p>
   );
 }

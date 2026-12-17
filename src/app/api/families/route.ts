@@ -27,6 +27,9 @@ import { familyScopeSql, requireFamilyView } from "@/lib/families/access";
 import { LIVE_MEMBER_JOIN } from "@/lib/families/live";
 import { WEALTH_BANDS, bandBounds, type WealthBand } from "@/lib/families/wealth-band";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
+import { cleanFamilyAddress } from "@/lib/families/address";
+import { FamilyAddressBody, assertFamilyCodeFree, familyAddressEnabled } from "@/lib/families/address-server";
+import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 
 const PAGE_SIZE = 50;
 
@@ -42,6 +45,7 @@ const Body = z.object({
   familyCategory: z.enum(["HNI", "Affluent", "Retail", "NRI", "Corporate"]).optional(),
   reviewFrequency: z.enum(["monthly", "quarterly", "half_yearly", "annual"]).optional(),
   firstMeetingDate: z.string().optional(), // YYYY-MM-DD
+  address: FamilyAddressBody.optional(), // firms with familyAddressAndCode only
 });
 
 export async function GET(req: NextRequest) {
@@ -239,6 +243,9 @@ export async function POST(req: NextRequest) {
     const familyName =
       parse.data.familyName ?? familyNameForHead(parse.data.headName, defaults.familyNamePattern);
 
+    const ownAddressFirm = await familyAddressEnabled(session);
+    const address = ownAddressFirm ? cleanFamilyAddress(parse.data.address) : null;
+
     let createdCode: string | null = null;
     const outcome = await withTenant(session.tenantId, async (tx) => {
       // An explicit RM must be a user in THIS firm — otherwise the household
@@ -276,8 +283,11 @@ export async function POST(req: NextRequest) {
         creator: { userId: session.userId, branchId: session.branchId ?? null },
         firmReviewFrequency: defaults.defaultReviewFrequency ?? null,
       });
-      // Typed by an API caller, else the firm's next FAM-#### (lib/families/code).
-      const familyCode = parse.data.familyCode?.trim() || (await nextFamilyCode(tx, session.tenantId));
+      // Typed (by the form of a familyAddressAndCode firm, or an API caller),
+      // else the firm's next FAM-#### (lib/families/code).
+      const typedCode = parse.data.familyCode?.trim();
+      if (ownAddressFirm && typedCode) await assertFamilyCodeFree(tx, session.tenantId, typedCode);
+      const familyCode = typedCode || (await nextFamilyCode(tx, session.tenantId));
       await tx.insert(families).values({
         id,
         tenantId: session.tenantId,
@@ -288,6 +298,7 @@ export async function POST(req: NextRequest) {
         rmId: details.rmId,
         notes: parse.data.notes,
         familyCode,
+        address,
         familyCategory: details.familyCategory,
         reviewFrequency: details.reviewFrequency,
         firstMeetingDate: details.firstMeetingDate,
@@ -324,6 +335,17 @@ export async function POST(req: NextRequest) {
         // back rather than leave a family whose head belongs to another one.
         if (!linked.rows.length) {
           throw Object.assign(new Error("That client was just added to another household. Refresh and try again."), { status: 409 });
+        }
+        // The head takes the family's address and review frequency at once.
+        if (ownAddressFirm) {
+          await applyFamilySharedDetails(tx, {
+            tenantId: session.tenantId,
+            familyId: id,
+            onlyInvestorIds: [parse.data.primaryInvestorId],
+            actorUserId: session.userId,
+            reason: "mapped_to_family",
+            clientMeta,
+          });
         }
         // The head is mapped: their onboarding's "Map Family" step is done.
         await onClientFamilyMapped(tx, session.tenantId, parse.data.primaryInvestorId);

@@ -8,6 +8,7 @@ import { masterValues } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { MASTER_SEEDS } from "@/lib/masters/seeds";
 import { MasterValuesEditor } from "@/components/masters/MasterValuesEditor";
+import { RELATIONSHIP_MASTER, relationshipMasterValues } from "@/lib/families/relationship-master";
 
 const MASTER_TITLES: Record<string, string> = {
   lead_source: "Lead Sources",
@@ -38,6 +39,8 @@ export default async function MasterTypePage({ params }: { params: Promise<{ typ
 
   const session = await requireSession();
   const rows = await withTenant(session.tenantId, async (tx) => {
+    // The same list the Families module's Relationship dropdowns read.
+    if (type === RELATIONSHIP_MASTER) return relationshipMasterValues(tx, session.tenantId);
     return tx
       .select()
       .from(masterValues)

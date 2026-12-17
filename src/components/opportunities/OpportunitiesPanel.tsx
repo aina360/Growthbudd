@@ -62,7 +62,7 @@ const LOST_REASONS = [
   "Not eligible (medical / underwriting)", "Other",
 ];
 
-export function OpportunitiesPanel({ investorId, investorName }: { investorId: string; investorName: string }) {
+export function OpportunitiesPanel({ investorId, investorName, quiet = false }: { investorId: string; investorName: string; /** The client page (Design B): no explanation line. */ quiet?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -150,7 +150,7 @@ export function OpportunitiesPanel({ investorId, investorName }: { investorId: s
         <p className="text-sm text-destructive">{error}</p>
       ) : open.length === 0 ? (
         <p className="rounded-lg bg-secondary/50 px-4 py-5 text-center text-sm text-muted-foreground">
-          No open opportunity. {canWork ? "When the client asks about another product, start one here." : ""}
+          No open opportunity.{canWork && !quiet ? " When the client asks about another product, start one here." : ""}
         </p>
       ) : (
         <div className="space-y-4">

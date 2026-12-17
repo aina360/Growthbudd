@@ -725,6 +725,21 @@ Opportunities; on for ARN-110756 by migration 0322) AND the `owner` role (`lib/o
   The headline tiles do not follow filters, as before.
 - The gate, the buttons and their links for all three modules are `lib/team-strip.ts`.
 
+## Delete records — one permission for every module (2026-12-16)
+
+`records.delete` ("Delete records (all modules)", the first group under Team Members → Customize Access Permissions) is needed
+to delete ANYTHING, on top of the module's own permission (`investor.delete`, `task.edit.*`, `insurance.write` …) — never
+instead of it. Every working role has it by default; `viewer` does not; the owner always does. Migration 0355 added it to
+every existing custom list (and signs those people in again once), so nobody lost a delete on release.
+
+- **Enforced centrally**: `src/middleware.ts` answers 403 to any `DELETE /api/...` without it, so a new DELETE route is covered
+  by doing nothing. A route that deletes no record (cancel, close, archive, terminate, unlink, disconnect, reset) goes in
+  `DELETE_EXEMPT` (`lib/auth/record-delete.ts`) with its reason, and in the list in `tests/records-delete-permission.test.ts`;
+  one that does both goes in `DELETE_ONLY_WHEN` (business entries and proposals `?mode=delete`, service requests `?permanent=1`).
+- **A delete sent as a POST** (a bulk bar's delete / purge / trash, "empty families"; master values too) must call `requireRecordDelete(session)`
+  itself; the same test checks every `bulk` route.
+- **Screens** hide the control with `useCanDelete()` (`components/common/CanDelete.tsx`). A new delete button must use it.
+
 ## Blueprints — a Sidebar Access item (2026-12-12)
 
 Aina Admin > firm > Sidebar Access has **Blueprints** (key `/dashboard/settings/blueprints`, group Clients): off for a firm
@@ -783,6 +798,143 @@ option, never the points or the per-scenario system tag (LMS / CMS / RMS …), s
 doing nothing 1; "The Missing Metric" has no 4, as each of its first three answers names one thing still missing) and weak spots are grouped
 by part, not by tag. `tests/evaluation-diagnostic-level2.test.ts` pins the counts and scoring. The PDF uses a new `question` block and `labels` (title, tag, notes, footer) on `renderCalcPdf`, so a
 non-calculator report is not headed "illustration" or footed with the mutual-fund disclaimer.
+
+## NSE MF Invest — orders, SIPs and mandates (2026-12-16)
+
+Every firm can connect its own NSE MF Invest (NMF II) member account at
+Settings → Integrations → NSE MF Invest (`NseMfCard`): Login User ID, member
+code, API secret, license key, UAT / live, then whitelist our egress IP with
+NSE and tick "Orders". The same keys serve the KYC check
+(`lib/kyc/credentials.ts`, `getNseOrderSettings` is null unless connected AND
+orders on). Protocol: NSE's v1.9.6 PDF. Code: `lib/nse/payloads.ts` (pure,
+tested in `tests/nse-payloads.test.ts`), `lib/nse/service.ts` (every NSE call),
+tables `nse_schemes` / `nse_mandates` / `nse_orders` (migration 0354), the
+client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
+(sidebar Business → NSE Orders, `nse.transact`).
+
+- **The client's NSE UCC is `investors.nse_ucc_code`**, linked by finding it
+  on NSE's client master by PAN (the PAN must match). `nse_can_code` is the MFU
+  CAN — a different thing.
+- **Registering a new client on NSE** ("Register on NSE", `UccRegisterDialog`,
+  `lib/nse/ucc.ts`, table `nse_ucc_registrations`, migration 0356): the form
+  opens filled from the client master and every coded field is a dropdown.
+  CLIENTCOMMON183 sends the 179 keys of NSE's own sample. The full bank
+  account is typed once and stored masked (`redactUccPayload`). Success links
+  the code, files FATCA for an individual / minor / NRI (an entity files on
+  NSE's portal) and fetches the CL_ACT activation link. The code lists (tax
+  status, occupation, STATE, relations, declarations) are the exchanges'
+  common UCC masters — NSE's PDF does not print them.
+- **Orders**: purchase, redemption and switch (transaction/NORMAL, /SWITCH —
+  a switch's ref is its switch-out number); XSIP, STP and SWP registrations.
+  An SWP's pay-out account is read from NSE, never typed. STP/SWP status
+  comes from their registration reports; cancel via STP_CAN / SWP_CAN.
+- **Payment** (`payForOrder`): UPI collect, net-banking link, mandate debit,
+  or NEFT/RTGS/cheque already made. The bank is read from NSE. NSE's callback
+  hits `/api/webhooks/nse-payment/<token>` (the order's random token); the
+  body is never trusted — it only triggers `checkPayment`, which asks NSE.
+  The 30-minute sync follows open payments through order_lifecycle.
+  **A purchase asks for payment at once** (the firm's request, 2026-12-16):
+  placing it opens "How will the client pay?" — mode, the client's NSE bank
+  (masked), an approved mandate (one whose limit covers the order is
+  preselected). NSE's `short_url` from purchase_payment is then THE link the
+  client gets (Copy, Email, WhatsApp — `send-link.ts`, `orderLink`): one link
+  to approve the order and pay by the chosen method, instead of the bare
+  authorisation link, which leaves the mode to the client. "Later" leaves the
+  order unpaid and the ₹ button stays on it.
+- **A fund has several NSE scheme codes by amount band** (the normal code up
+  to ~₹2 lakh, "L1" codes above): `pickPurchaseScheme` moves a purchase to the
+  code of the same ISIN whose min / max fit the amount, or stops with NSE's
+  limits — NSE otherwise rejects with "Order Amount is less than minimum
+  specified for scheme". The scheme picker shows each code's range, and loads
+  NSE's scheme list there when the firm's list is still empty.
+- **Mandates the client already has on NSE** are imported
+  (`importClientMandates`, MANDATE_STATUS by client code) on linking a UCC,
+  once a session from the client's NSE card, and on Fetch mandates / Check
+  status — matched by mandate id or member number, never duplicated.
+- **When NSE accepts an order** (`lib/nse/follow-through.ts`, in the sync's
+  transaction, each step in a savepoint): a DRAFT Business Entry is created
+  once (`business_entry_id`, `entryDraftFor`), and a purchase / SIP moves the
+  client's open MF opportunity from "Transaction" to Operations' review via
+  `runStepAction("order_placed")` — never to Won, which waits for the RTA.
+- **Sending a link to the client** (`lib/nse/send-link.ts`) goes through
+  `dispatch()`: email with the `nse_authorise` starter template, WhatsApp
+  with an approved template mentioning NSE / authorise, else free text plus a
+  wa.me fallback. NSE's own "resend" is still there.
+- **Health check** (`lib/nse/health.ts`, Settings card, owner): every report
+  call the sync makes, plus the firm's settings, step by step. Only reports in
+  Live. On UAT keys it also proves the end-to-end path: it registers a
+  made-up client (`uatTestRegistration`, built through the same
+  `draftFromClient` → `uccPayload` a real client takes), files its FATCA, then
+  buys a scheme from the firm's list for it and cancels the order at once. A
+  UAT client code or scheme typed by the owner replaces the made-up one.
+  Nothing is written to a CRM client or order; the result is kept encrypted
+  with the keys (`lastHealth`).
+- **Linking existing client codes** (`lib/nse/ucc-scan.ts`, page
+  `/dashboard/nse-orders/link-clients`, owner, migration 0357): NSE's client
+  master is read a week at a time (its limit), a few weeks per request, with
+  the cursor kept on the connection so a closed tab resumes. Codes land in
+  `nse_ucc_candidates` (no bank account) and are matched by PAN only, at read
+  time (`ucc-link-core.ts`): exact → "Link all"; several clients, a client
+  with another code, or one client with two codes → a person picks. Every link
+  re-checks inside the write and is audited `investor.nse_ucc_linked`.
+- **Automation** (`lib/recipes/nse_orders.ts`, six recipes, switched on from
+  the NSE card): events `nse.order_awaiting_client` / `nse.payment_pending`
+  (once per order, 24 h, orders under a week old — `lib/nse/reminders.ts`,
+  run in the 30-minute sync), `nse.payment_failed` / `nse.payment_received`,
+  `nse.order_rejected`, `nse.mandate_approved` / `nse.mandate_rejected`. The
+  RM is told by notification: auto TASKS are off firm-wide
+  (`workflow/actions/create_task.ts`), so an NSE recipe must not use one.
+  Event criteria only accept allow-listed fields
+  (`filter/event-fields.ts`), which is why each case has its own event kind.
+- **The cart** (2026-12-17, migration 0363): New order → Buy takes several
+  schemes ("Add another scheme"); each is placed as its own NSE order, then
+  ONE "How will the client pay?" covers them all (`payForOrders`, one
+  purchase_payment with every order id — max 50, same client code, purchases
+  only, a mandate's limit ≥ the total; `validateBasket`). Every row gets the
+  same payment link and token, and `basket_ref` = NSE's basket id. Pay on any
+  unpaid order offers the client's other unpaid purchases as "Also pay".
+- **SIP changes** (`lib/nse/sip-changes.ts`, actions on a running SIP):
+  Pause / Resume (XSIP_PAUSE — a future date before the next instalment; NSE
+  skips the next TWO; never a daily SIP; `paused_from`, cleared by the
+  tracker two periods later); Top-up (SIP_TOPUP, annual only, whole years on
+  the SIP's own day, needs the client's mobile or email, then the client
+  authorises on GET_LINK SIP_TOPUP). Step-up is set only when the SIP is
+  registered (New order → SIP → "Step up the instalment"; base + one step
+  must stay below the mandate's limit). All three live in `sip_changes`.
+- **Tracking** (`lib/nse/tracking.ts`, in the 30-minute sync and on Check
+  status): a running SIP's next instalment, instalments and money paid, and
+  last paid date (XSIP_INST_DUE_REPORT); a purchase's units, NAV, folio and
+  date (ALLOTMENT_STATEMENT, 30-day windows); a redemption's pay-out
+  (REDEMPTION_PAYOUT_NON_DEMAT — its date is MONTH first). An order is
+  re-read at most every 3 hours, purchases / redemptions for 45 days.
+  `sipLooksBehind`: nothing reported paid a week past the expected
+  instalment — shown in amber, a fact about NSE's record, not a verdict.
+  NSE Orders has a "SIP instalments" view, behind first.
+- **Signed forms** (`lib/nse/uploads.ts`, client card → Forms): a physical
+  mandate's scan, the account opening form, a cancelled cheque (the bank is
+  picked from the client's NSE record and re-read on the server) and a
+  non-individual's FATCA form, JPG / PNG / PDF up to 5 MB. The file goes to
+  NSE and is NOT kept; `nse_documents` records what was sent (mandate id,
+  masked account, PAN last 4) and NSE's answer.
+- **An NSE call never runs inside a DB transaction.** The row is written
+  `submitting` with a 20-character `member_unique_id` first, then the answer
+  is recorded. A lost answer (network, 5xx, unreadable) is `unknown` and the
+  30-minute status sync finds it by that id — it is never re-sent.
+- **Bank account numbers are never stored or shown**: a mandate on a bank NSE
+  already holds sends `bankIndex`, and the server re-reads the account from
+  NSE's client master. Only `account_masked` is kept.
+- **Who**: `nse.transact` (RM, branch head, back office, ops; owner implicit)
+  AND edit rights on that client (`lib/nse/access.ts`). EUIN: typed → the
+  client's RM → the firm's default → the tenant's principal EUIN.
+- **Worker**: scheme master daily 07:00 IST (`nse-scheme-sync`); order,
+  XSIP and mandate status every 30 min in market hours. An approved mandate
+  sets the client's `mandate_status` active with the UMRN.
+- **Unverified until the first live call**: the PBKDF2 / AES constants of
+  NSE's encrypted password, the scheme-master column names
+  (`parseSchemeMaster` matches by header words), the XSIP / STP / SWP report
+  status words, the UCC and FATCA code values and state codes, the switch's
+  GET_LINK id and the SWP amount key (NSE's sample spells it
+  `installmenamount`; both are sent).
 
 ## Fresh KYC — Online or Physical KYC
 
@@ -943,6 +1095,12 @@ else the business date as before. RTA matching still waits from the business dat
 request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a searchable dropdown. Its new types are
 `own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
 their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
+
+**The client's own schemes** (2026-12-16, every firm): a Redemption or Additional purchase row lists the schemes the row's
+member holds, SIP modification / SIP stop their running SIPs, SIP rejection follow-up their open rejections — each with its
+folio, which fills the Folio box (`lib/tasks/held-schemes`, `GET /api/investors/[id]/held-schemes`, `HeldSchemeCell`). The
+Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
+the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
 
 ## Redemption task — Online / Offline (one firm only)
 
@@ -1302,6 +1460,87 @@ hourly `review-due-reminder` worker) were turned off for every firm on
 (`next_review_at`) still shows on the client, the dashboards and the Families
 "Review due" filter. Do not put the worker back.
 
+## Client login — clients see their own investments
+
+`/client` (migration 0364, `src/lib/client-portal/`, APIs under
+`/api/client/`, pages under `src/app/client/`). Built 2026-12-16 from a
+research pass on what Indian MFD client logins offer and what SEBI, AMFI and
+the DPDP Act allow a distributor to show.
+
+- **Off until the firm switches it on** (Settings → Client login,
+  `client_portal_settings`), and staff can switch one client off from the
+  client page's ⋯ → Client login (`client_portal_status.disabled_at`, which
+  also ends their sessions). The same dialog invites by WhatsApp (the RM's
+  own, a wa.me link) or email and records `invited_at`.
+- **Sign-in is a code to the contact already on the record** — never a
+  password, never a contact the client types in fresh. Mobile matches on the
+  last 10 digits, email lower-cased. 6 digits, 10 minutes, 5 tries, 60 s
+  between sends, 5 an hour; only the hash is stored. The send API answers the
+  same whether or not the number is a client. Several clients on one number
+  (a family) get "who is signing in". Outside production with no SMS/email
+  configured the code is printed in the server log.
+- **The session** is `mfd_client` = `<tenant>.<token>` (only the token's hash
+  is stored, `client_sessions`): 30 minutes idle, 12 hours at most. It is not
+  a staff session — `/dashboard` still needs `mfd_session`. Every client API
+  goes through `clientForApi()` / `readClientSession()`; `check:rbac` skips
+  `client/` for that reason.
+- **Family**: the head sees minors always, and an adult member only once that
+  member shares from their own Profile (`client_family_shares`, DPDP consent).
+  A member sees only themself. Writes (goals, links, requests) only for
+  yourself, or by the head for a minor (`mayEditFor`).
+- **Goals ARE the CRM's goals.** A client adds one (`targetMode` today, the
+  firm's 12% / 6% defaults, the RM is notified) and links folios and SIPs with
+  a % through the same `linked_folios` / `folio_allocations` /
+  `linked_sips` / `sip_allocations` columns, capped at 100% per holding
+  across goals; `recomputeOneGoal` then runs. No scheme recommendations.
+- **The Goals pages are a route** (2026-12-17, the firm picked design "Goal
+  GPS v2"): `/client/goals` draws each goal as a stop on a road (evenly
+  spaced, each with its date — a time scale crushed every near goal into one
+  corner), goal cards with a ring, and "Not linked to a goal" with inline
+  linking; `/client/goals/[id]` adds the arrival month, milestones and a
+  what-if (SIP, yearly step-up, return ±2 points) with a path chart. One
+  formula, `lib/client-portal/goal-gps.ts` over `goal-planning/calc`, with
+  the goal's glide-path rate and no step-up for today's plan, so the client's
+  status equals `computeGoal()`'s (tested). The what-if's only action is a
+  service REQUEST to the RM ("Ask … to set this up"); nothing changes a SIP
+  from the client login. SVG ink is hex from `components/client-portal/gps/look.ts`.
+- **Reports** reuse the staff renderers: valuation
+  (`renderValuationStatementPdf`), capital gains by FY
+  (`renderTaxPackagePdf`), goal (`renderGoalPdf`), and the transaction
+  statement page (`loadAccountStatement`). Every download is audited
+  (`client_login.download`).
+- **Requests** go through `openServiceRequest` (max 5 open; a complaint goes
+  to the compliance officer, else the owner). **Privacy rights** go through
+  `createPrivacyRequest` with the compliance officer as actor.
+- **Every page carries the distributor chrome**: firm, "AMFI-registered
+  Mutual Fund Distributor", ARN, the market-risk line, Disclosures, Privacy
+  notice, SCORES, SMART ODR. Never "adviser", "planner" or "financial plan";
+  never a commission figure. A value nobody has is "—", never ₹0.
+- One transaction runs one query at a time: in these loaders, await in
+  sequence — never `Promise.all` on the same `tx`.
+- **Orders through NSE** (`/client/orders`, `lib/client-portal/nse.ts` +
+  `nse-core.ts`, APIs `/api/client/nse/…`, migration 0366): the client
+  invests once, starts a monthly SIP on an approved mandate, or withdraws from
+  a holding NSE lists by ISIN. Off until the firm switches it on (Settings →
+  Client login → Orders through NSE: which kinds, largest order, default
+  ₹5 lakh); needs the firm's NSE orders on and the client's UCC. For yourself,
+  or the head for a minor (`clientForNse`, same rule as goals).
+  - **Execution-only**: the client ticks the declaration
+    (`executionOnlyText`), the order goes with NO EUIN
+    (`placeOrder(…, { client })`), and the row says `placed_via
+    'client_login'`, `placed_by_client`, `execution_only`. Staff see "By the
+    client".
+  - **No advice**: the client names the fund (regular plans only,
+    `isDirectPlan`); nothing is suggested. A fund riskier than their profile
+    (`suitabilityWarning`, from `mf_schemes.scheme_category`) needs their
+    "I understand"; the API re-checks (409 `needsRiskAck`).
+  - **NSE's page does the approving**: a purchase asks how to pay (net
+    banking, UPI, a covering mandate) and the client goes to NSE's payment
+    link; a SIP or withdrawal goes to NSE's authorisation link. Waiting orders
+    sit on top of Orders with "Approve on NSE" / "Choose how to pay". The same
+    sync, reminders and follow-through as a staff order; the RM is notified
+    (`nse.client_order`). Every attempt is audited (`client_login.nse_order`).
+
 ## Fixed deposits
 
 Bank / corporate / NBFC / post-office FDs a client placed through the firm —
@@ -1438,6 +1677,17 @@ practice and now pinned by `tests/insurance-extract.test.ts`:
   included.
 - When the model reader fails the route falls back to the basic reader AND says so
   in the draft's warnings — a quiet fallback looked like "the upload fills wrong".
+
+## Agency Master (2026-12-16)
+
+Settings → **Agency master** (`/dashboard/agencies`, below Scheme master): the insurance agencies a firm places business
+through — name, code, insurance company, Life / General, contact, email, status (`insurance_agencies`, migration 0352,
+which filled each firm's list from the agencies already written on its policies). Search, filters, Advanced filter, New /
+edit / delete (one, or the ticked rows: `/api/agencies/bulk`), export, and an Excel / CSV import with a sample (`lib/imports/sheet/specs/agencies.ts`). `insurance.view`
+reads, `insurance.write` changes; the Settings card follows the Insurance module's sidebar access (it is not a
+nav-access item of its own). One code per insurance company (`duplicateReason`). The policy form's Agency & sourcing
+section picks from it (`AgencyPicker`) and copies the four values onto the policy, so editing or deleting an agency never
+rewrites a policy; saving a policy does not add to the master.
 
 ## The New policy form — family, section order, expiry (2026-11-17)
 
@@ -1899,6 +2149,16 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
   same way (`lib/families/shared-details.ts`, 2026-10-13; see "Client types").
 - Do not put Category, Relationship Manager, Review frequency or First
   meeting date back on the create form.
+- **Address and a typed code — a per-firm switch** (2026-12-16, Ahpal; `familyAddressAndCode`, migration 0367 adds
+  `families.address`): New family and the family's Details ask for the household's address and let the family code be typed
+  (blank = automatic; a code another family holds is refused). `familySharedDetails` then gives that address to every member,
+  head included, instead of the head's; a new address typed on the head's record replaces the family's. Left blank, members
+  take the head's address as everywhere else.
+
+**One relationship list** (2026-12-16, migration 0361): Settings → Dropdown options → Family Relationships edits
+`family_relationship_types`, the list every family picker reads (`lib/families/relationship-master`), and the app's
+config feed sends the same one. The `master_values` rows of type `relationship` are no longer read. Self / Head stays;
+a firm's own relationship is deleted only when no client holds it.
 
 ## Client types — the client master follows the type
 
@@ -3383,10 +3643,17 @@ feeds the morning brief's "Top actions".
   (`<th className="relative">`). `sr-only` is absolutely positioned; in an
   unpositioned `.table-scroll` it escapes the clip and widened the whole page
   to 1063px on a phone.
-- **Client 360 summary** (brief §40): `ClientSummaryStrip` +
-  `lib/investors/summary.ts` put family, RM, AUM, SIP, last meeting, next
-  review, risk, open work and insurance at the top of the client page, with
-  the same missing-data wording as the desk.
+- **The client page is Design B** (2026-12-16, every firm): a left column
+  with the profile (call / WhatsApp / mail / ⋯, Log call / visit), the details
+  card (RM and Category change in place) and the Related List; on the right
+  `ClientHeadlineTiles` (AUM, SIP book, last contact, next review — "—" with
+  the reason, never ₹0), the journey bar and six tabs (Overview · Portfolio ·
+  SIPs & goals · KYC & profile · Activity · Documents). Overview opens on
+  **Needs attention** (`lib/investors/needs-attention.ts`): the setup
+  checklist, the health deductions and late work as one list, blockers first,
+  each with its button; the health score is a chip on it. An email or
+  WhatsApp a person sends from the client counts as contact
+  (`markClientContacted`); automated sends do not.
 
 ### Operations Dashboard (was `?scope=ops`)
 

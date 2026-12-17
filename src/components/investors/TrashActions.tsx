@@ -7,6 +7,7 @@
  *     hard delete + cascade), behind a danger confirm.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Trash2, Loader2 } from "lucide-react";
@@ -16,6 +17,7 @@ import { useToast } from "@/components/ui/Toast";
 export function TrashActions({ id, name }: { id: string; name: string }) {
   const router = useRouter();
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState<null | "restore" | "purge">(null);
   const [confirmPurge, setConfirmPurge] = useState(false);
 
@@ -61,13 +63,15 @@ export function TrashActions({ id, name }: { id: string; name: string }) {
       <button onClick={recover} disabled={busy !== null} className="btn-secondary text-xs">
         {busy === "restore" ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} Recover
       </button>
-      <button
-        onClick={() => setConfirmPurge(true)}
-        disabled={busy !== null}
-        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-      >
-        <Trash2 className="size-3.5" /> Delete permanently
-      </button>
+      {canDelete && (
+        <button
+          onClick={() => setConfirmPurge(true)}
+          disabled={busy !== null}
+          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+        >
+          <Trash2 className="size-3.5" /> Delete permanently
+        </button>
+      )}
       <ConfirmDialog
         open={confirmPurge}
         title="Delete permanently?"

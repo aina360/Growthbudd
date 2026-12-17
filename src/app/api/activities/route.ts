@@ -34,6 +34,7 @@ import {
 import { activityScopeSql } from "@/lib/activities/scope";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
+import { CALL_PURPOSE_KEYS, CALL_RESULT_KEYS } from "@/lib/activities/call-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,11 @@ const Body = z.object({
   geoLng: z.number().min(-180).max(180).optional(),
   locationLabel: z.string().max(200).optional(),
   nextFollowupAt: z.string().datetime().optional(),
+  /** Why the call was made and what the client said (lib/activities/call-fields). */
+  purpose: z.enum(CALL_PURPOSE_KEYS).optional(),
+  result: z.enum(CALL_RESULT_KEYS).optional(),
+  /** The call's owner when someone other than the person logging it — an active team member. */
+  ownerUserId: z.string().uuid().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -177,6 +183,16 @@ export async function POST(req: NextRequest) {
           return { forbidden: true as const };
         }
 
+        // Another owner must be an active member of this firm.
+        let ownerUserId = session.userId;
+        if (b.ownerUserId && b.ownerUserId !== session.userId) {
+          const ok = await tx.execute(sql`
+            SELECT 1 FROM users WHERE id = ${b.ownerUserId}::uuid AND tenant_id = ${session.tenantId}::uuid
+               AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'`);
+          if (!ok.rows.length) return { badOwner: true as const };
+          ownerUserId = b.ownerUserId;
+        }
+
         await tx.insert(activities).values({
           id,
           tenantId: session.tenantId,
@@ -196,7 +212,9 @@ export async function POST(req: NextRequest) {
           geoLng: b.geoLng != null ? String(b.geoLng) : null,
           locationLabel: b.locationLabel ?? null,
           nextFollowupAt: b.nextFollowupAt ? new Date(b.nextFollowupAt) : null,
-          ownerUserId: session.userId,
+          purpose: b.purpose ?? null,
+          result: b.result ?? null,
+          ownerUserId,
         } as any);
 
         // A call, visit or message IS the client's last contact. Health and the
@@ -240,6 +258,7 @@ export async function POST(req: NextRequest) {
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
 
+    if ("badOwner" in result) return NextResponse.json({ error: "Pick an active team member as the call owner." }, { status: 400 });
     if (result.notFound) return NextResponse.json({ error: "subject not found" }, { status: 404 });
     if ("forbidden" in result) return NextResponse.json({ error: "forbidden: client or lead not assigned to you" }, { status: 403 });
     return NextResponse.json({ id: result.id }, { status: 201 });

@@ -19,6 +19,7 @@ import { ALL_CAPABILITIES, type Capability } from "./rbac";
 
 /** Display groups, in the order the form renders them. */
 export const CAPABILITY_GROUP_ORDER = [
+  "Deleting Records",
   "Clients & Households",
   "Family Mapping",
   "Leads",
@@ -54,6 +55,13 @@ export type CapabilityMeta = {
  * index signature, or the compile-time guarantee is lost.
  */
 export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
+  // ── Deleting Records ────────────────────────────────────────────────────
+  "records.delete": {
+    group: "Deleting Records",
+    label: "Delete records (all modules)",
+    hint: "Unticked, this person cannot delete anything in any module, whatever else is ticked below. The Owner / Admin can always delete.",
+  },
+
   // ── Clients & Households ────────────────────────────────────────────────
   "investor.view.all": { group: "Clients & Households", label: "View all clients" },
   "investor.view.assigned": { group: "Clients & Households", label: "View assigned clients only" },
@@ -118,6 +126,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "insurance.write": { group: "Planning & Products", label: "Create & edit insurance policies" },
   "insurance.view.all": { group: "Planning & Products", label: "See the whole firm's insurance book", hint: "For an Insurance Head" },
   "goal.manage": { group: "Planning & Products", label: "Manage client goals" },
+  "nse.transact": { group: "Planning & Products", label: "Place orders, SIPs and mandates on NSE", hint: "Only on clients they can edit" },
 
   // ── Workflows & Marketing ───────────────────────────────────────────────
   "workflow.view": { group: "Workflows & Marketing", label: "View workflow rules" },

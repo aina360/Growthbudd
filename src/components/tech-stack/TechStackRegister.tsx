@@ -5,6 +5,7 @@
  * upcoming renewals, total annual spend. Talks to /api/tech-stack.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2, ExternalLink, AlertTriangle } from "lucide-react";
@@ -46,6 +47,7 @@ type Tool = {
 export function TechStackRegister({ initial }: { initial: Tool[] }) {
   const router = useRouter();
   const [rows, setRows] = useState<Tool[]>(initial);
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -246,11 +248,13 @@ export function TechStackRegister({ initial }: { initial: Tool[] }) {
                     <td className="py-2.5 text-right tabular-nums text-xs pr-2 whitespace-nowrap">
                       {Number(r.annualCost ?? 0) > 0 ? `${formatINR(Number(r.annualCost))}/yr` : "—"}
                     </td>
-                    <td className="py-2.5 pr-4 text-right w-10">
-                      <button onClick={() => remove(r.id)} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-rose-600 transition-opacity" title="Delete">
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </td>
+                    {canDelete && (
+                      <td className="py-2.5 pr-4 text-right w-10">
+                        <button onClick={() => remove(r.id)} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-rose-600 transition-opacity" title="Delete">
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

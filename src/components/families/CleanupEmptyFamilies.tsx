@@ -6,6 +6,7 @@
  * POST /api/families/cleanup-empty.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
@@ -16,6 +17,8 @@ import { notify } from "@/components/ui/Toast";
 export function CleanupEmptyFamilies({ count }: { count: number }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const canDelete = useCanDelete();
+  if (!canDelete) return null;
 
   async function run() {
     const ok = await confirmDialog({

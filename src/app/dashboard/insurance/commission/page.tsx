@@ -89,7 +89,7 @@ export default async function InsuranceCommissionPage({ searchParams }: { search
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <PageHeaderCard title={<><IndianRupee className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Commission", "Insurance Commission")}</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><IndianRupee className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Commission", "Insurance Commission")}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <AddCommissionEntry segment={segment} />
         </div></>} />
 

@@ -640,7 +640,7 @@ function PlanFormContent() {
         <ChevronLeft className="size-4" /> Back to list
       </Link>
 
-      <PageHeaderCard title={<><ScrollText className="size-6 text-muted-foreground" /> {editId ? "Edit" : "New"} Financial Health Check</>} actions={<><div className="flex items-center gap-3">
+      <PageHeaderCard title={<><ScrollText className="size-6 text-muted-foreground" /> {editId ? "Edit" : "New"} Financial Health Check</>} actions={<><div className="flex items-center gap-3 flex-wrap">
           {/* Real-time Health Score Badge */}
           <div className="flex items-center gap-2 px-3 py-1 bg-gradient-to-r from-brand-navy-light/10 to-secondary/30 border border-brand-cyan/20 rounded-lg text-xs">
             <span className="text-2xs text-muted-foreground uppercase font-bold">Health Score:</span>

@@ -173,7 +173,9 @@ export async function startOnboarding(
   p: Proposal,
   out: { ownerId: string | null; leadId: string | null; stage: string | null }
 ): Promise<"sent" | "recipe" | "task" | "not_needed"> {
-  if (!p.leadId || !out.leadId || out.stage !== "won_lead") return "not_needed";
+  // Won Lead — or, on We Care's journey, Proposal Approved (request_documents),
+  // where documents come before the lead is won (lib/blueprints/wcfw-flow).
+  if (!p.leadId || !out.leadId || (out.stage !== "won_lead" && out.stage !== "request_documents")) return "not_needed";
 
   const gate = await withTenant(tenantId, async (tx) => {
     const [l] = await tx.select({ converted: leads.convertedInvestorId }).from(leads).where(eq(leads.id, p.leadId!)).limit(1);

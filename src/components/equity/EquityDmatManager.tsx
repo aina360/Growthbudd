@@ -3,6 +3,7 @@
 /** DMAT account registry — add / close / delete. Drives New-DMAT + Active-Client
  *  counts in the Equity Team MIS. */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
@@ -37,6 +38,7 @@ function todayStr(): string {
  */
 export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } = {}) {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ clientName: "", dmatNumber: "", broker: "", openedDate: todayStr() });
@@ -190,7 +192,7 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
                 {enhanced && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wide">RM</th>}
                 <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wide">Opened</th>
                 <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wide">Status</th>
-                <th className="px-3 py-2 w-10" />
+                {canDelete && <th className="px-3 py-2 w-10" />}
               </tr>
             </thead>
             <tbody>
@@ -210,11 +212,13 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
                       <option value="closed">Closed</option>
                     </SelectField>
                   </td>
-                  <td className="px-3 py-1.5 text-center">
-                    <button type="button" onClick={() => remove(a.id)} className="text-muted-foreground hover:text-rose-600" aria-label="Delete">
-                      <Trash2 className="size-4" />
-                    </button>
-                  </td>
+                  {canDelete && (
+                    <td className="px-3 py-1.5 text-center">
+                      <button type="button" onClick={() => remove(a.id)} className="text-muted-foreground hover:text-rose-600" aria-label="Delete">
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

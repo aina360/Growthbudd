@@ -4,6 +4,7 @@
  * Restore / permanently-delete actions for a soft-deleted task in the Trash bin.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, RotateCcw, Trash2 } from "lucide-react";
@@ -13,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 export function TaskTrashActions({ id, title }: { id: string; title: string }) {
   const router = useRouter();
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [busy, setBusy] = useState<"restore" | "delete" | null>(null);
   const [confirm, setConfirm] = useState(false);
 
@@ -61,14 +63,16 @@ export function TaskTrashActions({ id, title }: { id: string; title: string }) {
       >
         {busy === "restore" ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} Restore
       </button>
-      <button
-        type="button"
-        onClick={() => setConfirm(true)}
-        disabled={!!busy}
-        className="text-xs py-1 px-2 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 font-medium disabled:opacity-50"
-      >
-        <Trash2 className="size-3.5" /> Delete
-      </button>
+      {canDelete && (
+        <button
+          type="button"
+          onClick={() => setConfirm(true)}
+          disabled={!!busy}
+          className="text-xs py-1 px-2 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 font-medium disabled:opacity-50"
+        >
+          <Trash2 className="size-3.5" /> Delete
+        </button>
+      )}
       <ConfirmDialog
         open={confirm}
         title="Delete permanently?"

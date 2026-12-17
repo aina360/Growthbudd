@@ -33,6 +33,8 @@
 import { sql } from "drizzle-orm";
 import { transitionTo } from "@/lib/blueprints/engine";
 import type { Tx } from "@/db/client";
+import { wcfwEventTarget, wcfwIndex, wcfwIsAhead, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
+import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 
 export type BlueprintEvent =
   | "call.logged"
@@ -118,10 +120,24 @@ export async function autoAdvance(
     forwardOnly?: boolean;
   } = {}
 ): Promise<void> {
-  const targetStage = EVENT_TO_STAGE[event];
-  if (!targetStage) return;
+  const standardTarget = EVENT_TO_STAGE[event];
+  if (!standardTarget) return;
   try {
-    if (opts.forwardOnly && !(await isAheadOf(tx, leadId, targetStage))) return;
+    // We Care's journey (lib/blueprints/wcfw-flow): an approved proposal opens
+    // the documents step instead of winning the lead, and conversion (at Won
+    // Lead) moves on to Family Mapping. Its own order decides "forward".
+    const flow = await leadFlowOf(tx, tenantId);
+    let targetStage = standardTarget;
+    if (flow === "wcfw") {
+      const pipeline = event === "proposal.accepted"
+        ? ((await tx.execute(sql`SELECT pipeline FROM leads WHERE id = ${leadId}::uuid`)).rows[0] as { pipeline?: string | null } | undefined)?.pipeline
+        : null;
+      targetStage = wcfwEventTarget(event, pipeline) ?? standardTarget;
+    }
+    // A We Care lead stays a lead through documents, KYC and the mandate, so a
+    // meeting or call logged then must not pull it back to Meeting Done: past
+    // Meeting Done every event moves it forward only.
+    if ((opts.forwardOnly || flow === "wcfw") && !(await isAheadOf(tx, leadId, targetStage, flow, !!opts.forwardOnly))) return;
     // Run inside a SAVEPOINT (Drizzle nested transaction) so a DB-level error
     // — deadlock, constraint, statement timeout — rolls back ONLY the blueprint
     // advance, not the parent transaction. Without this, a thrown SQL error
@@ -158,7 +174,7 @@ export async function autoAdvance(
  * terminal-failure stage, i.e. Lost — counts as "before" everything: a lost
  * lead who comes back and accepts a proposal should become Won.
  */
-async function isAheadOf(tx: Tx, leadId: string, targetStage: string): Promise<boolean> {
+async function isAheadOf(tx: Tx, leadId: string, targetStage: string, flow: LeadFlow, asked = true): Promise<boolean> {
   const r = await tx.execute(sql`
     SELECT cur.stage_order AS cur_order, tgt.stage_order AS tgt_order, i.current_stage_key AS cur_key
       FROM lead_blueprint_instances i
@@ -169,6 +185,11 @@ async function isAheadOf(tx: Tx, leadId: string, targetStage: string): Promise<b
   `);
   const row = r.rows[0] as { cur_order: number; tgt_order: number; cur_key: string } | undefined;
   if (!row) return true;
+  if (flow === "wcfw") {
+    // Not asked for forward-only: the call / meeting loops before Meeting Done move freely.
+    if (!asked && wcfwIndex(row.cur_key) <= wcfwIndex("meeting_done")) return true;
+    return wcfwIsAhead(row.cur_key, targetStage);
+  }
   if (row.cur_key === "not_qualified") return true;
   return Number(row.tgt_order) > Number(row.cur_order);
 }

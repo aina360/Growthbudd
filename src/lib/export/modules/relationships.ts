@@ -16,6 +16,8 @@ import { familyScopeSql } from "@/lib/families/access";
 import { LIVE_MEMBER_JOIN } from "@/lib/families/live";
 import { WEALTH_BANDS, WEALTH_BAND_META, bandBounds, bandCaseSql, type WealthBand } from "@/lib/families/wealth-band";
 import { LEAD_PIPELINE, LEAD_PIPELINE_STAGE_VALUES, LEAD_STAGE_TAG, leadPipelineColumn } from "@/lib/leads/stages";
+import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
+import { WCFW_PIPELINE, WCFW_PIPELINE_STAGE_VALUES, wcfwColumn, wcfwStageDisplay } from "@/lib/blueprints/wcfw-flow";
 import { LEAD_SOURCE_OPTIONS } from "@/lib/leads/sources";
 import { leadFieldFilterConds } from "@/lib/leads/field-filters";
 import type { LeadCustomFieldDef } from "@/lib/leads/table-columns";
@@ -57,15 +59,23 @@ const BOARD_STAGE_VALUES = [...LEAD_PIPELINE_STAGE_VALUES, "", "insurance_lost"]
 const ON_BOARD = sql`(leads.converted_investor_id IS NULL
   AND lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList(BOARD_STAGE_VALUES)}))`;
 
+/** We Care's board (lib/blueprints/wcfw-flow) — its steps up to Won are leads. */
+const WCFW_ON_BOARD = sql`(leads.converted_investor_id IS NULL
+  AND lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList([...WCFW_PIPELINE_STAGE_VALUES, "", "insurance_lost"])}))`;
+
 const STAGE_COLUMN_LABELS = Object.fromEntries(LEAD_PIPELINE.map((c) => [c.key, c.label]));
 const SOURCE_LABELS: Record<string, string> = {
   ...Object.fromEntries(LEAD_SOURCE_OPTIONS.map((o) => [o.value, o.label])),
   existing_client: "Client Referral",
 };
 /** Every stored stage → what the list cell says ("Contacted · Call back later"). */
-const STAGE_DETAIL_LABELS: Record<string, string> = Object.fromEntries(
-  LEAD_PIPELINE.flatMap((c) => c.members.map((m) => [m, LEAD_STAGE_TAG[m] ? `${c.label} · ${LEAD_STAGE_TAG[m]}` : c.label])),
-);
+const STAGE_DETAIL_LABELS: Record<string, string> = {
+  // Onboarding steps (on We Care's board they are lead steps): "KYC · Video KYC in Process".
+  ...Object.fromEntries(WCFW_PIPELINE.flatMap((c) => c.members.map((m) => [m, wcfwStageDisplay(m)]))),
+  ...Object.fromEntries(
+    LEAD_PIPELINE.flatMap((c) => c.members.map((m) => [m, LEAD_STAGE_TAG[m] ? `${c.label} · ${LEAD_STAGE_TAG[m]}` : c.label])),
+  ),
+};
 const LEAD_TYPES: Record<string, string> = { individual: "Individual", hni: "HNI", nri: "NRI", huf: "HUF", corporate: "Corporate", minor: "Minor" };
 const AUM_BANDS: Record<string, string> = {
   under_10l: "< ₹10 L",
@@ -93,7 +103,8 @@ export const leadsExport: ExportModule = {
       leadScopeSql(session, "leads"),
     ];
     // include_won=1 lifts "on the board" only.
-    if (sp.include_won !== "1") conds.push(ON_BOARD);
+    const wcfw = (await leadFlowOf(tx, session.tenantId)) === "wcfw";
+    if (sp.include_won !== "1") conds.push(wcfw ? WCFW_ON_BOARD : ON_BOARD);
 
     const customDefs = (await tx.execute(sql`
       SELECT key, label, type FROM custom_field_defs
@@ -105,7 +116,11 @@ export const leadsExport: ExportModule = {
     if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR lo.name ILIKE ${`%${q}%`})`);
 
     const stages = csv(params.get("stage"));
-    if (stages.length) {
+    if (stages.length && wcfw) {
+      // We Care: a column means every step in it, as its Leads page reads it.
+      const values = [...new Set(stages.flatMap((s) => wcfwColumn(s)?.members ?? [s]))];
+      conds.push(sql`lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList(values.includes("new") ? [...values, ""] : values)})`);
+    } else if (stages.length) {
       const keys = [...new Set(stages.map((s) => leadPipelineColumn(s)?.key ?? s))];
       conds.push(sql`(${leadStageKeySql("leads")}) IN (${textList(keys)})`);
     }

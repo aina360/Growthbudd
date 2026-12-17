@@ -51,6 +51,7 @@ import {
 } from "@/lib/insurance/insured-members";
 import { MemberDetailCards } from "@/components/insurance/MemberDetailCards";
 import { MemberPickerDialog } from "@/components/insurance/MemberPickerDialog";
+import { AgencyPicker } from "@/components/insurance/AgencyPicker";
 import {
   DEFAULT_TYPE, parseSegment, registerHref, SEGMENT_LABEL, SEGMENTS, segmentOfType, withSegment, type Segment,
 } from "@/lib/insurance/segment";
@@ -1614,6 +1615,12 @@ function NewInsuranceForm() {
 
       {/* Agency & sourcing */}
       <Section title="Agency & sourcing">
+        <AgencyPicker
+          side={side}
+          code={d("agencyCode")}
+          name={d("agencyName")}
+          onPick={(a) => (Object.keys(a) as Array<keyof typeof a>).forEach((k) => setD(k, a[k]))}
+        />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Agency code" placeholder="" value={d("agencyCode")} setValue={(v) => setD("agencyCode", v)} />
           <Field label="Agency name" placeholder="Agent name" value={d("agencyName")} setValue={(v) => setD("agencyName", v)} />

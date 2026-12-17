@@ -2,6 +2,7 @@
 
 /** Edit and Delete on a courier's page. */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,6 +15,7 @@ export function CourierActions({ id, name }: { id: string; name: string }) {
   const router = useRouter();
   const toast = useToast();
   const [deleting, setDeleting] = useState(false);
+  const canDelete = useCanDelete();
 
   const remove = async () => {
     const ok = await confirmDialog({
@@ -38,7 +40,9 @@ export function CourierActions({ id, name }: { id: string; name: string }) {
 
   return (
     <>
-      <Button variant="ghost" icon={<Trash2 className="size-4" aria-hidden />} loading={deleting} onClick={remove}>Delete</Button>
+      {canDelete && (
+        <Button variant="ghost" icon={<Trash2 className="size-4" aria-hidden />} loading={deleting} onClick={remove}>Delete</Button>
+      )}
       <Link href={`/dashboard/couriers/${id}/edit`} className={buttonClass("primary")}>
         <Pencil className="size-4" aria-hidden /> Edit
       </Link>

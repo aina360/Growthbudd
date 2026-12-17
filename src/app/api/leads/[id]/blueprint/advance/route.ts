@@ -35,6 +35,7 @@ import {
   normalizePan,
   normalizePhoneLast10,
 } from "@/lib/leads/normalize";
+import { stashLeadOnboarding } from "@/lib/leads/onboarding-details";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,8 @@ const Body = z.object({
   callBackAt: z.string().optional(),
   /** When moving to "ucc_activated", store this UCC on the client (investor). */
   uccNumber: z.string().max(40).optional(),
+  /** Which code uccNumber is (We Care): NSE IIN, MFU CAN or BSE UCC. Absent = BSE UCC, as before. */
+  codePlatform: z.enum(["nse", "mfu", "bse"]).optional(),
   /** When moving to "mandate_activated", record the active mandate on the
    *  client: which bank it's on, the max debit amount, and the approval ref. */
   mandateBank: z.string().max(140).optional(),
@@ -78,11 +81,20 @@ const Body = z.object({
 
 /** Store the activated UCC on the client master (the lead's converted investor,
  *  or the investor directly when the blueprint subject is already a client). */
-async function storeClientUcc(tx: any, tenantId: string, leadId: string, ucc: string): Promise<void> {
+async function storeClientUcc(tx: any, tenantId: string, leadId: string, ucc: string, platform: "nse" | "mfu" | "bse" = "bse"): Promise<void> {
   const v = ucc.trim();
   if (!v) return;
+  // NSE's IIN is the client's CAN (NSE) field; an MFU CAN has no field of its
+  // own and joins the client's other codes.
+  const set =
+    platform === "nse"
+      ? sql`nse_can_code = ${v}`
+      : platform === "mfu"
+        ? sql`ucc_codes = CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(ucc_codes, '[]'::jsonb)) c WHERE upper(c) = upper(${v}))
+                               THEN ucc_codes ELSE COALESCE(ucc_codes, '[]'::jsonb) || jsonb_build_array(${v}::text) END`
+        : sql`bse_ucc_code = ${v}`;
   await tx.execute(sql`
-    UPDATE investors SET bse_ucc_code = ${v}, updated_at = now()
+    UPDATE investors SET ${set}, updated_at = now()
     WHERE tenant_id = ${tenantId}::uuid
       AND (id = (SELECT converted_investor_id FROM leads WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid)
            OR id = ${leadId}::uuid)
@@ -203,7 +215,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!parsed.success) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
-    const { remarks, force, fields, callBackAt, uccNumber, mandateBank, mandateIfsc, mandateAccountMasked, mandateAmount, mandateRef } = parsed.data;
+    const { remarks, force, fields, callBackAt, uccNumber, codePlatform, mandateBank, mandateIfsc, mandateAccountMasked, mandateAmount, mandateRef } = parsed.data;
     const journeyTask = parsed.data.task
       ? { ...parsed.data.task, dueAt: parsed.data.task.dueAt && !isNaN(new Date(parsed.data.task.dueAt).getTime()) ? new Date(parsed.data.task.dueAt) : undefined }
       : undefined;
@@ -260,20 +272,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (NEXT_TOUCH_STAGES.includes(toStageKey) && callBackAt) {
           await scheduleNextTouchReminder(tx, session.tenantId, id, session.userId, callBackAt, toStageKey);
         }
+        // A lead not yet converted (We Care's journey) has no client to write
+        // on: stashLeadOnboarding keeps it for the conversion. For a converted
+        // lead it does nothing and the store* calls write the client.
         if (toStageKey === "ucc_activated" && uccNumber) {
-          await storeClientUcc(tx, session.tenantId, id, uccNumber);
+          await storeClientUcc(tx, session.tenantId, id, uccNumber, codePlatform);
+          await stashLeadOnboarding(tx, session.tenantId, id, { iinCan: uccNumber.trim(), iinCanPlatform: codePlatform });
         }
         if (toStageKey === "kyc_validated") {
           await storeClientKycValidated(tx, session.tenantId, id, session.userId);
+          await stashLeadOnboarding(tx, session.tenantId, id, {
+            kycDoneOn: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+            kycDoneBy: session.userId,
+          });
         }
         if (toStageKey === "mandate_activated") {
-          await storeClientMandate(tx, session.tenantId, id, {
+          const mandate = {
             bank: mandateBank?.trim() || undefined,
             ifsc: mandateIfsc?.trim() || undefined,
             masked: mandateAccountMasked?.trim() || undefined,
             amount: mandateAmount,
             ref: mandateRef?.trim() || undefined,
-          });
+          };
+          await storeClientMandate(tx, session.tenantId, id, mandate);
+          await stashLeadOnboarding(tx, session.tenantId, id, { mandate });
         }
         if (toStageKey === "mandate_reject") {
           await createRedoMandateTask(tx, session.tenantId, id, session.userId);

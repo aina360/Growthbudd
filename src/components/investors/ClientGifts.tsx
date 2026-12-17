@@ -8,6 +8,7 @@
  * given. All mutations hit /api/investors/[id]/gifts and refetch local state.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useId, useCallback, useEffect, useState } from "react";
 import { Cake, Gift, Trash2, Plus, Loader2 } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
@@ -62,6 +63,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function ClientGifts({ investorId, clientName }: { investorId: string; clientName: string }) {
   const uid = useId();
+  const canDelete = useCanDelete();
   const [data, setData] = useState<GiftsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -399,14 +401,16 @@ export function ClientGifts({ investorId, clientName }: { investorId: string; cl
                       {g.notes ? <span className="ml-2 italic">{g.notes}</span> : null}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeGift(g.id)}
-                    aria-label="Delete gift"
-                    className="text-muted-foreground hover:text-rose-600 transition-colors flex-shrink-0 mt-0.5"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => removeGift(g.id)}
+                      aria-label="Delete gift"
+                      className="text-muted-foreground hover:text-rose-600 transition-colors flex-shrink-0 mt-0.5"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

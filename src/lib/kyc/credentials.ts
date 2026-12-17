@@ -1,5 +1,6 @@
 /**
- * The firm's own NSE MF Invest API credentials — one firm-wide
+ * The firm's own NSE MF Invest API credentials (and, since migration 0354, the
+ * order details: orders on/off, default EUIN, sub-broker, demat or physical) — one firm-wide
  * `tenant_integrations` row (provider "nse_mf"), the whole config encrypted
  * with lib/crypto. NSE issues these to the firm (Login User ID, API Secret,
  * API Member License Key, member code); the CRM never shares one firm's keys
@@ -31,6 +32,38 @@ type Stored = {
   lastRunAt?: string | null;
   lastRunChecked?: number | null;
   lastRunChanged?: number | null;
+  // ── Orders on NSE (lib/nse/) — off until the firm switches them on ──
+  transactions?: boolean;
+  /** Sent on every order: the firm's EUIN when the client's RM has none. */
+  defaultEuin?: string | null;
+  subBrokerArn?: string | null;
+  subBrokerCode?: string | null;
+  /** P = physical (folio), C = CDSL demat, N = NSDL demat. */
+  dematPhysical?: NseDematPhysical;
+  lastSchemeSyncAt?: string | null;
+  lastSchemeCount?: number | null;
+  lastSchemeError?: string | null;
+  lastOrderSyncAt?: string | null;
+  /** The last health check (lib/nse/health.ts): when, where, and each step's verdict. */
+  lastHealth?: NseHealthSummary | null;
+  /** Linking existing client codes (lib/nse/ucc-scan.ts): NSE serves its client
+   *  list a week at a time, so the scan keeps where it got to. */
+  uccScanFrom?: string | null;
+  uccScanNext?: string | null;
+  uccScanDoneAt?: string | null;
+};
+
+export type NseHealthStep = { key: string; label: string; status: "pass" | "warn" | "fail" | "skip"; detail: string };
+export type NseHealthSummary = { at: string; env: NseEnv; steps: NseHealthStep[] };
+
+export type NseDematPhysical = "P" | "C" | "N";
+
+/** The order details the firm gave, with the keys — what lib/nse/ places orders with. */
+export type NseOrderSettings = NseCredentials & {
+  defaultEuin: string | null;
+  subBrokerArn: string | null;
+  subBrokerCode: string | null;
+  dematPhysical: NseDematPhysical;
 };
 
 /** What the Settings card may see — no secret, only a hint of the user id. */
@@ -48,6 +81,19 @@ export type NseMfState = {
   lastRunAt: string | null;
   lastRunChecked: number | null;
   lastRunChanged: number | null;
+  transactions: boolean;
+  defaultEuin: string | null;
+  subBrokerArn: string | null;
+  subBrokerCode: string | null;
+  dematPhysical: NseDematPhysical;
+  lastSchemeSyncAt: string | null;
+  lastSchemeCount: number | null;
+  lastSchemeError: string | null;
+  lastOrderSyncAt: string | null;
+  lastHealth: NseHealthSummary | null;
+  uccScanFrom: string | null;
+  uccScanNext: string | null;
+  uccScanDoneAt: string | null;
 };
 
 async function readRow(tx: Tx, tenantId: string) {
@@ -111,6 +157,41 @@ export async function getNseState(tx: Tx, tenantId: string): Promise<NseMfState>
     lastRunAt: c?.lastRunAt ?? null,
     lastRunChecked: c?.lastRunChecked ?? null,
     lastRunChanged: c?.lastRunChanged ?? null,
+    transactions: !!c?.transactions,
+    defaultEuin: c?.defaultEuin ?? null,
+    subBrokerArn: c?.subBrokerArn ?? null,
+    subBrokerCode: c?.subBrokerCode ?? null,
+    dematPhysical: c?.dematPhysical ?? "P",
+    lastSchemeSyncAt: c?.lastSchemeSyncAt ?? null,
+    lastSchemeCount: c?.lastSchemeCount ?? null,
+    lastSchemeError: c?.lastSchemeError ?? null,
+    lastOrderSyncAt: c?.lastOrderSyncAt ?? null,
+    lastHealth: c?.lastHealth ?? null,
+    uccScanFrom: c?.uccScanFrom ?? null,
+    uccScanNext: c?.uccScanNext ?? null,
+    uccScanDoneAt: c?.uccScanDoneAt ?? null,
+  };
+}
+
+/**
+ * The keys plus the firm's order details — null unless the firm is connected
+ * AND has switched orders on. Every order path starts here.
+ */
+export async function getNseOrderSettings(tx: Tx, tenantId: string): Promise<NseOrderSettings | null> {
+  const r = await readRow(tx, tenantId);
+  if (!r || !r.isActive) return null;
+  const c = r.cfg;
+  if (!c.transactions || !c.loginUserId || !c.apiSecret || !c.licenseKey || !c.memberCode) return null;
+  return {
+    loginUserId: c.loginUserId,
+    apiSecret: c.apiSecret,
+    licenseKey: c.licenseKey,
+    memberCode: c.memberCode,
+    env: c.env === "uat" ? "uat" : "live",
+    defaultEuin: c.defaultEuin || null,
+    subBrokerArn: c.subBrokerArn || null,
+    subBrokerCode: c.subBrokerCode || null,
+    dematPhysical: c.dematPhysical ?? "P",
   };
 }
 
@@ -119,6 +200,11 @@ export type SaveNseInput = {
   memberCode: string;
   env: NseEnv;
   autoRefresh: boolean;
+  transactions?: boolean;
+  defaultEuin?: string | null;
+  subBrokerArn?: string | null;
+  subBrokerCode?: string | null;
+  dematPhysical?: NseDematPhysical;
   /** Blank keeps the saved value, so the card never round-trips a secret. */
   apiSecret?: string;
   licenseKey?: string;
@@ -147,12 +233,21 @@ export async function saveNseCredentials(tx: Tx, tenantId: string, input: SaveNs
     lastRunAt: prev?.lastRunAt ?? null,
     lastRunChecked: prev?.lastRunChecked ?? null,
     lastRunChanged: prev?.lastRunChanged ?? null,
+    transactions: input.transactions ?? prev?.transactions ?? false,
+    defaultEuin: input.defaultEuin !== undefined ? input.defaultEuin || null : prev?.defaultEuin ?? null,
+    subBrokerArn: input.subBrokerArn !== undefined ? input.subBrokerArn || null : prev?.subBrokerArn ?? null,
+    subBrokerCode: input.subBrokerCode !== undefined ? input.subBrokerCode || null : prev?.subBrokerCode ?? null,
+    dematPhysical: input.dematPhysical ?? prev?.dematPhysical ?? "P",
+    lastSchemeSyncAt: prev?.lastSchemeSyncAt ?? null,
+    lastSchemeCount: prev?.lastSchemeCount ?? null,
+    lastSchemeError: prev?.lastSchemeError ?? null,
+    lastOrderSyncAt: prev?.lastOrderSyncAt ?? null,
   });
   return null;
 }
 
 /** Merge run-state fields (test result, last error, last nightly run). Never touches the keys. */
-export async function noteNseState(tx: Tx, tenantId: string, patch: Partial<Pick<Stored, "lastTestAt" | "lastTestOk" | "lastError" | "lastErrorAt" | "lastRunAt" | "lastRunChecked" | "lastRunChanged">>) {
+export async function noteNseState(tx: Tx, tenantId: string, patch: Partial<Pick<Stored, "lastTestAt" | "lastTestOk" | "lastError" | "lastErrorAt" | "lastRunAt" | "lastRunChecked" | "lastRunChanged" | "lastSchemeSyncAt" | "lastSchemeCount" | "lastSchemeError" | "lastOrderSyncAt" | "lastHealth" | "uccScanFrom" | "uccScanNext" | "uccScanDoneAt">>) {
   const r = await readRow(tx, tenantId);
   if (!r) return;
   await writeRow(tx, tenantId, { ...r.cfg, ...patch }, r.isActive);
@@ -162,5 +257,5 @@ export async function noteNseState(tx: Tx, tenantId: string, patch: Partial<Pick
 export async function disconnectNse(tx: Tx, tenantId: string) {
   const r = await readRow(tx, tenantId);
   if (!r) return;
-  await writeRow(tx, tenantId, { ...r.cfg, apiSecret: "", licenseKey: "", autoRefresh: false }, false);
+  await writeRow(tx, tenantId, { ...r.cfg, apiSecret: "", licenseKey: "", autoRefresh: false, transactions: false }, false);
 }

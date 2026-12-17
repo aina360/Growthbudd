@@ -20,6 +20,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { serviceRequests } from "@/db/schema";
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     const { ids, action, value } = parsed.data;
+    if (action === "delete") requireRecordDelete(session);
     requireCap(session.roles, action === "delete" ? "service_request.delete" : "service_request.manage", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const meta = clientMetaFromHeaders(req.headers);

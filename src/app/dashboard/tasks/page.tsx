@@ -1,4 +1,5 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { ClientFilterNote } from "@/components/investors/ClientFilterNote";
 import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { FileUp, Plus, ListChecks } from "lucide-react";
@@ -19,7 +20,7 @@ import { TaskList } from "./TaskList";
 import { TaskKanban } from "./TaskKanban";
 import { buttonClass } from "@/components/ui/button-class";
 import { overdueTaskSql, staffWhere, taskAwaitingSql } from "@/lib/metrics";
-import { FINANCIAL_TASK_TYPES } from "@/lib/dashboard/my/window";
+import { FINANCIAL_TASK_TYPES, taskIsAbout } from "@/lib/dashboard/my/window";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -67,10 +68,14 @@ export default async function TasksPage({
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
   const q = (sp.q ?? "").trim();
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
+  /** One client's tasks (the client page's Related List links here). Only narrows. */
+  const investorFilter = sp.investor && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.investor) ? sp.investor : "";
   const priorityFilter = (sp.priority ?? "").split(",").filter(Boolean);
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
   const deptFilter = (sp.department ?? "").split(",").filter(Boolean);
   const assigneeFilter = (sp.assignee ?? "").split(",").filter(Boolean);
+  // "Assigned by" — who the task is from (created_by_id, as the "Assigned by me" view reads it).
+  const assignedByFilter = (sp.assigned_by ?? "").split(",").filter(Boolean);
   // branch — the dashboard's tasks link for a branch: tasks assigned to someone
   // in it (tasks are a staff fact — lib/metrics staffWhere).
   const branchFilter = (sp.branch ?? "").split(",").filter(Boolean);
@@ -208,6 +213,7 @@ export default async function TasksPage({
       if (!canViewAll) conds.push(eq(tasks.createdById, session.userId));
     }
 
+    if (investorFilter) conds.push(taskIsAbout("tasks", sql`${investorFilter}::uuid`));
     if (q) {
       conds.push(or(ilike(tasks.title, `%${q}%`), ilike(tasks.description, `%${q}%`), ilike(users.name, `%${q}%`))!);
     }
@@ -244,6 +250,8 @@ export default async function TasksPage({
     // (lib/metrics/work-summary.ts) — a task keyed at 00:30 IST is that day's.
     const dr = dateRangeCond(sp, "created", "(tasks.created_at AT TIME ZONE 'Asia/Kolkata')::date");
     if (dr) conds.push(dr);
+
+    if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
 
     // assignee — user ids, comma-separated (the dashboard's RM filter). Applied
     // last, so the "By team member" counts can be taken over everything else.
@@ -334,7 +342,7 @@ export default async function TasksPage({
       .limit(isKanban ? 300 : PAGE_SIZE)
       .offset(isKanban ? 0 : (page - 1) * PAGE_SIZE);
 
-    // Roster for the "Assignee" filter (so owners can see tasks by RM).
+    // Roster for the "Assigned to" / "Assigned by" filters.
     const rmRows = await tx.execute(sql`
       SELECT id, name FROM users
       WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active'
@@ -410,6 +418,7 @@ export default async function TasksPage({
           </div>
         }
       />
+      {investorFilter && <ClientFilterNote session={session} investorId={investorFilter} what="tasks" clearHref="/dashboard/tasks" />}
 
       {/* When (quick tabs) · whose (dropdown) · how (List / Board). */}
       <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} />
@@ -495,7 +504,10 @@ export default async function TasksPage({
             ],
           },
           ...(canViewAll && rmOptions.length
-            ? [{ type: "multi" as const, key: "assignee", label: "Assignee", options: rmOptions }]
+            ? [
+                { type: "multi" as const, key: "assignee", label: "Assigned To", options: rmOptions },
+                { type: "multi" as const, key: "assigned_by", label: "Assigned By", options: rmOptions },
+              ]
             : []),
           {
             type: "multi" as const,

@@ -28,6 +28,7 @@ import { findUndeclaredPlaceholders } from "@/lib/comms/tokens";
 import { assertThreadAccess } from "@/lib/comms/inbox-scope";
 import { quotesEquityExposure, RETIRED_TEMPLATE_KEY } from "@/lib/comms/suitability-email";
 import { realEmail } from "@/lib/auth/username-login";
+import { markClientContacted, sendCounts } from "@/lib/investors/client-page-tidy";
 
 export const dynamic = "force-dynamic";
 
@@ -252,6 +253,7 @@ export async function POST(req: NextRequest) {
           replyTo: realEmail(me?.email),
         });
       });
+      if (type === "investor" && sendCounts((result as { status?: unknown })?.status)) await markClientContacted(session.tenantId, id);
       return NextResponse.json(result);
     }
 
@@ -306,6 +308,7 @@ export async function POST(req: NextRequest) {
       });
     });
 
+    if (type === "investor" && sendCounts(result.status)) await markClientContacted(session.tenantId, id);
     return NextResponse.json(result);
   } catch (err: any) {
     // Turn a cryptic send failure into something the user can act on instead of

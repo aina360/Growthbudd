@@ -7,6 +7,7 @@
  * mentioned teammate gets a notification), and edit / delete your own.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Send, Trash, AtSign, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -160,6 +161,7 @@ export function TaskComments({ taskId, currentUserId }: { taskId: string; curren
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<Employee[]>([]); // mentioned teammates
   const [sending, setSending] = useState(false);
+  const canDelete = useCanDelete();
   const [editing, setEditing] = useState<{ id: string; text: string; picked: Employee[] } | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -312,15 +314,17 @@ export function TaskComments({ taskId, currentUserId }: { taskId: string; curren
                       >
                         <Pencil className="size-3" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(c.id)}
-                        className="btn-icon size-6 hover:text-rose-600"
-                        aria-label="Delete comment"
-                        title="Delete comment"
-                      >
-                        <Trash className="size-3" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => remove(c.id)}
+                          className="btn-icon size-6 hover:text-rose-600"
+                          aria-label="Delete comment"
+                          title="Delete comment"
+                        >
+                          <Trash className="size-3" />
+                        </button>
+                      )}
                     </span>
                   )}
                 </div>

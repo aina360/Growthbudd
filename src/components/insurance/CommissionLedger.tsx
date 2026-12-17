@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Loader2 } from "lucide-react";
@@ -32,8 +33,9 @@ const TYPE_TONE: Record<string, string> = {
   other: "bg-secondary text-muted-foreground",
 };
 
-export function CommissionLedger({ entries, canDelete }: { entries: CommissionRow[]; canDelete: boolean }) {
+export function CommissionLedger({ entries, canDelete: mayDelete }: { entries: CommissionRow[]; canDelete: boolean }) {
   const router = useRouter();
+  const canDelete = useCanDelete() && mayDelete;
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 

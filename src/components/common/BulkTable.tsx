@@ -12,6 +12,7 @@
  *   POST <endpoint>  body { ids: string[], action: string, value?: string|null }
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2, X } from "lucide-react";
@@ -79,6 +80,13 @@ export function BulkTable<T extends { id: string }>({
   const statusAction = actions.find((a) => a.kind === "status") as Extract<BulkAction, { kind: "status" }> | undefined;
   const assignAction = actions.find((a) => a.kind === "assign") as Extract<BulkAction, { kind: "assign" }> | undefined;
   const deleteAction = actions.find((a) => a.kind === "delete") as Extract<BulkAction, { kind: "delete" }> | undefined;
+  // Without the "Delete records" permission: no Delete, but its gentler alternative (e.g. "Mark cancelled")
+  // and an action under another name (e.g. "Archive") stay.
+  const canDelete = useCanDelete();
+  const offerDelete = !!deleteAction && (canDelete || (deleteAction.label ?? "Delete") !== "Delete");
+  const altOnly = offerDelete ? undefined : deleteAction?.alternative;
+  // No tick boxes when ticking a row would offer nothing.
+  const selectable = !deleteAction || offerDelete || !!altOnly || !!statusAction || !!assignAction;
 
   const allSel = rows.length > 0 && selected.size === rows.length;
   const toggleAll = () => setSelected(allSel ? new Set() : new Set(rows.map((r) => r.id)));
@@ -138,13 +146,18 @@ export function BulkTable<T extends { id: string }>({
               {assignAction.label}
             </button>
           )}
-          {deleteAction && (
+          {offerDelete && (
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
               className="btn-ghost text-xs text-destructive inline-flex items-center gap-1"
             >
-              <Trash2 className="size-3.5" /> {deleteAction.label ?? "Delete"}
+              <Trash2 className="size-3.5" /> {deleteAction?.label ?? "Delete"}
+            </button>
+          )}
+          {altOnly && (
+            <button type="button" onClick={() => setConfirmDelete(true)} className="btn-ghost text-xs">
+              {altOnly.label}
             </button>
           )}
           <button type="button" onClick={() => setSelected(new Set())} className="ml-auto text-muted-foreground hover:text-foreground" aria-label="Clear selection">
@@ -175,9 +188,11 @@ export function BulkTable<T extends { id: string }>({
         <table className="w-full text-sm" data-table={tableKey}>
           <thead className="text-xs text-muted-foreground border-b sticky top-0 z-10 bg-card">
             <tr>
-              <th className="w-8 px-4 py-2">
-                <input type="checkbox" checked={allSel} onChange={toggleAll} className="size-4 rounded" aria-label="Select all" />
-              </th>
+              {selectable && (
+                <th className="w-8 px-4 py-2">
+                  <input type="checkbox" checked={allSel} onChange={toggleAll} className="size-4 rounded" aria-label="Select all" />
+                </th>
+              )}
               {columns.map((c) => (
                 <th key={c.key} data-col={c.colKey} className={c.thClass ?? "text-left py-2 font-medium"}>{c.header}</th>
               ))}
@@ -201,9 +216,11 @@ export function BulkTable<T extends { id: string }>({
                   onClick={handleRowClick}
                   className={`border-b last:border-0 transition-colors ${sel ? "bg-brand-cyan-light/30" : "hover:bg-brand-cyan-light/20"} ${clickable ? "cursor-pointer" : ""}`}
                 >
-                  <td className="px-4 py-2.5">
-                    <input type="checkbox" checked={sel} onChange={() => toggle(row.id)} className="size-3.5 rounded" aria-label="Select row" />
-                  </td>
+                  {selectable && (
+                    <td className="px-4 py-2.5">
+                      <input type="checkbox" checked={sel} onChange={() => toggle(row.id)} className="size-3.5 rounded" aria-label="Select row" />
+                    </td>
+                  )}
                   {columns.map((c) => (
                     <td key={c.key} data-col={c.colKey} className={c.tdClass ?? "py-2.5"}>{c.render(row)}</td>
                   ))}
@@ -216,21 +233,25 @@ export function BulkTable<T extends { id: string }>({
 
       <ConfirmDialog
         open={confirmDelete}
-        title={`Delete ${selected.size} ${plural(itemLabel, selected.size)}?`}
+        title={altOnly
+          ? `${altOnly.label}: ${selected.size} ${plural(itemLabel, selected.size)}?`
+          : `Delete ${selected.size} ${plural(itemLabel, selected.size)}?`}
         message={
-          deleteAction?.alternative
+          altOnly
+            ? altOnly.message
+            : deleteAction?.alternative
             ? `${deleteAction.alternative.message} Delete removes the selected records for good and cannot be undone.`
             : "This removes the selected records. This cannot be undone."
         }
-        confirmLabel="Delete"
+        confirmLabel={altOnly ? altOnly.label : "Delete"}
         tone="danger"
         busy={busy}
         secondary={
-          deleteAction?.alternative
+          !altOnly && deleteAction?.alternative
             ? { label: deleteAction.alternative.label, onClick: () => apply(deleteAction.alternative!.action, null, deleteAction.alternative!.done) }
             : undefined
         }
-        onConfirm={() => apply("delete", null, "Deleted")}
+        onConfirm={() => (altOnly ? apply(altOnly.action, null, altOnly.done) : apply("delete", null, "Deleted"))}
         onCancel={() => setConfirmDelete(false)}
       />
     </div>

@@ -6,6 +6,7 @@
  * sum of its days and feeds the Equity Team MIS and the Brokerage MoM report.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -53,6 +54,7 @@ const valid = (d: Draft) =>
 
 export function EquityBrokerageDesk() {
   const toast = useToast();
+  const canDelete = useCanDelete();
   const [month, setMonth] = useState(today().slice(0, 7));
   const [days, setDays] = useState<Day[]>([]);
   const [months, setMonths] = useState<MonthTotal[]>([]);
@@ -233,9 +235,11 @@ export function EquityBrokerageDesk() {
                       <button type="button" className="btn-icon" aria-label={`Edit ${d.tradeDate}`} onClick={() => edit(d)}>
                         <Pencil className="size-4" />
                       </button>
-                      <button type="button" className="btn-icon hover:text-destructive" aria-label={`Delete ${d.tradeDate}`} onClick={() => remove(d)}>
-                        <Trash2 className="size-4" />
-                      </button>
+                      {canDelete && (
+                        <button type="button" className="btn-icon hover:text-destructive" aria-label={`Delete ${d.tradeDate}`} onClick={() => remove(d)}>
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -12,6 +12,7 @@
  * rules as editing one family.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -60,7 +61,7 @@ export function FamiliesTable({
   sortKey,
   aumHref,
   healthHref,
-  canDelete,
+  canDelete: mayDelete,
   bulk,
 }: {
   rows: FamilyTableRow[];
@@ -72,6 +73,7 @@ export function FamiliesTable({
   bulk?: FamiliesBulk;
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete() && mayDelete;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

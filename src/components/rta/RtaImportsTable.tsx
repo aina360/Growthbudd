@@ -7,6 +7,7 @@
  * imported transactions/folios are untouched).
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -89,6 +90,7 @@ function reimportHint(r: Row): string {
 
 export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: Row[] }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const [tab, setTab] = useState<"recent" | "trash">("recent");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -190,6 +192,8 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
   }, [recent, router]);
 
   const rows = tab === "recent" ? recent : trashed;
+  // In Recent uploads every bulk action is a delete; Trash still has Recover.
+  const selectable = canDelete || tab === "trash";
 
   function switchTab(t: "recent" | "trash") {
     setTab(t);
@@ -301,13 +305,15 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} Recover
               </button>
             )}
-            <button
-              onClick={() => setPurgeIds([...sel])}
-              disabled={busy}
-              className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-            >
-              <Trash2 className="size-3.5" /> Delete permanently
-            </button>
+            {canDelete && (
+              <button
+                onClick={() => setPurgeIds([...sel])}
+                disabled={busy}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+              >
+                <Trash2 className="size-3.5" /> Delete permanently
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -324,9 +330,11 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
             <table className="w-full text-sm">
               <thead className="text-xs text-muted-foreground border-b sticky top-0 z-10 bg-card">
                 <tr>
-                  <th className="w-8 px-4 py-2">
-                    <input type="checkbox" checked={rows.length > 0 && sel.size === rows.length} onChange={toggleAll} aria-label="Select all" />
-                  </th>
+                  {selectable && (
+                    <th className="w-8 px-4 py-2">
+                      <input type="checkbox" checked={rows.length > 0 && sel.size === rows.length} onChange={toggleAll} aria-label="Select all" />
+                    </th>
+                  )}
                   <th className="text-left py-2 font-medium">When</th>
                   <th className="text-left py-2 font-medium">File</th>
                   <th className="text-left py-2 font-medium">Type</th>
@@ -341,9 +349,11 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className={`border-b last:border-0 hover:bg-accent/40 ${sel.has(r.id) ? "bg-brand-cyan-light/10" : ""}`}>
-                    <td className="px-4 py-2.5">
-                      <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" />
-                    </td>
+                    {selectable && (
+                      <td className="px-4 py-2.5">
+                        <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" />
+                      </td>
+                    )}
                     <td className="py-2.5 text-muted-foreground tabular-nums">{formatRelative(r.created_at)}</td>
                     <td className="py-2.5 font-medium truncate max-w-[18rem]" title={r.file_name}>
                       <Link href={`/dashboard/rta-imports/${r.id}`} className="text-brand-cyan-deep hover:underline">
@@ -430,9 +440,11 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
                               <KeyRound className="size-3.5" />
                             </button>
                           )}
-                          <button onClick={() => bulk("trash", [r.id])} disabled={busy} className="text-muted-foreground hover:text-rose-600 p-1" title="Move to trash" aria-label="Move to trash">
-                            <Trash2 className="size-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button onClick={() => bulk("trash", [r.id])} disabled={busy} className="text-muted-foreground hover:text-rose-600 p-1" title="Move to trash" aria-label="Move to trash">
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
                         </>
                       ) : (
                         <button onClick={() => bulk("restore", [r.id])} disabled={busy} className="text-muted-foreground hover:text-emerald-600 p-1" title="Recover" aria-label="Recover">

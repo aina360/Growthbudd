@@ -5,6 +5,7 @@ import { withTenant } from "@/db/client";
 import { users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { navEnabledForUser } from "@/lib/nav/enabled-for-user";
+import { canViewAgencies } from "@/lib/agencies/access";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ const GATED: Array<{ href: string; key?: string; roles?: string[] }> = [
   { href: "/dashboard/automations", key: "/dashboard/workflows/rules" },
   { href: "/dashboard/employees", roles: ["owner", "branch_head"] },
   { href: "/dashboard/schemes", roles: DATA_ADMIN_ROLES },
+  // Follows the Insurance module; who may open it is checked below.
+  { href: "/dashboard/agencies", key: "/dashboard/insurance" },
   { href: "/dashboard/amc-empanelments", roles: DATA_ADMIN_ROLES },
 ];
 
@@ -38,6 +41,7 @@ export default async function SettingsPage() {
     const roleOk = !g.roles || session.roles.some((r) => r === "owner" || g.roles!.includes(r));
     if (!roleOk || !(await navEnabledForUser(session, userModules, g.key ?? g.href))) hidden.push(g.href);
   }
+  if (!canViewAgencies(session)) hidden.push("/dashboard/agencies");
   return (
     <div className="space-y-6 max-w-6xl">
       <PageHeaderCard title={<>Settings</>} />

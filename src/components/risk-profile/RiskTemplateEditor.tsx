@@ -275,7 +275,7 @@ export function RiskTemplateEditor({
             className="input-base text-sm w-full mt-1"
           />
         </div>
-        <div className="flex items-center gap-2 self-end">
+        <div className="flex flex-wrap items-center gap-2 self-end">
           <button onClick={reset} disabled={saving} className="btn-secondary text-xs" title="Reset to SEBI default">
             <RotateCcw className="size-3.5" /> Reset to default
           </button>

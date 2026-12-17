@@ -16,6 +16,7 @@ import {
   Target,
   TrendingUp,
   Repeat,
+  Shuffle,
   FileSignature,
   Shield,
   UserCog, GraduationCap, School,
@@ -91,6 +92,7 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
+import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
@@ -237,6 +239,8 @@ const NAV: NavSection[] = [
         roles: ["owner", "branch_head", "rm", "back_office", "ops"] },
       { href: "/dashboard/fixed-deposits", label: "Fixed Deposits", icon: Landmark,
         roles: ["owner", "branch_head", "rm", "back_office", "ops", "compliance"] },
+      // Orders, SIPs, STPs, SWPs and mandates placed on NSE MF Invest (2026-12-16).
+      { href: "/dashboard/nse-orders", label: "NSE Orders", icon: Shuffle, caps: ["nse.transact"] },
       // Daily brokerage + DMAT accounts — We Care's Zoho "Equity" module (2026-11-20).
       { href: "/dashboard/equity", label: "Equity desk", icon: LineChart, flag: "zohoImport",
         caps: ["reports.business", "reports.manage"] },
@@ -401,6 +405,7 @@ const PALETTE_ONLY: NavSection[] = [
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, roles: ["owner", "branch_head"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
       { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
+      { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/amc-empanelments", label: "AMC Empanelments", icon: Building2, roles: DATA_ADMIN_ROLES },
     ],
   },
@@ -768,6 +773,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <ToastProvider>
     <ConfirmProvider>
+    <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
@@ -897,6 +903,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {!license.isRestricted && <ProductTour />}
     </ShellBox>
     </FirmFlagsProvider>
+    </CanDeleteProvider>
     </ConfirmProvider>
     </ToastProvider>
   );

@@ -7,6 +7,7 @@
  * positions.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -44,6 +45,7 @@ export function PositionsBoard({
   canManage: boolean;
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const [editing, setEditing] = useState<PositionDraft | null>(null);
   const [adding, setAdding] = useState(false);
   const [holdersFor, setHoldersFor] = useState<BoardPosition | null>(null);
@@ -87,9 +89,11 @@ export function PositionsBoard({
                     onClick={() => setEditing({ id: p.id, title: p.title, purpose: p.purpose, results: p.results, approvals: p.approvals })}>
                     <Pencil className="size-4" aria-hidden />
                   </Button>
-                  <Button variant="ghost" size="icon" aria-label={`Delete ${p.title}`} title="Delete the position" onClick={() => remove(p)}>
-                    <Trash2 className="size-4" aria-hidden />
-                  </Button>
+                  {canDelete && (
+                    <Button variant="ghost" size="icon" aria-label={`Delete ${p.title}`} title="Delete the position" onClick={() => remove(p)}>
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  )}
                 </>
               ) : undefined}
             />

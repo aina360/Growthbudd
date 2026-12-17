@@ -1,4 +1,3 @@
-import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { isKycDone } from "@/lib/kyc/status";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
 import Link from "next/link";
@@ -8,7 +7,8 @@ import { attendeeIs } from "@/lib/review-meetings/attendees";
 import { Suspense } from "react";
 import {
   Phone, Mail, MessageCircle, MapPin, AlertTriangle, User2, ShieldCheck, ArrowRight, Wallet,
-  Download, FileText, Receipt, CalendarPlus, ListPlus, TrendingUp, PieChart, Percent, Sparkles,
+  Download, FileText, Receipt, CalendarPlus, ListPlus, Plus, TrendingUp, PieChart, Percent, Sparkles,
+  Home, ChevronRight,
 } from "lucide-react";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { withTenant } from "@/db/client";
@@ -38,7 +38,7 @@ import { formatMoney, formatPercent } from "@/lib/format";
 import { fromActivities, fromCommunications, fromMeetings, fromServiceRequests, fromTasks, mergeTimeline } from "@/lib/timeline";
 import { TASK_DEAD } from "@/lib/metrics/tasks";
 import { SR_CLOSED } from "@/lib/metrics/service";
-import { CheckInButton, LogActivityButton } from "@/components/activities/ActivityLogger";
+import { CheckInButton } from "@/components/activities/ActivityLogger";
 import { ChangeLogButton } from "@/components/common/ChangeLog";
 import { ClientMasterDownload } from "@/components/investors/ClientMasterDownload";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
@@ -67,7 +67,7 @@ import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { InvestorBlueprintStageBar } from "@/components/investors/InvestorBlueprintStageBar";
 import { blueprintVisible } from "@/lib/blueprints/visibility";
 import { ClientGifts } from "@/components/investors/ClientGifts";
-import { ClientHealthCard } from "@/components/investors/ClientHealthCard";
+import { plainFactor } from "@/lib/investors/health-plain";
 import { PortfolioAllocation } from "@/components/investors/PortfolioAllocation";
 import { FamilySnapshot } from "@/components/investors/FamilySnapshot";
 import { StatementActions } from "@/components/investors/StatementActions";
@@ -82,6 +82,7 @@ import { ExpectedInflowsCard } from "@/components/investors/ExpectedInflowsCard"
 import { CrossSellCard } from "@/components/investors/CrossSellCard";
 import { OpportunitiesPanel } from "@/components/opportunities/OpportunitiesPanel";
 import { ClientFdPanel } from "@/components/fixed-deposits/ClientFdPanel";
+import { ClientNsePanel } from "@/components/nse/ClientNsePanel";
 import { canEditFds } from "@/lib/fixed-deposits/service";
 import { InvestorDocumentsSection } from "@/components/investors/InvestorDocumentsSection";
 import { RecordNotes } from "@/components/common/RecordNotes";
@@ -97,12 +98,18 @@ import { InlineEditField, type InlineEditSpec } from "@/components/investors/Inl
 import { BlueprintStatusKV } from "@/components/investors/BlueprintStatusKV";
 import { ReviewCadenceEditor } from "@/components/investors/ReviewCadenceEditor";
 import { PortalAccessButton } from "@/components/investors/PortalAccessButton";
+import { ClientLoginButton } from "@/components/client-portal/staff/ClientLoginButton";
 import { RecordBusinessImpact } from "@/components/investors/RecordBusinessImpact";
 import { ClientActiveToggle } from "@/components/investors/ClientActiveToggle";
 import { ClientReportButton } from "@/components/investors/ClientReportButton";
 import { CLIENT_REPORT_FLAG } from "@/lib/investors/client-report-sections";
-import { ClientSummaryStrip } from "@/components/investors/ClientSummaryStrip";
-import { ClientReadinessStrip } from "@/components/investors/ClientReadinessStrip";
+import { ClientHeadlineTiles } from "@/components/investors/ClientHeadlineTiles";
+import { ClientNeedsAttention } from "@/components/investors/ClientNeedsAttention";
+import { needsAttention } from "@/lib/investors/needs-attention";
+import { SummaryInlineEdit } from "@/components/investors/SummaryInlineEdit";
+import { StickyClientBar } from "@/components/investors/StickyClientBar";
+import { Card } from "@/components/ui/Card";
+import { ROUND_BUTTON } from "@/components/ui/round-button-class";
 import { PanReveal } from "@/components/investors/PanReveal";
 import { HoldingsTable } from "@/components/investors/HoldingsTable";
 import { computeHoldingsTotals } from "@/lib/finance/holdings-totals";
@@ -130,6 +137,30 @@ import {
   type RelatedListDef,
 } from "@/components/common/RelatedLists";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { loadRelatedCounts, relatedItems, type RelatedItem } from "@/lib/investors/related-counts";
+import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
+import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels";
+
+/**
+ * The Related List's counts, loaded once and streamed into both the side
+ * list and the folding cards, so the page never waits for them. Lists whose
+ * field the firm has switched off are left out (the rows API refuses them too).
+ */
+async function loadRelatedListItems(props: {
+  tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number;
+  showRisk: boolean; showSip: boolean; notesInline?: boolean;
+}): Promise<RelatedItem[]> {
+  const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx, props.tenantId, props.investorId));
+  return relatedItems(props.investorId, counts, props).filter(
+    (i) => (i.key !== "risk_profiles" || props.showRisk) && (i.key !== "sips" || props.showSip),
+  );
+}
+async function RelatedListLoader({ items, userId }: { items: Promise<RelatedItem[]>; userId: string }) {
+  return <ClientRelatedList items={await items} userId={userId} />;
+}
+async function RelatedPanelsLoader({ items, userId, investorId }: { items: Promise<RelatedItem[]>; userId: string; investorId: string }) {
+  return <ClientRelatedPanels items={await items} userId={userId} investorId={investorId} />;
+}
 
 /**
  * The page's sections, in default order, grouped by the tab that shows them.
@@ -137,35 +168,40 @@ import { contactLogAttrs } from "@/lib/activities/contact-log";
  */
 const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
   // Overview
-  { key: "health", label: "Client health score" },
+  { key: "attention", label: "Needs attention" },
   { key: "opportunities", label: "Opportunities — products the client wants next" },
-  { key: "summary", label: "Review schedule" },
   { key: "notes", label: "Notes" },
+  { key: "recent", label: "Recent activity" },
+  { key: "summary", label: "Review schedule" },
   // Portfolio
   { key: "valuation", label: "Portfolio summary, statements & reports" },
   { key: "holdings", label: "Holdings" },
   { key: "allocation", label: "Portfolio allocation & suitability" },
-  { key: "sips_goals", label: "SIPs & goals" },
-  { key: "sip_health", label: "SIP health" },
   { key: "transactions", label: "Transaction history" },
   { key: "churn", label: "Churn risk" },
   { key: "fixed_deposits", label: "Fixed deposits" },
+  { key: "nse", label: "NSE MF Invest" },
   { key: "expected_inflows", label: "Expected inflows" },
   { key: "cross_sell", label: "Cross-sell / holdings elsewhere" },
-  // KYC & Profile
+  // SIPs & goals
+  { key: "sips_goals", label: "SIPs & goals" },
+  { key: "sip_health", label: "SIP health" },
+  // KYC & profile
   { key: "master", label: "Client details" },
   { key: "nominees", label: "Nominees" },
   { key: "risk_history", label: "Risk profile history" },
   { key: "kyc_data", label: "Details captured at onboarding" },
   { key: "custom_fields", label: "Custom fields" },
-  // Engagement
-  { key: "related", label: "Activity, open tasks & service requests" },
+  // Activity
+  { key: "related", label: "Activity timeline" },
+  { key: "related_lists", label: "Related lists" },
   { key: "emails", label: "Emails" },
   { key: "whatsapp", label: "WhatsApp" },
-  { key: "documents", label: "Documents & attachments" },
   { key: "family", label: "Family snapshot" },
   { key: "referrals", label: "Referrals" },
   { key: "gifts", label: "Birthday gifts & budget" },
+  // Documents
+  { key: "documents", label: "Documents & attachments" },
 ];
 
 /**
@@ -175,16 +211,28 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
  */
 function investorDetailTabs(counts: { holdings: number }) {
   return [
-    { key: "overview", label: "Overview", sections: ["health", "opportunities", "summary", "notes"] },
+    { key: "overview", label: "Overview", sections: ["attention", "opportunities", "notes", "recent", "summary"] },
     {
       key: "portfolio",
       label: "Portfolio",
-      sections: ["valuation", "holdings", "allocation", "sips_goals", "sip_health", "transactions", "churn", "fixed_deposits", "expected_inflows", "cross_sell"],
+      sections: ["valuation", "holdings", "allocation", "transactions", "churn", "fixed_deposits", "nse", "expected_inflows", "cross_sell"],
       count: counts.holdings > 0 ? counts.holdings : undefined,
     },
-    { key: "profile", label: "KYC & Profile", sections: ["master", "nominees", "risk_history", "kyc_data", "custom_fields"] },
-    { key: "engagement", label: "Engagement", sections: ["related", "emails", "whatsapp", "documents", "family", "referrals", "gifts"] },
+    { key: "sips", label: "SIPs & goals", sections: ["sips_goals", "sip_health"] },
+    { key: "profile", label: "KYC & profile", sections: ["master", "nominees", "risk_history", "kyc_data", "custom_fields"] },
+    { key: "activity", label: "Activity", sections: ["related", "related_lists", "emails", "whatsapp", "family", "referrals", "gifts"] },
+    { key: "documents", label: "Documents", sections: ["documents"] },
   ];
+}
+
+/** One line of the details card: the label left, the value right. */
+function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 flex-1 text-right font-medium">{children}</dd>
+    </div>
+  );
 }
 
 /** Status beside the name: colour only where the status asks for attention. */
@@ -224,6 +272,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const showAddress = isFieldAllowed(license, "investor", "address") || showCity || showState || showPincode;
   // Referrals / Referred By with PAN, mobile, relationship and a profile link (a firm switch).
   const referralDetails = license.featureFlags?.[REFERRAL_DETAILS_FLAG] === true;
+  const canEditClient =
+    can(session.roles, "investor.edit.all", session.permissions) || can(session.roles, "investor.edit.assigned", session.permissions);
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showAum = isFieldAllowed(license, "investor", "aum");
@@ -467,6 +517,19 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const personal = hasPersonalDetails(inv.investorCategory);
   const adult = hasAdultDetails(inv.investorCategory);
   const nominates = canNominate(inv.investorCategory);
+  // Related List counts: one load, shared by the side list and the cards.
+  const relatedItemsPromise = loadRelatedListItems({
+        tenantId: session.tenantId,
+        investorId: inv.id,
+        nominees: showNominee ? Math.max((Array.isArray(inv.nominees) ? inv.nominees.length : 0), inv.nomineeName ? 1 : 0) : 0,
+        nominates: showNominee && nominates,
+        referrals: (Array.isArray(inv.referrals) ? inv.referrals.length : 0) + data.referredLeads.length,
+        showRisk,
+        showSip,
+        notesInline: true,
+      });
+  // A failed count load shows no list; it never breaks the page.
+  relatedItemsPromise.catch(() => {});
   const typeDetails = ((inv as any).typeDetails ?? {}) as ClientTypeDetails;
   // Derived client-360 insights (all from already-loaded data).
   const completeness = clientCompleteness(inv as any);
@@ -517,151 +580,245 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
   // A tap on Call / Email / WhatsApp asks "how did it go?" (ActivityLauncher).
   const logAttrs = contactLogAttrs({ type: "investor", id: inv.id, name: inv.name });
-  const contactRow = (
-    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
-      {showPhone && inv.phone && (
-        <a {...logAttrs} href={`tel:${inv.phone}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-          <Phone className="size-4" /> {formatPhone(inv.phone)}
-          {!isValidIndianMobile(inv.phone) && (
-            <span
-              title="This doesn't look like a valid 10-digit Indian mobile number"
-              className="inline-flex items-center text-warning-foreground"
-            >
-              <AlertTriangle className="size-3.5" />
-            </span>
-          )}
-        </a>
-      )}
-      {showEmail && inv.email && (
-        <a {...logAttrs} href={`mailto:${inv.email}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-          <Mail className="size-4" /> {inv.email}
-        </a>
-      )}
-      {showPhone && (inv.whatsappPhone || inv.phone) && (
-        <a
-          {...logAttrs}
-          href={`https://wa.me/${(inv.whatsappPhone ?? inv.phone ?? "").replace(/[^\d]/g, "")}`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground"
-        >
-          <MessageCircle className="size-4" /> WhatsApp
-        </a>
-      )}
-      {showAddress && inv.address && (inv.address as any).city && (
-        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-          <MapPin className="size-4" /> {[(inv.address as any).city, (inv.address as any).state].filter(Boolean).join(", ")}
-        </span>
-      )}
-    </div>
-  );
+  const place = showAddress && inv.address
+    ? [(inv.address as any).city, (inv.address as any).state].filter(Boolean).join(", ")
+    : "";
+
+  // Needs attention — one list of what is wrong or missing, blockers first
+  // (lib/investors/needs-attention). It replaces the setup checklist and the
+  // health card; the score stays as a chip on it.
+  const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const today = istDay(new Date());
+  const lateTasks = openTasks.filter((t: any) => t.dueAt && new Date(t.dueAt).getTime() < Date.now()).length;
+  const reviewOverdueSince = inv.nextReviewAt && istDay(new Date(inv.nextReviewAt)) < today ? new Date(inv.nextReviewAt).toISOString() : null;
+  const attention = needsAttention({
+    investorId: inv.id,
+    risk: showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null,
+    kyc: showKyc ? isKycDone(inv.kycStatus) : null,
+    nominee: showNominee && nominates
+      ? !!inv.nomineeName || ((inv.nominees as any[] | null)?.length ?? 0) > 0 || !!typeDetails.nominationOptOut
+      : null,
+    bank: showBank ? !!(inv.bankAccountNumberMasked || inv.bankName) : null,
+    emailVerified: inv.email ? !!inv.emailVerifiedAt : null,
+    phoneVerified: inv.phone ? !!inv.phoneVerifiedAt : null,
+    missingFields,
+    lateTasks,
+    reviewOverdueSince,
+    sipWithoutValue: showAum && showSip && Number(inv.activeSipAmount ?? 0) > 0 && !(Number(inv.aum ?? 0) > 0),
+    healthFactors: (data.health?.factors ?? []).map(plainFactor),
+    formatDate: (iso) => formatDate(iso),
+  });
+
+  // The risk profile's state beside its category in the details card.
+  const riskChip = !showRisk ? null
+    : isRiskProfileMissing ? { text: "Not done", tone: "danger" as const }
+    : isRiskProfileExpired ? { text: "Due", tone: "warning" as const }
+    : (inv as any).riskProfileProvisional ? { text: "Provisional", tone: "warning" as const }
+    : null;
+  const categoryLabel = inv.clientCategory ? categoryText(inv.clientCategory, clientCategories.labels) : null;
+  const notSet = <span className="text-muted-foreground">Not set</span>;
 
   return (
     <div className="max-w-7xl space-y-4">
-      {/* WHO, and what to do. The name, status and how to reach them; the
-          record's actions beside it — one primary, one secondary, and More.
-          The header, the summary, the setup checklist and the tabs sit OUTSIDE
-          the customisable section stack: "Customize page" re-orders that stack
-          with CSS `order`, and a saved arrangement from before a section was
-          added could push the header below the tabs. */}
-      <PageHeaderCard
-        breadcrumb={[{ label: "Clients", href: "/dashboard/investors" }, { label: inv.name }]}
-        title={
-          <>
-            <InvestorAvatarEditor investorId={inv.id} name={inv.name} hasAvatar={!!inv.avatarUrl} size={44} />
-            {inv.name}
-            {showStatus && inv.status && (
-              <Badge tone={statusTone(inv.status)} className="ml-1 align-middle text-xs font-medium">{inv.status}</Badge>
-            )}
-          </>
-        }
-        actions={
-          <>
-            <LogActivityButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} label="Log call / visit" variant="primary" />
-            <SendTemplateButtons type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
-            {(can(session.roles, "investor.edit.all", session.permissions) || can(session.roles, "investor.edit.assigned", session.permissions)) && (
-              <ClientActiveToggle investorId={inv.id} name={inv.name} status={inv.status ?? null} />
-            )}
-            {license.featureFlags?.[CLIENT_REPORT_FLAG] === true && (
-              <ClientReportButton investorId={inv.id} clientName={inv.name} />
-            )}
-            <RecordMenu>
-              <Link href={`/dashboard/review-meetings/new?investorId=${inv.id}`} className={MENU_ITEM}>
-                <CalendarPlus className={MENU_ICON} /> Schedule review meeting
-              </Link>
-              <Link href={`/dashboard/tasks/new?investorId=${inv.id}&from=client`} className={MENU_ITEM}>
-                <ListPlus className={MENU_ICON} /> Add task
-              </Link>
-              <CheckInButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} triggerClassName={MENU_ITEM} />
-              <RecordBusinessImpact investorId={inv.id} triggerClassName={MENU_ITEM} />
-              <RecordMenuSeparator />
-              <AiClientBrief investorId={inv.id} name={inv.name} phone={inv.phone} triggerClassName={MENU_ITEM} />
-              <PortalAccessButton investorId={inv.id} triggerClassName={MENU_ITEM} />
-              <ChangeLogButton entityType="investor" entityId={inv.id} triggerClassName={MENU_ITEM} />
-              <ClientMasterDownload investorId={inv.id} name={inv.name} triggerClassName={MENU_ITEM} />
-              <RelatedListsManager moduleKey="investors-detail" sections={INVESTOR_DETAIL_SECTIONS} triggerClassName={MENU_ITEM} />
-              <RecordMenuSeparator />
-              {(can(session.roles, "investor.edit.all", session.permissions) || can(session.roles, "investor.edit.assigned", session.permissions)) && (
-                <ClientExitButton investorId={inv.id} name={inv.name} status={inv.status ?? null} />
-              )}
-              <RowActions
-                menuItem
-                deleteUrl={`/api/investors/${inv.id}`}
-                itemLabel="client"
-                itemName={inv.name}
-                verb="Delete"
-                redirectTo="/dashboard/investors"
-                confirmNote="A deleted client is erased for good after 30 days in the Trash. If they may come back, use Mark as exited instead — nothing is lost."
-              />
-            </RecordMenu>
-          </>
-        }
-      >
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
-          {showPan && inv.pan && <PanReveal pan={inv.pan} />}
-          {headerFields.map((f) => (
-            <span key={f.label} className="text-xs" title={f.label}>
-              <span className="text-muted-foreground/70">{f.label}:</span> <span className="font-medium text-foreground">{f.value}</span>
-            </span>
-          ))}
-          {showSegment && inv.segmentTag && <Badge raw>{inv.segmentTag}</Badge>}
-          <span className="text-xs">Client since {inv.onboardedAt ? formatDate(inv.onboardedAt) : "—"}</span>
-          <BestTimeBadge session={{ tenantId: session.tenantId, userId: session.userId, branchId: session.branchId, roles: session.roles }} investorId={inv.id} />
+      {/* Design B (2026-12-16, every firm). Who on the left — the profile, the
+          relationship's details and the related lists; the record on the right
+          — the headline figures, the journey and the tabs. Two columns from xl
+          (1280px): at 1024px the sidebar leaves ~770px, too narrow for both. */}
+      {/* Below xl the two columns melt into one (display: contents) so a phone
+          reads profile → the four figures → details → the rest. */}
+      <style>{`.client-b{display:flex;flex-direction:column;gap:1rem}.client-b-side,.client-b-main{display:contents}.cb-profile{order:1}.cb-tiles{order:2}.cb-details{order:3}.cb-related{order:4}.client-b-main>*{order:5}.client-b-main>.cb-tiles{order:2}@media (min-width:1280px){.client-b{display:grid;grid-template-columns:20rem minmax(0,1fr);gap:1.25rem;align-items:start}.client-b-side{display:flex;flex-direction:column;gap:1rem;align-self:stretch}.cb-related{flex:1}.client-b-main{display:block;min-width:0}.client-b-main>*+*{margin-top:1rem}}`}</style>
+
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-xs print:hidden">
+        <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
+          <Home className="size-3.5" aria-hidden /> Dashboard
+        </Link>
+        <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground/60" />
+        <Link href="/dashboard/investors" className="text-muted-foreground hover:text-foreground">Clients</Link>
+        <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground/60" />
+        <span aria-current="page" className="truncate font-semibold text-foreground">{inv.name}</span>
+      </nav>
+
+      {/* The everyday actions, kept in view once the profile scrolls away. */}
+      <StickyClientBar name={inv.name}>
+        <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("primary", "sm")}>
+          <Plus className="size-4" aria-hidden /> Log call / visit
+        </Link>
+        <SendTemplateButtons iconOnly type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
+      </StickyClientBar>
+
+      {inv.dateOfDemise && (
+        <div role="status" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+          <span className="font-semibold text-destructive">Deceased — {formatDate(inv.dateOfDemise)}.</span>{" "}
+          <span className="text-muted-foreground">
+            The client is Inactive; their SIPs were stopped and pending orders cancelled when the date was recorded.
+            Processed transactions stay as the registrar's history.
+          </span>
         </div>
-        {contactRow}
-      </PageHeaderCard>
+      )}
 
-      {/* The relationship at a glance (RM brief §40) — family, RM, AUM, SIP,
-          last meeting, next review, risk, open work, insurance — above the
-          deeper sections. Streams in on its own. */}
-      <Suspense fallback={<div className="card-surface h-24 animate-pulse" aria-hidden />}>
-        {inv.dateOfDemise && (
-          <div role="status" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-            <span className="font-semibold text-destructive">Deceased — {formatDate(inv.dateOfDemise)}.</span>{" "}
-            <span className="text-muted-foreground">
-              The client is Inactive; their SIPs were stopped and pending orders cancelled when the date was recorded.
-              Processed transactions stay as the registrar's history.
-            </span>
+      <div className="client-b">
+      <aside className="client-b-side">
+        {/* Who: photo, name, status, how to reach them, and the one action. */}
+        <Card className="cb-profile px-5 py-5">
+          <div className="flex flex-col items-center text-center">
+            <InvestorAvatarEditor investorId={inv.id} name={inv.name} hasAvatar={!!inv.avatarUrl} size={72} />
+            <h1 className="mt-3 text-lg font-semibold leading-tight">{inv.name}</h1>
+            {showStatus && inv.status && (
+              <Badge tone={statusTone(inv.status)} className="mt-1.5 text-xs font-medium">{inv.status}</Badge>
+            )}
+            <div className="mt-4 flex items-center justify-center gap-2">
+              {showPhone && inv.phone && (
+                <a {...logAttrs} href={`tel:${inv.phone}`} className={ROUND_BUTTON} aria-label="Call" title="Call">
+                  <Phone className="size-4" aria-hidden />
+                </a>
+              )}
+              <SendTemplateButtons iconOnly type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
+              <RecordMenu iconOnly align="center" label="More actions">
+                <Link href={`/dashboard/review-meetings/new?investorId=${inv.id}`} className={MENU_ITEM}>
+                  <CalendarPlus className={MENU_ICON} /> Schedule review meeting
+                </Link>
+                <Link href={`/dashboard/tasks/new?investorId=${inv.id}&from=client`} className={MENU_ITEM}>
+                  <ListPlus className={MENU_ICON} /> Add task
+                </Link>
+                <CheckInButton subject={{ type: "investor", id: inv.id, name: inv.name, phone: inv.phone }} triggerClassName={MENU_ITEM} />
+                <RecordBusinessImpact investorId={inv.id} triggerClassName={MENU_ITEM} />
+                {license.featureFlags?.[CLIENT_REPORT_FLAG] === true && (
+                  <ClientReportButton investorId={inv.id} clientName={inv.name} triggerClassName={MENU_ITEM} />
+                )}
+                <RecordMenuSeparator />
+                <AiClientBrief investorId={inv.id} name={inv.name} phone={inv.phone} triggerClassName={MENU_ITEM} />
+                <PortalAccessButton investorId={inv.id} triggerClassName={MENU_ITEM} />
+                <ClientLoginButton investorId={inv.id} canEdit={canEditClient} triggerClassName={MENU_ITEM} />
+                <ChangeLogButton entityType="investor" entityId={inv.id} triggerClassName={MENU_ITEM} />
+                <ClientMasterDownload investorId={inv.id} name={inv.name} triggerClassName={MENU_ITEM} />
+                <RelatedListsManager moduleKey="investors-detail" sections={INVESTOR_DETAIL_SECTIONS} triggerClassName={MENU_ITEM} />
+                <RecordMenuSeparator />
+                {canEditClient && <ClientActiveToggle menuItem investorId={inv.id} name={inv.name} status={inv.status ?? null} />}
+                {canEditClient && <ClientExitButton investorId={inv.id} name={inv.name} status={inv.status ?? null} />}
+                <RowActions
+                  menuItem
+                  deleteUrl={`/api/investors/${inv.id}`}
+                  itemLabel="client"
+                  itemName={inv.name}
+                  verb="Delete"
+                  redirectTo="/dashboard/investors"
+                  confirmNote="A deleted client is erased for good after 30 days in the Trash. If they may come back, use Mark as exited instead — nothing is lost."
+                />
+              </RecordMenu>
+            </div>
           </div>
-        )}
-        <ClientSummaryStrip
-          session={session}
-          investorId={inv.id}
-          investorName={inv.name}
-          show={{
-            aum: showAum, sip: showSip, risk: showRisk, rm: showRm,
-            // The A–D relationship category, not the investor TYPE behind showCategory.
-            category: isFieldAllowed(license, "investor", "client_category"),
-          }}
-        />
-      </Suspense>
+          {/* A grid cell stretches its button to the card's width. */}
+          <div className="mt-4 grid">
+            <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("primary", "md", "w-full")}>
+              <Plus className="size-4" aria-hidden /> Log call / visit
+            </Link>
+          </div>
+          {((showPhone && inv.phone) || (showEmail && inv.email) || place) && (
+            <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
+              {showPhone && inv.phone && (
+                <li>
+                  <a {...logAttrs} href={`tel:${inv.phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                    <Phone className="size-4 shrink-0" aria-hidden /> {formatPhone(inv.phone)}
+                    {!isValidIndianMobile(inv.phone) && (
+                      <span title="This doesn't look like a valid 10-digit Indian mobile number" className="text-warning-foreground">
+                        <AlertTriangle className="size-3.5" />
+                      </span>
+                    )}
+                  </a>
+                </li>
+              )}
+              {showEmail && inv.email && (
+                <li>
+                  <a {...logAttrs} href={`mailto:${inv.email}`} className="flex min-w-0 items-center gap-2 text-muted-foreground hover:text-foreground">
+                    <Mail className="size-4 shrink-0" aria-hidden /> <span className="truncate">{inv.email}</span>
+                  </a>
+                </li>
+              )}
+              {place && (
+                <li className="flex items-center gap-2 text-muted-foreground">
+                  <MapPin className="size-4 shrink-0" aria-hidden /> {place}
+                </li>
+              )}
+            </ul>
+          )}
+        </Card>
 
-      {/* The client journey (blueprint) — where this client is on the
-          onboarding path. Above the tabs, so it is seen on every tab. */}
-      {showBlueprint && <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} />}
+        {/* The relationship: who looks after them and how they are classed.
+            RM and Category change in place for anyone who may edit the client. */}
+        <Card className="cb-details px-5 py-2">
+          <dl className="divide-y divide-border text-sm">
+            {showRm && (
+              <DetailRow label="Relationship manager">
+                {canEditClient ? (
+                  <SummaryInlineEdit investorId={inv.id} field="rm" value={inv.rmId ?? null} label="Relationship manager">
+                    {data.rm?.name ?? <span className="text-muted-foreground">Not assigned</span>}
+                  </SummaryInlineEdit>
+                ) : data.rm?.name ?? <span className="text-muted-foreground">Not assigned</span>}
+              </DetailRow>
+            )}
+            <DetailRow label="Family">
+              {data.family ? (
+                <Link href={`/dashboard/families/${data.family.id}`} className="hover:text-primary hover:underline">
+                  {data.family.familyName || data.family.headName || "Family"}
+                </Link>
+              ) : <span className="text-muted-foreground">Not mapped</span>}
+            </DetailRow>
+            {isFieldAllowed(license, "investor", "client_category") && (
+              <DetailRow label="Category">
+                {canEditClient ? (
+                  <SummaryInlineEdit investorId={inv.id} field="category" value={inv.clientCategory ?? null} options={clientCategories.options} label="Category">
+                    {categoryLabel ? <Badge raw>{categoryLabel}</Badge> : notSet}
+                  </SummaryInlineEdit>
+                ) : categoryLabel ? <Badge raw>{categoryLabel}</Badge> : notSet}
+              </DetailRow>
+            )}
+            {showRisk && (
+              <DetailRow label="Risk profile">
+                <a href="#rel-risk" className="inline-flex flex-wrap items-center justify-end gap-1.5 hover:text-primary">
+                  {inv.riskProfile ? <span className="capitalize">{String(inv.riskProfile).replace(/_/g, " ")}</span> : null}
+                  {riskChip && <Badge raw tone={riskChip.tone}>{riskChip.text}</Badge>}
+                </a>
+              </DetailRow>
+            )}
+            <DetailRow label="Client since">
+              {inv.onboardedAt ? formatDate(inv.onboardedAt) : canEditClient ? (
+                <Link href={`/dashboard/investors/${inv.id}/edit`} className="font-medium text-primary hover:underline">Add date</Link>
+              ) : notSet}
+            </DetailRow>
+            {showPan && inv.pan && (
+              <DetailRow label="PAN"><PanReveal pan={inv.pan} /></DetailRow>
+            )}
+            {showSegment && inv.segmentTag && (
+              <DetailRow label="Segment"><Badge raw>{inv.segmentTag}</Badge></DetailRow>
+            )}
+            {headerFields.map((f) => (
+              <DetailRow key={f.label} label={f.label}>{f.value}</DetailRow>
+            ))}
+          </dl>
+          <div className="pb-2 empty:hidden">
+            <BestTimeBadge session={{ tenantId: session.tenantId, userId: session.userId, branchId: session.branchId, roles: session.roles }} investorId={inv.id} />
+          </div>
+        </Card>
 
-      {/* Category tabs — group the sections so the page shows one clean group at
-          a time. Renders right under the header (which stays pinned). */}
+        {/* The Related List: every kind of record about the client, with counts. */}
+        <div className="cb-related">
+          <Suspense fallback={<div className="card-surface h-64 animate-pulse" aria-hidden />}>
+            <RelatedListLoader items={relatedItemsPromise} userId={session.userId} />
+          </Suspense>
+        </div>
+      </aside>
+
+      <div className="client-b-main">
+      {/* The four headline figures, streamed in on their own. */}
+      <div className="cb-tiles">
+        <Suspense fallback={<div className="card-surface h-20 animate-pulse" aria-hidden />}>
+          <ClientHeadlineTiles session={session} investorId={inv.id} show={{ aum: showAum, sip: showSip }} />
+        </Suspense>
+      </div>
+
+      {/* The client journey (blueprint): where this client is, on every tab. */}
+      {showBlueprint && <InvestorBlueprintStageBar investorId={inv.id} investorName={inv.name} quiet />}
+
       <InvestorDetailTabs
         moduleKey="investors-detail"
         label="Client sections"
@@ -672,17 +829,65 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* ───────────────────────────── Overview ───────────────────────────── */}
 
-      {/* Composite health score — derived from existing fields, no extra query */}
-      <RelatedListSection moduleKey="investors-detail" sectionKey="health">
-        <ClientHealthCard
-          investor={inv as any}
-          hasOpenSrBreach={!!data.health?.factors.some((f) => f.key === "sr")}
+      <RelatedListSection moduleKey="investors-detail" sectionKey="attention">
+        <ClientNeedsAttention
+          items={attention}
+          health={data.health ? { score: data.health.score, band: data.health.band } : null}
+          setup={
+            <OnboardingWizardButton
+              investorId={inv.id}
+              label="Complete setup"
+              className={buttonClass("secondary", "sm")}
+              investor={{
+                email: inv.email, phone: inv.phone, whatsappPhone: inv.whatsappPhone,
+                kycStatus: inv.kycStatus, panAadhaarLinkStatus: inv.panAadhaarLinkStatus, nameAsPerPan: inv.nameAsPerPan,
+                riskProfile: inv.riskProfile, nomineeName: inv.nomineeName, nomineeRelation: inv.nomineeRelation,
+                bankName: inv.bankName, bankAccountNumberMasked: inv.bankAccountNumberMasked, bankIfsc: inv.bankIfsc,
+              }}
+            />
+          }
+          verify={
+            <VerifyContact
+              investorId={inv.id}
+              hasEmail={!!inv.email}
+              hasPhone={!!inv.phone}
+              emailVerified={!!inv.emailVerifiedAt}
+              phoneVerified={!!inv.phoneVerifiedAt}
+            />
+          }
+          log={
+            <Link href={`/dashboard/calls/new?investorId=${inv.id}`} className={buttonClass("secondary", "sm")}>
+              <Plus className="size-4" aria-hidden /> Log call
+            </Link>
+          }
         />
       </RelatedListSection>
 
       {/* Another product this existing client wants — each with its own journey. */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="opportunities">
-        <OpportunitiesPanel investorId={inv.id} investorName={inv.name} />
+        <OpportunitiesPanel investorId={inv.id} investorName={inv.name} quiet />
+      </RelatedListSection>
+
+      {/* Every note on the client — added here, or on a logged call or visit —
+          with the record's internal note under them. */}
+      <RelatedListSection moduleKey="investors-detail" sectionKey="notes">
+        <RecordNotes subject={{ type: "investor", id: inv.id }} internalNote={inv.notes} />
+      </RelatedListSection>
+
+      {/* The latest few things that happened; the whole timeline is on Activity. */}
+      <RelatedListSection moduleKey="investors-detail" sectionKey="recent">
+        <div className="space-y-2">
+          <RecordTimeline
+            title="Recent activity"
+            items={timeline.slice(0, 5)}
+            emptyMessage="Nothing logged yet. Log a call or visit, add a task or send a message and it shows up here."
+          />
+          {timeline.length > 5 && (
+            <a href="#rel-activity" className="inline-block px-1 text-xs font-medium text-primary hover:underline">
+              View all {timeline.length} on Activity
+            </a>
+          )}
+        </div>
       </RelatedListSection>
 
       {/* Review schedule — how often, when last, when next (drives the review-due reminder). */}
@@ -694,13 +899,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           lastReviewAt={inv.lastReviewAt ? new Date(inv.lastReviewAt).toISOString() : null}
           nextReviewAt={inv.nextReviewAt ? new Date(inv.nextReviewAt).toISOString() : null}
           fromFamily={!!data.family?.reviewFrequency}
+          quiet
         />
-      </RelatedListSection>
-
-      {/* Every note on the client — added here, or on a logged call or visit —
-          with the record's internal note under them. */}
-      <RelatedListSection moduleKey="investors-detail" sectionKey="notes">
-        <RecordNotes subject={{ type: "investor", id: inv.id }} internalNote={inv.notes} />
       </RelatedListSection>
 
       {/* ──────────────────────────── Portfolio ───────────────────────────── */}
@@ -709,16 +909,16 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           instead of five empty cards. */}
       {!hasPortfolio && (
         <RelatedListSection moduleKey="investors-detail" sectionKey="valuation">
-          <div className="rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
-            <Wallet className="size-8 mx-auto text-muted-foreground/60" />
-            <div className="mt-3 text-sm font-medium">No portfolio loaded yet</div>
-            <p className="mt-1 text-sm text-muted-foreground max-w-sm mx-auto">
-              {showAum && Number(inv.aum ?? 0) > 0
-                ? "The AUM on record came from an import without holdings. Import their folios from a CAMS / KFintech file to see holdings, live value and SIP health here."
-                : "This client has no holdings or transactions loaded. Import their folios from a CAMS / KFintech file to see live valuation, XIRR and SIP health here."}
-            </p>
-            <Link href="/dashboard/rta-imports" className={buttonClass("primary", "sm", "mt-4")}>
-              Import their portfolio <ArrowRight className="size-3.5" />
+          <div className="card-surface flex flex-wrap items-center gap-3 p-5">
+            <Wallet className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium">No portfolio loaded yet</div>
+              <div className="text-sm text-muted-foreground">
+                {showAum && Number(inv.aum ?? 0) > 0 ? "AUM on record, but no folios." : "No folios or transactions."}
+              </div>
+            </div>
+            <Link href="/dashboard/rta-imports" className={buttonClass("secondary", "sm")}>
+              Import portfolio <ArrowRight className="size-3.5" />
             </Link>
           </div>
         </RelatedListSection>
@@ -787,7 +987,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
           {/* Per-scheme holdings — full tabular breakdown */}
           <RelatedListSection moduleKey="investors-detail" sectionKey="holdings">
-            <div id="rel-folios" className="scroll-mt-24">
+            <div id="rel-folios" className="scroll-mt-36">
               <HoldingsTable
                 holdings={v.holdings as any}
                 asOf={v.asOf}
@@ -799,7 +999,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           {/* Portfolio allocation — derives from already-loaded folios */}
           <RelatedListSection moduleKey="investors-detail" sectionKey="allocation">
             <div className="space-y-4">
-              <PortfolioAllocation folios={data.folios as any} holdings={v.holdings} />
+              <PortfolioAllocation folios={data.folios as any} holdings={v.holdings} hideGaps />
               {showRisk && <SuitabilityCard suitability={suitability} />}
             </div>
           </RelatedListSection>
@@ -807,7 +1007,14 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       )}
 
       {/* SIPs and goals — the money that is committed and what it is for.
-          Only when there is something to list. */}
+          With nothing to list, the tab says so once. */}
+      {!(data.sips.length > 0 || data.goals.length > 0 || data.businessEntries.length > 0) && (
+        <RelatedListSection moduleKey="investors-detail" sectionKey="sips_goals">
+          <div className="card-surface px-5 py-10 text-center text-sm text-muted-foreground">
+            No SIPs, goals or business entries for this client yet.
+          </div>
+        </RelatedListSection>
+      )}
       {(data.sips.length > 0 || data.goals.length > 0 || data.businessEntries.length > 0) && (
         <RelatedListSection moduleKey="investors-detail" sectionKey="sips_goals">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -917,6 +1124,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           {showAum && data.churn && (
             <RelatedListSection moduleKey="investors-detail" sectionKey="churn">
             <ChurnRiskCard
+              plain
               investorId={inv.id}
               result={data.churn}
               name={inv.name}
@@ -931,7 +1139,13 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       {/* Expected inflows and cross-sell — shown for every client (recording
           what they hold elsewhere is useful before they've invested a rupee). */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="fixed_deposits">
-        <ClientFdPanel investorId={inv.id} canEdit={canEditFds(session)} />
+        <ClientFdPanel investorId={inv.id} canEdit={canEditFds(session)} quiet />
+      </RelatedListSection>
+
+      {/* NSE MF Invest — the client's UCC, mandates and orders; renders nothing
+          until the firm switches NSE orders on (or the client has NSE history). */}
+      <RelatedListSection moduleKey="investors-detail" sectionKey="nse">
+        <ClientNsePanel investorId={inv.id} />
       </RelatedListSection>
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="expected_inflows">
@@ -939,7 +1153,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       </RelatedListSection>
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="cross_sell">
-        <CrossSellCard investorId={inv.id} initial={(inv as any).crossSell ?? null} />
+        <CrossSellCard investorId={inv.id} initial={(inv as any).crossSell ?? null} chips />
       </RelatedListSection>
 
       {/* ─────────────────────────── KYC & Profile ────────────────────────── */}
@@ -952,7 +1166,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         repeated here.
       */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="master">
-      <div id="rel-master" className="card-surface p-5 scroll-mt-24">
+      <div id="rel-master" className="card-surface p-5 scroll-mt-36">
         <div className="flex items-center justify-between mb-3">
           <h2 className="section-title flex items-center gap-2">
             <User2 className="size-4 text-muted-foreground" /> Client details
@@ -1131,7 +1345,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           individual nominates; for anyone else the section is not shown. */}
       {showNominee && nominates && (
         <RelatedListSection moduleKey="investors-detail" sectionKey="nominees">
-          <div id="rel-nominees" className="scroll-mt-24">
+          <div id="rel-nominees" className="scroll-mt-36">
             <NomineeSection
               investorId={inv.id}
               nominees={((inv.nominees as any[]) ?? []) as any}
@@ -1146,7 +1360,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       )}
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="risk_history">
-        <div id="rel-risk" className="card-surface p-5 scroll-mt-24">
+        <div id="rel-risk" className="card-surface p-5 scroll-mt-36">
           <div className="flex items-center justify-between mb-4 border-b pb-3">
             <h2 className="section-title flex items-center gap-2">
               <ShieldCheck className="size-4 text-muted-foreground" /> Risk profile history
@@ -1225,102 +1439,41 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* What happened, and what is open: the timeline with the open tasks,
           service requests and messaging consent beside it. */}
+      {/* Tasks, meetings and requests are the related-list cards below, so
+          this is the timeline, with consent and feedback in one line. */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="related">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div id="rel-activity" className="lg:col-span-2 scroll-mt-24">
-          <RecordTimeline
-            items={timeline}
-            emptyMessage="Nothing logged yet. Log a call or visit, add a task or send a message and it shows up here."
-          />
+        <div className="space-y-3">
+          <div className="card-surface flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 text-sm">
+            <ConsentLine consents={data.consents} />
+            <span className="ml-auto flex flex-wrap items-center gap-3">
+              <ClientNpsChip requests={data.serviceRequests} />
+              {data.serviceRequests.some((r) => r.type === "feedback" && r.csatRating != null) && (
+                <DownloadButton
+                  url={`/api/investors/${inv.id}/feedback/pdf?download=1`}
+                  filename="Client_Feedback.pdf"
+                  className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                  title="Download this client's feedback report"
+                >
+                  <Download className="size-3.5" /> Feedback PDF
+                </DownloadButton>
+              )}
+              <SendRiskProfileLinkButton investorId={inv.id} kind="feedback" />
+            </span>
+          </div>
+          <div id="rel-activity" className="scroll-mt-36">
+            <RecordTimeline
+              items={timeline}
+              emptyMessage="Nothing logged yet. Log a call or visit, add a task or send a message and it shows up here."
+            />
+          </div>
         </div>
+      </RelatedListSection>
 
-        <aside className="space-y-4">
-          <Section id="rel-tasks" title="Open tasks" count={openTasks.length}>
-            {openTasks.length === 0 ? (
-              <EmptyRow text="No open tasks." />
-            ) : (
-              <ul className="space-y-1">
-                {openTasks.slice(0, 5).map((t) => (
-                  <li key={t.id}>
-                    <Link
-                      href={`/dashboard/tasks?focus=${t.id}`}
-                      className="block rounded-md -mx-2 px-2 py-1.5 text-sm hover:bg-accent/40 transition-colors"
-                    >
-                      <div className="font-medium">{t.title}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5 capitalize">
-                        {t.priority} · {t.dueAt ? formatRelative(t.dueAt) : "no due date"}
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-                {openTasks.length > 5 && (
-                  <li className="pt-1 text-xs text-muted-foreground">+ {openTasks.length - 5} more</li>
-                )}
-              </ul>
-            )}
-          </Section>
-
-          <Section
-            id="rel-srs"
-            title="Service requests"
-            count={openRequests.length}
-            countLabel="open"
-            action={
-              <span className="flex items-center gap-3">
-                <ClientNpsChip requests={data.serviceRequests as any[]} />
-                {/* Only offered once they have actually given feedback — an
-                    empty report is a worse answer than no button. */}
-                {(data.serviceRequests as any[]).some(
-                  (s) => s?.type === "feedback" && s?.csatRating != null
-                ) && (
-                  <DownloadButton
-                    url={`/api/investors/${inv.id}/feedback/pdf?download=1`}
-                    filename="Client_Feedback.pdf"
-                    className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
-                    title="Download this client's feedback report"
-                  >
-                    <Download className="size-3.5" /> Feedback PDF
-                  </DownloadButton>
-                )}
-                <SendRiskProfileLinkButton investorId={inv.id} kind="feedback" />
-              </span>
-            }
-          >
-            {data.serviceRequests.length === 0 ? (
-              <EmptyRow text="No service requests." />
-            ) : (
-              <ul className="space-y-2">
-                {data.serviceRequests.slice(0, 5).map((s) => (
-                  <li key={s.id} className="text-sm">
-                    <div className="font-medium">{s.subject}</div>
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      #{s.ticketNo} · {String(s.status).replace(/_/g, " ")}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          <Section title="Messaging consent">
-            <ul className="space-y-1 text-sm">
-              {["whatsapp", "email", "sms"].map((channel) => {
-                const tx = data.consents.find((c) => c.channel === channel && c.scope === "transactional");
-                const mk = data.consents.find((c) => c.channel === channel && c.scope === "marketing");
-                return (
-                  <li key={channel} className="flex items-center justify-between py-1 border-b last:border-0">
-                    <span>{channel === "whatsapp" ? "WhatsApp" : channel === "sms" ? "SMS" : "Email"}</span>
-                    <div className="flex gap-2 text-xs">
-                      <ConsentChip label="Service" granted={tx?.status === "granted"} />
-                      <ConsentChip label="Marketing" granted={mk?.status === "granted"} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </Section>
-        </aside>
-      </div>
+      {/* Every related list as a folding card (design B1). */}
+      <RelatedListSection moduleKey="investors-detail" sectionKey="related_lists">
+        <Suspense fallback={<div className="card-surface h-40 animate-pulse" aria-hidden />}>
+          <RelatedPanelsLoader items={relatedItemsPromise} userId={session.userId} investorId={inv.id} />
+        </Suspense>
       </RelatedListSection>
 
       <RelatedListSection moduleKey="investors-detail" sectionKey="emails">
@@ -1379,42 +1532,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
 
       </RelatedListsContainer>
-
-      {/* What is still missing to make this client transaction-ready, and the
-          button that completes it. At the foot of every tab; renders nothing
-          once everything is in. */}
-      <ClientReadinessStrip
-        investorId={inv.id}
-        kyc={showKyc ? isKycDone(inv.kycStatus) : null}
-        risk={showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null}
-        nominee={showNominee && nominates ? !!inv.nomineeName || ((inv.nominees as any[] | null)?.length ?? 0) > 0 || !!typeDetails.nominationOptOut : null}
-        bank={showBank ? !!(inv.bankAccountNumberMasked || inv.bankName) : null}
-        emailVerified={inv.email ? !!inv.emailVerifiedAt : null}
-        phoneVerified={inv.phone ? !!inv.phoneVerifiedAt : null}
-        missingFields={missingFields}
-        action={
-          <OnboardingWizardButton
-            investorId={inv.id}
-            label="Complete setup"
-            className={buttonClass("secondary", "sm")}
-            investor={{
-              email: inv.email, phone: inv.phone, whatsappPhone: inv.whatsappPhone,
-              kycStatus: inv.kycStatus, panAadhaarLinkStatus: inv.panAadhaarLinkStatus, nameAsPerPan: inv.nameAsPerPan,
-              riskProfile: inv.riskProfile, nomineeName: inv.nomineeName, nomineeRelation: inv.nomineeRelation,
-              bankName: inv.bankName, bankAccountNumberMasked: inv.bankAccountNumberMasked, bankIfsc: inv.bankIfsc,
-            }}
-          />
-        }
-        verify={
-          <VerifyContact
-            investorId={inv.id}
-            hasEmail={!!inv.email}
-            hasPhone={!!inv.phone}
-            emailVerified={!!inv.emailVerifiedAt}
-            phoneVerified={!!inv.phoneVerifiedAt}
-          />
-        }
-      />
+      </div>
+      </div>
     </div>
   );
 }
@@ -1479,7 +1598,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div id={id} className="card-surface p-5 scroll-mt-24">
+    <div id={id} className="card-surface p-5 scroll-mt-36">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 className="section-title">{title}</h3>
         <span className="flex items-center gap-3">
@@ -1498,6 +1617,35 @@ function Section({
 
 function EmptyRow({ text }: { text: string }) {
   return <div className="text-sm text-muted-foreground text-center py-6">{text}</div>;
+}
+
+/**
+ * Messaging consent in one line (client page Design B) instead of a
+ * card of nine dashes: what each channel has granted or opted out of. A
+ * service message goes out unless the client opted out (lib/comms/consent-rule),
+ * so "nothing recorded" is a record gap, not a block.
+ */
+function ConsentLine({ consents }: { consents: Array<{ channel: string; scope: string; status: string }> }) {
+  const names: Record<string, string> = { whatsapp: "WhatsApp", email: "Email", sms: "SMS" };
+  const parts = (["whatsapp", "email", "sms"] as const)
+    .map((ch) => {
+      const rows = (consents ?? []).filter((c) => c.channel === ch);
+      if (rows.length === 0) return null;
+      const say = (scope: string, word: string) => {
+        const r = rows.find((c) => c.scope === scope);
+        if (!r) return null;
+        return r.status === "granted" ? word : `${word} opted out`;
+      };
+      const bits = [say("transactional", "service"), say("marketing", "marketing")].filter(Boolean);
+      return bits.length ? `${names[ch]}: ${bits.join(", ")}` : null;
+    })
+    .filter(Boolean);
+  return (
+    <span>
+      <span className="text-muted-foreground">Consent:</span>{" "}
+      {parts.length ? parts.join(" · ") : <span className="text-muted-foreground">nothing recorded</span>}
+    </span>
+  );
 }
 
 function ConsentChip({ label, granted }: { label: string; granted: boolean }) {

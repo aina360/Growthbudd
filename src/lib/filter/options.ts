@@ -39,6 +39,7 @@ const ID_LABELS: Record<string, { table: string; label: string }> = {
   rm_id: { table: "users", label: "name" },
   owner_id: { table: "users", label: "name" },
   assignee_id: { table: "users", label: "name" },
+  created_by_id: { table: "users", label: "name" },
   reporting_manager_id: { table: "users", label: "name" },
   branch_id: { table: "branches", label: "name" },
   investor_id: { table: "investors", label: "name" },

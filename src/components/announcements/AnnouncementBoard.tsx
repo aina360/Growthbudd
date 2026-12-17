@@ -5,6 +5,7 @@
  * per-card manage actions (pin / edit / publish / delete). Posts to /api/announcements.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, X, Plus, Pin, PinOff, Trash2, Megaphone, Save, Edit2, Eye, EyeOff, Check, CheckCheck, ShieldAlert } from "lucide-react";
@@ -73,6 +74,7 @@ export function AnnouncementBoard({
   const [compose, setCompose] = useState(false);
   const [editingRow, setEditingRow] = useState<Row | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const canDelete = useCanDelete();
   const [tab, setTab] = useState<Stage>("live");
   // Managers see every announcement, split by stage; the team sees only live ones.
   // Re-read the clock whenever the list refreshes (publish / unpublish).
@@ -323,14 +325,16 @@ export function AnnouncementBoard({
                       {r.is_pinned ? <PinOff className="size-3.5" aria-hidden /> : <Pin className="size-3.5" aria-hidden />}
                       {r.is_pinned ? "Unpin" : "Pin"}
                     </button>
-                    <button
-                      onClick={() => remove(r)}
-                      disabled={busyId === r.id}
-                      className={buttonClass("ghost", "sm", "ml-auto text-rose-700 hover:text-rose-700")}
-                      title="Delete this announcement"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden /> Delete
-                    </button>
+                    {canDelete && (
+                      <button
+                        onClick={() => remove(r)}
+                        disabled={busyId === r.id}
+                        className={buttonClass("ghost", "sm", "ml-auto text-rose-700 hover:text-rose-700")}
+                        title="Delete this announcement"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden /> Delete
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

@@ -7,6 +7,7 @@
  * add/delete controls; the page already gates `canManage`.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2, CalendarOff } from "lucide-react";
@@ -29,6 +30,7 @@ export function HolidayManager({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const canDelete = useCanDelete();
 
   const [date, setDate] = useState("");
   const [name, setName] = useState("");
@@ -144,7 +146,7 @@ export function HolidayManager({
                   {formatDisplayDate(h.holidayDate)}
                 </div>
               </div>
-              {canManage && (
+              {canManage && canDelete && (
                 <button
                   onClick={() => remove(h.id)}
                   disabled={deletingId === h.id}

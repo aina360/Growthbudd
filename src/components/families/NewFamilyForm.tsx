@@ -5,7 +5,9 @@
  * rule the server saves with), and the family takes its RM, branch, category
  * and review schedule from that client — the form no longer asks for them,
  * nor for a family code, which is created automatically (the firm's request,
- * 2026-10-02; see lib/families/from-head and lib/families/code).
+ * 2026-10-02; see lib/families/from-head and lib/families/code). A firm with
+ * the familyAddressAndCode switch also gets the household's address and may
+ * type its own code.
  */
 
 import { useState } from "react";
@@ -14,19 +16,26 @@ import { useRouter } from "next/navigation";
 import { FamilyHeadPicker, type HeadCandidate } from "@/components/families/FamilyHeadPicker";
 import { buttonClass } from "@/components/ui/button-class";
 import { familyNameForHead } from "@/lib/families/naming";
+import { FamilyAddressFields } from "@/components/families/FamilyAddressFields";
+import { emptyAddressForm } from "@/lib/families/address";
 
 export function NewFamilyForm({
   initialHead,
   namePattern,
+  withAddressAndCode = false,
 }: {
   /** From `?investorId=` — the client the family is being started for. */
   initialHead: HeadCandidate | null;
   namePattern: string;
+  /** The firm switch familyAddressAndCode. */
+  withAddressAndCode?: boolean;
 }) {
   const router = useRouter();
   const [head, setHead] = useState<HeadCandidate | null>(initialHead);
   const [name, setName] = useState(initialHead ? familyNameForHead(initialHead.name, namePattern) : "");
   const [notes, setNotes] = useState("");
+  const [code, setCode] = useState("");
+  const [address, setAddress] = useState(emptyAddressForm);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   /** True once the user edits the name themselves — after that we never
@@ -56,6 +65,10 @@ export function NewFamilyForm({
       // of being a name with members bolted on later.
       if (head) payload.primaryInvestorId = head.id;
       if (notes.trim()) payload.notes = notes.trim();
+      if (withAddressAndCode) {
+        if (code.trim()) payload.familyCode = code.trim();
+        payload.address = address;
+      }
 
       const res = await fetch("/api/families", {
         method: "POST",
@@ -116,13 +129,35 @@ export function NewFamilyForm({
             className="w-full border rounded-md px-3 py-2 text-sm bg-background"
           />
         </label>
-        <div>
-          <div className="text-xs font-medium mb-1">Family code</div>
-          <div className="w-full border rounded-md px-3 py-2 text-sm bg-secondary/40 text-muted-foreground">
-            Created automatically
+        {withAddressAndCode ? (
+          <label className="block">
+            <div className="text-xs font-medium mb-1">Family code</div>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              maxLength={60}
+              placeholder="Blank = created automatically"
+              className="w-full border rounded-md px-3 py-2 text-sm bg-background"
+            />
+          </label>
+        ) : (
+          <div>
+            <div className="text-xs font-medium mb-1">Family code</div>
+            <div className="w-full border rounded-md px-3 py-2 text-sm bg-secondary/40 text-muted-foreground">
+              Created automatically
+            </div>
           </div>
-        </div>
+        )}
       </div>
+
+      {withAddressAndCode && (
+        <div>
+          <FamilyAddressFields value={address} onChange={setAddress} />
+          <p className="text-2xs text-muted-foreground mt-1">
+            Every member added gets this address and the family&rsquo;s review frequency. Leave it blank to use the head&rsquo;s address.
+          </p>
+        </div>
+      )}
 
       <label className="block">
         <div className="text-xs font-medium mb-1">Notes</div>

@@ -101,10 +101,10 @@ export default async function OrgChartPage({ searchParams }: { searchParams: Pro
 
 function OrgNode({ node, depth }: { node: Node; depth: number }) {
   return (
-    <div className={depth > 0 ? "ml-6 border-l border-border pl-4" : ""}>
+    <div className={depth > 0 ? "ml-3 border-l border-border pl-3 sm:ml-6 sm:pl-4" : ""}>
       <Link
         href={`/dashboard/employees/${node.id}`}
-        className="inline-flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 hover:border-brand-cyan/50 hover:bg-secondary/30 transition-colors"
+        className="inline-flex max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 hover:border-brand-cyan/50 hover:bg-secondary/30 transition-colors"
       >
         <Avatar src={node.avatarUrl && /^https?:\/\//.test(node.avatarUrl) ? node.avatarUrl : null} name={node.name} size={32} />
         <div className="min-w-0">

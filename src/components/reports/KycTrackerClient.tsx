@@ -217,7 +217,7 @@ export function KycTrackerClient({
           placeholder="Search name / PAN / CKYC / mobile…"
           className="input-base flex-1 min-w-[240px]"
         />
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <span className="text-xs text-muted-foreground mr-1">KYC:</span>
           <ChipBtn
             on={kycFilter === "all"}
@@ -235,7 +235,7 @@ export function KycTrackerClient({
             </ChipBtn>
           ))}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <span className="text-xs text-muted-foreground mr-1">Link:</span>
           {[
             { v: "all", l: "All" },

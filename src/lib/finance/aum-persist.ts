@@ -5,6 +5,7 @@ import type { Tx } from "@/db/client";
 import { folios } from "@/db/schema";
 import { computeInvestorValuation, loadValuationRows, invalidateInvestorValuation } from "./valuation";
 import { loadNavIndex, lookupNav } from "./scheme-match";
+import { loadSchemeCodeNames, nameForHolding } from "./scheme-codes";
 
 type BatchStats = { updated: number; skippedUnpriced: number; skippedNoHoldings: number };
 
@@ -155,6 +156,8 @@ export type RevalueStats = {
   /** The largest unpriced legs (up to 25) — the "No NAV" list: counted at their
    *  last stored value, named here so someone can chase them. */
   unpricedLegs: Array<{ folioId: string; schemeCode: string; schemeName: string; isin: string | null; units: number; value: number }>;
+  /** Holdings priced by the name their registrar code carries (they had none). */
+  namedFromCode?: number;
 };
 
 /**
@@ -188,6 +191,7 @@ export async function revalueAllFolios(
   batchSize = 500
 ): Promise<RevalueStats> {
   const navIndex = await loadNavIndex(tx);
+  const codeNames = await loadSchemeCodeNames(tx);
   const stats: RevalueStats = {
     folios: 0, legs: 0, pricedByCode: 0, pricedByName: 0, pricedByIsin: 0, pricedByMfapi: 0,
     unpriced: 0, unpricedValue: 0, unpricedLegs: [],
@@ -221,7 +225,10 @@ export async function revalueAllFolios(
       const next = schemes.map((s) => {
         const units = Number(s.units ?? 0);
         stats.legs++;
-        const hit = lookupNav(navIndex, s.schemeCode, s.schemeName, Number(s.nav) > 0 ? Number(s.nav) : null, s.isin);
+        // A holding a CAMS valuation statement named by product code alone
+        // ("HGFGPG") borrows the name that code carries (lib/finance/scheme-codes).
+        const named = nameForHolding(codeNames, s.schemeCode, s.schemeName);
+        const hit = lookupNav(navIndex, s.schemeCode, named.name, Number(s.nav) > 0 ? Number(s.nav) : null, s.isin);
         if (hit && isFinite(units) && units > 0) {
           if (hit.via === "code") stats.pricedByCode++;
           else if (hit.via === "isin") stats.pricedByIsin++;
@@ -230,6 +237,13 @@ export async function revalueAllFolios(
           const value = Math.round(units * hit.nav * 100) / 100;
           if (s.nav !== hit.nav || s.value !== value) changed = true;
           folioAum += value;
+          // The borrowed name is kept on the holding once it has priced it, so
+          // the client page shows (and prices) the scheme by name too.
+          if (named.borrowed) {
+            stats.namedFromCode = (stats.namedFromCode ?? 0) + 1;
+            changed = true;
+            return { ...s, schemeName: named.name, nav: hit.nav, value };
+          }
           return { ...s, nav: hit.nav, value };
         }
         // Un-priceable scheme — keep whatever value was there, and account for

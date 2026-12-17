@@ -19,6 +19,7 @@
 import { sql } from "drizzle-orm";
 import { withSystem, withTenant, type Tx } from "@/db/client";
 import { recomputeCombinedAum, revalueAllFolios, type RevalueStats } from "@/lib/finance/aum-persist";
+import { refreshSchemeCodeNamesIfStale } from "@/lib/finance/scheme-codes";
 
 export type AumRefreshTotals = {
   foliosRevalued: number;
@@ -40,6 +41,8 @@ export type AumRefreshDeps = {
   listTenants: () => Promise<string[]>;
   revalueFolios: (tenantId: string) => Promise<RevalueStats>;
   recomputeAum: (tenantId: string) => Promise<{ updated: number; skippedUnpriced: number }>;
+  /** Learn registrar code → scheme name before pricing (lib/finance/scheme-codes). */
+  refreshCodeNames?: () => Promise<void>;
   concurrency?: number;
 };
 
@@ -54,6 +57,7 @@ const defaultDeps: AumRefreshDeps = {
   listTenants: listActiveTenants,
   revalueFolios: (tenantId) => withTenant(tenantId, (tx) => revalueAllFolios(tx), { roles: ["system"] }),
   recomputeAum: (tenantId) => withTenant(tenantId, (tx) => recomputeCombinedAum(tx), { roles: ["system"] }),
+  refreshCodeNames: refreshSchemeCodeNamesIfStale,
 };
 
 let inFlight: Promise<AumRefreshResult> | null = null;
@@ -82,6 +86,9 @@ export function runAumRefresh(deps: AumRefreshDeps = defaultDeps): Promise<AumRe
 
 async function refreshAll(deps: AumRefreshDeps): Promise<AumRefreshResult> {
   const startedAt = Date.now();
+  // Before any firm is priced: a holding named only by its CAMS product code
+  // can then be priced by the name that code carries (once a day is enough).
+  await deps.refreshCodeNames?.();
   const tenants = await deps.listTenants();
   const totals: AumRefreshTotals = {
     foliosRevalued: 0,

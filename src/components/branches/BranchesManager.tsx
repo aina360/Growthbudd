@@ -6,6 +6,7 @@
  * successful mutation it router.refresh()es so the server page re-renders.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Pencil, Trash2, X, Building2 } from "lucide-react";
@@ -83,6 +84,7 @@ export function BranchesManager({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const canDelete = useCanDelete();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<BranchRow | null>(null);
@@ -266,15 +268,17 @@ export function BranchesManager({
                       >
                         <Pencil className="size-4" />
                       </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => remove(b)}
-                        className="text-muted-foreground hover:text-rose-600 disabled:opacity-50"
-                        aria-label="Delete branch"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => remove(b)}
+                          className="text-muted-foreground hover:text-rose-600 disabled:opacity-50"
+                          aria-label="Delete branch"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

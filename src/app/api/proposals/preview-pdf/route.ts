@@ -20,6 +20,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { families, leads, tenants } from "@/db/schema";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { leadScopeCondition } from "@/lib/leads/access";
+import { withSchemePerformance } from "@/lib/mf/scheme-performance";
 import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
 
@@ -51,6 +52,8 @@ export async function POST(req: NextRequest) {
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
     const b = parse.data;
+    // The preview shows the past returns the saved proposal will carry.
+    b.products = await withSchemePerformance(b.products);
 
     const pdf = await withTenant(session.tenantId, async (tx) => {
       let investorId: string | null = b.recipient.type === "investor" ? b.recipient.id : b.recipient.memberId ?? null;

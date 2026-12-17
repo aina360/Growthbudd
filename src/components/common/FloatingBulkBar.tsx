@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -82,6 +83,8 @@ export function FloatingBulkBar({
   // The first choice stands in when the one picked first (A) has been switched off.
   const categoryPicked = categoryChoices.some((c) => c.value === categoryVal) ? categoryVal : categoryChoices[0]?.value ?? categoryVal;
   const [stageVal, setStageVal] = useState("call_done");
+
+  const canDelete = useCanDelete();
 
   if (selectedCount === 0) return null;
 
@@ -179,7 +182,7 @@ export function FloatingBulkBar({
 
           {customActions}
 
-          {showDelete && (
+          {showDelete && canDelete && (
             <button
               type="button"
               onClick={() => setActiveModal("delete")}

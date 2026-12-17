@@ -39,7 +39,7 @@ export type NseCallResult =
 
 const TIMEOUT_MS = 20_000;
 
-function headers(creds: NseCredentials): Record<string, string> {
+export function nseHeaders(creds: NseCredentials): Record<string, string> {
   const host = NSE_HOSTS[creds.env];
   return {
     "Content-Type": "application/json",
@@ -83,7 +83,7 @@ export async function nseKycCheck(creds: NseCredentials, pan: string): Promise<N
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: headers(creds),
+      headers: nseHeaders(creds),
       body: JSON.stringify({ pan_no: pan }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
@@ -112,4 +112,47 @@ export async function nseKycCheck(creds: NseCredentials, pan: string): Promise<N
     return { ok: false, kind: "bad_response", status: res.status, message: msg };
   }
   return { ok: true, answer };
+}
+
+/** Any NSE MF Invest call's outcome, before the endpoint's own reading of it. */
+export type NseHttpResult =
+  | { ok: true; status: number; body: unknown; text: string }
+  | { ok: false; kind: "auth" | "http" | "network" | "bad_response"; status?: number; message: string };
+
+/**
+ * POST one NSE MF Invest endpoint (`path` from /nsemfdesk/…) with the firm's
+ * own keys. A 401/403 is "auth" (keys or IP refused); a body that is not JSON
+ * comes back as `text` with body null (MASTER_DOWNLOAD answers with a file).
+ * Never called inside a database transaction.
+ */
+export async function nsePost(creds: NseCredentials, path: string, payload: unknown, timeoutMs = TIMEOUT_MS): Promise<NseHttpResult> {
+  const url = `${NSE_HOSTS[creds.env]}${path}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: nseHeaders(creds),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+  } catch (e) {
+    return { ok: false, kind: "network", message: (e as Error)?.message ?? "NSE did not answer" };
+  }
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  if (res.status === 401 || res.status === 403) {
+    const msg = str(field(body, "message")) ?? "Invalid authorization header or IP address not mapped with user.";
+    return { ok: false, kind: "auth", status: res.status, message: msg };
+  }
+  if (!res.ok) {
+    const msg = str(field(body, "message")) ?? str(field(body, "error_remark")) ?? `NSE answered HTTP ${res.status}`;
+    return { ok: false, kind: "http", status: res.status, message: msg };
+  }
+  return { ok: true, status: res.status, body, text };
 }

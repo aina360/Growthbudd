@@ -1,4 +1,5 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { ClientFilterNote, clientFilterId } from "@/components/investors/ClientFilterNote";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
@@ -88,6 +89,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       conds.push(sql`${insuranceClaims.investorId} IN (SELECT i.id FROM investors i
         WHERE ${clientRecordWhere({ tenantId: session.tenantId, rmIds: rmFilter, branchIds: branchFilter }, "i")})`);
     }
+    // One client's claims (the client page's Related List links here). Only narrows.
+    if (sp.investor && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.investor)) conds.push(eq(insuranceClaims.investorId, sp.investor));
     if (q) conds.push(or(ilike(insuranceClaims.proposerName, `%${q}%`), ilike(insuranceClaims.policyNumber, `%${q}%`), ilike(insuranceClaims.insurer, `%${q}%`))!);
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "claim", insuranceClaims.id));
     const where = conds.length ? and(...conds) : undefined;
@@ -149,11 +152,12 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="space-y-5 max-w-7xl">
-      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance-claims" params={segment ? { segment } : undefined} />
           <Link href={withSegment("/dashboard/insurance-claims/scorecard", segment)} className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
           <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="btn-primary"><Plus className="size-4" /> New claim</Link>
         </div></>} />
+      {clientFilterId(sp.investor) && <ClientFilterNote session={session} investorId={clientFilterId(sp.investor)} what="claims" clearHref="/dashboard/insurance-claims" />}
 
       <ModuleTabs tabs={insuranceTabs(segment)} />
 

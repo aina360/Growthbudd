@@ -21,12 +21,14 @@ import type { ImportReport } from "@/lib/imports/sheet/run";
 export type ColumnSummary = { header: string; required: boolean; help: string; /** The allowed values, or the format. */ allowed: string };
 
 export function SheetImport({
-  label, singular, backHref, importUrl, sampleUrl, sampleCsvUrl, columns, notes, maxRows,
+  label, singular, plural = `${singular}s`, backHref, importUrl, sampleUrl, sampleCsvUrl, columns, notes, maxRows,
 }: {
   /** "Tasks" */
   label: string;
   /** "task" */
   singular: string;
+  /** "agencies" — when adding an "s" would not do. */
+  plural?: string;
   backHref: string;
   importUrl: string;
   sampleUrl: string;
@@ -235,8 +237,8 @@ export function SheetImport({
                     {busy === "import"
                       ? "Importing…"
                       : report.invalid > 0
-                        ? `Import ${ready} valid ${ready === 1 ? singular : `${singular}s`} (skip ${report.invalid})`
-                        : `Import ${ready} ${ready === 1 ? singular : `${singular}s`}`}
+                        ? `Import ${ready} valid ${ready === 1 ? singular : plural} (skip ${report.invalid})`
+                        : `Import ${ready} ${ready === 1 ? singular : plural}`}
                   </button>
                 )}
               </>

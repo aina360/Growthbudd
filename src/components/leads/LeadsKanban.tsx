@@ -31,6 +31,7 @@ import { Loader2, CalendarClock, PhoneCall } from "lucide-react";
 import { RowActions } from "@/components/common/RowActions";
 import { leadTemperature, stageAgingDays } from "@/lib/leads/scoring";
 import { LEAD_STAGE_TAG, leadPipelineColumn, leadStageSlaDays, type StageTone } from "@/lib/leads/stages";
+import { wcfwColumn, wcfwStageTag, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import { ScheduleMeetingDialog } from "@/components/leads/LeadActions";
 import { CONVERT_CLIENT_TYPES, clientTypeForLead, wonNeedsPan } from "@/lib/leads/conversion";
@@ -119,9 +120,12 @@ function initialsOf(name: string) {
 export function LeadsKanban({
   stages,
   initialRows,
+  flow = "standard",
 }: {
   stages: ReadonlyArray<Stage>;
   initialRows: LeadRow[];
+  /** We Care's journey: its own step names on the cards (lib/blueprints/wcfw-flow). */
+  flow?: LeadFlow;
 }) {
   const router = useRouter();
   const [rows, setRows] = useState<LeadRow[]>(initialRows);
@@ -410,6 +414,7 @@ export function LeadsKanban({
                           row={row}
                           saving={savingIds.has(row.lead.id)}
                           isDragging={activeId === row.lead.id}
+                          flow={flow}
                         />
                       ))}
                     {items.length > visibleCount && (
@@ -526,12 +531,16 @@ function DraggableCard({
   row,
   saving,
   isDragging,
+  flow,
 }: {
   row: LeadRow;
   saving: boolean;
   isDragging: boolean;
+  flow: LeadFlow;
 }) {
   const { lead: l, owner } = row;
+  // The step inside the column ("Call Back Later", "Video KYC in Process").
+  const stageTag = flow === "wcfw" ? wcfwStageTag(l.stage) : LEAD_STAGE_TAG[l.stage];
   const { attributes, listeners, setNodeRef } = useDraggable({ id: l.id });
 
   const temp = leadTemperature(l);
@@ -596,11 +605,11 @@ function DraggableCard({
       </div>
 
       {/* A loop stage is an outcome of the step, not a step of its own. */}
-      {LEAD_STAGE_TAG[l.stage] && (
+      {stageTag && (
         <div className="mt-1.5">
           <span className="chip text-2xs inline-flex items-center gap-1 border border-border text-muted-foreground">
-            <PhoneCall className="size-2.5" />
-            {LEAD_STAGE_TAG[l.stage]}
+            {LEAD_STAGE_TAG[l.stage] && <PhoneCall className="size-2.5" />}
+            {stageTag}
           </span>
         </div>
       )}
@@ -608,7 +617,7 @@ function DraggableCard({
       {/* Source + time in stage */}
       <div className="mt-2 flex items-center gap-1.5">
         <span className={`chip text-2xs truncate ${sourceChipClass(l.source)}`}>{leadSourceLabel(l.source)}</span>
-        <TimeInStage lead={l} />
+        <TimeInStage lead={l} flow={flow} />
       </div>
 
       {/* RM + next action */}
@@ -627,12 +636,12 @@ function DraggableCard({
  * red at 14 whatever the stage, so a lead parked in "Contact in future" (a
  * 30-day SLA) was red for half of its legitimate wait.
  */
-function TimeInStage({ lead }: { lead: LeadRow["lead"] }) {
+function TimeInStage({ lead, flow }: { lead: LeadRow["lead"]; flow: LeadFlow }) {
   const days = stageAgingDays(lead);
   if (days == null) return null;
   const sla = leadStageSlaDays(lead.stage);
   const late = sla != null && days > sla;
-  const stageName = leadPipelineColumn(lead.stage)?.label ?? "this stage";
+  const stageName = (flow === "wcfw" ? wcfwColumn(lead.stage) : leadPipelineColumn(lead.stage))?.label ?? "this stage";
   return (
     <span
       className={`ml-auto shrink-0 text-2xs tabular-nums ${late ? "font-semibold text-destructive" : "text-muted-foreground"}`}
@@ -752,7 +761,7 @@ function LostReasonDialog({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4">
-      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div>
           <h3 className="text-base font-semibold text-foreground">
             Mark Lost · {leadName}
@@ -834,7 +843,7 @@ function ConvertDialog({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4" onClick={onClose}>
-      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-card rounded-lg shadow-lg max-w-md w-full flex flex-col p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div>
           <h3 className="text-base font-semibold text-foreground">Convert to client · {leadName}</h3>
           <p className="text-xs text-muted-foreground mt-1">

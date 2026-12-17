@@ -90,7 +90,7 @@ export default async function RuleDetailPage({
         </Link>
         <PageHeaderCard title={<>{rule.locked && <Lock className="size-5 text-amber-600" />}
               <Workflow className="size-6 text-muted-foreground" /> {rule.name}</>} subtitle={<>Module: <strong>{mod?.label ?? rule.module}</strong> · {rule.executionCount ?? 0} executions
-              {rule.lastExecutedAt && <> · last run {formatRelative(rule.lastExecutedAt)}</>}</>} actions={<><div className="flex items-center gap-2">
+              {rule.lastExecutedAt && <> · last run {formatRelative(rule.lastExecutedAt)}</>}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
             <RuleToggle id={rule.id} enabled={rule.enabled} locked={rule.locked} />
             <LockButton id={rule.id} locked={rule.locked} lockReason={rule.lockReason} />
             <Link href={`/dashboard/workflows/rules/${rule.id}/edit`} className="btn-secondary text-xs">

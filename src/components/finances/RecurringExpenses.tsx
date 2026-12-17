@@ -6,6 +6,7 @@
  * click. Posting is idempotent server-side, so the button is safe to re-press.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2, Repeat, CheckCircle2 } from "lucide-react";
@@ -45,6 +46,7 @@ type Template = {
 export function RecurringExpenses({ initial, currentPeriod }: { initial: Template[]; currentPeriod: string }) {
   const router = useRouter();
   const [rows, setRows] = useState<Template[]>(initial);
+  const canDelete = useCanDelete();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [posting, setPosting] = useState(false);
@@ -179,11 +181,13 @@ export function RecurringExpenses({ initial, currentPeriod }: { initial: Templat
                     {t.active ? "Active" : "Paused"}
                   </button>
                 </td>
-                <td className="py-2.5 pr-4 text-right">
-                  <button onClick={() => remove(t.id)} className="text-muted-foreground hover:text-rose-600 p-1" title="Delete template" aria-label="Delete">
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </td>
+                {canDelete && (
+                  <td className="py-2.5 pr-4 text-right">
+                    <button onClick={() => remove(t.id)} className="text-muted-foreground hover:text-rose-600 p-1" title="Delete template" aria-label="Delete">
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

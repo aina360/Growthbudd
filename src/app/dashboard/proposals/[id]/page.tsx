@@ -30,7 +30,8 @@ import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { ProposalTimeline } from "@/components/proposals/ProposalTimeline";
-import { itemAmountText, itemKindLabel } from "@/lib/proposals/items";
+import { itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
+import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
 
 const TYPE_LABEL: Record<string, string> = {
   comprehensive: "Comprehensive",
@@ -360,6 +361,7 @@ export default async function ProposalDetailPage({
                   </span>
                 </div>
                 <ProductDetails it={it} />
+                {it.kind === "mf" && <PastReturns it={it} />}
                 {it.notes && (
                   <p className="mt-2 text-xs text-muted-foreground italic">{it.notes}</p>
                 )}
@@ -444,6 +446,37 @@ function ProductDetails({ it }: { it: any }) {
           <div className="font-semibold mt-0.5">{v}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The scheme's past returns, as frozen on the proposal (lib/mf/scheme-performance). */
+function PastReturns({ it }: { it: any }) {
+  const rows: Array<[string | null, any]> = [[null, it.performance]];
+  if (it.recommendationType === "stp" && it.toPerformance) rows.push([it.toSchemeName ?? "Target scheme", it.toPerformance]);
+  const shown = rows.filter(([, p]) => performanceText(p));
+  if (!shown.length) return null;
+  return (
+    <div className="mt-2 space-y-0.5 text-xs">
+      {shown.map(([name, p]) => (
+        <p key={p.schemeCode}>
+          <span className="text-muted-foreground">{name ? `${name}: past returns` : "Past returns"}: </span>
+          {p.withheld ? (
+            <span className="text-muted-foreground">{(() => { const t = String(performanceText(p)); return t.charAt(0).toLowerCase() + t.slice(1); })()}</span>
+          ) : (
+            <>
+              <span className="font-semibold tabular-nums">{performanceText(p)}</span>
+              <span className="text-muted-foreground"> · NAV as on {formatDate(p.asOf)}</span>
+            </>
+          )}
+        </p>
+      ))}
+      {recommendationType(it) === "sip" && sipText(it.performance, it.monthlyAmount) && (
+        <p>
+          <span className="text-muted-foreground">SIP in this scheme: </span>
+          <span className="font-semibold tabular-nums">{sipText(it.performance, it.monthlyAmount)}</span>
+        </p>
+      )}
     </div>
   );
 }

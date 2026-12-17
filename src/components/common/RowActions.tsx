@@ -20,6 +20,7 @@
  *   - `menuItem`: one labelled row ("Delete client") for a record's More menu
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -31,7 +32,7 @@ import { MENU_ITEM_DANGER } from "@/components/ui/menu-item-class";
 
 export function RowActions({
   editHref,
-  deleteUrl,
+  deleteUrl: requestedDeleteUrl,
   itemLabel = "item",
   itemName,
   verb = "Delete",
@@ -72,6 +73,11 @@ export function RowActions({
   const [busy, setBusy] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [menuPos, setMenuPos] = useState<CSSProperties | null>(null);
+
+  // Without the "Delete records" permission a Delete is not offered. Cancel, Close and Archive stay.
+  const canDelete = useCanDelete();
+  const withheld = !canDelete && verb === "Delete";
+  const deleteUrl = withheld ? undefined : requestedDeleteUrl;
 
   // The ⋯ menu floats on <body> beside its button. Drawn inside the row it was
   // clipped by the table's scroll box — on a one-row list only a sliver of
@@ -136,6 +142,9 @@ export function RowActions({
       setBusy(false);
     }
   }
+
+  // Nothing left to offer once the delete is withheld: no empty menu or wrapper.
+  if (withheld && !editHref && (inline || !items?.length)) return null;
 
   // Menu-row variant — "Delete client" as the last row of a record's More
   // menu. Same confirm and toasts; the label says what is being deleted, which

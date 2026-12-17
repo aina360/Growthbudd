@@ -6,6 +6,7 @@
  * KYC → UCC → mandate…); the team applies them from the New Task form.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useId, useMemo, useState } from "react";
 import { notify } from "@/components/ui/Toast";
 import { useRouter } from "next/navigation";
@@ -115,6 +116,7 @@ export function TaskTemplatesManager({
 }) {
   const uid = useId();
   const router = useRouter();
+  const canDelete = useCanDelete();
   // null = closed, "new" = create, otherwise the template id being edited
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<DraftForm>(emptyForm());
@@ -352,20 +354,22 @@ export function TaskTemplatesManager({
                   >
                     <Pencil className="size-4" />
                   </button>
-                  <button
-                    type="button"
-                    disabled={deletingId === t.id}
-                    onClick={() => remove(t)}
-                    className="p-1.5 text-muted-foreground hover:text-rose-600 disabled:opacity-50"
-                    aria-label={`Delete ${t.name}`}
-                    title="Delete"
-                  >
-                    {deletingId === t.id ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="size-4" />
-                    )}
-                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={deletingId === t.id}
+                      onClick={() => remove(t)}
+                      className="p-1.5 text-muted-foreground hover:text-rose-600 disabled:opacity-50"
+                      aria-label={`Delete ${t.name}`}
+                      title="Delete"
+                    >
+                      {deletingId === t.id ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="size-4" />
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

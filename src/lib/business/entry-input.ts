@@ -63,6 +63,17 @@ export const EntryInput = z.object({
   folioNo: z.string().max(60).nullish(),
   notes: z.string().max(4000).nullish(),
   lines: z.array(LineInput).min(1).max(100),
+  /** A NEW entry may book several products at once: each becomes its own
+   *  entry (same client, date, RM, status), so every report, target and RTA
+   *  check still sees one product per entry. When given, it replaces
+   *  productType / amcName / lines above. */
+  products: z
+    .array(z.object({
+      productType: z.string().trim().min(1).max(80),
+      amcName: z.string().max(150).nullish(),
+      lines: z.array(LineInput).min(1).max(100),
+    }))
+    .min(1).max(12).optional(),
 });
 export type EntryInputT = z.infer<typeof EntryInput>;
 

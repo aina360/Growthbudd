@@ -72,6 +72,9 @@ export const ROLE_LABELS: Record<string, string> = {
  * Keep this list flat. New caps → add the key, then the role row in MATRIX.
  */
 export type Capability =
+  // Deleting records, in every module. Needed ON TOP OF the module's own
+  // permission (lib/auth/record-delete.ts says where it is enforced).
+  | "records.delete"
   // Investor data
   | "investor.view.all"
   | "investor.view.assigned"
@@ -158,6 +161,9 @@ export type Capability =
   // and the policy register — for an Insurance Head who does not otherwise see
   // every client.
   | "insurance.view.all"
+  // Orders, XSIPs and mandates on NSE MF Invest (lib/nse/), on clients the
+  // user may edit — and only once the firm has switched NSE orders on.
+  | "nse.transact"
   // Compliance + DDQ + risk profile + consent + SOP
   | "compliance.view"
   | "induction.view"
@@ -205,6 +211,10 @@ export type Capability =
  * `owner` is granted everything via the special case in `can()`.
  */
 const MATRIX: Record<Capability, Role[]> = {
+  // Every working role, so nobody lost a delete they had when this arrived; the
+  // owner takes it away per person under Customize Access Permissions.
+  "records.delete": ["rm", "back_office", "ops", "marketing", "compliance", "branch_head", "team_member", "insurance_team", "service_team"],
+
   // Investor data — back_office sees all, RM sees assigned, marketing blocked.
   "investor.view.all": ["compliance", "back_office", "ops", "service_team"],
   "investor.view.assigned": ["rm", "branch_head", "insurance_team"],
@@ -313,6 +323,9 @@ const MATRIX: Record<Capability, Role[]> = {
   // by an explicit tick (owner through the hard-case in can()). Without it the
   // command centre shows the viewer's own book.
   "insurance.view.all": [],
+
+  // NSE MF Invest orders — the people who already place business for a client.
+  "nse.transact": ["rm", "branch_head", "back_office", "ops"],
 
   // Compliance + adjacent
   "compliance.view": ["compliance"],

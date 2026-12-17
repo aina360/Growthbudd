@@ -577,7 +577,7 @@ const DEFS: Record<Exclude<WbModule, "business" | "sip_rejections">, SimpleDef> 
     zohoModule: "Calls",
     // Calls logged in Aina since the switch-on (the imported ones are Zoho's already).
     select: (env, where, limit) => sql`
-      SELECT c.id, c.subject, c.notes, c.direction, c.status, c.occurred_at, c.duration_sec, c.owner_user_id,
+      SELECT c.id, c.subject, c.notes, c.direction, c.status, c.result, c.occurred_at, c.duration_sec, c.owner_user_id,
              c.subject_type, c.subject_id, c.subject_name, c.created_at, ${CUR("c")}
         FROM activities c
        WHERE c.tenant_id = ${env.tenantId}::uuid AND ${where}

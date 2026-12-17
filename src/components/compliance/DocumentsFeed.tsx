@@ -6,6 +6,7 @@
  * answers over EVERY document the viewer may see (lib/compliance/vault-folders.ts).
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { notify } from "@/components/ui/Toast";
 import { usePathname, useRouter } from "next/navigation";
@@ -68,6 +69,7 @@ export function DocumentsFeed({
   stats: { total: number; expiringSoon: number; expired: number };
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const pathname = usePathname();
   const [filtering, startFiltering] = useTransition();
   const [searchQuery, setSearchQuery] = useState(q);
@@ -263,15 +265,17 @@ export function DocumentsFeed({
           >
             {replacingId === d.id ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
           </button>
-          <button
-            type="button"
-            onClick={() => setPendingDelete({ kind: "single", id: d.id, name: d.name })}
-            disabled={deletingId != null}
-            title="Delete"
-            className="size-8 rounded-lg hover:bg-rose-50 border border-border/40 grid place-items-center text-muted-foreground hover:text-rose-600 hover:border-rose-200 transition-colors disabled:opacity-50"
-          >
-            <Trash2 className="size-4" />
-          </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => setPendingDelete({ kind: "single", id: d.id, name: d.name })}
+              disabled={deletingId != null}
+              title="Delete"
+              className="size-8 rounded-lg hover:bg-rose-50 border border-border/40 grid place-items-center text-muted-foreground hover:text-rose-600 hover:border-rose-200 transition-colors disabled:opacity-50"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -403,15 +407,17 @@ export function DocumentsFeed({
                     >
                       <DownloadCloud className="size-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete({ kind: "group", group: g })}
-                      disabled={deletingGroup === g.key}
-                      title={filtered ? "Delete the matching documents in this folder" : "Delete all documents in this folder"}
-                      className="size-8 rounded-lg hover:bg-rose-50 border border-border/40 grid place-items-center text-muted-foreground hover:text-rose-600 hover:border-rose-200 transition-colors disabled:opacity-50"
-                    >
-                      {deletingGroup === g.key ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete({ kind: "group", group: g })}
+                        disabled={deletingGroup === g.key}
+                        title={filtered ? "Delete the matching documents in this folder" : "Delete all documents in this folder"}
+                        className="size-8 rounded-lg hover:bg-rose-50 border border-border/40 grid place-items-center text-muted-foreground hover:text-rose-600 hover:border-rose-200 transition-colors disabled:opacity-50"
+                      >
+                        {deletingGroup === g.key ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                      </button>
+                    )}
                     {!isFirm && g.clientId && (
                       <a
                         href={`/dashboard/investors/${g.clientId}#documents`}

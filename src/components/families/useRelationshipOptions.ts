@@ -25,20 +25,25 @@ export const FALLBACK_RELATIONSHIPS: [string, string][] = [
   ["other", "Other"],
 ];
 
-// One request per page, shared by every picker on it (a family page draws one
-// per member), so they never disagree while it loads.
+// One request at a time, shared by every picker on the page (a family page draws
+// one per member), so they never disagree while it loads. Asked again each time a
+// picker appears: a list kept for the whole visit hid what had just been changed
+// in Settings.
 let cache: [string, string][] | null = null;
 let inflight: Promise<[string, string][] | null> | null = null;
 
 function loadOptions() {
-  inflight ??= fetch("/api/families/relationship-types")
+  inflight ??= fetch("/api/families/relationship-types", { cache: "no-store" })
     .then((r) => r.json())
     .then((j) => {
       if (!Array.isArray(j?.types) || !j.types.length) return null;
       cache = j.types.map((t: any) => [String(t.key), String(t.label)] as [string, string]);
       return cache;
     })
-    .catch(() => null);
+    .catch(() => null)
+    .finally(() => {
+      inflight = null;
+    });
   return inflight;
 }
 
@@ -46,7 +51,6 @@ export function useRelationshipOptions({ includeHead = false }: { includeHead?: 
   const [all, setAll] = useState<[string, string][]>(cache ?? FALLBACK_RELATIONSHIPS);
 
   useEffect(() => {
-    if (cache) return;
     let dead = false;
     loadOptions().then((opts) => {
       if (!dead && opts) setAll(opts);

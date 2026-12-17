@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { notify } from "@/components/ui/Toast";
 import { useRouter } from "next/navigation";
@@ -131,6 +132,7 @@ export function EmployeeEditForm({
   stats?: any;
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete();
   const [activeTab, setActiveTab] = useState<"profile" | "handover" | "audit">("profile");
   const [docsList, setDocsList] = useState<any[]>(docs);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
@@ -285,13 +287,15 @@ export function EmployeeEditForm({
             >
               View File
             </DownloadButton>
-            <button
-              type="button"
-              onClick={() => handleFileDelete(doc.id)}
-              className="text-rose-600 hover:text-rose-800"
-            >
-              <Trash2 className="size-3.5" />
-            </button>
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => handleFileDelete(doc.id)}
+                className="text-rose-600 hover:text-rose-800"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            )}
           </div>
         </div>
       );

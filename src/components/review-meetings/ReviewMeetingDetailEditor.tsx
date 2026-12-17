@@ -270,7 +270,7 @@ export function ReviewMeetingDetailEditor({
             ))}
           </SelectField>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Add to calendar — adds the event directly to Google/Outlook (opens
               the prefilled event), or downloads an .ics for Apple/other apps. */}
           <div ref={calRef} className="relative">

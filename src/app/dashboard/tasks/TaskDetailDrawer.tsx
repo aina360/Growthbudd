@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useId, useState, useEffect } from "react";
 import { X, Calendar, User, Sparkles, LifeBuoy, AlertCircle, Trash, Plus, CheckCircle2, ListChecks, Loader2, ShieldCheck, Clock3, Bell, Send, RotateCcw } from "lucide-react";
 import { RmSelector } from "@/components/common/RmSelector";
@@ -63,6 +64,7 @@ const REMINDER_OFFSETS_MIN: Record<string, number> = { at_due: 0, "1h": 60, "3h"
 
 
 export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, onClose, onUpdate, variant = "modal" }: TaskDetailDrawerProps) {
+  const canDelete = useCanDelete();
   const isPage = variant === "page";
   const uid = useId();
   const toast = useToast();
@@ -1019,8 +1021,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
 
         {/* Footer controls */}
         <div className={`px-5 py-4 border-t border-border bg-secondary flex justify-between gap-3 flex-shrink-0 ${isPage ? "sticky bottom-0 z-10 rounded-b-xl" : ""}`}>
-          {/* A collaborator cannot remove the task, so is not offered it. */}
-          {mayReassign && (
+          {/* A collaborator cannot remove the task, so is not offered it. It moves to Trash, so it is a delete. */}
+          {mayReassign && canDelete && (
             <button
               type="button"
               onClick={() => setConfirmCancelOpen(true)}

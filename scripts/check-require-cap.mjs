@@ -23,6 +23,14 @@ const SKIP_PREFIXES = [
   "internal/",     // cron-triggered, gated by internal secret
   "super-admin/",  // uses isPlatformAdmin
   "health",        // anonymous probe
+  // The client login (lib/client-portal). A signed-in CLIENT has no staff roles
+  // to hold a capability: their credential is the mfd_client session, minted
+  // only after a code sent to the contact on their own record. Every handler
+  // goes through clientForApi() / readClientSession(), which requires the
+  // firm's switch on and the client not switched off, writes only inside
+  // withTenant(session.tenantId) against an investor in session.members
+  // (mayEditFor for writes), and the auth/ routes are rate-limited.
+  "client/",
 ];
 
 /**

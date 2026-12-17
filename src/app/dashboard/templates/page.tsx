@@ -135,7 +135,7 @@ export default async function TemplatesPage({
   return (
     <div className="space-y-6 max-w-7xl">
       {/* Header */}
-      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> Message Templates</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> Message Templates</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="templates" />
           <FetchWhatsappTemplatesButton />
           <Link href="/dashboard/templates/new" className="btn-primary">

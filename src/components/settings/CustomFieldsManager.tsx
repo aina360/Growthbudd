@@ -6,6 +6,7 @@
  * the section the firm put it in (blank = "Custom fields").
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Pencil, Plus, Trash2, SlidersHorizontal, X } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
@@ -44,6 +45,7 @@ function SectionPicker({
 }
 
 export function CustomFieldsManager() {
+  const canDelete = useCanDelete();
   const [entity, setEntity] = useState<"lead" | "investor">("lead");
   const [defs, setDefs] = useState<Def[] | null>(null);
   const [label, setLabel] = useState("");
@@ -242,7 +244,7 @@ export function CustomFieldsManager() {
                       </div>
                     </div>
                     <button onClick={() => startEdit(d)} className="text-muted-foreground hover:text-foreground p-1" title="Edit field"><Pencil className="size-4" /></button>
-                    <button onClick={() => remove(d.id)} className="text-muted-foreground hover:text-rose-600 p-1" title="Delete field"><Trash2 className="size-4" /></button>
+                    {canDelete && <button onClick={() => remove(d.id)} className="text-muted-foreground hover:text-rose-600 p-1" title="Delete field"><Trash2 className="size-4" /></button>}
                   </div>
                 ))}
               </div>

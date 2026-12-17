@@ -15,6 +15,7 @@ import { require as requireCap, can } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, investors, families } from "@/db/schema";
+import { withSchemePerformance } from "@/lib/mf/scheme-performance";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { proposalScopeSql } from "@/lib/proposals/access";
 import { loadViewableInvestor } from "@/lib/investors/access";
@@ -223,6 +224,9 @@ export async function POST(req: NextRequest) {
       );
     }
     const body = parse.data;
+    // Each scheme's past returns, from its NAV history — fetched here, before
+    // the transaction, because it goes to the network.
+    body.products = await withSchemePerformance(body.products);
     const id = uuid();
     let proposalNumber: string | null = null;
     const clientMeta = clientMetaFromHeaders(req.headers);

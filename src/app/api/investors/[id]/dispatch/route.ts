@@ -10,6 +10,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { templates, templateVersions, investors } from "@/db/schema";
 import { dispatch } from "@/lib/comms/pipeline";
 import { dispatchFailureMessage } from "@/lib/comms/dispatch-messages";
+import { markClientContacted, sendCounts } from "@/lib/investors/client-page-tidy";
 
 export const dynamic = "force-dynamic";
 
@@ -147,6 +148,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (result.status === "skipped" || result.status === "failed") {
       return NextResponse.json({ ...result, error: dispatchFailureMessage(result, channel) }, { status: 422 });
     }
+    if (sendCounts(result.status)) await markClientContacted(session.tenantId, id);
     return NextResponse.json(result);
   } catch (err: any) {
     return handleApiError(err);

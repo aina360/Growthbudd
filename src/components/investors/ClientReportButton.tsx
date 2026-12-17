@@ -34,7 +34,10 @@ export function ClientReportButton({
   investorId,
   familyId,
   clientName,
+  triggerClassName,
 }: {
+  /** Drawn as a row of the record's More menu (the client page's Design B). */
+  triggerClassName?: string;
   /** One client's report… */
   investorId?: string;
   /** …or the whole family's. */
@@ -120,8 +123,8 @@ export function ClientReportButton({
 
   return (
     <>
-      <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(true)}>
-        <FileDown className="size-4" /> {noun} report
+      <button type="button" className={triggerClassName ?? buttonClass("secondary")} onClick={() => setOpen(true)}>
+        <FileDown className={triggerClassName ? "size-4 shrink-0 text-muted-foreground" : "size-4"} /> {noun} report
       </button>
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
         <DialogContent className="max-w-lg">

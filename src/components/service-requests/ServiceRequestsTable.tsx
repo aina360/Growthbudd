@@ -11,6 +11,7 @@
  * Preserves data-table / data-col attributes for the ColumnManager.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -84,7 +85,7 @@ const PRIORITY_TONE: Record<string, string> = {
  *  (values are on each row's `extra`). */
 export function ServiceRequestsTable({
   rows,
-  canDelete = false,
+  canDelete: mayDelete = false,
   colOrder,
   extraCols = [],
 }: {
@@ -94,6 +95,7 @@ export function ServiceRequestsTable({
   extraCols?: { key: string; label: string }[];
 }) {
   const router = useRouter();
+  const canDelete = useCanDelete() && mayDelete;
   const toast = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<null | "assign" | "status" | "close" | "delete">(null);

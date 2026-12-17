@@ -21,12 +21,14 @@ import { v4 as uuid } from "uuid";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
-import { withTenant } from "@/db/client";
+import { withTenant, type Tx } from "@/db/client";
 import { referrerFromLead } from "@/lib/investors/referred-by";
 import { requireSession } from "@/lib/auth/session";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
+import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
+import { applyLeadOnboarding } from "@/lib/leads/onboarding-details";
 import { loadEditableLead } from "@/lib/leads/access";
 import { normalizePan } from "@/lib/leads/normalize";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const body = parse.data;
 
-    const investorId = uuid();
+    let investorId = uuid();
 
     const result = await withTenant(session.tenantId, async (tx) => {
       const lead = await loadEditableLead(tx, session, leadId);
@@ -103,8 +105,36 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         (await tx.execute(sql`SELECT 1 FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${p} LIMIT 1`)).rows.length > 0;
       if (minor && pan && (await heldByAnother(pan))) return { guardianPan: true as const };
 
-      // Create investor
-      const inserted = await tx
+      // We Care's journey wins a lead after its first transaction, so the
+      // registrar's feed has often made the client already: link the lead to
+      // it — never a twin, never "this PAN already exists" (lib/blueprints/wcfw-flow).
+      const linkTo =
+        pan && !minor && (await leadFlowOf(tx, session.tenantId)) === "wcfw"
+          ? ((
+              await tx.execute(sql`
+                SELECT id FROM investors
+                 WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${pan}
+                   AND deleted_at IS NULL AND merged_into_id IS NULL
+                 ORDER BY dedup_pan DESC, created_at
+                 LIMIT 1`)
+            ).rows[0] as { id?: string } | undefined)?.id ?? null
+          : null;
+      if (linkTo) {
+        investorId = linkTo;
+        // Fill what the registrar left blank; the client's own details stay.
+        await tx.execute(sql`
+          UPDATE investors SET
+            email = COALESCE(email, ${lead.email ?? null}),
+            phone = COALESCE(phone, ${lead.phone ?? null}),
+            whatsapp_phone = COALESCE(whatsapp_phone, ${lead.phone ?? null}),
+            updated_at = now()
+          WHERE id = ${linkTo}::uuid AND tenant_id = ${session.tenantId}::uuid`);
+      }
+
+      // Create investor (or read the one linked above)
+      const inserted = linkTo
+        ? await tx.select().from(investors).where(eq(investors.id, linkTo)).limit(1)
+        : await tx
         .insert(investors)
         .values({
           id: investorId,
@@ -239,7 +269,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           // 7. KYC data the client filled via the public onboarding link while
           //    still a lead → apply it to the new investor's client master.
           const kyc = (lead as any).kycData as Record<string, string> | null;
-          if (kyc && Object.keys(kyc).length > 0) {
+          // A client linked above keeps the registrar's details.
+          if (!linkTo && kyc && Object.keys(kyc).length > 0) {
             const base = inserted[0] as any;
             const upd = mapKycFieldsToInvestorUpdate(kyc, {
               pan: base?.pan,
@@ -275,6 +306,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // ISO-string dates instead of native Date instances (which trip
       // Drizzle's value formatter inside jsonb: "value.toISOString is not
       // a function" on the next downstream consumer).
+      // KYC, IIN / CAN and mandate recorded while it was a lead (We Care's
+      // journey) — onto the client. Own savepoint: never fails the conversion.
+      try {
+        await tx.transaction(async (sp) => {
+          await applyLeadOnboarding(sp as unknown as Tx, session.tenantId, leadId, investorId);
+        });
+      } catch (e) {
+        console.warn(`[lead.convert] onboarding details not carried for lead ${leadId}:`, (e as Error)?.message);
+      }
+
       const investorSnapshot = JSON.parse(JSON.stringify(inserted[0] ?? {}));
       await tx.insert(eventsOutbox).values([
         {
@@ -285,6 +326,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           after: { investorId } as any,
           meta: { userId: session.userId } as any,
         },
+        // A client linked to (not created) is not a new investor.
+        ...(linkTo ? [] : [
         {
           tenantId: session.tenantId,
           kind: "investor.created",
@@ -293,6 +336,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           after: investorSnapshot as any,
           meta: { userId: session.userId, source: "lead_conversion", leadId } as any,
         },
+        ]),
       ] as any);
 
       await recordAudit(tx, {
@@ -301,7 +345,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         action: "lead.convert",
         entityType: "lead",
         entityId: leadId,
-        after: { investorId, leadName: lead.name },
+        after: { investorId, leadName: lead.name, ...(linkTo ? { linkedExistingClient: true } : {}) },
         ...clientMeta,
       });
 
@@ -320,7 +364,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         remarks: "Lead converted to client — entering onboarding phase.",
       });
 
-      return { investorId, alreadyConverted: false, referralFollowUp };
+      return { investorId, alreadyConverted: false, referralFollowUp, linkedExisting: !!linkTo };
     });
 
     if ("guardianPan" in result) {

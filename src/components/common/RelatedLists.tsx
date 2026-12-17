@@ -98,8 +98,11 @@ export function RelatedListSection({
 }) {
   return (
     <div
+      // An anchor for in-page links (the client page's Related List jumps here).
+      id={`rl-sec-${sectionKey}`}
       data-rl-module={moduleKey}
       data-rl-section={sectionKey}
+      className="scroll-mt-24"
       style={{ order: 0 }}
     >
       {children}

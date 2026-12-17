@@ -33,6 +33,8 @@ import { requireSession } from "@/lib/auth/session";
 import { requireAny, can } from "@/lib/auth/rbac";
 import { getStage } from "@/lib/blueprints/engine";
 import type { Tx } from "@/db/client";
+import { WCFW_STAGE_NAMES, wcfwIndex, wcfwPhase, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
+import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +52,7 @@ const LEAD_PHASE_LAST = 10;
  *   - client-phase stages → "done" up to TERMINAL_KEY, "current" at it,
  *     "upcoming" after (in practice nothing — it's the last stage).
  */
-async function syntheticClientStageView(tx: Tx) {
+async function syntheticClientStageView(tx: Tx, flow: LeadFlow) {
   const r = await tx.execute(sql`
     SELECT stage_key, stage_name, description, stage_order, owner_role, sla_days
     FROM blueprint_stages bs
@@ -61,14 +63,16 @@ async function syntheticClientStageView(tx: Tx) {
   `);
   if (r.rows.length === 0) return null;
 
-  const stages = r.rows.map((s: any) => ({
+  const rows = r.rows.map((s: any) => ({
     key: s.stage_key as string,
-    name: s.stage_name as string,
+    name: (flow === "wcfw" ? WCFW_STAGE_NAMES[s.stage_key as string] : undefined) ?? (s.stage_name as string),
     description: (s.description as string | null) ?? null,
     order: Number(s.stage_order),
     ownerRole: s.owner_role as string | null,
     slaDays: s.sla_days != null ? Number(s.sla_days) : null,
   }));
+  // We Care's journey runs in its own order (lib/blueprints/wcfw-flow).
+  const stages = flow === "wcfw" ? [...rows].sort((a, b) => wcfwIndex(a.key) - wcfwIndex(b.key) || a.order - b.order) : rows;
 
   const currentIdx = stages.findIndex((s) => s.key === TERMINAL_KEY);
   const current = stages[currentIdx >= 0 ? currentIdx : stages.length - 1];
@@ -89,7 +93,7 @@ async function syntheticClientStageView(tx: Tx) {
       isDelayed: false,
     },
     allStages: stages.map((s, i) => {
-      const phase = (s.order <= LEAD_PHASE_LAST ? "lead" : "client") as "lead" | "client";
+      const phase = (flow === "wcfw" ? wcfwPhase(s.key) : s.order <= LEAD_PHASE_LAST ? "lead" : "client") as "lead" | "client";
       const status =
         phase === "lead"
           ? "skipped"
@@ -147,7 +151,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       }
 
       // Path 2: synthetic — DB-driven, always reflects current catalog
-      return await syntheticClientStageView(tx);
+      const flow = await leadFlowOf(tx, session.tenantId);
+      const view = await syntheticClientStageView(tx, flow);
+      return view ? { ...view, flow } : null;
     });
 
     if (!data) {

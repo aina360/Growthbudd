@@ -22,15 +22,20 @@ import { buttonClass } from "@/components/ui/button-class";
 import { SelectField } from "@/components/ui/SelectField";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { FAMILY_REVIEW_FREQUENCIES, nextFamilyReview } from "@/lib/families/cadence";
+import { FamilyAddressFields } from "@/components/families/FamilyAddressFields";
+import { toAddressForm } from "@/lib/families/address";
 
 export function FamilyEditPanel({
   family,
   members,
   rms,
+  withAddress = false,
 }: {
   family: any;
   members: Array<{ id: string; name: string; pan: string }>;
   rms: Array<{ id: string; name: string }>;
+  /** The firm switch familyAddressAndCode. */
+  withAddress?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -52,6 +57,7 @@ export function FamilyEditPanel({
   });
 
   const [form, setForm] = useState(initial);
+  const [address, setAddress] = useState(() => toAddressForm(family.address));
   /** The next review was typed by hand — the cadence no longer moves it. */
   const [nextTouched, setNextTouched] = useState(false);
 
@@ -90,6 +96,8 @@ export function FamilyEditPanel({
         familyCode: form.familyCode.trim() || null,
         familyCategory: form.familyCategory || null,
       };
+      // Only when changed: it is copied to every member.
+      if (withAddress && JSON.stringify(address) !== JSON.stringify(toAddressForm(family.address))) payload.address = address;
       if (form.lastReviewAt) payload.lastReviewAt = new Date(form.lastReviewAt).toISOString();
       // Cadence fields only when they changed — sending them unchanged would
       // make the server re-derive the next review on an unrelated edit.
@@ -121,6 +129,7 @@ export function FamilyEditPanel({
 
   function cancel() {
     setForm(initial());
+    setAddress(toAddressForm(family.address));
     setNextTouched(false);
     setEditing(false);
     setErr(null);
@@ -243,6 +252,7 @@ export function FamilyEditPanel({
           Next review follows the frequency — from the first meeting date, else the last review. Pick a date to set it yourself.
         </p>
       )}
+      {withAddress && <FamilyAddressFields value={address} onChange={setAddress} />}
       <Field label="Notes">
         <textarea
           value={form.notes}

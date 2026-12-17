@@ -38,7 +38,10 @@ export function ReviewCadenceEditor({
   nextReviewAt,
   canEdit = true,
   fromFamily = false,
+  quiet = false,
 }: {
+  /** The client page (Design B): no explanation line under the title. */
+  quiet?: boolean;
   investorId: string;
   reviewFrequency: ReviewFrequency | null;
   reviewFrequencyDays: number | null;
@@ -107,7 +110,9 @@ export function ReviewCadenceEditor({
           <CalendarClock className="size-4 text-muted-foreground" />
           <div>
             <h3 className="text-sm font-semibold leading-tight">Review cadence</h3>
-            <p className="text-2xs text-muted-foreground">{fromFamily ? "From the family" : "How often to review this client"}</p>
+            {(fromFamily || !quiet) && (
+              <p className="text-2xs text-muted-foreground">{fromFamily ? "From the family" : "How often to review this client"}</p>
+            )}
           </div>
         </div>
         {canEdit && !fromFamily && !editing && (

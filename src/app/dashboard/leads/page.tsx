@@ -25,6 +25,8 @@ import { ExportButton } from "@/components/export/ExportButton";
 import { buttonClass } from "@/components/ui/button-class";
 import { cookies } from "next/headers";
 import { LEAD_PIPELINE, LEAD_PIPELINE_STAGE_VALUES, leadPipelineColumn, leadStageDisplay } from "@/lib/leads/stages";
+import { WCFW_LEAD_FLOW_FLAG, WCFW_PIPELINE, WCFW_PIPELINE_STAGE_VALUES, wcfwColumn, wcfwStageDisplay } from "@/lib/blueprints/wcfw-flow";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { LEAD_SOURCE_OPTIONS } from "@/lib/leads/sources";
 import { LEADS_VIEW_COOKIE, LEADS_LIST_THRESHOLD, parseLeadsView } from "@/lib/leads/view-pref";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
@@ -73,6 +75,20 @@ const STAGES = LEAD_PIPELINE.map((c) => ({
 const BOARD_STAGE_VALUES = [...LEAD_PIPELINE_STAGE_VALUES, "", "insurance_lost"];
 const ON_BOARD = sql`(leads.converted_investor_id IS NULL
   AND lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList(BOARD_STAGE_VALUES)}))`;
+
+/**
+ * We Care's board (flag wcfwLeadFlow, lib/blueprints/wcfw-flow): a lead stays
+ * a lead through documents, KYC, IIN / CAN, mandate and the first transaction,
+ * so those steps are columns too, and a lead leaves the board when converted.
+ */
+const WCFW_STAGES = WCFW_PIPELINE.map((c) => ({
+  key: c.key,
+  label: c.label,
+  tone: c.tone,
+  aliases: c.members.filter((m) => m !== c.key),
+}));
+const WCFW_ON_BOARD = sql`(leads.converted_investor_id IS NULL
+  AND lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList([...WCFW_PIPELINE_STAGE_VALUES, "", "insurance_lost"])}))`;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Header "⋯": the other lead views the old "Module" dropdown switched to. */
@@ -174,6 +190,9 @@ export default async function LeadsPage({
     || Object.values(qf).some(Boolean);
   // "By team member" — the Owner / Admin of a firm with the switch.
   const showTeam = await leadTeamStripEnabled(session);
+  // We Care's own journey: its columns, and its steps up to Won on the board.
+  const wcfw = (await loadTenantLicense(session.tenantId)).featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
+  const stages = wcfw ? WCFW_STAGES : STAGES;
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // The whole book in scope, before any filter: tenant, not soft-deleted
@@ -185,7 +204,7 @@ export default async function LeadsPage({
     // exposing the whole firm's pipeline to every RM).
     const bookConds: any[] = [
       leadWhere({ tenantId: session.tenantId }, "leads"),
-      ON_BOARD,
+      wcfw ? WCFW_ON_BOARD : ON_BOARD,
       leadScopeSql(session, "leads"),
     ];
     // include_won=1 lifts "on the board" only; deletion and role scope stay.
@@ -214,8 +233,14 @@ export default async function LeadsPage({
       // "contacted", "qualified", mixed case…). A legacy value in the URL
       // (?stage=contacted) means its column. Without this, ?stage=call_done
       // returned nothing for a firm whose rows still say "contacted".
-      const keys = [...new Set(stageFilter.map((s) => leadPipelineColumn(s)?.key ?? s))];
-      conds.push(sql`(${leadStageKeySql("leads")}) IN (${textList(keys)})`);
+      if (wcfw) {
+        // We Care: a column key (or a step) means every step in that column.
+        const values = [...new Set(stageFilter.flatMap((s) => wcfwColumn(s)?.members ?? [s]))];
+        conds.push(sql`lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList(values.includes("new") ? [...values, ""] : values)})`);
+      } else {
+        const keys = [...new Set(stageFilter.map((s) => leadPipelineColumn(s)?.key ?? s))];
+        conds.push(sql`(${leadStageKeySql("leads")}) IN (${textList(keys)})`);
+      }
     }
     // owner / branch / source — the dashboard's lead scope, with its rules
     // (lib/metrics leadWhere): branch = captured in the branch or, where no
@@ -383,7 +408,7 @@ export default async function LeadsPage({
   const addedCols = data.extraKeys.map((k) => ({ key: k, label: data.extraOptions.find((o) => o.key === k)?.label ?? k }));
   const tableRows = data.rows.map((r) => {
     const l = r.lead as any;
-    const column = leadPipelineColumn(l.stage);
+    const column = wcfw ? wcfwColumn(l.stage) : leadPipelineColumn(l.stage);
     return {
       id: l.id,
       name: l.name,
@@ -391,7 +416,7 @@ export default async function LeadsPage({
       phone: l.phone ?? null,
       email: l.email ?? null,
       stage: l.stage,
-      stageLabel: leadStageDisplay(l.stage),
+      stageLabel: wcfw ? wcfwStageDisplay(l.stage) : leadStageDisplay(l.stage),
       stageTone: column?.tone ?? "slate",
       source: l.source,
       intendedAmount: l.intendedAmount ?? null,
@@ -417,7 +442,7 @@ export default async function LeadsPage({
       {/* Restores the last-used view (kanban/list) when arriving with no ?view param. */}
       <LeadsViewPersist explicitView={sp.view ?? null} />
       {/* Header */}
-      <PageHeaderCard title={<><UserPlus className="size-6 text-muted-foreground" /> Leads</>} actions={<><div className="flex gap-2 items-center">
+      <PageHeaderCard title={<><UserPlus className="size-6 text-muted-foreground" /> Leads</>} actions={<><div className="flex gap-2 items-center flex-wrap">
           {/* One primary action, one secondary, the rest behind ⋯. The old
               "Module" dropdown (Pipeline Board, Lifecycle) lives in ⋯ now, and
               the Kanban / List toggle sits with the other view controls in the
@@ -442,7 +467,7 @@ export default async function LeadsPage({
             type: "multi",
             key: "stage",
             label: "Stage",
-            options: STAGES.map((s) => ({ value: s.key, label: s.label })),
+            options: stages.map((s) => ({ value: s.key, label: s.label })),
           },
           {
             type: "multi",
@@ -547,7 +572,8 @@ export default async function LeadsPage({
             </span>
           </div>
           <LeadsKanban
-            stages={STAGES.map((s) => ({ ...s, aliases: [...s.aliases] }))}
+            stages={stages.map((s) => ({ ...s, aliases: [...s.aliases] }))}
+            flow={wcfw ? "wcfw" : "standard"}
             initialRows={data.rows.map((r) => ({
               lead: {
                 id: r.lead.id,

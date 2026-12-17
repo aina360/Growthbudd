@@ -7,6 +7,7 @@
  * has no cards to copy, so it has no Clone.
  */
 
+import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { buttonClass } from "@/components/ui/button-class";
@@ -31,6 +32,7 @@ export function ManageRowActions({
   share?: { shares: ShareRowDto[]; locked: boolean; audience: string | null; names: ShareNames; onlyBranch: string | null };
 }) {
   const router = useRouter();
+  const mayDeleteRecords = useCanDelete();
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
 
@@ -97,7 +99,7 @@ export function ManageRowActions({
           Clone
         </button>
       )}
-      {canDelete && (
+      {canDelete && mayDeleteRecords && (
         <button
           type="button"
           className={buttonClass("ghost", "sm")}
