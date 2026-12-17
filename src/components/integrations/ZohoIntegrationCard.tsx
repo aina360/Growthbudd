@@ -181,7 +181,7 @@ export function ZohoIntegrationCard() {
             number or date (avoid picklists, so values are never rejected). Until a custom module exists, that
             module&rsquo;s rows are simply skipped.
           </p>
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-1">
+          <ul className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
             {SYNCED_MODULES.map((m) => (
               <li key={m.zoho} className="flex items-center justify-between gap-2">
                 <span>{m.label}</span>
@@ -291,11 +291,13 @@ export function ZohoIntegrationCard() {
             />
           </div>
 
-          {!status?.writeback && <div className="text-2xs text-muted-foreground leading-relaxed rounded-lg border border-border bg-secondary/40 px-3 py-2 inline-flex items-start gap-2">
+          {!status?.writeback && <div className="text-2xs text-muted-foreground leading-relaxed rounded-lg border border-border bg-secondary/40 px-3 py-2 flex items-start gap-2">
             <AlertCircle className="size-3.5 mt-0.5 shrink-0" />
+            <span className="min-w-0">
             In Zoho, add a single-line custom field named <code className="px-1 rounded bg-secondary">Aina_Record_ID</code> to
             every synced module — see the <strong>Synced modules</strong> list above. That&rsquo;s what stops the sync from
             creating duplicates.
+            </span>
           </div>}
 
           <div className="flex items-center gap-2">

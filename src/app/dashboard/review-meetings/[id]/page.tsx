@@ -84,11 +84,11 @@ export default async function ReviewMeetingDetailPage({
         <ChevronLeft className="size-4" /> Back to review meetings
       </Link>
 
-      <div className="card-surface p-6 flex items-start gap-4">
-        <div className="size-12 rounded-lg bg-brand-cyan-light grid place-items-center">
+      <div className="card-surface p-6 flex flex-wrap items-start gap-4">
+        <div className="size-12 shrink-0 rounded-lg bg-brand-cyan-light grid place-items-center">
           <Calendar className="size-6 text-muted-foreground" />
         </div>
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
 <PageHeaderCard title={<>{data.meeting.subject
               ? data.meeting.subject
               : `${subjectName} · ${data.meeting.meetingType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`}</>} />

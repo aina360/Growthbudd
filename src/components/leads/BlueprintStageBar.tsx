@@ -260,7 +260,7 @@ export function BlueprintStageBar({
               : `${current.name} · step ${railPosition} of ${railTotal}`}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {slaTone === "overdue" && (
             <span className="chip bg-destructive/10 text-destructive inline-flex items-center gap-1 text-2xs">
               <AlertTriangle className="size-3" />

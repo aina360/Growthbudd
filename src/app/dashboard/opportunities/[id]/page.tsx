@@ -88,7 +88,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
         title={<>{o.productLabel} <span className="font-normal text-muted-foreground">— {client.name}</span></>}
         breadcrumb={[{ label: "Opportunities", href: "/dashboard/opportunities" }, { label: `${o.productLabel} — ${client.name}` }]}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <OpportunityTimelineButton id={id} />
             <Link href={`/dashboard/investors/${client.id}`} className={buttonClass("secondary")}>Open client</Link>
             {canWork && <DeleteOpportunityButton id={id} label={`${o.productLabel} — ${client.name}`} />}

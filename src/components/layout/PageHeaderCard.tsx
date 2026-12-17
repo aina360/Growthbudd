@@ -22,7 +22,7 @@ export function PageHeaderCard({
   children?: React.ReactNode;
 }) {
   return (
-    <header className="page-heading space-y-4">
+    <header className="page-heading min-w-0 space-y-4">
       {/* Not printed: a page printed or saved as PDF carries its title and content, not its navigation. */}
       <div className="min-w-0 max-w-full print:hidden">
         {breadcrumb ? (

@@ -119,7 +119,7 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><UserCog className="size-6 text-muted-foreground" /> Team Members</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><UserCog className="size-6 text-muted-foreground" /> Team Members</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <TeamPresence members={data.map((e) => ({ id: e.id, name: e.name }))} />
           <Link href="/dashboard/employees/org" className="rounded-md border px-3 py-1.5 text-sm font-medium flex items-center gap-1.5 hover:bg-secondary">
             <Network className="size-4" /> Org chart
@@ -276,7 +276,7 @@ export default async function EmployeesPage({
                                 <span key={l} className="chip text-2xs bg-secondary text-foreground whitespace-nowrap">{l}</span>
                               ))}
                               {rest.length > 0 && (
-                                <span className="chip text-2xs bg-secondary text-muted-foreground" title={rest.join(", ")}>
+                                <span className="chip relative text-2xs bg-secondary text-muted-foreground" title={rest.join(", ")}>
                                   +{rest.length}
                                   <span className="sr-only"> more: {rest.join(", ")}</span>
                                 </span>

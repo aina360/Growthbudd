@@ -394,7 +394,7 @@ export async function PolicyRegister({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Shield className="size-6 text-muted-foreground" /> {segment ? SEGMENT_LABEL[segment] : insuranceFolder ? "Insurance Policies" : "Insurance"}</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><Shield className="size-6 text-muted-foreground" /> {segment ? SEGMENT_LABEL[segment] : insuranceFolder ? "Insurance Policies" : "Insurance"}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance" params={segment ? { segment } : undefined} />
           <Link href={withSegment("/dashboard/insurance/import", segment)} className="btn-secondary"><FileUp className="size-4" /> Import</Link>
           <Link href={withSegment("/dashboard/insurance/new", segment)} className="btn-primary">

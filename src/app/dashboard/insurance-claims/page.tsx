@@ -152,7 +152,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="space-y-5 max-w-7xl">
-      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2">
+      <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance-claims" params={segment ? { segment } : undefined} />
           <Link href={withSegment("/dashboard/insurance-claims/scorecard", segment)} className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
           <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="btn-primary"><Plus className="size-4" /> New claim</Link>

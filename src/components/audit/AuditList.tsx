@@ -79,11 +79,11 @@ export function AuditList({ rows }: { rows: AuditRow[] }) {
                 <span className="w-3.5 flex-shrink-0" />
               )}
               <Icon className="size-3.5 text-muted-foreground flex-shrink-0" />
-              <span className="text-xs text-muted-foreground tabular-nums w-32 flex-shrink-0" title={istLabel(r.at)}>
+              <span className="text-xs text-muted-foreground tabular-nums w-24 flex-shrink-0 sm:w-32" title={istLabel(r.at)}>
                 {r.atLabel}
               </span>
-              <span className="text-xs w-32 truncate flex-shrink-0">{r.actorName}</span>
-              <span className="text-xs flex-1 truncate">
+              <span className="text-xs w-20 truncate flex-shrink-0 sm:w-32">{r.actorName}</span>
+              <span className="text-xs min-w-0 flex-1 truncate">
                 <span className="font-semibold">{r.action}</span>
                 {r.entityType && (
                   <span className="text-muted-foreground"> · {r.entityType}:{r.entityId?.slice(0, 8)}</span>

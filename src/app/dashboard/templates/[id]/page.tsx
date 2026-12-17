@@ -98,7 +98,7 @@ export default async function TemplateDetailPage({
 
       <div className="border rounded-lg bg-card p-6 shadow-sm">
         <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
+          <div className="min-w-0">
 <PageHeaderCard title={<>{tpl.name}</>} />
 <div className="flex items-center gap-3 mt-2 text-sm flex-wrap">
               <span className="font-mono text-xs text-muted-foreground bg-secondary px-2 py-0.5 rounded border">{tpl.key}</span>
