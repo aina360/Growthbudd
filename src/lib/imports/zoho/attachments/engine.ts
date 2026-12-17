@@ -497,11 +497,44 @@ async function copyFiles(ctx: Ctx): Promise<void> {
       `))
     );
     if (!rows.length) return;
+    // A Zoho download takes seconds, so several run at once. Two copies of
+    // one file on one record never share a round: the second waits, and the
+    // twin check then skips it.
+    const round: Row[] = [];
+    const keys = new Set<string>();
     for (const row of rows) {
+      const key = `${row.target_id}|${row.file_name.toLowerCase()}|${row.size_bytes ?? ""}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      round.push(row);
+    }
+    for (const group of chunk(round, COPY_PARALLEL)) {
       if (Date.now() >= ctx.deadline) return;
-      await copyOne(ctx, row);
+      const results = await Promise.allSettled(group.map((row) => copyOne(ctx, row)));
+      const limit = results.find((r) => r.status === "rejected" && r.reason instanceof LimitHit);
+      if (limit) throw (limit as PromiseRejectedResult).reason;
+      for (const [i, r] of results.entries()) {
+        if (r.status === "rejected") await recordCopyError(ctx, group[i], r.reason);
+      }
     }
   }
+}
+
+/** Files downloaded at once. Zoho allows more concurrent calls than this. */
+const COPY_PARALLEL = 4;
+
+/** A storage or database error on one file must not stop the rest, nor retry it for ever. */
+async function recordCopyError(ctx: Ctx, row: Row, err: unknown): Promise<void> {
+  const reason = (err instanceof Error ? err.message : "Copy failed").slice(0, 200);
+  await withTenant(ctx.tenantId, (tx) =>
+    tx.execute(sql`
+      UPDATE zoho_attachments
+         SET attempts = attempts + 1,
+             status = CASE WHEN attempts + 1 >= 3 THEN 'failed' ELSE status END,
+             reason = ${reason}, updated_at = now()
+       WHERE id = ${row.id}::uuid AND tenant_id = ${ctx.tenantId}::uuid AND status = 'pending'
+    `)
+  );
 }
 
 // ── the tick ─────────────────────────────────────────────────────────────────

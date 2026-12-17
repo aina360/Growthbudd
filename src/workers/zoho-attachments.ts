@@ -7,7 +7,7 @@ import { runZohoAttachmentsOnce } from "@/lib/imports/zoho/attachments/engine";
 import { captureError } from "@/lib/observability/capture";
 
 export function startZohoAttachmentsWorker(): () => void {
-  const interval = Number(process.env.ZOHO_ATTACHMENTS_INTERVAL_MS ?? 15_000);
+  const interval = Number(process.env.ZOHO_ATTACHMENTS_INTERVAL_MS ?? 5_000);
   let running = false;
   const tick = async () => {
     if (running) return;
