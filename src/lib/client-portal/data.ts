@@ -215,16 +215,18 @@ export async function loadGoalLinkTargets(tx: Tx, investorId: string, goalId: st
                     WHERE investor_id = ${investorId}::uuid AND status IN ('active', 'paused', 'pending') ORDER BY amount DESC`);
   const all = rowsOf<AllocRow>(goalRows);
   const targets: GoalLinkTarget[] = [];
-  type SchemeLine = { value?: Num; units?: Num };
+  type SchemeLine = { value?: Num; units?: Num; schemeName?: string };
   for (const f of rowsOf<{ id: string; folio_number: string | null; amc_name: string | null; aum: Num; schemes: SchemeLine[] | null }>(folioRows)) {
     const mine = all.find((g) => g.id === goalId);
     const pct = mine ? pctOf(f.id, mine.linked_folios, mine.folio_allocations, "folioId") : 0;
     const others = all.filter((g) => g.id !== goalId).reduce((s, g) => s + pctOf(f.id, g.linked_folios, g.folio_allocations, "folioId"), 0);
     const schemes = Array.isArray(f.schemes) ? f.schemes.filter((x) => Number(x?.value ?? x?.units ?? 0) > 0) : [];
+    // One scheme in the folio: name it by the scheme, as the Goals page does.
+    const one = schemes.length === 1 && schemes[0].schemeName ? schemes[0].schemeName : null;
     targets.push({
       kind: "folio", id: f.id,
-      label: f.amc_name ?? "Folio",
-      detail: [`Folio ${f.folio_number ?? "—"}`, schemes.length ? `${schemes.length} scheme${schemes.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
+      label: one ?? f.amc_name ?? "Folio",
+      detail: [one ? f.amc_name : null, `Folio ${f.folio_number ?? "—"}`, !one && schemes.length ? `${schemes.length} scheme${schemes.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
       amount: Number(f.aum ?? 0), pct, free: Math.max(0, 100 - others),
     });
   }
