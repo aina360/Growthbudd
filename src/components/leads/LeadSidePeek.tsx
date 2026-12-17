@@ -22,6 +22,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { formatINR, formatDate } from "@/lib/utils";
 import { leadScoreBand } from "@/lib/leads/scoring";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
 
 export type SidePeekLead = {
   id: string;
@@ -135,15 +136,15 @@ export function LeadSidePeek({
                 </a>
               )}
               {waUrl && (
-                <a
-                  {...contactLogAttrs({ type: "lead", id: lead.id, name: lead.name })}
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <WhatsAppChatLink
+                  target={{ type: "lead", id: lead.id, name: lead.name, phone: lead.phone }}
+                  fallbackHref={waUrl}
+                  fallbackAttrs={contactLogAttrs({ type: "lead", id: lead.id, name: lead.name })}
+                  title="WhatsApp"
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
                 >
                   <MessageSquare className="size-3" /> WhatsApp
-                </a>
+                </WhatsAppChatLink>
               )}
               {lead.email && (
                 <a

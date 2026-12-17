@@ -3159,6 +3159,7 @@ itself), no nav-access entry and no capability of its own, soft delete, audited 
 
 - **Who sees whose days**: `task.view.all` (owner always) sees and records everyone's; anyone else only their own — the
   service cuts every read and write to it (`ActivityViewer`). Writing needs `task.edit.*`.
+- The list shows an entry's first two tasks and "+N more"; a click on the row opens the entry, which shows them all.
 - A person may have more than one entry for a date. No import, export or mobile screen.
 - It is not the removed Daily Job Tracker (`daily_trackers`), which stays removed.
 

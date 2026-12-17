@@ -6,7 +6,7 @@ import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { attendeeIs } from "@/lib/review-meetings/attendees";
 import { Suspense } from "react";
 import {
-  Phone, Mail, MessageCircle, MapPin, AlertTriangle, User2, ShieldCheck, ArrowRight, Wallet,
+  Phone, Mail, MessageCircle, MessagesSquare, MapPin, AlertTriangle, User2, ShieldCheck, ArrowRight, Wallet,
   Download, FileText, Receipt, CalendarPlus, ListPlus, Plus, TrendingUp, PieChart, Percent, Sparkles,
   Home, ChevronRight,
 } from "lucide-react";
@@ -141,6 +141,7 @@ import { contactLogAttrs } from "@/lib/activities/contact-log";
 import { loadRelatedCounts, relatedItems, type RelatedItem } from "@/lib/investors/related-counts";
 import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
 import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels";
+import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
 
 /**
  * The Related List's counts, loaded once and streamed into both the side
@@ -672,6 +673,11 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 <a {...logAttrs} href={`tel:${inv.phone}`} className={ROUND_BUTTON} aria-label="Call" title="Call">
                   <Phone className="size-4" aria-hidden />
                 </a>
+              )}
+              {showPhone && (inv.whatsappPhone || inv.phone) && (
+                <WhatsAppChatLink target={{ type: "investor", id: inv.id, name: inv.name, phone: inv.whatsappPhone || inv.phone }} className={ROUND_BUTTON} title="WhatsApp chat">
+                  <MessagesSquare className="size-4" aria-hidden />
+                </WhatsAppChatLink>
               )}
               <SendTemplateButtons iconOnly type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
               <RecordMenu iconOnly align="center" label="More actions">

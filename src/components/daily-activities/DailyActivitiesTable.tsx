@@ -11,8 +11,8 @@ import { ACTIVITY_LABELS } from "@/lib/daily-activities/entry";
 import type { ActivityRow } from "@/lib/daily-activities/service";
 import { ActivityStatusBadge } from "./StatusBadge";
 
-/** Lines shown in a row before "+N more". */
-const SHOWN = 3;
+/** Lines shown in a row before "+N more"; the entry's own page shows them all. */
+const SHOWN = 2;
 
 export function DailyActivitiesTable({ rows, canEdit = false, empty }: { rows: ActivityRow[]; canEdit?: boolean; empty?: React.ReactNode }) {
   const router = useRouter();
@@ -33,10 +33,16 @@ export function DailyActivitiesTable({ rows, canEdit = false, empty }: { rows: A
           {r.tasks.slice(0, SHOWN).map((t, i) => (
             <li key={i} className="flex items-start gap-2">
               <ActivityStatusBadge status={t.status} />
-              <span className="line-clamp-2 max-w-md">{t.task}</span>
+              <span className="line-clamp-1 max-w-md">{t.task}</span>
             </li>
           ))}
-          {r.tasks.length > SHOWN && <li className="text-xs text-muted-foreground">+{r.tasks.length - SHOWN} more</li>}
+          {r.tasks.length > SHOWN && (
+            <li>
+              <Link href={`/dashboard/daily-activities/${r.id}`} className="text-xs font-medium text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
+                +{r.tasks.length - SHOWN} more
+              </Link>
+            </li>
+          )}
         </ul>
       ),
     },

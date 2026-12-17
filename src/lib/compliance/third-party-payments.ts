@@ -41,7 +41,7 @@ export const thirdPartySuspectsSql = (tenantId: string) => sql`
            m.investor_id,
            m.bank_account_masked AS mandate_bank,
            m.ifsc                AS mandate_ifsc,
-           NULLIF(RIGHT(regexp_replace(COALESCE(m.bank_account_masked, ''), '\D', '', 'g'), 4), '') AS m_last4
+           NULLIF(RIGHT(regexp_replace(COALESCE(m.bank_account_masked, ''), '[^0-9]', '', 'g'), 4), '') AS m_last4
     FROM mandates m
     WHERE m.tenant_id = ${tenantId}::uuid
       AND m.status = 'active'
@@ -49,11 +49,11 @@ export const thirdPartySuspectsSql = (tenantId: string) => sql`
   investor_accts AS (
     -- Legacy single bank + every entry in the bank_accounts jsonb array.
     SELECT i.id AS investor_id,
-           NULLIF(RIGHT(regexp_replace(COALESCE(i.bank_account_masked, ''), '\D', '', 'g'), 4), '') AS i_last4
+           NULLIF(RIGHT(regexp_replace(COALESCE(i.bank_account_masked, ''), '[^0-9]', '', 'g'), 4), '') AS i_last4
     FROM investors i WHERE i.tenant_id = ${tenantId}::uuid
     UNION
     SELECT i.id,
-           NULLIF(RIGHT(regexp_replace(COALESCE(b->>'accountMasked', ''), '\D', '', 'g'), 4), '')
+           NULLIF(RIGHT(regexp_replace(COALESCE(b->>'accountMasked', ''), '[^0-9]', '', 'g'), 4), '')
     FROM investors i
     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(i.bank_accounts, '[]'::jsonb)) b
     WHERE i.tenant_id = ${tenantId}::uuid

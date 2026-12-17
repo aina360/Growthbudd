@@ -41,7 +41,7 @@ export async function GET() {
             WHERE i.tenant_id = ${session.tenantId}::uuid AND i.merged_into_id IS NULL AND ${clientScope}
           ),
           pan_g AS (SELECT 'PAN' AS kind, upper(pan) AS gkey, id, name, pan, phone, email, aum, rm_name, count(*) OVER (PARTITION BY upper(pan)) AS grp FROM base WHERE pan IS NOT NULL AND pan <> ''),
-          phone_g AS (SELECT 'Phone' AS kind, regexp_replace(phone,'\D','','g') AS gkey, id, name, pan, phone, email, aum, rm_name, count(*) OVER (PARTITION BY regexp_replace(phone,'\D','','g')) AS grp FROM base WHERE phone IS NOT NULL AND length(regexp_replace(phone,'\D','','g')) >= 10),
+          phone_g AS (SELECT 'Phone' AS kind, regexp_replace(phone,'[^0-9]','','g') AS gkey, id, name, pan, phone, email, aum, rm_name, count(*) OVER (PARTITION BY regexp_replace(phone,'[^0-9]','','g')) AS grp FROM base WHERE phone IS NOT NULL AND length(regexp_replace(phone,'[^0-9]','','g')) >= 10),
           email_g AS (SELECT 'Email' AS kind, lower(email) AS gkey, id, name, pan, phone, email, aum, rm_name, count(*) OVER (PARTITION BY lower(email)) AS grp FROM base WHERE email IS NOT NULL AND email <> ''),
           name_g AS (SELECT 'Name' AS kind, lower(trim(name)) AS gkey, id, name, pan, phone, email, aum, rm_name, count(*) OVER (PARTITION BY lower(trim(name))) AS grp FROM base WHERE name IS NOT NULL AND trim(name) <> '')
           SELECT kind, gkey, id, name, pan, phone, email, aum, rm_name FROM pan_g WHERE grp > 1

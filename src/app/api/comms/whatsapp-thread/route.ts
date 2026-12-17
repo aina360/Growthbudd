@@ -200,6 +200,8 @@ export async function POST(req: NextRequest) {
           category: "utility",
           investorId: type === "investor" ? id : undefined,
           leadId: type === "lead" ? id : undefined,
+          // Vartify's inbox shows who replied (sent_by).
+          actorUserId: session.userId,
         });
       }
 
@@ -226,6 +228,8 @@ export async function POST(req: NextRequest) {
         category: tmpl.category as any,
         investorId: type === "investor" ? id : undefined,
         leadId: type === "lead" ? id : undefined,
+        // Vartify's inbox shows who sent it (sent_by).
+        actorUserId: session.userId,
       });
     });
 

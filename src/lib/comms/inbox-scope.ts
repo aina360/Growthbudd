@@ -73,3 +73,24 @@ export async function assertThreadAccess(
     : await loadViewableLead(tx, session, id);
   if (!found) throw Object.assign(new Error(type === "investor" ? "Client not found" : "Lead not found"), { status: 404 });
 }
+
+/**
+ * Which clients (`investors <alias>`) or leads (`leads <alias>`) may this
+ * session see a WhatsApp chat for, when the chat is not yet in the message log
+ * (WhatsApp Chats, from Vartify's conversation list)? The same people
+ * `commsScopeSql` lets them read messages for.
+ */
+export async function chatSubjectScopeSql(
+  tx: any, session: SessionUser, kind: "investor" | "lead", alias: string,
+): Promise<SQL> {
+  const c = (x: string) => sql.raw(`${alias}.${x}`);
+  const me = session.userId;
+  if (!commsSeesAll(session)) {
+    return kind === "investor" ? sql`${c("rm_id")} = ${me}::uuid` : sql`${c("owner_id")} = ${me}::uuid`;
+  }
+  const cap = (x: Parameters<typeof can>[1]) => can(session.roles, x, session.permissions);
+  if (kind === "investor") {
+    return cap("investor.view.all") || cap("investor.view.assigned") ? investorScopeSql(tx, session, alias) : sql`TRUE`;
+  }
+  return cap("lead.view.all") || cap("lead.view.assigned") ? leadScopeSql(session, alias) : sql`TRUE`;
+}

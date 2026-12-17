@@ -45,6 +45,7 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
     title: "Work",
     items: [
       { key: "/dashboard/tasks", label: "Tasks", module: "tasks" },
+      { key: "/dashboard/whatsapp", label: "WhatsApp Chats", module: "broadcasts" },
       { key: "/dashboard/review-meetings", label: "Meetings", module: "review_meetings" },
       { key: "/dashboard/calendar", label: "Calendar" },
       { key: "/dashboard/service-requests", label: "Service Requests", module: "service_requests" },

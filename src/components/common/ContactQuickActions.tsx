@@ -15,9 +15,15 @@
  *
  * Pass `logFor` (the client or lead) and a tap also asks "How did it go?" and
  * logs the touchpoint in one more tap (ActivityLauncher, lib/activities/contact-log).
+ *
+ * With the firm's WhatsApp (Vartify) connected, the WhatsApp icon beside a
+ * client or lead (`logFor`) opens the CRM's own chat with them instead
+ * (WhatsAppChatHost) — the conversation is recorded there, so no log prompt.
  */
 
+import { useEffect, useState } from "react";
 import { MessageCircle, MessageSquare, Mail, Phone } from "lucide-react";
+import { openWhatsAppChat, whatsappChatEnabled } from "@/lib/comms/whatsapp-chat-open";
 import { contactLogAttrs, type ContactLogSubject } from "@/lib/activities/contact-log";
 
 /** Keep digits only; assume a bare 10-digit number is Indian (+91) for wa.me. */
@@ -55,16 +61,36 @@ export function ContactQuickActions({
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const log = contactLogAttrs(logFor);
   const cls = "inline-grid place-items-center size-6 rounded hover:bg-secondary text-muted-foreground transition-colors";
+  const waCls = `${cls} hover:text-emerald-600`;
+  const [chat, setChat] = useState(false);
+  const wantsWa = show.includes("whatsapp");
+  useEffect(() => {
+    if (!logFor?.id || !wantsWa) return;
+    let live = true;
+    void whatsappChatEnabled().then((on) => live && setChat(on));
+    return () => { live = false; };
+  }, [logFor?.id, wantsWa]);
 
   return (
     <span className={`inline-flex items-center gap-0.5 ${className}`} onClick={stop}>
-      {show.includes("whatsapp") && hasPhone && (
+      {show.includes("whatsapp") && hasPhone && chat && logFor && (
+        <button
+          type="button"
+          onClick={() => openWhatsAppChat({ ...logFor, phone })}
+          className={waCls}
+          title="WhatsApp chat"
+          aria-label="WhatsApp chat"
+        >
+          <MessageCircle style={{ width: size, height: size }} />
+        </button>
+      )}
+      {show.includes("whatsapp") && hasPhone && !(chat && logFor) && (
         <a
           {...log}
           href={`https://wa.me/${waNumber(phone!)}${message ? `?text=${enc(message)}` : ""}`}
           target="_blank"
           rel="noopener noreferrer"
-          className={`${cls} hover:text-emerald-600`}
+          className={waCls}
           title="WhatsApp"
           aria-label="WhatsApp"
         >

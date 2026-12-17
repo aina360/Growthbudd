@@ -553,5 +553,5 @@ export const PROPOSAL_LOST = ["rejected", "expired"] as const;
  * row somebody typed "5 lakh" into and takes the whole dashboard with it.
  */
 export function safeNumeric(expr: SQL): SQL {
-  return sql`NULLIF(regexp_replace(${expr}::text, '[^0-9.\-]', '', 'g'), '')::numeric`;
+  return sql`NULLIF(regexp_replace(${expr}::text, '[^0-9.-]', '', 'g'), '')::numeric`;
 }
