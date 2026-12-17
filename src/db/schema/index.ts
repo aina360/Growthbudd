@@ -128,6 +128,7 @@ export * from "./payroll";
 export * from "./billing";
 export * from "./legal";
 export * from "./visitors";
+export * from "./daily_activities";
 export * from "./couriers";
 export * from "./academy";
 export * from "./systematic_recon";
