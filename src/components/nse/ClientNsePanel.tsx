@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, Copy, Download, IndianRupee, Link2, Mail, MessageCircle, Plus, RefreshCw, Search, Send, UserPlus, X } from "lucide-react";
+import { ArrowRightLeft, Copy, Download, FileUp, IndianRupee, Link2, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Send, Trash2, TrendingUp, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Field } from "@/components/ui/Field";
@@ -20,6 +20,8 @@ import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { formatDate, formatMoney } from "@/lib/format";
 import { UccRegisterDialog } from "./UccRegisterDialog";
+import { FormsDialog, OrderProgress, SipChangeDialog, type ProgressOrder } from "./NseOrderExtras";
+import { addMonthsIso } from "@/lib/nse/payloads";
 
 type Mandate = {
   id: string;
@@ -68,7 +70,7 @@ type Order = {
   placedAt: string | null;
   createdAt: string;
   placedByName: string | null;
-};
+} & ProgressOrder;
 
 type PanelData = {
   connected: boolean;
@@ -79,6 +81,7 @@ type PanelData = {
   canAct: boolean;
   mandates: Mandate[];
   orders: Order[];
+  documents: Array<{ id: string; kind: "mandate" | "fatca" | "aof" | "cheque"; reference: string | null; fileName: string; status: "uploaded" | "failed"; remark: string | null; createdAt: string }>;
 };
 
 type Bank = { index: number; accountType: string; accountMasked: string; ifsc: string; bankName: string; isDefault: boolean };
@@ -164,8 +167,10 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   const [mandateOpen, setMandateOpen] = useState(false);
   const [uccOpen, setUccOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
-  const [paying, setPaying] = useState<Order | null>(null);
+  const [paying, setPaying] = useState<Order[] | null>(null);
   const [justPlaced, setJustPlaced] = useState<string | null>(null);
+  const [sipChange, setSipChange] = useState<{ order: Order; mode: "pause" | "resume" | "topup" } | null>(null);
+  const [formsOpen, setFormsOpen] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/investors/${investorId}/nse`, { cache: "no-store" });
@@ -280,6 +285,11 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   }
 
   const approved = data.mandates.filter((m) => m.status === "approved" && m.mandateId);
+  const isUnpaid = (o: Order) =>
+    o.kind === "purchase" && !!o.exchangeRef && (o.status === "placed" || o.status === "accepted") && o.paymentStatus !== "paid" && o.paymentStatus !== "requested" && o.paymentStatus !== "pending";
+  const unpaidBuys = data.orders.filter(isUnpaid);
+  const basketSize = new Map<string, number>();
+  for (const o of data.orders) if (o.basketRef) basketSize.set(o.basketRef, (basketSize.get(o.basketRef) ?? 0) + 1);
 
   return (
     <section id="nse" className="card-surface scroll-mt-24 p-5">
@@ -308,6 +318,9 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             <>
               <Button size="sm" variant="ghost" loading={importing} onClick={() => importMandates(false)} icon={<Download className="size-4" aria-hidden />}>
                 Fetch mandates
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setFormsOpen(true)} icon={<FileUp className="size-4" aria-hidden />}>
+                Forms
               </Button>
               <Button size="sm" onClick={() => setMandateOpen(true)} icon={<Plus className="size-4" aria-hidden />}>
                 Mandate
@@ -404,7 +417,8 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
               <tbody>
                 {data.orders.map((o) => {
                   const open = o.status === "placed";
-                  const unpaid = o.kind === "purchase" && (o.status === "placed" || o.status === "accepted") && o.paymentStatus !== "paid" && o.paymentStatus !== "requested" && o.paymentStatus !== "pending";
+                  const unpaid = isUnpaid(o);
+                  const runningSip = o.kind === "xsip" && o.status === "accepted" && !!o.exchangeRef;
                   const shareable = open || (o.kind === "purchase" && (o.paymentStatus === "requested" || o.paymentStatus === "pending") && !!o.paymentLink);
                   return (
                     <tr key={o.id}>
@@ -424,6 +438,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                           {o.linkSentAt ? ` · link sent ${formatDate(o.linkSentAt)}` : ""}
                           {o.businessEntryId ? " · business entry drafted" : ""}
                         </div>
+                        <OrderProgress o={o} basketSize={o.basketRef ? basketSize.get(o.basketRef) : undefined} />
                       </td>
                       <td className="text-right tabular-nums whitespace-nowrap">
                         {o.allUnits ? "All units" : o.units ? `${Number(o.units).toLocaleString("en-IN")} units` : formatMoney(o.amount)}
@@ -457,8 +472,23 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
                             </button>
                           </>
                         )}
+                        {act && runningSip && !o.pausedFrom && (
+                          <button type="button" className="btn-icon" aria-label="Pause this SIP on NSE" title="Pause SIP" onClick={() => setSipChange({ order: o, mode: "pause" })}>
+                            <Pause className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && runningSip && o.pausedFrom && (
+                          <button type="button" className="btn-icon" aria-label="Resume this SIP on NSE" title="Resume SIP" onClick={() => setSipChange({ order: o, mode: "resume" })}>
+                            <Play className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        {act && runningSip && (
+                          <button type="button" className="btn-icon" aria-label="Top up this SIP every year" title="Top up SIP" onClick={() => setSipChange({ order: o, mode: "topup" })}>
+                            <TrendingUp className="size-4" aria-hidden />
+                          </button>
+                        )}
                         {act && unpaid && o.exchangeRef && (
-                          <button type="button" className="btn-icon" aria-label="Take payment through NSE" title="Pay through NSE" onClick={() => setPaying(o)}>
+                          <button type="button" className="btn-icon" aria-label="Take payment through NSE" title="Pay through NSE" onClick={() => setPaying([o])}>
                             <IndianRupee className="size-4" aria-hidden />
                           </button>
                         )}
@@ -483,7 +513,19 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
       </div>
 
       {registerOpen && <UccRegisterDialog investorId={investorId} onClose={() => setRegisterOpen(false)} onSaved={load} />}
-      {paying && <PayDialog investorId={investorId} order={paying} mandates={approved} justPlaced={paying.id === justPlaced} onClose={() => setPaying(null)} onSaved={load} />}
+      {paying && (
+        <PayDialog
+          investorId={investorId}
+          orders={paying}
+          others={unpaidBuys.filter((o) => !paying.some((p) => p.id === o.id))}
+          mandates={approved}
+          justPlaced={paying.some((p) => p.id === justPlaced)}
+          onClose={() => setPaying(null)}
+          onSaved={load}
+        />
+      )}
+      {sipChange && <SipChangeDialog order={sipChange.order} mode={sipChange.mode} onClose={() => setSipChange(null)} onSaved={load} />}
+      {formsOpen && <FormsDialog investorId={investorId} pan={data.pan} mandates={data.mandates} documents={data.documents ?? []} onClose={() => setFormsOpen(false)} onSaved={load} />}
       {uccOpen && <UccDialog investorId={investorId} current={data.ucc} onClose={() => setUccOpen(false)} onSaved={load} />}
       {mandateOpen && <MandateDialog investorId={investorId} onClose={() => setMandateOpen(false)} onSaved={load} />}
       {orderOpen && (
@@ -492,10 +534,10 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
           mandates={approved}
           onClose={() => setOrderOpen(false)}
           onSaved={load}
-          onPlaced={(o) => {
-            // A purchase is not complete until NSE knows how it is paid: ask now.
-            setJustPlaced(o.id);
-            setPaying(o);
+          onPlaced={(placed) => {
+            // A purchase is not complete until NSE knows how it is paid: ask now — the whole cart at once.
+            setJustPlaced(placed[0].id);
+            setPaying(placed);
           }}
         />
       )}
@@ -831,7 +873,7 @@ function SchemePicker({ purpose, value, onPick }: { purpose: "purchase" | "redem
 
 type OrderKind = Order["kind"];
 
-function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { investorId: string; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void>; onPlaced?: (o: Order) => void }) {
+function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { investorId: string; mandates: Mandate[]; onClose: () => void; onSaved: () => Promise<void>; onPlaced?: (orders: Order[]) => void }) {
   const toast = useToast();
   const today = todayIso();
   const [kind, setKind] = useState<OrderKind>("purchase");
@@ -849,14 +891,60 @@ function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { inv
     installments: "60",
     mandateId: mandates[0]?.mandateId ?? "",
     firstOrderToday: false,
+    stepUp: false,
+    stepUpAmount: "",
+    stepUpFrequency: "annual" as "annual" | "semi-annual",
   });
+  // The cart: several purchases placed together, then paid in one go.
+  const [cart, setCart] = useState<Array<{ scheme: Scheme; buySellType: "FRESH" | "ADDITIONAL"; amount: number; folioNo: string | null }>>([]);
+  const lineReady = !!scheme && Number(f.amount) > 0 && (f.buySellType === "FRESH" || !!f.folioNo);
+  function addToCart() {
+    if (!scheme || !lineReady) return;
+    setCart((c) => [...c, { scheme, buySellType: f.buySellType, amount: Number(f.amount), folioNo: f.folioNo || null }]);
+    setScheme(null);
+    setF((x) => ({ ...x, amount: "", folioNo: "", buySellType: "FRESH" }));
+  }
+  const stepUpStart = addMonthsIso(f.startDate, f.stepUpFrequency === "annual" ? 12 : 6);
 
   const twoSchemes = kind === "switch" || kind === "stp";
   const purpose = kind === "xsip" ? "sip" : kind === "purchase" ? "purchase" : "redemption";
   const min = scheme ? Number((f.buySellType === "ADDITIONAL" ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0) : 0;
   const byWhat = f.redeemBy === "all" ? "all units" : f.redeemBy === "units" ? `${f.units} units` : formatMoney(f.amount);
 
+  async function placeCart() {
+    const lines = [...cart, ...(lineReady && scheme ? [{ scheme, buySellType: f.buySellType, amount: Number(f.amount), folioNo: f.folioNo || null }] : [])];
+    if (!lines.length) return toast.error("Pick a scheme and amount");
+    const total = lines.reduce((a, l) => a + l.amount, 0);
+    const yes = await confirmDialog({
+      title: "Send this to NSE?",
+      message: `Buy ${lines.map((l) => `${formatMoney(l.amount)} of ${l.scheme.schemeName}`).join("; ")} — ${formatMoney(total)} in all. Next you choose how the client pays for all of it; the client then approves and pays on one NSE link.`,
+      confirmLabel: lines.length > 1 ? `Place ${lines.length} orders` : "Place on NSE",
+    });
+    if (!yes) return;
+    setSaving(true);
+    const placed: Order[] = [];
+    const problems: string[] = [];
+    try {
+      for (const l of lines) {
+        const { ok, j } = await post(`/api/investors/${investorId}/nse/orders`, { kind: "purchase", schemeCode: l.scheme.schemeCode, buySellType: l.buySellType, amount: l.amount, folioNo: l.folioNo });
+        const o = j.order as Order | undefined;
+        if (ok && o?.status === "placed" && o.exchangeRef) placed.push(o);
+        else problems.push(`${l.scheme.schemeName}: ${!ok ? j.error ?? "not placed" : o?.status === "rejected" ? `NSE rejected it — ${o.error ?? o.exchangeRemark ?? ""}` : "NSE's answer did not arrive; the status check will find it — do not place it again"}`);
+      }
+    } finally {
+      setSaving(false);
+    }
+    if (problems.length) toast.error(problems.join(" · "));
+    await onSaved();
+    onClose();
+    if (placed.length) {
+      toast.success(`Placed on NSE: ${placed.length} order${placed.length > 1 ? "s" : ""}. Now choose how the client pays.`);
+      onPlaced?.(placed);
+    }
+  }
+
   async function place() {
+    if (kind === "purchase" && onPlaced) return placeCart();
     if (!scheme) return toast.error("Pick a scheme");
     if (twoSchemes && !toScheme) return toast.error("Pick the scheme the money goes into");
     const out = {
@@ -894,6 +982,7 @@ function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { inv
                     mandateId: f.mandateId,
                     firstOrderToday: f.firstOrderToday,
                     folioNo: f.folioNo || null,
+                    stepUp: f.stepUp ? { amount: Number(f.stepUpAmount), frequency: f.stepUpFrequency, startDate: stepUpStart, endDate: null } : null,
                   };
     const each = f.redeemBy === "units" ? `${f.units} units` : formatMoney(f.amount);
     const when = `${f.frequency.toLowerCase()} from ${formatDate(f.startDate)}, ${f.installments} instalments`;
@@ -920,13 +1009,6 @@ function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { inv
       const { ok, j } = await post(`/api/investors/${investorId}/nse/orders`, body);
       if (!ok) return toast.error(j.error ?? "Could not place the order");
       const o = j.order as Order;
-      if (o.status === "placed" && o.kind === "purchase" && o.exchangeRef && onPlaced) {
-        toast.success(`Placed on NSE (#${o.exchangeRef}). Now choose how the client pays.`);
-        await onSaved();
-        onClose();
-        onPlaced(o);
-        return;
-      }
       if (o.status === "placed") {
         if (o.authLink) {
           await navigator.clipboard?.writeText(o.authLink);
@@ -1050,6 +1132,33 @@ function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { inv
               {freshOrAdditional("Purchase")}
               {money("Amount (₹)")}
               {f.buySellType === "ADDITIONAL" && folio(true)}
+              {onPlaced && (
+                <div className="sm:col-span-2">
+                  <Button size="sm" variant="ghost" disabled={!lineReady} onClick={addToCart} icon={<Plus className="size-4" aria-hidden />}>
+                    Add another scheme
+                  </Button>
+                </div>
+              )}
+              {cart.length > 0 && (
+                <ul className="divide-y divide-border rounded-md bg-secondary/60 px-3 sm:col-span-2">
+                  {cart.map((l, i) => (
+                    <li key={`${l.scheme.schemeCode}-${i}`} className="flex items-center justify-between gap-2 py-1.5">
+                      <span className="min-w-0">
+                        <span className="block truncate">{l.scheme.schemeName}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {l.buySellType === "ADDITIONAL" ? `Folio ${l.folioNo}` : "New folio"}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 tabular-nums">
+                        {formatMoney(l.amount)}
+                        <button type="button" className="btn-icon" aria-label={`Remove ${l.scheme.schemeName}`} onClick={() => setCart((c) => c.filter((_, j) => j !== i))}>
+                          <Trash2 className="size-4" aria-hidden />
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
@@ -1084,6 +1193,25 @@ function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { inv
               </Field>
               {folio(false)}
               {firstToday}
+              <label className="flex items-center gap-2 sm:col-span-2">
+                <input type="checkbox" checked={f.stepUp} onChange={(e) => setF({ ...f, stepUp: e.target.checked })} />
+                Step up the instalment
+              </label>
+              {f.stepUp && (
+                <>
+                  <Field label="Increase by (₹)" required hint={`From ${formatDate(stepUpStart)}`}>
+                    {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full" value={f.stepUpAmount} onChange={(e) => setF({ ...f, stepUpAmount: e.target.value.replace(/[^\d.]/g, "") })} />}
+                  </Field>
+                  <Field label="Every">
+                    {(id) => (
+                      <select id={id} className="input-base w-full" value={f.stepUpFrequency} onChange={(e) => setF({ ...f, stepUpFrequency: e.target.value as "annual" | "semi-annual" })}>
+                        <option value="annual">Year</option>
+                        <option value="semi-annual">Six months</option>
+                      </select>
+                    )}
+                  </Field>
+                </>
+              )}
             </div>
           )}
 
@@ -1103,8 +1231,13 @@ function OrderDialog({ investorId, mandates, onClose, onSaved, onPlaced }: { inv
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={saving} disabled={!scheme || (twoSchemes && !toScheme)} onClick={place}>
-            Place on NSE
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={kind === "purchase" && onPlaced ? !cart.length && !lineReady : !scheme || (twoSchemes && !toScheme) || (kind === "xsip" && f.stepUp && !(Number(f.stepUpAmount) > 0))}
+            onClick={place}
+          >
+            {kind === "purchase" && cart.length ? `Place ${cart.length + (lineReady ? 1 : 0)} orders` : "Place on NSE"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1123,13 +1256,35 @@ const PAY_MODES = [
   ["CHEQUE", "Cheque"],
 ] as const;
 
-function PayDialog({ investorId, order, mandates, justPlaced, onClose, onSaved }: { investorId: string; order: Order; mandates: Mandate[]; justPlaced?: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
+function PayDialog({
+  investorId,
+  orders,
+  others,
+  mandates,
+  justPlaced,
+  onClose,
+  onSaved,
+}: {
+  investorId: string;
+  /** The orders being paid; the first is the one the payment is sent from. */
+  orders: Order[];
+  /** The client's other unpaid purchases, which may join this payment (the cart). */
+  others: Order[];
+  mandates: Mandate[];
+  justPlaced?: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
   const toast = useToast();
   const today = todayIso();
+  const order = orders[0];
   const [banks, setBanks] = useState<Bank[] | null>(null);
   const [saving, setSaving] = useState(false);
-  // A mandate whose limit covers the order is easiest for the client; else net banking.
-  const covering = mandates.filter((m) => Number(m.amount ?? 0) >= Number(order.amount ?? 0));
+  const [extra, setExtra] = useState<string[]>([]);
+  const paying = [...orders, ...others.filter((o) => extra.includes(o.id))];
+  const total = paying.reduce((a, o) => a + Number(o.amount ?? 0), 0);
+  // A mandate whose limit covers the payment is easiest for the client; else net banking.
+  const covering = mandates.filter((m) => Number(m.amount ?? 0) >= total);
   const [f, setF] = useState({
     mode: (covering.length ? "MANDATE" : "NETBANKING") as (typeof PAY_MODES)[number][0],
     bank: "",
@@ -1165,6 +1320,7 @@ function PayDialog({ investorId, order, mandates, justPlaced, onClose, onSaved }
         chequeNo: f.mode === "CHEQUE" ? f.chequeNo : null,
         chequeDate: f.mode === "CHEQUE" ? f.chequeDate : null,
         mandateId: f.mode === "MANDATE" ? f.mandateId : null,
+        alsoOrderIds: paying.slice(1).map((o) => o.id),
       });
       if (!ok) return toast.error(j.error ?? "NSE did not take the payment");
       const o = j.order as Order;
@@ -1186,9 +1342,33 @@ function PayDialog({ investorId, order, mandates, justPlaced, onClose, onSaved }
         <DialogHeader>
           <DialogTitle>{justPlaced ? "How will the client pay?" : "Pay through NSE"}</DialogTitle>
         </DialogHeader>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {order.schemeName ?? order.schemeCode} · {formatMoney(order.amount)} · <span className="font-mono">#{order.exchangeRef}</span>
-        </p>
+        <ul className="mt-2 divide-y divide-border text-sm">
+          {orders.map((o) => (
+            <li key={o.id} className="flex items-center justify-between gap-2 py-1">
+              <span className="min-w-0 truncate">
+                {o.schemeName ?? o.schemeCode} <span className="font-mono text-xs text-muted-foreground">#{o.exchangeRef}</span>
+              </span>
+              <span className="shrink-0 tabular-nums">{formatMoney(o.amount)}</span>
+            </li>
+          ))}
+          {others.map((o) => (
+            <li key={o.id} className="flex items-center justify-between gap-2 py-1">
+              <label className="flex min-w-0 items-center gap-2">
+                <input type="checkbox" checked={extra.includes(o.id)} onChange={(e) => setExtra((x) => (e.target.checked ? [...x, o.id] : x.filter((y) => y !== o.id)))} />
+                <span className="truncate text-muted-foreground">
+                  Also pay {o.schemeName ?? o.schemeCode} <span className="font-mono text-xs">#{o.exchangeRef}</span>
+                </span>
+              </label>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{formatMoney(o.amount)}</span>
+            </li>
+          ))}
+          {paying.length > 1 && (
+            <li className="flex items-center justify-between gap-2 py-1 font-medium">
+              <span>{paying.length} orders, one payment</span>
+              <span className="tabular-nums">{formatMoney(total)}</span>
+            </li>
+          )}
+        </ul>
         <div className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <Field label="How the client pays" className="sm:col-span-2">
             {(id) => (
@@ -1245,7 +1425,7 @@ function PayDialog({ investorId, order, mandates, justPlaced, onClose, onSaved }
                   {mandates.map((m) => (
                     <option key={m.id} value={m.mandateId ?? ""}>
                       {m.mandateId} · limit {formatMoney(m.amount)} · {m.bankName ?? m.accountMasked}
-                      {Number(m.amount ?? 0) < Number(order.amount ?? 0) ? " · below this order" : ""}
+                      {Number(m.amount ?? 0) < total ? " · below this payment" : ""}
                     </option>
                   ))}
                 </select>

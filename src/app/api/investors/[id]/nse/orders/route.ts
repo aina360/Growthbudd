@@ -13,7 +13,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { withTenant } from "@/db/client";
 import { loadNseClient } from "@/lib/nse/access";
 import { placeOrder } from "@/lib/nse/service";
-import { PLAN_FREQUENCIES, XSIP_FREQUENCIES } from "@/lib/nse/payloads";
+import { PLAN_FREQUENCIES, STEP_UP_FREQUENCIES, XSIP_FREQUENCIES } from "@/lib/nse/payloads";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +60,15 @@ const Body = z.discriminatedUnion("kind", [
     firstOrderToday: z.boolean().default(false),
     folioNo: z.string().trim().max(20).nullable().optional(),
     euin,
+    stepUp: z
+      .object({
+        amount: money,
+        frequency: z.enum(STEP_UP_FREQUENCIES),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      })
+      .nullable()
+      .optional(),
   }),
   z.object({
     kind: z.literal("switch"),

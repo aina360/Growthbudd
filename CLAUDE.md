@@ -886,6 +886,36 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   (`workflow/actions/create_task.ts`), so an NSE recipe must not use one.
   Event criteria only accept allow-listed fields
   (`filter/event-fields.ts`), which is why each case has its own event kind.
+- **The cart** (2026-12-17, migration 0363): New order → Buy takes several
+  schemes ("Add another scheme"); each is placed as its own NSE order, then
+  ONE "How will the client pay?" covers them all (`payForOrders`, one
+  purchase_payment with every order id — max 50, same client code, purchases
+  only, a mandate's limit ≥ the total; `validateBasket`). Every row gets the
+  same payment link and token, and `basket_ref` = NSE's basket id. Pay on any
+  unpaid order offers the client's other unpaid purchases as "Also pay".
+- **SIP changes** (`lib/nse/sip-changes.ts`, actions on a running SIP):
+  Pause / Resume (XSIP_PAUSE — a future date before the next instalment; NSE
+  skips the next TWO; never a daily SIP; `paused_from`, cleared by the
+  tracker two periods later); Top-up (SIP_TOPUP, annual only, whole years on
+  the SIP's own day, needs the client's mobile or email, then the client
+  authorises on GET_LINK SIP_TOPUP). Step-up is set only when the SIP is
+  registered (New order → SIP → "Step up the instalment"; base + one step
+  must stay below the mandate's limit). All three live in `sip_changes`.
+- **Tracking** (`lib/nse/tracking.ts`, in the 30-minute sync and on Check
+  status): a running SIP's next instalment, instalments and money paid, and
+  last paid date (XSIP_INST_DUE_REPORT); a purchase's units, NAV, folio and
+  date (ALLOTMENT_STATEMENT, 30-day windows); a redemption's pay-out
+  (REDEMPTION_PAYOUT_NON_DEMAT — its date is MONTH first). An order is
+  re-read at most every 3 hours, purchases / redemptions for 45 days.
+  `sipLooksBehind`: nothing reported paid a week past the expected
+  instalment — shown in amber, a fact about NSE's record, not a verdict.
+  NSE Orders has a "SIP instalments" view, behind first.
+- **Signed forms** (`lib/nse/uploads.ts`, client card → Forms): a physical
+  mandate's scan, the account opening form, a cancelled cheque (the bank is
+  picked from the client's NSE record and re-read on the server) and a
+  non-individual's FATCA form, JPG / PNG / PDF up to 5 MB. The file goes to
+  NSE and is NOT kept; `nse_documents` records what was sent (mandate id,
+  masked account, PAN last 4) and NSE's answer.
 - **An NSE call never runs inside a DB transaction.** The row is written
   `submitting` with a 20-character `member_unique_id` first, then the answer
   is recorded. A lost answer (network, 5xx, unreadable) is `unknown` and the

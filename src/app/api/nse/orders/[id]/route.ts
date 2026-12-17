@@ -3,13 +3,16 @@
  *   { action: "link" }   → the client's authorisation / payment link, fetched again
  *   { action: "resend" } → NSE emails / texts the client the authorisation again
  *   { action: "cancel", reasonCode?, reasonText? } → ORDER_CAN / XSIP_CAN / STP_CAN / SWP_CAN
- *   { action: "pay", mode, bankIndex?, vpa?, utr?, chequeNo?, chequeDate?, mandateId? } → NSE payment
+ *   { action: "pay", mode, bankIndex?, vpa?, utr?, chequeNo?, chequeDate?, mandateId?, alsoOrderIds? }
+ *        → NSE payment; alsoOrderIds pays the client's other purchases with it (the cart)
+ *   { action: "pause" | "resume", effectiveDate, remarks? } → XSIP_PAUSE
+ *   { action: "topup", amount, startDate, endDate } → SIP_TOPUP (annual)
  *   { action: "check_payment" } → where the payment stands
  *   { action: "send", channel } → the link to the client by email / WhatsApp (dispatch())
  * nse.transact + edit rights on the order's client.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api/error-handler";
 import { requireSession } from "@/lib/auth/session";
@@ -19,12 +22,19 @@ import { nseOrders } from "@/db/schema/nse";
 import { loadNseClient } from "@/lib/nse/access";
 import { cancelOrder, checkPayment, orderLink, payForOrder, resendOrderAuthorisation } from "@/lib/nse/service";
 import { sendNseLink } from "@/lib/nse/send-link";
+import { pauseSip, topUpSip } from "@/lib/nse/sip-changes";
 import { PAYMENT_MODES } from "@/lib/nse/payloads";
 
 export const dynamic = "force-dynamic";
 
 const Body = z.object({
-  action: z.enum(["link", "resend", "cancel", "pay", "check_payment", "send"]),
+  action: z.enum(["link", "resend", "cancel", "pay", "check_payment", "send", "pause", "resume", "topup"]),
+  alsoOrderIds: z.array(z.string().uuid()).max(49).optional(),
+  effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  remarks: z.string().trim().max(200).nullable().optional(),
+  amount: z.coerce.number().positive().max(1e9).optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   reasonCode: z.string().regex(/^\d{2}$/).optional(),
   reasonText: z.string().trim().max(90).optional(),
   mode: z.enum(PAYMENT_MODES).optional(),
@@ -58,6 +68,29 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const b = parsed.data;
     if (b.action === "pay" && !b.mode) return NextResponse.json({ error: "Pick how the client pays." }, { status: 400 });
     if (b.action === "send" && !b.channel) return NextResponse.json({ error: "Pick email or WhatsApp." }, { status: 400 });
+    if ((b.action === "pause" || b.action === "resume") && !b.effectiveDate) return NextResponse.json({ error: "Pick the date it takes effect." }, { status: 400 });
+    if (b.action === "topup" && (!b.amount || !b.startDate || !b.endDate)) return NextResponse.json({ error: "Enter the top-up amount and its start and end." }, { status: 400 });
+    if (b.action === "pay" && b.alsoOrderIds?.length) {
+      // Every order in the cart must be this client's.
+      const same = await withTenant(session.tenantId, (tx) =>
+        tx
+          .select({ id: nseOrders.id, investorId: nseOrders.investorId })
+          .from(nseOrders)
+          .where(and(eq(nseOrders.tenantId, session.tenantId), inArray(nseOrders.id, b.alsoOrderIds!)))
+      );
+      if (same.length !== b.alsoOrderIds.length || same.some((x) => x.investorId !== gate.client.id))
+        return NextResponse.json({ error: "Orders paid together must be for the same client." }, { status: 400 });
+    }
+    if (b.action === "pause" || b.action === "resume") {
+      const r = await pauseSip(session.tenantId, session.userId, id, { pause: b.action === "pause", effectiveDate: b.effectiveDate!, remarks: b.remarks });
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status ?? 502 });
+      return NextResponse.json(r);
+    }
+    if (b.action === "topup") {
+      const r = await topUpSip(session.tenantId, session.userId, id, { amount: b.amount!, startDate: b.startDate!, endDate: b.endDate! });
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status ?? 502 });
+      return NextResponse.json(r);
+    }
     const r =
       b.action === "link"
         ? await orderLink(session.tenantId, id)

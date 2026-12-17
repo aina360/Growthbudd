@@ -3,7 +3,7 @@
  *
  *   GET  → { enabled, connected, ucc, canAct, mandates, orders }
  *   POST { action: "refresh" } → read NSE's reports for this client's open
- *        orders and mandates now, and bring in every mandate NSE holds for
+ *        orders and mandates now (with SIP instalments, allotments, pay-outs), and bring in every mandate NSE holds for
  *        the client's UCC (nse.transact + edit rights on the client).
  *   POST { action: "import_mandates" } → only the latter.
  */
@@ -13,11 +13,12 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { withTenant } from "@/db/client";
-import { nseMandates, nseOrders } from "@/db/schema/nse";
+import { nseDocuments, nseMandates, nseOrders } from "@/db/schema/nse";
 import { users } from "@/db/schema/users";
 import { getNseState } from "@/lib/kyc/credentials";
 import { loadNseClient } from "@/lib/nse/access";
 import { importClientMandates, syncMandates, syncOrders } from "@/lib/nse/service";
+import { trackOrders } from "@/lib/nse/tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,23 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           placedAt: nseOrders.placedAt,
           createdAt: nseOrders.createdAt,
           lastSyncedAt: nseOrders.lastSyncedAt,
+          basketRef: nseOrders.basketRef,
+          pausedFrom: nseOrders.pausedFrom,
+          sipChanges: nseOrders.sipChanges,
+          nextDueDate: nseOrders.nextDueDate,
+          instalmentsPaid: nseOrders.instalmentsPaid,
+          amountPaid: nseOrders.amountPaid,
+          lastPaidDate: nseOrders.lastPaidDate,
+          allottedUnits: nseOrders.allottedUnits,
+          allottedNav: nseOrders.allottedNav,
+          allottedAmount: nseOrders.allottedAmount,
+          allottedOn: nseOrders.allottedOn,
+          allottedFolio: nseOrders.allottedFolio,
+          payoutAmount: nseOrders.payoutAmount,
+          payoutOn: nseOrders.payoutOn,
+          payoutStatus: nseOrders.payoutStatus,
+          payoutMode: nseOrders.payoutMode,
+          trackedAt: nseOrders.trackedAt,
           placedByName: users.name,
         })
         .from(nseOrders)
@@ -88,6 +106,20 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .where(and(eq(nseOrders.tenantId, session.tenantId), eq(nseOrders.investorId, id)))
         .orderBy(desc(nseOrders.createdAt))
         .limit(100);
+      const documents = await tx
+        .select({
+          id: nseDocuments.id,
+          kind: nseDocuments.kind,
+          reference: nseDocuments.reference,
+          fileName: nseDocuments.fileName,
+          status: nseDocuments.status,
+          remark: nseDocuments.remark,
+          createdAt: nseDocuments.createdAt,
+        })
+        .from(nseDocuments)
+        .where(and(eq(nseDocuments.tenantId, session.tenantId), eq(nseDocuments.investorId, id)))
+        .orderBy(desc(nseDocuments.createdAt))
+        .limit(30);
       return {
         ok: true as const,
         body: {
@@ -99,6 +131,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           canAct: a.canAct,
           mandates,
           orders,
+          documents,
         },
       };
     });
@@ -126,6 +159,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const [o, m] = [await syncOrders(session.tenantId, id), await syncMandates(session.tenantId, id)];
     if (!o.ok) return NextResponse.json({ error: o.error }, { status: o.status ?? 502 });
+    // Instalments, allotments and pay-outs, read now rather than on the next sync.
+    await trackOrders(session.tenantId, { onlyInvestor: id, force: true }).catch(() => null);
     return NextResponse.json({ ok: true, orders: o, mandates: m.ok ? m : null, imported: imported?.ok ? imported : null, importError: imported && !imported.ok ? imported.error : null });
   } catch (e) {
     return handleApiError(e);

@@ -2,6 +2,8 @@
  * NSE Orders — every order, XSIP and mandate the firm has sent to NSE MF
  * Invest from client pages, newest first, for the clients the viewer can see.
  * "Waiting" is what still needs the client (authorise / pay) or NSE's answer.
+ * "SIP instalments" is running SIPs by next instalment, with those NSE
+ * reports nothing paid for a while first (tracked from NSE's reports, 0363).
  * Opened from Settings → Integrations → NSE MF Invest and from a client's panel.
  */
 
@@ -15,13 +17,34 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { formatDate, formatMoney } from "@/lib/format";
 import { buttonClass } from "@/components/ui/button-class";
+import { sipLooksBehind } from "@/lib/nse/payloads";
 
 export const dynamic = "force-dynamic";
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-const VIEWS: Array<[string, string]> = [["waiting", "Waiting"], ["problems", "Rejected / invalid"], ["mandates", "Mandates"], ["all", "All orders"]];
+const VIEWS: Array<[string, string]> = [["waiting", "Waiting"], ["sips", "SIP instalments"], ["problems", "Rejected / invalid"], ["mandates", "Mandates"], ["all", "All orders"]];
+
+const TODAY = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+const behind = (o: OrderRow) =>
+  sipLooksBehind(
+    { kind: o.kind, status: o.status, startDate: o.start_date, frequency: o.frequency, lastPaidDate: o.last_paid_date, pausedFrom: o.paused_from, trackedAt: o.tracked_at },
+    TODAY()
+  );
+
+/** What NSE reported after the order, in one line. */
+function progress(o: OrderRow): { text: string; warn?: boolean } | null {
+  if (o.kind === "xsip" && o.status === "accepted") {
+    if (behind(o)) return { text: `No instalment reported since ${formatDate(o.last_paid_date ?? o.start_date)}`, warn: true };
+    if (o.paused_from) return { text: `Paused from ${formatDate(o.paused_from)}` };
+    const bits = [o.next_due_date ? `Next ${formatDate(o.next_due_date)}` : null, o.instalments_paid != null ? `${o.instalments_paid} paid${o.amount_paid ? ` (${formatMoney(o.amount_paid)})` : ""}` : null].filter(Boolean);
+    return bits.length ? { text: bits.join(" · ") } : null;
+  }
+  if (o.kind === "purchase" && o.allotted_units) return { text: `${Number(o.allotted_units).toLocaleString("en-IN", { maximumFractionDigits: 4 })} units allotted${o.allotted_on ? ` on ${formatDate(o.allotted_on)}` : ""}` };
+  if (o.kind === "redemption" && o.payout_on) return { text: `${o.payout_amount ? formatMoney(o.payout_amount) : "Money"} paid out on ${formatDate(o.payout_on)}` };
+  return null;
+}
 
 const KIND: Record<string, string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP", switch: "Switch", stp: "STP", swp: "SWP" };
 
@@ -53,6 +76,18 @@ type OrderRow = {
   note: string | null;
   at: string;
   placed_by: string | null;
+  start_date: string | null;
+  frequency: string | null;
+  next_due_date: string | null;
+  instalments_paid: number | null;
+  amount_paid: string | null;
+  last_paid_date: string | null;
+  paused_from: string | null;
+  tracked_at: string | null;
+  allotted_units: string | null;
+  allotted_on: string | null;
+  payout_amount: string | null;
+  payout_on: string | null;
 };
 
 type MandateRow = {
@@ -94,19 +129,29 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
         ? sql`o.status IN ('submitting', 'unknown', 'placed')`
         : view === "problems"
           ? sql`o.status IN ('rejected', 'invalid') AND o.created_at > now() - interval '30 days'`
-          : sql`TRUE`;
+          : view === "sips"
+            ? sql`o.kind = 'xsip' AND o.status = 'accepted'`
+            : sql`TRUE`;
+    const order = view === "sips" ? sql`o.next_due_date ASC NULLS LAST, o.created_at DESC` : sql`o.created_at DESC`;
     const r = await tx.execute(sql`
       SELECT o.id, o.investor_id, i.name AS client_name, o.client_code, o.kind, o.scheme_name, o.to_scheme_name, o.payment_status, o.amount::text AS amount,
              o.units::text AS units, o.all_units, o.exchange_ref, o.status,
              COALESCE(o.error, o.exchange_remark) AS note,
-             COALESCE(o.placed_at, o.created_at) AS at, u.name AS placed_by
+             COALESCE(o.placed_at, o.created_at) AS at, u.name AS placed_by,
+             o.start_date::text AS start_date, o.frequency, o.next_due_date::text AS next_due_date, o.instalments_paid,
+             o.amount_paid::text AS amount_paid, o.last_paid_date::text AS last_paid_date, o.paused_from::text AS paused_from,
+             o.tracked_at, o.allotted_units::text AS allotted_units, o.allotted_on::text AS allotted_on,
+             o.payout_amount::text AS payout_amount, o.payout_on::text AS payout_on
         FROM nse_orders o
         JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id
         LEFT JOIN users u ON u.id = o.placed_by
        WHERE o.tenant_id = ${session.tenantId}::uuid AND ${scope} AND ${filter}
-       ORDER BY o.created_at DESC
+       ORDER BY ${order}
        LIMIT 300`);
-    return { orders: r.rows as OrderRow[], mandates: [] as MandateRow[] };
+    const rows = r.rows as OrderRow[];
+    // Behind first: the instalments to chase.
+    if (view === "sips") rows.sort((a, b) => Number(behind(b)) - Number(behind(a)));
+    return { orders: rows, mandates: [] as MandateRow[] };
   });
 
   return (
@@ -212,6 +257,10 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
                       {(o.payment_status === "requested" || o.payment_status === "pending") && <Badge tone="warning">Payment pending</Badge>}
                     </div>
                     {o.note && o.status !== "accepted" && <div className="mt-1 text-xs text-muted-foreground">{o.note}</div>}
+                    {(() => {
+                      const p = progress(o);
+                      return p ? <div className={`mt-1 text-xs ${p.warn ? "text-warning" : "text-muted-foreground"}`}>{p.text}</div> : null;
+                    })()}
                   </td>
                   <td>{o.placed_by ?? "—"}</td>
                 </tr>
