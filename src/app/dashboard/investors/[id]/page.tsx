@@ -98,6 +98,7 @@ import { InlineEditField, type InlineEditSpec } from "@/components/investors/Inl
 import { BlueprintStatusKV } from "@/components/investors/BlueprintStatusKV";
 import { ReviewCadenceEditor } from "@/components/investors/ReviewCadenceEditor";
 import { PortalAccessButton } from "@/components/investors/PortalAccessButton";
+import { ClientLoginButton } from "@/components/client-portal/staff/ClientLoginButton";
 import { RecordBusinessImpact } from "@/components/investors/RecordBusinessImpact";
 import { ClientActiveToggle } from "@/components/investors/ClientActiveToggle";
 import { ClientReportButton } from "@/components/investors/ClientReportButton";
@@ -687,6 +688,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 <RecordMenuSeparator />
                 <AiClientBrief investorId={inv.id} name={inv.name} phone={inv.phone} triggerClassName={MENU_ITEM} />
                 <PortalAccessButton investorId={inv.id} triggerClassName={MENU_ITEM} />
+                <ClientLoginButton investorId={inv.id} canEdit={canEditClient} triggerClassName={MENU_ITEM} />
                 <ChangeLogButton entityType="investor" entityId={inv.id} triggerClassName={MENU_ITEM} />
                 <ClientMasterDownload investorId={inv.id} name={inv.name} triggerClassName={MENU_ITEM} />
                 <RelatedListsManager moduleKey="investors-detail" sections={INVESTOR_DETAIL_SECTIONS} triggerClassName={MENU_ITEM} />

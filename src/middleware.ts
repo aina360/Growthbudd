@@ -81,6 +81,9 @@ const PUBLIC_PATHS = new Set([
   "/blog",
   "/opengraph-image",
   "/twitter-image",
+  // The client login's home (lib/client-portal). Its pages check their own
+  // client session; a staff session means nothing there.
+  "/client",
 ]);
 
 /**
@@ -139,10 +142,17 @@ const PUBLIC_PATH_PREFIXES = [
   // token IS the authorisation, and the route itself enforces status=passed and
   // a 90-day expiry. Without this it 307'd to /login, which defeats the point.
   "/induction/letter/",
+  // The client login (lib/client-portal): sign-in, portfolio, goals, reports.
+  // Every page and API under it reads the CLIENT session cookie itself.
+  "/client/",
+  // The "Share live portfolio" link (portfolio_view share token) and its PDF.
+  // Missing from this list, it sent the client to the staff login page.
+  "/portfolio/",
 ];
 const PUBLIC_API_PREFIXES = [
   "/api/public/",
   "/api/portal/",
+  "/api/client/",
   // Public landing-page pricing feed — the marketing site polls this so an
   // open tab reflects admin edits live. Only published, display-only copy.
   "/api/landing/",
