@@ -67,6 +67,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/sub-distributors": "Sub-Distributors",
   "/dashboard/support/feedback": "Client Feedback",
   "/dashboard/tasks": "Tasks",
+  "/dashboard/whatsapp": "WhatsApp Chats",
   "/dashboard/team": "Team Dashboard",
   "/dashboard/team/scorecard": "Team Scorecard",
   "/dashboard/templates": "Message Templates",

@@ -61,7 +61,7 @@ function resolveConfig(args: {
   };
 }
 
-function authHeaders(apiKey: string): Record<string, string> {
+export function authHeaders(apiKey: string): Record<string, string> {
   return {
     Authorization: `Bearer ${apiKey}`,
     Accept: "application/json",
@@ -88,7 +88,7 @@ function substituteTokens(value: unknown, tokens: Record<string, string>): unkno
 }
 
 /** Surface a Vartify error body as a single readable line. */
-function describeError(err: any): string {
+export function describeError(err: any): string {
   const res = err?.response;
   const data = res?.data;
   if (data?.errors && typeof data.errors === "object") {

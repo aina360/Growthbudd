@@ -58,7 +58,7 @@ import {
   FileText,
   CalendarClock,
   HeartPulse,
-  Umbrella,
+  Umbrella, MessageCircle,
   Hourglass,
 } from "lucide-react";
 import { eq, sql } from "drizzle-orm";
@@ -87,6 +87,7 @@ import { QuickCreateFab } from "@/components/layout/QuickCreateFab";
 import { ContentWatchdog } from "@/components/layout/ContentWatchdog";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { ActivityLauncher } from "@/components/activities/ActivityLauncher";
+import { WhatsAppChatHost } from "@/components/comms/WhatsAppChatHost";
 import ProductTour from "@/components/layout/ProductTour";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
@@ -173,6 +174,9 @@ const NAV: NavSection[] = [
     title: "Work",
     items: [
       { href: "/dashboard/tasks", label: "Tasks", icon: ListChecks, module: "tasks" },
+      // Every WhatsApp conversation, the chat open beside it (lib/comms/whatsapp-inbox).
+      { href: "/dashboard/whatsapp", label: "WhatsApp Chats", icon: MessageCircle, module: "broadcasts",
+        caps: ["communication.send", "compliance.view", "investor.view.all", "reports.business"] },
       // The Daily Job Tracker was removed 2026-10-29 at the firm's request — do not put it back.
       { href: "/dashboard/review-meetings", label: "Meetings", icon: Presentation, module: "review_meetings",
         roles: ["owner", "rm", "branch_head", "back_office", "ops"] },
@@ -901,6 +905,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {/* "How did the call go?" after any Call / WhatsApp launcher, and the
           global Log a call drawer (Ctrl/⌘-K, + Add, the floating button). */}
       {!license.isRestricted && <ActivityLauncher />}
+      {!license.isRestricted && <WhatsAppChatHost />}
       {/* First-run coachmark tour — runs once, spotlighting nav, search, Ctrl+K,
           quick-create and notifications so a new user isn't overwhelmed. */}
       {!license.isRestricted && <ProductTour />}

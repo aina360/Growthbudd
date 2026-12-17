@@ -57,6 +57,7 @@ import {
   type RelatedListDef,
 } from "@/components/common/RelatedLists";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
 
 /**
  * Related-list sections on the Lead detail page. Order = default page
@@ -268,15 +269,15 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 </a>
               )}
               {l.phone && (
-                <a
-                  {...logAttrs}
-                  href={`https://wa.me/${l.phone.replace(/[^\d]/g, "")}`}
-                  target="_blank"
-                  rel="noreferrer"
+                <WhatsAppChatLink
+                  target={{ type: "lead", id: l.id, name: l.name, phone: l.phone }}
+                  fallbackHref={`https://wa.me/${l.phone.replace(/[^\d]/g, "")}`}
+                  fallbackAttrs={logAttrs}
+                  title="WhatsApp"
                   className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground"
                 >
                   <MessageCircle className="size-4" /> WhatsApp
-                </a>
+                </WhatsAppChatLink>
               )}
             </div>
           )}

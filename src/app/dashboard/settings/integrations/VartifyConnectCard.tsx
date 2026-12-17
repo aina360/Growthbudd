@@ -10,6 +10,9 @@ type Status = {
   keyHint?: string;
   webhookUrl?: string;
   defaultLanguage?: string;
+  /** This firm's webhook link, to add in Vartify → Settings → Webhooks. */
+  inboundUrl?: string;
+  webhookSecretSet?: boolean;
 };
 
 type WsNumber = { display_phone_number?: string; id?: string };
@@ -234,6 +237,8 @@ export default function VartifyConnectCard() {
               ) : null}
             </div>
 
+            <IncomingMessages status={status} onSaved={setStatus} />
+
             <RequiredWhatsappTemplates canManage watchSince={watchSince} />
           </div>
         ) : (
@@ -315,6 +320,92 @@ export default function VartifyConnectCard() {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Customer replies reach the CRM through a webhook the firm adds in ITS Vartify
+ * workspace. The link names this firm; the secret Vartify shows once proves a
+ * delivery came from Vartify (api/webhooks/vartify).
+ */
+function IncomingMessages({ status, onSaved }: { status: Status | null; onSaved: (s: Status) => void }) {
+  const uid = useId();
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  if (!status?.inboundUrl) return null;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(status!.inboundUrl!);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setNote("Copy failed — select the link and copy it.");
+    }
+  }
+
+  async function saveSecret() {
+    setBusy(true);
+    setNote(null);
+    try {
+      const res = await fetch("/api/settings/integrations/vartify", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ webhookSecret: secret.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setNote(data?.error ?? "Could not save the secret");
+      else {
+        onSaved(data as Status);
+        setSecret("");
+        setNote("Saved.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-md bg-muted/40 border border-border px-3 py-2 text-sm space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Incoming messages</span>
+        <span className={`text-xs ${status.webhookSecretSet ? "text-emerald-700" : "text-amber-700"}`}>
+          {status.webhookSecretSet ? "Secret saved" : "Secret not saved"}
+        </span>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        In Vartify → Settings → Webhooks, add this link for the <span className="font-mono">message.received</span> event, then paste the secret Vartify shows.
+      </p>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded border bg-background px-2 py-1 text-xs" title={status.inboundUrl}>{status.inboundUrl}</code>
+        <button type="button" onClick={copy} className="text-xs px-2.5 py-1 rounded-md border hover:bg-accent">
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <div className="flex items-center gap-2">
+        <label htmlFor={`${uid}-secret`} className="sr-only">Webhook secret</label>
+        <input
+          id={`${uid}-secret`}
+          type="password"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder={status.webhookSecretSet ? "Replace the saved secret" : "Webhook secret from Vartify"}
+          autoComplete="off"
+          className="min-w-0 flex-1 rounded-md border px-2 py-1 text-xs font-mono bg-background"
+        />
+        <button
+          type="button"
+          onClick={saveSecret}
+          disabled={busy || !secret.trim()}
+          className="text-xs px-2.5 py-1 rounded-md border hover:bg-accent disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );
 }

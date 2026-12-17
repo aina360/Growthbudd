@@ -19,6 +19,17 @@
  * inbound path lets anyone who learns the URL forge messages, so set the secret.
  *
  * Idempotent by (external_id, channel).
+ *
+ * Per-firm link (2026-12-17): `/api/webhooks/vartify?firm=<tenant id>`. Each
+ * firm registers that link in ITS Vartify workspace (Settings → Webhooks) and
+ * saves the secret Vartify shows once in Settings → Integrations; a delivery
+ * that verifies with that firm's secret belongs to that firm. Without a firm
+ * secret, the platform secret (VARTIFY_WEBHOOK_SECRET) is used as before.
+ *
+ * Vartify's real `message.received` carries only the message id, its
+ * conversation id, body and time — no phone, no file details. So the handler
+ * asks Vartify for the conversation's number and the message itself
+ * (lib/comms/vartify-chat.ts) before filing it against a client or lead.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -30,15 +41,32 @@ import { applyMonotonicStatus } from "@/lib/comms/webhook-status";
 import { autoTriageInbound } from "@/lib/comms/auto-responder";
 import { captureError } from "@/lib/observability/capture";
 import { vartifyWhatsappAdapter } from "@/lib/comms/adapters/vartify";
+import { getTenantIntegration } from "@/lib/comms/integrations";
+import { conversationPhone, findMessage, vartifyConfigFor } from "@/lib/comms/vartify-chat";
+import { chatMessageSummary, phoneKey, vartifyExternalId } from "@/lib/comms/vartify-chat-core";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The firm named in the link, and the secret it saved (null when none). */
+async function firmSecret(firm: string | null): Promise<{ tenantId: string; secret: string | null } | null> {
+  if (!firm || !UUID.test(firm)) return null;
+  return withSystem(async (tx) => {
+    const row = await getTenantIntegration(tx, firm, "vartify");
+    if (!row) return null;
+    const secret = typeof row.config.webhookSecret === "string" && row.config.webhookSecret.trim() ? row.config.webhookSecret.trim() : null;
+    return { tenantId: firm, secret };
+  });
+}
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
 
-  // Signature gate. ENFORCED once VARTIFY_WEBHOOK_SECRET is set; see the file
-  // docblock for why an unset secret accepts-with-a-warning rather than 503s.
-  const secret = process.env.VARTIFY_WEBHOOK_SECRET;
+  // Signature gate: the firm's own secret when the link names a firm that saved
+  // one, else the platform secret. No secret at all → refuse (503).
+  const firm = await firmSecret(new URL(req.url).searchParams.get("firm")).catch(() => null);
+  const secret = firm?.secret ?? process.env.VARTIFY_WEBHOOK_SECRET;
   if (!secret) {
     if (process.env.NODE_ENV === "production") {
       captureError("webhook.secret_unconfigured", null, { source: "vartify" });
@@ -67,6 +95,11 @@ export async function POST(req: NextRequest) {
   try {
     switch (event) {
       case "message.received": {
+        // Vartify's documented shape: { event, message: { id, conversation_id, body, sent_at } }.
+        if (payload?.message?.conversation_id != null && !data?.from) {
+          await handleVartifyMessage(payload.message, firm?.tenantId ?? null, payload);
+          break;
+        }
         await handleInbound({
           from: data?.from ?? data?.contact?.phone_e164 ?? data?.phone_e164 ?? "",
           to: data?.to ?? data?.business_phone ?? data?.metadata?.display_phone_number ?? "",
@@ -205,6 +238,32 @@ async function resolveTenant(
   });
 }
 
+/**
+ * A `message.received` in Vartify's documented shape: find the firm, ask
+ * Vartify for the conversation's number and the message (its type and file),
+ * then file it like any inbound.
+ */
+async function handleVartifyMessage(message: any, firmTenantId: string | null, raw: any) {
+  const tenantId = firmTenantId ?? (await resolveTenant("", raw?.workspace_id ?? null));
+  if (!tenantId) {
+    console.warn("[webhook:vartify] message.received with no firm — register the webhook with ?firm=<id> (Settings → Integrations)");
+    captureError("webhook.tenant_unresolved", null, { source: "vartify", conversation: String(message?.conversation_id ?? "") });
+    return;
+  }
+  const cfg = await withSystem((tx) => vartifyConfigFor(tx, tenantId));
+  if (!cfg) return;
+  const conversationId = Number(message.conversation_id);
+  const from = await conversationPhone(cfg, conversationId);
+  if (!from) {
+    console.warn(`[webhook:vartify] conversation ${conversationId} has no phone — inbound not filed`);
+    return;
+  }
+  const full = await findMessage(cfg, tenantId, conversationId, String(message.id), 1).catch(() => null);
+  const text = full ? chatMessageSummary(full) : String(message.body ?? "");
+  const messageId = full ? vartifyExternalId(full) : `vartify:${message.id}`;
+  await handleInbound({ from, to: "", text, messageId, raw, tenantId });
+}
+
 async function handleInbound(msg: {
   from: string;
   to: string;
@@ -212,11 +271,13 @@ async function handleInbound(msg: {
   messageId: string | null;
   workspaceId?: string | number | null;
   raw: any;
+  /** Already known (the per-firm link) — skips the lookup. */
+  tenantId?: string;
 }) {
   const { from, to, text, messageId: providerMsgId, workspaceId, raw } = msg;
   if (!from) return;
 
-  const tenantId = await resolveTenant(to, workspaceId);
+  const tenantId = msg.tenantId ?? (await resolveTenant(to, workspaceId));
   if (!tenantId) {
     // Never silently drop: an unroutable inbound means a real client message is
     // invisible in the CRM. Logged loudly so it can be traced to a missing
@@ -233,9 +294,16 @@ async function handleInbound(msg: {
     // an existing lead, otherwise AUTO-CREATE a lead so the conversation always
     // has a home (no orphaned inbound from an unknown number).
     const fromNorm = normalizePhone(from);
+    // Compare the last ten digits: Vartify sends +91…, the CRM often holds the
+    // bare number — an exact match filed every reply under a new "WhatsApp:" lead.
+    const key = phoneKey(from);
     const invRows = await tx.execute(sql`
       SELECT id FROM investors
-      WHERE tenant_id = ${tenantId} AND (phone = ${from} OR whatsapp_phone = ${from})
+      WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND merged_into_id IS NULL
+        AND (phone = ${from} OR whatsapp_phone = ${from}
+             OR (${key.length === 10} AND (right(regexp_replace(coalesce(whatsapp_phone, ''), '\D', '', 'g'), 10) = ${key}
+                                        OR right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10) = ${key})))
+      ORDER BY (status IN ('closed', 'exited')) ASC, updated_at DESC
       LIMIT 1
     `);
     const investorId: string | null = (invRows.rows[0] as any)?.id ?? null;
@@ -244,7 +312,10 @@ async function handleInbound(msg: {
     if (!investorId) {
       const leadRows = await tx.execute(sql`
         SELECT id FROM leads
-        WHERE tenant_id = ${tenantId} AND (phone = ${from} OR phone_normalized = ${fromNorm})
+        WHERE tenant_id = ${tenantId} AND lost_reason IS DISTINCT FROM '__deleted__'
+          AND (phone = ${from} OR phone_normalized = ${fromNorm}
+               OR (${key.length === 10} AND right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10) = ${key}))
+        ORDER BY updated_at DESC
         LIMIT 1
       `);
       leadId = (leadRows.rows[0] as any)?.id ?? null;

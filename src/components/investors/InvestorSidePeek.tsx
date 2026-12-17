@@ -26,6 +26,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { formatDate, formatINR } from "@/lib/utils";
 import { healthBandClasses } from "@/lib/investors/health";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
 
 export type SidePeekInvestor = {
   id: string;
@@ -156,15 +157,15 @@ export function InvestorSidePeek({
                 </a>
               )}
               {waUrl && (
-                <a
-                  {...contactLogAttrs({ type: "investor", id: investor.id, name: investor.name })}
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <WhatsAppChatLink
+                  target={{ type: "investor", id: investor.id, name: investor.name, phone: investor.phone }}
+                  fallbackHref={waUrl}
+                  fallbackAttrs={contactLogAttrs({ type: "investor", id: investor.id, name: investor.name })}
+                  title="WhatsApp"
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
                 >
                   <MessageSquare className="size-3" /> WhatsApp
-                </a>
+                </WhatsAppChatLink>
               )}
               {investor.email && (
                 <a
