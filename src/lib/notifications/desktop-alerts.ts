@@ -30,7 +30,11 @@ export type AlertableNotification = {
   severity: "info" | "success" | "warning" | "critical";
   readAt?: string | null;
   createdAt: string;
+  meta?: Record<string, unknown> | null;
 };
+
+/** A task someone else assigned to me: its alert stays until acted on. */
+export const isTaskAssigned = (n: Pick<AlertableNotification, "kind">) => n.kind === "task.assigned";
 
 const PREFS_KEY = "aina:notif-alerts:v1";
 const SEEN_KEY = "aina:notif-seen:v1";
@@ -155,7 +159,8 @@ function showPopup(n: AlertableNotification, onOpen: (n: AlertableNotification) 
       body: n.body ?? undefined,
       icon: "/aina-logo.png",
       tag: alertKey(n), // a second tab showing the same one replaces, never stacks
-      requireInteraction: n.severity === "critical",
+      // Windows hides an ordinary pop-up after ~5 s; a task stays until clicked.
+      requireInteraction: n.severity === "critical" || isTaskAssigned(n),
     });
     popup.onclick = () => {
       window.focus();
@@ -218,6 +223,8 @@ export async function alertNew(
     onOpen: (n: AlertableNotification) => void;
     onOpenAll: () => void;
     inAppToast: (n: AlertableNotification) => void;
+    /** A task assigned to me: a card that stays on every CRM page until acted on. */
+    taskCard?: (n: AlertableNotification) => void;
   },
 ) {
   if (!read<boolean>(PRIMED_KEY, false)) {
@@ -237,8 +244,11 @@ export async function alertNew(
       if (fresh.length > MAX_POPUPS) showSummaryPopup(fresh.length, handlers.onOpenAll);
       else fresh.forEach((n) => showPopup(n, handlers.onOpen));
     } else if (prefs.popups) {
-      fresh.slice(0, MAX_POPUPS).forEach(handlers.inAppToast);
+      fresh.filter((n) => !(handlers.taskCard && isTaskAssigned(n))).slice(0, MAX_POPUPS).forEach(handlers.inAppToast);
     }
+    // Alongside the desktop pop-up too: the card is still there when they come
+    // back to the CRM from another tab, window or app.
+    if (handlers.taskCard && prefs.popups) fresh.filter(isTaskAssigned).forEach(handlers.taskCard);
     if (prefs.sound) playChime(fresh.some((n) => n.severity === "critical"));
   });
 }

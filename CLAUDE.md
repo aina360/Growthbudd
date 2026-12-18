@@ -2431,6 +2431,13 @@ APIs under `/api/data-cleanup/`.
   task / activity / discovery, and soft-deletes the rest (`__deleted__`); a
   converted lead is never merged away. "Leads that are already clients"
   lists open leads matching a live client — record an opportunity instead.
+- **Undoing a merge** (migration 0379): every lead merge writes a
+  `lead_merges` row (the rows it moved, the survivor's filled fields, the
+  merged leads' stage); "Merged in the last 30 days" on the Duplicates tab
+  undoes it (`undoLeadMerge`, POST `/api/data-cleanup/leads/unmerge`). A
+  wrongly merged CLIENT is undone from its own page: `ClientMergeNotice`
+  ("merged into X" / "Y was merged into this client", `loadMergeLinks`)
+  carries Merge history's Unmerge for owners and branch heads.
 - **WhatsApp**: Meta offers no "is this number on WhatsApp" lookup, and
   probing numbers risks the sender's ban. Status (`whatsapp_status` on
   investors / leads: on · not_on · null) is LEARNT from the firm's own

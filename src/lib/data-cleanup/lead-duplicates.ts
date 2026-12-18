@@ -188,7 +188,8 @@ const KEEP_TABLE = /^(audit_log|data_fixes|ignored_duplicates|blueprint|zoho_)/;
 /** Blank on the kept lead → taken from a merged one. */
 const FILL_COLUMNS = ["email", "phone", "pan", "city", "pincode", "alt_phone", "alt_email", "referred_by_name", "notes", "follow_up_notes"] as const;
 
-export type LeadMergeResult = { keptId: string; merged: string[]; moved: number; filled: string[] };
+export type LeadMergeResult = { keptId: string; merged: string[]; moved: number; filled: string[]; mergeId: string };
+type MovedRows = { table: string; column: string; rows: Array<[string, string]> };
 
 export async function mergeLeads(
   tx: Tx,
@@ -224,6 +225,9 @@ export async function mergeLeads(
     const mEmail = lower(m.email);
     if (mEmail && lower(keep.email) && mEmail !== lower(keep.email) && !keep.alt_email && !set.alt_email) set.alt_email = m.email!;
   }
+  // What the kept lead held in each column the merge fills — for an undo.
+  const keptBefore: Record<string, string | null> = {};
+  for (const c of Object.keys(set)) keptBefore[c] = keep[c] ?? null;
   if (Object.keys(set).length) {
     const parts = Object.entries(set).map(([c, v]) => sql`${sql.raw(c)} = ${v}`);
     if (set.phone) parts.push(sql`phone_normalized = ${phoneKey(set.phone)}`);
@@ -242,20 +246,43 @@ export async function mergeLeads(
       AND c.table_name <> 'leads'
       AND EXISTS (SELECT 1 FROM information_schema.columns x WHERE x.table_schema = 'public' AND x.table_name = c.table_name AND x.column_name = 'tenant_id')
   `)).rows as Array<{ table_name: string; column_name: string }>;
-  const targets: Array<{ table: string; set: SQL; where: SQL }> = [];
+  const withId = new Set(((await tx.execute(sql`
+    SELECT table_name FROM information_schema.columns
+    WHERE table_schema = 'public' AND column_name = 'id' AND data_type = 'uuid'
+  `)).rows as Array<{ table_name: string }>).map((x) => x.table_name));
+  const targets: Array<{ table: string; column: string; extra: SQL }> = [];
   for (const c of cols) {
     if (KEEP_TABLE.test(c.table_name)) continue;
-    const col = sql.raw(`"${c.column_name}"`);
-    targets.push({ table: c.table_name, set: sql`${col} = ${opts.keepId}::uuid`, where: sql`${col} = ANY(${idArr}::uuid[])` });
+    targets.push({ table: c.table_name, column: c.column_name, extra: sql`` });
   }
   for (const table of ["tasks", "activities", "financial_discovery"]) {
-    targets.push({ table, set: sql`subject_id = ${opts.keepId}::uuid`, where: sql`subject_type = 'lead' AND subject_id = ANY(${idArr}::uuid[])` });
+    targets.push({ table, column: "subject_id", extra: sql`AND t.subject_type = 'lead'` });
   }
+  // Every repointed row, with the lead it pointed at, so an undo sends back exactly these.
+  const movedLog: MovedRows[] = [];
+  let reversible = true;
   for (const t of targets) {
+    const tbl = sql.raw(`"${t.table}"`);
+    const col = sql.raw(`"${t.column}"`);
     await tx.execute(sql`SAVEPOINT lead_merge_move`);
     try {
-      const res = await tx.execute(sql`UPDATE ${sql.raw(`"${t.table}"`)} SET ${t.set} WHERE tenant_id = ${opts.tenantId} AND ${t.where}`);
-      moved += Number((res as { rowCount?: number | null }).rowCount ?? 0);
+      if (withId.has(t.table)) {
+        const res = await tx.execute(sql`
+          UPDATE ${tbl} t SET ${col} = ${opts.keepId}::uuid
+          FROM (SELECT id AS _id, ${col} AS _old FROM ${tbl} t
+                WHERE t.tenant_id = ${opts.tenantId} AND t.${col} = ANY(${idArr}::uuid[]) ${t.extra}) o
+          WHERE t.id = o._id
+          RETURNING t.id::text AS id, o._old::text AS old`);
+        const rowsMoved = (res.rows as Array<{ id: string; old: string }>).map((x): [string, string] => [x.id, x.old]);
+        if (rowsMoved.length) movedLog.push({ table: t.table, column: t.column, rows: rowsMoved });
+        moved += rowsMoved.length;
+      } else {
+        const res = await tx.execute(sql`UPDATE ${tbl} t SET ${col} = ${opts.keepId}::uuid
+          WHERE t.tenant_id = ${opts.tenantId} AND t.${col} = ANY(${idArr}::uuid[]) ${t.extra}`);
+        const n = Number((res as { rowCount?: number | null }).rowCount ?? 0);
+        if (n > 0) reversible = false; // no row id to send back by
+        moved += n;
+      }
       await tx.execute(sql`RELEASE SAVEPOINT lead_merge_move`);
     } catch {
       // A one-per-lead row the kept lead already has (a unique index): leave it with the merged lead.
@@ -267,6 +294,16 @@ export async function mergeLeads(
   await tx.execute(sql`
     UPDATE leads SET stage = 'not_qualified', stage_changed_at = now(), lost_reason = '__deleted__', lost_at = now(), updated_at = now()
     WHERE tenant_id = ${opts.tenantId} AND id = ANY(${idArr}::uuid[])`);
+  const mergedBefore: Record<string, Record<string, string | null>> = {};
+  for (const id of ids) {
+    const m = rows.get(id)!;
+    mergedBefore[id] = { stage: m.stage, stage_changed_at: m.stage_changed_at ?? null, lost_reason: m.lost_reason ?? null, lost_at: m.lost_at ?? null };
+  }
+  const logRow = (await tx.execute(sql`
+    INSERT INTO lead_merges (tenant_id, kept_id, merged_ids, kept_before, merged_before, moved, reversible, merged_by)
+    VALUES (${opts.tenantId}::uuid, ${opts.keepId}::uuid, ${idArr}::uuid[], ${JSON.stringify(keptBefore)}::jsonb,
+            ${JSON.stringify(mergedBefore)}::jsonb, ${JSON.stringify(movedLog)}::jsonb, ${reversible}, ${opts.userId}::uuid)
+    RETURNING id::text AS id`)).rows[0] as { id: string };
   for (const id of ids) {
     await recordAudit(tx, {
       tenantId: opts.tenantId,
@@ -284,9 +321,111 @@ export async function mergeLeads(
     action: "lead.merge_survivor",
     entityType: "lead",
     entityId: opts.keepId,
-    after: { merged: ids, filled: Object.keys(set), moved },
+    after: { merged: ids, filled: Object.keys(set), moved, mergeId: logRow.id },
   });
-  return { keptId: opts.keepId, merged: ids, moved, filled: Object.keys(set) };
+  return { keptId: opts.keepId, merged: ids, moved, filled: Object.keys(set), mergeId: logRow.id };
+}
+
+export type RecentLeadMerge = {
+  id: string; keptId: string; keptName: string; mergedNames: string[]; moved: number;
+  reversible: boolean; byName: string | null; createdAt: string;
+};
+
+/** Lead merges of the last 30 days not yet undone, newest first — the leads in the viewer's scope. */
+export async function recentLeadMerges(tx: Tx, tenantId: string, scope: SQL): Promise<RecentLeadMerge[]> {
+  const r = await tx.execute(sql`
+    SELECT m.id::text AS id, m.kept_id::text AS kept_id, l.name AS kept_name, m.reversible, m.created_at,
+           u.name AS by_name, m.moved,
+           (SELECT array_agg(x.name ORDER BY x.name) FROM leads x WHERE x.id = ANY(m.merged_ids)) AS merged_names
+    FROM lead_merges m
+    JOIN leads l ON l.id = m.kept_id AND l.tenant_id = m.tenant_id
+    LEFT JOIN users u ON u.id = m.merged_by
+    WHERE m.tenant_id = ${tenantId}::uuid AND m.reversed_at IS NULL
+      AND m.created_at > now() - interval '30 days' AND (${scope})
+    ORDER BY m.created_at DESC LIMIT 50`);
+  type Row = { id: string; kept_id: string; kept_name: string; reversible: boolean; created_at: Date | string;
+    by_name: string | null; moved: MovedRows[] | null; merged_names: string[] | null };
+  return (r.rows as Row[]).map((x) => ({
+    id: x.id, keptId: x.kept_id, keptName: x.kept_name, mergedNames: x.merged_names ?? [],
+    moved: (x.moved ?? []).reduce((n, m) => n + m.rows.length, 0),
+    reversible: x.reversible, byName: x.by_name,
+    createdAt: new Date(x.created_at).toISOString(),
+  }));
+}
+
+/**
+ * Undo a lead merge: the merged leads come back as they stood, every recorded row points at its own lead
+ * again, and the kept lead's filled-in blanks are emptied. Each step only touches what still holds what the
+ * merge wrote, so a later edit (a task moved on purpose, a phone typed since) is left as the user made it.
+ */
+export async function undoLeadMerge(
+  tx: Tx, opts: { tenantId: string; userId: string; mergeId: string; scope: SQL }
+): Promise<{ restoredLeads: number; restoredRows: number }> {
+  const row = (await tx.execute(sql`
+    SELECT kept_id::text AS kept_id, merged_ids::text[] AS merged_ids, kept_before, merged_before, moved, reversible, reversed_at
+    FROM lead_merges WHERE id = ${opts.mergeId}::uuid AND tenant_id = ${opts.tenantId}::uuid FOR UPDATE`)).rows[0] as {
+      kept_id: string; merged_ids: string[]; kept_before: Record<string, string | null>;
+      merged_before: Record<string, Record<string, string | null>>; moved: MovedRows[]; reversible: boolean; reversed_at: Date | null;
+    } | undefined;
+  if (!row) throw Object.assign(new Error("Merge not found"), { status: 404 });
+  if (row.reversed_at) throw Object.assign(new Error("This merge has already been undone"), { status: 409 });
+  if (!row.reversible) throw Object.assign(new Error("This merge moved rows that cannot be traced back, so it cannot be undone automatically"), { status: 409 });
+  const inScope = (await tx.execute(sql`SELECT 1 FROM leads l WHERE l.id = ${row.kept_id}::uuid AND l.tenant_id = ${opts.tenantId}::uuid AND (${opts.scope})`)).rows.length;
+  if (!inScope) throw Object.assign(new Error("Merge not found"), { status: 404 });
+
+  // 1. The merged leads, back as they stood (only while still retired by this merge).
+  let restoredLeads = 0;
+  for (const id of row.merged_ids) {
+    const b = row.merged_before[id] ?? {};
+    const res = await tx.execute(sql`
+      UPDATE leads SET stage = ${b.stage ?? "new"}, stage_changed_at = ${b.stage_changed_at ?? null}::timestamptz,
+             lost_reason = ${b.lost_reason ?? null}, lost_at = ${b.lost_at ?? null}::timestamptz, updated_at = now()
+      WHERE id = ${id}::uuid AND tenant_id = ${opts.tenantId}::uuid AND lost_reason = '__deleted__'`);
+    restoredLeads += Number((res as { rowCount?: number | null }).rowCount ?? 0);
+  }
+
+  // 2. Every recorded row back to its own lead, where it still points at the kept one.
+  let restoredRows = 0;
+  for (const m of row.moved ?? []) {
+    if (!/^[a-z_][a-z0-9_]{0,62}$/.test(m.table) || !/^[a-z_][a-z0-9_]{0,62}$/.test(m.column)) continue;
+    const tbl = sql.raw(`"${m.table}"`);
+    const col = sql.raw(`"${m.column}"`);
+    for (let i = 0; i < m.rows.length; i += 500) {
+      const part = m.rows.slice(i, i + 500);
+      const values = sql.join(part.map(([rid, old]) => sql`(${rid}::uuid, ${old}::uuid)`), sql`, `);
+      const res = await tx.execute(sql`
+        UPDATE ${tbl} t SET ${col} = v.old
+        FROM (VALUES ${values}) AS v(rid, old)
+        WHERE t.id = v.rid AND t.tenant_id = ${opts.tenantId}::uuid AND t.${col} = ${row.kept_id}::uuid`);
+      restoredRows += Number((res as { rowCount?: number | null }).rowCount ?? 0);
+    }
+  }
+
+  // 3. The kept lead's filled blanks, emptied again where nobody has changed them since.
+  const kept = (await tx.execute(sql`SELECT * FROM leads WHERE id = ${row.kept_id}::uuid AND tenant_id = ${opts.tenantId}::uuid`)).rows[0] as Record<string, string | null> | undefined;
+  if (kept) {
+    const parts: SQL[] = [];
+    for (const [c, before] of Object.entries(row.kept_before ?? {})) {
+      if (!(FILL_COLUMNS as readonly string[]).includes(c) && c !== "alt_phone" && c !== "alt_email") continue;
+      parts.push(sql`${sql.raw(`"${c}"`)} = ${before}`);
+      if (c === "phone") parts.push(sql`phone_normalized = ${before ? phoneKey(before) : null}`);
+      if (c === "email") parts.push(sql`email_normalized = ${before ? lower(before) : null}`);
+    }
+    if (parts.length) {
+      await tx.execute(sql`UPDATE leads SET ${sql.join(parts, sql`, `)}, updated_at = now() WHERE id = ${row.kept_id}::uuid AND tenant_id = ${opts.tenantId}::uuid`);
+    }
+  }
+
+  await tx.execute(sql`UPDATE lead_merges SET reversed_at = now(), reversed_by = ${opts.userId}::uuid WHERE id = ${opts.mergeId}::uuid`);
+  await recordAudit(tx, {
+    tenantId: opts.tenantId,
+    actorUserId: opts.userId,
+    action: "lead.unmerge",
+    entityType: "lead",
+    entityId: row.kept_id,
+    after: { mergeId: opts.mergeId, restoredLeads, restoredRows, leads: row.merged_ids },
+  });
+  return { restoredLeads, restoredRows };
 }
 
 /** "Not duplicates" — every pair in the group is kept apart from now on. */

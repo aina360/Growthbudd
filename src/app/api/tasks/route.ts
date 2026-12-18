@@ -539,7 +539,7 @@ export async function POST(req: NextRequest) {
           kind: "task.assigned",
           title: `New task: ${body.title}`,
           body: actor?.name ? `${actor.name} assigned this task to you` : "A task was assigned to you",
-          linkUrl: "/dashboard/tasks?view=assigned_to_me",
+          linkUrl: `/dashboard/tasks/${id}`,
           severity: body.priority === "urgent" || body.priority === "high" ? "warning" : "info",
           meta: { task_id: id, assigned_by: ownerId, ...(ownerId !== session.userId ? { entered_by: session.userId } : {}), priority: body.priority },
         });

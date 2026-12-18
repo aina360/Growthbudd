@@ -19,6 +19,7 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
+import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
@@ -344,7 +345,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       // The category must be one the firm has (Master settings). Saving the one the client
       // already holds is always fine, even if the firm has since switched it off.
-      if (parse.data.clientCategory && parse.data.clientCategory.toUpperCase() !== String(before.clientCategory ?? "").toUpperCase()) {
+      const categoryChanging =
+        parse.data.clientCategory !== undefined &&
+        String(parse.data.clientCategory ?? "").trim().toUpperCase() !== String(before.clientCategory ?? "").trim().toUpperCase();
+      if (categoryChanging && (await categoryIsAuto(tx, session.tenantId))) {
+        throw Object.assign(new Error("Client categories are set automatically from family AUM / SIP (Settings → Masters → Client Categories)."), { status: 409 });
+      }
+      if (parse.data.clientCategory && categoryChanging) {
         parse.data.clientCategory = await resolveCategory(tx, parse.data.clientCategory);
       }
 

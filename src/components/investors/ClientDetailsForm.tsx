@@ -99,12 +99,14 @@ const MANDATE_STATUSES = ["none", "pending", "active", "expired", "rejected", "c
 const CLIENT_STATUSES = ["active", "dormant", "inactive", "redemption_risk", "closed", "exited"];
 
 export function ClientDetailsForm({
-  investor, flags, family = null, guardian = null, categoryOptions,
+  investor, flags, family = null, guardian = null, categoryOptions, categoryAuto = false,
 }: {
   investor: Investor;
   flags: ClientDetailsFlags;
   /** The firm's client categories (Master settings), in order. */
   categoryOptions: { value: string; label: string }[];
+  /** The firm grades clients automatically: the category is shown, not edited. */
+  categoryAuto?: boolean;
   family?: ClientFamilyContext | null;
   guardian?: { id: string; name: string; riskProfile: string | null } | null;
 }) {
@@ -346,7 +348,7 @@ export function ClientDetailsForm({
       investorCategory: inSet(f.investorCategory, [...CLIENT_TYPE_KEYS]),
       typeDetails: details,
       segmentTag: inSet(f.segmentTag, ["HNI", "Affluent", "Retail", "NRI", "Corporate"]),
-      clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null,
+      ...(categoryAuto ? {} : { clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null }),
       // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
       // the two is set, so the API's computeNextReview picks the right basis.
       // A family's cadence is the family's — not sent from here.
@@ -581,7 +583,12 @@ export function ClientDetailsForm({
         </Field>
         {adult && <Field label="Employer">{(id) => <input id={id} value={f.employerName} onChange={(e) => set("employerName", e.target.value)} className={input} />}</Field>}
         <Field label="Client category (A–D)">
-          {(id) => (
+          {(id) => categoryAuto ? (
+            <div id={id} className="flex h-9 items-center gap-2 text-sm">
+              {categoryOptions.find((c) => c.value === f.clientCategory)?.label ?? "Not categorised"}
+              <span className="text-xs text-muted-foreground">· automatic</span>
+            </div>
+          ) : (
             <SelectField id={id} value={f.clientCategory} onChange={(e) => set("clientCategory", e.target.value)} className="w-full" placeholder="Select">
               <option value="">Not categorised</option>{categoryOptions.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </SelectField>

@@ -23,6 +23,7 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { categoryCode } from "@/lib/investors/client-categories";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
+import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
 import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { require as requireCap } from "@/lib/auth/rbac";
@@ -215,7 +216,10 @@ export async function POST(req: NextRequest) {
 
     let kept: MoneyHolder[] = [];
     const count = await withTenant(session.tenantId, async (tx) => {
-      if (action === "category") patch.clientCategory = await resolveCategory(tx, patch.clientCategory);
+      if (action === "category") {
+        if (await categoryIsAuto(tx, session.tenantId)) throw Object.assign(new Error("Client categories are set automatically from family AUM / SIP (Settings → Masters → Client Categories)."), { status: 409 });
+        patch.clientCategory = await resolveCategory(tx, patch.clientCategory);
+      }
       // A client who still holds money with the registrar is not deleted
       // (lib/investors/holds-money.ts) — the rest of the selection is.
       let targets = ids ?? [];

@@ -7,6 +7,7 @@ import { Bell, AlertTriangle, CheckCircle2, Info, AlertOctagon, Cake, Volume2, V
 import { Tooltip } from "@/components/ui/Tooltip";
 import { notify } from "@/components/ui/Toast";
 import { DesktopAlertsPrompt } from "./DesktopAlertsPrompt";
+import { TaskAssignedCards, type TaskCard } from "./TaskAssignedCards";
 import {
   alertNew,
   desktopPermission,
@@ -28,7 +29,14 @@ type Notification = {
   severity: "info" | "success" | "warning" | "critical";
   readAt?: string | null;
   createdAt: string;
+  meta?: Record<string, unknown> | null;
 };
+
+/** Where a task-assigned notice leads: the task itself when it names one. */
+function taskHref(n: Notification): string {
+  const id = typeof n.meta?.task_id === "string" ? n.meta.task_id : null;
+  return id && /^[0-9a-f-]{36}$/i.test(id) ? `/dashboard/tasks/${id}` : n.linkUrl || "/dashboard/tasks?view=assigned_to_me";
+}
 
 const SEVERITY = {
   info: { icon: Info, color: "text-blue-600" },
@@ -41,6 +49,8 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
+  // Tasks someone else just assigned to me — cards that wait until acted on.
+  const [taskCards, setTaskCards] = useState<TaskCard[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
   // Desktop alerts (lib/notifications/desktop-alerts.ts): read after mount.
@@ -69,14 +79,23 @@ export function NotificationBell() {
       const list: Notification[] = j.notifications ?? [];
       setItems(list);
       setUnread(j.unreadCount ?? 0);
+      // A card whose notice was read elsewhere (the bell, another tab) goes.
+      const unreadIds = new Set(list.filter((n) => !n.readAt).map((n) => n.id));
+      setTaskCards((cs) => cs.filter((c) => unreadIds.has(c.id)));
       // Pop-up + chime for anything new since this device last alerted.
       void alertNew(list, {
         onOpen: (n) => {
           markRead(n.id);
-          router.push(n.linkUrl || "/dashboard/notifications");
+          router.push(n.kind === "task.assigned" ? taskHref(n as Notification) : n.linkUrl || "/dashboard/notifications");
         },
         onOpenAll: () => router.push("/dashboard/notifications"),
         inAppToast: (n) => notify.info(n.body ?? "", n.title),
+        taskCard: (n) =>
+          setTaskCards((cs) =>
+            cs.some((c) => c.id === n.id)
+              ? cs
+              : [...cs, { id: n.id, title: n.title, body: n.body, href: taskHref(n as Notification), urgent: n.severity === "warning" || n.severity === "critical" }],
+          ),
       });
     } catch {
       /* transient — the next poll retries */
@@ -200,6 +219,17 @@ export function NotificationBell() {
   return (
     <div className="relative" ref={ref}>
       <DesktopAlertsPrompt onChange={setPermission} />
+      <TaskAssignedCards
+        cards={taskCards}
+        onOpen={(c) => {
+          setTaskCards((cs) => cs.filter((x) => x.id !== c.id));
+          markRead(c.id);
+          setUnread((u) => Math.max(0, u - 1));
+          setItems((xs) => xs.map((x) => (x.id === c.id ? { ...x, readAt: new Date().toISOString() } : x)));
+          router.push(c.href);
+        }}
+        onLater={(c) => setTaskCards((cs) => cs.filter((x) => x.id !== c.id))}
+      />
       <Tooltip label="Notifications" hidden={open} align="end">
         <button
           type="button"

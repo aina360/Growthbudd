@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { withSystem, withTenant, type Tx } from "@/db/client";
 import { recomputeCombinedAum, revalueAllFolios, type RevalueStats } from "@/lib/finance/aum-persist";
 import { refreshSchemeCodeNamesIfStale } from "@/lib/finance/scheme-codes";
+import { applyCategoryRulesForTenant } from "@/lib/investors/category-rules-server";
 
 export type AumRefreshTotals = {
   foliosRevalued: number;
@@ -43,6 +44,8 @@ export type AumRefreshDeps = {
   recomputeAum: (tenantId: string) => Promise<{ updated: number; skippedUnpriced: number }>;
   /** Learn registrar code → scheme name before pricing (lib/finance/scheme-codes). */
   refreshCodeNames?: () => Promise<void>;
+  /** Automatic client categories from the fresh AUM (lib/investors/category-rules). */
+  gradeCategories?: (tenantId: string) => Promise<number>;
   concurrency?: number;
 };
 
@@ -58,6 +61,7 @@ const defaultDeps: AumRefreshDeps = {
   revalueFolios: (tenantId) => withTenant(tenantId, (tx) => revalueAllFolios(tx), { roles: ["system"] }),
   recomputeAum: (tenantId) => withTenant(tenantId, (tx) => recomputeCombinedAum(tx), { roles: ["system"] }),
   refreshCodeNames: refreshSchemeCodeNamesIfStale,
+  gradeCategories: applyCategoryRulesForTenant,
 };
 
 let inFlight: Promise<AumRefreshResult> | null = null;
@@ -134,6 +138,16 @@ async function refreshAll(deps: AumRefreshDeps): Promise<AumRefreshResult> {
       } catch (err) {
         ok = false;
         console.error(`[aum-refresh] tenant ${tenantId}: client AUM failed:`, (err as Error)?.message);
+      }
+
+      // Automatic client categories follow the fresh AUM (firms that switched it on).
+      if (ok && deps.gradeCategories) {
+        try {
+          const moved = await deps.gradeCategories(tenantId);
+          if (moved) console.log(`[aum-refresh] tenant ${tenantId}: ${moved} client categories updated`);
+        } catch (err) {
+          console.error(`[aum-refresh] tenant ${tenantId}: category grading failed:`, (err as Error)?.message);
+        }
       }
 
       if (!ok) failed.push(tenantId);

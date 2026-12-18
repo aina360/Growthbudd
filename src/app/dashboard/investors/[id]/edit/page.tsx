@@ -12,6 +12,7 @@ import { ClientDetailsForm, type ClientFamilyContext } from "@/components/invest
 import { sql } from "drizzle-orm";
 import { familySharedDetails } from "@/lib/families/shared-details";
 import { loadClientCategories } from "@/lib/investors/client-categories-server";
+import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,7 @@ export default async function EditClientDetailsPage({ params }: { params: Promis
         SELECT id, name, risk_profile FROM investors WHERE id = ${(inv as any).guardianInvestorId}::uuid AND tenant_id = ${session.tenantId}::uuid LIMIT 1`)).rows[0] as { id: string; name: string; risk_profile: string | null } | undefined;
       if (g) guardian = { id: g.id, name: g.name, riskProfile: g.risk_profile };
     }
-    const categories = await loadClientCategories(tx, (inv as any).clientCategory);
+    const categories = { ...(await loadClientCategories(tx, (inv as any).clientCategory)), auto: await categoryIsAuto(tx, session.tenantId) };
     return { inv, family, guardian, categories };
   }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   if (!loaded) notFound();
@@ -91,7 +92,7 @@ export default async function EditClientDetailsPage({ params }: { params: Promis
         subtitle={inv.name}
         breadcrumb={[{ label: "Clients", href: "/dashboard/investors" }, { label: inv.name, href: clientHref }, { label: "Edit" }]}
       />
-      <ClientDetailsForm investor={JSON.parse(JSON.stringify(inv))} flags={flags} family={family} guardian={guardian} categoryOptions={categories.options} />
+      <ClientDetailsForm investor={JSON.parse(JSON.stringify(inv))} flags={flags} family={family} guardian={guardian} categoryOptions={categories.options} categoryAuto={categories.auto} />
     </div>
   );
 }
