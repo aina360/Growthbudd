@@ -1214,6 +1214,14 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 
 ---
 
+## Tasks — Blocked after Completed on the board (2026-12-18, one firm only)
+
+Akshar Invest. Firm switch `taskBoardBlockedLast` (group Tasks; on for ARN-110756 by migration 0377): the Tasks BOARD's columns read
+Open · In Progress · Completed · Blocked · Cancelled. Only the order changes (`orderBoardColumns`, `lib/tasks/board-order.ts`; the board reads
+the switch with `useFirmFlag`, fed by the dashboard layout's `FirmFlagsProvider`). Every other firm keeps Blocked before Completed. Never a tenant id.
+
+---
+
 ## Tasks — the client's PAN (2026-12-09, one firm only)
 
 Akshar Invest. Firm switch `taskClientPan` (group Tasks; on for ARN-110756 by migration 0331): the Tasks board shows the
