@@ -45,8 +45,11 @@ const Body = z.object({
   subjectType: z.enum(ACTIVITY_SUBJECT_TYPES),
   subjectId: z.string().uuid(),
   kind: z.enum(ACTIVITY_KINDS).default("call"),
-  direction: z.enum(ACTIVITY_DIRECTIONS).optional(),
-  status: z.enum(ACTIVITY_STATUSES).optional(),
+  // A visit has no direction: the Log a call form sends null for it, which
+  // `.optional()` alone refused as "invalid body" (the edit route already
+  // took null).
+  direction: z.enum(ACTIVITY_DIRECTIONS).nullable().optional(),
+  status: z.enum(ACTIVITY_STATUSES).nullable().optional(),
   subject: z.string().max(200).optional(),
   notes: z.string().max(4000).optional(),
   occurredAt: z.string().datetime().optional(),
