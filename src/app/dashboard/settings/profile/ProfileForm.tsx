@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Check, Camera, Trash2, LogOut, User, KeyRound, ImageIcon, Monitor, PenLine } from "lucide-react";
@@ -302,7 +303,7 @@ export default function ProfileForm({
         <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
           <ImageIcon className="size-4 text-muted-foreground" /> Profile photo
         </h3>
-        <div className="flex items-center gap-5">
+        <FileDrop label="Drop your photo"><div className="flex items-center gap-5">
           <div className="relative">
             {avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -351,7 +352,7 @@ export default function ProfileForm({
             )}
           </div>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPickAvatar} />
-        </div>
+        </div></FileDrop>
       </div>
 
       {/* Email signature — drawn at the end of client emails you send */}
@@ -359,7 +360,7 @@ export default function ProfileForm({
         <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
           <PenLine className="size-4 text-muted-foreground" /> Email signature
         </h3>
-        <div className="flex items-center gap-5 flex-wrap">
+        <FileDrop label="Drop the signature image"><div className="flex items-center gap-5 flex-wrap">
           <div className="relative shrink-0">
             {signatureUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -413,7 +414,7 @@ export default function ProfileForm({
             )}
           </div>
           <input ref={signatureRef} type="file" accept="image/*" hidden onChange={onPickSignature} />
-        </div>
+        </div></FileDrop>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2 items-stretch">

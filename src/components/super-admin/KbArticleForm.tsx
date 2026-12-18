@@ -9,6 +9,7 @@
  * The KAIZEN "situation / questions" fields are optional and only for stories.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -272,10 +273,10 @@ export function KbArticleForm({ initial, folders }: { initial?: KbInitial; folde
             <Tool label="Numbered step" onClick={() => edit((s) => `\n1. ${s || "Step"}\n`)}><ListOrdered className="size-4" /></Tool>
             <Tool label="Bullet" onClick={() => edit((s) => `\n- ${s || "Point"}\n`)}><List className="size-4" /></Tool>
             <Tool label="Link" onClick={() => edit((s) => `[${s || "link text"}](/dashboard/…)`)}><Link2 className="size-4" /></Tool>
-            <label className={`ml-2 rounded-md border px-2.5 py-1.5 text-sm inline-flex items-center gap-1.5 cursor-pointer hover:bg-accent ${uploading ? "opacity-50 pointer-events-none" : ""}`}>
+            <FileDrop className="inline-block" label="Drop screenshots"><label className={`ml-2 rounded-md border px-2.5 py-1.5 text-sm inline-flex items-center gap-1.5 cursor-pointer hover:bg-accent ${uploading ? "opacity-50 pointer-events-none" : ""}`}>
               {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Add screenshots
               <input type="file" accept="image/png,image/jpeg,image/webp" multiple className="hidden" onChange={(e) => { uploadShots(e.target.files); e.target.value = ""; }} />
-            </label>
+            </label></FileDrop>
             <button type="button" onClick={() => setPreview((p) => !p)} className={`rounded-md border px-2.5 py-1.5 text-sm ${preview ? "bg-accent" : "hover:bg-accent"}`}>
               {preview ? "Edit" : "Preview"}
             </button>

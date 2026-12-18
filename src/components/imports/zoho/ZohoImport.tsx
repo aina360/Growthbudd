@@ -7,6 +7,7 @@
  * Record Id the clients step stores.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, FileSpreadsheet, Loader2 } from "lucide-react";
@@ -155,7 +156,7 @@ function Step({ kind, n, title, allowed }: { kind: Kind; n: number; title: strin
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex">
+              <FileDrop className="inline-block" label="Drop the export"><label className="inline-flex">
                 <span className={buttonClass("secondary", "md", "cursor-pointer")}>
                   {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
                   {file ? "Choose another file" : "Choose the export (.xlsx / .csv)"}
@@ -174,7 +175,7 @@ function Step({ kind, n, title, allowed }: { kind: Kind; n: number; title: strin
                     void send(f, true);
                   }}
                 />
-              </label>
+              </label></FileDrop>
               {file && <span className="text-sm text-muted-foreground truncate max-w-xs">{file.name}</span>}
             </div>
             {err && <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{err}</div>}
@@ -435,7 +436,7 @@ function FamiliesStep() {
       <CardBody className="space-y-4">
         {!done && (
           <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex">
+            <FileDrop className="inline-block" label="Drop the export"><label className="inline-flex">
               <span className={buttonClass("secondary", "md", "cursor-pointer")}>
                 {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
                 {file ? "Choose another file" : "Choose the family sheet (.xlsx / .csv)"}
@@ -454,7 +455,7 @@ function FamiliesStep() {
                   void send(f, true);
                 }}
               />
-            </label>
+            </label></FileDrop>
             {file && <span className="text-sm text-muted-foreground truncate max-w-xs">{file.name}</span>}
           </div>
         )}
@@ -589,7 +590,7 @@ function BusinessStep() {
       <CardBody className="space-y-4">
         {!done && (
           <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex">
+            <FileDrop className="inline-block" label="Drop the export"><label className="inline-flex">
               <span className={buttonClass("secondary", "md", "cursor-pointer")}>
                 {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
                 {file ? "Choose another file" : "Choose the export (.xlsx with all its sheets)"}
@@ -608,7 +609,7 @@ function BusinessStep() {
                   void send(f, true);
                 }}
               />
-            </label>
+            </label></FileDrop>
             {file && <span className="text-sm text-muted-foreground truncate max-w-xs">{file.name}</span>}
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -787,7 +788,7 @@ function ModulesStep() {
       <CardHeader title={<span className="flex items-center gap-2"><Badge tone="neutral">Step 6</Badge>More Zoho modules — Leads, Risk Profiles, Task Tracker, Calls, SIP Tracking, Equity Brokerage</span>} />
       <CardBody className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex">
+          <FileDrop className="inline-block" label="Drop the export"><label className="inline-flex">
             <span className={buttonClass("secondary", "md", "cursor-pointer")}>
               {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
               {file ? "Choose another file" : "Choose the Zoho data file (.json)"}
@@ -806,7 +807,7 @@ function ModulesStep() {
                 void send(f, true);
               }}
             />
-          </label>
+          </label></FileDrop>
           {file && <span className="text-sm text-muted-foreground truncate max-w-xs">{file.name}</span>}
         </div>
         {err && <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{err}</div>}

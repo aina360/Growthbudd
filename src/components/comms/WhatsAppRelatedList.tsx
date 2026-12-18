@@ -16,6 +16,7 @@
  * compliance) never reached Vartify, so they are shown from the CRM's record.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Send, Loader2, RefreshCw, Inbox, Check, CheckCheck, AlertTriangle, Zap, Paperclip, X, FileText, Download } from "lucide-react";
 import { OpenDocButton, DownloadButton } from "@/components/common/SecureLinkButtons";
@@ -494,7 +495,7 @@ export function WhatsAppRelatedList({
       )}
 
       {/* Composer */}
-      <div className="rounded-xl border border-border bg-card p-3 space-y-2.5">
+      <FileDrop label="Drop to send"><div className="rounded-xl border border-border bg-card p-3 space-y-2.5">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -657,7 +658,7 @@ export function WhatsAppRelatedList({
             </div>
           </div>
         )}
-      </div>
+      </div></FileDrop>
     </div>
   );
 }

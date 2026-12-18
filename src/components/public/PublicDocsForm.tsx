@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PrivacyConsentCheckbox } from "@/components/privacy/PrivacyConsentCheckbox";
 import { CheckCircle2, FileText, Loader2, Upload, X, PenLine, ImageUp, Save, Check, ArrowLeft, ArrowRight, ScanText } from "lucide-react";
@@ -598,7 +599,7 @@ function SignatureUpload({ value, onChange }: { value: File | null; onChange: (f
   }
 
   return (
-    <label className="cursor-pointer border border-dashed rounded-lg p-3 flex items-center justify-center gap-2 text-sm text-brand-cyan hover:bg-brand-cyan/5">
+    <FileDrop><label className="cursor-pointer border border-dashed rounded-lg p-3 flex items-center justify-center gap-2 text-sm text-brand-cyan hover:bg-brand-cyan/5">
       <ImageUp className="size-4" /> Upload signature photo
       <input
         type="file"
@@ -606,7 +607,7 @@ function SignatureUpload({ value, onChange }: { value: File | null; onChange: (f
         onChange={(e) => onChange(e.target.files?.[0] ?? null)}
         className="hidden"
       />
-    </label>
+    </label></FileDrop>
   );
 }
 
@@ -686,7 +687,7 @@ function DocRow({
           <X className="size-4" />
         </button>
       ) : (
-        <label className="cursor-pointer text-xs rounded-md border px-3 py-1.5 hover:bg-secondary inline-flex items-center gap-1">
+        <FileDrop className="inline-block"><label className="cursor-pointer text-xs rounded-md border px-3 py-1.5 hover:bg-secondary inline-flex items-center gap-1">
           <Upload className="size-3.5" /> Upload
           <input
             type="file"
@@ -694,7 +695,7 @@ function DocRow({
             onChange={(e) => onChange(e.target.files?.[0] ?? null)}
             className="hidden"
           />
-        </label>
+        </label></FileDrop>
       )}
     </div>
   );

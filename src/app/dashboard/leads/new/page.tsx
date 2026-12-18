@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -251,12 +252,12 @@ export default function NewLeadPage() {
         <div className={showAll ? "sm:col-span-2 flex items-center gap-3" : "hidden"}>
           <Avatar src={avatarPreview} name={form.name} size={56} />
           <div className="flex items-center gap-2">
-            <label className="btn-secondary text-xs inline-flex items-center gap-1.5 cursor-pointer">
+            <FileDrop className="inline-block" label="Drop the photo"><label className="btn-secondary text-xs inline-flex items-center gap-1.5 cursor-pointer">
               {uploadingAvatar ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
               {form.avatarUrl ? "Change photo" : "Add photo"}{" "}
               <span className="text-muted-foreground font-normal">(optional)</span>
               <input type="file" accept="image/*" className="hidden" onChange={onPickAvatar} />
-            </label>
+            </label></FileDrop>
             {form.avatarUrl && (
               <button type="button" onClick={clearAvatar} className="btn-ghost text-xs inline-flex items-center gap-1 text-rose-600">
                 <Trash2 className="size-3.5" /> Remove

@@ -8,6 +8,7 @@
  * back to the seed default when no tenant template exists.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useMemo, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -582,7 +583,7 @@ export function RiskProfileWizard({
 
               {signMode === "signature" ? (
                 <div className="space-y-2">
-                  <label className="block">
+                  <FileDrop label="Drop the signed form"><label className="block">
                     <div className="text-xs font-medium mb-1">Signed risk-profile form</div>
                     <input
                       type="file"
@@ -594,7 +595,7 @@ export function RiskProfileWizard({
                       }}
                       className="block w-full text-xs file:mr-3 file:rounded-md file:border file:border-border file:bg-secondary file:px-3 file:py-1.5 file:text-xs"
                     />
-                  </label>
+                  </label></FileDrop>
                   {uploadBusy && (
                     <div className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
                       <Loader2 className="size-3.5 animate-spin" /> Uploading…

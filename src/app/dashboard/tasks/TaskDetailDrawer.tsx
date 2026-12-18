@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useId, useState, useEffect } from "react";
 import { X, Calendar, User, Sparkles, LifeBuoy, AlertCircle, Trash, Plus, CheckCircle2, ListChecks, Loader2, ShieldCheck, Clock3, Bell, Send, RotateCcw } from "lucide-react";
@@ -15,6 +16,7 @@ import { TaskComments } from "./TaskComments";
 import { TaskTimelineButton } from "./TaskTimeline";
 import { TaskInfoRequest } from "./TaskInfoRequest";
 import { TaskAttachments } from "./TaskAttachments";
+import { SubTaskFiles } from "./SubTaskFiles";
 import { TaskWatchersDeps } from "./TaskWatchersDeps";
 import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
 import { TaskRequestEditor } from "@/components/tasks/TaskRequestEditor";
@@ -873,7 +875,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                   assigned_to_other: { label: "Assigned to other", dot: "bg-violet-500", text: "text-violet-700" },
                 } as const)[st];
                 return (
-                  <div key={c.id} className="group rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
+                  <FileDrop key={c.id} label="Drop to attach to this sub-task"><div className="group rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
                     <div className="flex items-center gap-2">
                       {/* Tick = done. Untick puts it back to Not started. */}
                       <input
@@ -951,7 +953,9 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                         className="flex-1"
                       />
                     </div>
-                  </div>
+                    {/* The sub-task's own files (they show in Attachments below too). */}
+                    <SubTaskFiles taskId={task.id} subTaskId={c.id} />
+                  </div></FileDrop>
                 );
               })}
             </div>
@@ -1003,7 +1007,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
           <hr className="border-slate-100" />
 
           {/* Attachments */}
-          <TaskAttachments taskId={task.id} />
+          <TaskAttachments taskId={task.id} subTasks={checklist.map((c) => ({ id: c.id, text: c.text }))} />
 
           <hr className="border-slate-100" />
 

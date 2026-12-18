@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -707,7 +708,7 @@ export default function NewTemplatePage() {
           </div>
 
           {/* Attachments (email only really) */}
-          <div className="card-surface p-4 space-y-2">
+          <FileDrop onBeforeDrop={() => { uploadTargetRef.current = -1; }}><div className="card-surface p-4 space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm flex items-center gap-2">
                 <Paperclip className="size-4 text-brand-cyan" /> Attachments ({attachments.length})
@@ -769,7 +770,7 @@ export default function NewTemplatePage() {
                 ))}
               </ul>
             )}
-          </div>
+          </div></FileDrop>
 
           {/* Advanced — hidden by default; the techie bits live here */}
           <details className="card-surface p-0 group">

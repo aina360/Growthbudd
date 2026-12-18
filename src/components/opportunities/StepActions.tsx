@@ -16,6 +16,7 @@
  * documents before "Policy sent to client" is recorded.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useState } from "react";
 import {
   CalendarClock, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Phone, Send, Sparkles, UserCog, XCircle,
@@ -625,8 +626,8 @@ function StepDialog({ o, spec, staff, onClose, onDone }: {
           {has("policyFile") && (
             <Field label="Policy PDF" required hint="Saved to the client's documents.">
               {(id, d) => (
-                <input id={id} aria-describedby={d} type="file" accept="application/pdf,image/*"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" />
+                <FileDrop label="Drop the policy"><input id={id} aria-describedby={d} type="file" accept="application/pdf,image/*"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" /></FileDrop>
               )}
             </Field>
           )}

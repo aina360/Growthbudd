@@ -10,6 +10,7 @@
  * Downloads go through the secure DownloadButton (no /api/ route in an href).
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useRef, useState } from "react";
 import { Download, FileText, Link2, Loader2, Plus, Trash2, Upload } from "lucide-react";
@@ -87,7 +88,7 @@ export function MeetingAttachments({
     onChange(items.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
 
   return (
-    <div className="card-surface p-5 space-y-2">
+    <FileDrop><div className="card-surface p-5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Attachments ({items.length})</h3>
         <div className="flex items-center gap-1">
@@ -171,6 +172,6 @@ export function MeetingAttachments({
           )}
         </ul>
       )}
-    </div>
+    </div></FileDrop>
   );
 }

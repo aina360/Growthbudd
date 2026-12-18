@@ -4088,6 +4088,7 @@ primitives are the fix. **Reach for them before writing utility classes.**
 | `<EmptyState>` / `<InlineEmpty>` — `@/components/common/EmptyState` | a bespoke "No … yet." string |
 | `<FormActions>` — `@/components/ui/FormActions` | a submit button at the bottom of a long form |
 | `confirmDialog()` / `promptDialog()` — `@/components/ui/ConfirmProvider` | `window.confirm` / `window.prompt` |
+| `<FileDrop>` — `@/components/ui/FileDrop`: wrap the area that holds an `<input type="file">` (or pass `target`) and files can be dragged onto it; the drop goes through the input's own onChange, accept and multiple | a file field that can only be clicked |
 | `formatMoney` / `formatDate` — `@/lib/format` | a local `toLocaleString` / `toLocaleDateString` (109 sites migrated 2026-09-21; the ~19 left carry a timeZone or ISO intent) |
 
 Three rules the primitives encode, worth knowing even when you don't use them:
