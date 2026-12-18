@@ -18,6 +18,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { metricSnapshots, branches } from "@/db/schema";
 import { METRICS, type MetricKey } from "./metric-config";
+import { addMonths, thisMonth } from "@/lib/reports/board/periods";
 
 /**
  * Per-metric live rollup: the investors column to SUM by branch. Column names
@@ -65,10 +66,9 @@ export function monthEndLabel(period: string): string {
   return `${String(last).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
 }
 
-/** The current month as 'YYYY-MM'. */
+/** The current month as 'YYYY-MM', in INDIA time (the server clock is UTC). */
 export function currentPeriod(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return thisMonth();
 }
 
 const n = (v: unknown): number => {
@@ -119,15 +119,18 @@ async function latestPriorPeriod(tx: Tx, metricKey: MetricKey, period: string): 
 export async function loadMetricStatus(
   tx: Tx,
   metricKey: MetricKey,
-  period: string
+  period: string,
+  opts: { branchId?: string | null } = {}
 ): Promise<MetricStatus> {
   const prevPeriod = prevPeriodOf(period);
+  const only = opts.branchId ?? null;
 
   // A withTenant() tx is one pg connection — queries run sequentially.
-  const allBranches = await tx
-    .select({ id: branches.id, name: branches.name })
-    .from(branches)
-    .orderBy(branches.name);
+  // `branchId` keeps one branch's row and drops the firm's external sources
+  // (a branch-locked head's view; the firm totals are not theirs to see).
+  const allBranches = (
+    await tx.select({ id: branches.id, name: branches.name }).from(branches).orderBy(branches.name)
+  ).filter((b) => !only || b.id === only);
   const savedRows = await rowsFor(tx, metricKey, period);
   const prevRows = await rowsFor(tx, metricKey, prevPeriod);
   const live = await liveByBranch(tx, metricKey);
@@ -159,7 +162,7 @@ export async function loadMetricStatus(
 
   const savedExt = savedRows.filter((r) => !r.branchId);
   const prevExtByName = new Map(prevRows.filter((r) => !r.branchId).map((r) => [r.sourceName, r]));
-  const extSource = savedExt.length > 0 ? savedExt : priorRows.filter((r) => !r.branchId);
+  const extSource = only ? [] : savedExt.length > 0 ? savedExt : priorRows.filter((r) => !r.branchId);
   const externalRows: MetricRow[] = extSource
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((r) => {
@@ -184,6 +187,39 @@ export async function loadMetricStatus(
     externals: externalRows,
     saved,
   };
+}
+
+export type MetricTrendPoint = { period: string; value: number; target: number | null };
+
+/**
+ * The SAVED monthly figures for the `months` months up to `period` (oldest
+ * first) — the month-on-month trend behind the sheet. A month nobody saved is
+ * left out rather than drawn as zero. Value and target are in the metric's
+ * display unit, summed over the rows (one branch's with `branchId`).
+ */
+export async function loadMetricTrend(
+  tx: Tx,
+  metricKey: MetricKey,
+  period: string,
+  opts: { months?: number; branchId?: string | null } = {}
+): Promise<MetricTrendPoint[]> {
+  const from = addMonths(period, -((opts.months ?? 12) - 1));
+  const branchCond = opts.branchId ? sql`AND branch_id = ${opts.branchId}` : sql``;
+  const res = await tx.execute(sql`
+    SELECT period,
+           COALESCE(SUM(value_num), 0)::numeric AS value,
+           SUM(target_num)::numeric AS target
+      FROM metric_snapshots
+     WHERE metric_key = ${metricKey} AND period >= ${from} AND period <= ${period}
+       ${branchCond}
+     GROUP BY period
+     ORDER BY period
+  `);
+  return (res.rows as Array<{ period: string; value: unknown; target: unknown }>).map((r) => ({
+    period: r.period,
+    value: n(r.value),
+    target: r.target == null ? null : n(r.target),
+  }));
 }
 
 export type SaveRow = {

@@ -1,5 +1,9 @@
 /**
- * GET /api/reports/sip-health?period=YYYY-MM → SIP Health pack + EFFORTS snapshot.
+ * GET /api/reports/sip-health?period=YYYY-MM&branch=<uuid>
+ *   → SIP Health pack + EFFORTS snapshot (+ `branches`, `branchId`).
+ *
+ * `branch` narrows every figure to one branch. A branch-locked head always
+ * gets their own branch (lib/reports/scope.ts) — the param is ignored.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -8,25 +12,26 @@ import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
 import { handleApiError } from "@/lib/api/error-handler";
 import { loadSipHealth } from "@/lib/finance/sip-health";
+import { listBranches } from "@/lib/business/rm-matrix";
+import { reportBranchLock } from "@/lib/reports/scope";
+import { boardBranch } from "@/lib/reports/board/access";
+import { parseBoardMonth } from "@/lib/reports/board/periods";
 
 export const dynamic = "force-dynamic";
-
-const PERIOD_RE = /^\d{4}-\d{2}$/;
-
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
     requireAny(session.roles, ["reports.business", "reports.manage"], session.permissions);
-    const raw = req.nextUrl.searchParams.get("period") ?? "";
-    const period = PERIOD_RE.test(raw) ? raw : defaultPeriod();
-    const data = await withTenant(session.tenantId, async (tx) => loadSipHealth(tx, period));
+    // Default: the last closed month in INDIA time.
+    const period = parseBoardMonth(req.nextUrl.searchParams.get("period"));
+    const data = await withTenant(session.tenantId, async (tx) => {
+      const lock = reportBranchLock(session);
+      const branches = (await listBranches(tx)).filter((b) => !lock || b.id === lock);
+      const branchId = boardBranch(session, req.nextUrl.searchParams.get("branch"), branches);
+      const health = await loadSipHealth(tx, period, { branchId });
+      return { ...health, branches, branchId };
+    });
     return NextResponse.json(data);
   } catch (err) {
     return handleApiError(err);

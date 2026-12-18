@@ -9,22 +9,22 @@
  *   - SIP Bounced/Rejected this month (count + ₹) from SIP transactions
  *
  * EFFORTS snapshot (actuals this month): new leads + review meetings/tasks done.
+ *
+ * `branchId` narrows every figure to one branch: a client fact follows the
+ * client's branch; a business entry the client's branch, else the booking
+ * RM's; a lead its own branch; a task its assignee's branch. Timestamps are
+ * read in India calendar days.
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { monthBounds } from "@/lib/reports/board/periods";
+import { entryInBranch, tsInIndiaDays } from "@/lib/reports/board/sql";
 
 const n = (v: unknown): number => {
   const x = Number(v);
   return Number.isFinite(x) ? x : 0;
 };
-
-function periodRange(period: string): { start: string; end: string } {
-  const [y, m] = period.split("-").map(Number);
-  const start = `${y}-${String(m).padStart(2, "0")}-01`;
-  const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-  return { start, end };
-}
 
 export type SipHealth = {
   period: string;
@@ -40,19 +40,27 @@ export type SipHealth = {
   efforts: { newLeads: number; tasksCompleted: number; reviewsDone: number };
 };
 
-async function one(tx: Tx, q: ReturnType<typeof sql>): Promise<any> {
+type Row = Record<string, unknown>;
+
+async function one(tx: Tx, q: SQL): Promise<Row> {
   const res = await tx.execute(q);
-  return (res.rows[0] as any) ?? {};
+  return (res.rows[0] as Row | undefined) ?? {};
 }
 
-export async function loadSipHealth(tx: Tx, period: string): Promise<SipHealth> {
-  const { start, end } = periodRange(period);
+export async function loadSipHealth(tx: Tx, period: string, opts: { branchId?: string | null } = {}): Promise<SipHealth> {
+  const { start, end } = monthBounds(period);
+  const b = opts.branchId ?? null;
+  const invBranch = b ? sql`AND branch_id = ${b}` : sql``;
+  const entryBranch = b ? sql`AND ${entryInBranch(b)}` : sql``;
+  const viaClient = (col: string) =>
+    b ? sql`AND EXISTS (SELECT 1 FROM investors sh_i WHERE sh_i.id = ${sql.raw(col)} AND sh_i.branch_id = ${b})` : sql``;
 
   const live = await one(tx, sql`
     SELECT COALESCE(SUM(active_sip_amount),0)::numeric AS amt,
            COUNT(*) FILTER (WHERE active_sip_amount > 0)::int AS cnt
       FROM investors
      WHERE deleted_at IS NULL
+       ${invBranch}
   `);
 
   const fresh = await one(tx, sql`
@@ -60,6 +68,7 @@ export async function loadSipHealth(tx: Tx, period: string): Promise<SipHealth> 
       FROM business_entries be JOIN business_entry_lines bel ON bel.entry_id = be.id
      WHERE bel.txn_type IN ('sip','sip_topup') AND be.status IN ('confirmed','emailed')
        AND be.business_date >= ${start} AND be.business_date < ${end}
+       ${entryBranch}
   `);
 
   // Fresh SIP split: new-to-firm (no prior SIP business) vs existing client.
@@ -76,6 +85,7 @@ export async function loadSipHealth(tx: Tx, period: string): Promise<SipHealth> 
       FROM business_entries be JOIN business_entry_lines bel ON bel.entry_id = be.id
      WHERE bel.txn_type IN ('sip','sip_topup') AND be.status IN ('confirmed','emailed')
        AND be.business_date >= ${start} AND be.business_date < ${end}
+       ${entryBranch}
   `);
 
   const stopped = await one(tx, sql`
@@ -83,12 +93,14 @@ export async function loadSipHealth(tx: Tx, period: string): Promise<SipHealth> 
       FROM business_entries be JOIN business_entry_lines bel ON bel.entry_id = be.id
      WHERE bel.txn_type = 'sip_stop' AND be.status IN ('confirmed','emailed')
        AND be.business_date >= ${start} AND be.business_date < ${end}
+       ${entryBranch}
   `);
 
   const maturing = await one(tx, sql`
     SELECT COALESCE(SUM(amount),0)::numeric AS amt, COUNT(*)::int AS cnt
       FROM sips
      WHERE end_date >= ${start} AND end_date < ${end}
+       ${viaClient("sips.investor_id")}
   `);
 
   const bounced = await one(tx, sql`
@@ -96,6 +108,7 @@ export async function loadSipHealth(tx: Tx, period: string): Promise<SipHealth> 
       FROM transactions
      WHERE type = 'sip' AND status = 'rejected'
        AND order_date >= ${start} AND order_date < ${end}
+       ${viaClient("transactions.investor_id")}
   `);
 
   // EFFORTS (actuals). Wrapped so a missing optional table never breaks the report.
@@ -103,16 +116,22 @@ export async function loadSipHealth(tx: Tx, period: string): Promise<SipHealth> 
   let tasksCompleted = 0;
   let reviewsDone = 0;
   try {
-    const l = await one(tx, sql`SELECT COUNT(*)::int AS c FROM leads WHERE created_at >= ${start} AND created_at < ${end}`);
+    const createdInMonth = tsInIndiaDays(sql.raw("created_at"), start, end);
+    const leadBranch = b ? sql`AND branch_id = ${b}` : sql``;
+    const l = await one(tx, sql`SELECT COUNT(*)::int AS c FROM leads WHERE ${createdInMonth} ${leadBranch}`);
     newLeads = n(l.c);
   } catch {
     /* leads table optional */
   }
   try {
+    const completedInMonth = tsInIndiaDays(sql.raw("tasks.completed_at"), start, end);
+    const taskBranch = b
+      ? sql`AND EXISTS (SELECT 1 FROM users sh_u WHERE sh_u.id = tasks.assignee_id AND sh_u.branch_id = ${b})`
+      : sql``;
     const t = await one(tx, sql`
       SELECT COUNT(*)::int AS c,
              COUNT(*) FILTER (WHERE type IN ('review_meeting','review'))::int AS r
-        FROM tasks WHERE status = 'completed' AND completed_at >= ${start} AND completed_at < ${end}`);
+        FROM tasks WHERE status = 'completed' AND ${completedInMonth} ${taskBranch}`);
     tasksCompleted = n(t.c);
     reviewsDone = n(t.r);
   } catch {

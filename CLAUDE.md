@@ -240,6 +240,21 @@ The firm asked for Zoho CRM's Reports; what that became:
   arrived at 14:30), daily / weekly / monthly / yearly, to team members (their
   current email) and typed emails, optionally with the Excel file
   (`lib/reports/workbook.ts`, the same rows as Export).
+- **Every report page uses the same access rule** (`lib/reports/access.ts`:
+  `openReport` → scope + the URL's Period / RM / Branch, `reportFilterOptions`
+  → the pickers). Never write `seesAll ? firm : rm_id = me` in a report again;
+  a branch-locked head (`reportBranchLock`) gets their branch, an RM under the
+  data wall their book. Tables are `ReportTable` (sortable, record links),
+  export `ReportExportButtons` (Excel + CSV; `print={false}` after the first
+  set on a page), charts `ReportRowsChart`. Silent caps are not allowed: a list
+  stops at `LIST_LIMIT` (2,000) and says "N of M".
+- **MIS boards** (Growth MIS, Net Sales, SIP Health, Redemption …) share
+  `components/reports/board/MisBoardToolbar` and `lib/reports/board/*`:
+  periods from India time (never `new Date()` in the browser), month edges as
+  India-midnight instants (`tsInIndiaDays`), the branch lock in every API.
+  Efforts and the Equity Team board are ONE sheet for the whole firm: a
+  branch-locked head gets 403 (`assertFirmWideReport`), on the write side too
+  (`/api/equity/inputs`).
 
 ---
 

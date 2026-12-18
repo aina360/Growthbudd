@@ -12,6 +12,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { annualTargets, branches, desks } from "@/db/schema";
+import { fyMonths, thisFy } from "@/lib/reports/board/periods";
 
 const METRIC = "sif";
 
@@ -36,11 +37,12 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 
-/** Current Indian FY label, e.g. '2026-27' (FY starts in April). */
+/**
+ * Current Indian FY label, e.g. '2026-27' (FY starts in April) — in INDIA
+ * time, so the year turns at midnight IST on 1 April, not 05:30.
+ */
 export function currentFiscalYear(): string {
-  const d = new Date();
-  const y = d.getMonth() + 1 >= 4 ? d.getFullYear() : d.getFullYear() - 1;
-  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+  return thisFy();
 }
 
 /** 'YYYY-YY' → { start: 'YYYY-04-01', end: '(YYYY+1)-04-01' }. */
@@ -49,13 +51,21 @@ function fyRange(fy: string): { start: string; end: string } {
   return { start: `${y}-04-01`, end: `${y + 1}-04-01` };
 }
 
-export async function loadSifStatus(tx: Tx, fiscalYear: string): Promise<SifStatus> {
+/**
+ * `branchId` keeps one branch's rows (its desks, "(No desk)" and subtotal, or
+ * its own row) and drops the WCFW total — a branch-locked head's view.
+ */
+export async function loadSifStatus(
+  tx: Tx,
+  fiscalYear: string,
+  opts: { branchId?: string | null } = {}
+): Promise<SifStatus> {
   const { start, end } = fyRange(fiscalYear);
+  const only = opts.branchId ?? null;
 
-  const branchList = await tx
-    .select({ id: branches.id, name: branches.name })
-    .from(branches)
-    .orderBy(asc(branches.name));
+  const branchList = (
+    await tx.select({ id: branches.id, name: branches.name }).from(branches).orderBy(asc(branches.name))
+  ).filter((b) => !only || b.id === only);
   const deskList = await tx
     .select({ id: desks.id, branchId: desks.branchId, name: desks.name })
     .from(desks)
@@ -174,18 +184,52 @@ export async function loadSifStatus(tx: Tx, fiscalYear: string): Promise<SifStat
     }
   }
 
-  rows.push({
-    kind: "firm_total",
-    label: "WCFW Total",
-    scopeType: null,
-    scopeId: null,
-    target: firmTarget,
-    actual: firmActual,
-    editable: false,
-    indent: false,
-  });
+  if (!only) {
+    rows.push({
+      kind: "firm_total",
+      label: "WCFW Total",
+      scopeType: null,
+      scopeId: null,
+      target: firmTarget,
+      actual: firmActual,
+      editable: false,
+      indent: false,
+    });
+  }
 
   return { fiscalYear, rows };
+}
+
+/** The scopes (branch + its desks) a branch-scoped save may write. */
+export async function sifScopesOfBranch(tx: Tx, branchId: string): Promise<Set<string>> {
+  const deskRows = await tx.select({ id: desks.id }).from(desks).where(eq(desks.branchId, branchId));
+  return new Set([branchId, ...deskRows.map((d) => d.id)]);
+}
+
+export type SifMonth = { period: string; actual: number };
+
+/**
+ * SIF booked month by month through the FY (April first, all twelve months)
+ * — the same rule as the Actual column: confirmed SIF entries, inflow lines,
+ * attributed by the booking RM's branch (one branch with `branchId`).
+ */
+export async function loadSifMonthly(tx: Tx, fiscalYear: string, opts: { branchId?: string | null } = {}): Promise<SifMonth[]> {
+  const { start, end } = fyRange(fiscalYear);
+  const branchCond = opts.branchId ? sql`AND u.branch_id = ${opts.branchId}` : sql``;
+  const res = await tx.execute(sql`
+    SELECT to_char(be.business_date, 'YYYY-MM') AS p, COALESCE(SUM(bel.amount), 0)::numeric AS amt
+      FROM business_entries be
+      JOIN users u ON u.id = be.rm_id
+      JOIN business_entry_lines bel ON bel.entry_id = be.id
+     WHERE be.product_type = 'sif'
+       AND be.status IN ('confirmed','emailed')
+       AND be.business_date >= ${start} AND be.business_date < ${end}
+       AND bel.txn_type NOT IN ('redemption','swp','sip_stop')
+       ${branchCond}
+     GROUP BY 1
+  `);
+  const by = new Map((res.rows as Array<{ p: string; amt: unknown }>).map((r) => [r.p, n(r.amt)]));
+  return fyMonths(fiscalYear).map((period) => ({ period, actual: by.get(period) ?? 0 }));
 }
 
 export type SifTargetInput = { scopeType: "branch" | "desk"; scopeId: string; target: number };

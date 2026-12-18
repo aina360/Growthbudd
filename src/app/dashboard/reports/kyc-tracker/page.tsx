@@ -3,8 +3,11 @@
  *
  * One row per active investor with KYC status, PAN-Aadhaar link,
  * residency, validation date, and the user who last updated. Sortable
- * + filterable + CSV-exportable. The same operational view MFD
+ * + filterable + Excel / CSV-exportable. The same operational view MFD
  * compliance opens during a SEBI inspection.
+ *
+ * Rows and the summary follow the viewer's client access + the RM / Branch
+ * filter (components/reports/worklist/scope.ts).
  */
 
 import Link from "next/link";
@@ -16,16 +19,23 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { investors, users } from "@/db/schema";
 import { KycTrackerClient } from "@/components/reports/KycTrackerClient";
+import { openWorklist } from "@/components/reports/worklist/scope";
+import { WorklistFilterBar } from "@/components/reports/worklist/WorklistFilterBar";
 
 export const dynamic = "force-dynamic";
 
-export default async function KycTrackerPage() {
+type SP = Record<string, string | string[] | undefined>;
+
+export default async function KycTrackerPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   requireCap(session.roles, "compliance.edit", session.permissions);
   await assertActiveLicense(session.tenantId, session.roles);
+  const sp = await searchParams;
 
-  const rows = await withTenant(session.tenantId, async (tx) => {
-    return tx
+  const { rows, scope, wl, options } = await withTenant(session.tenantId, async (tx) => {
+    const wl = await openWorklist(tx, session, sp);
+    const scope = wl.inv("investors.id");
+    const rows = await tx
       .select({
         id: investors.id,
         name: investors.name,
@@ -55,10 +65,12 @@ export default async function KycTrackerPage() {
       .where(
         and(
           eq(investors.tenantId, session.tenantId),
-          eq(investors.status, "active")
+          eq(investors.status, "active"),
+          scope
         )
       )
       .orderBy(investors.name);
+    return { rows, scope, wl, options: await wl.filterOptions() };
   });
 
   // Resolve user names for "Updated By" + RM
@@ -95,7 +107,7 @@ export default async function KycTrackerPage() {
         COUNT(*) FILTER (WHERE ubo_status IS NULL OR ubo_status = 'pending')::int AS ubo_pending,
         COUNT(*) FILTER (WHERE ipv_status IS NULL OR ipv_status = 'pending')::int AS ipv_pending
       FROM investors
-      WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active'
+      WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' AND ${scope}
     `);
     return r.rows[0] as Record<string, number>;
   });
@@ -125,6 +137,8 @@ export default async function KycTrackerPage() {
         <h1 className="page-title">KYC tracker</h1>
         
       </div>
+
+      <WorklistFilterBar reportKey="kyc-tracker" reportTitle="Client KYC tracker" options={options} rmId={wl.filters.rmId} branchId={wl.filters.branchId} />
 
       <KycTrackerClient initialRows={serialised} summary={summary} />
     </div>

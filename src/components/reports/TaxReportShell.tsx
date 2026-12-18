@@ -1,21 +1,25 @@
 import Link from "next/link";
 import { Receipt, type LucideIcon } from "lucide-react";
 import { fyLabel } from "@/lib/tax/firm-gains";
+import { StandardReportFilterBar } from "@/components/reports/StandardReportFilterBar";
+import type { TaxAccess } from "@/components/reports/period-pages/tax-access";
 
 export type TaxTabKey = "realised" | "notional" | "dividend" | "fywise" | "package";
 
-export const TAX_TABS: Array<{ key: TaxTabKey; label: string; href: string }> = [
-  { key: "realised", label: "Realised Capital Gain", href: "/dashboard/reports/tax/realised-capital-gains" },
-  { key: "notional", label: "Notional Capital Gain", href: "/dashboard/reports/tax/notional-capital-gains" },
-  { key: "dividend", label: "Dividend / IDCW", href: "/dashboard/reports/tax/dividend-report" },
-  { key: "fywise", label: "FY-wise Summary", href: "/dashboard/reports/tax/fy-wise" },
-  { key: "package", label: "Tax Package", href: "/dashboard/reports/tax/tax-package" },
+export const TAX_TABS: Array<{ key: TaxTabKey; label: string; href: string; reportKey: string }> = [
+  { key: "realised", label: "Realised Capital Gain", href: "/dashboard/reports/tax/realised-capital-gains", reportKey: "tax_realised" },
+  { key: "notional", label: "Notional Capital Gain", href: "/dashboard/reports/tax/notional-capital-gains", reportKey: "tax_notional" },
+  { key: "dividend", label: "Dividend / IDCW", href: "/dashboard/reports/tax/dividend-report", reportKey: "tax_dividend" },
+  { key: "fywise", label: "FY-wise Summary", href: "/dashboard/reports/tax/fy-wise", reportKey: "tax_fy_wise" },
+  { key: "package", label: "Tax Package", href: "/dashboard/reports/tax/tax-package", reportKey: "tax_package" },
 ];
 
 /**
  * Shared frame for the five taxation reports: one heading, a tab strip that
- * keeps the chosen FY when you switch report, FY chips, and the honesty line
- * every tax figure in the CRM carries.
+ * keeps the chosen FY (and RM / Branch) when you switch report, FY chips, the
+ * RM / Branch filter for viewers who see more than their own book
+ * (period-pages/tax-access.ts — narrowing only), and the honesty line every
+ * tax figure in the CRM carries.
  */
 export function TaxReportShell({
   active,
@@ -24,6 +28,7 @@ export function TaxReportShell({
   title,
   subtitle,
   right,
+  access,
   children,
 }: {
   active: TaxTabKey;
@@ -32,9 +37,13 @@ export function TaxReportShell({
   title: string;
   subtitle: string;
   right?: React.ReactNode;
+  /** The page's openTaxReport result: its filters and the params links keep. */
+  access?: Pick<TaxAccess, "filters" | "keep">;
   children: React.ReactNode;
 }) {
   const current = TAX_TABS.find((t) => t.key === active)!;
+  const link = (base: string, year: number) => `${base}?${new URLSearchParams({ fy: String(year), ...(access?.keep ?? {}) }).toString()}`;
+  const filters = access?.filters ?? null;
   return (
     <div className="space-y-5 max-w-7xl">
       <div>
@@ -43,12 +52,12 @@ export function TaxReportShell({
         </h1>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="inline-flex flex-wrap rounded-lg border border-border bg-secondary/40 p-0.5 gap-0.5 text-xs">
           {TAX_TABS.map((t) => (
             <Link
               key={t.key}
-              href={`${t.href}?fy=${fy}`}
+              href={link(t.href, fy)}
               className={`px-3 py-1.5 rounded-md font-medium transition ${t.key === active ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:bg-secondary"}`}
             >
               {t.label}
@@ -60,7 +69,7 @@ export function TaxReportShell({
           {fys.map((y) => (
             <Link
               key={y}
-              href={`${current.href}?fy=${y}`}
+              href={link(current.href, y)}
               className={`px-2.5 py-1 rounded-md border ${y === fy ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-secondary"}`}
             >
               {fyLabel(y).replace("FY ", "")}
@@ -68,6 +77,19 @@ export function TaxReportShell({
           ))}
         </div>
       </div>
+
+      {filters && (
+        <StandardReportFilterBar
+          reportKey={current.reportKey}
+          reportTitle={current.label}
+          savable={false}
+          period={null}
+          rm={filters.rm}
+          branch={filters.branch}
+          people={filters.people}
+          branches={filters.branches}
+        />
+      )}
 
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
@@ -88,7 +110,7 @@ export function TaxReportShell({
 }
 
 export function Stat({ icon: Icon, label, value, tone }: { icon?: LucideIcon; label: string; value: string; tone?: "good" | "bad" | "muted" }) {
-  const color = tone === "good" ? "text-emerald-700" : tone === "bad" ? "text-rose-700" : tone === "muted" ? "text-muted-foreground" : "text-foreground";
+  const color = tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : tone === "muted" ? "text-muted-foreground" : "text-foreground";
   return (
     <div className="card-surface p-4">
       <div className="text-2xs uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">

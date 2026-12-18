@@ -56,6 +56,22 @@ export type Conversion = {
   daysToExecute: number | null;
 };
 
+/**
+ * One proposal's own figures — the same arithmetic summariseConversion adds
+ * up, so a per-proposal list always sums to the totals above it.
+ */
+export function proposalRowValues(r: ConversionRow): { proposed: number; accepted: number; executed: number; won: boolean } {
+  const items = Array.isArray(r.products) ? r.products : [];
+  const taken = Array.isArray(r.accepted_items) ? new Set(r.accepted_items) : null;
+  const won = ACCEPTED.has(r.status);
+  return {
+    proposed: proposalValue(items),
+    accepted: won ? proposalValue(taken ? items.filter((_, i) => taken.has(i)) : items) : 0,
+    executed: Number(r.executed_amount ?? 0),
+    won,
+  };
+}
+
 export function summariseConversion(rows: ConversionRow[]): Conversion {
   const total = empty();
   const rms = new Map<string, Bucket>();
@@ -67,10 +83,7 @@ export function summariseConversion(rows: ConversionRow[]): Conversion {
     if (!r.sent_at) continue;
     const items = Array.isArray(r.products) ? r.products : [];
     const taken = Array.isArray(r.accepted_items) ? new Set(r.accepted_items) : null;
-    const won = ACCEPTED.has(r.status);
-    const proposed = proposalValue(items);
-    const acceptedValue = won ? proposalValue(taken ? items.filter((_, i) => taken.has(i)) : items) : 0;
-    const executedValue = Number(r.executed_amount ?? 0);
+    const { proposed, accepted: acceptedValue, executed: executedValue, won } = proposalRowValues(r);
 
     const rm = rms.get(r.prepared_by ?? "—") ?? empty();
     for (const b of [total, rm]) {

@@ -6,39 +6,36 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
-import type { AdvisorProduction, ProdRow } from "@/lib/insurance/advisor-production";
+import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/Skeleton";
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar, ToolbarSelect } from "@/components/reports/board/MisBoardToolbar";
+import type { AdvisorProduction, ProdRow } from "@/lib/insurance/advisor-production";
+import { thisFy } from "@/lib/reports/board/periods";
+import { flattenProduction } from "@/lib/reports/board/flatten";
 
-type Payload = { advisors: { id: string; name: string }[]; production: AdvisorProduction | null };
-
-function recentFYs(count = 5): string[] {
-  const d = new Date();
-  const startY = d.getMonth() + 1 >= 4 ? d.getFullYear() : d.getFullYear() - 1;
-  const out: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const y = startY - i + 1;
-    out.push(`${y}-${String((y + 1) % 100).padStart(2, "0")}`);
-  }
-  return out;
-}
+type Payload = {
+  branches?: { id: string; name: string }[];
+  advisors: { id: string; name: string }[];
+  production: AdvisorProduction | null;
+};
 
 export function InsuranceProductionBoard() {
   const toast = useToast();
-  const fys = useMemo(() => recentFYs(), []);
-  const [fy, setFy] = useState(fys[1] ?? fys[0]);
+  const [fy, setFy] = useState(() => thisFy());
+  const [branch, setBranch] = useState("");
   const [advisor, setAdvisor] = useState("");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(
-    async (f: string, a: string) => {
+    async (f: string, a: string, b: string) => {
       setLoading(true);
       try {
         const qs = new URLSearchParams({ fy: f });
         if (a) qs.set("advisor", a);
+        if (b) qs.set("branch", b);
         const res = await fetch(`/api/reports/insurance-production?${qs}`, { cache: "no-store" });
         if (!res.ok) throw new Error();
         const d = await res.json();
@@ -54,59 +51,57 @@ export function InsuranceProductionBoard() {
   );
 
   useEffect(() => {
-    load(fy, advisor);
+    load(fy, advisor, branch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fy, advisor]);
+  }, [fy, advisor, branch]);
 
   const prod = data?.production;
+  const flat = useMemo(() => (prod ? flattenProduction(prod) : null), [prod]);
+  const pickBranch = (b: string) => {
+    setBranch(b);
+    setAdvisor(""); // the API opens the branch's first advisor
+  };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Advisor</span>
-          <SelectField className="w-56" value={advisor} onChange={(e) => setAdvisor(e.target.value)}>
-            {(data?.advisors ?? []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Financial year</span>
-          <SelectField className="w-40" value={fy} onChange={(e) => setFy(e.target.value)}>
-            {fys.map((f) => (
-              <option key={f} value={f}>
-                FY {f}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="fy"
+        value={fy}
+        onChange={setFy}
+        branch={{ value: branch, onChange: pickBranch, options: data?.branches ?? [], allLabel: "All branches" }}
+        busy={loading && !!data}
+        exportSpec={flat && prod ? { ...flat, filename: `insurance-production-${prod.advisorName}-${prod.fiscalYear}` } : null}
+      >
+        {(data?.advisors.length ?? 0) > 0 && (
+          <ToolbarSelect
+            label="Advisor"
+            value={advisor}
+            onChange={setAdvisor}
+            options={(data?.advisors ?? []).map((a) => ({ value: a.id, label: a.name }))}
+            className="min-w-52"
+          />
+        )}
+      </MisBoardToolbar>
 
-      {loading ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !data ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
       ) : !prod ? (
-        <div className="text-sm text-muted-foreground py-10 text-center">No advisors found.</div>
+        <EmptyState title="No advisors found" description="RMs, branch heads and owners appear here as advisors." />
       ) : (
         <div className="space-y-5">
-          <div className="text-center font-bold">{prod.advisorName}</div>
+          <div className="flex items-center justify-center gap-1 font-bold">
+            {prod.advisorName}
+            <InfoTip>
+              Annual premium of policies sold in the FY (risk-cover start in the year), by category and New/Renewal.
+              Source: Insurance module. Mark a policy&apos;s &ldquo;Business type&rdquo; (New/Renewal) on the policy form.
+            </InfoTip>
+          </div>
           <div className="grid md:grid-cols-2 gap-5">
             <LinesTable title={`Personal Lines ${prod.fiscalYear}`} rows={prod.personal} />
             <LinesTable title={`Commercial / General Lines ${prod.fiscalYear}`} rows={prod.commercial} />
           </div>
         </div>
       )}
-
-      <p className="text-xs text-muted-foreground print:hidden">
-        Annual premium of policies sold in the FY (risk-cover start in the year), by category and New/Renewal.
-        Source: Insurance module. Mark a policy's “Business type” (New/Renewal) on the policy form.
-      </p>
     </div>
   );
 }

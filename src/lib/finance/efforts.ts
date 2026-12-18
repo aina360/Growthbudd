@@ -2,11 +2,17 @@
  * EFFORTS tracker service — monthly Plan vs Actual for leading-activity metrics.
  * SERVER-ONLY. Some actuals auto-fill from the CRM (new leads, FBPs); all are
  * editable and stored in effort_entries.
+ *
+ * FIRM-ONLY by nature: one Plan / Actual sheet per month for the whole firm
+ * (effort_entries has no branch), so it cannot be narrowed to a branch — the
+ * API refuses a branch-locked head rather than fake a branch filter.
  */
 
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { effortEntries } from "@/db/schema";
+import { monthBounds } from "@/lib/reports/board/periods";
+import { tsInIndiaDays } from "@/lib/reports/board/sql";
 
 export type EffortMetric = { key: string; label: string; auto: boolean };
 
@@ -27,31 +33,25 @@ const n = (v: unknown): number => {
   const x = Number(v);
   return Number.isFinite(x) ? x : 0;
 };
-function periodRange(period: string): { start: string; end: string } {
-  const [y, m] = period.split("-").map(Number);
-  const start = `${y}-${String(m).padStart(2, "0")}-01`;
-  const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-  return { start, end };
-}
-
 async function countSafe(tx: Tx, q: ReturnType<typeof sql>): Promise<number | null> {
   try {
     const res = await tx.execute(q);
-    return n((res.rows[0] as any)?.c);
+    return n((res.rows[0] as { c?: unknown } | undefined)?.c);
   } catch {
     return null;
   }
 }
 
 export async function loadEfforts(tx: Tx, period: string): Promise<EffortsStatus> {
-  const { start, end } = periodRange(period);
+  const { start, end } = monthBounds(period);
 
   const saved = await tx.select().from(effortEntries).where(eq(effortEntries.period, period));
   const byKey = new Map(saved.map((r) => [r.metricKey, r]));
 
-  // Auto-computed actuals (suggestions / pull source).
-  const newLeads = await countSafe(tx, sql`SELECT COUNT(*)::int AS c FROM leads WHERE created_at >= ${start} AND created_at < ${end}`);
-  const fbps = await countSafe(tx, sql`SELECT COUNT(*)::int AS c FROM financial_plans WHERE created_at >= ${start} AND created_at < ${end}`);
+  // Auto-computed actuals (suggestions / pull source) — the month in India time.
+  const createdInMonth = tsInIndiaDays(sql.raw("created_at"), start, end);
+  const newLeads = await countSafe(tx, sql`SELECT COUNT(*)::int AS c FROM leads WHERE ${createdInMonth}`);
+  const fbps = await countSafe(tx, sql`SELECT COUNT(*)::int AS c FROM financial_plans WHERE ${createdInMonth}`);
   const computedByKey: Record<string, number | null> = { new_leads: newLeads, fbps };
 
   const rows: EffortRow[] = EFFORT_METRICS.map((m) => {

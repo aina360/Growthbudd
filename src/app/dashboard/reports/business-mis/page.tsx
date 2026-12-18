@@ -1,11 +1,31 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+/**
+ * Results MIS — the full financial year by product and asset class.
+ *
+ * FY is its grain (the picker, default the current FY in INDIA time). The
+ * report filters (2026-11-19) only narrow it: RM / Branch follow the
+ * business's client — COALESCE(client's RM, entry's RM) and COALESCE(client's
+ * branch, entry RM's branch), the same rule as lib/metrics booked business —
+ * and folio AUM follows the folio's client. A branch-locked head
+ * (reportBranchLock) always sees their own branch only. Firm targets describe
+ * the whole firm, so Plan vs Actual is shown only for the unfiltered firm.
+ */
+
 import { Info } from "lucide-react";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { indiaToday } from "@/lib/dashboards/system/period";
+import { parseReportFilters } from "@/lib/reports/access";
+import { reportBranchLock } from "@/lib/reports/scope";
 import { MisFyPicker } from "@/components/reports/MisFyPicker";
+import { StandardReportFilterBar } from "@/components/reports/StandardReportFilterBar";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
+import { ReportSection } from "@/components/reports/period-pages/ui";
+import { peopleOptions } from "@/components/reports/period-pages/people";
 import {
   buildMisSummary,
   MIS_MONTH_LABELS,
@@ -20,10 +40,11 @@ export const dynamic = "force-dynamic";
 const money = (n: number) =>
   (n < 0 ? "−₹" : "₹") + Math.abs(Math.round(n)).toLocaleString("en-IN");
 
-/** Current Indian FY as 'YYYY-YY' — Apr-start. */
+/** Current Indian FY as 'YYYY-YY' — Apr-start, by the date in India. */
 function currentFy(): string {
-  const d = new Date();
-  const startYear = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  const today = indiaToday();
+  const y = Number(today.slice(0, 4));
+  const startYear = Number(today.slice(5, 7)) >= 4 ? y : y - 1;
   return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 function fyOptions(): string[] {
@@ -34,11 +55,22 @@ function fyOptions(): string[] {
   });
 }
 
-export default async function BusinessMisPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ fy?: string }>;
-}) {
+type SP = Record<string, string | string[] | undefined>;
+
+const RESULT_COLS = [
+  { key: "product", label: "Product" },
+  { key: "asset", label: "Asset class" },
+  { key: "aum", label: "AUM" },
+  { key: "gross", label: "Gross Sales" },
+  { key: "redemption", label: "Redemption" },
+  { key: "net", label: "Net Sales" },
+];
+const MONTH_COLS = [
+  { key: "month", label: "Month" },
+  { key: "net", label: "Net Sales" },
+];
+
+export default async function BusinessMisPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   // Manager-grade MIS (renders firm financials inline) — restrict to the report
   // audience. The area layout admits RMs for their own tools, so this page must
@@ -50,13 +82,29 @@ export default async function BusinessMisPage({
     redirect("/dashboard");
   }
   const sp = await searchParams;
+  const rawFy = Array.isArray(sp.fy) ? sp.fy[0] : sp.fy;
   const opts = fyOptions();
-  const fy = sp.fy && opts.includes(sp.fy) ? sp.fy : currentFy();
+  const fy = rawFy && opts.includes(rawFy) ? rawFy : currentFy();
   const startYear = parseInt(fy.slice(0, 4), 10);
   const start = `${startYear}-04-01`;
   const end = `${startYear + 1}-04-01`;
 
+  // RM / Branch — narrowing only; a branch-locked head is held to their branch.
+  const filters = parseReportFilters(sp, "fy");
+  const lock = reportBranchLock(session);
+  const rmId = filters.rmId;
+  const branchId = lock ?? filters.branchId;
+  const narrowed = !!(rmId || branchId);
+
   const data = await withTenant(session.tenantId, async (tx) => {
+    const lineScope: SQL[] = [];
+    if (rmId) lineScope.push(sql`COALESCE(i.rm_id, be.rm_id) = ${rmId}::uuid`);
+    if (branchId) lineScope.push(sql`COALESCE(i.branch_id, u.branch_id) = ${branchId}::uuid`);
+    const folioScope: SQL[] = [];
+    if (rmId) folioScope.push(sql`i.rm_id = ${rmId}::uuid`);
+    if (branchId) folioScope.push(sql`i.branch_id = ${branchId}::uuid`);
+    const and = (parts: SQL[]) => (parts.length ? sql`AND ${sql.join(parts, sql` AND `)}` : sql``);
+
     const lineRows = await tx.execute(sql`
       SELECT be.product_type AS "productType",
              be.business_date AS "businessDate",
@@ -65,18 +113,29 @@ export default async function BusinessMisPage({
              bel.amount AS amount
       FROM business_entries be
       JOIN business_entry_lines bel ON bel.entry_id = be.id
+      LEFT JOIN investors i ON i.id = be.investor_id AND i.tenant_id = be.tenant_id
+      LEFT JOIN users u ON u.id = be.rm_id
       WHERE be.tenant_id = ${session.tenantId}
         AND be.status IN ('confirmed', 'emailed')
         AND be.business_date >= ${start} AND be.business_date < ${end}
+        ${and(lineScope)}
     `);
-    const folioRows = await tx.execute(sql`
-      SELECT aum, schemes FROM folios WHERE tenant_id = ${session.tenantId}
-    `);
-    const targetRows = await tx.execute(sql`
-      SELECT metric, annual_target AS "annualTarget"
-      FROM business_targets
-      WHERE tenant_id = ${session.tenantId} AND fiscal_year = ${fy}
-    `);
+    const folioRows = await tx.execute(
+      narrowed
+        ? sql`
+          SELECT f.aum, f.schemes FROM folios f
+          JOIN investors i ON i.id = f.investor_id AND i.tenant_id = f.tenant_id
+          WHERE f.tenant_id = ${session.tenantId} ${and(folioScope)}`
+        : sql`SELECT aum, schemes FROM folios WHERE tenant_id = ${session.tenantId}`,
+    );
+    const targetRows = narrowed
+      ? { rows: [] }
+      : await tx.execute(sql`
+          SELECT metric, annual_target AS "annualTarget"
+          FROM business_targets
+          WHERE tenant_id = ${session.tenantId} AND fiscal_year = ${fy}
+        `);
+    const options = await peopleOptions(tx, lock ? { branchId: lock } : {});
     return {
       lines: lineRows.rows as unknown as MisLine[],
       folios: (folioRows.rows as Array<{ aum: unknown; schemes: unknown }>).map((r) => ({
@@ -87,39 +146,62 @@ export default async function BusinessMisPage({
         metric: r.metric,
         annualTarget: Number(r.annualTarget ?? 0),
       })) as MisTarget[],
+      options,
     };
   });
 
   const mis = buildMisSummary({ fy, lines: data.lines, folios: data.folios, targets: data.targets });
   const hasData = mis.products.length > 0 || mis.totalAum > 0;
 
+  const resultRows = [
+    ...mis.products.flatMap((p) => [
+      ...p.rows.map((r) => ({ product: p.label, asset: r.label, aum: r.aum, gross: r.gross, redemption: r.redemption, net: r.net })),
+      { product: `Sub-total — ${p.label}`, asset: "", ...p.subtotal },
+    ]),
+    { product: "Grand Total", asset: "", ...mis.grandTotal },
+  ];
+  const monthRows = MIS_MONTH_LABELS.map((m, i) => ({ month: `${m} ${i < 9 ? startYear : startYear + 1}`, net: Math.round(mis.monthlyNet[i] ?? 0) }));
+
   return (
     <div className="space-y-5 max-w-6xl">
-      <PageHeaderCard title={<>Results MIS — Business Summary</>} />
+      <PageHeaderCard
+        title={<>Results MIS — Business Summary</>}
+        actions={hasData && <ReportExportButtons rows={resultRows} columns={RESULT_COLS} filename={`results-mis-${fy}`} />}
+      />
 
       <MisFyPicker fy={fy} options={opts} />
+      <StandardReportFilterBar
+        reportKey="business_mis"
+        reportTitle="Results MIS"
+        savable={false}
+        period={null}
+        rm={rmId}
+        branch={lock ? null : filters.branchId}
+        people={data.options.people}
+        branches={data.options.branches}
+      />
 
       {/* Headline strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Headline label="AUM (RTA)" value={money(mis.totalAum)} tone="cyan" />
+        <Headline label="AUM (RTA)" value={money(mis.totalAum)} tone="primary" />
         <Headline label="Gross Sales" value={money(mis.grandTotal.gross)} />
-        <Headline label="Redemption" value={money(mis.grandTotal.redemption)} tone="rose" />
+        <Headline label="Redemption" value={money(mis.grandTotal.redemption)} tone="bad" />
         <Headline
           label="Net Sales"
           value={money(mis.grandTotal.net)}
-          tone={mis.grandTotal.net >= 0 ? "emerald" : "rose"}
+          tone={mis.grandTotal.net >= 0 ? "good" : "bad"}
         />
       </div>
 
       {!hasData ? (
         <div className="rounded-xl border border-border p-10 text-center text-sm text-muted-foreground">
-          No confirmed business entries or imported folios for FY {fy}.
+          No confirmed business entries or imported folios for FY {fy}{narrowed ? " with these filters" : ""}.
         </div>
       ) : (
         <>
           {/* Results grid — one block per product */}
           <div className="card-surface table-scroll">
-            <table className="w-full text-sm min-w-[640px]">
+            <table className="w-full text-sm min-w-max">
               <thead className="sticky top-0 z-10 bg-card">
                 <tr className="text-xs text-muted-foreground text-left border-b border-border">
                   <th className="py-2 px-3">Product / Asset class</th>
@@ -142,39 +224,41 @@ export default async function BusinessMisPage({
           </div>
 
           {/* Monthly Net Sales */}
-          <div className="card-surface p-4 overflow-x-auto">
-            <h2 className="text-sm font-semibold mb-2">Net Sales by month</h2>
-            <table className="w-full text-sm min-w-[640px]">
-              <thead>
-                <tr className="text-xs text-muted-foreground">
-                  {MIS_MONTH_LABELS.map((m) => (
-                    <th key={m} className="py-1 px-2 text-right font-medium">
-                      {m}
-                    </th>
-                  ))}
-                  <th className="py-1 px-2 text-right font-semibold">FY</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  {mis.monthlyNet.map((v, i) => (
-                    <td
-                      key={i}
-                      className={`py-1.5 px-2 text-right tabular-nums ${v < 0 ? "text-rose-600" : ""}`}
-                    >
-                      {v ? money(v) : "—"}
-                    </td>
-                  ))}
-                  <td className="py-1.5 px-2 text-right tabular-nums font-semibold">
-                    {money(mis.grandTotal.net)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <ReportSection
+            title="Net Sales by month"
+            action={<ReportExportButtons print={false} rows={monthRows} columns={MONTH_COLS} filename={`results-mis-monthly-${fy}`} />}
+          >
+            <div className="space-y-4">
+              <ReportRowsChart rows={monthRows} x="month" series={[{ key: "net", label: "Net Sales" }]} type="bar" />
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-max">
+                  <thead>
+                    <tr className="text-xs text-muted-foreground">
+                      {MIS_MONTH_LABELS.map((m) => (
+                        <th key={m} className="py-1 px-2 text-right font-medium">
+                          {m}
+                        </th>
+                      ))}
+                      <th className="py-1 px-2 text-right font-semibold">FY</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      {mis.monthlyNet.map((v, i) => (
+                        <td key={i} className={`py-1.5 px-2 text-right tabular-nums ${v < 0 ? "text-destructive" : ""}`}>
+                          {v ? money(v) : "—"}
+                        </td>
+                      ))}
+                      <td className="py-1.5 px-2 text-right tabular-nums font-semibold">{money(mis.grandTotal.net)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </ReportSection>
 
-          {/* Plan vs Actual */}
-          {mis.planVsActual.length > 0 && (
+          {/* Plan vs Actual — firm targets, so only for the whole firm */}
+          {!narrowed && mis.planVsActual.length > 0 && (
             <div className="card-surface p-4">
               <h2 className="text-sm font-semibold mb-3">Plan vs Actual</h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -193,7 +277,7 @@ export default async function BusinessMisPage({
                         <div className="mt-2">
                           <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                             <div
-                              className={`h-full ${pct >= 100 ? "bg-emerald-500" : pct >= 50 ? "bg-amber-500" : "bg-rose-500"}`}
+                              className={`h-full ${pct >= 100 ? "bg-success" : pct >= 50 ? "bg-warning" : "bg-destructive"}`}
                               style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                             />
                           </div>
@@ -222,9 +306,8 @@ export default async function BusinessMisPage({
   );
 }
 
-function Headline({ label, value, tone }: { label: string; value: string; tone?: "cyan" | "rose" | "emerald" }) {
-  const toneCls =
-    tone === "cyan" ? "text-cyan-700" : tone === "rose" ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "";
+function Headline({ label, value, tone }: { label: string; value: string; tone?: "primary" | "bad" | "good" }) {
+  const toneCls = tone === "primary" ? "text-primary" : tone === "bad" ? "text-destructive" : tone === "good" ? "text-success" : "";
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="text-2xs uppercase tracking-wide text-muted-foreground">{label}</div>
@@ -239,7 +322,7 @@ function Cells({ c }: { c: MisCell }) {
       <td className="py-2 px-3 text-right tabular-nums">{c.aum ? money(c.aum) : "—"}</td>
       <td className="py-2 px-3 text-right tabular-nums">{c.gross ? money(c.gross) : "—"}</td>
       <td className="py-2 px-3 text-right tabular-nums">{c.redemption ? money(c.redemption) : "—"}</td>
-      <td className={`py-2 px-3 text-right tabular-nums ${c.net < 0 ? "text-rose-600" : ""}`}>
+      <td className={`py-2 px-3 text-right tabular-nums ${c.net < 0 ? "text-destructive" : ""}`}>
         {c.net ? money(c.net) : "—"}
       </td>
     </>

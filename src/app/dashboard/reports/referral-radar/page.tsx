@@ -3,28 +3,41 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
  * Referral Radar — the referral growth engine, both halves:
  *
  *   1. LIKELY REFERRERS — happy, sticky clients most worth asking for an intro
- *      RIGHT NOW. Transparent scorecard: active SIPs (+2), AUM at/above the firm
- *      median (+1), tenure ≥ 1 year (+1), has referred before (+1). Clients with
- *      a "Referral ask:" task created in the last 90 days are suppressed so the
- *      same person isn't hounded every week.
+ *      RIGHT NOW. Transparent scorecard: active SIPs (+2), AUM at/above the
+ *      book's median (+1), tenure ≥ 1 year (+1), has referred before (+1).
+ *      Clients with a "Referral ask:" task created in the last 90 days are
+ *      suppressed so the same person isn't hounded every week.
  *   2. REFERRAL LEADERBOARD — clients who already sent business, with conversion
  *      outcomes and the appreciation (gifts) shown against what they gave.
  *
  * Referrals are the #1 growth channel for Indian MFDs — this page turns the
  * book into a proactive ask-worklist instead of waiting for intros to happen.
+ *
+ * Rows follow the viewer's client access + the RM / Branch filter
+ * (components/reports/worklist/scope.ts); both lists show every row up to
+ * LIST_LIMIT and say how many there are.
  */
 
 import Link from "next/link";
 import { sql } from "drizzle-orm";
-import { Radar, Trophy, Users, TrendingUp, Percent, CalendarClock, Gift } from "lucide-react";
+import { Radar, Trophy, Users, TrendingUp, Percent, CalendarClock } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { requireAny, can } from "@/lib/auth/rbac";
+import { requireAny } from "@/lib/auth/rbac";
 import { users } from "@/db/schema";
-import { formatINR, formatDate } from "@/lib/utils";
+import { formatINR } from "@/lib/utils";
+import { LIST_LIMIT } from "@/lib/reports/access";
 import { ReferralAskButton } from "@/components/reports/ReferralAskButton";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
+import { legacySeesAll, openWorklist } from "@/components/reports/worklist/scope";
+import { WorklistFilterBar } from "@/components/reports/worklist/WorklistFilterBar";
+import { WorklistTable, type WorklistColumn, type WorklistRow } from "@/components/reports/worklist/WorklistTable";
+import { countLabel } from "@/components/reports/worklist/sort";
 
 export const dynamic = "force-dynamic";
+
+type SP = Record<string, string | string[] | undefined>;
 
 type LikelyRow = {
   id: string;
@@ -35,6 +48,7 @@ type LikelyRow = {
   active_sips: number;
   referred_before: boolean;
   score: number;
+  total: number;
 };
 
 type LeaderRow = {
@@ -44,34 +58,60 @@ type LeaderRow = {
   converted: number;
   latest_referral: string;
   gift_total: string | number;
+  total: number;
 };
 
-export default async function ReferralRadarPage() {
+const LIKELY_COLUMNS: WorklistColumn[] = [
+  { key: "client", label: "Client" },
+  { key: "aum", label: "AUM", align: "right" },
+  { key: "sips", label: "Active SIPs", align: "right" },
+  { key: "tenure", label: "Tenure", align: "right" },
+  { key: "referred", label: "Referred before" },
+  { key: "score", label: "Score", align: "right" },
+  { key: "action", label: "Action", align: "right", sortable: false },
+];
+
+const LIKELY_EXPORT = [
+  { key: "client", label: "Client" },
+  { key: "rm", label: "RM" },
+  { key: "aum", label: "AUM" },
+  { key: "sips", label: "Active SIPs" },
+  { key: "tenure", label: "Tenure (years)" },
+  { key: "referred", label: "Referred before" },
+  { key: "score", label: "Score" },
+];
+
+const LEADER_COLUMNS: ReportColumn[] = [
+  { key: "rank", label: "#", format: "number" },
+  { key: "client", label: "Client", link: { base: "/dashboard/investors/", idKey: "__client" } },
+  { key: "given", label: "Referrals given", format: "number" },
+  { key: "converted", label: "Converted", format: "number" },
+  { key: "latest", label: "Latest referral", format: "date" },
+  { key: "gifts", label: "Appreciation given", format: "inr" },
+];
+
+export default async function ReferralRadarPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   requireAny(
     session.roles,
     ["reports.business", "reports.team", "investor.view.all", "investor.view.assigned"],
     session.permissions
   );
-
-  // Managers see the firm; a plain RM (assigned-scope only) sees just their book.
-  const seesAll =
-    can(session.roles, "investor.view.all", session.permissions) ||
-    can(session.roles, "reports.business", session.permissions) ||
-    can(session.roles, "reports.team", session.permissions);
-  const bookScope = seesAll ? sql`` : sql` AND i.rm_id = ${session.userId}::uuid`;
+  const sp = await searchParams;
 
   const data = await withTenant(
     session.tenantId,
     async (tx) => {
+      const wl = await openWorklist(tx, session, sp, { seesAll: legacySeesAll(session) });
+
       // ── 1. Likely referrers — ONE set-based query, no N+1 ─────────────────
-      // Scorecard: +2 active SIPs, +1 AUM ≥ firm median, +1 tenure ≥ 1yr,
+      // Scorecard: +2 active SIPs, +1 AUM ≥ the book's median, +1 tenure ≥ 1yr,
       // +1 referred before. Suppress anyone with a recent "Referral ask:" task.
       const likely = await tx.execute(sql`
         WITH book AS (
           SELECT i.id, i.name, COALESCE(i.aum, 0)::numeric AS aum, i.rm_id, i.created_at
           FROM investors i
-          WHERE i.status = 'active' AND i.deleted_at IS NULL${bookScope}
+          WHERE i.status = 'active' AND i.deleted_at IS NULL AND ${wl.inv("i.id")}
         ),
         med AS (
           SELECT COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY aum), 0) AS median_aum
@@ -93,7 +133,7 @@ export default async function ReferralRadarPage() {
               AND t.deleted_at IS NULL
           )
         )
-        SELECT * FROM (
+        SELECT *, count(*) OVER ()::int AS total FROM (
           SELECT
             s.id, s.name, s.aum, s.rm_id, s.created_at, s.active_sips, s.referred_before,
             (
@@ -106,13 +146,10 @@ export default async function ReferralRadarPage() {
         ) ranked
         WHERE score >= 1
         ORDER BY score DESC, aum DESC
-        LIMIT 20
+        LIMIT ${LIST_LIMIT}
       `);
 
       // ── 2. Referral leaderboard — who already sent business ───────────────
-      const leaderScope = seesAll
-        ? sql``
-        : sql` AND i.id IS NOT NULL AND i.rm_id = ${session.userId}::uuid`;
       const leaders = await tx.execute(sql`
         SELECT
           l.referred_by_investor_id AS investor_id,
@@ -120,7 +157,8 @@ export default async function ReferralRadarPage() {
           COUNT(*)::int AS referrals_given,
           COUNT(*) FILTER (WHERE l.converted_investor_id IS NOT NULL)::int AS converted,
           MAX(l.created_at) AS latest_referral,
-          COALESCE(g.gift_total, 0)::numeric AS gift_total
+          COALESCE(g.gift_total, 0)::numeric AS gift_total,
+          count(*) OVER ()::int AS total
         FROM leads l
         LEFT JOIN investors i
           ON i.id = l.referred_by_investor_id AND i.deleted_at IS NULL
@@ -128,18 +166,14 @@ export default async function ReferralRadarPage() {
           SELECT investor_id, SUM(amount)::numeric AS gift_total
           FROM client_gifts GROUP BY investor_id
         ) g ON g.investor_id = l.referred_by_investor_id
-        WHERE l.referred_by_investor_id IS NOT NULL${leaderScope}
+        WHERE l.referred_by_investor_id IS NOT NULL AND ${wl.inv("l.referred_by_investor_id")}
         GROUP BY l.referred_by_investor_id, i.name, g.gift_total
         ORDER BY referrals_given DESC, converted DESC, latest_referral DESC
-        LIMIT 15
+        LIMIT ${LIST_LIMIT}
       `);
 
       // ── KPI strip — the referral channel at a glance ───────────────────────
-      const kpiScope = seesAll
-        ? sql``
-        : sql` AND (l.owner_id = ${session.userId}::uuid OR EXISTS (
-              SELECT 1 FROM investors ri
-              WHERE ri.id = l.referred_by_investor_id AND ri.rm_id = ${session.userId}::uuid))`;
+      // A referral lead counts when the viewer may see the lead, or the client who referred it.
       const kpi = (
         await tx.execute(sql`
           SELECT
@@ -147,9 +181,10 @@ export default async function ReferralRadarPage() {
             COUNT(*) FILTER (WHERE l.converted_investor_id IS NOT NULL)::int AS converted,
             COUNT(*) FILTER (WHERE l.created_at >= now() - interval '90 days')::int AS last_90
           FROM leads l
-          WHERE (l.referred_by_investor_id IS NOT NULL OR l.source IN ('referral', 'existing_client'))${kpiScope}
+          WHERE (l.referred_by_investor_id IS NOT NULL OR l.source IN ('referral', 'existing_client'))
+            AND (${wl.lead("l.id")} OR (l.referred_by_investor_id IS NOT NULL AND ${wl.inv("l.referred_by_investor_id")}))
         `)
-      ).rows[0] as any;
+      ).rows[0] as Record<string, unknown> | undefined;
 
       const rmRows = await tx.select({ id: users.id, name: users.name }).from(users);
       const rmMap = new Map(rmRows.map((r) => [r.id, r.name]));
@@ -159,6 +194,8 @@ export default async function ReferralRadarPage() {
         leaders: leaders.rows as unknown as LeaderRow[],
         kpi,
         rmMap,
+        wl,
+        options: await wl.filterOptions(),
       };
     },
     { userId: session.userId, branchId: session.branchId, roles: session.roles }
@@ -168,123 +205,132 @@ export default async function ReferralRadarPage() {
   const convertedReferrals = Number(data.kpi?.converted ?? 0);
   const last90 = Number(data.kpi?.last_90 ?? 0);
   const conversionPct = totalReferrals > 0 ? Math.round((convertedReferrals / totalReferrals) * 100) : null;
+  const likelyTotal = Number(data.likely[0]?.total ?? 0);
+  const leaderTotal = Number(data.leaders[0]?.total ?? 0);
 
-  const tenureYears = (createdAt: string) =>
-    (Date.now() - new Date(createdAt).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+  const tenureYears = (createdAt: string) => (Date.now() - new Date(createdAt).getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+  const rmName = (id: string | null) => (id ? data.rmMap.get(id) ?? null : null);
 
   const signalsFor = (r: LikelyRow): string[] => {
     const out: string[] = [];
     const yrs = tenureYears(r.created_at);
-    if (r.active_sips >= 1)
-      out.push(`${r.active_sips} active SIP${r.active_sips > 1 ? "s" : ""} — committed, recurring investor`);
+    if (r.active_sips >= 1) out.push(`${r.active_sips} active SIP${r.active_sips > 1 ? "s" : ""} — committed, recurring investor`);
     if (Number(r.aum) > 0) out.push(`AUM ${formatINR(Number(r.aum))}`);
     if (yrs >= 1) out.push(`Client for ${yrs.toFixed(1)} years`);
     if (r.referred_before) out.push("Has referred before — proven advocate");
     return out;
   };
 
-  const medal = (i: number) => (i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i + 1}`);
+  const likelyRows: WorklistRow[] = data.likely.map((r) => {
+    const yrs = tenureYears(r.created_at);
+    return {
+      id: r.id,
+      sort: { client: r.name, aum: Number(r.aum), sips: r.active_sips, tenure: yrs, referred: r.referred_before ? 1 : 0, score: r.score },
+      cells: {
+        client: (
+          <>
+            <Link href={`/dashboard/investors/${r.id}`} className="font-medium hover:underline">
+              {r.name}
+            </Link>
+            <div className="text-2xs text-muted-foreground">{rmName(r.rm_id) ?? "—"}</div>
+          </>
+        ),
+        aum: Number(r.aum) > 0 ? formatINR(Number(r.aum)) : "—",
+        sips: r.active_sips,
+        tenure: `${yrs.toFixed(1)} yrs`,
+        referred: r.referred_before ? (
+          <span className="chip border border-success/30 bg-success/10 text-success text-2xs">Proven advocate</span>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        ),
+        score: (
+          <span className="inline-flex items-center justify-center min-w-7 px-1.5 py-0.5 rounded-full bg-success/10 text-success text-xs font-bold tabular-nums">
+            {r.score}
+          </span>
+        ),
+        action: <ReferralAskButton investorId={r.id} investorName={r.name} rmId={r.rm_id} signals={signalsFor(r)} />,
+      },
+    };
+  });
+  const likelyExport = data.likely.map((r) => ({
+    client: r.name,
+    rm: rmName(r.rm_id),
+    aum: Number(r.aum),
+    sips: r.active_sips,
+    tenure: Math.round(tenureYears(r.created_at) * 10) / 10,
+    referred: r.referred_before ? "Yes" : "No",
+    score: r.score,
+  }));
+
+  const leaderRows = data.leaders.map((r, i) => ({
+    rank: i + 1,
+    client: r.name ?? "Former client",
+    __client: r.name ? r.investor_id : null,
+    given: r.referrals_given,
+    converted: r.converted,
+    latest: r.latest_referral ? new Date(r.latest_referral).toISOString() : null,
+    gifts: Number(r.gift_total) > 0 ? Number(r.gift_total) : null,
+  }));
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Radar className="size-6 text-emerald-600" /> Referral Radar</>} />
+      <PageHeaderCard
+        title={<><Radar className="size-6 text-success" /> Referral Radar</>}
+        actions={<ReportExportButtons rows={likelyExport} columns={LIKELY_EXPORT} filename="referral-radar-likely" />}
+      />
+
+      <WorklistFilterBar reportKey="referral-radar" reportTitle="Referral Radar" options={data.options} rmId={data.wl.filters.rmId} branchId={data.wl.filters.branchId} />
 
       {/* KPI strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat icon={Users} label="Referral leads (all-time)" value={String(totalReferrals)} />
-        <Stat icon={TrendingUp} label="Converted" value={String(convertedReferrals)} tone="emerald" />
-        <Stat icon={Percent} label="Conversion" value={conversionPct == null ? "—" : `${conversionPct}%`} tone="emerald" />
+        <Stat icon={TrendingUp} label="Converted" value={String(convertedReferrals)} tone="success" />
+        <Stat icon={Percent} label="Conversion" value={conversionPct == null ? "—" : `${conversionPct}%`} tone="success" />
         <Stat icon={CalendarClock} label="Referrals last 90d" value={String(last90)} />
       </div>
 
       {/* ── 1. Likely referrers ─────────────────────────────────────────────── */}
       <div className="card-surface overflow-hidden">
-        <div className="px-4 py-3 border-b bg-secondary/30">
-          <h2 className="font-semibold text-sm flex items-center gap-2">
-            <Radar className="size-4 text-emerald-600" /> Clients most likely to refer right now
-          </h2>
-          <p className="text-2xs text-muted-foreground mt-0.5">
-            Scored on active SIPs (+2), AUM at/above the firm median (+1), tenure ≥ 1 year (+1), referred
-            before (+1). Clients asked in the last 90 days are hidden.
-          </p>
-        </div>
-        {data.likely.length === 0 ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">
-            <Radar className="size-8 mx-auto text-muted-foreground/50" />
-            <div className="mt-2 font-medium">No likely referrers to surface right now.</div>
-            <p className="mt-2 text-xs max-w-md mx-auto">
-              This list fills up as clients build tenure, run active SIPs and grow AUM — or drains while
-              recent “Referral ask” tasks are still open (asked clients are hidden for 90 days).
+        <div className="px-4 py-3 border-b bg-secondary/30 flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="font-semibold text-sm flex items-center gap-2">
+              <Radar className="size-4 text-success" /> Clients most likely to refer right now
+            </h2>
+            <p className="text-2xs text-muted-foreground mt-0.5">
+              Scored on active SIPs (+2), AUM at/above the book&apos;s median (+1), tenure ≥ 1 year (+1), referred
+              before (+1). Clients asked in the last 90 days are hidden.
             </p>
           </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground border-b">
-              <tr>
-                <th className="text-left px-4 py-2 font-medium">Client</th>
-                <th className="text-right py-2 font-medium">AUM</th>
-                <th className="text-right py-2 font-medium">Active SIPs</th>
-                <th className="text-right py-2 font-medium">Tenure</th>
-                <th className="text-left py-2 pl-4 font-medium">Referred before</th>
-                <th className="text-right py-2 font-medium">Score</th>
-                <th className="text-right px-4 py-2 font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.likely.map((r) => {
-                const yrs = tenureYears(r.created_at);
-                return (
-                  <tr key={r.id} className="border-b last:border-0 hover:bg-secondary/40 align-middle">
-                    <td className="px-4 py-2.5">
-                      <Link href={`/dashboard/investors/${r.id}`} className="font-medium hover:underline">
-                        {r.name}
-                      </Link>
-                      <div className="text-2xs text-muted-foreground">
-                        {r.rm_id ? data.rmMap.get(r.rm_id) ?? "—" : "—"}
-                      </div>
-                    </td>
-                    <td className="py-2.5 text-right tabular-nums">
-                      {Number(r.aum) > 0 ? formatINR(Number(r.aum)) : "—"}
-                    </td>
-                    <td className="py-2.5 text-right tabular-nums">{r.active_sips}</td>
-                    <td className="py-2.5 text-right tabular-nums">{yrs.toFixed(1)} yrs</td>
-                    <td className="py-2.5 pl-4">
-                      {r.referred_before ? (
-                        <span className="chip border bg-emerald-50 text-emerald-700 border-emerald-200 text-2xs">
-                          Proven advocate
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <span className="inline-flex items-center justify-center min-w-7 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold tabular-nums">
-                        {r.score}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <ReferralAskButton
-                        investorId={r.id}
-                        investorName={r.name}
-                        rmId={r.rm_id}
-                        signals={signalsFor(r)}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+          {likelyTotal > 0 && <span className="text-xs text-muted-foreground">{countLabel(data.likely.length, likelyTotal, "client")}</span>}
+        </div>
+        <WorklistTable
+          columns={LIKELY_COLUMNS}
+          rows={likelyRows}
+          empty={
+            <div className="p-12 text-center text-sm text-muted-foreground">
+              <Radar className="size-8 mx-auto text-muted-foreground/50" />
+              <div className="mt-2 font-medium">No likely referrers to surface right now.</div>
+              <p className="mt-2 text-xs max-w-md mx-auto">
+                This list fills up as clients build tenure, run active SIPs and grow AUM — or drains while
+                recent “Referral ask” tasks are still open (asked clients are hidden for 90 days).
+              </p>
+            </div>
+          }
+        />
       </div>
 
       {/* ── 2. Referral leaderboard ─────────────────────────────────────────── */}
       <div className="card-surface overflow-hidden">
-        <div className="px-4 py-3 border-b bg-secondary/30">
+        <div className="px-4 py-3 border-b bg-secondary/30 flex items-center justify-between gap-3 flex-wrap">
           <h2 className="font-semibold text-sm flex items-center gap-2">
-            <Trophy className="size-4 text-amber-500" /> Referral leaderboard
+            <Trophy className="size-4 text-warning" /> Referral leaderboard
           </h2>
-          
+          {leaderTotal > 0 && (
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-muted-foreground">{countLabel(data.leaders.length, leaderTotal, "client")}</span>
+              <ReportExportButtons rows={leaderRows} columns={LEADER_COLUMNS} filename="referral-leaderboard" />
+            </div>
+          )}
         </div>
         {data.leaders.length === 0 ? (
           <div className="p-12 text-center text-sm text-muted-foreground">
@@ -296,80 +342,21 @@ export default async function ReferralRadarPage() {
             </p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground border-b">
-              <tr>
-                <th className="text-left px-4 py-2 font-medium w-12">#</th>
-                <th className="text-left py-2 font-medium">Client</th>
-                <th className="text-right py-2 font-medium">Referrals given</th>
-                <th className="text-right py-2 font-medium">Converted</th>
-                <th className="text-right py-2 font-medium">Latest referral</th>
-                <th className="text-right px-4 py-2 font-medium">
-                  <span className="inline-flex items-center gap-1">
-                    <Gift className="size-3" /> Appreciation given
-                  </span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.leaders.map((r, i) => (
-                <tr key={r.investor_id} className="border-b last:border-0 hover:bg-secondary/40">
-                  <td className="px-4 py-2.5 text-base">{medal(i)}</td>
-                  <td className="py-2.5">
-                    {r.name ? (
-                      <Link href={`/dashboard/investors/${r.investor_id}`} className="font-medium hover:underline">
-                        {r.name}
-                      </Link>
-                    ) : (
-                      <span className="text-muted-foreground">Former client</span>
-                    )}
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums font-semibold">{r.referrals_given}</td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {r.converted > 0 ? (
-                      <span className="text-emerald-600 font-medium">{r.converted}</span>
-                    ) : (
-                      "0"
-                    )}
-                  </td>
-                  <td className="py-2.5 text-right text-xs text-muted-foreground">
-                    {formatDate(r.latest_referral)}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">
-                    {Number(r.gift_total) > 0 ? formatINR(Number(r.gift_total)) : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ReportTable columns={LEADER_COLUMNS} rows={leaderRows} maxHeightClass="max-h-screen" />
         )}
       </div>
-
-      
     </div>
   );
 }
 
-function Stat({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: any;
-  label: string;
-  value: string;
-  tone?: "emerald";
-}) {
+function Stat({ icon: Icon, label, value, tone }: { icon: typeof Users; label: string; value: string; tone?: "success" }) {
   return (
     <div className="kpi-card">
       <div className="flex items-center justify-between">
         <span className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">{label}</span>
         <Icon className="size-3.5 text-muted-foreground" />
       </div>
-      <div className={`text-2xl font-bold mt-1 tabular-nums ${tone === "emerald" ? "text-emerald-600" : "text-foreground"}`}>
-        {value}
-      </div>
+      <div className={`text-2xl font-bold mt-1 tabular-nums ${tone === "success" ? "text-success" : "text-foreground"}`}>{value}</div>
     </div>
   );
 }

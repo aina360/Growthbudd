@@ -12,24 +12,16 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { loadBackOfficeWork } from "@/lib/service/back-office-work";
 import { listBranches } from "@/lib/business/rm-matrix";
 import { reportBranchLock } from "@/lib/reports/scope";
+import { parseBoardMonth } from "@/lib/reports/board/periods";
 
 export const dynamic = "force-dynamic";
-
-const PERIOD_RE = /^\d{4}-\d{2}$/;
-
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
     requireAny(session.roles, ["reports.business", "reports.manage"], session.permissions);
-    const raw = req.nextUrl.searchParams.get("period") ?? "";
-    const period = PERIOD_RE.test(raw) ? raw : defaultPeriod();
+    // Default: the last closed month in INDIA time.
+    const period = parseBoardMonth(req.nextUrl.searchParams.get("period"));
     const branchParam = req.nextUrl.searchParams.get("branch") ?? "";
 
     const data = await withTenant(session.tenantId, async (tx) => {

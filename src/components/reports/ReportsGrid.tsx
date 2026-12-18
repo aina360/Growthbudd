@@ -145,6 +145,7 @@ export function ReportsGrid({ sections: catalogSections, customEnabled = false }
     };
   }, [customEnabled]);
 
+  const catalogHref = useMemo(() => new Map(catalogSections.flatMap((g) => g.items.map((i) => [i.key, i.href] as const))), [catalogSections]);
   // The catalog, plus the viewer's custom reports and saved views as groups of their own.
   const sections: Section[] = useMemo(() => {
     const out = [...catalogSections];
@@ -168,13 +169,14 @@ export function ReportsGrid({ sections: catalogSections, customEnabled = false }
           key: `${VIEW}${v.id}`,
           label: v.name,
           iconName: "Filter",
-          href: `/dashboard/reports/${v.key}${v.query ? `?${v.query}` : ""}`,
+          // A dedicated report page has its own address in the catalog.
+          href: `${catalogHref.get(v.key) ?? `/dashboard/reports/${v.key}`}${v.query ? `?${v.query}` : ""}`,
           aliases: ["saved view"],
         })),
       });
     }
     return out;
-  }, [catalogSections, custom, views]);
+  }, [catalogSections, custom, views, catalogHref]);
 
   function save(next: Set<string>) {
     setHidden(new Set(next));

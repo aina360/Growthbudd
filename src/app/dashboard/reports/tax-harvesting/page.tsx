@@ -8,19 +8,31 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
  *
  * The engine FIFO-matches lots so only genuinely long-term units count, and
  * subtracts LTCG already realised this FY from each client's remaining exemption.
+ *
+ * Rows follow the viewer's client access + the RM / Branch filter
+ * (components/reports/worklist/scope.ts). Every client in scope is scanned, so
+ * the KPIs are totals; only the on-screen lists stop at LIST_LIMIT.
  */
 
 import Link from "next/link";
 import { Sprout, IndianRupee, Users, PiggyBank, CalendarClock, TrendingDown } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { requireAny, can } from "@/lib/auth/rbac";
+import { requireAny } from "@/lib/auth/rbac";
 import { users } from "@/db/schema";
 import { formatINR } from "@/lib/utils";
-import { scanTaxHarvest, LTCG_EXEMPTION, type HarvestRow } from "@/lib/tax/harvesting";
+import { scanTaxHarvest, type HarvestRow } from "@/lib/tax/harvesting";
+import { LIST_LIMIT } from "@/lib/reports/access";
 import { HarvestTaskButton } from "@/components/finance/HarvestActions";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { legacySeesAll, openWorklist } from "@/components/reports/worklist/scope";
+import { WorklistFilterBar } from "@/components/reports/worklist/WorklistFilterBar";
+import { WorklistTable, type WorklistColumn, type WorklistRow } from "@/components/reports/worklist/WorklistTable";
+import { countLabel } from "@/components/reports/worklist/sort";
 
 export const dynamic = "force-dynamic";
+
+type SP = Record<string, string | string[] | undefined>;
 
 /** Plain-text redemption plan: book gain from the biggest LT holdings until the
  *  harvestable amount is covered. The MFD confirms exact units from the CAS. */
@@ -36,26 +48,62 @@ function buildPlan(r: HarvestRow): string {
   return lines.join("\n") || "• Redeem long-term equity units up to the exemption, then re-buy.";
 }
 
-export default async function TaxHarvestingPage() {
+const GAIN_COLUMNS: WorklistColumn[] = [
+  { key: "client", label: "Client" },
+  { key: "holdings", label: "Top long-term holdings", sortable: false },
+  { key: "rm", label: "RM" },
+  { key: "ltGain", label: "LT gain", align: "right" },
+  { key: "used", label: "Used this FY", align: "right" },
+  { key: "harvest", label: "Harvest now", align: "right" },
+  { key: "taxSaved", label: "Tax saved", align: "right" },
+  { key: "action", label: "Action", align: "right", sortable: false },
+];
+
+const GAIN_EXPORT = [
+  { key: "client", label: "Client" },
+  { key: "rm", label: "RM" },
+  { key: "holdings", label: "Top long-term holdings" },
+  { key: "ltGain", label: "LT gain" },
+  { key: "used", label: "LTCG used this FY" },
+  { key: "harvest", label: "Harvest now" },
+  { key: "taxSaved", label: "Tax saved" },
+];
+
+const LOSS_COLUMNS: WorklistColumn[] = [
+  { key: "client", label: "Client" },
+  { key: "holdings", label: "Losing holdings", sortable: false },
+  { key: "rm", label: "RM" },
+  { key: "st", label: "ST loss", align: "right" },
+  { key: "lt", label: "LT loss", align: "right" },
+];
+
+const LOSS_EXPORT = [
+  { key: "client", label: "Client" },
+  { key: "rm", label: "RM" },
+  { key: "holdings", label: "Losing holdings" },
+  { key: "st", label: "ST loss" },
+  { key: "lt", label: "LT loss" },
+];
+
+export default async function TaxHarvestingPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   requireAny(session.roles, ["reports.business", "reports.team", "investor.view.all", "investor.view.assigned"], session.permissions);
-
-  // Managers see the firm; a plain RM (assigned-scope only) sees just their book.
-  const seesAll =
-    can(session.roles, "investor.view.all", session.permissions) ||
-    can(session.roles, "reports.business", session.permissions) ||
-    can(session.roles, "reports.team", session.permissions);
+  const sp = await searchParams;
 
   const data = await withTenant(session.tenantId, async (tx) => {
-    const scan = await scanTaxHarvest(tx, { limit: 200, rmId: seesAll ? undefined : session.userId });
+    const wl = await openWorklist(tx, session, sp, { seesAll: legacySeesAll(session) });
+    const scan = await scanTaxHarvest(tx, { where: wl.inv("i.id") });
     const rmRows = await tx.select({ id: users.id, name: users.name }).from(users);
-    return { scan, rmMap: new Map(rmRows.map((r) => [r.id, r.name])) };
+    return { scan, rmMap: new Map(rmRows.map((r) => [r.id, r.name])), wl, options: await wl.filterOptions() };
   });
 
   const { gains, losses, fyStartYear } = data.scan;
   const totalHarvestable = gains.reduce((s, r) => s + r.harvestable, 0);
   const totalTaxSaved = gains.reduce((s, r) => s + r.taxSaved, 0);
   const totalLoss = losses.reduce((s, r) => s + r.totalLoss, 0);
+  const gainsShown = gains.slice(0, LIST_LIMIT);
+  const lossesShown = losses.slice(0, LIST_LIMIT);
+  const rmName = (id: string | null) => (id ? data.rmMap.get(id) ?? null : null);
 
   // Days remaining to 31 March of the current FY (the harvest deadline).
   const fyEnd = new Date(Date.UTC(fyStartYear + 1, 2, 31));
@@ -63,86 +111,135 @@ export default async function TaxHarvestingPage() {
   const daysLeft = Math.max(0, Math.ceil((fyEnd.getTime() - today.getTime()) / 86_400_000));
   const fyLabel = `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}`;
 
+  const gainRows: WorklistRow[] = gainsShown.map((r) => ({
+    id: r.investorId,
+    sort: {
+      client: r.investorName,
+      rm: rmName(r.rmId),
+      ltGain: r.longTermGain,
+      used: r.realizedLtcgThisFy,
+      harvest: r.harvestable,
+      taxSaved: r.taxSaved,
+    },
+    cells: {
+      client: (
+        <Link href={`/dashboard/investors/${r.investorId}`} className="font-medium hover:underline">
+          {r.investorName}
+        </Link>
+      ),
+      holdings: (
+        <div className="flex flex-wrap gap-1 max-w-md">
+          {r.holdings.slice(0, 3).map((h, i) => (
+            <span key={i} className="chip bg-secondary text-2xs">
+              {h.schemeName} · {formatINR(Math.round(h.longTermGain))}
+            </span>
+          ))}
+        </div>
+      ),
+      rm: <span className="text-xs text-muted-foreground">{rmName(r.rmId) ?? "—"}</span>,
+      ltGain: formatINR(Math.round(r.longTermGain)),
+      used: (
+        <span className="text-muted-foreground" title="LTCG already realised this FY — eats into the exemption">
+          {r.realizedLtcgThisFy > 0 ? formatINR(Math.round(r.realizedLtcgThisFy)) : "—"}
+        </span>
+      ),
+      harvest: <span className="font-semibold text-success">{formatINR(Math.round(r.harvestable))}</span>,
+      taxSaved: <span className="font-semibold text-success">{formatINR(Math.round(r.taxSaved))}</span>,
+      action: (
+        <HarvestTaskButton investorId={r.investorId} investorName={r.investorName} harvestable={r.harvestable} taxSaved={r.taxSaved} plan={buildPlan(r)} />
+      ),
+    },
+  }));
+  const gainExport = gainsShown.map((r) => ({
+    client: r.investorName,
+    rm: rmName(r.rmId),
+    holdings: r.holdings
+      .slice(0, 3)
+      .map((h) => h.schemeName)
+      .filter(Boolean)
+      .join("; "),
+    ltGain: Math.round(r.longTermGain),
+    used: Math.round(r.realizedLtcgThisFy),
+    harvest: Math.round(r.harvestable),
+    taxSaved: Math.round(r.taxSaved),
+  }));
+
+  const lossRows: WorklistRow[] = lossesShown.map((r) => ({
+    id: r.investorId,
+    sort: { client: r.investorName, rm: rmName(r.rmId), st: r.stLoss, lt: r.ltLoss },
+    cells: {
+      client: (
+        <Link href={`/dashboard/investors/${r.investorId}`} className="font-medium hover:underline">
+          {r.investorName}
+        </Link>
+      ),
+      holdings: (
+        <div className="flex flex-wrap gap-1 max-w-md">
+          {r.holdings.slice(0, 3).map((h, i) => (
+            <span key={i} className="chip bg-destructive/10 text-destructive text-2xs">
+              {h.schemeName} · −{formatINR(Math.round(h.loss))}
+            </span>
+          ))}
+        </div>
+      ),
+      rm: <span className="text-xs text-muted-foreground">{rmName(r.rmId) ?? "—"}</span>,
+      st: <span className="text-destructive">{r.stLoss > 0 ? `−${formatINR(Math.round(r.stLoss))}` : "—"}</span>,
+      lt: <span className="text-destructive">{r.ltLoss > 0 ? `−${formatINR(Math.round(r.ltLoss))}` : "—"}</span>,
+    },
+  }));
+  const lossExport = lossesShown.map((r) => ({
+    client: r.investorName,
+    rm: rmName(r.rmId),
+    holdings: r.holdings
+      .slice(0, 3)
+      .map((h) => h.schemeName)
+      .filter(Boolean)
+      .join("; "),
+    st: Math.round(r.stLoss),
+    lt: Math.round(r.ltLoss),
+  }));
+
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Sprout className="size-6 text-emerald-600" /> Tax-harvesting opportunities</>} />
+      <PageHeaderCard
+        title={<><Sprout className="size-6 text-success" /> Tax-harvesting opportunities</>}
+        actions={<ReportExportButtons rows={gainExport} columns={GAIN_EXPORT} filename="tax-harvesting-gains" />}
+      />
+
+      <WorklistFilterBar reportKey="tax-harvesting" reportTitle="Tax-harvesting opportunities" options={data.options} rmId={data.wl.filters.rmId} branchId={data.wl.filters.branchId} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat icon={Users} label="Clients with an opportunity" value={String(gains.length)} />
-        <Stat icon={IndianRupee} label="Total harvestable gain" value={totalHarvestable > 0 ? formatINR(totalHarvestable) : "—"} tone="emerald" />
-        <Stat icon={PiggyBank} label="Est. tax saved" value={totalTaxSaved > 0 ? formatINR(Math.round(totalTaxSaved)) : "—"} tone="emerald" />
+        <Stat icon={IndianRupee} label="Total harvestable gain" value={totalHarvestable > 0 ? formatINR(totalHarvestable) : "—"} tone="success" />
+        <Stat icon={PiggyBank} label="Est. tax saved" value={totalTaxSaved > 0 ? formatINR(Math.round(totalTaxSaved)) : "—"} tone="success" />
         <Stat
           icon={CalendarClock}
           label="Days to 31 March"
           value={String(daysLeft)}
-          tone={daysLeft <= 45 ? "amber" : undefined}
+          tone={daysLeft <= 45 ? "warning" : undefined}
           sub={daysLeft <= 45 ? "deadline approaching" : fyLabel}
         />
       </div>
 
       {/* ── Gains to harvest ─────────────────────────────────────────────── */}
       <div className="card-surface overflow-hidden">
-        {gains.length === 0 ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">
-            <Sprout className="size-8 mx-auto text-muted-foreground/50" />
-            <div className="mt-2 font-medium">No harvestable long-term gains right now.</div>
-            <p className="mt-2 text-xs max-w-md mx-auto">
-              Opportunities appear once clients hold equity funds for over a year with an unrealised
-              gain. Make sure transactions are imported with AMFI scheme codes so gains can be priced.
-            </p>
-          </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground border-b">
-              <tr>
-                <th className="text-left px-4 py-2 font-medium">Client</th>
-                <th className="text-left py-2 font-medium">Top long-term holdings</th>
-                <th className="text-left py-2 font-medium">RM</th>
-                <th className="text-right py-2 font-medium">LT gain</th>
-                <th className="text-right py-2 font-medium">Used this FY</th>
-                <th className="text-right py-2 font-medium">Harvest now</th>
-                <th className="text-right py-2 font-medium">Tax saved</th>
-                <th className="text-right px-4 py-2 font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {gains.map((r) => (
-                <tr key={r.investorId} className="border-b last:border-0 hover:bg-secondary/40 align-top">
-                  <td className="px-4 py-3">
-                    <Link href={`/dashboard/investors/${r.investorId}`} className="font-medium hover:underline">
-                      {r.investorName}
-                    </Link>
-                  </td>
-                  <td className="py-3">
-                    <div className="flex flex-wrap gap-1 max-w-md">
-                      {r.holdings.slice(0, 3).map((h, i) => (
-                        <span key={i} className="chip bg-secondary text-2xs">
-                          {h.schemeName} · {formatINR(Math.round(h.longTermGain))}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-3 text-xs text-muted-foreground">{r.rmId ? data.rmMap.get(r.rmId) ?? "—" : "—"}</td>
-                  <td className="py-3 text-right tabular-nums">{formatINR(Math.round(r.longTermGain))}</td>
-                  <td className="py-3 text-right tabular-nums text-muted-foreground" title="LTCG already realised this FY — eats into the exemption">
-                    {r.realizedLtcgThisFy > 0 ? formatINR(Math.round(r.realizedLtcgThisFy)) : "—"}
-                  </td>
-                  <td className="py-3 text-right tabular-nums font-semibold text-emerald-700">{formatINR(Math.round(r.harvestable))}</td>
-                  <td className="py-3 text-right tabular-nums font-semibold text-emerald-700">{formatINR(Math.round(r.taxSaved))}</td>
-                  <td className="px-4 py-3 text-right">
-                    <HarvestTaskButton
-                      investorId={r.investorId}
-                      investorName={r.investorName}
-                      harvestable={r.harvestable}
-                      taxSaved={r.taxSaved}
-                      plan={buildPlan(r)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {gains.length > 0 && (
+          <div className="px-4 py-2.5 border-b text-xs text-muted-foreground">{countLabel(gainsShown.length, gains.length, "client")}</div>
         )}
+        <WorklistTable
+          columns={GAIN_COLUMNS}
+          rows={gainRows}
+          empty={
+            <div className="p-12 text-center text-sm text-muted-foreground">
+              <Sprout className="size-8 mx-auto text-muted-foreground/50" />
+              <div className="mt-2 font-medium">No harvestable long-term gains right now.</div>
+              <p className="mt-2 text-xs max-w-md mx-auto">
+                Opportunities appear once clients hold equity funds for over a year with an unrealised
+                gain. Make sure transactions are imported with AMFI scheme codes so gains can be priced.
+              </p>
+            </div>
+          }
+        />
       </div>
 
       {/* ── Loss harvesting ──────────────────────────────────────────────── */}
@@ -150,47 +247,17 @@ export default async function TaxHarvestingPage() {
         <div className="space-y-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h2 className="section-title flex items-center gap-2">
-              <TrendingDown className="size-4 text-rose-600" /> Losses worth booking
+              <TrendingDown className="size-4 text-destructive" /> Losses worth booking
             </h2>
-            <span className="text-xs text-muted-foreground">
-              {losses.length} client{losses.length === 1 ? "" : "s"} · {formatINR(Math.round(totalLoss))} unrealised loss to offset gains
-            </span>
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-xs text-muted-foreground">
+                {countLabel(lossesShown.length, losses.length, "client")} · {formatINR(Math.round(totalLoss))} unrealised loss to offset gains
+              </span>
+              <ReportExportButtons rows={lossExport} columns={LOSS_EXPORT} filename="tax-harvesting-losses" />
+            </div>
           </div>
           <div className="card-surface overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="text-xs text-muted-foreground border-b">
-                <tr>
-                  <th className="text-left px-4 py-2 font-medium">Client</th>
-                  <th className="text-left py-2 font-medium">Losing holdings</th>
-                  <th className="text-left py-2 font-medium">RM</th>
-                  <th className="text-right py-2 font-medium">ST loss</th>
-                  <th className="text-right px-4 py-2 font-medium">LT loss</th>
-                </tr>
-              </thead>
-              <tbody>
-                {losses.map((r) => (
-                  <tr key={r.investorId} className="border-b last:border-0 hover:bg-secondary/40 align-top">
-                    <td className="px-4 py-3">
-                      <Link href={`/dashboard/investors/${r.investorId}`} className="font-medium hover:underline">
-                        {r.investorName}
-                      </Link>
-                    </td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap gap-1 max-w-md">
-                        {r.holdings.slice(0, 3).map((h, i) => (
-                          <span key={i} className="chip bg-rose-50 text-rose-700 text-2xs">
-                            {h.schemeName} · −{formatINR(Math.round(h.loss))}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3 text-xs text-muted-foreground">{r.rmId ? data.rmMap.get(r.rmId) ?? "—" : "—"}</td>
-                    <td className="py-3 text-right tabular-nums text-rose-700">{r.stLoss > 0 ? `−${formatINR(Math.round(r.stLoss))}` : "—"}</td>
-                    <td className="px-4 py-3 text-right tabular-nums text-rose-700">{r.ltLoss > 0 ? `−${formatINR(Math.round(r.ltLoss))}` : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <WorklistTable columns={LOSS_COLUMNS} rows={lossRows} />
           </div>
           <p className="text-2xs text-muted-foreground">
             Booking a loss sets it off against realised capital gains this year (short-term losses offset both
@@ -208,14 +275,14 @@ export default async function TaxHarvestingPage() {
   );
 }
 
-function Stat({ icon: Icon, label, value, tone, sub }: { icon: any; label: string; value: string; tone?: "emerald" | "amber"; sub?: string }) {
+function Stat({ icon: Icon, label, value, tone, sub }: { icon: typeof Users; label: string; value: string; tone?: "success" | "warning"; sub?: string }) {
   return (
     <div className="kpi-card">
       <div className="flex items-center justify-between">
         <span className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">{label}</span>
         <Icon className="size-3.5 text-muted-foreground" />
       </div>
-      <div className={`text-2xl font-bold mt-1 tabular-nums ${tone === "emerald" ? "text-emerald-600" : tone === "amber" ? "text-amber-600" : "text-foreground"}`}>
+      <div className={`text-2xl font-bold mt-1 tabular-nums ${tone === "success" ? "text-success" : tone === "warning" ? "text-warning" : "text-foreground"}`}>
         {value}
       </div>
       {sub && <div className="text-2xs text-muted-foreground mt-0.5">{sub}</div>}

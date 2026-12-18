@@ -10,9 +10,14 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
  *
  * Loaders in lib/reports/bottlenecks.ts, maths in bottlenecks-core.ts. What
  * the viewer sees follows the dashboards' rule: firm, branch, team or own.
+ * The report filters (2026-11-19) only narrow it: Period (India-midnight
+ * bounds; a finished stay counts in the period it ended in), RM = the case's
+ * owner / the task's assignee, Branch = the scope's own branch column. An
+ * old `?w=90` link is redirected to the matching period.
  */
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Hourglass } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
@@ -20,60 +25,154 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { resolveDataAccess } from "@/lib/dashboards/team";
 import { accessLabel } from "@/lib/dashboards/system/access";
 import { humanise } from "@/lib/format";
-import { InlineEmpty } from "@/components/common/EmptyState";
-import { JOURNEYS, loadStays, loadTaskTurnaround, type JourneyKey } from "@/lib/reports/bottlenecks";
-import { formatWait, groupStats, slowestStage, stageStats, stuckLongest, type GroupStat } from "@/lib/reports/bottlenecks-core";
+import { parseReportFilters } from "@/lib/reports/access";
+import { type ReportPeriodKey } from "@/lib/reports/period";
+import { JOURNEYS, STAY_LIMIT, loadStays, loadTaskTurnaround, type JourneyKey } from "@/lib/reports/bottlenecks";
+import { groupStats, slowestStage, stageStats, stuckLongest, type GroupStat } from "@/lib/reports/bottlenecks-core";
+import { StandardReportFilterBar } from "@/components/reports/StandardReportFilterBar";
+import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
+import { ReportSection } from "@/components/reports/period-pages/ui";
+import { peopleOptions } from "@/components/reports/period-pages/people";
+import { filterBarPeriod, filterParams, legacyPeriodRedirect, periodInstants } from "@/components/reports/period-pages/period";
 import { sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
-const WINDOWS: Record<string, { label: string; days: number }> = {
-  "30": { label: "30 days", days: 30 },
-  "90": { label: "90 days", days: 90 },
-  "180": { label: "6 months", days: 180 },
-  "365": { label: "12 months", days: 365 },
-};
 const BASE = "/dashboard/reports/bottlenecks";
+/** The window the page always opened on. */
+const DEFAULT_PERIOD: ReportPeriodKey = "last_90";
 
-type SP = { w?: string; j?: string; stage?: string };
+type SP = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-function href(sp: SP, patch: Partial<SP>) {
-  const next = { ...sp, ...patch };
-  const q = new URLSearchParams();
-  if (next.w && next.w !== "90") q.set("w", next.w);
-  if (next.j && next.j !== "leads") q.set("j", next.j);
-  if (next.stage) q.set("stage", next.stage);
+/** Days as a sortable number: two decimals under a day (hours matter there), one above. */
+const days = (d: number | null) => (d == null ? null : d < 1 ? Math.round(d * 100) / 100 : Math.round(d * 10) / 10);
+
+/** This page with the report filters kept, plus journey / stage. */
+function href(sp: SP, patch: { j?: string; stage?: string | null }) {
+  const q = filterParams(sp);
+  const j = patch.j ?? one(sp.j);
+  if (j && j !== "leads") q.set("j", j);
+  const stage = patch.stage === undefined ? one(sp.stage) : patch.stage;
+  if (stage) q.set("stage", stage);
   const s = q.toString();
   return s ? `${BASE}?${s}` : BASE;
 }
 
+const STAGE_COLS: ReportColumn[] = [
+  { key: "name", label: "Stage", link: { base: BASE, idKey: "__pick" } },
+  { key: "done", label: "Passed through", format: "number" },
+  { key: "median", label: "Typical wait (days)", format: "number" },
+  { key: "p90", label: "Slowest 10% over (days)", format: "number" },
+  { key: "sla", label: "SLA (days)", format: "number" },
+  { key: "overSla", label: "Over SLA", format: "number" },
+  { key: "open", label: "In it now", format: "number" },
+  { key: "oldest", label: "Waiting longest (days)", format: "number" },
+];
+const GROUP_COLS = (label: string): ReportColumn[] => [
+  { key: "name", label },
+  { key: "done", label: "Passed", format: "number" },
+  { key: "median", label: "Typical wait (days)", format: "number" },
+  { key: "open", label: "In it now", format: "number" },
+  { key: "oldest", label: "Longest (days)", format: "number" },
+];
+const TASK_COLS: ReportColumn[] = [
+  { key: "type", label: "Task type" },
+  { key: "done", label: "Finished", format: "number" },
+  { key: "median", label: "Typical time (days)", format: "number" },
+  { key: "p90", label: "Slowest 10% over (days)", format: "number" },
+  { key: "latePct", label: "Finished late", format: "pct" },
+  { key: "open", label: "Open now", format: "number" },
+  { key: "overdue", label: "Overdue now", format: "number" },
+];
+const plain = (cols: ReportColumn[]) => cols.map((c) => ({ key: c.key, label: c.label }));
+
 export default async function BottlenecksPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
+  const legacy = legacyPeriodRedirect(BASE, sp, "w", DEFAULT_PERIOD);
+  if (legacy) redirect(legacy);
+
   const session = await requireSession();
   await assertActiveLicense(session.tenantId, session.roles);
 
-  const wKey = sp.w && WINDOWS[sp.w] ? sp.w : "90";
-  const journey: JourneyKey = sp.j === "opportunities" ? "opportunities" : "leads";
+  const journey: JourneyKey = one(sp.j) === "opportunities" ? "opportunities" : "leads";
+  const filters = parseReportFilters(sp, DEFAULT_PERIOD);
+  const { period } = filters;
+  const bounds = periodInstants(period);
   const now = new Date();
-  const from = new Date(now.getTime() - WINDOWS[wKey].days * 86_400_000);
+  const from = bounds.from;
+  // The stage maths counts a stay that ended in [from, to); "now" for open stays.
+  const to = bounds.to && bounds.to < now ? bounds.to : null;
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const access = await resolveDataAccess(tx, session);
     const branchName = access.kind === "branch"
       ? ((await tx.execute(sql`SELECT name FROM branches WHERE id = ${access.branchId}::uuid AND tenant_id = ${session.tenantId}::uuid`)).rows[0] as { name: string } | undefined)?.name
       : null;
-    const stays = await loadStays(tx, session.tenantId, access, journey, from);
-    const tasks = await loadTaskTurnaround(tx, session.tenantId, access, from);
-    return { access, branchName, stays, tasks };
+    // Someone who sees only their own work has nobody to narrow to.
+    const offerPeople = access.kind !== "self";
+    const narrow = offerPeople ? { to, rmId: filters.rmId, branchId: filters.branchId } : { to };
+    const stays = await loadStays(tx, session.tenantId, access, journey, from, narrow);
+    const tasks = await loadTaskTurnaround(tx, session.tenantId, access, from, narrow);
+    const options = offerPeople
+      ? await peopleOptions(tx, access.kind === "branch" ? { branchId: access.branchId } : access.kind === "team" ? { userIds: access.memberIds } : {})
+      : { people: [], branches: [] };
+    return { access, branchName, stays, tasks, offerPeople, options };
   });
 
   const stages = stageStats(data.stays, from, now);
-  const picked = stages.find((s) => s.key === sp.stage) ?? slowestStage(stages);
+  const stageKey = one(sp.stage);
+  const picked = stages.find((s) => s.key === stageKey) ?? slowestStage(stages);
   const inStage = picked ? data.stays.filter((s) => s.stageKey === picked.key) : [];
   const byBranch = groupStats(inStage, "branch", from, now);
   const byPerson = groupStats(inStage, "person", from, now);
   const stuck = stuckLongest(data.stays, now);
   const slowest = slowestStage(stages);
+  const capped = data.stays.length >= STAY_LIMIT;
+
+  const stageRows = stages.map((s) => ({
+    __pick: href(sp, { stage: s.key }).slice(BASE.length) || "",
+    name: `${s.name}${slowest?.key === s.key ? " · slowest" : ""}${picked?.key === s.key ? " · shown below" : ""}`,
+    done: s.done || null,
+    median: days(s.medianDays),
+    p90: days(s.p90Days),
+    sla: s.slaDays,
+    overSla: s.slaDays == null ? null : s.overSla,
+    open: s.open || null,
+    oldest: days(s.oldestOpenDays),
+  }));
+  const groupRows = (rows: GroupStat[]) =>
+    rows.map((g) => ({ name: g.name, done: g.done || null, median: days(g.medianDays), open: g.open || null, oldest: days(g.oldestOpenDays) }));
+  const journeyBase = JOURNEYS[journey].href("");
+  const stuckCols: ReportColumn[] = [
+    { key: "case", label: "Case", link: { base: journeyBase, idKey: "__id" } },
+    { key: "stage", label: "Stage" },
+    { key: "owner", label: "Owner" },
+    { key: "branch", label: "Branch" },
+    { key: "sla", label: "SLA (days)", format: "number" },
+    { key: "waiting", label: "Waiting (days)", format: "number" },
+  ];
+  const stuckRows = stuck.map((s) => ({
+    __id: s.subjectId,
+    case: s.subjectName ?? "—",
+    stage: s.stageName,
+    owner: s.personName ?? "Unassigned",
+    branch: s.branchName ?? "—",
+    sla: s.slaDays,
+    waiting: days(s.waitingDays),
+  }));
+  const taskRows = data.tasks.map((t) => ({
+    type: humanise(t.type),
+    done: t.done || null,
+    median: days(t.medianDays),
+    p90: days(t.p90Days),
+    latePct: t.withDue ? Math.round((t.late / t.withDue) * 100) : null,
+    open: t.open || null,
+    overdue: t.overdue || null,
+  }));
+  const pickedName = picked?.name ?? "";
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -81,184 +180,80 @@ export default async function BottlenecksPage({ searchParams }: { searchParams: 
         title={<><Hourglass className="size-6 text-muted-foreground" /> Bottlenecks</>}
         breadcrumb={[{ label: "Reports", href: "/dashboard/reports" }, { label: "Bottlenecks" }]}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <nav className="dash-seg" aria-label="Journey">
-              {(Object.keys(JOURNEYS) as JourneyKey[]).map((k) => (
-                <Link key={k} href={href(sp, { j: k, stage: undefined })} aria-current={k === journey ? "page" : undefined}>
-                  {JOURNEYS[k].label}
-                </Link>
-              ))}
-            </nav>
-            <nav className="dash-seg" aria-label="Period">
-              {Object.entries(WINDOWS).map(([k, w]) => (
-                <Link key={k} href={href(sp, { w: k })} aria-current={k === wKey ? "page" : undefined}>{w.label}</Link>
-              ))}
-            </nav>
-          </div>
+          <nav className="dash-seg" aria-label="Journey">
+            {(Object.keys(JOURNEYS) as JourneyKey[]).map((k) => (
+              <Link key={k} href={href(sp, { j: k, stage: null })} aria-current={k === journey ? "page" : undefined}>
+                {JOURNEYS[k].label}
+              </Link>
+            ))}
+          </nav>
         }
       />
-      <p className="text-sm text-muted-foreground">Showing: {accessLabel(data.access, data.branchName)}</p>
 
-      <Section title={`${JOURNEYS[journey].label} — time in each stage`}>
-        {stages.length === 0 ? (
-          <InlineEmpty message="No stage history in this period." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="text-left">Stage</th>
-                  <th className="text-right">Passed through</th>
-                  <th className="text-right">Typical wait</th>
-                  <th className="text-right">Slowest 10% wait over</th>
-                  <th className="text-right">Over SLA</th>
-                  <th className="text-right">In it now</th>
-                  <th className="text-right">Waiting longest</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stages.map((s) => {
-                  const slow = slowest?.key === s.key;
-                  const breached = s.slaDays != null && s.medianDays != null && s.medianDays > s.slaDays;
-                  return (
-                    <tr key={s.key} className={picked?.key === s.key ? "bg-secondary/70" : undefined}>
-                      <td>
-                        <Link href={href(sp, { stage: s.key })} className="font-medium hover:underline">{s.name}</Link>
-                        {slow && <span className="ml-2 chip text-2xs">Slowest</span>}
-                      </td>
-                      <td className="text-right tabular-nums">{s.done || "—"}</td>
-                      <td className={`text-right tabular-nums ${breached ? "text-warning font-medium" : ""}`}>{formatWait(s.medianDays)}</td>
-                      <td className="text-right tabular-nums">{formatWait(s.p90Days)}</td>
-                      <td className="text-right tabular-nums">
-                        {s.slaDays == null ? <span className="text-muted-foreground">No SLA</span> : s.overSla ? `${s.overSla} of ${s.done}` : "—"}
-                      </td>
-                      <td className="text-right tabular-nums">{s.open || "—"}</td>
-                      <td className="text-right tabular-nums">{formatWait(s.oldestOpenDays)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+      <StandardReportFilterBar
+        reportKey="bottlenecks"
+        reportTitle="Bottlenecks"
+        savable={false}
+        period={filterBarPeriod(period, DEFAULT_PERIOD)}
+        rm={data.offerPeople ? filters.rmId : undefined}
+        branch={data.offerPeople ? filters.branchId : undefined}
+        people={data.options.people}
+        branches={data.options.branches}
+      />
+      <p className="text-sm text-muted-foreground">
+        Showing: {accessLabel(data.access, data.branchName)}
+        {capped && ` · the first ${STAY_LIMIT.toLocaleString("en-IN")} stage stays only — narrow the period to see all`}
+      </p>
+
+      <ReportSection
+        title={`${JOURNEYS[journey].label} — time in each stage`}
+        action={stageRows.length > 0 && <ReportExportButtons rows={stageRows} columns={plain(STAGE_COLS)} filename={`bottlenecks-${journey}-stages`} />}
+      >
+        <div className="space-y-4">
+          <ReportRowsChart
+            rows={stageRows}
+            x="name"
+            series={[
+              { key: "median", label: "Typical wait (days)" },
+              { key: "p90", label: "Slowest 10% (days)" },
+            ]}
+          />
+          <ReportTable columns={STAGE_COLS} rows={stageRows} emptyTitle="No stage history in this period" />
+        </div>
+      </ReportSection>
 
       {picked && (
         <div className="grid gap-6 lg:grid-cols-2">
-          {byBranch.length > 1 && <GroupTable title={`${picked.name} — by branch`} rows={byBranch} label="Branch" />}
-          <GroupTable title={`${picked.name} — by person`} rows={byPerson} label="Person" />
+          {byBranch.length > 1 && (
+            <ReportSection
+              title={`${pickedName} — by branch`}
+              action={<ReportExportButtons print={false} rows={groupRows(byBranch)} columns={plain(GROUP_COLS("Branch"))} filename={`bottlenecks-${picked.key}-by-branch`} />}
+            >
+              <ReportTable columns={GROUP_COLS("Branch")} rows={groupRows(byBranch)} emptyTitle="Nothing in this stage in this period" />
+            </ReportSection>
+          )}
+          <ReportSection
+            title={`${pickedName} — by person`}
+            action={byPerson.length > 0 && <ReportExportButtons print={false} rows={groupRows(byPerson)} columns={plain(GROUP_COLS("Person"))} filename={`bottlenecks-${picked.key}-by-person`} />}
+          >
+            <ReportTable columns={GROUP_COLS("Person")} rows={groupRows(byPerson)} emptyTitle="Nothing in this stage in this period" />
+          </ReportSection>
         </div>
       )}
 
-      <Section title="Stuck longest">
-        {stuck.length === 0 ? (
-          <InlineEmpty message="Nothing is waiting in a stage right now." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="text-left">Case</th>
-                  <th className="text-left">Stage</th>
-                  <th className="text-left">Owner</th>
-                  <th className="text-left">Branch</th>
-                  <th className="text-right">Waiting</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stuck.map((s) => (
-                  <tr key={`${s.subjectId}:${s.stageKey}`}>
-                    <td><Link href={JOURNEYS[journey].href(s.subjectId)} className="hover:underline">{s.subjectName ?? "—"}</Link></td>
-                    <td>{s.stageName}</td>
-                    <td>{s.personName ?? "Unassigned"}</td>
-                    <td>{s.branchName ?? "—"}</td>
-                    <td className={`text-right tabular-nums ${s.slaDays != null && s.waitingDays > s.slaDays ? "text-destructive font-medium" : ""}`}>{formatWait(s.waitingDays)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+      <ReportSection
+        title="Top 15 stuck longest"
+        action={stuckRows.length > 0 && <ReportExportButtons print={false} rows={stuckRows} columns={plain(stuckCols)} filename={`bottlenecks-${journey}-stuck`} />}
+      >
+        <ReportTable columns={stuckCols} rows={stuckRows} emptyTitle="Nothing is waiting in a stage right now" emptyDescription="" />
+      </ReportSection>
 
-      <Section title="Tasks — time to finish by type">
-        {data.tasks.length === 0 ? (
-          <InlineEmpty message="No tasks in this period." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="text-left">Task type</th>
-                  <th className="text-right">Finished</th>
-                  <th className="text-right">Typical time</th>
-                  <th className="text-right">Slowest 10% over</th>
-                  <th className="text-right">Finished late</th>
-                  <th className="text-right">Open now</th>
-                  <th className="text-right">Overdue now</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.tasks.map((t) => (
-                  <tr key={t.type}>
-                    <td>{humanise(t.type)}</td>
-                    <td className="text-right tabular-nums">{t.done || "—"}</td>
-                    <td className="text-right tabular-nums">{formatWait(t.medianDays)}</td>
-                    <td className="text-right tabular-nums">{formatWait(t.p90Days)}</td>
-                    <td className="text-right tabular-nums">{t.withDue ? `${Math.round((t.late / t.withDue) * 100)}%` : "—"}</td>
-                    <td className="text-right tabular-nums">{t.open || "—"}</td>
-                    <td className={`text-right tabular-nums ${t.overdue ? "text-destructive font-medium" : ""}`}>{t.overdue || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
-    </div>
-  );
-}
-
-function GroupTable({ title, rows, label }: { title: string; rows: GroupStat[]; label: string }) {
-  return (
-    <Section title={title}>
-      {rows.length === 0 ? (
-        <InlineEmpty message="Nothing in this stage in this period." />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className="text-left">{label}</th>
-                <th className="text-right">Passed</th>
-                <th className="text-right">Typical wait</th>
-                <th className="text-right">In it now</th>
-                <th className="text-right">Longest</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((g) => (
-                <tr key={g.id ?? "none"}>
-                  <td>{g.name}</td>
-                  <td className="text-right tabular-nums">{g.done || "—"}</td>
-                  <td className="text-right tabular-nums">{formatWait(g.medianDays)}</td>
-                  <td className="text-right tabular-nums">{g.open || "—"}</td>
-                  <td className="text-right tabular-nums">{formatWait(g.oldestOpenDays)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Section>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="card-surface p-5">
-      <h2 className="section-title">{title}</h2>
-      <div className="mt-3">{children}</div>
+      <ReportSection
+        title="Tasks — time to finish by type"
+        action={taskRows.length > 0 && <ReportExportButtons print={false} rows={taskRows} columns={plain(TASK_COLS)} filename="bottlenecks-tasks" />}
+      >
+        <ReportTable columns={TASK_COLS} rows={taskRows} emptyTitle="No tasks in this period" />
+      </ReportSection>
     </div>
   );
 }

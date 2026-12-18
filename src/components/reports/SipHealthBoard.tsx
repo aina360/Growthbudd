@@ -3,37 +3,23 @@
 /** SIP Health pack + EFFORTS snapshot — Live SIP, Net SIP, Maturing, Bounced. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
-import type { SipHealth } from "@/lib/finance/sip-health";
-import { formatDate } from "@/lib/format";
 import { TableSkeleton } from "@/components/common/Skeleton";
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
+import type { SipHealth } from "@/lib/finance/sip-health";
+import { defaultBoardMonth, monthLabel } from "@/lib/reports/board/periods";
+import { flattenSipHealth } from "@/lib/reports/board/flatten";
+
+type Payload = SipHealth & { branches?: { id: string; name: string }[]; branchId?: string | null };
 
 const money = (n: number) => "₹ " + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
-
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-function recentMonths(count = 24) {
-  const out: { value: string; label: string }[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = 0; i < count; i++) {
-    out.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: formatDate(d, "monthYear") });
-    d.setMonth(d.getMonth() - 1);
-  }
-  return out;
-}
 
 function Card({ title, value, sub, tone }: { title: string; value: string; sub?: string; tone?: "good" | "bad" }) {
   return (
     <div className="rounded-xl border border-border p-4">
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{title}</div>
-      <div className={`text-xl font-bold mt-1 tabular-nums ${tone === "good" ? "text-emerald-600" : tone === "bad" ? "text-rose-600" : ""}`}>{value}</div>
+      <div className={`text-xl font-bold mt-1 tabular-nums ${tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : ""}`}>{value}</div>
       {sub && <div className="text-xs text-muted-foreground mt-0.5">{sub}</div>}
     </div>
   );
@@ -41,16 +27,18 @@ function Card({ title, value, sub, tone }: { title: string; value: string; sub?:
 
 export function SipHealthBoard() {
   const toast = useToast();
-  const months = useMemo(() => recentMonths(), []);
-  const [period, setPeriod] = useState(defaultPeriod());
-  const [data, setData] = useState<SipHealth | null>(null);
+  const [period, setPeriod] = useState(() => defaultBoardMonth());
+  const [branch, setBranch] = useState("");
+  const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(
-    async (p: string) => {
+    async (p: string, b: string) => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/reports/sip-health?period=${p}`, { cache: "no-store" });
+        const qs = new URLSearchParams({ period: p });
+        if (b) qs.set("branch", b);
+        const res = await fetch(`/api/reports/sip-health?${qs}`, { cache: "no-store" });
         if (!res.ok) throw new Error();
         setData(await res.json());
       } catch {
@@ -63,34 +51,36 @@ export function SipHealthBoard() {
   );
 
   useEffect(() => {
-    load(period);
-  }, [period, load]);
+    load(period, branch);
+  }, [period, branch, load]);
+
+  const flat = useMemo(() => (data ? flattenSipHealth(data) : null), [data]);
+  const branchName = data?.branches?.find((b) => b.id === data.branchId)?.name;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Month</span>
-          <SelectField className="w-44" value={period} onChange={(e) => setPeriod(e.target.value)}>
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="month"
+        value={period}
+        onChange={setPeriod}
+        branch={{ value: branch, onChange: setBranch, options: data?.branches ?? [], allLabel: "All branches" }}
+        busy={loading && !!data}
+        exportSpec={flat ? { ...flat, filename: `sip-health-${branchName ?? "all"}-${period}` } : null}
+      />
 
-      {loading || !data ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
-      ) : (
+      {loading && !data ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
+      ) : !data ? null : (
         <div className="space-y-6">
           <div>
-            <h2 className="text-sm font-semibold mb-2">SIP Health</h2>
+            <h2 className="text-sm font-semibold mb-2 flex items-center gap-1">
+              SIP Health — {monthLabel(data.period)}
+              {branchName ? ` · ${branchName}` : ""}
+              <InfoTip>
+                Live SIP from the client book; Fresh/Stopped from Business Entries (SIP / SIP-Stop); Maturing from SIP
+                end-dates; Bounced from SIP transactions. Efforts are actuals booked this month.
+              </InfoTip>
+            </h2>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               <Card title="Live SIP (book)" value={money(data.liveSip.amount)} sub={`${data.liveSip.count} SIPs`} />
               <Card title="Fresh SIP (this month)" value={money(data.fresh.amount)} sub={`New ${money(data.freshNew)} · Existing ${money(data.freshExisting)}`} tone="good" />
@@ -111,11 +101,6 @@ export function SipHealthBoard() {
           </div>
         </div>
       )}
-
-      <p className="text-xs text-muted-foreground print:hidden">
-        Live SIP from the client book; Fresh/Stopped from Business Entries (SIP / SIP-Stop); Maturing from SIP
-        end-dates; Bounced from SIP transactions. Efforts are actuals booked this month.
-      </p>
     </div>
   );
 }

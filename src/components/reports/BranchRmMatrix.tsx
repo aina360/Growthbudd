@@ -8,45 +8,28 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
+import { EmptyState } from "@/components/common/EmptyState";
+import { TableSkeleton } from "@/components/common/Skeleton";
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
 import { RM_MATRIX, type RmMatrixKey } from "@/lib/business/rm-matrix-config";
 import type { RmMatrix, MatrixRow } from "@/lib/business/rm-matrix";
-import { formatDate } from "@/lib/format";
-import { TableSkeleton } from "@/components/common/Skeleton";
+import { defaultBoardMonth } from "@/lib/reports/board/periods";
+import { flattenRmMatrix } from "@/lib/reports/board/flatten";
 
 const fmt = (n: number): string =>
   n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function recentMonths(count = 24): { value: string; label: string }[] {
-  const out: { value: string; label: string }[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = 0; i < count; i++) {
-    const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    out.push({ value, label: formatDate(d, "monthYear") });
-    d.setMonth(d.getMonth() - 1);
-  }
-  return out;
-}
-
 export function BranchRmMatrix({ kind }: { kind: RmMatrixKey }) {
   const meta = RM_MATRIX[kind];
   const toast = useToast();
-  const months = useMemo(() => recentMonths(), []);
-  const [period, setPeriod] = useState<string>(defaultPeriod());
+  const [period, setPeriod] = useState<string>(() => defaultBoardMonth());
   const [branchId, setBranchId] = useState<string>("");
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   const [matrix, setMatrix] = useState<RmMatrix | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(
     async (p: string, b: string) => {
@@ -64,6 +47,7 @@ export function BranchRmMatrix({ kind }: { kind: RmMatrixKey }) {
         toast.error("Could not load this report.", "Load failed");
       } finally {
         setLoading(false);
+        setLoaded(true);
       }
     },
     [kind, toast]
@@ -75,6 +59,7 @@ export function BranchRmMatrix({ kind }: { kind: RmMatrixKey }) {
   }, [period, branchId, kind]);
 
   const net = (v: number[]): number => (v[0] ?? 0) - (v[1] ?? 0);
+  const flat = useMemo(() => (matrix ? flattenRmMatrix(matrix) : null), [matrix]);
 
   const renderValueCells = (row: MatrixRow) => (
     <>
@@ -84,7 +69,7 @@ export function BranchRmMatrix({ kind }: { kind: RmMatrixKey }) {
         </Td>
       ))}
       {meta.hasNet && (
-        <Td className={`text-right tabular-nums ${net(row.values) < 0 ? "text-rose-600" : ""}`}>
+        <Td className={`text-right tabular-nums ${net(row.values) < 0 ? "text-destructive" : ""}`}>
           {fmt(net(row.values))}
         </Td>
       )}
@@ -93,32 +78,14 @@ export function BranchRmMatrix({ kind }: { kind: RmMatrixKey }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Branch</span>
-          <SelectField className="w-52" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Month</span>
-          <SelectField className="w-44" value={period} onChange={(e) => setPeriod(e.target.value)}>
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="month"
+        value={period}
+        onChange={setPeriod}
+        branch={{ value: branchId, onChange: setBranchId, options: branches }}
+        busy={loading && loaded}
+        exportSpec={flat && matrix ? { ...flat, filename: `${meta.slug}-${matrix.branchName}-${period}` } : null}
+      />
 
       <div className="text-center hidden print:block">
         <h2 className="text-lg font-bold">
@@ -126,55 +93,59 @@ export function BranchRmMatrix({ kind }: { kind: RmMatrixKey }) {
         </h2>
       </div>
 
-      {loading ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !loaded ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
       ) : !matrix ? (
-        <div className="text-sm text-muted-foreground py-10 text-center">No branches found.</div>
+        <EmptyState title="No branches found" description="Add a branch under Settings to use this report." />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-brand-cyan-light/40 text-left">
-                <Th className="w-12 text-center">Sr.</Th>
-                <Th>Name</Th>
-                {meta.columns.map((c) => (
-                  <Th key={c.key} className="text-right">
-                    {c.label}
-                  </Th>
-                ))}
-                {meta.hasNet && <Th className="text-right">Net</Th>}
-              </tr>
-            </thead>
-            <tbody>
-              {matrix.rows.map((r, i) => (
-                <tr key={r.rmId ?? i} className="border-t border-border">
-                  <Td className="text-center text-muted-foreground">{i + 1}</Td>
-                  <Td className="font-medium">{r.name}</Td>
-                  {renderValueCells(r)}
+        <>
+          <div className="flex items-center gap-1 text-sm font-semibold print:hidden">
+            {matrix.title} — As On {matrix.asOnLabel}
+            <InfoTip>
+              Computed live from {meta.source === "insurance" ? "the Insurance module (annual premium)" : "Business Entries"}.
+              Each RM in the branch is a row; &ldquo;Outside to our&rdquo; is the branch business not booked by a branch RM.
+              {kind === "sip" && " SIP Stop is captured via the “SIP Stop” transaction type on a business entry."}
+            </InfoTip>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-brand-cyan-light/40 text-left">
+                  <Th className="w-12 text-center">Sr.</Th>
+                  <Th>Name</Th>
+                  {meta.columns.map((c) => (
+                    <Th key={c.key} className="text-right">
+                      {c.label}
+                    </Th>
+                  ))}
+                  {meta.hasNet && <Th className="text-right">Net</Th>}
                 </tr>
-              ))}
+              </thead>
+              <tbody>
+                {matrix.rows.map((r, i) => (
+                  <tr key={r.rmId ?? i} className="border-t border-border">
+                    <Td className="text-center text-muted-foreground">{i + 1}</Td>
+                    <Td className="font-medium">{r.name}</Td>
+                    {renderValueCells(r)}
+                  </tr>
+                ))}
 
-              <tr className="border-t border-border bg-amber-50/30">
-                <Td className="text-center text-muted-foreground">{matrix.rows.length + 1}</Td>
-                <Td>{matrix.outside.name}</Td>
-                {renderValueCells(matrix.outside)}
-              </tr>
+                <tr className="border-t border-border bg-secondary/60">
+                  <Td className="text-center text-muted-foreground">{matrix.rows.length + 1}</Td>
+                  <Td>{matrix.outside.name}</Td>
+                  {renderValueCells(matrix.outside)}
+                </tr>
 
-              <tr className="border-t-2 border-border bg-brand-cyan-light/60 font-semibold">
-                <Td />
-                <Td>{matrix.total.name}</Td>
-                {renderValueCells(matrix.total)}
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                <tr className="border-t-2 border-border bg-brand-cyan-light/60 font-semibold">
+                  <Td />
+                  <Td>{matrix.total.name}</Td>
+                  {renderValueCells(matrix.total)}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-
-      <p className="text-xs text-muted-foreground print:hidden">
-        Computed live from {meta.source === "insurance" ? "the Insurance module (annual premium)" : "Business Entries"}.
-        Each RM in the branch is a row; “Outside to our” is the branch business not booked by a branch RM.
-        {kind === "sip" && " SIP Stop is captured via the “SIP Stop” transaction type on a business entry."}
-      </p>
     </div>
   );
 }

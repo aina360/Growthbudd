@@ -9,6 +9,7 @@
 
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { entryInBranch } from "@/lib/reports/board/sql";
 
 const ASSET_LABEL: Record<string, string> = {
   equity: "Equity",
@@ -43,10 +44,20 @@ function periodRange(period: string): { start: string; end: string } {
   return { start, end };
 }
 
-export async function loadNetSalesMatrix(tx: Tx, productType: string, period: string): Promise<NetSalesMatrix> {
+/**
+ * `branchId` narrows to one branch's business — the client's branch, else the
+ * booking RM's (lib/reports/board/sql.ts `entryInBranch`).
+ */
+export async function loadNetSalesMatrix(
+  tx: Tx,
+  productType: string,
+  period: string,
+  opts: { branchId?: string | null } = {}
+): Promise<NetSalesMatrix> {
   const { start, end } = periodRange(period);
   const all = productType === "__all__";
   const productCond = all ? sql`` : sql`AND be.product_type = ${productType}`;
+  const branchCond = opts.branchId ? sql`AND ${entryInBranch(opts.branchId)}` : sql``;
 
   // One row per (platform, asset class) so each platform can be broken down.
   const res = await tx.execute(sql`
@@ -59,6 +70,7 @@ export async function loadNetSalesMatrix(tx: Tx, productType: string, period: st
     WHERE be.status IN ('confirmed','emailed')
       AND be.business_date >= ${start} AND be.business_date < ${end}
       ${productCond}
+      ${branchCond}
     GROUP BY COALESCE(NULLIF(be.platform, ''), '(Unspecified)'), COALESCE(bel.asset_class, 'other')
   `);
 

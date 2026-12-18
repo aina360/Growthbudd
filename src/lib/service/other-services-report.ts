@@ -10,6 +10,8 @@
 import { asc, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { branches } from "@/db/schema";
+import { monthBounds } from "@/lib/reports/board/periods";
+import { tsInIndiaDays } from "@/lib/reports/board/sql";
 
 type RowDef = { label: string; types: string[] };
 
@@ -38,24 +40,30 @@ export type OtherServicesReport = {
   rows: { label: string; counts: number[] }[];
 };
 
-function periodRange(period: string): { start: string; end: string } {
-  const [y, m] = period.split("-").map(Number);
-  const start = `${y}-${String(m).padStart(2, "0")}-01`;
-  const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-  return { start, end };
-}
+/**
+ * `branchId` keeps that one branch's column (how a branch-locked head is kept
+ * to their branch, and the board's Branch picker).
+ */
+export async function loadOtherServicesReport(
+  tx: Tx,
+  period: string,
+  opts: { branchId?: string | null } = {}
+): Promise<OtherServicesReport> {
+  const { start, end } = monthBounds(period);
 
-export async function loadOtherServicesReport(tx: Tx, period: string): Promise<OtherServicesReport> {
-  const { start, end } = periodRange(period);
+  const branchList = (
+    await tx.select({ id: branches.id, name: branches.name }).from(branches).orderBy(asc(branches.name))
+  ).filter((b) => !opts.branchId || b.id === opts.branchId);
 
-  const branchList = await tx.select({ id: branches.id, name: branches.name }).from(branches).orderBy(asc(branches.name));
-
-  // count by (type, branch) via the client's branch.
+  // count by (type, branch) via the client's branch — logged in the month, India time.
+  const createdInMonth = tsInIndiaDays(sql.raw("sr.created_at"), start, end);
+  const branchCond = opts.branchId ? sql`AND i.branch_id = ${opts.branchId}` : sql``;
   const res = await tx.execute(sql`
     SELECT sr.type AS type, i.branch_id AS branch_id, COUNT(*)::int AS cnt
       FROM service_requests sr
       LEFT JOIN investors i ON i.id = sr.investor_id
-     WHERE sr.created_at >= ${start} AND sr.created_at < ${end}
+     WHERE ${createdInMonth}
+       ${branchCond}
      GROUP BY sr.type, i.branch_id
   `);
 
