@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Share2, Pencil, X, Loader2, Save, UserPlus, ExternalLink } from "lucide-react";
 import { ReferralsField } from "./ReferralsField";
+import { addReferralLeads, type ReferralDraft } from "./referral-leads";
 import type { Referral } from "@/lib/investors/referral";
 import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
@@ -52,12 +53,15 @@ const LOST_STAGES = new Set(["lost", "not_interested", "not_qualified"]);
 
 export function ReferralSection({
   investorId,
+  referrer,
   referrals,
-  referredLeads = [],
+  referredLeads: allReferredLeads = [],
   canEdit = true,
   details,
 }: {
   investorId: string;
+  /** This client, for a referral added as a new lead: it names them as referrer and goes to their RM. */
+  referrer?: { name: string; rmId: string | null };
   referrals: Referral[];
   /** Leads referred by this client — shown read-only alongside the manual list. */
   referredLeads?: ReferredLead[];
@@ -70,6 +74,10 @@ export function ReferralSection({
 }) {
   const detailed = details !== undefined;
   const seed: Referral[] = referrals && referrals.length ? referrals : [];
+  // A lead added from a referral names this client as referrer AND sits in the
+  // list below; show it once, in the list, where its relation and note are.
+  const listed = new Set(seed.map((r) => r.refId).filter(Boolean));
+  const referredLeads = allReferredLeads.filter((l) => !listed.has(l.id));
   const converted = referredLeads.filter((l) => l.convertedInvestorId && !l.direct);
   const total = seed.length + referredLeads.length;
 
@@ -77,7 +85,7 @@ export function ReferralSection({
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Referral[]>(seed);
+  const [draft, setDraft] = useState<ReferralDraft[]>(seed);
 
   function startEdit() {
     setDraft(seed.length ? seed : [{ name: "" }]);
@@ -87,7 +95,12 @@ export function ReferralSection({
   async function save() {
     setBusy(true);
     try {
-      const cleaned = draft
+      // People marked "Add as a new lead" become leads first, so the referral links to them.
+      const made = draft.some((d) => d.addAsLead)
+        ? await addReferralLeads(draft, { id: investorId, name: referrer?.name ?? "", rmId: referrer?.rmId ?? null })
+        : null;
+      if (made?.failed.length) toast.error(`Not added as a lead — ${made.failed.join("; ")}`, "Referrals");
+      const cleaned = (made ? made.referrals : draft)
         .map((n) => ({
           ...n,
           name: (n.name || "").trim(),
@@ -107,7 +120,11 @@ export function ReferralSection({
         toast.error(j.error ?? `Save failed (${res.status})`, "Referrals");
         return;
       }
-      toast.success("Referrals updated");
+      const leadNote = made?.added.length
+        ? ` · ${made.added.length === 1 ? `${made.added[0]} added as a lead` : `${made.added.length} new leads added`}`
+        : "";
+      const linkNote = made?.linked.length ? ` · ${made.linked.join(", ")} already in the CRM, linked` : "";
+      toast.success(`Referrals updated${leadNote}${linkNote}`);
       setOpen(false);
       router.refresh();
     } catch (e: any) {

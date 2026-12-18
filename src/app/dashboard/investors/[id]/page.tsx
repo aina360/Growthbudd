@@ -1543,6 +1543,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         <div className="flex flex-col gap-6">
           <ReferralSection
             investorId={inv.id}
+            referrer={{ name: inv.name, rmId: inv.rmId ?? null }}
             referrals={((inv.referrals as any[]) ?? []) as any}
             referredLeads={data.referredLeads}
             details={referralDetails ? data.people : undefined}
