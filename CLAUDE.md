@@ -2363,6 +2363,36 @@ names it had typed). Code `lib/business/dropdowns.ts` (pure) and `dropdowns-serv
 
 ---
 
+## Data Clean-up (2026-12-18, migration 0375)
+
+`/dashboard/data-cleanup` (owner; sidebar Data & Admin) — three tabs. Code:
+`src/lib/data-cleanup/` (rules · scan · lead-duplicates · whatsapp · access),
+APIs under `/api/data-cleanup/`.
+
+- **Fix details**: `rules.ts` is pure and tested. Emails lower-cased, domain
+  typos fixed (gmial → gmail); Indian mobiles written as ten digits (a clean
+  `+91XXXXXXXXXX` is left alone); ALL-CAPS / all-lower PERSON names re-cased
+  (companies, HUF, initials untouched); city spellings and state names
+  normalised. Placeholders, landlines and two values in one field are only
+  FLAGGED ("Check by hand"), never changed. Nothing is written until the user
+  ticks and applies; every change is a `data_fixes` row, and Undo restores a
+  field only if it still holds what the clean-up wrote. A PAN-less RTA
+  placeholder's name is skipped (the importer owns it).
+- **Duplicates**: client duplicates stay in Merge Clients (linked). LEADS are
+  grouped on mobile / email / PAN (`groupLeads`, union-find, "Not duplicates"
+  pairs in `ignored_duplicates` entity_type `lead`). `mergeLeads` fills the
+  survivor's blanks, moves every `*lead_id` row and subject_type `lead`
+  task / activity / discovery, and soft-deletes the rest (`__deleted__`); a
+  converted lead is never merged away. "Leads that are already clients"
+  lists open leads matching a live client — record an opportunity instead.
+- **WhatsApp**: Meta offers no "is this number on WhatsApp" lookup, and
+  probing numbers risks the sender's ban. Status (`whatsapp_status` on
+  investors / leads: on · not_on · null) is LEARNT from the firm's own
+  messages: delivered / read / replied / inbound = on; failure 131026 =
+  not_on; latest evidence wins. Refreshed by the Vartify webhook per message,
+  nightly in daily-ops, and "Check now". Written without touching
+  `updated_at`. Shown on the client page as "On WhatsApp".
+
 ## Booked business vs the RTA
 
 Operations does the work the day an RM asks and books it as a **business

@@ -51,6 +51,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/my-pay": "My pay",
   "/dashboard/legal-registrations": "Legal Registrations",
   "/dashboard/merge-clients": "Merge Clients",
+  "/dashboard/data-cleanup": "Data Clean-up",
   "/dashboard/portfolio-intelligence": "Portfolio Insights",
   "/dashboard/product-offerings": "Products & Services",
   "/dashboard/proposals": "Proposals",

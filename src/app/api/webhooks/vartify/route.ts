@@ -45,6 +45,7 @@ import { getTenantIntegration } from "@/lib/comms/integrations";
 import { conversationPhone, findMessage, vartifyConfigFor } from "@/lib/comms/vartify-chat";
 import { chatMessageSummary, phoneKey, toChatMessage, vartifyExternalId, type ChatMessage } from "@/lib/comms/vartify-chat-core";
 import { markClientContacted } from "@/lib/investors/client-page-tidy";
+import { refreshWhatsappForMessage } from "@/lib/data-cleanup/whatsapp";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -212,6 +213,16 @@ async function updateMessageStatus(externalId: string, status: string, errorCode
         entityId: row.id,
         after: { external_id: externalId, status: ourStatus, error_code: errorCode },
       } as any);
+      // Delivered / read / "not a WhatsApp number" tells us whether they are on WhatsApp.
+      if (ourStatus === "delivered" || ourStatus === "read" || ourStatus === "failed") {
+        await tx.execute(sql`SAVEPOINT wa_presence`);
+        try {
+          await refreshWhatsappForMessage(tx, row.id);
+          await tx.execute(sql`RELEASE SAVEPOINT wa_presence`);
+        } catch {
+          await tx.execute(sql`ROLLBACK TO SAVEPOINT wa_presence`);
+        }
+      }
     }
     return rows.length > 0;
   });

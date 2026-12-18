@@ -188,6 +188,9 @@ export const leads = pgTable(
      *  phone/email so dedup via the normalized columns keeps working. */
     altPhone: text("alt_phone"),
     altEmail: text("alt_email"),
+    /** 'on' | 'not_on' | null — see investors.whatsappStatus (migration 0375). */
+    whatsappStatus: text("whatsapp_status"),
+    whatsappCheckedAt: timestamp("whatsapp_checked_at", { withTimezone: true }),
 
     /** Optional referral chain — populated when source = 'existing_client' or 'referral' */
     referredByInvestorId: uuid("referred_by_investor_id"),

@@ -61,6 +61,7 @@ import { checkRtaFeedHealth } from "@/lib/rta/feed-health";
 import { waitForAumRefresh } from "./aum-refresh";
 import { matchBookedBusiness } from "@/lib/business/rta-match";
 import { retireEmptyPlaceholders } from "@/lib/rta/placeholder-sweep";
+import { refreshWhatsappStatus } from "@/lib/data-cleanup/whatsapp";
 import { backfillEntrySips } from "@/lib/business/create-entry";
 import { purgeDeletedReports } from "@/lib/reports/trash";
 import { holdsMoneySql, restoreTrashedHolders } from "@/lib/investors/holds-money";
@@ -120,6 +121,7 @@ interface ScanResult {
   rtaLinesChecked: number;
   rtaLinesFlagged: number;
   placeholdersRetired: number;
+  whatsappStatusUpdated: number;
   holdersRestored: number;
   /** Erased by the firm's DPDP retention policy (lib/privacy/retention.ts). */
   retentionErased: number;
@@ -188,6 +190,7 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
     rtaLinesChecked: 0,
     rtaLinesFlagged: 0,
     placeholdersRetired: 0,
+    whatsappStatusUpdated: 0,
     holdersRestored: 0,
     retentionErased: 0,
     durationMs: 0,
@@ -1287,6 +1290,14 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
     console.error("[daily-ops] retiring empty placeholders failed for", tenantId, (e as Error)?.message);
   }
 
+  // ── Which clients and leads are on WhatsApp, from what happened to the
+  // firm's own messages (lib/data-cleanup/whatsapp.ts).
+  try {
+    result.whatsappStatusUpdated = await withTenant(tenantId, (tx) => refreshWhatsappStatus(tx, tenantId), { roles: ["system"] });
+  } catch (e) {
+    console.error("[daily-ops] WhatsApp status refresh failed for", tenantId, (e as Error)?.message);
+  }
+
   // ── A client in the Trash who still holds money with the registrar comes
   // back (lib/investors/holds-money.ts) — before the retention purge can erase them.
   try {
@@ -1446,6 +1457,7 @@ export async function runDailyOpsScan(): Promise<{
     rtaLinesChecked: 0,
     rtaLinesFlagged: 0,
     placeholdersRetired: 0,
+    whatsappStatusUpdated: 0,
     holdersRestored: 0,
     retentionErased: 0,
   };
@@ -1488,6 +1500,7 @@ export async function runDailyOpsScan(): Promise<{
       totals.rtaLinesChecked += r.rtaLinesChecked;
       totals.rtaLinesFlagged += r.rtaLinesFlagged;
       totals.placeholdersRetired += r.placeholdersRetired;
+      totals.whatsappStatusUpdated += r.whatsappStatusUpdated;
       totals.holdersRestored += r.holdersRestored;
       totals.retentionErased += r.retentionErased;
   };

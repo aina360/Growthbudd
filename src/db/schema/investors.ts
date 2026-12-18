@@ -40,6 +40,10 @@ export const investors = pgTable(
     phone: text("phone"),
     alternatePhone: text("alternate_phone"),
     whatsappPhone: text("whatsapp_phone"),
+    /** 'on' | 'not_on' | null — learnt from the firm's own WhatsApp messages
+     *  (lib/data-cleanup/whatsapp.ts, migration 0375). */
+    whatsappStatus: text("whatsapp_status"),
+    whatsappCheckedAt: timestamp("whatsapp_checked_at", { withTimezone: true }),
 
     /** Client photo — storage key (S3 general/ kind) or external URL; served
      *  via /api/investors/[id]/avatar. Optional. */

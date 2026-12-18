@@ -99,6 +99,7 @@ export const SIDEBAR_REGISTRY: SidebarEntry[] = [
   { group: "Data & Admin", href: "/dashboard/activities", label: "Activity Log" },
   { group: "Data & Admin", href: "/dashboard/product-offerings", label: "Products & Services" },
   { group: "Data & Admin", href: "/dashboard/merge-clients", label: "Merge Clients" },
+  { group: "Data & Admin", href: "/dashboard/data-cleanup", label: "Data Clean-up" },
   { group: "Data & Admin", href: "/dashboard/trash", label: "Trash" },
   // Practice
   { group: "Practice", href: "/dashboard/practice", label: "Practice Systems" },
