@@ -16,7 +16,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { can } from "@/lib/auth/rbac";
+import { can, requireAny } from "@/lib/auth/rbac";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { PAYLOAD_BY_KIND, type ActionKind, type ActionResult, type MeetingPayload, type TaskPayload, type TasksPayload } from "@/lib/ai/assistant/action-types";
 import { executeMeeting, executeTask, executeTasks } from "@/lib/ai/assistant/execute";
@@ -117,6 +117,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const claimed = await withTenant(session.tenantId, async (tx) => {
       const row = await load(tx, session.tenantId, session.userId, id);
       if (!row) throw Object.assign(new Error("not found"), { status: 404 });
+      // The same capability the create API checks again when it runs.
+      if (row.kind === "schedule_meeting") requireAny(session.roles, ["review_meeting.manage.all", "review_meeting.manage.assigned"], session.permissions);
+      else requireAny(session.roles, ["task.edit.all", "task.edit.assigned"], session.permissions);
       const payload = approvedPayload(row.kind, row.payload, parse.data.payload);
       const r = await tx.execute(sql`
         UPDATE ai_actions SET status = 'running', payload = ${JSON.stringify(payload)}::jsonb, decided_at = now(), error = NULL
