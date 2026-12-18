@@ -132,7 +132,8 @@ export function parseNavAll(body: string): NavRecord[] {
     // whole platform valued portfolios at stale NAVs. So bind the columns by
     // header name and only fall back to the legacy positions when there is no
     // header to read.
-    if (!/^\d+$/.test(cols[0].trim())) {
+    // A mutual-fund code is a number; a SIF's (AMFI's SIF_NAVAll.txt) reads "SIF-120".
+    if (!/^(?:SIF-)?\d+$/i.test(cols[0].trim())) {
       const idx = headerIndices(cols);
       if (idx) col = idx;
       continue; // header row itself carries no data

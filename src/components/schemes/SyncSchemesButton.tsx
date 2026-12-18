@@ -25,10 +25,12 @@ export function SyncSchemesButton() {
         return;
       }
       const total = Number(j.total ?? 0).toLocaleString("en-IN");
+      if (j.sifError) toast.error(`SIF schemes were not updated: ${j.sifError}`, "SIF list");
+      const sifNote = j.sif ? ` ${Number(j.sif).toLocaleString("en-IN")} SIF schemes included.` : "";
       toast.success(
         j.navSeeded
-          ? `Fetched the live AMFI universe (${Number(j.navSeeded).toLocaleString("en-IN")}) — ${total} schemes now in your catalog.`
-          : `Scheme Master synced — ${total} schemes available.`
+          ? `Fetched the live AMFI universe (${Number(j.navSeeded).toLocaleString("en-IN")}) — ${total} schemes now in your catalog.${sifNote}`
+          : `Scheme Master synced — ${total} schemes available.${sifNote}`
       );
       router.refresh();
     } catch (e: any) {

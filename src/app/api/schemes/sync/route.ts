@@ -21,6 +21,8 @@ import { fetchNavAll, parseNavAll, type NavRecord } from "@/lib/finance/nav-feed
 import { planSql, coarseSql } from "@/lib/schemes/classify";
 import { schemeRulesMasterSql, schemeRulesNameSql } from "@/lib/schemes/regular-growth";
 import { schemeRules } from "@/lib/schemes/regular-growth-server";
+import { sifSchemesOn } from "@/lib/schemes/sif-server";
+import { fetchSifFeed, parseSifFeed, sifForRules, upsertSifSchemes } from "@/lib/schemes/sif";
 
 export const dynamic = "force-dynamic";
 // Fetching + parsing the ~8MB AMFI feed and upserting ~12k rows can take a while
@@ -55,6 +57,20 @@ export async function POST() {
     if (navCount === 0 || typed === 0) {
       const body = await fetchNavAll();
       navRecords = parseNavAll(body);
+    }
+
+    // 0d. A firm with SIF schemes switched on also reads AMFI's separate SIF list (network
+    //     OUTSIDE the transaction). If that list cannot be read the rest of the sync still runs
+    //     and the answer says so; the SIF strategies already filed stay as they were.
+    let sifRecords: NavRecord[] = [];
+    let sifError: string | null = null;
+    if (await sifSchemesOn(session)) {
+      try {
+        sifRecords = sifForRules(parseSifFeed(await fetchSifFeed()), rules);
+        if (!sifRecords.length) sifError = "AMFI's SIF list had no readable SIF strategies";
+      } catch (e) {
+        sifError = e instanceof Error ? e.message : "AMFI's SIF list could not be read";
+      }
     }
 
     const result = await withTenant(session.tenantId, async (tx) => {
@@ -145,10 +161,13 @@ export async function POST() {
               updated_at = now()
       `);
 
+      // 3. SIF strategies (firms with the switch on), filed in their own Scheme Master.
+      const sif = sifRecords.length ? await upsertSifSchemes(tx, session.tenantId, sifRecords) : 0;
+
       const totalRow = (await tx.execute(
         sql`SELECT COUNT(*)::int AS n FROM scheme_master s WHERE s.tenant_id = ${session.tenantId}::uuid ${masterRule ? sql`AND ${masterRule}` : sql``}`
       )).rows[0] as any;
-      return { synced: (res as any).rowCount ?? 0, total: Number(totalRow?.n ?? 0), navSeeded };
+      return { synced: (res as any).rowCount ?? 0, total: Number(totalRow?.n ?? 0), navSeeded, sif, sifError };
     });
 
     return NextResponse.json(result);
