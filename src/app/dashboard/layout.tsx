@@ -100,6 +100,7 @@ import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
 import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
 import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
+import { TASK_CLIENT_FIRST_TITLE_FLAG } from "@/lib/tasks/client-first-title";
 import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
 import { buildTenantThemeCss } from "@/lib/branding/theme";
 import { overdueTaskSql } from "@/lib/metrics/tasks";
@@ -790,6 +791,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,
       [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
+      [TASK_CLIENT_FIRST_TITLE_FLAG]: license.featureFlags?.[TASK_CLIENT_FIRST_TITLE_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on
           :root. Rendered after globals.css in document order, so it wins. */}

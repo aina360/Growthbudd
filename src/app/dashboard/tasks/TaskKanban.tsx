@@ -18,6 +18,7 @@ import { isPastDue } from "@/lib/tasks/due";
 import { CollaboratorCount } from "@/components/tasks/CollaboratorNames";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { TASK_BOARD_BLOCKED_LAST_FLAG, orderBoardColumns } from "@/lib/tasks/board-order";
+import { TASK_CLIENT_FIRST_TITLE_FLAG, clientFirstTitle } from "@/lib/tasks/client-first-title";
 
 interface TaskRow {
   task: Task;
@@ -133,6 +134,7 @@ export function TaskKanban({ initialRows, currentUserId, showPan = false }: { in
 
   // Akshar Invest: Blocked stands after Completed (lib/tasks/board-order.ts).
   const blockedLast = useFirmFlag(TASK_BOARD_BLOCKED_LAST_FLAG);
+  const clientFirst = useFirmFlag(TASK_CLIENT_FIRST_TITLE_FLAG);
   const grouped = orderBoardColumns(COLUMNS, blockedLast).map((c) => ({ ...c, items: rows.filter((r) => r.task.status === c.key) }));
 
   return (
@@ -177,7 +179,7 @@ export function TaskKanban({ initialRows, currentUserId, showPan = false }: { in
                       <div className="flex items-start gap-1.5">
                         <GripVertical className="size-3.5 mt-0.5 text-muted-foreground/40 shrink-0 group-hover:text-muted-foreground" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium leading-snug line-clamp-2">{t.title}</div>
+                          <div className="text-sm font-medium leading-snug line-clamp-2">{clientFirstTitle(who, t.title, clientFirst)}</div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span className={`chip text-2xs capitalize ${PRIORITY_TONE[t.priority] ?? ""}`}>{t.priority}</span>
                             {checklist.length > 0 && (
