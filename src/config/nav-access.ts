@@ -156,6 +156,7 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
       { key: "/dashboard/activities", label: "Activity Log" },
       { key: "/dashboard/product-offerings", label: "Products & Services" },
       { key: "/dashboard/merge-clients", label: "Merge Clients" },
+      { key: "/dashboard/data-cleanup", label: "Data Clean-up" },
       { key: "/dashboard/trash", label: "Trash" },
     ],
   },

@@ -1211,6 +1211,20 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           {showEmail && <KV label="Email" value={inv.email ?? "—"} edit={{ id: inv.id, field: "email", type: "email", value: inv.email ?? "" }} />}
           <KV label="Email belongs to" value={inv.emailRelation ?? "—"} cap />
           {showPhone && <KV label="WhatsApp" value={inv.whatsappPhone ?? "—"} edit={{ id: inv.id, field: "whatsappPhone", type: "tel", value: inv.whatsappPhone ?? "" }} />}
+          {showPhone && (inv.whatsappPhone || inv.phone) && (
+            <KV
+              label="On WhatsApp"
+              node={
+                inv.whatsappStatus === "on" ? (
+                  <Badge tone="success">Yes</Badge>
+                ) : inv.whatsappStatus === "not_on" ? (
+                  <Badge tone="danger">No — WhatsApp could not deliver</Badge>
+                ) : (
+                  <span className="text-muted-foreground">Not known yet</span>
+                )
+              }
+            />
+          )}
           {(inv.email || inv.phone) && (
             <KV
               label="Verified"

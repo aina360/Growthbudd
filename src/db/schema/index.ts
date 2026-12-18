@@ -95,6 +95,7 @@ export * from "./validation_rules";
 export * from "./cadences";
 export * from "./reconciliation";
 export * from "./ignored_duplicates";
+export * from "./data_fixes";
 export * from "./platform_settings";
 export * from "./metric_snapshots";
 export * from "./desks";

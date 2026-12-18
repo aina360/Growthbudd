@@ -127,6 +127,9 @@ export const LEAD_ERASE_PATCH: Record<string, string | null | object> = {
   customFields: null,
   altPhone: null,
   altEmail: null,
+  // Whether their number is on WhatsApp (Data Clean-up) describes the person.
+  whatsappStatus: null,
+  whatsappCheckedAt: null,
   referredByName: null,
   followUpNotes: null,
   notes: null,
