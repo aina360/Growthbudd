@@ -61,6 +61,8 @@ export const tasks = pgTable(
 
     /** The day the task was entered (migration 0254). Defaults to today; the form may set another day. */
     entryDate: date("entry_date"),
+    /** The moment it was entered (migration 0376). entry_date is its India day, kept by a trigger. */
+    entryAt: timestamp("entry_at", { withTimezone: true }),
     dueAt: timestamp("due_at", { withTimezone: true }),
     slaDueAt: timestamp("sla_due_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }),

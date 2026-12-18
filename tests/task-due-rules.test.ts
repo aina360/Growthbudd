@@ -62,7 +62,7 @@ describe("the one rule is the one used", () => {
   it("on the web forms", () => {
     for (const p of ["src/app/dashboard/tasks/new/page.tsx", "src/app/dashboard/tasks/TaskDetailDrawer.tsx"]) {
       expect(read(p)).toContain("reminderInstant(");
-      expect(read(p)).toContain("On the due date, 10:00 am");
+      expect(read(p)).toContain("At the due time");
     }
   });
 });

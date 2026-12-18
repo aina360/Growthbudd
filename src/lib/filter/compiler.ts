@@ -36,6 +36,18 @@ class Compiler {
     return `$${this.params.length}`;
   }
 
+  /**
+   * Bind a value for a field. A date-time field given `yyyy-mm-ddTHH:mm` (what the filter builder's
+   * date-time picker sends) means that minute in INDIA time: bound with the +05:30 offset so the
+   * server's own zone never shifts it. Anything else is bound as typed.
+   */
+  private bindFor(def: FieldDef | undefined, value: unknown): string {
+    if (def?.type === "datetime" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+      return this.bind(`${value}:00+05:30`);
+    }
+    return this.bind(value);
+  }
+
   private resolveField(field: FieldRef): { sql: string; def?: FieldDef } {
     if (field.kind === "attr") {
       const def = getField(this.catalog.subject, field.path);
@@ -100,17 +112,17 @@ class Compiler {
 
     switch (node.op) {
       case "eq":
-        return `${fieldSql} = ${this.bind(node.value)}`;
+        return `${fieldSql} = ${this.bindFor(def, node.value)}`;
       case "ne":
-        return `${fieldSql} <> ${this.bind(node.value)}`;
+        return `${fieldSql} <> ${this.bindFor(def, node.value)}`;
       case "gt":
-        return `${fieldSql} > ${this.bind(node.value)}`;
+        return `${fieldSql} > ${this.bindFor(def, node.value)}`;
       case "gte":
-        return `${fieldSql} >= ${this.bind(node.value)}`;
+        return `${fieldSql} >= ${this.bindFor(def, node.value)}`;
       case "lt":
-        return `${fieldSql} < ${this.bind(node.value)}`;
+        return `${fieldSql} < ${this.bindFor(def, node.value)}`;
       case "lte":
-        return `${fieldSql} <= ${this.bind(node.value)}`;
+        return `${fieldSql} <= ${this.bindFor(def, node.value)}`;
       case "contains":
         return `${fieldSql} ILIKE ${this.bind(`%${escapeLike(String(node.value ?? ""))}%`)}`;
       case "not_contains":
@@ -143,12 +155,12 @@ class Compiler {
       case "between": {
         const arr = Array.isArray(node.value) ? node.value : [];
         if (arr.length !== 2) throw new Error("between requires [from, to]");
-        return `${fieldSql} BETWEEN ${this.bind(arr[0])} AND ${this.bind(arr[1])}`;
+        return `${fieldSql} BETWEEN ${this.bindFor(def, arr[0])} AND ${this.bindFor(def, arr[1])}`;
       }
       case "not_between": {
         const arr = Array.isArray(node.value) ? node.value : [];
         if (arr.length !== 2) throw new Error("not_between requires [from, to]");
-        return `${fieldSql} NOT BETWEEN ${this.bind(arr[0])} AND ${this.bind(arr[1])}`;
+        return `${fieldSql} NOT BETWEEN ${this.bindFor(def, arr[0])} AND ${this.bindFor(def, arr[1])}`;
       }
       case "is_empty":
         return `(${fieldSql} IS NULL OR ${fieldSql} = '')`;
@@ -193,9 +205,9 @@ class Compiler {
         return `(${fieldSql} >= (${this.bind(p.from)}::date)::timestamp AT TIME ZONE 'Asia/Kolkata' AND ${fieldSql} < (${this.bind(p.to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
       }
       case "date_before":
-        return `${fieldSql} < ${this.bind(node.value)}`;
+        return `${fieldSql} < ${this.bindFor(def, node.value)}`;
       case "date_after":
-        return `${fieldSql} > ${this.bind(node.value)}`;
+        return `${fieldSql} > ${this.bindFor(def, node.value)}`;
       default: {
         const exhaustive: never = node.op;
         throw new Error(`Unhandled operator: ${exhaustive}`);

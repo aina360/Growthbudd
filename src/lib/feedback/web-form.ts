@@ -222,7 +222,7 @@ export async function submitWebFeedback(tx: Tx, tenantId: string, s: WebFeedback
       kind: "feedback.detractor",
       title: "Unhappy feedback from your website link",
       body: `${s.name} rated ${rating}/10`,
-      linkUrl: `/dashboard/service-requests/${id}`,
+      linkUrl: "/dashboard/support/feedback",
       severity: "warning",
     });
   }

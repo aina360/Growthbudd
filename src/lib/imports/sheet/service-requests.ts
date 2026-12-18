@@ -201,6 +201,8 @@ export const serviceRequestsImport: ImportModule<Prep, Item> = {
             slaResponseAt,
             slaResolutionAt,
             resolvedAt: s.resolvedAt,
+            // An imported ticket reached the firm when it was created, not on the day it was imported.
+            receivedAt: s.createdAt,
             // Already past "open": it has been responded to, and an escalated
             // ticket was escalated — else the nightly SLA scan escalates it
             // again as a missed response, with alerts to the team.

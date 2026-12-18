@@ -18,7 +18,7 @@ import {
 } from "@/lib/list-columns/service-request-fields";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
-import { dateRangeCond } from "@/lib/filters/date-range";
+import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { MoreMenu } from "@/components/common/MoreMenu";
@@ -26,7 +26,7 @@ import { ServiceFormShareButton } from "@/components/service-requests/ServiceFor
 import { CloseEmailRequestsButton } from "@/components/service-requests/CloseEmailRequestsButton";
 import { buttonClass } from "@/components/ui/button-class";
 import { srPastSlaSql, srWhere } from "@/lib/metrics";
-import { serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
+import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -40,6 +40,7 @@ const SR_COLUMNS = [
   { key: "assignee", label: "Assigned to" },
   { key: "due", label: "Due (SLA)" },
   { key: "status", label: "Status" },
+  { key: "received", label: "Request received" },
   { key: "raised", label: "Raised on", defaultHidden: true },
   { key: "priority", label: "Priority", defaultHidden: true },
   { key: "tat", label: "Age (days)", defaultHidden: true },
@@ -127,7 +128,7 @@ export default async function ServiceRequestsPage({
   const branchFilter = (sp.branch ?? "").split(",").filter(Boolean);
 
   // Build WHERE conditions
-  const conds: any[] = [srWhere({ tenantId: session.tenantId, rmIds: rmFilter, branchIds: branchFilter })];
+  const conds: any[] = [srWhere({ tenantId: session.tenantId, rmIds: rmFilter, branchIds: branchFilter }), notFeedbackSql("sr")];
   if (mine) conds.push(sql`sr.assigned_to_user_id = ${session.userId}::uuid`);
   if (assigneeFilter.length)
     conds.push(sql`sr.assigned_to_user_id IN (${sql.join(assigneeFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
@@ -144,6 +145,9 @@ export default async function ServiceRequestsPage({
     conds.push(sql`sr.type IN (${sql.join(srType.map((v) => sql`${v}`), sql`, `)})`);
   // breached=1 — the dashboard's "service requests past SLA" (srPastSlaSql).
   if (breached) conds.push(srPastSlaSql("sr"));
+  // Request received: a day or a day and time, India time (lib/filters/date-range).
+  const received = timeRangeCond(sp, "received", "COALESCE(sr.received_at, sr.created_at)");
+  if (received) conds.push(received);
   const dr = dateRangeCond(sp, "created", "sr.created_at");
   if (dr) conds.push(dr);
   // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
@@ -176,6 +180,7 @@ export default async function ServiceRequestsPage({
              sr.escalated_at, sr.escalated_to_user_id, sr.remarks,
              jsonb_array_length(COALESCE(sr.attachments, '[]'::jsonb)) AS attach_count,
              sr.created_at,
+             COALESCE(sr.received_at, sr.created_at) AS received_at,
              CASE WHEN ${clientVisible} THEN i.name END AS investor_name,
              CASE WHEN ${clientVisible} THEN i.avatar_url END AS investor_avatar_url,
              CASE WHEN ${clientVisible} THEN sr.investor_id END AS investor_id,
@@ -343,6 +348,7 @@ export default async function ServiceRequestsPage({
           ...(rmOptions.length
             ? [{ type: "multi" as const, key: "assignee", label: "Assignee", options: rmOptions }]
             : []),
+          { type: "date_range" as const, key: "received", label: "Request received date & time", withTime: true },
           { type: "date_range" as const, key: "created", label: "Date" },
         ]}
         rightSlot={

@@ -16,7 +16,7 @@ import { indiaDay, previousDay } from "@/lib/tasks/daily-report/core";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
-import { dateRangeCond } from "@/lib/filters/date-range";
+import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { TaskViewSelect } from "./TaskViewSelect";
 import { TaskList } from "./TaskList";
@@ -119,7 +119,7 @@ export default async function TasksPage({
   const view = legacyKanban ? "" : rawView;
   const layout = legacyKanban || sp.layout === "kanban" ? "kanban" : "list";
   const isKanban = layout === "kanban";
-  // Sort + pagination (list only; the kanban shows a wide unpaged slice).
+  // Sort (list and board) + pagination (list only; the kanban shows a wide unpaged slice).
   // Sort key carries its own direction (asc/desc) so the dropdown can offer both
   // without a separate dir param. Default = overdue first, then soonest due:
   // the order the work has to be done in. (It was newest-created first, which
@@ -239,8 +239,11 @@ export default async function TasksPage({
     // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
     // number of catalog-field conditions, AND/OR'd together.
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "task", tasks.id));
-    const dueDr = dateRangeCond(sp, "due", "tasks.due_at");
-    if (dueDr) conds.push(dueDr);
+    // Entry, due and SLA ranges take a day or a day and time, India time (lib/filters/date-range).
+    for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"], ["sla", "tasks.sla_due_at"]] as const) {
+      const range = timeRangeCond(sp, key, col);
+      if (range) conds.push(range);
+    }
 
     // Due filter — multi-select, OR'd together (today / overdue / SLA at risk).
     if (dueFilter.length) {
@@ -437,23 +440,20 @@ export default async function TasksPage({
       <CompactFilterBar
         bare
         searchPlaceholder="Search by title, client or lead…"
-        sort={
-          !isKanban
-            ? {
-                key: "sort",
-                options: [
-                  { value: "smart", label: "Overdue first, then due date" },
-                  { value: "created", label: "Newest first" },
-                  { value: "created_asc", label: "Oldest first" },
-                  { value: "title_asc", label: "Title A–Z" },
-                  { value: "title_desc", label: "Title Z–A" },
-                  { value: "due", label: "Due date — soonest" },
-                  { value: "due_desc", label: "Due date — latest" },
-                  { value: "priority", label: "Priority — high first" },
-                ],
-              }
-            : undefined
-        }
+        // The board takes the same sort: it orders the cards inside every column.
+        sort={{
+          key: "sort",
+          options: [
+            { value: "smart", label: "Overdue first, then due date" },
+            { value: "created", label: "Newest first" },
+            { value: "created_asc", label: "Oldest first" },
+            { value: "title_asc", label: "Title A–Z" },
+            { value: "title_desc", label: "Title Z–A" },
+            { value: "due", label: "Due date — soonest" },
+            { value: "due_desc", label: "Due date — latest" },
+            { value: "priority", label: "Priority — high first" },
+          ],
+        }}
         filters={[
           // Status is hidden on the kanban — the columns already ARE the statuses.
           ...(!isKanban
@@ -529,7 +529,9 @@ export default async function TasksPage({
           },
           ...(tagOptions.length ? [{ type: "multi" as const, key: "tags", label: "Tags", options: tagOptions }] : []),
           { type: "date_range" as const, key: "created", label: "Created date" },
-          { type: "date_range" as const, key: "due", label: "Due date" },
+          { type: "date_range" as const, key: "entry", label: "Entry date & time", withTime: true },
+          { type: "date_range" as const, key: "due", label: "Due date & time", withTime: true },
+          { type: "date_range" as const, key: "sla", label: "SLA due date & time", withTime: true },
         ]}
         rightSlot={
           <div className="flex items-center gap-2">

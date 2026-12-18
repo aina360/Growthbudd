@@ -25,6 +25,17 @@ import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 
+/**
+ * A response to the feedback link is stored as a closed `service_requests` row
+ * of type 'feedback' (lib/feedback/web-form.ts) — Client Feedback reads it from
+ * there — but it is not a service request. Every Service Requests list, count,
+ * export and search adds this, so those entries live in Client Feedback only.
+ * By-id reads are left alone, so an old link to one still opens.
+ */
+export function notFeedbackSql(srAlias = "sr"): SQL {
+  return sql`${sql.raw(`${srAlias}.type`)} IS DISTINCT FROM 'feedback'`;
+}
+
 export function canViewAllServiceRequests(session: SessionUser) {
   return can(session.roles, "service_request.view.all", session.permissions);
 }

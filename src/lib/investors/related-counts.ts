@@ -118,7 +118,7 @@ export async function loadRelatedCounts(tx: Tx, tenantId: string, investorId: st
          AND t.status NOT IN ('completed','cancelled'))::int AS open_tasks,
       (SELECT count(*) FROM tasks t WHERE t.tenant_id = ${t} AND t.deleted_at IS NULL AND ${taskIsAbout("t", i)}
          AND t.status IN ('completed','cancelled'))::int AS closed_tasks,
-      (SELECT count(*) FROM service_requests s WHERE s.tenant_id = ${t} AND s.investor_id = ${i})::int AS service_requests,
+      (SELECT count(*) FROM service_requests s WHERE s.tenant_id = ${t} AND s.investor_id = ${i} AND s.type IS DISTINCT FROM 'feedback')::int AS service_requests,
       (SELECT count(*) FROM activities a WHERE a.tenant_id = ${t} AND a.subject_type = 'investor' AND a.subject_id = ${i})::int AS activity,
       ((SELECT count(*) FROM activities a WHERE a.tenant_id = ${t} AND a.subject_type = 'investor' AND a.subject_id = ${i}
          AND a.kind IN ('call','visit'))

@@ -8,6 +8,8 @@ import { ChevronLeft } from "lucide-react";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
+import { DateTimeField } from "@/components/ui/DateTimeField";
+import { fromIstInput, istNowInput } from "@/lib/dates/ist-input";
 
 const TYPES = [
   { key: "nominee_update", label: "Nominee update" },
@@ -53,7 +55,10 @@ export default function NewServiceRequestPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialType = searchParams.get("type") === "complaint" ? "complaint" : "kyc_update";
+  // The moment the form opens on; left alone, the server stamps the real "now".
+  const [receivedDefault] = useState(() => istNowInput());
   const [form, setForm] = useState({
+    receivedAt: receivedDefault,
     investorId: "",
     type: initialType,
     subject: "",
@@ -104,6 +109,7 @@ export default function NewServiceRequestPage() {
               ? form.scoresRefNo || undefined
               : undefined,
           assignedToUserId: form.assignedToUserId || undefined,
+          receivedAt: form.receivedAt && form.receivedAt !== receivedDefault ? fromIstInput(form.receivedAt) ?? undefined : undefined,
         }),
       });
       const j = await res.json();
@@ -175,6 +181,11 @@ export default function NewServiceRequestPage() {
           <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={4} className="w-full border rounded-md px-3 py-2 text-sm bg-background" />
         </label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="block">
+            <div className="text-xs font-medium mb-1">Request received date &amp; time</div>
+            <DateTimeField value={form.receivedAt} onChange={(e) => setForm({ ...form, receivedAt: e.target.value })} className="w-full" />
+            <div className="mt-1 text-2xs text-muted-foreground">When the client asked. Now unless you change it.</div>
+          </div>
           <label className="block">
             <div className="text-xs font-medium mb-1">Channel</div>
             <SelectField value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })} className="w-full">

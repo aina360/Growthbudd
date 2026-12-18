@@ -16,6 +16,8 @@ import {
   Loader2, Save, CheckCircle2, PhoneCall, Plus, Clock, AlertTriangle, Star, MessageSquare, UserCog,
 } from "lucide-react";
 import { RmSelector } from "@/components/common/RmSelector";
+import { DateTimeField } from "@/components/ui/DateTimeField";
+import { fromIstInput, toIstInput } from "@/lib/dates/ist-input";
 import { formatRelative } from "@/lib/utils";
 
 const STATUSES = [
@@ -79,6 +81,9 @@ export function ServiceRequestDetailEditor({
   const [sebiSubCategory, setSebiSubCategory] = useState<string>(sr.sebiSubCategory ?? "");
   const [complaintSource, setComplaintSource] = useState<string>(sr.complaintSource ?? "direct");
   const [scoresRefNo, setScoresRefNo] = useState<string>(sr.scoresRefNo ?? "");
+  // When the request reached the firm (India time); sent on save only when changed.
+  const receivedSaved = toIstInput(sr.receivedAt ?? sr.createdAt);
+  const [received, setReceived] = useState<string>(receivedSaved);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -124,6 +129,7 @@ export function ServiceRequestDetailEditor({
       remarks: remarks || undefined,
       resolutionNotes: resolutionNotes || undefined,
     };
+    if (received && received !== receivedSaved) body.receivedAt = fromIstInput(received) ?? undefined;
     if (csat > 0 && csat !== sr.csatRating) body.csatRating = csat;
     if (csatComment && csatComment !== sr.csatComment) body.csatComment = csatComment;
     if (isComplaint) {
@@ -169,6 +175,15 @@ export function ServiceRequestDetailEditor({
 
       {ok && <div className="border border-emerald-200 bg-emerald-50 text-emerald-700 rounded-lg px-3 py-2 text-sm">{ok}</div>}
       {err && <div className="border border-destructive/30 bg-destructive/5 text-destructive rounded-lg px-3 py-2 text-sm">{err}</div>}
+
+      {/* When the request reached the firm */}
+      <div className="card-surface p-5 space-y-2">
+        <h3 className="font-semibold flex items-center gap-2"><Clock className="size-4 text-brand-cyan" /> Request received</h3>
+        <div className="max-w-sm">
+          <DateTimeField value={received} onChange={(e) => setReceived(e.target.value)} className="w-full" aria-label="Request received" />
+        </div>
+        <p className="text-2xs text-muted-foreground">The date and time the client asked. Saved with the ticket.</p>
+      </div>
 
       {/* SLA clocks */}
       <div className="grid grid-cols-2 gap-3">

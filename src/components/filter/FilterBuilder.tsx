@@ -12,6 +12,7 @@ import type { FilterOperator } from "@/lib/filter/ast";
 import { SelectField } from "@/components/ui/SelectField";
 import { MultiSelectField } from "@/components/ui/MultiSelectField";
 import { DateField } from "@/components/ui/DateField";
+import { DateTimeField } from "@/components/ui/DateTimeField";
 import { REPORT_PERIOD_KEYS, REPORT_PERIOD_NAMES } from "@/lib/reports/period";
 import { optionLabel } from "@/lib/filter/option-label";
 
@@ -324,6 +325,8 @@ function ValueInput({ field, list, predicate, onChange }: { field: FieldDef; lis
   }
 
   const isDate = field.type === "date" || field.type === "datetime";
+  // A date-time field takes a day and a time (India time); the compiler reads `yyyy-mm-ddTHH:mm` so.
+  const isDateTime = field.type === "datetime";
 
   if (op === "date_period") {
     return (
@@ -352,10 +355,20 @@ function ValueInput({ field, list, predicate, onChange }: { field: FieldDef; lis
     const arr = Array.isArray(predicate.value) ? predicate.value : ["", ""];
     if (isDate) {
       return (
-        <span className="flex items-center gap-1">
-          <DateField value={String(arr[0] ?? "")} onChange={(e) => set([e.target.value, arr[1]])} size="sm" className="w-32" />
-          <span className="text-2xs text-muted-foreground">and</span>
-          <DateField value={String(arr[1] ?? "")} onChange={(e) => set([arr[0], e.target.value])} size="sm" className="w-32" />
+        <span className="flex flex-wrap items-center gap-1">
+          {isDateTime ? (
+            <>
+              <DateTimeField value={String(arr[0] ?? "")} onChange={(e) => set([e.target.value, arr[1]])} size="sm" className="w-64" />
+              <span className="text-2xs text-muted-foreground">and</span>
+              <DateTimeField value={String(arr[1] ?? "")} onChange={(e) => set([arr[0], e.target.value])} size="sm" className="w-64" />
+            </>
+          ) : (
+            <>
+              <DateField value={String(arr[0] ?? "")} onChange={(e) => set([e.target.value, arr[1]])} size="sm" className="w-32" />
+              <span className="text-2xs text-muted-foreground">and</span>
+              <DateField value={String(arr[1] ?? "")} onChange={(e) => set([arr[0], e.target.value])} size="sm" className="w-32" />
+            </>
+          )}
         </span>
       );
     }
@@ -383,6 +396,9 @@ function ValueInput({ field, list, predicate, onChange }: { field: FieldDef; lis
     );
   }
 
+  if (isDateTime) {
+    return <DateTimeField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="w-64" />;
+  }
   if (isDate) {
     return <DateField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="w-40" />;
   }

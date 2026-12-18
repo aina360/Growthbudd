@@ -13,10 +13,10 @@ import { investorScopeSql } from "@/lib/investors/access";
 import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { activityScopeSql } from "@/lib/activities/scope";
-import { serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
+import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { taskSearchSql } from "@/lib/tasks/search";
-import { dateRangeCond } from "@/lib/filters/date-range";
+import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
@@ -141,8 +141,11 @@ export const tasksExport: ExportModule = {
     if (flags.includes("awaiting_info")) conds.push(sql`tasks.meta ? 'infoRequest'`);
     if (flags.includes("has_attachments"))
       conds.push(sql`EXISTS (SELECT 1 FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL)`);
-    const dueDr = dateRangeCond(sp, "due", "tasks.due_at");
-    if (dueDr) conds.push(dueDr);
+    // Same as the Tasks list: entry, due and SLA, by day or day and time (India time).
+    for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"], ["sla", "tasks.sla_due_at"]] as const) {
+      const range = timeRangeCond(sp, key, col);
+      if (range) conds.push(range);
+    }
     const due = csv(params, "due");
     const dueConds: SQL[] = [];
     if (due.includes("today")) dueConds.push(sql`tasks.due_at::date = current_date`);
@@ -177,6 +180,7 @@ export const tasksExport: ExportModule = {
     { key: "ticket", label: "Service request #", group: "Linked to", sql: sql`(SELECT sr_.ticket_no FROM service_requests sr_ WHERE sr_.id = COALESCE(tasks.related_service_request_id, CASE WHEN tasks.subject_type = 'service_request' THEN tasks.subject_id END))` },
 
     { key: "created", label: "Created on", group: "Dates", sql: dt(t("created_at")), kind: "datetime" },
+    { key: "entry", label: "Entry date & time", group: "Dates", sql: dt(t("entry_at")), kind: "datetime" },
     { key: "due", label: "Due", group: "Dates", sql: dt(t("due_at")), kind: "datetime", default: true },
     { key: "sla_due", label: "SLA due", group: "Dates", sql: dt(t("sla_due_at")), kind: "datetime" },
     { key: "remind", label: "Reminder", group: "Dates", sql: dt(t("remind_at")), kind: "datetime" },
@@ -336,6 +340,7 @@ export const serviceRequestsExport: ExportModule = {
       sql`sr.tenant_id = ${session.tenantId}::uuid`,
       srWhere({ tenantId: session.tenantId, rmIds, branchIds }),
       await serviceRequestScopeSql(tx, session, "sr"),
+      notFeedbackSql("sr"),
     ];
     // On top of the list's rule, people who only see ASSIGNED tickets export
     // (as the global search does) those assigned to them, or about a client
@@ -353,6 +358,8 @@ export const serviceRequestsExport: ExportModule = {
     conds.push(...inFilter(params.get("srtype"), sql`sr.type`));
     const breached = sp.breached === "1";
     if (breached) conds.push(srPastSlaSql("sr"));
+    const received = timeRangeCond(sp, "received", "COALESCE(sr.received_at, sr.created_at)");
+    if (received) conds.push(received);
     const dr = dateRangeCond(sp, "created", "sr.created_at");
     if (dr) conds.push(dr);
     // Status tab — Open by default, unless ?status= or breached=1 without a tab.
@@ -383,6 +390,7 @@ export const serviceRequestsExport: ExportModule = {
     { key: "remarks", label: "Remarks", group: "Handling", sql: s("remarks") },
     { key: "resolution", label: "Resolution notes", group: "Handling", sql: s("resolution_notes") },
 
+    { key: "received", label: "Request received on", group: "SLA", sql: dt(sql`COALESCE(sr.received_at, sr.created_at)`), kind: "datetime" },
     { key: "raised", label: "Raised on", group: "SLA", sql: dt(s("created_at")), kind: "datetime", default: true },
     { key: "response_due", label: "Response due", group: "SLA", sql: dt(s("sla_response_at")), kind: "datetime" },
     { key: "resolution_due", label: "Resolution due (SLA)", group: "SLA", sql: dt(s("sla_resolution_at")), kind: "datetime", default: true },

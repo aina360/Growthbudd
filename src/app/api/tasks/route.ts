@@ -68,6 +68,8 @@ const Body = z.object({
   dueAt: z.string().optional(),
   /** The day the task was entered, YYYY-MM-DD — blank means today. */
   entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** The moment it was entered (ISO instant) — wins over entryDate; blank means now. */
+  entryAt: z.string().datetime({ offset: true }).optional(),
   /** Recurrence — null/omitted = one-off. */
   recurrence: z.enum(["daily", "weekly", "monthly", "quarterly", "yearly"]).optional(),
   recurrenceUntil: z.string().optional(), // YYYY-MM-DD
@@ -455,6 +457,7 @@ export async function POST(req: NextRequest) {
         collaboratorIds,
         createdById: ownerId,
         entryDate: body.entryDate ?? null, // null → the database sets today (India)
+        entryAt: body.entryAt ? new Date(body.entryAt) : null, // null → the database sets now (or 10:00 on entryDate)
         dueAt: body.dueAt ? new Date(body.dueAt) : null,
         slaDueAt,
         recurrence: body.recurrence ?? null,

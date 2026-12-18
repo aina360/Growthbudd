@@ -17,7 +17,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { serviceRequests } from "@/db/schema";
 import { openServiceRequest } from "@/lib/service-requests/open";
-import { serviceRequestScopeSql } from "@/lib/service-requests/access";
+import { notFeedbackSql, serviceRequestScopeSql } from "@/lib/service-requests/access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +58,8 @@ const CreateBody = z.object({
   complaintSource: z.string().optional(),
   scoresRefNo: z.string().max(80).optional(),
   remarks: z.string().optional(),
+  /** When the request reached the firm (ISO instant). Blank = now. */
+  receivedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export async function GET() {
@@ -66,7 +68,7 @@ export async function GET() {
     const rows = await withTenant(session.tenantId, async (tx) => {
       // Only the tickets this viewer may see (lib/service-requests/access.ts).
       const scope = await serviceRequestScopeSql(tx, session, "service_requests");
-      return tx.select().from(serviceRequests).where(sql`${scope}`).orderBy(desc(serviceRequests.createdAt));
+      return tx.select().from(serviceRequests).where(sql`${scope} AND ${notFeedbackSql("service_requests")}`).orderBy(desc(serviceRequests.createdAt));
     });
     return NextResponse.json({ serviceRequests: rows });
   } catch (err: any) {
@@ -82,6 +84,10 @@ export async function POST(req: NextRequest) {
     const parse = CreateBody.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const body = parse.data;
+    // A request cannot have been received in the future (a few minutes of clock drift allowed).
+    if (body.receivedAt && new Date(body.receivedAt).getTime() > Date.now() + 5 * 60_000) {
+      return NextResponse.json({ error: "The received date and time cannot be in the future." }, { status: 400 });
+    }
 
     const { id } = await withTenant(session.tenantId, async (tx) => {
       // A ticket may only be raised for a client the caller can see.
@@ -102,6 +108,7 @@ export async function POST(req: NextRequest) {
         complaintSource: body.complaintSource,
         scoresRefNo: body.scoresRefNo,
         remarks: body.remarks,
+        receivedAt: body.receivedAt ? new Date(body.receivedAt) : null,
         createdBy: { by: session.userId, note: `Created by ${session.name}` },
         eventMeta: { userId: session.userId },
       });

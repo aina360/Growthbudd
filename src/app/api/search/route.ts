@@ -134,6 +134,7 @@ export async function GET(req: NextRequest) {
           SELECT sr.id, sr.ticket_no, sr.subject, sr.type, sr.status, i.name AS investor_name, COUNT(*) OVER () AS total
           FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
           WHERE sr.tenant_id = ${session.tenantId}::uuid AND ${requestScope}
+            AND sr.type IS DISTINCT FROM 'feedback'
             AND (sr.investor_id IS NULL OR (${invScope} AND i.deleted_at IS NULL))
             AND (sr.ticket_no ILIKE ${like} OR sr.subject ILIKE ${like} OR i.name ILIKE ${like})
           ORDER BY sr.created_at DESC

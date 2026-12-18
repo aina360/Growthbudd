@@ -15,7 +15,16 @@ const CATEGORIES: Array<[TaskCategory, string]> = [
   ["insurance", "Insurance"],
 ];
 
-export function TaskTypeChips({ category, onCategory }: { category: TaskCategory; onCategory: (c: TaskCategory) => void }) {
+export function TaskTypeChips({
+  category,
+  onCategory,
+  generalOnly = false,
+}: {
+  category: TaskCategory;
+  onCategory: (c: TaskCategory) => void;
+  /** A task for a lead is a general task: the request types are for a client's account. */
+  generalOnly?: boolean;
+}) {
   return (
     <div>
       <div className="mb-1 text-xs font-medium">Type of task</div>
@@ -26,10 +35,12 @@ export function TaskTypeChips({ category, onCategory }: { category: TaskCategory
             type="button"
             role="radio"
             aria-checked={category === key}
+            disabled={generalOnly && key !== "general"}
+            title={generalOnly && key !== "general" ? "These tasks are for a client — switch “This task is for” to Client" : undefined}
             onClick={() => onCategory(key)}
             className={`rounded-md px-3 py-1 text-xs font-medium transition ${
               category === key ? "bg-primary text-primary-foreground" : "hover:bg-secondary"
-            }`}
+            } ${generalOnly && key !== "general" ? "cursor-not-allowed opacity-40 hover:bg-transparent" : ""}`}
           >
             {label}
           </button>

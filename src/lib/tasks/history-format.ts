@@ -40,7 +40,7 @@ const TZ = "Asia/Kolkata";
 
 const FIELD_ORDER = [
   "title", "description", "remarks", "type", "department", "priority", "status", "assignee_id", "collaborator_ids",
-  "entry_date", "due_at", "sla_due_at", "remind_at", "completed_at",
+  "entry_date", "entry_at", "due_at", "sla_due_at", "remind_at", "completed_at",
   "requires_approval", "approval_status", "approval_note", "approved_by",
   "estimate_minutes", "blocked_by_task_id", "recurrence", "recurrence_until",
   "related_investor_id", "related_lead_id", "related_service_request_id", "related_meeting_id",
@@ -58,6 +58,7 @@ export const FIELD_LABELS: Record<string, string> = {
   assignee_id: "Assigned To",
   collaborator_ids: "Collaborators",
   entry_date: "Entry Date",
+  entry_at: "Entry Date",
   due_at: "Due Date",
   sla_due_at: "SLA Due Date",
   remind_at: "Reminder",
@@ -88,7 +89,7 @@ const ENUM_LABELS: Record<string, Record<string, string>> = {
 const USER_FIELDS = new Set(["assignee_id", "approved_by"]);
 const RECORD_FIELDS = new Set(["related_investor_id", "related_lead_id", "related_service_request_id", "related_meeting_id", "blocked_by_task_id"]);
 const DATE_FIELDS = new Set(["entry_date", "recurrence_until"]);
-const DATETIME_FIELDS = new Set(["due_at", "sla_due_at", "remind_at", "completed_at"]);
+const DATETIME_FIELDS = new Set(["entry_at", "due_at", "sla_due_at", "remind_at", "completed_at"]);
 const TEXT_FIELDS = new Set(["title", "description", "remarks", "approval_note"]);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

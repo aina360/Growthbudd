@@ -27,6 +27,7 @@ import {
   X,
   Search,
   Sparkles,
+  Users,
   Calendar,
   LayoutTemplate,
   Plus,
@@ -42,6 +43,8 @@ import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
+import { DateTimeField } from "@/components/ui/DateTimeField";
+import { fromIstInput, istDayInput, istNowInput } from "@/lib/dates/ist-input";
 import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
 import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 import { RequestTable, emptyLine, lineNum, type FamilyMember, type LineValues } from "@/components/tasks/RequestTable";
@@ -82,14 +85,16 @@ const KNOWN_TYPES = ["follow_up"];
 
 export default function NewTaskPage() {
   const router = useRouter();
+  // The entry moment the form opens on. Left alone, the server stamps the real "now".
+  const [entryDefault] = useState(() => istNowInput());
   const [form, setForm] = useState({
     title: "",
     description: "",
     type: "follow_up",
     customType: "", // name entered when type === "custom"
     priority: "normal",
-    entryDate: todayLocal(), // today; the person may change it
-    dueDate: defaultDueDate(3),
+    entryDate: entryDefault, // now (India); the person may change the day and time
+    dueDate: istDayInput(3), // date and time, India — 10:00 am unless changed
     assigneeId: "",
     ownerId: "", // who the task is from (flag taskOwnerPicker); blank = me
     collaboratorIds: [] as string[],
@@ -105,6 +110,8 @@ export default function NewTaskPage() {
     relatedMeetingId: "",
     relatedMeetingLabel: "",
   });
+  // Who the task is about, chosen first (as on New meeting): a client or a lead, never both.
+  const [forKind, setForKind] = useState<"client" | "lead">("client");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -163,7 +170,7 @@ export default function NewTaskPage() {
   // Opened from the calendar's "+ Task" on a day: that day is the due date.
   useEffect(() => {
     const due = new URLSearchParams(window.location.search).get("due") ?? "";
-    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) setForm((s) => ({ ...s, dueDate: due }));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) setForm((s) => ({ ...s, dueDate: `${due}T10:00` }));
   }, []);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -252,7 +259,7 @@ export default function NewTaskPage() {
       }
       if (t.priority && ["low", "normal", "high", "urgent"].includes(t.priority))
         next.priority = t.priority;
-      if (t.dueOffsetDays != null) next.dueDate = defaultDueDate(t.dueOffsetDays);
+      if (t.dueOffsetDays != null) next.dueDate = istDayInput(t.dueOffsetDays);
       return next;
     });
     setChecklist(
@@ -285,6 +292,18 @@ export default function NewTaskPage() {
       const suggested = !titleTouched && s.title === lastAutoTitle.current;
       return { ...s, type: "follow_up", customType: "", title: suggested ? "" : s.title };
     });
+  }
+
+  function chooseKind(k: "client" | "lead") {
+    if (k === forKind) return;
+    setForKind(k);
+    if (k === "lead") {
+      // A lead has no account to transact on: the request types go, the task is a general one.
+      pickClient("", "");
+      if (category !== "general") changeCategory("general");
+    } else {
+      setForm((s) => ({ ...s, relatedLeadId: "", relatedLeadName: "" }));
+    }
   }
 
   function pickClient(id: string, name: string) {
@@ -416,8 +435,9 @@ export default function NewTaskPage() {
         description: form.description || undefined,
         type: form.type === "custom" ? form.customType.trim() : form.type,
         priority: form.priority,
-        entryDate: form.entryDate || undefined,
-        dueAt: form.dueDate ? new Date(form.dueDate).toISOString() : undefined,
+        // Untouched, the server stamps the real moment of entry.
+        entryAt: form.entryDate && form.entryDate !== entryDefault ? fromIstInput(form.entryDate) ?? undefined : undefined,
+        dueAt: fromIstInput(form.dueDate) ?? undefined,
         assigneeId: form.assigneeId || undefined,
         ownerId: ownerOn && form.ownerId ? form.ownerId : undefined,
         // The assignee is already on the task, however they got into this list.
@@ -426,9 +446,10 @@ export default function NewTaskPage() {
         requiresApproval: form.requiresApproval || undefined,
       };
       // Reminder — computed relative to the due date.
-      if (form.reminder !== "none" && form.dueDate) {
+      const dueInstant = fromIstInput(form.dueDate);
+      if (form.reminder !== "none" && dueInstant) {
         const offsetMin: Record<string, number> = { at_due: 0, "1h": 60, "3h": 180, "1d": 1440, "2d": 2880, "1w": 10080 };
-        payload.remindAt = reminderInstant(form.dueDate, offsetMin[form.reminder] ?? 0).toISOString();
+        payload.remindAt = reminderInstant(dueInstant, offsetMin[form.reminder] ?? 0).toISOString();
       }
       const cleanChecklist = checklist
         .map((c) => ({
@@ -501,7 +522,6 @@ export default function NewTaskPage() {
     form.reminder !== "none" ||
     form.requiresApproval ||
     !!form.recurrence ||
-    !!form.relatedLeadId ||
     !!form.relatedMeetingId ||
     checklist.length > 0;
   const showMore = moreOpen || advancedTouched;
@@ -594,23 +614,56 @@ export default function NewTaskPage() {
 
       {/* ── The three facts that make a task: what, for whom, by when. ── */}
       <div className="card-surface p-5 space-y-4">
-        <div className="block">
-          <div className="text-xs font-medium mb-1">
-            For client{" "}
-            {category === "general" ? (
-              <span className="ml-1 text-2xs text-muted-foreground font-normal">· optional</span>
-            ) : (
-              <span className="text-rose-600">*</span>
-            )}
+        <div>
+          <div className="text-xs font-medium mb-1">This task is for</div>
+          <div className="inline-flex gap-1 rounded-lg border border-border bg-secondary/40 p-1" role="radiogroup" aria-label="This task is for">
+            {([["client", "Client", Users], ["lead", "Lead", Sparkles]] as const).map(([k, label, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={forKind === k}
+                onClick={() => chooseKind(k)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  forKind === k ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
           </div>
-          <InvestorLookup
-            value={form.relatedInvestorId || null}
-            displayName={form.relatedInvestorName || null}
-            onSelect={pickClient}
-            onClear={() => pickClient("", "")}
-            placeholder="Search clients by name, PAN or phone…"
-          />
         </div>
+
+        {forKind === "client" ? (
+          <div className="block">
+            <div className="text-xs font-medium mb-1">
+              For client{" "}
+              {category === "general" ? (
+                <span className="ml-1 text-2xs text-muted-foreground font-normal">· optional</span>
+              ) : (
+                <span className="text-rose-600">*</span>
+              )}
+            </div>
+            <InvestorLookup
+              value={form.relatedInvestorId || null}
+              displayName={form.relatedInvestorName || null}
+              onSelect={pickClient}
+              onClear={() => pickClient("", "")}
+              placeholder="Search clients by name, PAN or phone…"
+            />
+          </div>
+        ) : (
+          <RelatedSearch
+            label="For lead"
+            icon={Sparkles}
+            placeholder="Search leads by name or phone…"
+            pickedId={form.relatedLeadId}
+            pickedLabel={form.relatedLeadName}
+            searchFn={searchLeads}
+            onPick={(id, label) => setForm((s) => ({ ...s, relatedLeadId: id, relatedLeadName: label }))}
+            onClear={() => setForm((s) => ({ ...s, relatedLeadId: "", relatedLeadName: "" }))}
+          />
+        )}
 
         <label className="block">
           <div className="text-xs font-medium mb-1">
@@ -628,7 +681,7 @@ export default function NewTaskPage() {
         </label>
 
         <div className="space-y-3">
-          <TaskTypeChips category={category} onCategory={changeCategory} />
+          <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead"} />
           {category !== "general" && (
             <RequestTable
               lines={lines}
@@ -645,25 +698,26 @@ export default function NewTaskPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="block">
-            <div className="text-xs font-medium mb-1">Entry date</div>
-            <DateField
+            <div className="text-xs font-medium mb-1">Entry date &amp; time</div>
+            <DateTimeField
               value={form.entryDate}
               onChange={(e) => set("entryDate", e.target.value)}
               className="w-full"
             />
-            <div className="mt-1.5 text-2xs text-muted-foreground">The day this task was entered. Today unless you change it.</div>
+            <div className="mt-1.5 text-2xs text-muted-foreground">When this task was entered. Now unless you change it.</div>
           </div>
 
           <div className="block">
-            <div className="text-xs font-medium mb-1">Due</div>
-            <DateField
+            <div className="text-xs font-medium mb-1">Due date &amp; time</div>
+            <DateTimeField
               value={form.dueDate}
               onChange={(e) => set("dueDate", e.target.value)}
               className="w-full"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
               {DUE_CHIPS.map(([label, days]) => {
-                const v = defaultDueDate(days);
+                // A chip moves the day and keeps the time already chosen.
+                const v = `${istDayInput(days).slice(0, 10)}T${form.dueDate.slice(11, 16) || "10:00"}`;
                 const on = form.dueDate === v;
                 return (
                   <button
@@ -811,12 +865,12 @@ export default function NewTaskPage() {
                   disabled={!form.dueDate}
                 >
                   <option value="none">None</option>
-                  <option value="at_due">On the due date, 10:00 am</option>
-                  <option value="1h">1 hour before (9:00 am)</option>
-                  <option value="3h">3 hours before (7:00 am)</option>
-                  <option value="1d">1 day before, 10:00 am</option>
-                  <option value="2d">2 days before, 10:00 am</option>
-                  <option value="1w">1 week before, 10:00 am</option>
+                  <option value="at_due">At the due time</option>
+                  <option value="1h">1 hour before</option>
+                  <option value="3h">3 hours before</option>
+                  <option value="1d">1 day before</option>
+                  <option value="2d">2 days before</option>
+                  <option value="1w">1 week before</option>
                 </SelectField>
               </label>
               <label className="flex items-start gap-2 sm:pt-6 cursor-pointer">
@@ -876,26 +930,6 @@ export default function NewTaskPage() {
 
             <div className="space-y-3">
               <div className="text-xs font-medium">Also link to</div>
-              <RelatedSearch
-                label="Lead"
-                icon={Sparkles}
-                placeholder="Search leads by name…"
-                pickedId={form.relatedLeadId}
-                pickedLabel={form.relatedLeadName}
-                searchFn={async (q) => {
-                  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&modules=leads&limit=20`);
-                  const j = await r.json();
-                  return (j.leads ?? []).map((l: any) => ({
-                    id: l.id,
-                    label: l.name,
-                    sub: `${l.stage ?? "—"} · ${l.source ?? "—"}`,
-                  }));
-                }}
-                onPick={(id, label) =>
-                  setForm((s) => ({ ...s, relatedLeadId: id, relatedLeadName: label }))
-                }
-                onClear={() => setForm((s) => ({ ...s, relatedLeadId: "", relatedLeadName: "" }))}
-              />
               <MeetingPicker
                 pickedId={form.relatedMeetingId}
                 pickedLabel={form.relatedMeetingLabel}
@@ -1012,20 +1046,18 @@ export default function NewTaskPage() {
   );
 }
 
-/** Today on the person's own clock (toISOString is UTC, which is yesterday before 5:30 am in India). */
-function todayLocal() {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-function defaultDueDate(daysOut: number) {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOut);
-  return d.toISOString().slice(0, 10);
-}
-
 /* ─────────────── Generic search-then-pick row ─────────────── */
+
+/** Leads by name or phone, for the "For lead" picker. */
+async function searchLeads(q: string): Promise<Array<{ id: string; label: string; sub?: string }>> {
+  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&modules=leads&limit=20`);
+  const j = await r.json();
+  return (j.leads ?? []).map((l: any) => ({
+    id: l.id,
+    label: l.name,
+    sub: `${l.stage ?? "—"} · ${l.source ?? "—"}`,
+  }));
+}
 
 function RelatedSearch({
   label,

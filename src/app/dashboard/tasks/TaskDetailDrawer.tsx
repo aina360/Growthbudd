@@ -22,6 +22,7 @@ import { TaskRelatedEntities } from "./TaskRelatedEntities";
 import { HowWeDoThis } from "@/components/practice/HowWeDoThis";
 import { formatDate } from "@/lib/format";
 import { DateTimeField } from "@/components/ui/DateTimeField";
+import { addDaysInput, dueToInput, fromIstInput, istDayInput, toIstInput } from "@/lib/dates/ist-input";
 import { reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { CollaboratorNames } from "@/components/tasks/CollaboratorNames";
@@ -49,6 +50,13 @@ interface TaskDetailDrawerProps {
    * action bar stays pinned to the bottom of the screen.
    */
   variant?: "modal" | "page";
+}
+
+/** The picker value for when a task was entered: its entry moment, else the day it was entered, else when it was created. */
+function entryInputOf(task: { entryAt?: string | Date | null; entryDate?: string | null; createdAt?: string | Date | null }): string {
+  if (task.entryAt) return toIstInput(task.entryAt);
+  if (task.entryDate) return `${String(task.entryDate).slice(0, 10)}T10:00`;
+  return toIstInput(task.createdAt);
 }
 
 /** ISO → value for a <input type="datetime-local"> (local time, minute precision). */
@@ -116,19 +124,11 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>(() => collaboratorsOf(task));
-  const [entryDate, setEntryDate] = useState<string>(() => {
-    const e = (task as { entryDate?: string | null }).entryDate;
-    if (e) return String(e).slice(0, 10);
-    return task.createdAt ? new Date(task.createdAt).toISOString().split("T")[0] : "";
-  });
-  const [dueDate, setDueDate] = useState(() => {
-    if (!task.dueAt) return "";
-    return new Date(task.dueAt).toISOString().split("T")[0];
-  });
-  const [slaDate, setSlaDate] = useState(() => {
-    if (!task.slaDueAt) return "";
-    return new Date(task.slaDueAt).toISOString().split("T")[0];
-  });
+  // Entry, due and SLA are date AND time, on the India clock (lib/dates/ist-input). Each is sent on
+  // save only when it was changed, so opening and saving a task never rewrites a date.
+  const [entryDate, setEntryDate] = useState<string>(() => entryInputOf(task));
+  const [dueDate, setDueDate] = useState(() => dueToInput(task.dueAt));
+  const [slaDate, setSlaDate] = useState(() => dueToInput(task.slaDueAt));
 
   // Appending remarks log
   const [remarksHistory, setRemarksHistory] = useState(task.remarks ?? "");
@@ -195,18 +195,19 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     persistChecklist(checklist.filter((c) => c.id !== id));
   }
   async function quickReschedule(days: number) {
-    const base = dueDate ? new Date(dueDate) : new Date();
-    base.setDate(base.getDate() + days);
-    const iso = base.toISOString().split("T")[0];
-    setDueDate(iso); // optimistic
+    // Whole days on, keeping the time of day; with no due date yet, from today at 10:00 am.
+    const next = dueDate ? addDaysInput(dueDate, days) : istDayInput(days);
+    const instant = fromIstInput(next);
+    if (!instant) return;
+    setDueDate(next); // optimistic
     try {
       const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dueAt: new Date(iso).toISOString() }),
+        body: JSON.stringify({ dueAt: instant }),
       });
       if (!res.ok) throw new Error("Failed");
-      toast.success(`Rescheduled to ${formatDate(new Date(iso), "dayMonth")}`);
+      toast.success(`Rescheduled to ${formatDate(new Date(instant), "dayMonth")}`);
       onUpdate();
     } catch {
       toast.error("Couldn't reschedule", "Update failed");
@@ -257,8 +258,9 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setAssigneeId(task.assigneeId ?? "");
     setOwnerId(task.createdById ?? "");
     setCollaboratorIds(collaboratorsOf(task));
-    setDueDate(task.dueAt ? new Date(task.dueAt).toISOString().split("T")[0] : "");
-    setSlaDate(task.slaDueAt ? new Date(task.slaDueAt).toISOString().split("T")[0] : "");
+    setEntryDate(entryInputOf(task));
+    setDueDate(dueToInput(task.dueAt));
+    setSlaDate(dueToInput(task.slaDueAt));
     setRemarksHistory(task.remarks ?? "");
     setChecklist(taskChecklist(task.meta));
     setRequiresApproval(!!task.requiresApproval);
@@ -311,9 +313,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         ownerId: ownerOn && mayChangeOwner && ownerId && ownerId !== task.createdById ? ownerId : undefined,
         // Sent only when this person may change it.
         collaboratorIds: mayChangeWorkers ? cleanCollaborators(collaboratorIds, assigneeId) : undefined,
-        entryDate: entryDate || undefined,
-        dueAt: dueDate ? new Date(dueDate).toISOString() : undefined,
-        slaDueAt: slaDate ? new Date(slaDate).toISOString() : null,
+        // Each date goes only when it was changed (a due date cannot be cleared here, as before).
+        entryAt: entryDate && entryDate !== entryInputOf(task) ? fromIstInput(entryDate) ?? undefined : undefined,
+        dueAt: dueDate && dueDate !== dueToInput(task.dueAt) ? fromIstInput(dueDate) ?? undefined : undefined,
+        slaDueAt: slaDate !== dueToInput(task.slaDueAt) ? fromIstInput(slaDate) : undefined,
         remarks: finalRemarks || undefined,
       };
       if (stepChanged) {
@@ -356,9 +359,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     if (reminderMode === "none") return null;
     if (reminderMode === "custom") return reminderCustom ? new Date(reminderCustom).toISOString() : null;
     // Relative to the due date being saved, not the one the task had.
-    if (!dueDate) return null;
+    const dueInstant = fromIstInput(dueDate);
+    if (!dueInstant) return null;
     const off = REMINDER_OFFSETS_MIN[reminderMode] ?? 0;
-    return reminderInstant(dueDate, off).toISOString();
+    return reminderInstant(dueInstant, off).toISOString();
   }
 
   async function runApproval(action: "submit" | "approve" | "reject") {
@@ -593,8 +597,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             )}
 
             <div>
-              <label htmlFor={`${uid}-entry-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Entry Date</label>
-              <DateField id={`${uid}-entry-date`}
+              <label htmlFor={`${uid}-entry-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Entry Date &amp; Time</label>
+              <DateTimeField id={`${uid}-entry-date`}
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
                 size="sm"
@@ -612,8 +616,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             )}
 
             <div>
-              <label htmlFor={`${uid}-due-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Due Date</label>
-              <DateField id={`${uid}-due-date`}
+              <label htmlFor={`${uid}-due-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Due Date &amp; Time</label>
+              <DateTimeField id={`${uid}-due-date`}
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 size="sm"
@@ -635,8 +639,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             </div>
 
             <div>
-              <label htmlFor={`${uid}-sla-due-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">SLA Due Date</label>
-              <DateField id={`${uid}-sla-due-date`}
+              <label htmlFor={`${uid}-sla-due-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">SLA Due Date &amp; Time</label>
+              <DateTimeField id={`${uid}-sla-due-date`}
                 value={slaDate}
                 onChange={(e) => setSlaDate(e.target.value)}
                 size="sm"
@@ -655,12 +659,12 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 className="w-full"
               >
                 <option value="none">No reminder</option>
-                <option value="at_due" disabled={!dueDate}>On the due date, 10:00 am</option>
-                <option value="1h" disabled={!dueDate}>1 hour before (9:00 am)</option>
-                <option value="3h" disabled={!dueDate}>3 hours before (7:00 am)</option>
-                <option value="1d" disabled={!dueDate}>1 day before, 10:00 am</option>
-                <option value="2d" disabled={!dueDate}>2 days before, 10:00 am</option>
-                <option value="1w" disabled={!dueDate}>1 week before, 10:00 am</option>
+                <option value="at_due" disabled={!dueDate}>At the due time</option>
+                <option value="1h" disabled={!dueDate}>1 hour before</option>
+                <option value="3h" disabled={!dueDate}>3 hours before</option>
+                <option value="1d" disabled={!dueDate}>1 day before</option>
+                <option value="2d" disabled={!dueDate}>2 days before</option>
+                <option value="1w" disabled={!dueDate}>1 week before</option>
                 <option value="custom">Custom date &amp; time…</option>
               </SelectField>
               {reminderMode === "custom" && (

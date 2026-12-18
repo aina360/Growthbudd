@@ -48,6 +48,8 @@ const Patch = z.object({
   sebiSubCategory: z.string().max(120).optional(),
   complaintSource: z.string().max(40).optional(),
   scoresRefNo: z.string().max(80).optional(),
+  /** When the request reached the firm (ISO instant). */
+  receivedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -108,6 +110,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (d.sebiSubCategory !== undefined) patch.sebiSubCategory = d.sebiSubCategory;
       if (d.complaintSource !== undefined) patch.complaintSource = d.complaintSource;
       if (d.scoresRefNo !== undefined) patch.scoresRefNo = d.scoresRefNo;
+      let receivedChanged = false;
+      if (d.receivedAt !== undefined) {
+        const rec = new Date(d.receivedAt);
+        if (rec.getTime() > Date.now() + 5 * 60_000) {
+          throw Object.assign(new Error("The received date and time cannot be in the future."), { status: 400 });
+        }
+        const was = (before.receivedAt ?? before.createdAt) as Date | string | null;
+        receivedChanged = !was || new Date(was).getTime() !== rec.getTime();
+        if (receivedChanged) patch.receivedAt = rec;
+      }
 
       // Stamp resolvedAt the first time it becomes resolved/closed.
       if ((d.status === "resolved" || d.status === "closed") && !before.resolvedAt) patch.resolvedAt = now;
@@ -136,6 +148,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (d.resolutionNotes !== undefined && d.resolutionNotes !== before.resolutionNotes) entries.push({ at, by, event: "resolution", note: "Resolution notes updated" });
       if (d.assignedToUserId !== undefined && d.assignedToUserId !== before.assignedToUserId) entries.push({ at, by, event: "assigned", note: "Reassigned" });
       if (d.csatRating !== undefined) entries.push({ at, by, event: "csat", note: `CSAT ${d.csatRating}/5` });
+      if (receivedChanged) entries.push({ at, by, event: "note", note: "Request received date & time changed" });
       if (entries.length) patch.timeline = [ ...((before.timeline as any[]) ?? []), ...entries ];
 
       const after = await tx.update(serviceRequests).set(patch).where(and(eq(serviceRequests.id, id), eq(serviceRequests.tenantId, session.tenantId))).returning();

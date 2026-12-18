@@ -120,7 +120,7 @@ const DEFS: Record<RelatedListKey, Def> = {
       const r = await rows<{ id: string; ticket_no: string | null; subject: string | null; type: string | null; status: string; created_at: string }>(c, sql`
         SELECT s.id, s.ticket_no, s.subject, s.type, s.status, s.created_at
           FROM service_requests s
-         WHERE s.tenant_id = ${t(c)} AND s.investor_id = ${i(c)}
+         WHERE s.tenant_id = ${t(c)} AND s.investor_id = ${i(c)} AND s.type IS DISTINCT FROM 'feedback'
          ORDER BY s.created_at DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id, href: `/dashboard/service-requests/${x.id}`,

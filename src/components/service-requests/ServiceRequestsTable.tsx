@@ -20,6 +20,7 @@ import { RowActions } from "@/components/common/RowActions";
 import { RmSelector } from "@/components/common/RmSelector";
 import { Avatar } from "@/components/ui/Avatar";
 import { formatDate } from "@/lib/utils";
+import { formatIstDateTime } from "@/lib/dates/ist-input";
 import { useToast } from "@/components/ui/Toast";
 import { SERVICE_REQUEST_DEFAULT_COLUMNS } from "@/lib/list-columns/service-request-fields";
 
@@ -156,6 +157,7 @@ export function ServiceRequestsTable({
     assignee: <th data-col="assignee" className="text-left py-2 font-medium">Assigned to</th>,
     due: <th data-col="due" className="text-left py-2 font-medium" title="Time left before the resolution SLA">Due</th>,
     status: <th data-col="status" className="text-left py-2 font-medium">Status</th>,
+    received: <th data-col="received" className="text-left py-2 font-medium" title="When the request reached the firm">Request received</th>,
     raised: <th data-col="raised" className="text-left py-2 font-medium">Raised</th>,
     priority: <th data-col="priority" className="text-left py-2 font-medium">Priority</th>,
     tat: <th data-col="tat" className="text-right py-2 font-medium" title="Days since the ticket was raised">Age (days)</th>,
@@ -225,6 +227,8 @@ export function ServiceRequestsTable({
             </span>
           </td>
         );
+      case "received":
+        return <td data-col="received" className="py-3 text-xs text-muted-foreground tabular-nums whitespace-nowrap">{formatIstDateTime(sr.received_at ?? sr.created_at)}</td>;
       case "raised":
         return <td data-col="raised" className="py-3 text-xs text-muted-foreground tabular-nums whitespace-nowrap">{formatDate(sr.created_at)}</td>;
       case "priority":

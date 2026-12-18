@@ -96,6 +96,8 @@ export const serviceRequests = pgTable(
     slaResolutionAt: timestamp("sla_resolution_at", { withTimezone: true }),
     respondedAt: timestamp("responded_at", { withTimezone: true }),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** When the request reached the firm (migration 0376) — not when it was keyed in. Defaults to now(). */
+    receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow(),
 
     /** SEBI complaint register-specific fields */
     sebiCategory: text("sebi_category"),

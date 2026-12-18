@@ -23,7 +23,7 @@ type Def = ExtraFieldDef & {
 
 /** The built-in columns in their default order (matches the page's column list). Kept here, not in the client table, so the server page can read it. */
 export const SERVICE_REQUEST_DEFAULT_COLUMNS = [
-  "ticket", "client", "type", "subject", "assignee", "due", "status", "raised", "priority", "tat", "attachments", "actions",
+  "ticket", "client", "type", "subject", "assignee", "due", "status", "received", "raised", "priority", "tat", "attachments", "actions",
 ];
 
 const TS = (e: string) => `to_char(${e} AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH12:MI AM')`;

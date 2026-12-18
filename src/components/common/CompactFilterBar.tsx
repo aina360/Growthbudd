@@ -14,6 +14,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { Search, X, ChevronDown, ChevronRight, SlidersHorizontal, Loader2, ArrowDownUp, Check } from "lucide-react";
 import { formatMoney } from "@/lib/format";
 import { DateRangeField } from "@/components/ui/DateRangeField";
+import { formatTimeLabel } from "@/lib/dates/typed-date";
 
 /**
  * Accepts the full legacy `FilterDef` union so any page still on the old
@@ -26,7 +27,8 @@ export type CompactFilter = (
   | { type: "select"; key: string; label: string; options: { value: string; label: string }[]; allLabel?: string }
   | { type: "multi"; key: string; label: string; options: { value: string; label: string }[] }
   | { type: "sort"; key: string; label: string; options: { value: string; label: string }[] }
-  | { type: "date_range"; key: string; label: string }
+  /** `withTime`: each end also takes a time — the params then read `yyyy-mm-ddTHH:mm` (India time). */
+  | { type: "date_range"; key: string; label: string; withTime?: boolean }
   /** A rupee range: `${key}_min` (inclusive) and `${key}_max` (exclusive), in
    *  rupees. Presets are one-click bands; a custom range takes lakh / crore. */
   | { type: "amount_range"; key: string; label: string; presets?: AmountPreset[] }
@@ -215,7 +217,8 @@ export function CompactFilterBar({
     const from = values[`${f.key}_from`];
     const to = values[`${f.key}_to`];
     if (!from && !to) return "";
-    return `${from || "…"} → ${to || "…"}`;
+    const show = (v: unknown) => String(v).replace("T", " ");
+    return `${from ? show(from) : "…"} → ${to ? show(to) : "…"}`;
   }
 
   return (
@@ -396,6 +399,13 @@ export function CompactFilterBar({
                               min={values[`${f.key}_min`]}
                               max={values[`${f.key}_max`]}
                               onApply={(min, max) => pushParams({ [`${f.key}_min`]: min, [`${f.key}_max`]: max })}
+                            />
+                          ) : f.withTime ? (
+                            <DateTimeRangeSection
+                              label={f.label}
+                              from={String(values[`${f.key}_from`] || "")}
+                              to={String(values[`${f.key}_to`] || "")}
+                              onChange={(from, to) => pushParams({ [`${f.key}_from`]: from, [`${f.key}_to`]: to })}
                             />
                           ) : (
                             // Inline calendar: a floating one would cover this panel.
@@ -688,5 +698,65 @@ function SearchInput({ initial, placeholder, onSubmit }: { initial: string; plac
         className="input-base pl-9 text-xs h-8"
       />
     </form>
+  );
+}
+
+const TIME_STEPS: string[] = [];
+for (let h = 0; h < 24; h++) for (const m of [0, 15, 30, 45]) TIME_STEPS.push(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+TIME_STEPS.push("23:59");
+
+/** A date range plus a time on each end. A day with no time yet reads 12:00 am to 11:59 pm. */
+function DateTimeRangeSection({
+  label,
+  from,
+  to,
+  onChange,
+}: {
+  label: string;
+  from: string;
+  to: string;
+  onChange: (from: string, to: string) => void;
+}) {
+  const day = (v: string) => v.slice(0, 10);
+  const fromTime = from.slice(11, 16) || "00:00";
+  const toTime = to.slice(11, 16) || "23:59";
+  const options = (cur: string) => (TIME_STEPS.includes(cur) ? TIME_STEPS : [...TIME_STEPS, cur].sort());
+  return (
+    <div className="space-y-2">
+      {/* Inline calendar: a floating one would cover this panel. */}
+      <DateRangeField
+        from={day(from)}
+        to={day(to)}
+        fromLabel={`${label} from`}
+        toLabel="To"
+        onChange={(f, t) => onChange(f ? `${f}T${fromTime}` : "", t ? `${t}T${toTime}` : "")}
+      />
+      <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+        <label className="flex items-center gap-1">
+          From
+          <select
+            aria-label={`${label} from time`}
+            value={fromTime}
+            disabled={!from}
+            onChange={(e) => onChange(`${day(from)}T${e.target.value}`, to)}
+            className="input-base h-8 w-28 py-1 text-xs tabular-nums"
+          >
+            {options(fromTime).map((t) => <option key={t} value={t}>{formatTimeLabel(t)}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-1">
+          To
+          <select
+            aria-label={`${label} to time`}
+            value={toTime}
+            disabled={!to}
+            onChange={(e) => onChange(from, `${day(to)}T${e.target.value}`)}
+            className="input-base h-8 w-28 py-1 text-xs tabular-nums"
+          >
+            {options(toTime).map((t) => <option key={t} value={t}>{formatTimeLabel(t)}</option>)}
+          </select>
+        </label>
+      </div>
+    </div>
   );
 }

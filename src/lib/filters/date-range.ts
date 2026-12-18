@@ -28,6 +28,27 @@ export function dateRangeCond(sp: SP, key: string, column: string): SQL | null {
   return null;
 }
 
+/**
+ * The same `<key>_from` / `<key>_to` params for a DATE-TIME column — a due date, an SLA, a received
+ * moment. Each end is `yyyy-mm-dd` (the whole India day) or `yyyy-mm-ddTHH:mm` (that India minute;
+ * the `to` minute is included). India time throughout, so "Due 18 Dec" means the India day: a due
+ * date stored with no time (midnight UTC, 5:30 am India) is still inside it. `column` is trusted.
+ */
+export function timeRangeCond(sp: SP, key: string, column: string): SQL | null {
+  const part = (v: string | undefined) => /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$/.exec((v ?? "").trim());
+  const f = part(sp[`${key}_from`]);
+  const t = part(sp[`${key}_to`]);
+  const col = sql.raw(column);
+  const lower = f ? sql`${col} >= (${`${f[1]} ${f[2] ?? "00:00"}`}::timestamp AT TIME ZONE 'Asia/Kolkata')` : null;
+  const upper = t
+    ? t[2]
+      ? sql`${col} < ((${`${t[1]} ${t[2]}`}::timestamp + interval '1 minute') AT TIME ZONE 'Asia/Kolkata')`
+      : sql`${col} < ((${t[1]}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`
+    : null;
+  if (lower && upper) return sql`${lower} AND ${upper}`;
+  return lower ?? upper;
+}
+
 /** A ready-made FilterBar entry. */
 export function dateRangeFilter(key = "created", label = "Date") {
   return { type: "date_range" as const, key, label };

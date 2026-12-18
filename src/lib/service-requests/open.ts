@@ -57,6 +57,8 @@ export type OpenServiceRequest = {
   complaintSource?: string | null;
   scoresRefNo?: string | null;
   remarks?: string | null;
+  /** When the request reached the firm; blank = now (migration 0376). */
+  receivedAt?: Date | null;
   /** Who asked, when there is no client record to show (public form). */
   requesterName?: string | null;
   /** The first timeline entry: who opened it (a user id, or a label the
@@ -108,6 +110,7 @@ export async function openServiceRequest(
     complaintSource: input.type === "complaint" ? (input.complaintSource ?? "direct") : null,
     scoresRefNo: input.scoresRefNo ?? null,
     remarks: input.remarks ?? null,
+    receivedAt: input.receivedAt ?? new Date(),
     requesterName: input.requesterName ?? null,
     timeline: [
       {

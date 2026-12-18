@@ -303,16 +303,16 @@ export function TaskComments({ taskId, currentUserId }: { taskId: string; curren
                     <span className="text-2xs text-muted-foreground shrink-0" title={`Edited ${whenLabel(c.updatedAt!)}`}>· edited</span>
                   )}
                   {c.authorId === currentUserId && editing?.id !== c.id && (
-                    <span className="ml-auto flex items-center -my-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
+                    <span className="ml-auto flex items-center gap-1 -my-1">
                       <button
                         type="button"
                         onClick={() => setEditing({ id: c.id, text: c.body, picked: [] })}
                         disabled={saving}
-                        className="btn-icon size-6"
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 h-6 text-2xs font-medium text-muted-foreground hover:bg-card hover:text-foreground"
                         aria-label="Edit comment"
                         title="Edit comment"
                       >
-                        <Pencil className="size-3" />
+                        <Pencil className="size-3" /> Edit
                       </button>
                       {canDelete && (
                         <button

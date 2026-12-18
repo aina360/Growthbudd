@@ -1123,6 +1123,11 @@ on Bank change and Address / contact change. A new reader of a task's schemes mu
 read `lines` as well as `rows` (older tasks, and the mobile app's single-request
 form). The mobile app is unchanged: there the table and Insurance still need the
 `taskRequestTable` / `insuranceTasks` flags.
+**Client or Lead first** (2026-12-18): New task opens with "This task is for · Client | Lead", as New meeting does. A lead task is a
+General one (the Financial / Non-financial / Insurance chips are disabled: they are requests on a client's account), and the lead
+is no longer picked under "Also link to". Switching clears the other side. `related_lead_id` is stored as before.
+**The board sorts** (2026-12-18): the sort menu shows on the board too (`?sort=`, same keys as the list); it orders the cards inside
+each column. A comment's **Edit** button is always visible to its author (it only showed on hover); only the author can edit it.
 **SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
 SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
 the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
@@ -1170,6 +1175,23 @@ One rule, in India time: `lib/tasks/due.ts` (pure) and its SQL twins `lib/tasks/
   `lib/tasks/due-label.ts` — dashboards (Top actions, Upcoming 7 days) and alerts show the task's reminder instead,
   or the date alone.
 
+## Date AND time on tasks and service requests (2026-12-18)
+
+Entry, Due and SLA on a task, and **Request received** on a service request, are date-time fields (`DateTimeField`, India time,
+15-minute steps). Helpers: `lib/dates/ist-input.ts` (`toIstInput` / `fromIstInput` / `dueToInput` / `formatIstDateTime`).
+
+- **`tasks.entry_at`** (migration 0376, timestamptz) is the entry moment; `entry_date` stays as its India DAY (a trigger keeps the
+  two in step, so the daily report, client master and imports that read the day are untouched). The history trigger tracks
+  `entry_at`. A task made before 0376 reads its entry as 10:00 that day, or its creation time when entered the day it was created.
+- **`service_requests.received_at`** (0376) defaults to now and was filled from `created_at`. Reads use
+  `COALESCE(received_at, created_at)`. The ticket's SLA clocks still run from creation — not moved to the received time.
+- **A due date with no time** (legacy, midnight UTC) shows as 10:00 and is rewritten only when the person changes it: forms send
+  `dueAt` / `slaDueAt` / `entryAt` only when edited. **Overdue is still decided by the DATE** (`lib/tasks/due.ts`): a due time
+  does not make a task overdue earlier in the day.
+- **Filters**: `timeRangeCond(sp, key, column)` (`lib/filters/date-range.ts`) takes `yyyy-mm-dd` or `yyyy-mm-ddTHH:mm` per end,
+  India time; `CompactFilter` `date_range` has `withTime`. Used for Tasks (entry / due / SLA), Service Requests (received), and
+  their exports. The Advanced filter's date-time fields use `DateTimeField` and the compiler binds a typed minute as `+05:30`.
+
 ## Tasks — entry date and closed date
 
 2026-10-30. `tasks.entry_date` (migration 0254) is the day the task was ENTERED:
@@ -1211,6 +1233,14 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 - A click is the ordinary Assignee filter (`?assignee=`): the assignee alone, not collaborators. Unassigned tasks have
   no button. Someone no longer active appears, marked "(inactive)", only while they hold tasks on the tab.
 - Not on the board layout (it has no tabs).
+
+---
+
+## Tasks — Blocked after Completed on the board (2026-12-18, one firm only)
+
+Akshar Invest. Firm switch `taskBoardBlockedLast` (group Tasks; on for ARN-110756 by migration 0377): the Tasks BOARD's columns read
+Open · In Progress · Completed · Blocked · Cancelled. Only the order changes (`orderBoardColumns`, `lib/tasks/board-order.ts`; the board reads
+the switch with `useFirmFlag`, fed by the dashboard layout's `FirmFlagsProvider`). Every other firm keeps Blocked before Completed. Never a tenant id.
 
 ---
 
@@ -1831,6 +1861,13 @@ form for your website" (`/dashboard/complaints/website-form`). Code:
 - The monthly complaint disclosure page was removed at the firm's request
   (2026-10-01); `/dashboard/complaints/disclosure` redirects to the register.
   Do not restore it.
+
+## Feedback-link responses are not service requests (2026-12-18)
+
+A response to the feedback link (`/f/<token>`, website / email signature) is STORED as a closed `service_requests` row of type `feedback`
+(`lib/feedback/web-form.ts`) because Client Feedback reads it there, but it is not a service request. Every Service Requests list, count, export, global
+search and the client page's Service requests list leave it out (`notFeedbackSql`, `lib/service-requests/access.ts`); a by-id link still opens it. A new
+Service Requests reader must add the same condition. The detractor alert opens Client Feedback.
 
 ## Service request form — email never opens a ticket
 
