@@ -2143,13 +2143,13 @@ and manual add / edit take only such schemes. No row is deleted; holdings, trans
 matching are not filtered. A new reader of `scheme_master` must apply it. Because every picker is filtered, a
 "switch from" or redemption of a Direct / IDCW holding cannot pick that scheme.
 
-**Direct plans left out** (2026-12-11, Ahpal; 2026-12-18, Akshar Invest, migration 0382, ARN-110756): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
+**Direct plans left out** (2026-12-11, Ahpal; 2026-12-18, Akshar Invest, migration 0384, ARN-110756): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
 go (IDCW and ETFs stay). Both rules are applied through `schemeRules(session)` + `schemeRulesMasterSql` / `schemeRulesNameSql` /
 `schemeRulesRefusal`; a new reader of `scheme_master` uses those, not the Regular-Growth functions alone.
 
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
-Akshar Invest. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0383). AMFI keeps SIF (Specialised Investment Fund) NAVs in
+Akshar Invest. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0385). AMFI keeps SIF (Specialised Investment Fund) NAVs in
 their own file, `SIF_NAVAll.txt` (codes read `SIF-120`, with Plan and Option columns), apart from the `NAVAll.txt` that fills the shared `scheme_nav`.
 With the switch, **Sync from AMFI** also reads it (`lib/schemes/sif.ts`: `parseSifFeed` over `parseNavAll`, `upsertSifSchemes`) and files each strategy in the
 firm's own `scheme_master` / `amc_master`: AMC ("Altiva SIF"), name, category ("Equity Oriented Investment Strategies - …"), plan, option. The firm's other

@@ -87,7 +87,7 @@ describe("the firm switch", () => {
   });
 
   it("is switched on by migration for ARN-110756 alone, writing no schemes", () => {
-    const sql = read("drizzle/migrations/0383_sif_schemes_akshar.sql");
+    const sql = read("drizzle/migrations/0385_sif_schemes_akshar.sql");
     expect(sql).toContain("= '110756'");
     expect(sql).toContain(`"${SIF_SCHEMES_FLAG}": true`);
     expect(sql).toContain("app.is_platform_admin");

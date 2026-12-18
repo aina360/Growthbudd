@@ -6,7 +6,7 @@ import { HIDE_DIRECT_FLAG } from "@/lib/schemes/regular-growth";
 
 describe("Akshar Invest: Direct plans left out", () => {
   it("is switched on by migration for ARN-110756 alone, without touching schemes", () => {
-    const sql = readFileSync(join(__dirname, "..", "drizzle", "migrations", "0382_hide_direct_schemes_akshar.sql"), "utf8");
+    const sql = readFileSync(join(__dirname, "..", "drizzle", "migrations", "0384_hide_direct_schemes_akshar.sql"), "utf8");
     expect(sql).toContain("= '110756'");
     expect(sql).toContain(`"${HIDE_DIRECT_FLAG}": true`);
     expect(sql).toContain("app.is_platform_admin");
