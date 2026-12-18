@@ -173,13 +173,12 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setNewPoint("");
     persistChecklist([...checklist, { id, text, done: false, status: "not_started" }]);
   }
-  // Click the status dot to advance the sub-task through the DST states.
-  const SUB_STATUSES: SubTaskStatus[] = ["not_started", "in_progress", "completed", "assigned_to_other"];
-  function cycleStatus(id: string) {
+  /** Set a sub-task's status (the tick box and the status menu both come here). */
+  function setStatusOf(id: string, next: SubTaskStatus) {
     persistChecklist(
       checklist.map((c) => {
         if (c.id !== id) return c;
-        const next = SUB_STATUSES[(SUB_STATUSES.indexOf(subTaskStatus(c)) + 1) % SUB_STATUSES.length];
+        if (subTaskStatus(c) === next) return c;
         return { ...c, status: next, done: next === "completed", doneAt: next === "completed" ? new Date().toISOString() : null };
       })
     );
@@ -876,14 +875,31 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 return (
                   <div key={c.id} className="group rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => cycleStatus(c.id)}
-                        title="Click to advance status"
-                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-full bg-white border border-border px-2 py-0.5 text-2xs font-semibold ${meta.text}`}
-                      >
-                        <span className={`size-2 rounded-full ${meta.dot}`} /> {meta.label}
-                      </button>
+                      {/* Tick = done. Untick puts it back to Not started. */}
+                      <input
+                        type="checkbox"
+                        checked={st === "completed"}
+                        onChange={(e) => setStatusOf(c.id, e.target.checked ? "completed" : "not_started")}
+                        disabled={checklistBusy}
+                        className="size-4 shrink-0 rounded accent-emerald-600"
+                        aria-label={st === "completed" ? "Mark sub-task not done" : "Mark sub-task completed"}
+                        title={st === "completed" ? "Completed — untick to reopen" : "Tick when this sub-task is done"}
+                      />
+                      <span className={`shrink-0 relative inline-flex items-center gap-1.5 rounded-full bg-white border border-border pl-2 pr-1 py-0.5 text-2xs font-semibold ${meta.text}`}>
+                        <span className={`size-2 rounded-full ${meta.dot}`} />
+                        <select
+                          value={st}
+                          onChange={(e) => setStatusOf(c.id, e.target.value as SubTaskStatus)}
+                          disabled={checklistBusy}
+                          aria-label="Sub-task status"
+                          className="bg-transparent text-2xs font-semibold cursor-pointer focus:outline-none"
+                        >
+                          <option value="not_started">Not started</option>
+                          <option value="in_progress">In progress</option>
+                          <option value="completed">Completed</option>
+                          {st === "assigned_to_other" && <option value="assigned_to_other">Assigned to other</option>}
+                        </select>
+                      </span>
                       <span className={`flex-1 text-xs leading-relaxed ${st === "completed" ? "line-through text-muted-foreground" : "text-foreground"}`}>
                         {c.text}
                       </span>

@@ -6,6 +6,7 @@
 
 import { sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 type Tx = { execute: (q: any) => Promise<{ rows: any[] }> };
 
@@ -29,7 +30,8 @@ export async function advanceDueCadences(tx: Tx, tenantId: string): Promise<numb
       const scheduledPassed = (await tx.execute(sql`SELECT (${e.created_at}::timestamptz + (${Number(step.dayOffset || 0)} || ' days')::interval) <= now() AS due`)).rows[0]?.due;
       if (!scheduledPassed) break;
 
-      if (step.action === "task" || step.action === "reminder") {
+      // A cadence task is an automatic task (lib/tasks/auto): only when the firm has them on.
+      if ((step.action === "task" || step.action === "reminder") && (await autoTasksOn(tx, tenantId))) {
         await tx.execute(sql`
           INSERT INTO tasks (id, tenant_id, type, title, priority, status, assignee_id, created_by_id, due_at, subject_type, subject_id, ${sql.raw(e.subject_type === "investor" ? "related_investor_id" : "related_lead_id")})
           VALUES (${uuid()}::uuid, ${tenantId}::uuid, 'custom', ${String(step.title ?? "Cadence step").slice(0, 200)}, 'normal', 'open', ${e.enrolled_by_user_id}::uuid, ${e.enrolled_by_user_id}::uuid, now(), ${e.subject_type}, ${e.subject_id}::uuid, ${e.subject_id}::uuid)`);

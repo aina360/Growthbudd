@@ -367,7 +367,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             title: `Approved: ${before.title}`,
             body: `${actorName} approved your completed task`,
             severity: "success",
-            linkUrl: "/dashboard/tasks?view=assigned_to_me",
+            linkUrl: `/dashboard/tasks/${id}`,
           };
         }
       } else if (approvalAction === "reject") {
@@ -384,7 +384,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             title: `Reopened: ${before.title}`,
             body: approvalNote ? `${actorName} reopened your task: ${approvalNote}` : `${actorName} reopened your task for changes`,
             severity: "warning",
-            linkUrl: "/dashboard/tasks?view=assigned_to_me",
+            linkUrl: `/dashboard/tasks/${id}`,
           };
         }
       }
@@ -452,7 +452,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             kind: "task.assigned",
             title: `Task assigned: ${before.title}`,
             body: `${actorName} assigned this task to you`,
-            linkUrl: "/dashboard/tasks?view=assigned_to_me",
+            linkUrl: `/dashboard/tasks/${id}`,
             severity: "info",
             meta: { task_id: id, assigned_by: session.userId, from_assignee: before.assigneeId },
           });

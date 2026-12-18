@@ -15,6 +15,7 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
+import { applyCategoryRules, categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { assertActiveLicense, assertModuleEnabled, assertInvestorQuota, loadTenantLicense } from "@/lib/auth/license";
@@ -280,7 +281,8 @@ export async function POST(req: NextRequest) {
       // Sanitize firm custom fields against their definitions before storing.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
       const customFields = sanitizeCustomFields(cfDefs, body.customFields);
-      const clientCategory = body.clientCategory ? await resolveCategory(tx, body.clientCategory) : null;
+      // A firm that grades clients automatically sets the category itself (below).
+      const clientCategory = body.clientCategory && !(await categoryIsAuto(tx, session.tenantId)) ? await resolveCategory(tx, body.clientCategory) : null;
 
       // Assigned-only callers may only create into their own book, so a
       // supplied rmId is ignored for them. A client created straight into a
@@ -453,6 +455,12 @@ export async function POST(req: NextRequest) {
       }
     });
 
+    // Automatic categories: grade the new client (or their family's head) now.
+    try {
+      await withTenant(session.tenantId, (tx) => applyCategoryRules(tx, session.tenantId, { investorIds: [id] }));
+    } catch (err) {
+      console.error("[investors] category grading failed:", (err as Error)?.message);
+    }
     return NextResponse.json({ id }, { status: 201 });
   } catch (err: any) {
     if (isUniqueViolation(err, "investors_tenant_pan_unique")) {

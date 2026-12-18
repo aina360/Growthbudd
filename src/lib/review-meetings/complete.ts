@@ -30,6 +30,7 @@ import { nextFamilyReview } from "@/lib/families/cadence";
 import type { ActionItemIn } from "./sync";
 import { meetingTaskSubject } from "./subject";
 import { getClientHealth } from "@/lib/metrics/health";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 type Tx = any;
 type MeetingRow = typeof reviewMeetings.$inferSelect;
@@ -223,9 +224,10 @@ export async function applyMeetingCompleted(tx: Tx, args: {
         `);
         if (existing.rows.length === 0) {
           const nextId = uuid();
-          const nextReminderId = uuid();
+          // The meeting is booked either way; its eve-of reminder is an automatic task (lib/tasks/auto).
+          const nextReminderId = (await autoTasksOn(sp, tenantId)) ? uuid() : null;
           const nextMeetingDate = new Date(`${nextReviewDate}T11:00:00`);
-          await sp.insert(tasks).values({
+          if (nextReminderId) await sp.insert(tasks).values({
             id: nextReminderId,
             tenantId,
             assigneeId: before.rmId ?? actorId,
@@ -274,6 +276,8 @@ export async function applyMeetingNoShow(tx: Tx, args: { tenantId: string; actor
   const subject = meetingTaskSubject(before);
   // "Other": name who did not come — there is no client to call them.
   const other = subject.subjectId ? null : before.withName ?? "the other party";
+  // An automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, tenantId))) return;
   await tx.insert(tasks).values({
     id: uuid(),
     tenantId,

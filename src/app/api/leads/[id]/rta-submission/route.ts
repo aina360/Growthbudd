@@ -21,6 +21,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { loadEditableLead } from "@/lib/leads/access";
 import { transitionTo } from "@/lib/blueprints/engine";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
 
@@ -88,17 +89,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const investorId = (lead as any).convertedInvestorId as string | null;
       const due = new Date(`${b.submittedOn}T10:00:00+05:30`);
       due.setDate(due.getDate() + RTA_WAIT_DAYS);
-      await tx.execute(sql`
-        INSERT INTO tasks (tenant_id, title, description, type, priority, status, assignee_id, created_by_id,
-                           subject_type, subject_id, related_investor_id, due_at, meta)
-        VALUES (${session.tenantId}::uuid,
-                ${`Check RTA processing — ${lead.name}`},
-                ${`Forms submitted to ${where}${b.centre ? `, ${b.centre}` : ""} on ${b.submittedOn} (acknowledgement ${b.ackNo}). If the RTA feed has not shown it processed, follow up with the registrar.`},
-                'follow_up', 'normal', 'open', ${session.userId}::uuid, ${session.userId}::uuid,
-                ${investorId ? "investor" : "lead"}, ${(investorId ?? id)}::uuid, ${investorId}::uuid,
-                ${due.toISOString()}::timestamptz,
-                ${JSON.stringify({ rtaSubmission: { leadId: id, ackNo: b.ackNo } })}::jsonb)
-      `);
+      if (await autoTasksOn(tx, session.tenantId)) {
+        await tx.execute(sql`
+          INSERT INTO tasks (tenant_id, title, description, type, priority, status, assignee_id, created_by_id,
+                             subject_type, subject_id, related_investor_id, due_at, meta)
+          VALUES (${session.tenantId}::uuid,
+                  ${`Check RTA processing — ${lead.name}`},
+                  ${`Forms submitted to ${where}${b.centre ? `, ${b.centre}` : ""} on ${b.submittedOn} (acknowledgement ${b.ackNo}). If the RTA feed has not shown it processed, follow up with the registrar.`},
+                  'follow_up', 'normal', 'open', ${session.userId}::uuid, ${session.userId}::uuid,
+                  ${investorId ? "investor" : "lead"}, ${(investorId ?? id)}::uuid, ${investorId}::uuid,
+                  ${due.toISOString()}::timestamptz,
+                  ${JSON.stringify({ rtaSubmission: { leadId: id, ackNo: b.ackNo } })}::jsonb)
+        `);
+      }
 
       await recordAudit(tx, {
         tenantId: session.tenantId,

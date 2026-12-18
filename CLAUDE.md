@@ -1128,6 +1128,7 @@ General one (the Financial / Non-financial / Insurance chips are disabled: they 
 is no longer picked under "Also link to". Switching clears the other side. `related_lead_id` is stored as before.
 **The board sorts** (2026-12-18): the sort menu shows on the board too (`?sort=`, same keys as the list); it orders the cards inside
 each column. A comment's **Edit** button is always visible to its author (it only showed on hover); only the author can edit it.
+**Sub-tasks** (2026-12-18): each has a tick box (done / reopen) and a status menu (Not started · In progress · Completed); the old click-to-cycle pill is gone. Both set `status`, `done` and `doneAt` together (`setStatusOf`).
 **SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
 SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
 the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
@@ -1235,6 +1236,14 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 - Not on the board layout (it has no tabs).
 
 ---
+
+## Tasks — the client's name before the subject (2026-12-18, one firm only)
+
+Shah Financial Services. Firm switch `taskClientFirstTitle` (group Tasks; on for ARN-173086 by migration 0381): the Tasks LIST and BOARD draw
+"Client name · Task subject" (`clientFirstTitle`, `lib/tasks/client-first-title.ts`; the flag reaches the client components through the dashboard
+layout's `FirmFlagsProvider`, read with `useFirmFlag`). Display only — `tasks.title`, search, export, the task page and notifications keep the subject
+as typed. The name is the one the page already sends for the task's client (or lead), blank when the viewer cannot see that record, so a task with no
+visible client shows its subject alone; a subject already starting with the name is not doubled. Never a tenant id.
 
 ## Tasks — Blocked after Completed on the board (2026-12-18, one firm only)
 
@@ -1479,8 +1488,32 @@ Reports → "Bottlenecks — Where Work Waits" (`/dashboard/reports/bottlenecks`
   viewer sees is `resolveDataAccess` (firm / branch / team / own), as on the
   dashboards. Tasks: creation → done by type, by assignee.
 
+## Automatic tasks — off unless the firm switches them on
+
+Since 2026-12-18 (the firm's decision) the CRM creates NO task by itself for
+any firm unless its owner ticks **Automatic tasks** (Settings → Task
+templates; `tenants.feature_flags.autoTasks`, `lib/tasks/auto.ts`). Every
+side-effect task — a lead's first follow-up, callback and meeting-eve
+reminders, the next onboarding stage, SIP-rejection follow-ups, opportunity
+and proposal follow-ups, money-expected / FD reminders, monthly compliance,
+DSC, QA samples, privacy deadlines, the offboarding hand-over — asks
+`autoTasksOn(tx, tenantId)` first and simply skips the task; the rest of the
+action still happens. **A new automatic task must ask too.** Tasks a person
+makes are never gated: the task form, meeting action items, repeat tasks,
+imports, macros, and buttons or pop-ups where the person picks who / when.
+Code that stores a created task's id (`reminderTaskId`, privacy
+`taskId`) must cope with none.
+
 ## Meetings — attendees and action items
 
+**View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
+`GET /api/review-meetings/[id]/history` (`lib/review-meetings/history.ts`, wording in `history-format.ts`; access = opening the meeting,
+`canSeeMeeting`). **Written by the database**: the `review_meetings_record_history` trigger writes one `meeting_history` row per creation and per
+edit (status, date & time, duration, mode, location, subject, type, client / lead / family / "with", RM, notes, outcome, next review date …;
+attendees, action items and files as short name lists, so the task id an action item gains on first save writes nothing). Never write
+`meeting_history` from application code; to track another column add it to the trigger in a NEW migration and to `history-format.ts`. Who is
+the signed-in person (`app.user_id`); no one reads "System". A meeting made before 0380 shows its creation from `created_at` and the audit
+trail, and says its earlier edits are not itemised.
 **With "Other"** (2026-12-04, migration 0313): "Who is the meeting with?" also offers Other — someone who is not a
 client, lead or family — with the name typed (`review_meetings.with_name`; exactly one of investor / lead / with_name).
 It raises no `review_meeting.scheduled` event, its tasks are `internal` ones (`meetingTaskSubject`), and it has no prep

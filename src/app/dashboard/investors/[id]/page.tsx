@@ -1,4 +1,5 @@
 import { isKycDone } from "@/lib/kyc/status";
+import { MapClientActions } from "@/components/families/MapClientActions";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -13,6 +14,7 @@ import {
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { withTenant } from "@/db/client";
 import { loadClientCategories } from "@/lib/investors/client-categories-server";
+import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { categoryText } from "@/lib/investors/client-categories";
 import {
   investors,
@@ -548,7 +550,11 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   );
   const suitability = assessSuitability((inv as any).riskProfile ?? null, exposure.equityPct, exposure.classifiedPct);
   // The firm's names for the client categories (Master settings), for the picker and the label.
-  const clientCategories = await withTenant(session.tenantId, (tx) => loadClientCategories(tx, (inv as any).clientCategory));
+  const clientCategories = await withTenant(session.tenantId, async (tx) => ({
+    ...(await loadClientCategories(tx, (inv as any).clientCategory)),
+    // Graded automatically from family AUM / SIP: shown, not edited.
+    auto: await categoryIsAuto(tx, session.tenantId),
+  }));
   // Custom fields the firm ticked "Show in Header" (Settings → Custom fields), drawn beside the PAN.
   const headerFields = await withTenant(session.tenantId, (tx) => loadClientHeaderFields(tx, session.tenantId, inv.customFields ?? null));
   const isRiskProfileMissing = !inv.riskProfile;
@@ -777,11 +783,13 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 <Link href={`/dashboard/families/${data.family.id}`} className="hover:text-primary hover:underline">
                   {data.family.familyName || data.family.headName || "Family"}
                 </Link>
+              ) : canEditClient ? (
+                <MapClientActions investorId={inv.id} investorName={inv.name} />
               ) : <span className="text-muted-foreground">Not mapped</span>}
             </DetailRow>
             {isFieldAllowed(license, "investor", "client_category") && (
               <DetailRow label="Category">
-                {canEditClient ? (
+                {canEditClient && !clientCategories.auto ? (
                   <SummaryInlineEdit investorId={inv.id} field="category" value={inv.clientCategory ?? null} options={clientCategories.options} label="Category">
                     {categoryLabel ? <Badge raw>{categoryLabel}</Badge> : notSet}
                   </SummaryInlineEdit>
@@ -1279,10 +1287,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           <KV label={personal ? "Income range" : "Gross annual income"} value={inv.incomeRange ?? "—"} edit={{ id: inv.id, field: "incomeRange", value: inv.incomeRange ?? "", nullable: true, placeholder: "e.g. 10–25L" }} />
           <KV label="Client type" value={inv.investorCategory ? clientTypeLabel(inv.investorCategory) : "—"} edit={{ id: inv.id, field: "investorCategory", type: "select", options: ENTITY_OPTS, value: inv.investorCategory ?? "" }} />
           {showSegment && <KV label="Segment" value={inv.segmentTag ?? "—"} edit={{ id: inv.id, field: "segmentTag", type: "select", options: SEGMENT_OPTS, value: inv.segmentTag ?? "" }} />}
-          <KV label="Client category" value={categoryText(inv.clientCategory, clientCategories.labels)} edit={{ id: inv.id, field: "clientCategory", type: "select", options: clientCategories.options, value: inv.clientCategory ?? "", nullable: true }} />
+          <KV label="Client category" value={categoryText(inv.clientCategory, clientCategories.labels)} edit={clientCategories.auto ? undefined : { id: inv.id, field: "clientCategory", type: "select", options: clientCategories.options, value: inv.clientCategory ?? "", nullable: true }} />
           <KV label="Mode of holding" value={singleHoldingOnly(inv.investorCategory) ? "Single" : inv.modeOfHolding ?? "—"} cap />
           <KV label="Household type" value={inv.householdType ?? "—"} />
-          <KV label="Family head name" value={inv.familyOwnerName ?? "—"} />
           <KV label="Referral client" value={inv.referralClientName ?? "—"} />
           {showRm && <KV label="Assigned RM" value={data.rm?.name ?? "—"} sub={data.rm?.email} />}
           <KV label="Family group" value={data.family?.familyName ?? "—"} sub={inv.familyRole ?? undefined} />

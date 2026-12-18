@@ -41,3 +41,27 @@ export function useClientCategoryOptions(current?: string | null): CategoryOptio
   }, []);
   return categoryOptions(rows, current);
 }
+
+let autoCached: Promise<boolean> | null = null;
+
+/** True when the firm sets client categories automatically (family AUM / SIP). */
+export function useCategoryAuto(): boolean {
+  const [auto, setAuto] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (!autoCached) {
+      autoCached = fetch("/api/client-categories/rule")
+        .then((r) => (r.ok ? r.json() : {}))
+        .then((j: { rule?: { enabled?: boolean } }) => j?.rule?.enabled === true)
+        .catch(() => {
+          autoCached = null;
+          return false;
+        });
+    }
+    autoCached.then((a) => live && setAuto(a));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return auto;
+}

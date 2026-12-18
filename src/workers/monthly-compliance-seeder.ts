@@ -119,10 +119,13 @@ interface SeedResult {
   durationMs: number;
 }
 
+/** Live firms that have automatic tasks switched on (lib/tasks/auto). */
 async function listActiveTenants(): Promise<string[]> {
   return await withSystem(async (tx) => {
     const r = await tx.execute(sql`
-      SELECT id FROM tenants WHERE status IN ('active', 'trial')
+      SELECT id FROM tenants
+       WHERE status IN ('active', 'trial')
+         AND coalesce(feature_flags ->> 'autoTasks', 'false') = 'true'
     `);
     return (r.rows as Array<{ id: string }>).map((row) => row.id);
   });
@@ -204,10 +207,23 @@ export async function seedTenant(tenantId: string, monthDate?: Date): Promise<Se
   return { tenantId, created, skippedExisting: skipped, durationMs: Date.now() - started };
 }
 
-export async function runMonthlyComplianceSweep(_monthDate?: Date) {
-  // Monthly compliance-checklist task seeding is DISABLED per firm preference
-  // ("turn off all auto tasks"). The per-tenant seedTenant()/CHECKLIST logic is
-  // preserved in git history — restore this body to re-enable the monthly
-  // SEBI-checklist auto-tasks.
-  return { tenants: 0, created: 0, skipped: 0, failed: [] as string[], durationMs: 0 };
+export async function runMonthlyComplianceSweep(monthDate?: Date) {
+  // Monthly compliance-checklist tasks are automatic tasks: only firms that
+  // switched them on (Settings → Task templates → Automatic tasks) get them.
+  const started = Date.now();
+  let created = 0;
+  let skipped = 0;
+  const failed: string[] = [];
+  const tenantIds = await listActiveTenants();
+  for (const tenantId of tenantIds) {
+    try {
+      const r = await seedTenant(tenantId, monthDate);
+      created += r.created;
+      skipped += r.skippedExisting;
+    } catch (e) {
+      failed.push(tenantId);
+      console.warn("[monthly-compliance] seed failed", tenantId, (e as Error)?.message);
+    }
+  }
+  return { tenants: tenantIds.length, created, skipped, failed, durationMs: Date.now() - started };
 }

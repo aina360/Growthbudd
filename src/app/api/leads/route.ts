@@ -32,6 +32,7 @@ import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
 import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { panInput } from "@/lib/leads/pan-field";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
 
@@ -290,21 +291,23 @@ export async function POST(req: NextRequest) {
       // First follow-up — set on the lead above + spawn a task the RM sees in
       // their queue (mirrors how the call-outcome flow creates follow-ups).
       if (followUpAt && !Number.isNaN(followUpAt.getTime())) {
-        await tx.insert(tasks).values({
-          tenantId: session.tenantId,
-          subjectType: "lead",
-          subjectId: id,
-          relatedLeadId: id,
-          type: "follow_up",
-          title: `Follow-up: ${body.name}`,
-          description: body.notes ?? null,
-          priority: "normal",
-          status: "open",
-          assigneeId: assignedOwnerId ?? session.userId,
-          createdById: session.userId,
-          department: "sales",
-          dueAt: followUpAt,
-        } as any);
+        if (await autoTasksOn(tx, session.tenantId)) {
+          await tx.insert(tasks).values({
+            tenantId: session.tenantId,
+            subjectType: "lead",
+            subjectId: id,
+            relatedLeadId: id,
+            type: "follow_up",
+            title: `Follow-up: ${body.name}`,
+            description: body.notes ?? null,
+            priority: "normal",
+            status: "open",
+            assigneeId: assignedOwnerId ?? session.userId,
+            createdById: session.userId,
+            department: "sales",
+            dueAt: followUpAt,
+          } as any);
+        }
       }
 
       await tx.insert(eventsOutbox).values({

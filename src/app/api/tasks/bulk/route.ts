@@ -273,7 +273,7 @@ export async function POST(req: NextRequest) {
             kind: "task.assigned",
             title: `Task assigned: ${before.title}`,
             body: `${by} assigned this task to you`,
-            linkUrl: "/dashboard/tasks?view=assigned_to_me",
+            linkUrl: `/dashboard/tasks/${before.id}`,
             severity: "info",
             meta: { task_id: before.id, assigned_by: session.userId, from_assignee: before.assigneeId },
           });

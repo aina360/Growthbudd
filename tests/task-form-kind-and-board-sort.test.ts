@@ -38,3 +38,19 @@ describe("Tasks board: sort and comment edit (2026-12-18)", () => {
     expect(src).toContain('aria-label="Edit comment"');
   });
 });
+
+describe("Sub-tasks have a tick box and a status menu (2026-12-18)", () => {
+  const drawer = read("src/app/dashboard/tasks/TaskDetailDrawer.tsx");
+  it("each sub-task has a checkbox that completes it and a status select", () => {
+    expect(drawer).toContain("setStatusOf(c.id");
+    expect(drawer).toContain('type="checkbox"');
+    expect(drawer).toContain('aria-label="Sub-task status"');
+  });
+  it("completing a sub-task stamps done and doneAt together", () => {
+    expect(drawer).toContain('done: next === "completed"');
+    expect(drawer).toContain('doneAt: next === "completed"');
+  });
+  it("the old click-to-cycle pill is gone", () => {
+    expect(drawer).not.toContain("cycleStatus");
+  });
+});

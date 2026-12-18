@@ -25,6 +25,7 @@ import { productLabel } from "./products";
 import { journeyOf } from "./stages";
 import { GENERAL_POLICY_TYPES, LIFE_POLICY_TYPES } from "./insurance-journey-data";
 import type { Actor } from "./journey";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 const LIFE = LIFE_POLICY_TYPES.map(([k]) => k);
 const GENERAL = GENERAL_POLICY_TYPES.map(([k]) => k);
@@ -117,6 +118,8 @@ export async function recordJourneyPolicy(
 export async function createRefundTask(
   tx: Tx, actor: Actor, opp: ClientOpportunity, clientName: string, amount: number, why: string,
 ) {
+  // An automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, actor.tenantId))) return;
   await tx.insert(tasks).values({
     tenantId: opp.tenantId, subjectType: "investor", subjectId: opp.investorId, relatedInvestorId: opp.investorId,
     type: "follow_up", status: "open", priority: "high",

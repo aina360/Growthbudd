@@ -13,6 +13,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { tasks, investors, INFLOW_SOURCE_LABELS, type InflowSourceType } from "@/db/schema";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 function inr(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(Number(n))) return "";
@@ -99,6 +100,8 @@ export async function syncInflowReminder(
     return inflow.reminderTaskId;
   }
 
+  // A new reminder is an automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, tenantId))) return null;
   const [created] = await tx
     .insert(tasks)
     .values({

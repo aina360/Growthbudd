@@ -57,7 +57,7 @@ export function MapClientActions({
   }
 
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
       {err && <span className="text-2xs text-rose-600 max-w-[16rem] text-right">{err}</span>}
       <button
         type="button"

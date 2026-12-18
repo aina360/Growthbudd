@@ -9,6 +9,7 @@ import { requireSession } from "@/lib/auth/session";
 import { formatINR, formatRelative } from "@/lib/utils";
 import { ReviewMeetingDetailEditor } from "@/components/review-meetings/ReviewMeetingDetailEditor";
 import { MeetingPrepButton } from "@/components/review-meetings/MeetingPrepButton";
+import { MeetingTimelineButton } from "@/components/review-meetings/MeetingTimelineButton";
 import { DeleteMeetingButton } from "@/components/review-meetings/DeleteMeetingButton";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
@@ -120,6 +121,7 @@ export default async function ReviewMeetingDetailPage({
           />
 </div>
         <div className="flex shrink-0 items-center gap-1">
+          <MeetingTimelineButton id={data.meeting.id} />
           {!outsider && <MeetingPrepButton meetingId={data.meeting.id} className="shrink-0" />}
           {data.meeting.status !== "completed" && <DeleteMeetingButton id={data.meeting.id} variant="button" />}
         </div>

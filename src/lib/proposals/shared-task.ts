@@ -12,6 +12,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { tasks } from "@/db/schema";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 type Tx = Parameters<Parameters<typeof import("@/db/client").withTenant>[1]>[0];
 
@@ -53,6 +54,8 @@ export async function createProposalSharedTask(
     )
     .limit(1);
   if (existing.length) return { created: false };
+  // An automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, input.tenantId))) return { created: false };
 
   const ref = input.proposalNumber ? `Proposal ${input.proposalNumber}` : "Proposal";
   const madeOn = input.proposalCreatedAt ? new Date(input.proposalCreatedAt) : null;

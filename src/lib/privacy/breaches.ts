@@ -12,6 +12,7 @@ import type { Tx } from "@/db/client";
 import { dataBreaches, tasks } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { breachReference, reportDueFor } from "./breaches-core";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 type Actor = { tenantId: string; userId: string };
 
@@ -47,20 +48,22 @@ export async function createBreach(
     })
     .returning({ id: dataBreaches.id });
 
-  await tx.insert(tasks).values({
-    tenantId: actor.tenantId,
-    subjectType: "compliance",
-    subjectId: row.id,
-    department: "compliance",
-    type: "data_breach",
-    title: `Breach ${reference}: send the Data Protection Board its report`,
-    description: "DPDP Rules 2025, Rule 7: tell the Board and every affected person without delay, and send the Board a detailed report within 72 hours. Open it in Compliance → Data breaches.",
-    priority: "urgent",
-    status: "open",
-    assigneeId: actor.userId,
-    dueAt: reportDueAt,
-    meta: { dataBreachId: row.id },
-  } as typeof tasks.$inferInsert);
+  if (await autoTasksOn(tx, actor.tenantId)) {
+    await tx.insert(tasks).values({
+      tenantId: actor.tenantId,
+      subjectType: "compliance",
+      subjectId: row.id,
+      department: "compliance",
+      type: "data_breach",
+      title: `Breach ${reference}: send the Data Protection Board its report`,
+      description: "DPDP Rules 2025, Rule 7: tell the Board and every affected person without delay, and send the Board a detailed report within 72 hours. Open it in Compliance → Data breaches.",
+      priority: "urgent",
+      status: "open",
+      assigneeId: actor.userId,
+      dueAt: reportDueAt,
+      meta: { dataBreachId: row.id },
+    } as typeof tasks.$inferInsert);
+  }
 
   await recordAudit(tx, {
     tenantId: actor.tenantId, actorUserId: actor.userId, action: "privacy.breach_logged",

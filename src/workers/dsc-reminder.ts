@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { withSystem, withTenant } from "@/db/client";
 import { tasks } from "@/db/schema";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 /** India FY string for a date — "2026-27". */
 function fyOf(d: Date): string {
@@ -61,6 +62,8 @@ export async function runDscReminder(now = new Date()): Promise<number> {
            LIMIT 1`);
         const assigneeId = (owner.rows[0] as any)?.id as string | undefined;
         if (!assigneeId) return;
+        // An automatic task (lib/tasks/auto): only when the firm has them on.
+        if (!(await autoTasksOn(tx, tenantId))) return;
 
         const subs = await tx.execute(sql`
           SELECT COUNT(*)::int AS c FROM sub_distributors WHERE tenant_id = ${tenantId}::uuid`);
