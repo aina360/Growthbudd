@@ -38,7 +38,7 @@ import {
   Wallet,
   ReceiptText,
   // palette-only pages (PALETTE_ONLY)
-  Zap, Activity, Megaphone, FileCheck, ScrollText, ClipboardCheck, Stamp, Network, Package, Copy, Trash2,
+  Zap, Activity, Megaphone, FileCheck, ScrollText, ClipboardCheck, Stamp, Network, Package, Copy, Sparkles, Trash2,
   // ── unique-icon replacements for the de-duplicated sidebar ──
   UserPlus,
   Presentation,
@@ -99,6 +99,7 @@ import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investo
 import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
 import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
+import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
 import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
 import { buildTenantThemeCss } from "@/lib/branding/theme";
 import { overdueTaskSql } from "@/lib/metrics/tasks";
@@ -410,6 +411,7 @@ const PALETTE_ONLY: NavSection[] = [
     items: [
       { href: "/dashboard/product-offerings", label: "Products & services offered", icon: Package, roles: ["owner", "compliance"] },
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, roles: ["owner", "branch_head"] },
+      { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
       { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
       { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
@@ -787,6 +789,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,
+      [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on
           :root. Rendered after globals.css in document order, so it wins. */}
