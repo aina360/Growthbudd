@@ -1488,6 +1488,22 @@ Reports → "Bottlenecks — Where Work Waits" (`/dashboard/reports/bottlenecks`
   viewer sees is `resolveDataAccess` (firm / branch / team / own), as on the
   dashboards. Tasks: creation → done by type, by assignee.
 
+## Automatic tasks — off unless the firm switches them on
+
+Since 2026-12-18 (the firm's decision) the CRM creates NO task by itself for
+any firm unless its owner ticks **Automatic tasks** (Settings → Task
+templates; `tenants.feature_flags.autoTasks`, `lib/tasks/auto.ts`). Every
+side-effect task — a lead's first follow-up, callback and meeting-eve
+reminders, the next onboarding stage, SIP-rejection follow-ups, opportunity
+and proposal follow-ups, money-expected / FD reminders, monthly compliance,
+DSC, QA samples, privacy deadlines, the offboarding hand-over — asks
+`autoTasksOn(tx, tenantId)` first and simply skips the task; the rest of the
+action still happens. **A new automatic task must ask too.** Tasks a person
+makes are never gated: the task form, meeting action items, repeat tasks,
+imports, macros, and buttons or pop-ups where the person picks who / when.
+Code that stores a created task's id (`reminderTaskId`, privacy
+`taskId`) must cope with none.
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over

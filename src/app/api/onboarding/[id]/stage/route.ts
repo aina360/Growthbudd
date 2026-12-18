@@ -34,6 +34,7 @@ import {
   eventsOutbox,
   investors,
 } from "@/db/schema";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
 
@@ -145,20 +146,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       // ─── Automation 1 — create task for next stage ────────────────────────
       if (nextStage && !allDone) {
-        await tx.insert(tasks).values({
-          id: uuid(),
-          tenantId: session.tenantId,
-          branchId: pipe.branchId ?? session.branchId,
-          assigneeId: pipe.assignedRmId ?? session.userId,
-          subjectType: "investor",
-          subjectId: pipe.investorId,
-          type: "onboarding",
-          title: `Onboarding: ${STAGE_LABELS[nextStage]}`,
-          description: `Next step for onboarding pipeline. Stage "${STAGE_LABELS[body.stage]}" completed by ${session.name}.`,
-          priority: "normal",
-          status: "open",
-          dueAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000), // 3 days
-        } as any);
+        if (await autoTasksOn(tx, session.tenantId)) {
+          await tx.insert(tasks).values({
+            id: uuid(),
+            tenantId: session.tenantId,
+            branchId: pipe.branchId ?? session.branchId,
+            assigneeId: pipe.assignedRmId ?? session.userId,
+            subjectType: "investor",
+            subjectId: pipe.investorId,
+            type: "onboarding",
+            title: `Onboarding: ${STAGE_LABELS[nextStage]}`,
+            description: `Next step for onboarding pipeline. Stage "${STAGE_LABELS[body.stage]}" completed by ${session.name}.`,
+            priority: "normal",
+            status: "open",
+            dueAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000), // 3 days
+          } as any);
+        }
       }
 
       // ─── Automation 2 — notify back office for pending documents ──────────

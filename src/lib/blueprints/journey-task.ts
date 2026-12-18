@@ -18,6 +18,7 @@ import { tasks } from "@/db/schema";
 import { v4 as uuid } from "uuid";
 import { createNotification } from "@/lib/notifications/create";
 import { LEAD_PHASE_LAST_ORDER, LEAD_TO_CLIENT_STAGES } from "./lead_to_client";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 const CODE_ORDER = new Map(LEAD_TO_CLIENT_STAGES.map((s) => [s.key, s.order] as const));
 
@@ -107,6 +108,10 @@ export async function createJourneyTask(
   }
   assigneeId = assigneeId ?? lead?.owner_id ?? p.actorUserId ?? null;
   if (!assigneeId) return { status: "skipped", reason: "no one to assign it to" }; // never block the step
+  // A stage task nobody asked for is an automatic task (lib/tasks/auto): only when the
+  // firm has them on. One the person filled in on the pop-up (who / when / what) is theirs.
+  const chosen = !!(p.input?.assigneeId || p.input?.dueAt || p.input?.title);
+  if (!chosen && !(await autoTasksOn(tx, p.tenantId))) return { status: "skipped", reason: "automatic tasks are off" };
 
   const dept = await tx.execute(sql`SELECT department, name FROM users WHERE id = ${assigneeId}::uuid LIMIT 1`);
   const assignee = dept.rows[0] as { department?: string; name?: string } | undefined;

@@ -26,6 +26,7 @@ import { z } from "zod";
 import type { Tx } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications/create";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const QA_KEY = "qaSampling";
 export const QA_REVIEW_TYPE = "qa_review";
@@ -102,6 +103,8 @@ function dueInDays(days: number): Date {
 
 /** One pass: sample last week's work for every person not yet sampled for it. Returns checks created. */
 export async function runQaSampling(tx: Tx, tenantId: string, now = new Date()): Promise<number> {
+  // QA review tasks are automatic tasks (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, tenantId))) return 0;
   const qa = await loadQaSettings(tx, tenantId);
   if (!qa.enabled) return 0;
   const week = previousWeek(now);
@@ -224,7 +227,7 @@ export async function recordQaResult(
 
   let correctionTaskId: string | null = null;
   const doer = review.meta.qaDoerId ?? original.assignee_id;
-  if (input.result === "fail" && doer) {
+  if (input.result === "fail" && doer && (await autoTasksOn(tx, actor.tenantId))) {
     const row = (await tx.execute(sql`
       INSERT INTO tasks (tenant_id, subject_type, subject_id, related_investor_id, related_lead_id, department,
                          type, title, description, priority, status, assignee_id, created_by_id, due_at, meta)

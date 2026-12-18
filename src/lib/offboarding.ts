@@ -29,6 +29,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
 import { clearSessionRevocationCache } from "@/lib/auth/revocation";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export type OffboardSummary = {
   reassignedTasks: number;
@@ -129,23 +130,25 @@ export async function offboardUser(params: {
   const investorsNeedingReassign = invCountRow?.c ?? 0;
 
   if (investorsNeedingReassign > 0 && reassignTarget) {
-    await tx.execute(sql`
-      INSERT INTO tasks (
-        id, tenant_id, title, description, status, priority,
-        assignee_id, due_at, kind, created_by, created_at, updated_at
-      )
-      VALUES (
-        gen_random_uuid(), ${tenantId}::uuid,
-        ${`Reassign ${investorsNeedingReassign} clients of departing employee`},
-        ${`The employee was offboarded. Their ${investorsNeedingReassign} active clients still have them as RM — please redistribute among the team within 7 days.`},
-        'open', 'high',
-        ${reassignTarget.userId}::uuid,
-        now() + interval '7 days',
-        'admin',
-        ${actorUserId}::uuid,
-        now(), now()
-      )
-    `);
+    if (await autoTasksOn(tx, tenantId)) {
+      await tx.execute(sql`
+        INSERT INTO tasks (
+          id, tenant_id, title, description, status, priority,
+          assignee_id, due_at, kind, created_by, created_at, updated_at
+        )
+        VALUES (
+          gen_random_uuid(), ${tenantId}::uuid,
+          ${`Reassign ${investorsNeedingReassign} clients of departing employee`},
+          ${`The employee was offboarded. Their ${investorsNeedingReassign} active clients still have them as RM — please redistribute among the team within 7 days.`},
+          'open', 'high',
+          ${reassignTarget.userId}::uuid,
+          now() + interval '7 days',
+          'admin',
+          ${actorUserId}::uuid,
+          now(), now()
+        )
+      `);
+    }
   }
 
   // 5. Revoke unused share tokens they created.

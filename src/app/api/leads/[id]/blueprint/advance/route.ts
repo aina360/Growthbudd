@@ -36,6 +36,7 @@ import {
   normalizePhoneLast10,
 } from "@/lib/leads/normalize";
 import { stashLeadOnboarding } from "@/lib/leads/onboarding-details";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
 
@@ -167,19 +168,21 @@ async function scheduleNextTouchReminder(
     stageKey === "contact_in_future"
       ? `Re-engage lead: ${lead?.name ?? "lead"}`
       : `Call back: ${lead?.name ?? "lead"}`;
-  await tx.insert(tasks).values({
-    id: uuid(),
-    tenantId,
-    assigneeId: lead?.owner_id ?? fallbackAssigneeId,
-    subjectType: "lead",
-    subjectId: leadId,
-    relatedLeadId: leadId,
-    type: "follow_up",
-    title,
-    priority: "normal",
-    status: "open",
-    dueAt: due,
-  } as any);
+  if (await autoTasksOn(tx, tenantId)) {
+    await tx.insert(tasks).values({
+      id: uuid(),
+      tenantId,
+      assigneeId: lead?.owner_id ?? fallbackAssigneeId,
+      subjectType: "lead",
+      subjectId: leadId,
+      relatedLeadId: leadId,
+      type: "follow_up",
+      title,
+      priority: "normal",
+      status: "open",
+      dueAt: due,
+    } as any);
+  }
 }
 
 /** On a bank-rejected mandate, create a high-priority task to re-do it. Assigned
@@ -189,19 +192,21 @@ async function createRedoMandateTask(tx: any, tenantId: string, leadId: string, 
     sql`SELECT name, owner_id FROM leads WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid LIMIT 1`
   );
   const lead = lr.rows[0] as { name?: string; owner_id?: string } | undefined;
-  await tx.insert(tasks).values({
-    id: uuid(),
-    tenantId,
-    assigneeId: lead?.owner_id ?? fallbackAssigneeId,
-    subjectType: "lead",
-    subjectId: leadId,
-    relatedLeadId: leadId,
-    type: "follow_up",
-    title: `Re-do SIP mandate — bank rejected: ${lead?.name ?? "client"}`,
-    description: "The bank rejected the mandate. Resolve the issue and re-register the NACH / e-mandate.",
-    priority: "high",
-    status: "open",
-  } as any);
+  if (await autoTasksOn(tx, tenantId)) {
+    await tx.insert(tasks).values({
+      id: uuid(),
+      tenantId,
+      assigneeId: lead?.owner_id ?? fallbackAssigneeId,
+      subjectType: "lead",
+      subjectId: leadId,
+      relatedLeadId: leadId,
+      type: "follow_up",
+      title: `Re-do SIP mandate — bank rejected: ${lead?.name ?? "client"}`,
+      description: "The bank rejected the mandate. Resolve the issue and re-register the NACH / e-mandate.",
+      priority: "high",
+      status: "open",
+    } as any);
+  }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

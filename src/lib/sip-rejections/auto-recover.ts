@@ -18,6 +18,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { eventsOutbox, sipRejections, tasks } from "@/db/schema";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export type AutoRecoverInput = {
   tenantId: string;
@@ -80,7 +81,8 @@ export async function autoRecoverRejection(
   const dueAt = new Date();
   dueAt.setDate(dueAt.getDate() + 2); // 48h
   let taskCreated = false;
-  if (!(open.rows?.length ?? 0)) {
+  // An automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(open.rows?.length ?? 0) && (await autoTasksOn(tx, tenantId))) {
     await tx.insert(tasks).values({
       tenantId,
       assigneeId: rmId,

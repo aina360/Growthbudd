@@ -28,6 +28,7 @@ import { forClientLink, isMasked } from "@/lib/discovery/mask";
 import { createNotification } from "@/lib/notifications/create";
 import { captureError } from "@/lib/observability/capture";
 import { enforce } from "@/lib/rate-limit";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
 
@@ -182,21 +183,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
             severity: "info",
             meta: { discoveryId },
           });
-          await tx.insert(tasks).values({
-            tenantId: n.tenantId,
-            subjectType: n.subjectType === "lead" ? "lead" : "investor",
-            subjectId: n.subjectId,
-            relatedInvestorId: n.subjectType === "investor" ? n.subjectId : null,
-            relatedLeadId: n.subjectType === "lead" ? n.subjectId : null,
-            type: "follow_up",
-            title: `Review fact-find — ${n.name}`,
-            description: `${n.name} submitted their Financial Health Check. Review it at ${link}`,
-            priority: "normal",
-            status: "open",
-            assigneeId: n.rmId,
-            dueAt: new Date(Date.now() + 864e5),
-            meta: { discoveryId },
-          } as any);
+          if (await autoTasksOn(tx, n.tenantId)) {
+            await tx.insert(tasks).values({
+              tenantId: n.tenantId,
+              subjectType: n.subjectType === "lead" ? "lead" : "investor",
+              subjectId: n.subjectId,
+              relatedInvestorId: n.subjectType === "investor" ? n.subjectId : null,
+              relatedLeadId: n.subjectType === "lead" ? n.subjectId : null,
+              type: "follow_up",
+              title: `Review fact-find — ${n.name}`,
+              description: `${n.name} submitted their Financial Health Check. Review it at ${link}`,
+              priority: "normal",
+              status: "open",
+              assigneeId: n.rmId,
+              dueAt: new Date(Date.now() + 864e5),
+              meta: { discoveryId },
+            } as any);
+          }
         });
       } catch (e) {
         captureError("[discovery] submit notification failed", e, { discoveryId });
