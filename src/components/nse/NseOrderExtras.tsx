@@ -9,6 +9,7 @@
  *                    opening form, cancelled cheque) and see what was sent
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -320,14 +321,14 @@ export function FormsDialog({
           )}
           <Field label="Scan" required hint={tooBig ? "Larger than 5 MB" : "JPG, PNG or PDF, up to 5 MB. Sent to NSE, not kept here."}>
             {(id, d) => (
-              <input
+              <FileDrop label="Drop the scan"><input
                 id={id}
                 aria-describedby={d}
                 type="file"
                 accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
                 className="input-base w-full"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
+              /></FileDrop>
             )}
           </Field>
         </div>

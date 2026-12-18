@@ -22,7 +22,7 @@ import {
   BellRing,
   Building2, Database, Users, CreditCard, MessageCircle, Mail, Webhook, ShieldCheck, KeyRound, Palette, UserCircle,
   Target, Network, ClipboardCheck, SlidersHorizontal, Search, X, LayoutTemplate, Boxes, Briefcase, Landmark, Zap, Route,
-  ListChecks, Shuffle, MessagesSquare, LayoutDashboard, Gauge, ChevronRight, FileText, type LucideIcon,
+  ListChecks, Shuffle, MessagesSquare, LayoutDashboard, Gauge, ChevronRight, FileText, PanelLeft, type LucideIcon,
 } from "lucide-react";
 
 type Group =
@@ -50,6 +50,7 @@ const SECTIONS: Section[] = [
   { icon: CreditCard, title: "Billing & subscription", desc: "Current plan, payment history, renewal.", href: "/dashboard/billing", group: "Firm", keywords: "plan invoice payment razorpay renew upgrade" },
 
   { icon: Users, title: "Team & roles", desc: "Invite team members, assign roles, manage seats.", href: "/dashboard/employees", group: "Team", keywords: "users employees invite permissions seats staff" },
+  { icon: PanelLeft, title: "Menu by role", desc: "The sidebar items each role sees first.", href: "/dashboard/settings/menu-by-role", group: "Team", keywords: "sidebar menu nav navigation modules short simple role hide" },
   { icon: Network, title: "Teams within a branch", desc: "Group each branch into desks and assign RMs.", href: "/dashboard/settings/desks", group: "Team", keywords: "desks mis" },
   { icon: Target, title: "Targets & quota", desc: "Business and meeting targets per team member.", href: "/dashboard/settings/targets", group: "Team", keywords: "kra goals" },
   { icon: Shuffle, title: "Auto-assignment rules", desc: "Route new leads and clients to your team automatically.", href: "/dashboard/settings/assignment-rules", group: "Team", keywords: "round robin routing allocate" },

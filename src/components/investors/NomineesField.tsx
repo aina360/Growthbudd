@@ -8,6 +8,7 @@
  * client document so it appears in the client's Documents tab.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useState } from "react";
 import { Plus, Trash2, Upload, FileText, Loader2 } from "lucide-react";
 import type { Nominee } from "@/lib/investors/nominee";
@@ -201,7 +202,7 @@ function DocUpload({
           </button>
         </div>
       ) : (
-        <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs hover:bg-secondary h-[34px]">
+        <FileDrop className="inline-block"><label className="inline-flex items-center gap-1.5 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs hover:bg-secondary h-[34px]">
           {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
           {uploading ? "Uploading…" : button}
           <input
@@ -214,7 +215,7 @@ function DocUpload({
               e.target.value = "";
             }}
           />
-        </label>
+        </label></FileDrop>
       )}
     </label>
   );

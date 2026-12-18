@@ -100,7 +100,6 @@ import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
 import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
 import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
-import { TASK_CLIENT_FIRST_TITLE_FLAG } from "@/lib/tasks/client-first-title";
 import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
 import { buildTenantThemeCss } from "@/lib/branding/theme";
 import { overdueTaskSql } from "@/lib/metrics/tasks";
@@ -108,6 +107,8 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
+import { shortMenuFor, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
 export const dynamic = "force-dynamic";
 
@@ -296,6 +297,9 @@ const NAV: NavSection[] = [
       { href: "/dashboard/announcements", label: "Announcements", icon: BellRing },
       // Two checks on your own practice (2026-12-12): what an hour is worth, and the team a goal needs.
       { href: "/dashboard/evaluation", label: "Evaluation", icon: Hourglass, roles: ["owner", "branch_head"] },
+      // Who is using the CRM (2026-12-16): logins, open work and data gaps per
+      // person. The page scopes a branch head to their branch (lib/team-usage).
+      { href: "/dashboard/team-usage", label: "Team Usage", icon: Activity, roles: ["owner", "branch_head"] },
     ],
   },
   {
@@ -502,7 +506,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   const tenantP = getShellTenant(session.tenantId);
-  const { userModules, avatarUrl, twoFaEnabled, navBadges, branchList, firmLayoutRows } = await withTenant(session.tenantId, async (tx) => {
+  const { userModules, avatarUrl, twoFaEnabled, navBadges, branchList, firmLayoutRows, firmMenu } = await withTenant(session.tenantId, async (tx) => {
     // Per-user sidebar module grant (Module-19). null = inherit all tenant modules.
     const [u] = await tx
       .select({ enabledModules: users.enabledModules, avatarUrl: users.avatarUrl, twoFaEnabled: users.twoFaEnabled })
@@ -566,7 +570,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
       .from(tenantUiLayouts)
       .where(eq(tenantUiLayouts.tenantId, session.tenantId));
 
+    // The firm's short-menu lists (Settings → Menu by role). Only someone who
+    // gets a short menu needs them; a failure falls back to the defaults.
+    const firmMenu: FirmMenuSettings | null = session.roles.includes("owner") ? null : await loadFirmMenu(tx, session.tenantId);
+
     return {
+      firmMenu,
       firmLayoutRows,
       userModules: (u?.enabledModules as string[] | null) ?? null,
       avatarUrl: (u?.avatarUrl as string | null) ?? null,
@@ -686,6 +695,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // can reorder/regroup. Pass the icon by NAME (lucide displayName) — a string —
   // not a pre-rendered element, so React never tries to serialize a lucide
   // component across the RSC boundary. The section title is the default group.
+  // The short menu (lib/nav/short-menu.ts): items outside this person's role
+  // list wait under "All modules". null = the full menu (the owner).
+  const shortSet = shortMenuFor(session.roles, firmMenu);
   const flatNavItems: NavItemData[] = visible.flatMap((section) =>
     section.items.map((item) => ({
       href: item.href,
@@ -696,6 +708,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       beta: !!item.beta || moduleControls[item.accessKey ?? item.href] === "beta",
       ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}),
       ...(item.replaces ? { replaces: item.replaces } : {}),
+      ...(shortSet && !shortSet.has(item.href) ? { more: true } : {}),
     }))
   );
   // The palette searches the menu plus the pages that left it.
@@ -791,7 +804,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,
       [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
-      [TASK_CLIENT_FIRST_TITLE_FLAG]: license.featureFlags?.[TASK_CLIENT_FIRST_TITLE_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on
           :root. Rendered after globals.css in document order, so it wins. */}

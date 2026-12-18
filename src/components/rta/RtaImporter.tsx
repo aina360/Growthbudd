@@ -14,6 +14,7 @@
  * stored.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useRef, useState } from "react";
 import { Upload, FileSpreadsheet, Eye, Database, Loader2, CheckCircle2, AlertTriangle, X, KeyRound } from "lucide-react";
 import { Select } from "@/components/ui/Select";
@@ -223,7 +224,7 @@ export function RtaImporter() {
 
         {/* 3 — Choose file */}
         <Step n={3} label="Choose file" disabled={!fileType}>
-          <div
+          <FileDrop label="Drop the registrar file"><div
             onClick={() => fileType && inputRef.current?.click()}
             className={`flex items-center gap-3 rounded-xl border-2 border-dashed px-4 py-4 transition-colors ${
               !fileType
@@ -257,6 +258,7 @@ export function RtaImporter() {
             <input
               ref={inputRef}
               type="file"
+              disabled={!fileType}
               accept=".csv,.zip,.txt,.xls,.xlsx"
               className="hidden"
               onChange={(e) => {
@@ -264,7 +266,7 @@ export function RtaImporter() {
                 reset();
               }}
             />
-          </div>
+          </div></FileDrop>
         </Step>
 
         {/* 4 — Zip password */}

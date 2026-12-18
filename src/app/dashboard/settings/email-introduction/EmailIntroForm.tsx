@@ -6,6 +6,7 @@
  * blank simply drops out of the email.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
@@ -210,7 +211,7 @@ export function EmailIntroForm({ initial }: { initial: FirmEmailIntro }) {
                   <ImagePlus className="size-6" />
                 </div>
               )}
-              <div className="flex flex-wrap gap-2">
+              <FileDrop label="Drop the photo"><div className="flex flex-wrap gap-2">
                 <input
                   id={id}
                   ref={fileRef}
@@ -236,7 +237,7 @@ export function EmailIntroForm({ initial }: { initial: FirmEmailIntro }) {
                     Remove
                   </Button>
                 )}
-              </div>
+              </div></FileDrop>
             </div>
           )}
         </Field>

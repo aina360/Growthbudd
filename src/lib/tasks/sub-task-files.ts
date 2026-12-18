@@ -17,3 +17,18 @@ export async function subTaskOpensFiles(session: { tenantId: string; userId: str
   return hasSubTask(meta, session.userId)
     && (await loadTenantLicense(session.tenantId)).featureFlags?.[SUB_TASK_FILES_FLAG] === true;
 }
+
+/**
+ * Files on a sub-task (2026-12-18): a file may name the sub-task it was attached
+ * to (task_attachments.sub_task_id). The person a sub-task is assigned to always
+ * attaches to, lists and downloads the files of THEIR sub-tasks — that needs no
+ * flag; the whole task's files stay behind subTaskOpensFiles as before.
+ */
+export function mySubTaskIds(meta: unknown, userId: string): string[] {
+  return taskChecklist(meta).filter((c) => c.assigneeId === userId).map((c) => c.id);
+}
+
+/** The sub-task with this id on the task, if it is still there. */
+export function findSubTask(meta: unknown, subTaskId: string) {
+  return taskChecklist(meta).find((c) => c.id === subTaskId) ?? null;
+}

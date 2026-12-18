@@ -362,7 +362,7 @@ export function AssistantChat({ insightsHref }: { insightsHref?: string }) {
             </button>
           </div>
           <div className="max-w-3xl mx-auto text-2xs text-muted-foreground text-center mt-1.5">
-            Answers use your live data and can be imperfect · read-only, Aina CRM only.
+            Answers use your live data and can be imperfect · nothing is created until you approve it.
           </div>
         </div>
       </div>
@@ -429,15 +429,17 @@ function MessageBubble({
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
 
+  // Proposal cards are not text to copy or share.
+  const plain = msg.content.replace(/\n*```aina-action\n[^`]*\n```/g, "").trim();
   async function copy() {
-    await navigator.clipboard.writeText(msg.content);
+    await navigator.clipboard.writeText(plain);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
   async function share() {
     try {
-      if (navigator.share) await navigator.share({ text: msg.content, title: "Aina Copilot" });
-      else { await navigator.clipboard.writeText(msg.content); setShared(true); setTimeout(() => setShared(false), 1500); }
+      if (navigator.share) await navigator.share({ text: plain, title: "Aina Copilot" });
+      else { await navigator.clipboard.writeText(plain); setShared(true); setTimeout(() => setShared(false), 1500); }
     } catch { }
   }
 

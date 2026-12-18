@@ -6,6 +6,7 @@
  * Mobile first; every step saves on its own, so leaving half way loses nothing.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, FileSignature, ImageUp, Building2, ScrollText, PartyPopper, LogOut, Mail } from "lucide-react";
@@ -317,10 +318,10 @@ function LogoStep({ initialUrl, onDone }: { initialUrl: string | null; onDone: (
             <ImageUp className="size-8 text-muted-foreground" />
           )}
         </div>
-        <label className={cn("btn-secondary cursor-pointer", busy && "opacity-60")}>
+        <FileDrop className="inline-block" label="Drop your logo"><label className={cn("btn-secondary cursor-pointer", busy && "opacity-60")}>
           <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
           {busy ? "Uploading…" : url ? "Replace logo" : "Upload logo"}
-        </label>
+        </label></FileDrop>
         <span className="text-xs text-muted-foreground">PNG, JPG or WebP, up to 2 MB.</span>
       </div>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}

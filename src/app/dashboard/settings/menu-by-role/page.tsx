@@ -1,0 +1,37 @@
+import { PanelLeft } from "lucide-react";
+import { withTenant } from "@/db/client";
+import { requireSession } from "@/lib/auth/session";
+import { can } from "@/lib/auth/rbac";
+import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { EmptyState } from "@/components/common/EmptyState";
+import { loadFirmMenu } from "@/lib/nav/firm-menu";
+import { MENU_ROLES, roleMenu, type MenuRole } from "@/lib/nav/short-menu";
+import { MenuByRoleForm } from "./MenuByRoleForm";
+
+export const dynamic = "force-dynamic";
+
+/** Settings → Menu by role: the sidebar items each role sees first (lib/nav/short-menu.ts). */
+export default async function MenuByRolePage() {
+  const session = await requireSession();
+  if (!can(session.roles, "settings.users", session.permissions)) {
+    return (
+      <div className="mt-6">
+        <EmptyState
+          icon={PanelLeft}
+          title="Only an administrator can change the menu"
+          description="Ask the firm owner if a role needs a different menu."
+          primary={{ href: "/dashboard/settings", label: "Back to settings" }}
+        />
+      </div>
+    );
+  }
+  const firm = await withTenant(session.tenantId, (tx) => loadFirmMenu(tx, session.tenantId));
+  const menus = Object.fromEntries(MENU_ROLES.map(({ key }) => [key, roleMenu(key, firm)])) as Record<MenuRole, string[]>;
+
+  return (
+    <div className="space-y-5">
+      <PageHeaderCard title={<><PanelLeft className="size-6 text-muted-foreground" /> Menu by role</>} />
+      <MenuByRoleForm initial={{ enabled: firm?.enabled !== false, menus }} />
+    </div>
+  );
+}

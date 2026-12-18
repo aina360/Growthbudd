@@ -1252,14 +1252,6 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 
 ---
 
-## Tasks — the client's name before the subject (2026-12-18, one firm only)
-
-Shah Financial Services. Firm switch `taskClientFirstTitle` (group Tasks; on for ARN-173086 by migration 0381): the Tasks LIST and BOARD draw
-"Client name · Task subject" (`clientFirstTitle`, `lib/tasks/client-first-title.ts`; the flag reaches the client components through the dashboard
-layout's `FirmFlagsProvider`, read with `useFirmFlag`). Display only — `tasks.title`, search, export, the task page and notifications keep the subject
-as typed. The name is the one the page already sends for the task's client (or lead), blank when the viewer cannot see that record, so a task with no
-visible client shows its subject alone; a subject already starting with the name is not doubled. Never a tenant id.
-
 ## Tasks — Blocked after Completed on the board (2026-12-18, one firm only)
 
 Akshar Invest. Firm switch `taskBoardBlockedLast` (group Tasks; on for ARN-110756 by migration 0377): the Tasks BOARD's columns read
@@ -3424,6 +3416,30 @@ the folio. Firms without dated legs are valued exactly as before.
   alone, one statement filed about 2,400 of Investment Options' folios on a twin
   or a relative; `scripts/io-refile-folios.ts` moves them back from a reviewed list.
 
+## The assistant prepares work — the user approves
+
+Aina Copilot (`src/lib/ai/assistant/`) can PREPARE a task, a task for each
+client in a list (up to 50), or a review meeting (2026-12-16, migration 0358).
+It never creates anything itself.
+
+- **A proposal is an `ai_actions` row** (raw SQL, not in the Drizzle schema),
+  shown in the chat as an `aina-action` fence that `Markdown.tsx` renders as
+  `AiActionCard`. Both the local engine (`proposeFromText`, matcher "action")
+  and the LLM (`propose_*` tools in `actions.ts`) push drafts onto
+  `ctx.proposals`; the chat route stores them with the message.
+- **Approval runs the CRM's own create routes as the user** —
+  `POST /api/ai/actions/[id]` calls the `POST` of `/api/tasks` and
+  `/api/review-meetings` (`execute.ts`), so every permission, scope check,
+  notification and audit those routes have applies. Never write a task or
+  meeting row from the assistant directly.
+- **Approval can only narrow.** The client must be the proposed one or one of
+  its candidates; a bulk list can only lose clients. Each bulk task carries an
+  idempotency key per (action, client), and a row is claimed before it runs,
+  so a double click never creates twice. A meeting that clashes with the RM's
+  calendar comes back as a "Book anyway" button.
+- Dates and times are India local (`action-parse.ts`, pure and tested):
+  "kal 4 baje", "next Friday", "20 Dec", "parso subah".
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |
@@ -4076,6 +4092,7 @@ primitives are the fix. **Reach for them before writing utility classes.**
 | `<EmptyState>` / `<InlineEmpty>` — `@/components/common/EmptyState` | a bespoke "No … yet." string |
 | `<FormActions>` — `@/components/ui/FormActions` | a submit button at the bottom of a long form |
 | `confirmDialog()` / `promptDialog()` — `@/components/ui/ConfirmProvider` | `window.confirm` / `window.prompt` |
+| `<FileDrop>` — `@/components/ui/FileDrop`: wrap the area that holds an `<input type="file">` (or pass `target`) and files can be dragged onto it; the drop goes through the input's own onChange, accept and multiple | a file field that can only be clicked |
 | `formatMoney` / `formatDate` — `@/lib/format` | a local `toLocaleString` / `toLocaleDateString` (109 sites migrated 2026-09-21; the ~19 left carry a timeZone or ISO intent) |
 
 Three rules the primitives encode, worth knowing even when you don't use them:

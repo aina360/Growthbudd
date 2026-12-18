@@ -11,6 +11,7 @@
  * DownloadButton / a presigned URL — no /api/ route in an href.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -142,7 +143,7 @@ export function LeadAttachments({ leadId, leadName }: { leadId: string; leadName
   const count = (docs?.length ?? 0) + props.length;
 
   return (
-    <Card>
+    <FileDrop><Card>
       <CardHeader
         title={`Attachments${docs && !failed ? ` (${count})` : ""}`}
         icon={<Paperclip className="size-4" />}
@@ -236,6 +237,6 @@ export function LeadAttachments({ leadId, leadName }: { leadId: string; leadName
         )}
       </CardBody>
       <DocumentViewerModal doc={viewer} onClose={() => setViewer(null)} />
-    </Card>
+    </Card></FileDrop>
   );
 }

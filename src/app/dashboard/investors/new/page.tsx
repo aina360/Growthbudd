@@ -32,7 +32,8 @@ import { COUNTRIES, INDIAN_STATES, canonicalCountry, canonicalState, isIndianAdd
 import { useMasterLabels } from "@/lib/masters/use-master-labels";
 import type { Nominee } from "@/lib/investors/nominee";
 import { ReferralsField } from "@/components/investors/ReferralsField";
-import type { Referral } from "@/lib/investors/referral";
+import { addReferralLeads, toReferral, type ReferralDraft } from "@/components/investors/referral-leads";
+import { notify } from "@/components/ui/Toast";
 import { UccCodesField } from "@/components/investors/UccCodesField";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { CustomFieldsSection, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
@@ -139,7 +140,7 @@ function NewInvestorPageInner() {
   const personal = hasPersonalDetails(form.investorCategory);
   const adult = hasAdultDetails(form.investorCategory);
   const singleOnly = singleHoldingOnly(form.investorCategory);
-  const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [referrals, setReferrals] = useState<ReferralDraft[]>([]);
   const [customFields, setCustomFields] = useState<Record<string, any>>({});
   const [cfDefs, setCfDefs] = useState<CustomFieldDef[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -231,6 +232,16 @@ function NewInvestorPageInner() {
         setErr(`${at?.message ?? "Check the details"}${at?.path?.length ? ` (${at.path.join(" › ")})` : ""}.`);
         return;
       }
+      const refDrafts = referrals
+        .map((r) => ({
+          ...r,
+          name: (r.name ?? "").trim(),
+          relation: (r.relation ?? "").trim() || undefined,
+          mobile: (r.mobile ?? "").trim() || undefined,
+          email: (r.email ?? "").trim() || undefined,
+          note: (r.note ?? "").trim() || undefined,
+        }))
+        .filter((r) => r.name);
       const res = await fetch("/api/investors", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -292,19 +303,7 @@ function NewInvestorPageInner() {
             const list = nominees.filter((n) => (n.name ?? "").trim());
             return list.length ? list : undefined;
           })(),
-          referrals: (() => {
-            const list = referrals
-              .map((r) => ({
-                ...r,
-                name: (r.name ?? "").trim(),
-                relation: (r.relation ?? "").trim() || undefined,
-                mobile: (r.mobile ?? "").trim() || undefined,
-                email: (r.email ?? "").trim() || undefined,
-                note: (r.note ?? "").trim() || undefined,
-              }))
-              .filter((r) => r.name);
-            return list.length ? list : undefined;
-          })(),
+          referrals: refDrafts.length ? refDrafts.map(toReferral) : undefined,
           onboardedAt: u(form.onboardedAt),
           anniversaryDate: adult ? u(form.anniversaryDate) : undefined,
           dateOfDemise: u(form.dateOfDemise),
@@ -322,6 +321,20 @@ function NewInvestorPageInner() {
         return;
       }
       const j = await res.json();
+      // Referrals marked "Add as a new lead" become leads now that the client
+      // exists to be named as their referrer; the list is then saved with the links.
+      if (refDrafts.some((r) => r.addAsLead)) {
+        const made = await addReferralLeads(refDrafts, { id: j.id, name: form.name, rmId: form.rmId || null });
+        if (made.added.length || made.linked.length) {
+          await fetch(`/api/investors/${j.id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ referrals: made.referrals }),
+          }).catch(() => undefined);
+        }
+        if (made.added.length) notify.success(made.added.length === 1 ? `${made.added[0]} added as a lead` : `${made.added.length} referrals added as leads`);
+        if (made.failed.length) notify.error(`Not added as a lead — ${made.failed.join("; ")}`, "Referrals");
+      }
       if (familyId) {
         await fetch(`/api/families/${familyId}/members`, {
           method: "POST",

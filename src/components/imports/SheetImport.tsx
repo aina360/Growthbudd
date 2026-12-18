@@ -12,6 +12,7 @@
  * is held between the two.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Check, ChevronLeft, Download, FileSpreadsheet, Loader2, Upload } from "lucide-react";
@@ -143,7 +144,7 @@ export function SheetImport({
 
       {/* 2 — upload */}
       {!done && (
-        <div className="rounded-lg border-2 border-dashed p-8 text-center">
+        <FileDrop label="Drop the sheet"><div className="rounded-lg border-2 border-dashed p-8 text-center">
           <FileSpreadsheet className="mx-auto size-10 text-muted-foreground" />
           <div className="mt-2 text-sm">{file ? <b>{file.name}</b> : "Choose your filled sheet (.xlsx or .csv)"}</div>
           <label className="mt-4 inline-block">
@@ -159,7 +160,7 @@ export function SheetImport({
               onChange={(e) => choose(e.target.files?.[0])}
             />
           </label>
-        </div>
+        </div></FileDrop>
       )}
 
       {err && (

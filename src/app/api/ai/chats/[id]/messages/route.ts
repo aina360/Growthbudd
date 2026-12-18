@@ -4,7 +4,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  * POST /api/ai/chats/[id]/messages  — send a message (or regenerate the last
  *   answer). The reply is grounded ONLY in a live, RLS-scoped metric snapshot
  *   (the model never writes SQL and cannot mutate anything — strictly read-only,
- *   CRM-scoped). Both turns are persisted.
+ *   CRM-scoped). Both turns are persisted. The assistant may also PREPARE a
+ *   task / tasks / a meeting: each is saved to ai_actions and shown as a card
+ *   that the user approves (/api/ai/actions/[id]) — nothing is created here.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -19,6 +21,7 @@ import { assistantAvailable, runAssistant } from "@/lib/ai/assistant/runner";
 import { answerLocally, suggestTitle } from "@/lib/ai/assistant/engine";
 import { findLearnedIntent, logInteractions, type LogRow } from "@/lib/ai/assistant/learning";
 import { noteTenant } from "@/lib/tenant-context";
+import { actionFence, type ActionDraft } from "@/lib/ai/assistant/action-types";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +88,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const last = recent[0];
         if (last?.role === "assistant") {
           await tx.delete(aiChatMessages).where(eq(aiChatMessages.id, last.id));
+          // Its proposal cards go with it.
+          await tx.execute(sql`UPDATE ai_actions SET status = 'cancelled', decided_at = now()
+            WHERE tenant_id = ${session.tenantId}::uuid AND message_id = ${last.id}::uuid AND status = 'proposed'`);
         }
         const lastUser = recent.find((m) => m.role === "user") ?? last;
         prompt = lastUser?.content ?? prompt;
@@ -123,7 +129,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { chat, prompt, snapshot, history, firmName } = prep as Extract<typeof prep, { snapshot: FirmSnapshot }>;
 
     // permissions + mobile let every assistant tool apply the viewer's access.
-    const ctx = { tenantId: session.tenantId, userId: session.userId, branchId: session.branchId ?? null, roles: session.roles, permissions: session.permissions ?? null, mobile: !!session.mobile };
+    const ctx = { tenantId: session.tenantId, userId: session.userId, branchId: session.branchId ?? null, roles: session.roles, permissions: session.permissions ?? null, mobile: !!session.mobile, proposals: [] as ActionDraft[] };
     const userName = (session.name ?? "there").split(" ")[0];
 
     // ── Phase 2 (NO open tx): answer the message. The LOCAL engine handles the
@@ -143,7 +149,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       });
       logRows.push(...local.log);
       answerTitle = local.title;
-      if (local.handled) {
+      // A prepared proposal is answered here, never handed to the LLM as well
+      // (which could prepare the same work twice).
+      if (local.handled || ctx.proposals.length) {
         answer = local.text;
       } else {
         // The engine couldn't fully handle it — try the optional external LLM.
@@ -183,6 +191,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     if (!answer) answer = deterministicMarkdown(prompt, snapshot, await isAiConfigured());
 
+    // Each prepared proposal is a card under the answer.
+    const proposals = ctx.proposals;
+    if (proposals.length) answer = `${answer}\n\n${proposals.map((p) => actionFence(p.id)).join("\n\n")}`;
+
     // Record this turn in the copilot's learning memory (self-safe; never blocks).
     await logInteractions(ctx, logRows);
 
@@ -199,6 +211,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           model,
         } as any)
         .returning();
+
+      for (const p of proposals) {
+        await tx.execute(sql`
+          INSERT INTO ai_actions (id, tenant_id, user_id, chat_id, message_id, kind, payload)
+          VALUES (${p.id}::uuid, ${session.tenantId}::uuid, ${session.userId}::uuid, ${id}::uuid, ${(asst as any).id}::uuid, ${p.kind}, ${JSON.stringify(p.payload)}::jsonb)`);
+      }
 
       // Auto-title from the first substantive question — never the raw greeting
       // ("hi" stays "New chat" until a real question arrives).

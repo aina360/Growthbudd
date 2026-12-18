@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import { notify } from "@/components/ui/Toast";
@@ -310,7 +311,7 @@ export function EmployeeEditForm({
 
     return (
       <div className="mt-2">
-        <label className="flex items-center gap-2 border border-dashed rounded-md p-2 bg-secondary/15 hover:bg-secondary/25 cursor-pointer text-xs justify-center transition-all">
+        <FileDrop><label className="flex items-center gap-2 border border-dashed rounded-md p-2 bg-secondary/15 hover:bg-secondary/25 cursor-pointer text-xs justify-center transition-all">
           {isUploading ? (
             <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
           ) : (
@@ -331,7 +332,7 @@ export function EmployeeEditForm({
             }}
             className="hidden"
           />
-        </label>
+        </label></FileDrop>
       </div>
     );
   }

@@ -7,6 +7,7 @@
  * saved on the investor via PATCH. Displayed via /api/investors/[id]/avatar.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Loader2, Trash2 } from "lucide-react";
@@ -87,7 +88,7 @@ export function InvestorAvatarEditor({
   }
 
   return (
-    <div className="flex flex-col items-center gap-1">
+    <FileDrop label="Drop the photo"><div className="flex flex-col items-center gap-1">
       <div className="relative group" style={{ width: size, height: size }}>
         <Avatar
           src={hasAvatar ? `/api/investors/${investorId}/avatar?v=${version}` : null}
@@ -117,6 +118,6 @@ export function InvestorAvatarEditor({
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onPick} />
       {err && <div className="text-2xs text-rose-600 text-center max-w-[120px]">{err}</div>}
-    </div>
+    </div></FileDrop>
   );
 }

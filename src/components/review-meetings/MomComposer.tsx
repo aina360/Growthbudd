@@ -14,6 +14,7 @@
  * appends the firm's signature and the MF disclaimer.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FileText, Loader2, Mail, Paperclip, Send, X } from "lucide-react";
 import { notify } from "@/components/ui/Toast";
@@ -325,7 +326,7 @@ export function MomComposer({
       </div>
 
       {/* Attachments */}
-      <div>
+      <FileDrop><div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-medium">Attachments <span className="font-normal text-muted-foreground">(optional · up to {MAX_FILES} files, 10 MB)</span></div>
           <label className="btn-secondary text-xs inline-flex cursor-pointer items-center gap-1.5">
@@ -345,7 +346,7 @@ export function MomComposer({
             ))}
           </ul>
         )}
-      </div>
+      </div></FileDrop>
 
       {err && <div role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2">{err}</div>}
 

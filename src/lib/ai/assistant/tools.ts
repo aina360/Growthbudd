@@ -10,37 +10,13 @@ import { sql, type SQL } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { firmSnapshot } from "@/lib/ai/firm-snapshot";
 import { buildAiScope } from "@/lib/ai/scope";
-import type { SessionUser } from "@/lib/auth/session";
+import { ctxSession, type AssistantCtx } from "./ctx";
+import { ACTION_TOOLS } from "./actions";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
-export type AssistantCtx = {
-  tenantId: string;
-  userId: string;
-  branchId: string | null;
-  roles: string[];
-  /** The user's custom permission list (allow-list) — narrows what they see. */
-  permissions?: string[] | null;
-  mobile?: boolean;
-};
-
-/**
- * The caller as a session, for the shared access helpers. Every tool scopes
- * its rows to what this user may see (lib/ai/scope.ts) — the assistant must
- * never answer with a client, lead, task or meeting the user could not open.
- */
-export function ctxSession(ctx: AssistantCtx): SessionUser {
-  return {
-    tenantId: ctx.tenantId,
-    userId: ctx.userId,
-    branchId: ctx.branchId ?? undefined,
-    roles: ctx.roles,
-    permissions: ctx.permissions ?? undefined,
-    mobile: ctx.mobile || undefined,
-    email: "",
-    name: "",
-  } as SessionUser;
-}
+export type { AssistantCtx } from "./ctx";
+export { ctxSession } from "./ctx";
 
 export type AssistantTool = {
   name: string;
@@ -718,6 +694,9 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
         txOpts(ctx)
       ),
   },
+  // Proposals: the model may PREPARE a task / tasks / a meeting; the user
+  // approves each on a card (actions.ts). Nothing here writes.
+  ...ACTION_TOOLS,
 ];
 
 export const ANTHROPIC_TOOLS = ASSISTANT_TOOLS.map((t) => ({

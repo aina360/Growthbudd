@@ -18,6 +18,7 @@
  * already chosen) and on the client's page.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Search, Upload, X, FileText, AlertTriangle, Info } from "lucide-react";
@@ -295,11 +296,11 @@ export function UploadRiskProfileButton({
             {/* The PDF */}
             <div>
               <div className="mb-1 text-xs font-medium">Risk profile PDF</div>
-              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-3 text-sm hover:bg-secondary/40">
+              <FileDrop label="Drop the PDF"><label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-3 text-sm hover:bg-secondary/40">
                 <FileText className="size-4 text-muted-foreground" />
                 <span className={file ? "font-medium" : "text-muted-foreground"}>{file ? file.name : `Choose a PDF (up to ${MAX_MB} MB)`}</span>
                 <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
-              </label>
+              </label></FileDrop>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

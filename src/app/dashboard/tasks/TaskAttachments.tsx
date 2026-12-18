@@ -3,36 +3,22 @@
 /**
  * TaskAttachments — upload / list / download / delete files on a task.
  * Downloads use the secure DownloadButton so the API route never shows in
- * the browser chrome.
+ * the browser chrome. Every file of the task is listed here, a sub-task's
+ * files too (marked with their sub-task); the list is shared with the
+ * sub-task rows (task-files.ts).
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Paperclip, Upload, Trash, Download } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
-import { TASK_ATTACHMENTS_FLAG, TASK_FILES_MAX, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
+import { TASK_FILES_MAX, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
+import { loadTaskFileFlags, setTaskFiles, useTaskFiles, type TaskFile } from "./task-files";
 
-/** The firm's taskAttachmentsMulti and attachmentsTable flags — asked once per page load. */
-let flagsP: Promise<{ multi: boolean; table: boolean }> | null = null;
-const loadFlags = () =>
-  (flagsP ??= fetch("/api/me")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => ({
-      multi: j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true,
-      table: j?.license?.featureFlags?.attachmentsTable === true,
-    }))
-    .catch(() => ({ multi: false, table: false })));
-
-type Attachment = {
-  id: string;
-  fileName: string;
-  contentType: string | null;
-  sizeBytes: number | null;
-  uploaderName: string | null;
-  createdAt: string;
-};
+type Attachment = TaskFile;
 
 function fmtSize(b: number | null): string {
   if (!b) return "";
@@ -41,10 +27,13 @@ function fmtSize(b: number | null): string {
   return `${(b / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function TaskAttachments({ taskId }: { taskId: string }) {
+export function TaskAttachments({ taskId, subTasks = [] }: { taskId: string; subTasks?: Array<{ id: string; text: string }> }) {
   const toast = useToast();
   const canDelete = useCanDelete();
-  const [items, setItems] = useState<Attachment[] | null>(null);
+  const items = useTaskFiles(taskId);
+  const setItems = (fn: (prev: Attachment[]) => Attachment[]) => setTaskFiles(taskId, fn);
+  /** "Sub-task: <its text>" under a file attached to a sub-task still on the task. */
+  const subTaskOf = (a: Attachment) => (a.subTaskId ? subTasks.find((x) => x.id === a.subTaskId)?.text ?? null : null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [multi, setMulti] = useState(false);
@@ -52,7 +41,7 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
   const [asTable, setAsTable] = useState(false);
   useEffect(() => {
     let live = true;
-    void loadFlags().then((f) => {
+    void loadTaskFileFlags().then((f) => {
       if (!live) return;
       setMulti(f.multi);
       setAsTable(f.table);
@@ -72,7 +61,7 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
     try {
       const up = await uploadTaskFiles(taskId, list);
       if (up.uploaded.length) {
-        setItems((prev) => [...up.uploaded.map((u) => ({ ...(u.attachment as Attachment), uploaderName: null })), ...(prev ?? [])]);
+        setItems((prev) => [...up.uploaded.map((u) => ({ ...(u.attachment as Attachment), uploaderName: null })), ...prev]);
       }
       if (up.failed.length) toast.error(`Not attached: ${up.failed.map((f) => `${f.file.name} (${f.error})`).join(", ")}`);
       else toast.success(`${up.uploaded.length} ${up.uploaded.length === 1 ? "file" : "files"} attached`);
@@ -81,13 +70,6 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
       if (fileRef.current) fileRef.current.value = "";
     }
   }
-
-  useEffect(() => {
-    fetch(`/api/tasks/${taskId}/attachments`)
-      .then((r) => r.json())
-      .then((j) => setItems(Array.isArray(j.attachments) ? j.attachments : []))
-      .catch(() => setItems([]));
-  }, [taskId]);
 
   async function upload(file: File) {
     if (file.size > 25 * 1024 * 1024) {
@@ -101,7 +83,7 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
       const res = await fetch(`/api/tasks/${taskId}/attachments`, { method: "POST", body: fd });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j?.error ?? "Upload failed");
-      setItems((prev) => [{ ...j.attachment, uploaderName: null }, ...(prev ?? [])]);
+      setItems((prev) => [{ ...j.attachment, uploaderName: null }, ...prev]);
       toast.success("File attached");
     } catch (e: any) {
       toast.error(e?.message ?? "Upload failed");
@@ -113,18 +95,18 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
 
   async function remove(id: string) {
     const prev = items;
-    setItems((it) => (it ?? []).filter((x) => x.id !== id));
+    setItems((it) => it.filter((x) => x.id !== id));
     try {
       const res = await fetch(`/api/tasks/${taskId}/attachments/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
     } catch {
-      setItems(prev ?? []);
+      setItems(() => prev ?? []);
       toast.error("Couldn't delete the file");
     }
   }
 
   return (
-    <div className="space-y-2.5">
+    <FileDrop><div className="space-y-2.5">
       <div className="flex items-center justify-between">
         <h4 className="text-2xs uppercase font-bold text-muted-foreground flex items-center gap-1.5">
           <Paperclip className="size-3.5" /> Attachments
@@ -180,6 +162,7 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
                     >
                       {a.fileName}
                     </DownloadButton>
+                    {subTaskOf(a) && <span className="block truncate text-2xs text-muted-foreground">Sub-task: {subTaskOf(a)}</span>}
                   </td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap">{a.uploaderName ?? "You"}</td>
                   <td className="px-2.5 py-1.5 whitespace-nowrap">{formatDate(a.createdAt, "dateTime")}</td>
@@ -211,7 +194,9 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
               <Paperclip className="size-3.5 text-muted-foreground shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-medium text-foreground truncate">{a.fileName}</div>
-                <div className="text-2xs text-muted-foreground">{fmtSize(a.sizeBytes)}{a.uploaderName ? ` · ${a.uploaderName}` : ""}</div>
+                <div className="text-2xs text-muted-foreground truncate">
+                  {fmtSize(a.sizeBytes)}{a.uploaderName ? ` · ${a.uploaderName}` : ""}{subTaskOf(a) ? ` · Sub-task: ${subTaskOf(a)}` : ""}
+                </div>
               </div>
               <DownloadButton
                 url={`/api/tasks/${taskId}/attachments/${a.id}/download`}
@@ -235,6 +220,6 @@ export function TaskAttachments({ taskId }: { taskId: string }) {
           ))}
         </ul>
       )}
-    </div>
+    </div></FileDrop>
   );
 }

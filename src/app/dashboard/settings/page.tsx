@@ -6,6 +6,7 @@ import { users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { navEnabledForUser } from "@/lib/nav/enabled-for-user";
 import { canViewAgencies } from "@/lib/agencies/access";
+import { can } from "@/lib/auth/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export default async function SettingsPage() {
     if (!roleOk || !(await navEnabledForUser(session, userModules, g.key ?? g.href))) hidden.push(g.href);
   }
   if (!canViewAgencies(session)) hidden.push("/dashboard/agencies");
+  if (!can(session.roles, "settings.users", session.permissions)) hidden.push("/dashboard/settings/menu-by-role");
   return (
     <div className="space-y-6 max-w-6xl">
       <PageHeaderCard title={<>Settings</>} />

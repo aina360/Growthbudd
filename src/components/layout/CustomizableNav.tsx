@@ -93,6 +93,9 @@ export type NavItemData = {
   /** The item this one took over from. A saved layout or pin that holds that
    *  item shows this one in its place (Life and General for Insurance). */
   replaces?: string;
+  /** Outside this person's short menu (lib/nav/short-menu.ts): shown only under
+   *  "All modules", or while it is the open page or carries a count. */
+  more?: boolean;
 };
 
 type Group = { id: string; title: string; items: string[] /* hrefs */ };
@@ -266,6 +269,33 @@ export function CustomizableNav({
   // would carry nine-group choices into the ten-group layout.
   const collapseKey = `${storageKey}:collapsed:v2`;
   const pinKey = `${storageKey}:pinned`;
+  // The short menu: items marked `more` wait behind "All modules". The choice to
+  // see them all is remembered per person and device.
+  const moreCount = items.filter((i) => i.more).length;
+  const shortMenu = moreCount > 0;
+  const allKey = `${storageKey}:all-modules`;
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    try {
+      setShowAll(localStorage.getItem(allKey) === "1");
+    } catch {
+      /* storage off: the short menu */
+    }
+  }, [allKey]);
+  function toggleShowAll() {
+    setShowAll((prev) => {
+      try {
+        localStorage.setItem(allKey, prev ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !prev;
+    });
+  }
+  // A short menu is a handful of items, so its groups start open; the full
+  // menu's groups start closed as before.
+  const short = shortMenu && !showAll;
+  const defaultCollapsed = !short;
 
   // Load saved layout once on mount, reconciled against current access.
   useEffect(() => {
@@ -334,7 +364,7 @@ export function CustomizableNav({
   function toggleCollapse(id: string) {
     const group = layout.find((g) => g.id === id);
     if (!group || groupHasActive(group)) return;
-    setCollapsed((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+    setCollapsed((prev) => ({ ...prev, [id]: !(prev[id] ?? defaultCollapsed) }));
   }
 
   // Load + persist pinned favourites.
@@ -576,13 +606,20 @@ export function CustomizableNav({
             // De-duplicate: a pinned item lives in the Pinned section only, not
             // again inside its group (while editing we show everything so the
             // full set stays draggable).
-            const visibleItems = editing ? g.items : g.items.filter((h) => !pinnedSet.has(h));
+            const visibleItems = editing
+              ? g.items
+              : g.items.filter((h) => {
+                  if (pinnedSet.has(h)) return false;
+                  if (!short) return true;
+                  const it = itemMap.get(h);
+                  return !it?.more || (it.badge ?? 0) > 0 || isActive(h);
+                });
             if (!editing && visibleItems.length === 0) return null;
             const titled = g.title !== "";
             // A titled section is a collapsible dropdown (like Dashboards). The
             // header-less top group + edit mode always show their items.
             const groupActive = visibleItems.some((h) => isActive(h));
-            const isCollapsed = !editing && titled && !groupActive && (collapsed[g.id] ?? true);
+            const isCollapsed = !editing && titled && !groupActive && (collapsed[g.id] ?? defaultCollapsed);
             // Groups start closed, so an overdue task inside Work would otherwise
             // be invisible from every page outside Work. A closed group carries
             // the total of the counts inside it.
@@ -701,6 +738,18 @@ export function CustomizableNav({
               </div>
             );
           })}
+        {shortMenu && !editing && !searching && (
+          <button
+            type="button"
+            onClick={toggleShowAll}
+            aria-expanded={showAll}
+            className="sidebar-when-expanded w-full mt-1 flex items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+          >
+            <Boxes className="size-4 shrink-0" aria-hidden />
+            <span className="flex-1 truncate">{showAll ? "Fewer modules" : `All modules (${moreCount} more)`}</span>
+            <ChevronDown className={`size-3.5 shrink-0 transition-transform ${showAll ? "rotate-180" : ""}`} />
+          </button>
+        )}
         {editing && (
           <button
             type="button"

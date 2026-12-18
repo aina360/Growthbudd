@@ -13,6 +13,7 @@
  * with the resulting public URL.
  */
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -235,7 +236,7 @@ export function OrganisationProfileForm({
           {LOGO_SLOTS.map((slot) => {
             const url = (form as any)[slot.field] as string;
             return (
-              <div key={slot.field} className="rounded-lg border p-3 flex gap-3">
+              <FileDrop key={slot.field} target={fileRef} label="Drop the image" onBeforeDrop={() => { activeField.current = slot.field; }}><div className="rounded-lg border p-3 flex gap-3">
                 <div
                   className={`shrink-0 ${slot.shape === "wide" ? "w-24 h-14" : "size-14"} rounded-md border bg-muted/30 grid place-items-center overflow-hidden`}
                 >
@@ -285,7 +286,7 @@ export function OrganisationProfileForm({
                     )}
                   </div>
                 </div>
-              </div>
+              </div></FileDrop>
             );
           })}
         </div>

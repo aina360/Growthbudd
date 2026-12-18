@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -105,7 +106,7 @@ export function ImportWizard({
       </ol>
 
       {step === "upload" && (
-        <div className="border-2 border-dashed rounded-lg p-12 text-center">
+        <FileDrop label="Drop the file to import"><div className="border-2 border-dashed rounded-lg p-12 text-center">
           <FileSpreadsheet className="size-12 mx-auto text-muted-foreground" />
           <div className="mt-3 text-sm">Drop your file here</div>
           <label className="mt-4 inline-block">
@@ -126,7 +127,7 @@ export function ImportWizard({
           <p className="text-xs text-muted-foreground mt-6">
             Required columns: {requiredOurFields.join(", ")}.
           </p>
-        </div>
+        </div></FileDrop>
       )}
 
       {step === "map" && parsed && (

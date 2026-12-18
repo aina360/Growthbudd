@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDrop } from "@/components/ui/FileDrop";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -155,7 +156,7 @@ export default function ImportPage() {
       </ol>
 
       {step === "upload" && (
-        <div className="border-2 border-dashed rounded-lg p-12 text-center">
+        <FileDrop label="Drop the file to import"><div className="border-2 border-dashed rounded-lg p-12 text-center">
           <FileSpreadsheet className="size-12 mx-auto text-muted-foreground" />
           <div className="mt-3 text-sm">Drop your .xlsx or .csv file here</div>
           <label className="mt-4 inline-block">
@@ -178,7 +179,7 @@ export default function ImportPage() {
             column is optional and imported as-is. Rows without a PAN are kept blank, and odd date formats
             (DD-MM-YYYY, Excel dates) are handled automatically.
           </p>
-        </div>
+        </div></FileDrop>
       )}
 
       {step === "map" && parsed && (
