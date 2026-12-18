@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { aliveClient } from "@/lib/metrics/scope";
 import { canUseCleanup, cleanupScope } from "@/lib/data-cleanup/access";
 import { recentBatches, scanCleanup } from "@/lib/data-cleanup/scan";
-import { findLeadDuplicates, leadsAlreadyClients } from "@/lib/data-cleanup/lead-duplicates";
+import { findLeadDuplicates, leadsAlreadyClients, recentLeadMerges } from "@/lib/data-cleanup/lead-duplicates";
 import { notOnWhatsapp, whatsappCounts } from "@/lib/data-cleanup/whatsapp";
 import { loadClientDuplicateClusters } from "@/lib/investors/duplicate-clusters";
 import { CleanupFixes } from "@/components/data-cleanup/CleanupFixes";
@@ -57,7 +57,8 @@ export default async function DataCleanupPage({ searchParams }: { searchParams: 
         const groups = scope.leads ? await findLeadDuplicates(tx, session.tenantId, scope.leads) : [];
         const alreadyClients = scope.leads && scope.investors ? await leadsAlreadyClients(tx, session.tenantId, scope.leads, scope.investors) : [];
         const clientDupes = scope.investors ? (await loadClientDuplicateClusters(tx, session.tenantId, scope.investors)).clusters.length : 0;
-        return { tab, groups, alreadyClients, clientDupes } as const;
+        const recentMerges = scope.leads ? await recentLeadMerges(tx, session.tenantId, scope.leads) : [];
+        return { tab, groups, alreadyClients, clientDupes, recentMerges } as const;
       }
       const clientWhere = scope.investors ? sql`${aliveClient("i")} AND ${scope.investors}` : null;
       const leadWhere = scope.leads ? sql`l.lost_reason IS DISTINCT FROM '__deleted__' AND l.converted_investor_id IS NULL AND ${scope.leads}` : null;
@@ -95,7 +96,7 @@ export default async function DataCleanupPage({ searchParams }: { searchParams: 
       </nav>
 
       {data.tab === "fixes" && <CleanupFixes fixes={data.scan.fixes} flags={data.scan.flags} scanned={data.scan.scanned} batches={data.batches} />}
-      {data.tab === "duplicates" && <LeadDuplicates groups={data.groups} alreadyClients={data.alreadyClients} clientDupes={data.clientDupes} />}
+      {data.tab === "duplicates" && <LeadDuplicates groups={data.groups} alreadyClients={data.alreadyClients} clientDupes={data.clientDupes} recentMerges={data.recentMerges} />}
       {data.tab === "whatsapp" && <WhatsappPanel clients={data.clients} leads={data.leads} clientsNotOn={data.clientsNotOn} leadsNotOn={data.leadsNotOn} />}
     </div>
   );

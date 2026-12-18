@@ -108,6 +108,8 @@ import { ClientHeadlineTiles } from "@/components/investors/ClientHeadlineTiles"
 import { ClientNeedsAttention } from "@/components/investors/ClientNeedsAttention";
 import { needsAttention } from "@/lib/investors/needs-attention";
 import { SummaryInlineEdit } from "@/components/investors/SummaryInlineEdit";
+import { ClientMergeNotice } from "@/components/investors/ClientMergeNotice";
+import { loadMergeLinks } from "@/lib/investors/merge-links";
 import { StickyClientBar } from "@/components/investors/StickyClientBar";
 import { Card } from "@/components/ui/Card";
 import { ROUND_BUTTON } from "@/components/ui/round-button-class";
@@ -511,6 +513,10 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
 
   if (!data) notFound();
+  // Merged into another record, or others merged into this one — with Unmerge (owner / branch head,
+  // the same rule as POST /api/investors/unmerge).
+  const mergeLinks = await withTenant(session.tenantId, (tx) => loadMergeLinks(tx, session.tenantId, id));
+  const canUnmerge = session.roles.some((r) => r === "owner" || r === "branch_head");
 
   const inv = data.investor;
   // The client type decides which details this page shows (lib/investors/client-types.ts):
@@ -647,6 +653,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         </Link>
         <SendTemplateButtons iconOnly type="investor" id={inv.id} name={inv.name} email={inv.email} phone={inv.whatsappPhone || inv.phone} />
       </StickyClientBar>
+
+      <ClientMergeNotice into={mergeLinks.into} from={mergeLinks.from} canUnmerge={canUnmerge} />
 
       {inv.dateOfDemise && (
         <div role="status" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">

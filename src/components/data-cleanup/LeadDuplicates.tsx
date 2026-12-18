@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { GitMerge, UserCheck } from "lucide-react";
+import { GitMerge, RotateCcw, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StatGrid } from "@/components/dashboards/my/Shared";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/Badge";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { notify } from "@/components/ui/Toast";
 import { formatDate, humanise } from "@/lib/format";
+import type { RecentLeadMerge } from "@/lib/data-cleanup/lead-duplicates";
 
 type Member = { id: string; name: string; phone: string | null; email: string | null; pan: string | null; stage: string; owner: string | null; createdAt: string; converted: boolean };
 type Group = { key: string; reason: string; members: Member[] };
@@ -41,7 +42,7 @@ function GroupCard({ g }: { g: Group }) {
     const j = await res.json().catch(() => ({}));
     setBusy(null);
     if (!res.ok) return notify.error(j.error ?? "Could not merge");
-    notify.success(`Merged · ${j.moved} linked record${j.moved === 1 ? "" : "s"} moved`);
+    notify.success(`Merged · ${j.moved} linked record${j.moved === 1 ? "" : "s"} moved. You can undo it below for 30 days.`);
     router.refresh();
   }
 
@@ -119,7 +120,59 @@ function GroupCard({ g }: { g: Group }) {
   );
 }
 
-export function LeadDuplicates({ groups, alreadyClients, clientDupes }: { groups: Group[]; alreadyClients: IsClient[]; clientDupes: number }) {
+function RecentMerges({ merges }: { merges: RecentLeadMerge[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  async function undo(m: RecentLeadMerge) {
+    const ok = await confirmDialog({
+      title: `Undo this merge?`,
+      message: `${m.mergedNames.join(", ")} come${m.mergedNames.length === 1 ? "s" : ""} back as separate lead${m.mergedNames.length === 1 ? "" : "s"}, with their own tasks and history. Details filled into ${m.keptName} are removed again.`,
+      confirmLabel: "Undo merge",
+    });
+    if (!ok) return;
+    setBusy(m.id);
+    const res = await fetch("/api/data-cleanup/leads/unmerge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mergeId: m.id }),
+    });
+    const j = await res.json().catch(() => ({}));
+    setBusy(null);
+    if (!res.ok) return notify.error(j.error ?? "Could not undo the merge");
+    notify.success("Merge undone");
+    router.refresh();
+  }
+  return (
+    <Card>
+      <CardHeader title="Merged in the last 30 days" icon={<RotateCcw className="size-4" />} />
+      <CardBody>
+        <ul className="divide-y divide-border">
+          {merges.map((m) => (
+            <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+              <span>
+                <span className="font-medium">{m.mergedNames.join(", ")}</span>
+                <span className="text-muted-foreground"> → </span>
+                <Link href={`/dashboard/leads/${m.keptId}`} className="font-medium hover:underline">{m.keptName}</Link>
+                <span className="text-muted-foreground">
+                  {" · "}{formatDate(new Date(m.createdAt))}{m.byName ? ` by ${m.byName}` : ""}
+                </span>
+              </span>
+              {m.reversible ? (
+                <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} disabled={busy === m.id} onClick={() => undo(m)}>
+                  {busy === m.id ? "Undoing…" : "Undo"}
+                </Button>
+              ) : (
+                <span className="text-xs text-muted-foreground">Cannot be undone automatically</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+}
+
+export function LeadDuplicates({ groups, alreadyClients, clientDupes, recentMerges }: { groups: Group[]; alreadyClients: IsClient[]; clientDupes: number; recentMerges: RecentLeadMerge[] }) {
   return (
     <div className="space-y-4">
       <StatGrid cols={3}>
@@ -177,6 +230,8 @@ export function LeadDuplicates({ groups, alreadyClients, clientDupes }: { groups
           </CardBody>
         </Card>
       )}
+
+      {recentMerges.length > 0 && <RecentMerges merges={recentMerges} />}
     </div>
   );
 }
