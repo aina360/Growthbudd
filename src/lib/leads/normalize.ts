@@ -43,6 +43,7 @@ export const CANONICAL_LEAD_STAGES = [
   "meeting_scheduled",
   "meeting_pending",
   "meeting_done",
+  "risk_profiled",
   "proposal_sent",
   "won_lead",
   "not_qualified",
@@ -85,6 +86,7 @@ export const LEAD_PHASE_STAGES: CanonicalLeadStage[] = [
   "meeting_scheduled",
   "meeting_pending",
   "meeting_done",
+  "risk_profiled",
   "proposal_sent",
   "won_lead",
   "not_qualified",
@@ -108,9 +110,9 @@ export const LEAD_STAGE_ALIASES: Record<string, CanonicalLeadStage> = {
   proposal_shared: "proposal_sent",
   proposal_drafted: "proposal_sent",
   proposal_approved: "won_lead",
-  // Risk profiling happens between the meeting and the proposal.
+  // A link sent is still Meeting Done; the client's submitted risk profile is
+  // its own step, Risk Profile Done (risk_profiled, 2026-12-18).
   risk_profile_sent: "meeting_done",
-  risk_profiled: "meeting_done",
   docs_requested: "request_documents",
   docs_received: "documents_received",
   converted: "won_lead",

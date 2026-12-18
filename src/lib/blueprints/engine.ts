@@ -37,7 +37,6 @@ import {
   leads,
 } from "@/db/schema";
 import {
-  LEAD_PHASE_LAST_ORDER,
   LEAD_TO_CLIENT_BLUEPRINT_NAME,
   LEAD_TO_CLIENT_STAGES,
   LEAD_TO_CLIENT_TRANSITIONS,
@@ -45,6 +44,7 @@ import {
   onboardingBranchOf,
   routeOfStage,
   stageFlavour,
+  leadPhaseOf,
 } from "./lead_to_client";
 import { checkPrerequisites } from "./prerequisites";
 import { WCFW_STAGE_NAMES, wcfwAllowsMove, wcfwIndex, wcfwIsAhead, wcfwPhase, type LeadFlow } from "./wcfw-flow";
@@ -562,10 +562,11 @@ export interface StageView {
     order: number;
     status: "done" | "current" | "upcoming";
     /**
-     * Which side of the journey owns this stage. Lead-phase stages (order ≤ 10,
-     * "new" … "not_qualified") show in the Leads module; from "Won Lead" the
-     * client-phase stages (order ≥ 11: request_documents … add_in_review_sheet)
-     * show in the Clients module instead. Boundary = LEAD_PHASE_LAST_ORDER.
+     * Which side of the journey owns this stage. Lead-phase stages ("new" …
+     * "not_qualified") show in the Leads module; from "Won Lead" the
+     * client-phase stages (request_documents … add_in_review_sheet) show in
+     * the Clients module instead. Boundary = LEAD_PHASE_LAST_ORDER, by the
+     * step's place in code (leadPhaseOf).
      */
     phase: "lead" | "client";
     /** Stepper marker: a loop or dead end is NOT a linear step. */
@@ -661,7 +662,7 @@ export async function getStage(tx: Tx, tenantId: string, leadId: string): Promis
       // Cut-over after Not Qualified, the last lead-phase stage (Won Lead
       // is the success boundary that converts to Client). See
       // LEAD_PHASE_LAST_ORDER.
-      phase: flow === "wcfw" ? wcfwPhase(s.stageKey) : s.stageOrder <= LEAD_PHASE_LAST_ORDER ? "lead" : "client",
+      phase: flow === "wcfw" ? wcfwPhase(s.stageKey) : leadPhaseOf(s.stageKey, s.stageOrder),
     })),
     history: history.map((h) => {
       const stage = allDbStages.find((s) => s.stageKey === h.stageKey);

@@ -4,7 +4,7 @@
  * Redesigned from the previous linear 15-stage journey to a real
  * state-graph that mirrors how an MFD firm actually operates:
  *
- *   LEAD MODULE (stages 1-10) — owns the discovery + qualification phase
+ *   LEAD MODULE (stages 1-12) — owns the discovery + qualification phase
  *     1. New Lead Created                 (root)
  *     2. Call Done                        (first contact made)
  *     3. Call Back Later                  (snooze, RM will retry)
@@ -13,8 +13,10 @@
  *     6. Meeting Scheduled                (appointment confirmed)
  *     7. Meeting Pending                  (awaiting client confirm)
  *     8. Meeting Done                     (meeting held + outcome captured)
- *     9. Won Lead                         (qualified; ready to convert)
- *    10. Not Qualified                    (dead-end, lost)
+ *     9. Risk Profile Done                (client completed the questionnaire)
+ *    10. Proposal Sent                    (waiting for the client's decision)
+ *    11. Won Lead                         (qualified; ready to convert)
+ *    12. Not Qualified                    (dead-end, lost)
  *
  *   CLIENT MODULE (stages 11-30) — owns the onboarding + activation
  *    11. Request Documents               (doc-collection link sent)
@@ -41,7 +43,9 @@
  * Branching rules:
  *   - From the root (`new`), 4 branches: Call Done / Call Back Later /
  *     Call Not Connected / Contact in Future
- *   - From Meeting Done: Proposal Sent, Won Lead OR Not Qualified
+ *   - From Meeting Done: Risk Profile Done (Proposal Sent for insurance),
+ *     Won Lead OR Not Qualified
+ *   - From Risk Profile Done: Proposal Sent, Won Lead OR Not Qualified
  *   - From Proposal Sent: Won Lead OR Not Qualified (or another meeting)
  *   - From KYC branches: 3 paths (Validated / Registered / Pending)
  *   - From Mandate: Activated OR Rejected (retry to Create)
@@ -67,8 +71,8 @@ export interface SeedStage {
 
 export const LEAD_TO_CLIENT_BLUEPRINT_NAME = "Lead → Client SOP";
 
-/** Boundary: stages 1-11 = lead module, 12 onward = client module. */
-export const LEAD_PHASE_LAST_ORDER = 11;
+/** Boundary: stages 1-12 = lead module, 13 onward = client module. */
+export const LEAD_PHASE_LAST_ORDER = 12;
 
 export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
   // ────────────────────────────────────────────── LEAD PHASE ──
@@ -158,10 +162,24 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     allowedActions: ["mark_won_lead", "mark_not_qualified"],
   },
   {
+    // The client's risk profile comes before the proposal (the firm's request
+    // of 2026-12-18): a mutual fund proposal is built on it, and sending one
+    // needs it confirmed. The client submitting the questionnaire moves the
+    // lead here by itself (risk_profile.submitted, forward only).
+    key: "risk_profiled",
+    name: "Risk Profile Done",
+    description: "The client has completed the risk profile questionnaire. Build the proposal on it.",
+    order: 9,
+    ownerRole: "sales",
+    requiredFields: [],
+    slaDays: 2,
+    allowedActions: ["create_proposal", "mark_won_lead", "mark_not_qualified"],
+  },
+  {
     key: "proposal_sent",
     name: "Proposal Sent",
     description: "Proposal shared with the client; waiting for their decision.",
-    order: 9,
+    order: 10,
     ownerRole: "sales",
     requiredFields: [],
     slaDays: 3,
@@ -171,7 +189,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "won_lead",
     name: "Won Lead",
     description: "Qualified lead. Ready to convert into a client.",
-    order: 10,
+    order: 11,
     ownerRole: "sales",
     requiredFields: [],
     slaDays: 2,
@@ -182,7 +200,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "not_qualified",
     name: "Not Qualified",
     description: "Lead is not a fit. Closed-lost.",
-    order: 11,
+    order: 12,
     ownerRole: "sales",
     requiredFields: [],
     allowedActions: ["reopen_lead"],
@@ -194,7 +212,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "request_documents",
     name: "Request Documents",
     description: "KYC + onboarding docs requested from the client.",
-    order: 12,
+    order: 13,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 1,
@@ -205,7 +223,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "documents_pending",
     name: "Documents Pending",
     description: "Reminders going out. Waiting on client uploads.",
-    order: 13,
+    order: 14,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 7,
@@ -216,7 +234,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "documents_received",
     name: "Documents Received",
     description: "All KYC docs in. Run KYC workflow next.",
-    order: 14,
+    order: 15,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 1,
@@ -226,7 +244,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "kyc_validated",
     name: "KYC Validated",
     description: "KRA returned validated. Move to UCC creation.",
-    order: 15,
+    order: 16,
     ownerRole: "compliance",
     requiredFields: [],
     slaDays: 1,
@@ -236,7 +254,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "kyc_registered",
     name: "KYC Registered",
     description: "Fresh KYC registered with KRA. Awaiting validation.",
-    order: 16,
+    order: 17,
     ownerRole: "compliance",
     requiredFields: [],
     slaDays: 3,
@@ -246,7 +264,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "kyc_pending",
     name: "KYC Pending",
     description: "Client picks Physical or Online KYC route.",
-    order: 17,
+    order: 18,
     ownerRole: "compliance",
     requiredFields: [],
     slaDays: 2,
@@ -256,7 +274,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "modify_kyc",
     name: "Modify KYC",
     description: "Data correction in flight (address / bank / nominee).",
-    order: 18,
+    order: 19,
     ownerRole: "compliance",
     requiredFields: [],
     slaDays: 3,
@@ -267,7 +285,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "physical_kyc",
     name: "Physical KYC",
     description: "Offline IPV being scheduled / done.",
-    order: 19,
+    order: 20,
     ownerRole: "compliance",
     requiredFields: [],
     slaDays: 5,
@@ -277,7 +295,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "online_kyc",
     name: "Online KYC",
     description: "e-KYC via Aadhaar OTP / Digilocker.",
-    order: 20,
+    order: 21,
     ownerRole: "compliance",
     requiredFields: [],
     slaDays: 1,
@@ -287,7 +305,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "ucc_create",
     name: "UCC Create",
     description: "BSE/NSE Unique Client Code creation in progress.",
-    order: 21,
+    order: 22,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 2,
@@ -297,7 +315,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "ucc_activated",
     name: "UCC Activated",
     description: "Exchange UCC live. Set up SIP mandate next.",
-    order: 22,
+    order: 23,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 1,
@@ -307,7 +325,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "mandate_create",
     name: "Mandate Create",
     description: "NACH / e-mandate registration submitted.",
-    order: 23,
+    order: 24,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 3,
@@ -317,7 +335,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "mandate_activated",
     name: "Mandate Activated",
     description: "Bank confirmed. SIP can debit on the scheduled date.",
-    order: 24,
+    order: 25,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 1,
@@ -327,7 +345,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "mandate_reject",
     name: "Mandate Rejected",
     description: "Bank rejected. Fix data and retry registration.",
-    order: 25,
+    order: 26,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 2,
@@ -338,7 +356,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "make_transaction",
     name: "Make Transaction",
     description: "First investment being placed on BSE Star / NSE NMF.",
-    order: 26,
+    order: 27,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 1,
@@ -348,7 +366,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "transaction_successful",
     name: "Transaction Successful",
     description: "Units allotted. Client is officially active.",
-    order: 27,
+    order: 28,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 1,
@@ -358,7 +376,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "transaction_failed",
     name: "Transaction Failed",
     description: "Payment / order failure. Re-attempt.",
-    order: 28,
+    order: 29,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 1,
@@ -370,7 +388,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "rta_forms_ready",
     name: "Forms Ready",
     description: "Application form, SIP / NACH form and cheque (or NEFT proof) prepared for a physical transaction.",
-    order: 29,
+    order: 30,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 2,
@@ -380,7 +398,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "rta_client_signed",
     name: "Client Signed",
     description: "The client has signed the forms; upload them to the client's documents.",
-    order: 30,
+    order: 31,
     ownerRole: "back_office",
     requiredFields: [],
     slaDays: 2,
@@ -390,7 +408,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "rta_submitted",
     name: "Submitted to RTA",
     description: "Forms submitted at CAMS / KFintech / the AMC; waiting for the registrar to process them.",
-    order: 31,
+    order: 32,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 7,
@@ -400,7 +418,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "rta_processed",
     name: "Processed by RTA",
     description: "The registrar processed the transaction and allotted units / a folio.",
-    order: 32,
+    order: 33,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 1,
@@ -410,7 +428,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "rta_rejected",
     name: "Rejected by RTA",
     description: "The registrar rejected the submission (signature, cheque, KYC…). Correct it and resubmit.",
-    order: 33,
+    order: 34,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 2,
@@ -421,7 +439,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "family_mapping",
     name: "Family Mapping",
     description: "Link to spouse / parents / children for household view.",
-    order: 34,
+    order: 35,
     ownerRole: "sales",
     requiredFields: [],
     slaDays: 7,
@@ -431,7 +449,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "update_information",
     name: "Update Information",
     description: "Master record enriched: goals, occupation, income, nominee.",
-    order: 35,
+    order: 36,
     ownerRole: "sales",
     requiredFields: [],
     slaDays: 3,
@@ -441,7 +459,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "add_in_review_sheet",
     name: "Active Client",
     description: "Onboarding complete. Added to the quarterly review sheet.",
-    order: 36,
+    order: 37,
     ownerRole: "sales",
     requiredFields: [],
     allowedActions: [],
@@ -458,7 +476,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "insurance_needs_analysis",
     name: "Needs Analysis",
     description: "Assess the client's protection gap, dependents, liabilities and goals.",
-    order: 37,
+    order: 38,
     ownerRole: "sales",
     requiredFields: [],
     slaDays: 2,
@@ -468,7 +486,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "insurance_quote",
     name: "Quote Shared",
     description: "Illustrations / premium quotes shared for the recommended cover.",
-    order: 38,
+    order: 39,
     ownerRole: "sales",
     requiredFields: [],
     slaDays: 3,
@@ -478,7 +496,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "insurance_proposal",
     name: "Proposal Filled",
     description: "Proposal form completed; KYC + medicals collected.",
-    order: 39,
+    order: 40,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 2,
@@ -488,7 +506,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "insurance_underwriting",
     name: "Underwriting",
     description: "Submitted to the insurer; underwriting / medicals in progress.",
-    order: 40,
+    order: 41,
     ownerRole: "operations",
     requiredFields: [],
     slaDays: 10,
@@ -498,7 +516,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "insurance_policy_issued",
     name: "Policy Issued",
     description: "Policy issued and in force — client onboarded on insurance.",
-    order: 41,
+    order: 42,
     ownerRole: "operations",
     requiredFields: [],
     allowedActions: [],
@@ -508,7 +526,7 @@ export const LEAD_TO_CLIENT_STAGES: SeedStage[] = [
     key: "insurance_lost",
     name: "Not Proceeded",
     description: "Client did not proceed / proposal declined.",
-    order: 42,
+    order: 43,
     ownerRole: "sales",
     requiredFields: [],
     allowedActions: ["insurance_needs_analysis"],
@@ -648,12 +666,21 @@ export const LEAD_TO_CLIENT_TRANSITIONS: Array<{
   { from: "meeting_pending", to: "meeting_done", name: "Meeting Completed" },
   { from: "meeting_pending", to: "meeting_scheduled", name: "Confirmed / Rescheduled" },
   { from: "meeting_pending", to: "contact_in_future", name: "Client No-show" },
+  { from: "meeting_done", to: "risk_profiled", name: "Risk Profile Done" },
+  // Kept: an insurance lead needs no risk profile, and a proposal sent
+  // straight from the meeting still lands on Proposal Sent.
   { from: "meeting_done", to: "proposal_sent", name: "Proposal Sent" },
   { from: "meeting_done", to: "won_lead", name: "Qualified — Win" },
   { from: "meeting_done", to: "not_qualified", name: "Not a Fit" },
   // MFD sales usually take 2-3 meetings — allow booking a follow-up without
   // forcing a premature won/lost call.
   { from: "meeting_done", to: "meeting_scheduled", name: "Schedule Follow-up Meeting" },
+
+  // ─── Risk Profile Done → the proposal ───────────────────────────
+  { from: "risk_profiled", to: "proposal_sent", name: "Proposal Sent" },
+  { from: "risk_profiled", to: "won_lead", name: "Qualified — Win" },
+  { from: "risk_profiled", to: "not_qualified", name: "Not a Fit" },
+  { from: "risk_profiled", to: "meeting_scheduled", name: "Schedule Follow-up Meeting" },
 
   // ─── Proposal Sent → the client's decision ─────────────────────
   { from: "proposal_sent", to: "won_lead", name: "Proposal Accepted" },
@@ -751,6 +778,18 @@ export const LEAD_TO_CLIENT_TRANSITIONS: Array<{
  */
 export function stageFlavour(stageKey: string): NonNullable<SeedStage["flavour"]> {
   return LEAD_TO_CLIENT_STAGES.find((s) => s.key === stageKey)?.flavour ?? "default";
+}
+
+/**
+ * Lead or client side of the journey. Decided by the step's place in the SOP
+ * in code, with the firm's stored order only for a step the code does not
+ * know: a firm whose stored blueprint never received a step added later (Risk
+ * Profile Done, 2026-12-18) would otherwise put its first onboarding step on
+ * the lead side.
+ */
+export function leadPhaseOf(stageKey: string, storedOrder: number | null | undefined): "lead" | "client" {
+  const order = LEAD_TO_CLIENT_STAGES.find((s) => s.key === stageKey)?.order ?? storedOrder ?? 0;
+  return order <= LEAD_PHASE_LAST_ORDER ? "lead" : "client";
 }
 
 /** True when a stage sits on the main path — not a loop and not a dead end. */

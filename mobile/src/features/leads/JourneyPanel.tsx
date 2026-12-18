@@ -9,7 +9,7 @@
 
 import { celebrate } from "../../components/Celebration";
 import React, { useState } from "react";
-import { View, Pressable, Alert, StyleSheet } from "react-native";
+import { View, Pressable, Alert, Share, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -171,6 +171,22 @@ export function JourneyPanel({ leadId, leadStage, onLog }: {
         case "schedule_meeting": scheduleMeeting(); break;
         case "won_product": setWonOpen(true); break;
         case "advance": if (forward) await move(action.targetStage, action.label); break;
+        case "risk_profile_link": {
+          // The same link the CRM's "Send risk profile" makes; the client's
+          // submission moves the lead to Risk Profile Done on the server.
+          try {
+            const r = await api.post<{ url: string }>("/api/share-tokens", {
+              kind: "risk_profile", subjectType: "lead", subjectId: leadId, expiresInDays: 7,
+            });
+            await Share.share({
+              message: `Please complete this short risk profile questionnaire — it takes about 5 minutes:\n\n${r.url}\n\nIt helps us recommend investments that match your goals and your comfort with risk.`,
+            });
+            refresh();
+          } catch (e) {
+            toast.error(errMsg(e, "Could not make the risk profile link."));
+          }
+          break;
+        }
         case "call_api": {
           try {
             const r = await api.post<any>(b.endpoint.replace("{id}", leadId), {});

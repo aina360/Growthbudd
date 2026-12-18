@@ -3510,7 +3510,13 @@ dashboard filters, each only narrowing). Client facts follow
   the Clients list calls `ensureHealthFresh` (once a day per firm).
 - **Leads**: the Leads board's seven columns (`LEAD_PIPELINE`, incl. the
   `proposal_sent` SOP stage from migration 0222); conversion = Won ÷ all leads
-  counted; a converted or onboarding lead is Won.
+  counted; a converted or onboarding lead is Won. The journey's **Risk Profile
+  Done** step (`risk_profiled`, migration 0386, 2026-12-18) sits between
+  Meeting Done and Proposal Sent — a canonical stage, shown on the board under
+  Meeting Done with a tag. Meeting Done asks for the risk profile (an
+  insurance lead goes straight to its proposal); the client's submission moves
+  the lead on (`risk_profile.submitted`, forward only). We Care's own journey
+  has no such step.
 - **Money that moved is BOOKED business** (the firm's decision of 2026-10-07):
   gross, redemption, net business and SIP added / stopped / net SIP on every
   dashboard — tiles, targets, trends, month on month, the FY scorecard, team

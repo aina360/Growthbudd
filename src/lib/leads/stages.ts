@@ -59,7 +59,11 @@ const PIPELINE_BASE: readonly LeadPipelineColumn[] = [
     tone: "amber",
     members: ["meeting_scheduled", "meeting_pending", "appointment_scheduled", "qualified"],
   },
-  { key: "meeting_done", label: "Meeting Done", tone: "indigo", members: ["meeting_done"] },
+  // Risk Profile Done (2026-12-18) is a step of the journey, but on the board
+  // it sits under Meeting Done with a tag: the column still reads "after the
+  // meeting, before the proposal", and the dashboards' lead funnels keep
+  // their columns.
+  { key: "meeting_done", label: "Meeting Done", tone: "indigo", members: ["meeting_done", "risk_profiled"] },
   { key: "proposal_sent", label: "Proposal Sent", tone: "purple", members: ["proposal_sent"] },
   { key: "won_lead", label: "Won", tone: "emerald", members: ["won_lead", "converted", "post_meeting_qualified"] },
   { key: "not_qualified", label: "Lost", tone: "rose", members: ["not_qualified", "lost", "not_interested", "cold"] },
@@ -93,6 +97,7 @@ export const LEAD_STAGE_TAG: Record<string, string> = {
   contact_in_future: "Contact in future",
   follow_up: "Contact in future",
   meeting_pending: "Meeting pending",
+  risk_profiled: "Risk profile done",
 };
 
 /**
@@ -153,6 +158,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
   call_not_connected: "Call not connected",
   contact_in_future: "Contact in future",
   meeting_pending: "Meeting pending",
+  risk_profiled: "Risk Profile Done",
   proposal_sent: "Proposal Sent",
   won_lead: "Won",
   not_qualified: "Lost",

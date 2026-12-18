@@ -27,7 +27,7 @@ import {
   type DragStartEvent,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Loader2, CalendarClock, PhoneCall } from "lucide-react";
+import { Loader2, CalendarClock, PhoneCall, ShieldCheck } from "lucide-react";
 import { RowActions } from "@/components/common/RowActions";
 import { leadTemperature, stageAgingDays } from "@/lib/leads/scoring";
 import { LEAD_STAGE_TAG, leadPipelineColumn, leadStageSlaDays, type StageTone } from "@/lib/leads/stages";
@@ -605,11 +605,12 @@ function DraggableCard({
         )}
       </div>
 
-      {/* A loop stage is an outcome of the step, not a step of its own. */}
+      {/* A loop stage is an outcome of the step, not a step of its own; Risk
+          Profile Done sits in the Meeting Done column the same way. */}
       {stageTag && (
         <div className="mt-1.5">
           <span className="chip text-2xs inline-flex items-center gap-1 border border-border text-muted-foreground">
-            {LEAD_STAGE_TAG[l.stage] && <PhoneCall className="size-2.5" />}
+            {l.stage === "risk_profiled" ? <ShieldCheck className="size-2.5" /> : LEAD_STAGE_TAG[l.stage] && <PhoneCall className="size-2.5" />}
             {stageTag}
           </span>
         </div>

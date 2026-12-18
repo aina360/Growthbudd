@@ -278,11 +278,32 @@ export const STAGE_ACTIONS: Record<string, StageAction[]> = {
     },
   ],
 
-  // 8. Meeting Done — propose, skip the proposal, or kill. The firm's flow
-  // (2026-10-02): meeting → create the proposal → send it → the client
-  // approves → Won. "Skip Proposal" is the firm's way past it when the client
-  // has already decided without one.
+  // 8. Meeting Done — the risk profile, then the proposal (the firm's request
+  // of 2026-12-18): a mutual fund proposal is built on the client's risk
+  // profile, and sending one needs it confirmed. The client submitting the
+  // questionnaire moves the lead to Risk Profile Done by itself. An insurance
+  // lead needs no risk profile: its proposal is the next step straight away.
+  // "Skip Proposal" stays the firm's way past it when the client has already
+  // decided without one.
   meeting_done: [
+    {
+      key: "risk_profile",
+      label: "Send Risk Profile",
+      tone: "primary",
+      targetStage: "meeting_done",
+      hint: "Makes the client's risk profile link to send on WhatsApp or email. When they submit it, the lead moves to Risk Profile Done.",
+      behaviour: { kind: "open_dialog", dialog: "send_risk_profile" },
+      pipelines: ["mf", "general"],
+    },
+    {
+      key: "risk_profile_done",
+      label: "Risk Profile Already Done",
+      tone: "secondary",
+      targetStage: "risk_profiled",
+      hint: "The client completed the questionnaire earlier — move on to the proposal.",
+      behaviour: { kind: "advance_only" },
+      pipelines: ["mf", "general"],
+    },
     {
       key: "proposal",
       label: "Create Proposal",
@@ -290,6 +311,7 @@ export const STAGE_ACTIONS: Record<string, StageAction[]> = {
       targetStage: "proposal_sent",
       hint: "Build the proposal for this lead. Sending it to the client moves the journey to Proposal Sent.",
       behaviour: { kind: "proposal", step: "create_or_send" },
+      pipelines: ["insurance"],
     },
     {
       key: "skip_proposal",
@@ -299,6 +321,34 @@ export const STAGE_ACTIONS: Record<string, StageAction[]> = {
       hint: "The client has decided without a proposal. Pick the product(s) they are investing in — the onboarding flow adapts to it.",
       // The product-interest dialog: records the product, sets the pipeline
       // and advances to Won Lead (then the right onboarding branch).
+      behaviour: { kind: "open_dialog", dialog: "won_lead_product" },
+    },
+    {
+      key: "not_qualified",
+      label: "Not a Fit",
+      tone: "danger",
+      targetStage: "not_qualified",
+      hint: "Close lead as not qualified.",
+      behaviour: { kind: "advance_only" },
+    },
+  ],
+
+  // Risk Profile Done — the proposal, built on the client's risk profile.
+  risk_profiled: [
+    {
+      key: "proposal",
+      label: "Create Proposal",
+      tone: "primary",
+      targetStage: "proposal_sent",
+      hint: "Build the proposal on the client's risk profile. Sending it to the client moves the journey to Proposal Sent.",
+      behaviour: { kind: "proposal", step: "create_or_send" },
+    },
+    {
+      key: "skip_proposal",
+      label: "Skip Proposal — Won Lead",
+      tone: "secondary",
+      targetStage: "won_lead",
+      hint: "The client has decided without a proposal. Pick the product(s) they are investing in — the onboarding flow adapts to it.",
       behaviour: { kind: "open_dialog", dialog: "won_lead_product" },
     },
     {

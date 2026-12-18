@@ -31,6 +31,8 @@ import {
   type RiskTemplate,
 } from "@/lib/risk-profile/template";
 import { transitionTo } from "@/lib/blueprints/engine";
+import { autoAdvance } from "@/lib/blueprints/auto-advance";
+import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { enforce, enforceLinkToken, PUBLIC_LINK_IP_CEILING } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -272,8 +274,9 @@ export async function POST(req: NextRequest) {
             } as any)
             .where(eq(investors.id, tk.subjectId));
         }
-      } else {
-        // Lead — bump stage to risk_profiled
+      } else if ((await leadFlowOf(tx, tk.tenantId!)) === "wcfw") {
+        // We Care's journey (lib/blueprints/wcfw-flow) has no Risk Profile Done
+        // step: the lead's stage reads Meeting Done there, as it always has.
         const [ld] = await tx.select().from(leads).where(eq(leads.id, tk.subjectId));
         if (ld) {
           await tx
@@ -285,8 +288,6 @@ export async function POST(req: NextRequest) {
             } as any)
             .where(eq(leads.id, tk.subjectId));
         }
-        // Advance the blueprint instance — use systemBypass so we can jump
-        // from any prior stage (typically risk_profile_sent or earlier).
         try {
           await transitionTo(tx, tk.tenantId!, tk.subjectId, "risk_profiled", {
             systemBypass: true,
@@ -296,6 +297,15 @@ export async function POST(req: NextRequest) {
           // Don't block the form submission if blueprint advance fails.
           console.error("[risk-profile/submit] blueprint advance failed:", e);
         }
+      } else {
+        // A lead: the journey moves to Risk Profile Done — FORWARD only, so a
+        // lead already at Proposal Sent (or a won one being onboarded) whose
+        // client fills the questionnaire again stays where it is. The journey
+        // keeps leads.stage in step. Never fails the submission.
+        await autoAdvance(tx, tk.tenantId!, tk.subjectId, "risk_profile.submitted", {
+          forwardOnly: true,
+          remarks: `Risk profile submitted by client via secure link. Score ${total} — ${band.label}.`,
+        });
       }
 
       // Outbox event for workflows

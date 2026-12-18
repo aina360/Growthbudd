@@ -15,6 +15,7 @@
  *   - POST /api/leads/[id]/convert                     → request_documents (client phase)
  *   - POST /api/public/docs/submit                     → documents_received
  *   - POST /api/investors/[id]/kyc/verify (verified)   → kyc_validated
+ *   - POST /api/public/risk-profile/submit (a lead)    → risk_profiled
  *   - POST /api/proposals/[id]/send                    → proposal_sent
  *   - POST /api/public/proposals/accept                → won_lead
  *   - a mutual-fund Business entry booked / confirmed  → make_transaction /
@@ -57,10 +58,11 @@ export type BlueprintEvent =
   | "proposal.created"
   | "proposal.sent"
   | "proposal.accepted"
+  // The client submitted their risk profile questionnaire.
+  | "risk_profile.submitted"
   // Legacy events from the previous 15-stage blueprint — kept for
   // back-compat but remapped to the closest new SOP stage.
   | "risk_profile.sent"
-  | "risk_profile.submitted"
   | "call.completed.positive";
 
 /** Mapping table — event → target stage key (new 30-stage SOP). */
@@ -94,9 +96,12 @@ const EVENT_TO_STAGE: Record<BlueprintEvent, string | null> = {
   "proposal.created": null,
   "proposal.sent": "proposal_sent",
   "proposal.accepted": "won_lead",
+  // ── Risk profile (2026-12-18) ──
+  // Submitting the questionnaire is the Risk Profile Done step; sending the
+  // link moves nothing (the lead waits at Meeting Done for the answers).
+  "risk_profile.submitted": "risk_profiled",
   // ── Legacy back-compat (mapped to closest new SOP stage) ──
-  "risk_profile.sent": "won_lead",
-  "risk_profile.submitted": "won_lead",
+  "risk_profile.sent": null,
   "call.completed.positive": "call_done",
 };
 
@@ -127,6 +132,9 @@ export async function autoAdvance(
     // the documents step instead of winning the lead, and conversion (at Won
     // Lead) moves on to Family Mapping. Its own order decides "forward".
     const flow = await leadFlowOf(tx, tenantId);
+    // We Care's journey has no Risk Profile Done step: its risk profile and
+    // proposal are one step (Meeting Done → Proposal Sent).
+    if (flow === "wcfw" && event.startsWith("risk_profile.")) return;
     let targetStage = standardTarget;
     if (flow === "wcfw") {
       const pipeline = event === "proposal.accepted"
