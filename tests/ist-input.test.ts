@@ -59,7 +59,8 @@ describe("Task and service request date-time wiring", () => {
     for (const p of ["src/app/dashboard/tasks/new/page.tsx", "src/app/dashboard/tasks/TaskDetailDrawer.tsx"]) {
       expect(read(p)).toContain("DateTimeField");
     }
-    expect(read("src/app/dashboard/tasks/TaskDetailDrawer.tsx")).toContain("SLA Due Date & Time");
+    // JSX writes the ampersand as &amp; — both render "SLA Due Date & Time".
+    expect(read("src/app/dashboard/tasks/TaskDetailDrawer.tsx")).toMatch(/SLA Due Date (&|&amp;) Time/);
   });
 
   it("the Tasks list and its export filter entry, due and SLA by day and time", () => {
