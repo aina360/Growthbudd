@@ -118,6 +118,13 @@ export const rtaFileImports = pgTable(
 
     /** Trash bin — soft-delete so an accidental delete is recoverable. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** A file the mailbox brought (migration 0386): when the mail arrived, the
+     *  mailbox that forwarded it, the registrar's request number and the ARN
+     *  the mail names. NULL for a hand upload or when the mail does not say. */
+    mailReceivedAt: timestamp("mail_received_at", { withTimezone: true }),
+    mailFrom: text("mail_from"),
+    mailReference: text("mail_reference"),
+    arn: text("arn"),
 
     ...timestamps,
   },

@@ -37,7 +37,28 @@ type Row = {
   note?: string | null;
   /** The source file is still stored (a completed import's is kept 14 days). */
   has_file?: boolean;
+  /** A file the mailbox brought (migration 0386); null for a hand upload or when the mail does not say. */
+  mail_received_at?: string | null;
+  mail_from?: string | null;
+  mail_reference?: string | null;
+  arn?: string | null;
 };
+
+/** "1384/841/543": rows read / added / left (skipped or failed), as the firm's old back office showed it. */
+function TasChip({ r }: { r: Row }) {
+  const total = Number(r.rows_total ?? 0);
+  const added = Number(r.rows_imported ?? 0);
+  const left = Number(r.rows_skipped ?? 0) + Number(r.rows_failed ?? 0);
+  if (!total && !added && !left) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span
+      className="inline-flex rounded-full bg-secondary px-2 py-0.5 text-xs font-medium tabular-nums"
+      title={`${total} rows read · ${added} added · ${left} skipped${r.rows_failed ? ` (${r.rows_failed} failed)` : ""}`}
+    >
+      {total}/{added}/{left}
+    </span>
+  );
+}
 
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
@@ -192,6 +213,9 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
   }, [recent, router]);
 
   const rows = tab === "recent" ? recent : trashed;
+  // A column nothing fills is width spent on nothing.
+  const showRef = rows.some((r) => r.mail_reference);
+  const showArn = rows.some((r) => r.arn);
   // In Recent uploads every bulk action is a delete; Trash still has Recover.
   const selectable = canDelete || tab === "trash";
 
@@ -322,7 +346,7 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
         {rows.length === 0 ? (
           <div className="p-12 text-center text-sm text-muted-foreground">
             {tab === "recent"
-              ? "No files imported yet. Click Upload RTA file above to start."
+              ? "No files match."
               : "Trash is empty."}
           </div>
         ) : (
@@ -335,14 +359,15 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
                       <input type="checkbox" checked={rows.length > 0 && sel.size === rows.length} onChange={toggleAll} aria-label="Select all" />
                     </th>
                   )}
-                  <th className="text-left py-2 font-medium">When</th>
-                  <th className="text-left py-2 font-medium">File</th>
-                  <th className="text-left py-2 font-medium">Type</th>
+                  <th className="text-left py-2 font-medium">Mail received</th>
+                  <th className="text-left py-2 font-medium">Imported</th>
+                  <th className="text-left py-2 font-medium">Report</th>
                   <th className="text-left py-2 font-medium">Source</th>
-                  <th className="text-left py-2 font-medium">Period</th>
-                  <th className="text-right py-2 font-medium">Rows</th>
+                  {showRef && <th className="text-left py-2 font-medium">Reference no.</th>}
+                  {showArn && <th className="text-left py-2 font-medium">ARN</th>}
+                  <th className="text-left py-2 font-medium" title="Total rows / added / skipped">T/A/S</th>
+                  <th className="text-left py-2 font-medium">File</th>
                   <th className="text-left py-2 font-medium pl-4">Status</th>
-                  <th className="text-left py-2 font-medium">By</th>
                   <th className="text-right py-2 font-medium pr-4">Actions</th>
                 </tr>
               </thead>
@@ -354,28 +379,39 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
                         <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" />
                       </td>
                     )}
-                    <td className="py-2.5 text-muted-foreground tabular-nums">{formatRelative(r.created_at)}</td>
-                    <td className="py-2.5 font-medium truncate max-w-[18rem]" title={r.file_name}>
+                    <td className="py-2.5 text-xs tabular-nums whitespace-nowrap">{r.mail_received_at ? formatDate(r.mail_received_at, "dateTime") : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="py-2.5 text-xs tabular-nums whitespace-nowrap" title={formatRelative(r.created_at)}>{formatDate(r.created_at, "dateTime")}</td>
+                    <td className="py-2.5 text-xs">
+                      <div className="font-medium">{r.source === "cams" ? "CAMS" : r.source === "kfintech" ? "KFintech" : r.source.toUpperCase()}</div>
+                      <div className="text-muted-foreground">{RTA_FILE_TYPE_BY_KIND[r.kind as keyof typeof RTA_FILE_TYPE_BY_KIND]?.label ?? r.kind}</div>
+                    </td>
+                    <td className="py-2.5 text-xs">
+                      {r.mail_received_at || r.mail_from || (r.remarks ?? "").startsWith("Auto-imported") ? (
+                        <>
+                          <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">Auto (mail)</span>
+                          {r.mail_from && <div className="mt-0.5 max-w-[14rem] truncate text-muted-foreground" title={r.mail_from}>{r.mail_from}</div>}
+                        </>
+                      ) : (
+                        <>
+                          <span className="inline-flex rounded-full bg-secondary px-2 py-0.5 font-medium">Manual</span>
+                          {r.uploaded_by_name && <div className="mt-0.5 text-muted-foreground">{r.uploaded_by_name}</div>}
+                        </>
+                      )}
+                    </td>
+                    {showRef && <td className="py-2.5 text-xs tabular-nums">{r.mail_reference ?? <span className="text-muted-foreground">—</span>}</td>}
+                    {showArn && <td className="py-2.5 text-xs tabular-nums">{r.arn ? `ARN-${r.arn}` : <span className="text-muted-foreground">—</span>}</td>}
+                    <td className="py-2.5">
+                      <TasChip r={r} />
+                      {leftOutOf(r) > 0 && (
+                        <div className="text-2xs text-muted-foreground" title="Not missing data: rows that are not SIPs (STP / SWP) or SIPs the registrar shows cancelled. Open the file for the breakdown.">
+                          {leftOutOf(r)} left out
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 font-medium truncate max-w-[16rem]" title={r.file_name}>
                       <Link href={`/dashboard/rta-imports/${r.id}`} className="text-brand-cyan-deep hover:underline">
                         {r.file_name}
                       </Link>
-                    </td>
-                    <td className="py-2.5 text-xs">
-                      {RTA_FILE_TYPE_BY_KIND[r.kind as keyof typeof RTA_FILE_TYPE_BY_KIND]?.label ?? r.kind}
-                    </td>
-                    <td className="py-2.5 text-xs uppercase tracking-wide">{r.source}</td>
-                    <td className="py-2.5 text-xs text-muted-foreground tabular-nums">
-                      {formatDate(r.period_start)} → {formatDate(r.period_end)}
-                    </td>
-                    <td className="py-2.5 text-right tabular-nums">
-                      <span className="text-emerald-700 font-medium">{r.rows_imported ?? 0}</span>
-                      {(r.rows_skipped ?? 0) > 0 && <span className="text-amber-700"> · {r.rows_skipped} skip</span>}
-                      {(r.rows_failed ?? 0) > 0 && <span className="text-rose-700"> · {r.rows_failed} fail</span>}
-                      {leftOutOf(r) > 0 && (
-                        <span className="text-muted-foreground" title="Not missing data: rows that are not SIPs (STP / SWP) or SIPs the registrar shows cancelled. Open the file for the breakdown.">
-                          {" "}· {leftOutOf(r)} left out
-                        </span>
-                      )}
                     </td>
                     <td className="py-2.5 pl-4">
                       <StatusBadge status={r.status} />
@@ -389,7 +425,6 @@ export function RtaImportsTable({ recent, trashed }: { recent: Row[]; trashed: R
                         <pre className="mt-1 max-w-[34rem] whitespace-pre-wrap rounded-md border border-border bg-secondary/50 p-2 text-2xs text-foreground font-sans">{diag[r.id]}</pre>
                       )}
                     </td>
-                    <td className="py-2.5 text-xs text-muted-foreground">{r.uploaded_by_name ?? "—"}</td>
                     <td className="py-2.5 pr-4 text-right">
                       {tab === "recent" ? (
                         <>

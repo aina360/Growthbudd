@@ -3448,6 +3448,22 @@ It never creates anything itself.
 - Dates and times are India local (`action-parse.ts`, pure and tested):
   "kal 4 baje", "next Friday", "20 Dec", "parso subah".
 
+## The RTA File Imports page — three tabs
+
+`/dashboard/rta-imports` (2026-12-18, modelled on the firm's old back
+office): `?tab=upload` · `history` · `help`.
+
+- **Upload** picks the registrar's REPORT CODE ("CAMS Transaction file
+  (WBR2)"), not a registrar and a kind: `lib/rta/report-codes.ts` maps each code
+  to source + kind and also drives the Help tab. Both the picker and the Upload
+  dialog upload through `components/rta/upload-file.ts` — never a second copy.
+- **History** filters by registrar, file type, a date range (mail time, else
+  upload time, India date) and search, paged (`lib/rta/import-history.ts`).
+  Its mail columns come from `rta_file_imports.mail_received_at`, `mail_from`,
+  `mail_reference`, `arn` (migration 0386), written by the inbox poller from
+  the mail (`lib/rta/mail-details.ts`). A hand upload leaves them null and
+  shows "—": never guess an ARN or reference.
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |
