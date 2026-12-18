@@ -81,7 +81,6 @@ function NewInvestorPageInner() {
     clientCategory: "",
     riskProfile: "",
     householdType: defaultHouseholdType(startType, !!familyId),
-    familyOwnerName: "",
     referralClientName: "",
     modeOfHolding: "",
     bseUccCode: "", // UCC No
@@ -268,7 +267,6 @@ function NewInvestorPageInner() {
           riskProfile: kind === "minor" ? undefined : form.riskProfile || undefined,
           guardianInvestorId: kind === "minor" ? guardianLink.id ?? undefined : undefined,
           householdType: u(form.householdType),
-          familyOwnerName: u(form.familyOwnerName),
           referralClientName: u(form.referralClientName),
           modeOfHolding: singleOnly ? "Single" : u(form.modeOfHolding),
           bseUccCode: u(form.bseUccCode),
@@ -426,7 +424,6 @@ function NewInvestorPageInner() {
         {/* Classification */}
         <Section title="Classification & compliance">
           <SelectField label="Household type" value={form.householdType} onChange={(v) => set("householdType", v)} options={["", ...HOUSEHOLD_TYPES]} />
-          <Field label="Family owner" value={form.familyOwnerName} onChange={(v) => set("familyOwnerName", v)} placeholder="head of family (if part of one)" />
           <SelectField label="Segment" value={form.segmentTag} onChange={(v) => set("segmentTag", v)} options={["HNI", "Affluent", "Retail", "NRI", "Corporate"]} />
           <SelectField label="Client category" value={form.clientCategory} onChange={(v) => set("clientCategory", v)} options={[{ value: "", label: "Select" }, ...categoryChoices]} />
           <Field label="Referral client name" value={form.referralClientName} onChange={(v) => set("referralClientName", v)} />

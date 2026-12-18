@@ -1,4 +1,5 @@
 import { isKycDone } from "@/lib/kyc/status";
+import { MapClientActions } from "@/components/families/MapClientActions";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -777,6 +778,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 <Link href={`/dashboard/families/${data.family.id}`} className="hover:text-primary hover:underline">
                   {data.family.familyName || data.family.headName || "Family"}
                 </Link>
+              ) : canEditClient ? (
+                <MapClientActions investorId={inv.id} investorName={inv.name} />
               ) : <span className="text-muted-foreground">Not mapped</span>}
             </DetailRow>
             {isFieldAllowed(license, "investor", "client_category") && (
@@ -1282,7 +1285,6 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           <KV label="Client category" value={categoryText(inv.clientCategory, clientCategories.labels)} edit={{ id: inv.id, field: "clientCategory", type: "select", options: clientCategories.options, value: inv.clientCategory ?? "", nullable: true }} />
           <KV label="Mode of holding" value={singleHoldingOnly(inv.investorCategory) ? "Single" : inv.modeOfHolding ?? "—"} cap />
           <KV label="Household type" value={inv.householdType ?? "—"} />
-          <KV label="Family head name" value={inv.familyOwnerName ?? "—"} />
           <KV label="Referral client" value={inv.referralClientName ?? "—"} />
           {showRm && <KV label="Assigned RM" value={data.rm?.name ?? "—"} sub={data.rm?.email} />}
           <KV label="Family group" value={data.family?.familyName ?? "—"} sub={inv.familyRole ?? undefined} />
