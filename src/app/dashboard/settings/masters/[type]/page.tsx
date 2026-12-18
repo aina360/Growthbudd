@@ -9,6 +9,9 @@ import { requireSession } from "@/lib/auth/session";
 import { MASTER_SEEDS } from "@/lib/masters/seeds";
 import { MasterValuesEditor } from "@/components/masters/MasterValuesEditor";
 import { RELATIONSHIP_MASTER, relationshipMasterValues } from "@/lib/families/relationship-master";
+import { CategoryRulesCard } from "@/components/masters/CategoryRulesCard";
+import { loadCategoryRule, previewCategoryRule } from "@/lib/investors/category-rules-server";
+import { can } from "@/lib/auth/rbac";
 
 const MASTER_TITLES: Record<string, string> = {
   lead_source: "Lead Sources",
@@ -47,6 +50,14 @@ export default async function MasterTypePage({ params }: { params: Promise<{ typ
       .where(eq(masterValues.masterType, type as any))
       .orderBy(asc(masterValues.sortOrder), asc(masterValues.label));
   });
+  // Client categories can be set automatically from family AUM / SIP book.
+  const categoryRule =
+    type === "client_category"
+      ? await withTenant(session.tenantId, async (tx) => {
+          const rule = await loadCategoryRule(tx, session.tenantId);
+          return { rule, preview: await previewCategoryRule(tx, session.tenantId, rule) };
+        })
+      : null;
 
   return (
     <div className="space-y-4 max-w-4xl">
@@ -58,6 +69,15 @@ export default async function MasterTypePage({ params }: { params: Promise<{ typ
       </Link>
 
       <PageHeaderCard title={<>{title}</>} subtitle={<>{rows.length} values · {rows.filter((r) => r.isSystemDefault).length} system defaults</>} />
+
+      {categoryRule && (
+        <CategoryRulesCard
+          rows={rows.map((r: any) => ({ key: r.key, label: r.label, isActive: r.isActive, sortOrder: r.sortOrder }))}
+          initialRule={categoryRule.rule}
+          initialPreview={categoryRule.preview}
+          canEdit={can(session.roles, "settings.masters", session.permissions)}
+        />
+      )}
 
       <MasterValuesEditor masterType={type} initialValues={JSON.parse(JSON.stringify(rows))} />
     </div>
