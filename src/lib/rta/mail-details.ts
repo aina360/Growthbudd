@@ -1,7 +1,7 @@
 /**
  * What a registrar's mailback mail states about the file it carries, for the
  * import history: the registrar's request number and the ARN. Pure; the same
- * patterns as the backfill in migration 0386.
+ * patterns as the backfill in migration 0387.
  *
  *   CAMS request      "234187213R49" — the request id, then R + the report (R2, R2A, R49)
  *   KFintech request  "WBTRN18205252", "WBMST5384076", "WSREG4822380"

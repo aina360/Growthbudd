@@ -37,7 +37,7 @@ type Row = {
   note?: string | null;
   /** The source file is still stored (a completed import's is kept 14 days). */
   has_file?: boolean;
-  /** A file the mailbox brought (migration 0386); null for a hand upload or when the mail does not say. */
+  /** A file the mailbox brought (migration 0387); null for a hand upload or when the mail does not say. */
   mail_received_at?: string | null;
   mail_from?: string | null;
   mail_reference?: string | null;

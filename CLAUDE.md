@@ -3460,7 +3460,7 @@ office): `?tab=upload` · `history` · `help`.
 - **History** filters by registrar, file type, a date range (mail time, else
   upload time, India date) and search, paged (`lib/rta/import-history.ts`).
   Its mail columns come from `rta_file_imports.mail_received_at`, `mail_from`,
-  `mail_reference`, `arn` (migration 0386), written by the inbox poller from
+  `mail_reference`, `arn` (migration 0387), written by the inbox poller from
   the mail (`lib/rta/mail-details.ts`). A hand upload leaves them null and
   shows "—": never guess an ARN or reference.
 
