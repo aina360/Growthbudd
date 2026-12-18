@@ -1128,6 +1128,7 @@ General one (the Financial / Non-financial / Insurance chips are disabled: they 
 is no longer picked under "Also link to". Switching clears the other side. `related_lead_id` is stored as before.
 **The board sorts** (2026-12-18): the sort menu shows on the board too (`?sort=`, same keys as the list); it orders the cards inside
 each column. A comment's **Edit** button is always visible to its author (it only showed on hover); only the author can edit it.
+**Sub-tasks** (2026-12-18): each has a tick box (done / reopen) and a status menu (Not started · In progress · Completed); the old click-to-cycle pill is gone. Both set `status`, `done` and `doneAt` together (`setStatusOf`).
 **SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
 SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
 the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
@@ -1481,6 +1482,14 @@ Reports → "Bottlenecks — Where Work Waits" (`/dashboard/reports/bottlenecks`
 
 ## Meetings — attendees and action items
 
+**View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
+`GET /api/review-meetings/[id]/history` (`lib/review-meetings/history.ts`, wording in `history-format.ts`; access = opening the meeting,
+`canSeeMeeting`). **Written by the database**: the `review_meetings_record_history` trigger writes one `meeting_history` row per creation and per
+edit (status, date & time, duration, mode, location, subject, type, client / lead / family / "with", RM, notes, outcome, next review date …;
+attendees, action items and files as short name lists, so the task id an action item gains on first save writes nothing). Never write
+`meeting_history` from application code; to track another column add it to the trigger in a NEW migration and to `history-format.ts`. Who is
+the signed-in person (`app.user_id`); no one reads "System". A meeting made before 0380 shows its creation from `created_at` and the audit
+trail, and says its earlier edits are not itemised.
 **With "Other"** (2026-12-04, migration 0313): "Who is the meeting with?" also offers Other — someone who is not a
 client, lead or family — with the name typed (`review_meetings.with_name`; exactly one of investor / lead / with_name).
 It raises no `review_meeting.scheduled` event, its tasks are `internal` ones (`meetingTaskSubject`), and it has no prep
