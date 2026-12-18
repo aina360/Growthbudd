@@ -87,6 +87,7 @@ import { QuickCreateFab } from "@/components/layout/QuickCreateFab";
 import { ContentWatchdog } from "@/components/layout/ContentWatchdog";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { ActivityLauncher } from "@/components/activities/ActivityLauncher";
+import { SessionEndedGuard } from "@/components/common/SessionEndedGuard";
 import { WhatsAppChatHost } from "@/components/comms/WhatsAppChatHost";
 import ProductTour from "@/components/layout/ProductTour";
 import { MobileNav } from "@/components/layout/MobileNav";
@@ -898,6 +899,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
           without hunting through the sidebar. */}
       {/* Reloads once when a page's content never arrives or a chunk fails after a deploy. */}
       <ContentWatchdog />
+      {/* "Session ended — please sign in again", when a call finds the login gone. */}
+      <SessionEndedGuard />
       {!license.isRestricted && <QuickCreateFab />}
       {/* Ctrl/⌘-K command palette — jump to any module, quick-create, or search
           records. Gets the same role/license-filtered nav as the sidebar. */}

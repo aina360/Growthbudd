@@ -995,6 +995,14 @@ It sends only the fields edited on it (`lib/investors/form-changes.ts`; review f
 parts of the address are written), so both sets of changes are kept and each has its own Timeline lines. When both changed the same
 field the later save wins. `PATCH /api/investors/[id]` writes only what it carries: never send it a whole form again.
 
+## Session ended — a popup, not "not authenticated" (2026-12-18)
+
+When a dashboard call finds the login gone (expired after 8 hours, signed out elsewhere, revoked — the 401 `not authenticated` /
+`session revoked` of `middleware.ts` and `requireSession`), `SessionEndedGuard` (mounted in the dashboard layout) opens
+"Session ended — please sign in again". It wraps `window.fetch` for this site's `/api/` calls only; which 401s count is
+`lib/auth/session-ended.ts` (the sign-in, public, client-login, admin and webhook surfaces never do). **Sign in opens in a new tab**
+so the form behind keeps what was typed (the cookie is shared). A form need not handle this 401 itself.
+
 ## Find Duplicates — search (2026-12-02)
 
 The search box on `/dashboard/duplicates` (`?q=`, `DuplicateSearch`, matcher `lib/investors/duplicate-search.ts`, pure and tested)
