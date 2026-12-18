@@ -3511,7 +3511,7 @@ dashboard filters, each only narrowing). Client facts follow
 - **Leads**: the Leads board's seven columns (`LEAD_PIPELINE`, incl. the
   `proposal_sent` SOP stage from migration 0222); conversion = Won ÷ all leads
   counted; a converted or onboarding lead is Won. The journey's **Risk Profile
-  Done** step (`risk_profiled`, migration 0386, 2026-12-18) sits between
+  Done** step (`risk_profiled`, migration 0388, 2026-12-18) sits between
   Meeting Done and Proposal Sent — a canonical stage, shown on the board under
   Meeting Done with a tag. Meeting Done asks for the risk profile (an
   insurance lead goes straight to its proposal); the client's submission moves

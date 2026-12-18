@@ -29,7 +29,7 @@ describe("We Care's lead journey", () => {
     for (const k of WCFW_ORDER) expect(STAGE_KEYS.has(k), k).toBe(true);
     expect(new Set(WCFW_ORDER).size).toBe(WCFW_ORDER.length);
     // Risk Profile Done (2026-12-18) is not a step of We Care's journey: there
-    // the risk profile and the proposal are one step (migration 0386 skips it).
+    // the risk profile and the proposal are one step (migration 0388 skips it).
     const notUsed = new Set(["risk_profiled"]);
     for (const k of STAGE_KEYS) if (!notUsed.has(k)) expect(WCFW_ORDER.includes(k), k).toBe(true);
     expect(WCFW_ORDER).not.toContain("risk_profiled");

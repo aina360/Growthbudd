@@ -1,4 +1,4 @@
--- 0386 — Lead journey: Risk Profile Done, between Meeting Done and Proposal
+-- 0388 — Lead journey: Risk Profile Done, between Meeting Done and Proposal
 -- Sent (the firm's request of 2026-12-18: the proposal is built on the
 -- client's risk profile, so the risk profile comes first).
 --
