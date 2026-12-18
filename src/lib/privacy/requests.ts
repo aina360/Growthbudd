@@ -34,6 +34,7 @@ import {
   type RequestType,
   type RetentionVerdict,
 } from "./requests-core";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export type Subject = { type: "lead" | "investor"; id: string };
 type Actor = { tenantId: string; userId: string };
@@ -85,7 +86,8 @@ export async function createPrivacyRequest(
     })
     .returning({ id: privacyRequests.id });
 
-  const [task] = await tx
+  // The deadline task is an automatic task (lib/tasks/auto): only when the firm has them on.
+  const [task] = !(await autoTasksOn(tx, actor.tenantId)) ? [] : await tx
     .insert(tasks)
     .values({
       tenantId: actor.tenantId,
@@ -105,7 +107,7 @@ export async function createPrivacyRequest(
     } as typeof tasks.$inferInsert)
     .returning({ id: tasks.id });
 
-  await tx.update(privacyRequests).set({ taskId: task.id }).where(eq(privacyRequests.id, row.id));
+  if (task) await tx.update(privacyRequests).set({ taskId: task.id }).where(eq(privacyRequests.id, row.id));
   await recordAudit(tx, {
     tenantId: actor.tenantId, actorUserId: actor.userId, action: "privacy.request_created",
     entityType: "privacy_request", entityId: row.id, after: { reference, type: input.type, channel: input.channel },

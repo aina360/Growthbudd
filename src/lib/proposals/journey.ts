@@ -30,6 +30,7 @@ import { sendDocChecklist } from "@/lib/onboarding/send-doc-checklist";
 import { createNotification } from "@/lib/notifications/create";
 import { proposalHref } from "./public-link";
 import { onProposalEvent } from "@/lib/opportunities/journey";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 type Tx = any;
 type P = Pick<Proposal, "id" | "tenantId" | "leadId" | "investorId" | "proposalNumber" | "recipientName">;
@@ -98,6 +99,8 @@ export async function createProposalTask(
     kind: string;
   }
 ): Promise<void> {
+  // An automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, p.tenantId))) return;
   const aboutInvestor = !!p.investorId;
   await tx.insert(tasks).values({
     tenantId: p.tenantId,

@@ -34,6 +34,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { productLabel, type OpportunityPipeline } from "./products";
 import { ESCALATE_AFTER_DAYS, REVISIT_LEAD_DAYS, istDay, reminderDay } from "./later-core";
 import type { Actor } from "./journey";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 const OPEN_TASK = sql`status IN ('open', 'in_progress', 'blocked')`;
 
@@ -126,7 +127,8 @@ export async function parkOpportunity(tx: Tx, actor: Actor, opp: ClientOpportuni
       } as any).where(eq(tasks.id, taskId));
     }
   } else {
-    const [t] = await tx.insert(tasks).values({
+    // The revisit reminder is an automatic task (lib/tasks/auto): only when the firm has them on.
+    const [t] = !(await autoTasksOn(tx, opp.tenantId)) ? [] : await tx.insert(tasks).values({
       tenantId: opp.tenantId, subjectType: "investor", subjectId: opp.investorId, relatedInvestorId: opp.investorId,
       type: "follow_up",
       title: `Revisit ${product} — ${name}: “${reason}”`,
@@ -177,7 +179,8 @@ export async function resumeOpportunity(
   await tx.update(clientOpportunities).set({
     parkedAt: null, revisitOn: null, parkedReason: null, updatedAt: new Date(),
   } as any).where(eq(clientOpportunities.id, opp.id));
-  if (!opts.quiet) {
+  // A follow-up date the person chose is kept; otherwise it is an automatic task (lib/tasks/auto).
+  if (!opts.quiet && (opts.followUpOn || (await autoTasksOn(tx, opp.tenantId)))) {
     const day = opts.followUpOn && opts.followUpOn >= istDay() ? opts.followUpOn : istDay(1);
     const name = await clientName(tx, opp);
     await tx.insert(tasks).values({

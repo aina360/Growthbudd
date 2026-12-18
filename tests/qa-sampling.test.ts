@@ -69,7 +69,7 @@ describe.skipIf(!TEST_DB)("runQaSampling / recordQaResult", () => {
     ({ withSystem } = await import("@/db/client"));
     qa = await import("@/lib/qa/sampling");
     ({ sql } = await import("drizzle-orm"));
-    await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${tenant}::uuid, 'QA Test', 'QA Test', ${"ARN-QA-" + tenant.slice(0, 6)})`);
+    await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn, feature_flags) VALUES (${tenant}::uuid, 'QA Test', 'QA Test', ${"ARN-QA-" + tenant.slice(0, 6)}, '{"autoTasks": true}'::jsonb)`);
     await q(sql`INSERT INTO branches (id, tenant_id, name, code) VALUES (${branch}::uuid, ${tenant}::uuid, 'HQ', 'HQ')`);
     await user(u.owner, "Olga Owner", ["owner"]);
     await user(u.manager, "Mira Manager", ["rm"]);

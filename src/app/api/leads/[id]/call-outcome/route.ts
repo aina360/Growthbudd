@@ -1,3 +1,4 @@
+import { autoTasksOn } from "@/lib/tasks/auto";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
  * POST /api/leads/[id]/call-outcome
@@ -108,8 +109,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const rmId = lead.ownerId ?? session.userId;
         // The RM's T-1 reminder, as a meeting scheduled from Meetings gets.
         const reminderAt = new Date(dt.getTime() - 24 * 60 * 60 * 1000);
-        const reminderTaskId = uuid();
-        await tx.insert(tasks).values({
+        // The eve-of reminder is an automatic task (lib/tasks/auto): only when the firm has them on.
+        const reminderTaskId = (await autoTasksOn(tx, session.tenantId)) ? uuid() : null;
+        if (reminderTaskId) await tx.insert(tasks).values({
           id: reminderTaskId,
           tenantId: session.tenantId,
           branchId: session.branchId ?? null,
@@ -166,20 +168,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       if (body.outcome === "call_later" && body.followUpDate) {
         const dueAt = new Date(`${body.followUpDate}T09:00:00+05:30`);
-        await tx.insert(tasks).values({
-          tenantId: session.tenantId,
-          subjectType: "lead",
-          subjectId: id,
-          relatedLeadId: id,
-          type: "follow_up",
-          title: `Follow-up call: ${lead.name}`,
-          description: body.notes ?? null,
-          priority: "normal",
-          status: "open",
-          assigneeId: lead.ownerId ?? session.userId,
-          department: "sales",
-          dueAt,
-        } as any);
+        if (await autoTasksOn(tx, session.tenantId)) {
+          await tx.insert(tasks).values({
+            tenantId: session.tenantId,
+            subjectType: "lead",
+            subjectId: id,
+            relatedLeadId: id,
+            type: "follow_up",
+            title: `Follow-up call: ${lead.name}`,
+            description: body.notes ?? null,
+            priority: "normal",
+            status: "open",
+            assigneeId: lead.ownerId ?? session.userId,
+            department: "sales",
+            dueAt,
+          } as any);
+        }
         await tx
           .update(leads)
           .set({ nextFollowUpAt: dueAt, updatedAt: now } as any)

@@ -44,7 +44,7 @@ describe.skipIf(!TEST_DB)("autoRecoverRejection", () => {
     ({ withSystem } = await import("@/db/client"));
     ({ autoRecoverRejection: recover } = await import("@/lib/sip-rejections/auto-recover"));
     ({ sql } = await import("drizzle-orm"));
-    await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${tenant}::uuid, 'Recover Test', 'Recover Test', ${"ARN-RC-" + tenant.slice(0, 6)})`);
+    await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn, feature_flags) VALUES (${tenant}::uuid, 'Recover Test', 'Recover Test', ${"ARN-RC-" + tenant.slice(0, 6)}, '{"autoTasks": true}'::jsonb)`);
     await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES
       (${rm}::uuid, ${tenant}::uuid, ${"rm-" + rm.slice(0, 6) + "@example.com"}, 'RM', '{rm}', 'active'),
       (${actor}::uuid, ${tenant}::uuid, ${"ac-" + actor.slice(0, 6) + "@example.com"}, 'Actor', '{owner}', 'active')`);

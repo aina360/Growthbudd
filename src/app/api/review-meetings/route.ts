@@ -1,3 +1,4 @@
+import { autoTasksOn } from "@/lib/tasks/auto";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
  * Review meetings — collection endpoint.
@@ -245,7 +246,8 @@ export async function POST(req: NextRequest) {
       }
 
       // ─── Automation 1 — reminder task (1 day before) ───────────────
-      const reminderTaskId = recordOnly ? null : uuid();
+      // The eve-of reminder is an automatic task (lib/tasks/auto): only when the firm has them on.
+      const reminderTaskId = recordOnly || !(await autoTasksOn(tx, session.tenantId)) ? null : uuid();
       const reminderAt = new Date(meetingDate.getTime() - 24 * 60 * 60 * 1000);
       if (reminderTaskId) {
         await tx.insert(tasks).values({

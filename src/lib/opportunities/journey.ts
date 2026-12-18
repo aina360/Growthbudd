@@ -79,6 +79,7 @@ import {
 import { loadTenantLicense } from "@/lib/auth/license";
 import { resumeOpportunity } from "./later";
 import { INFLOW_SOURCE_LABELS, type InflowSourceType } from "@/db/schema";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export type Actor = { tenantId: string; userId: string };
 
@@ -467,7 +468,9 @@ export async function createOpportunity(
   }
 
   // The first step is a person talking to the client — it belongs on their worklist.
-  await tx.insert(tasks).values({
+  // A follow-up date the person chose is always kept; the default one is an
+  // automatic task (lib/tasks/auto), made only when the firm has them on.
+  if (input.followUpOn || (await autoTasksOn(tx, actor.tenantId))) await tx.insert(tasks).values({
     tenantId: actor.tenantId,
     subjectType: "investor",
     subjectId: input.investorId,
@@ -629,10 +632,12 @@ export async function decideTransaction(
       actorUserId: actor.userId, remarks: `${TXN_REJECTED_PREFIX} — ${remarks}`, finalStatus: "in_progress",
     });
     if (!r.ok) return { ok: false, error: (r as any).reason ?? "Could not reject", status: 409 };
-    await tx.insert(tasks).values({
-      ...base, title: `${product} transaction rejected — fix and place again for ${clientName}`, description: remarks,
-      priority: "high", dueAt: new Date(Date.now() + 864e5), meta: { opportunityId: opp.id, transactionRejected: true },
-    } as any);
+    if (await autoTasksOn(tx, opp.tenantId)) {
+      await tx.insert(tasks).values({
+        ...base, title: `${product} transaction rejected — fix and place again for ${clientName}`, description: remarks,
+        priority: "high", dueAt: new Date(Date.now() + 864e5), meta: { opportunityId: opp.id, transactionRejected: true },
+      } as any);
+    }
     await recordAudit(tx, {
       tenantId: opp.tenantId, actorUserId: actor.userId, action: "opportunity.transaction_rejected",
       entityType: "opportunity", entityId: opp.id, after: { reason: remarks },
@@ -675,6 +680,8 @@ export async function decideTransaction(
  * meta.wonOpportunityId (not opportunityId) and stays open after the close.
  */
 async function createWonTask(tx: Tx, actor: Actor, opp: ClientOpportunity, remarks: string) {
+  // An automatic task (lib/tasks/auto): only when the firm has them on.
+  if (!(await autoTasksOn(tx, opp.tenantId))) return;
   const inv = (await tx.execute(sql`SELECT name FROM investors WHERE id = ${opp.investorId}::uuid`)).rows[0] as { name: string } | undefined;
   await tx.insert(tasks).values({
     tenantId: opp.tenantId, subjectType: "investor", subjectId: opp.investorId, relatedInvestorId: opp.investorId,
@@ -825,12 +832,14 @@ export async function onProposalEvent(
   await actAs(tx, actorUserId);
 
   if (event === "declined") {
-    await tx.insert(tasks).values({
-      tenantId, subjectType: "investor", subjectId: opp.investorId, relatedInvestorId: opp.investorId,
-      type: "follow_up", title: `${productLabel(opp.product)} proposal declined — revise or close`,
-      priority: "high", status: "open", assigneeId: opp.ownerId, dueAt: new Date(Date.now() + 864e5),
-      createdById: actorUserId ?? null, meta: { opportunityId: opp.id, proposalId },
-    } as any);
+    if (await autoTasksOn(tx, tenantId)) {
+      await tx.insert(tasks).values({
+        tenantId, subjectType: "investor", subjectId: opp.investorId, relatedInvestorId: opp.investorId,
+        type: "follow_up", title: `${productLabel(opp.product)} proposal declined — revise or close`,
+        priority: "high", status: "open", assigneeId: opp.ownerId, dueAt: new Date(Date.now() + 864e5),
+        createdById: actorUserId ?? null, meta: { opportunityId: opp.id, proposalId },
+      } as any);
+    }
     return { stage: null, skipped: [] };
   }
 

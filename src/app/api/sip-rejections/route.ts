@@ -21,6 +21,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { sipRejections, tasks, notifications, eventsOutbox } from "@/db/schema";
 import { visibleClientSql } from "@/lib/transactions/client-scope";
 import { loadViewableInvestor } from "@/lib/investors/access";
+import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
 
@@ -112,24 +113,26 @@ export async function POST(req: NextRequest) {
       } as any);
 
       // ─── Automation 1 — auto-create task for the RM ───────────────────
-      await tx.insert(tasks).values({
-        id: uuid(),
-        tenantId: session.tenantId,
-        branchId: session.branchId ?? null,
-        assigneeId: assignedRm,
-        subjectType: "investor",
-        subjectId: body.investorId,
-        relatedInvestorId: body.investorId,
-        type: "sip_rejection_followup",
-        title: `SIP rejection — call ${inv.name}`,
-        description: `Recover ₹${body.rejectionAmount.toLocaleString("en-IN")} SIP rejected on ${body.rejectionDate}. Reason: ${body.rejectionReason ?? "unknown"}.`,
-        priority: "high",
-        status: "open",
-        dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // due tomorrow
-        slaDueAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000), // 2-day SLA
-        // auto-recover.ts finds a rejection's open task by this key — without it, it opens a second one.
-        meta: { sipRejectionId: id },
-      } as any);
+      if (await autoTasksOn(tx, session.tenantId)) {
+        await tx.insert(tasks).values({
+          id: uuid(),
+          tenantId: session.tenantId,
+          branchId: session.branchId ?? null,
+          assigneeId: assignedRm,
+          subjectType: "investor",
+          subjectId: body.investorId,
+          relatedInvestorId: body.investorId,
+          type: "sip_rejection_followup",
+          title: `SIP rejection — call ${inv.name}`,
+          description: `Recover ₹${body.rejectionAmount.toLocaleString("en-IN")} SIP rejected on ${body.rejectionDate}. Reason: ${body.rejectionReason ?? "unknown"}.`,
+          priority: "high",
+          status: "open",
+          dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // due tomorrow
+          slaDueAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000), // 2-day SLA
+          // auto-recover.ts finds a rejection's open task by this key — without it, it opens a second one.
+          meta: { sipRejectionId: id },
+        } as any);
+      }
 
       // ─── Automation 1b — in-app notification for the RM ───────────────
       await tx.insert(notifications).values({
