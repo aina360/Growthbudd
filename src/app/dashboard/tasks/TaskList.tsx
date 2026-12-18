@@ -16,6 +16,8 @@ import { Loader2, ListChecks, Trash2, Clock3, ShieldCheck, CalendarClock, Gauge,
 import { DateField } from "@/components/ui/DateField";
 import { isPastDue } from "@/lib/tasks/due";
 import { CollaboratorCount } from "@/components/tasks/CollaboratorNames";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { TASK_CLIENT_COLUMN_FIRST_FLAG, clientColumnWidth } from "@/lib/tasks/client-column-first";
 
 // Priority → left-accent stripe colour (row hierarchy at a glance).
 const PRIORITY_ACCENT: Record<string, string> = {
@@ -118,6 +120,9 @@ interface TaskListProps {
 
 export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total = 0, toolbar, showPan = false }: TaskListProps) {
   const router = useRouter();
+  // Shah Financial: Client / Lead is the first column, Task the second (lib/tasks/client-column-first.ts).
+  const clientFirst = useFirmFlag(TASK_CLIENT_COLUMN_FIRST_FLAG);
+  const clientW = clientColumnWidth(clientFirst);
   const toast = useToast();
   const [rows, setRows] = useState(initialRows);
   // A task opens as its own page (/dashboard/tasks/[id]) — the dialog was too
@@ -455,9 +460,19 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
           <div className="hidden md:flex items-center gap-2 px-4 py-1.5 border-b border-border bg-secondary/40 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
             <span className="size-3.5 shrink-0" aria-hidden />
             <span className="size-5 shrink-0" aria-hidden />
+            {clientFirst && (
+              <>
+                <span className={`hidden xl:block ${clientW} shrink-0`}>Client / Lead</span>
+                {showPan && <span className="hidden xl:block w-24 shrink-0">PAN</span>}
+              </>
+            )}
             <span className="flex-1 min-w-0">Task</span>
-            <span className="hidden xl:block w-32 shrink-0">Client / Lead</span>
-            {showPan && <span className="hidden xl:block w-24 shrink-0">PAN</span>}
+            {!clientFirst && (
+              <>
+                <span className={`hidden xl:block ${clientW} shrink-0`}>Client / Lead</span>
+                {showPan && <span className="hidden xl:block w-24 shrink-0">PAN</span>}
+              </>
+            )}
             <span className="hidden sm:block w-20 shrink-0">Due</span>
             <span className="hidden sm:block w-14 shrink-0">Priority</span>
             <span className="w-32 shrink-0">Assigned to</span>
@@ -566,6 +581,34 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
                   )}
                 </button>
 
+                {clientFirst && (
+                  <>
+                {/* Client / Lead — opens the record, not the task. */}
+                <div className={`hidden xl:block ${clientW} shrink-0 min-w-0 text-xs`}>
+                  {related ? (
+                    <Link
+                      href={related.href}
+                      onClick={(e) => e.stopPropagation()}
+                      className="block truncate text-foreground hover:underline"
+                      title={`${related.kind}: ${related.name}`}
+                    >
+                      {related.name}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </div>
+
+                {/* The client's PAN — blank for a lead and for a client with none of their own. */}
+                {showPan && (
+                  <div className="hidden xl:block w-24 shrink-0 text-xs tabular-nums tracking-wide text-muted-foreground">
+                    {row.investorPan ?? "—"}
+                  </div>
+                )}
+
+                  </>
+                )}
+
                 {/* Task content */}
                 <span className={`flex-1 min-w-0 text-sm truncate ${isDone ? "line-through text-muted-foreground font-normal" : "font-medium text-foreground"}`}>
                   {t.title}
@@ -595,8 +638,11 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
                   </span>
                 )}
 
+
+                {!clientFirst && (
+                  <>
                 {/* Client / Lead — opens the record, not the task. */}
-                <div className="hidden xl:block w-32 shrink-0 min-w-0 text-xs">
+                <div className={`hidden xl:block ${clientW} shrink-0 min-w-0 text-xs`}>
                   {related ? (
                     <Link
                       href={related.href}
@@ -616,6 +662,9 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
                   <div className="hidden xl:block w-24 shrink-0 text-xs tabular-nums tracking-wide text-muted-foreground">
                     {row.investorPan ?? "—"}
                   </div>
+                )}
+
+                  </>
                 )}
 
                 {/* Due — red only when it has passed. */}

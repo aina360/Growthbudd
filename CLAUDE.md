@@ -1252,6 +1252,14 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 
 ---
 
+## Tasks — Client / Lead column first (2026-12-18, one firm only)
+
+Shah Financial Services. Firm switch `taskClientColumnFirst` (group Tasks; on for ARN-173086 by migration 0386): on the Tasks LIST the
+Client / Lead column comes first and Task second (PAN, where a firm has it, stays right after Client / Lead; the column is a little wider,
+`clientColumnWidth`). Only the order changes — the board, the stored title, search and export are untouched. The list reads the switch with
+`useFirmFlag`, fed by the dashboard layout's `FirmFlagsProvider` (`lib/tasks/client-column-first.ts`). Never a tenant id. (A first attempt that
+put the client's name inside the title, `taskClientFirstTitle`, was reverted the same day; migration 0383 cleared its override.)
+
 ## Tasks — Blocked after Completed on the board (2026-12-18, one firm only)
 
 Akshar Invest. Firm switch `taskBoardBlockedLast` (group Tasks; on for ARN-110756 by migration 0377): the Tasks BOARD's columns read
