@@ -1252,14 +1252,6 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 
 ---
 
-## Tasks — the client's name before the subject (2026-12-18, one firm only)
-
-Shah Financial Services. Firm switch `taskClientFirstTitle` (group Tasks; on for ARN-173086 by migration 0381): the Tasks LIST and BOARD draw
-"Client name · Task subject" (`clientFirstTitle`, `lib/tasks/client-first-title.ts`; the flag reaches the client components through the dashboard
-layout's `FirmFlagsProvider`, read with `useFirmFlag`). Display only — `tasks.title`, search, export, the task page and notifications keep the subject
-as typed. The name is the one the page already sends for the task's client (or lead), blank when the viewer cannot see that record, so a task with no
-visible client shows its subject alone; a subject already starting with the name is not doubled. Never a tenant id.
-
 ## Tasks — Blocked after Completed on the board (2026-12-18, one firm only)
 
 Akshar Invest. Firm switch `taskBoardBlockedLast` (group Tasks; on for ARN-110756 by migration 0377): the Tasks BOARD's columns read

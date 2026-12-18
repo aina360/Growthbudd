@@ -4,8 +4,6 @@ import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openInfoRequest } from "@/lib/tasks/info-request";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useFirmFlag } from "@/components/common/FirmFlags";
-import { TASK_CLIENT_FIRST_TITLE_FLAG, clientFirstTitle } from "@/lib/tasks/client-first-title";
 import Link from "next/link";
 import { RowActions } from "@/components/common/RowActions";
 import { SelectField } from "@/components/ui/SelectField";
@@ -120,8 +118,6 @@ interface TaskListProps {
 
 export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total = 0, toolbar, showPan = false }: TaskListProps) {
   const router = useRouter();
-  // Shah Financial: the client's name stands before the subject (lib/tasks/client-first-title.ts).
-  const clientFirst = useFirmFlag(TASK_CLIENT_FIRST_TITLE_FLAG);
   const toast = useToast();
   const [rows, setRows] = useState(initialRows);
   // A task opens as its own page (/dashboard/tasks/[id]) — the dialog was too
@@ -572,7 +568,7 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
 
                 {/* Task content */}
                 <span className={`flex-1 min-w-0 text-sm truncate ${isDone ? "line-through text-muted-foreground font-normal" : "font-medium text-foreground"}`}>
-                  {clientFirstTitle(related?.name, t.title, clientFirst)}
+                  {t.title}
                 </span>
                 {isCancelled && (
                   <span className="shrink-0 text-2xs font-semibold uppercase tracking-wide text-muted-foreground bg-secondary border border-border rounded px-1.5 py-0.5">
