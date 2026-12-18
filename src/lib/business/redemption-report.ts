@@ -17,6 +17,8 @@ export type RedemptionRow = {
   client: string | null;
   label: string | null;
   amount: number;
+  /** A client row's record, when the entry names one — the board links to it. */
+  investorId?: string | null;
 };
 
 export type RedemptionReport = {
@@ -51,6 +53,17 @@ type Leaf = {
   rmName: string | null;
   client: string;
   amount: number;
+  investorId: string | null;
+};
+
+type LeafRow = {
+  branch_id: string | null;
+  desk_id: string | null;
+  rm_id: string | null;
+  rm_name: string | null;
+  client: string | null;
+  amt: unknown;
+  investor_ids: string[] | null;
 };
 
 export async function loadRedemptionReport(
@@ -67,7 +80,8 @@ export async function loadRedemptionReport(
 
   const res = await tx.execute(sql`
     SELECT u.branch_id AS branch_id, u.desk_id AS desk_id, be.rm_id AS rm_id, u.name AS rm_name,
-           be.client_name AS client, COALESCE(SUM(bel.amount), 0)::numeric AS amt
+           be.client_name AS client, COALESCE(SUM(bel.amount), 0)::numeric AS amt,
+           array_agg(DISTINCT be.investor_id::text) FILTER (WHERE be.investor_id IS NOT NULL) AS investor_ids
       FROM business_entries be
       LEFT JOIN users u ON u.id = be.rm_id
       JOIN business_entry_lines bel ON bel.entry_id = be.id
@@ -79,7 +93,7 @@ export async function loadRedemptionReport(
      ORDER BY u.name, be.client_name
   `);
 
-  const leaves: Leaf[] = (res.rows as any[])
+  const leaves: Leaf[] = (res.rows as LeafRow[])
     .map((r) => ({
       branchId: r.branch_id ? String(r.branch_id) : null,
       deskId: r.desk_id ? String(r.desk_id) : null,
@@ -87,6 +101,8 @@ export async function loadRedemptionReport(
       rmName: r.rm_name ?? "Unassigned",
       client: r.client ?? "—",
       amount: n(r.amt),
+      // The client row links to its record only when the name stands for exactly one client.
+      investorId: r.investor_ids && r.investor_ids.length === 1 ? String(r.investor_ids[0]) : null,
     }))
     .filter((l) => !branchFilter || l.branchId === branchFilter);
 
@@ -122,7 +138,7 @@ export async function loadRedemptionReport(
         let rmSum = 0;
         clients.forEach((c, i) => {
           rmSum += c.amount;
-          rows.push({ kind: "client", owner: i === 0 ? owner : null, client: c.client, label: null, amount: c.amount });
+          rows.push({ kind: "client", owner: i === 0 ? owner : null, client: c.client, label: null, amount: c.amount, investorId: c.investorId });
         });
         if (clients.length > 1) {
           rows.push({ kind: "rm_total", owner: null, client: null, label: "TOTAL", amount: rmSum });

@@ -1,15 +1,18 @@
 "use client";
 
 /**
- * KYC tracker — client-side filtering, sorting, CSV export. Same
- * traffic-light pattern as the ARN/EUIN tracker — CKYC expiry gets a
- * coloured chip (green > 90d, amber 30-90d, rose < 30d).
+ * KYC tracker — client-side filtering, header sorting, Excel / CSV export and
+ * a KYC-status chart. Same traffic-light pattern as the ARN/EUIN tracker —
+ * CKYC expiry gets a coloured chip (green > 90d, amber 30-90d, rose < 30d).
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { formatDate } from "@/lib/format";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
+import { nextSort, sortRows, type SortDir, type SortValue } from "@/components/reports/worklist/sort";
 
 type Row = {
   id: string;
@@ -78,6 +81,38 @@ const RESIDENCY_LABELS: Record<string, string> = {
   foreign_national: "Foreign National",
 };
 
+type SortKey = "name" | "pan" | "kyc" | "link" | "residency" | "ckyc" | "ckycExpiry" | "validated" | "updatedBy";
+
+const SORT_VALUE: Record<SortKey, (r: Row) => SortValue> = {
+  name: (r) => r.name,
+  pan: (r) => r.pan,
+  kyc: (r) => KYC_LABELS[r.kycStatus] ?? r.kycStatus,
+  link: (r) => (r.panAadhaarLinkStatus ? LINK_LABELS[r.panAadhaarLinkStatus] ?? r.panAadhaarLinkStatus : null),
+  residency: (r) => (r.residencyStatus ? RESIDENCY_LABELS[r.residencyStatus] ?? r.residencyStatus : null),
+  ckyc: (r) => r.ckycNumber,
+  ckycExpiry: (r) => r.ckycExpiryAt,
+  validated: (r) => r.kycValidatedAt,
+  updatedBy: (r) => r.kycLastUpdatedByName,
+};
+
+const EXPORT_COLUMNS = [
+  { key: "sr", label: "Sr No" },
+  { key: "name", label: "Client Name (Display)" },
+  { key: "nameAsPerPan", label: "Client Name (as per PAN)" },
+  { key: "pan", label: "PAN" },
+  { key: "aadhaar", label: "Aadhaar Last4" },
+  { key: "kyc", label: "KYC Status" },
+  { key: "link", label: "PAN-Aadhaar Link" },
+  { key: "residency", label: "Residency" },
+  { key: "category", label: "Category" },
+  { key: "ckyc", label: "CKYC No" },
+  { key: "ckycExpiry", label: "CKYC Expiry" },
+  { key: "validated", label: "KYC Validated On" },
+  { key: "rm", label: "RM" },
+  { key: "updatedBy", label: "Last Updated By" },
+  { key: "notes", label: "Notes" },
+];
+
 export function KycTrackerClient({
   initialRows,
   summary,
@@ -88,6 +123,7 @@ export function KycTrackerClient({
   const [q, setQ] = useState("");
   const [kycFilter, setKycFilter] = useState<string>("all");
   const [linkFilter, setLinkFilter] = useState<string>("all");
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | null>(null);
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -118,62 +154,59 @@ export function KycTrackerClient({
     });
   }, [initialRows, q, kycFilter, linkFilter]);
 
-  function exportCsv() {
-    const headers = [
-      "Sr No",
-      "Client Name (Display)",
-      "Client Name (as per PAN)",
-      "PAN",
-      "Aadhaar Last4",
-      "KYC Status",
-      "PAN-Aadhaar Link",
-      "Residency",
-      "Category",
-      "CKYC No",
-      "CKYC Expiry",
-      "KYC Validated On",
-      "RM",
-      "Last Updated By",
-      "Notes",
-    ];
-    const lines = [
-      headers.join(","),
-      ...filtered.map((r, i) =>
-        [
-          i + 1,
-          r.name,
-          r.nameAsPerPan ?? "",
-          r.pan,
-          r.aadhaarLast4 ? `XXXX${r.aadhaarLast4}` : "",
-          KYC_LABELS[r.kycStatus] ?? r.kycStatus,
-          r.panAadhaarLinkStatus
-            ? LINK_LABELS[r.panAadhaarLinkStatus] ?? r.panAadhaarLinkStatus
-            : "",
-          r.residencyStatus
-            ? RESIDENCY_LABELS[r.residencyStatus] ?? r.residencyStatus
-            : "",
-          r.investorCategory,
-          r.ckycNumber ?? "",
-          r.ckycExpiryAt ?? "",
-          r.kycValidatedAt ?? "",
-          r.rmName ?? "",
-          r.kycLastUpdatedByName ?? "",
-          r.notes ?? "",
-        ]
-          .map(csvEscape)
-          .join(",")
-      ),
-    ];
-    const blob = new Blob([lines.join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `kyc-tracker-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  const sorted = useMemo(() => (sort ? sortRows(filtered, SORT_VALUE[sort.key], sort.dir) : filtered), [filtered, sort]);
+
+  const exportRows = useMemo(
+    () =>
+      sorted.map((r, i) => ({
+        sr: i + 1,
+        name: r.name,
+        nameAsPerPan: r.nameAsPerPan ?? "",
+        pan: r.pan,
+        aadhaar: r.aadhaarLast4 ? `XXXX${r.aadhaarLast4}` : "",
+        kyc: KYC_LABELS[r.kycStatus] ?? r.kycStatus,
+        link: r.panAadhaarLinkStatus ? LINK_LABELS[r.panAadhaarLinkStatus] ?? r.panAadhaarLinkStatus : "",
+        residency: r.residencyStatus ? RESIDENCY_LABELS[r.residencyStatus] ?? r.residencyStatus : "",
+        category: r.investorCategory,
+        ckyc: r.ckycNumber ?? "",
+        ckycExpiry: r.ckycExpiryAt ?? "",
+        validated: r.kycValidatedAt ?? "",
+        rm: r.rmName ?? "",
+        updatedBy: r.kycLastUpdatedByName ?? "",
+        notes: r.notes ?? "",
+      })),
+    [sorted]
+  );
+
+  // KYC status split over the whole list (the chips do not change it), largest first.
+  const statusRows = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of initialRows) {
+      const label = KYC_LABELS[r.kycStatus] ?? r.kycStatus;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([status, clients]) => ({ status, clients })).sort((a, b) => b.clients - a.clients);
+  }, [initialRows]);
+
+  const header = (key: SortKey, label: ReactNode) => {
+    const active = sort?.key === key;
+    return (
+      <th className="px-3 py-2 text-left" aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}>
+        <button
+          type="button"
+          onClick={() => setSort((s) => ({ key, dir: nextSort(s, key, "asc").dir }))}
+          className="inline-flex items-center gap-1 hover:text-foreground"
+        >
+          {label}
+          {active ? (
+            sort!.dir === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />
+          ) : (
+            <ArrowUpDown className="size-3 opacity-30" aria-hidden />
+          )}
+        </button>
+      </th>
+    );
+  };
 
   return (
     <>
@@ -252,29 +285,31 @@ export function KycTrackerClient({
             </ChipBtn>
           ))}
         </div>
-        <button onClick={exportCsv} className="btn-ghost text-xs ml-auto">
-          <Download className="size-3.5" /> Export CSV
-        </button>
+        <div className="ml-auto">
+          <ReportExportButtons rows={exportRows} columns={EXPORT_COLUMNS} filename="kyc-tracker" />
+        </div>
       </div>
+
+      <ReportRowsChart rows={statusRows} x="status" series={[{ key: "clients", label: "Clients" }]} type="bar" />
 
       {/* Table */}
       <div className="card-surface overflow-x-auto">
         <table className="w-full text-xs min-w-[1200px]">
           <thead className="bg-secondary text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 text-left">Client</th>
-              <th className="px-3 py-2 text-left">PAN</th>
-              <th className="px-3 py-2 text-left">KYC Status</th>
-              <th className="px-3 py-2 text-left">PAN-Aadhaar</th>
-              <th className="px-3 py-2 text-left">Residency</th>
-              <th className="px-3 py-2 text-left">CKYC No</th>
-              <th className="px-3 py-2 text-left">CKYC Expiry</th>
-              <th className="px-3 py-2 text-left">Validated</th>
-              <th className="px-3 py-2 text-left">Updated By</th>
+              {header("name", "Client")}
+              {header("pan", "PAN")}
+              {header("kyc", "KYC Status")}
+              {header("link", "PAN-Aadhaar")}
+              {header("residency", "Residency")}
+              {header("ckyc", "CKYC No")}
+              {header("ckycExpiry", "CKYC Expiry")}
+              {header("validated", "Validated")}
+              {header("updatedBy", "Updated By")}
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {sorted.length === 0 ? (
               <tr>
                 <td
                   colSpan={9}
@@ -284,7 +319,7 @@ export function KycTrackerClient({
                 </td>
               </tr>
             ) : (
-              filtered.map((r) => (
+              sorted.map((r) => (
                 <tr key={r.id} className="border-t hover:bg-secondary/60">
                   <td className="px-3 py-2 align-top">
                     <Link
@@ -446,13 +481,4 @@ function ExpiryBadge({ date }: { date: string | null }) {
 function pct(n: number, total: number): string {
   if (!total) return "0%";
   return `${Math.round((n / total) * 100)}%`;
-}
-
-function csvEscape(v: any): string {
-  if (v == null) return "";
-  const s = String(v);
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }

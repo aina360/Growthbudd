@@ -66,8 +66,11 @@ export type TxRow = PositionIdentity & {
 };
 
 /** Current India FY start year (Apr–Mar). e.g. on 2026-06-03 → 2026. */
+/** The FY (its first calendar year) by the date in INDIA — the server runs UTC, so 1 April before 05:30 IST is already the new FY. */
 export function currentFyStartYear(now = new Date()): number {
-  return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const ist = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(now);
+  const year = Number(ist.slice(0, 4));
+  return Number(ist.slice(5, 7)) >= 4 ? year : year - 1;
 }
 
 export async function computeRealizedGains(

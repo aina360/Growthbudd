@@ -19,7 +19,7 @@
  * rows; the explicit tenant_id predicate is belt-and-braces).
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 
 export type AssetClass = "equity" | "debt" | "hybrid" | "other";
@@ -141,17 +141,24 @@ type FolioBlob = {
 
 /**
  * Whole-book risk-drift scan: clients with a signed risk profile AND folio
- * AUM > 0, top 500 by AUM (largest books matter most and it bounds the JSONB
+ * AUM > 0, top `limit` (default 500) by AUM (largest books matter most and it bounds the JSONB
  * work). Returns rows sorted by drift (worst first) + a summary.
  */
 export async function computeRiskDrift(
   tx: Tx,
   tenantId: string,
-  opts: { rmId?: string } = {}
-): Promise<{ rows: RiskDriftRow[]; summary: RiskDriftSummary }> {
+  opts: {
+    rmId?: string;
+    /** A condition on the client alias `i` — the viewer's client scope (report pages). */
+    where?: SQL;
+    /** How many clients (largest first) to check. Default 500. */
+    limit?: number;
+  } = {}
+): Promise<{ rows: RiskDriftRow[]; summary: RiskDriftSummary; capped: boolean }> {
   // RM scope: when an rmId is passed (a non-manager viewing their own book),
   // only that RM's clients are scanned — managers pass no rmId.
-  const rmScope = opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``;
+  const rmScope = sql`${opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``}${opts.where ? sql` AND ${opts.where}` : sql``}`;
+  const limit = Math.max(1, Math.min(opts.limit ?? 500, 5000));
 
   const res = await tx.execute(sql`
     SELECT
@@ -166,8 +173,9 @@ export async function computeRiskDrift(
     GROUP BY i.id
     HAVING COALESCE(SUM(f.aum::numeric), 0) > 0
     ORDER BY SUM(f.aum::numeric) DESC
-    LIMIT 500
+    LIMIT ${sql.raw(String(limit))}
   `);
+  const capped = res.rows.length >= limit;
 
   const rows: RiskDriftRow[] = [];
 
@@ -245,5 +253,5 @@ export async function computeRiskDrift(
     tooConservative: drifted.filter((x) => x.direction === "too_conservative").length,
   };
 
-  return { rows, summary };
+  return { rows, summary, capped };
 }

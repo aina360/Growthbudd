@@ -3,38 +3,21 @@
 /** Insurance Claims summary — Logged / Settled / Pending / File-not-received. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
-import type { ClaimRow } from "@/lib/insurance/claims-summary";
-import { formatDate } from "@/lib/format";
 import { TableSkeleton } from "@/components/common/Skeleton";
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
+import type { ClaimRow } from "@/lib/insurance/claims-summary";
+import { defaultBoardMonth, monthLabel } from "@/lib/reports/board/periods";
+import { flattenClaims } from "@/lib/reports/board/flatten";
 
 type Payload = { branches: { id: string; name: string }[]; period: string; rows: ClaimRow[] };
 
 const money = (n: number | null) => (n == null ? "" : "₹ " + n.toLocaleString("en-IN", { maximumFractionDigits: 0 }));
 
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-function recentMonths(count = 24) {
-  const out: { value: string; label: string }[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = 0; i < count; i++) {
-    out.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: formatDate(d, "monthYear") });
-    d.setMonth(d.getMonth() - 1);
-  }
-  return out;
-}
-
 export function InsuranceClaimsBoard() {
   const toast = useToast();
-  const months = useMemo(() => recentMonths(), []);
-  const [period, setPeriod] = useState(defaultPeriod());
+  const [period, setPeriod] = useState(() => defaultBoardMonth());
   const [branch, setBranch] = useState("");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,69 +44,58 @@ export function InsuranceClaimsBoard() {
     load(period, branch);
   }, [period, branch, load]);
 
+  const flat = useMemo(() => (data ? flattenClaims(data.rows) : null), [data]);
+  const branchName = data?.branches.find((b) => b.id === branch)?.name;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Branch</span>
-          <SelectField className="w-52" value={branch} onChange={(e) => setBranch(e.target.value)}>
-            <option value="">All branches</option>
-            {(data?.branches ?? []).map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Month</span>
-          <SelectField className="w-44" value={period} onChange={(e) => setPeriod(e.target.value)}>
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="month"
+        value={period}
+        onChange={setPeriod}
+        branch={{ value: branch, onChange: setBranch, options: data?.branches ?? [], allLabel: "All branches" }}
+        busy={loading && !!data}
+        exportSpec={flat ? { ...flat, filename: `insurance-claims-${branchName ?? "all"}-${period}` } : null}
+      />
 
-      {loading ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !data ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border max-w-2xl">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-brand-cyan-light/40 text-left">
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide w-12 text-center">Sr.</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide">Claim Data</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">In Numbers</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Amount</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Claim Settled</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.rows ?? []).map((r, i) => (
-                <tr key={r.label} className="border-t border-border">
-                  <td className="px-3 py-1.5 text-center text-muted-foreground">{i + 1}</td>
-                  <td className="px-3 py-1.5 font-medium">{r.label}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.count}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{money(r.amount)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{money(r.settled)}</td>
+        <>
+          <div className="flex items-center gap-1 text-sm font-semibold">
+            Claims — {monthLabel(period)}
+            {branchName ? ` · ${branchName}` : ""}
+            <InfoTip>
+              Logged = intimated in the month; Settled = settled in the month; Pending &amp; File-Not-Received are the
+              current open snapshot. Source: Insurance Claims module.
+            </InfoTip>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border max-w-2xl">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-brand-cyan-light/40 text-left">
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide w-12 text-center">Sr.</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide">Claim Data</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">In Numbers</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Amount</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Claim Settled</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {(data?.rows ?? []).map((r, i) => (
+                  <tr key={r.label} className="border-t border-border">
+                    <td className="px-3 py-1.5 text-center text-muted-foreground">{i + 1}</td>
+                    <td className="px-3 py-1.5 font-medium">{r.label}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{r.count}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.amount)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{money(r.settled)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-
-      <p className="text-xs text-muted-foreground print:hidden">
-        Logged = intimated in the month; Settled = settled in the month; Pending &amp; File-Not-Received are the
-        current open snapshot. Source: Insurance Claims module.
-      </p>
     </div>
   );
 }

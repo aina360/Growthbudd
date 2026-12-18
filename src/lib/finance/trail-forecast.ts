@@ -16,7 +16,7 @@
  * brokerage reconciler uses, so the forecast and the reconciliation agree.
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { trailRate, sipAnnualAmount, FALLBACK_TRAIL } from "@/lib/finance/trail-rates";
 import { sipMonthlySql } from "@/lib/metrics/sip";
@@ -35,6 +35,9 @@ export type TrailForecast = {
   netMonthlySipInflow: number;
   /** Trail commission actually received over the trailing 12 months (amc_payouts). */
   received12mo: number;
+  /** False when the forecast covers part of the book: payouts are the ARN's, so
+   *  `received12mo` (then 0) is not comparable with a narrowed projection. */
+  receivedApplies: boolean;
   byAmc: SliceRow[];
   byCategory: SliceRow[];
   byRm: SliceRow[];
@@ -55,7 +58,16 @@ export type TrailForecast = {
 
 type DetailRow = { amc_code: string | null; amc_name: string | null; rm_id: string | null; category: string | null; aum: number; investor_id: string | null; investor_name: string | null };
 
-export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<TrailForecast> {
+export type TrailForecastOptions = {
+  /** Narrow every client fact: returns a condition that the client id in `col` is in scope. */
+  scope?: (col: string) => SQL;
+  /** False when `scope` narrows below the firm — the firm-level payouts are then left out. */
+  firmWide?: boolean;
+};
+
+export async function computeTrailForecast(tx: Tx, tenantId: string, opts: TrailForecastOptions = {}): Promise<TrailForecast> {
+  const inScope = (col: string) => (opts.scope ? sql` AND ${opts.scope(col)}` : sql``);
+  const receivedApplies = opts.firmWide !== false;
   // ── 1. AUM at (AMC × RM × category) granularity ──────────────────────────
   // Expand folio.schemes jsonb (value + category) where present; for folios
   // with no scheme breakdown, fall back to the folio-level aum (unknown
@@ -68,12 +80,12 @@ export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<Tr
       FROM folios f
       JOIN investors i ON i.id = f.investor_id
       CROSS JOIN LATERAL jsonb_array_elements(COALESCE(f.schemes, '[]'::jsonb)) elem
-      WHERE f.tenant_id = ${tenantId} AND f.closed_at IS NULL AND i.deleted_at IS NULL
+      WHERE f.tenant_id = ${tenantId} AND f.closed_at IS NULL AND i.deleted_at IS NULL${inScope("i.id")}
       UNION ALL
       SELECT f.amc_code, f.amc_name, i.rm_id, i.id AS investor_id, i.name AS investor_name, NULL AS category, COALESCE(f.aum, 0) AS value
       FROM folios f
       JOIN investors i ON i.id = f.investor_id
-      WHERE f.tenant_id = ${tenantId} AND f.closed_at IS NULL AND i.deleted_at IS NULL
+      WHERE f.tenant_id = ${tenantId} AND f.closed_at IS NULL AND i.deleted_at IS NULL${inScope("i.id")}
         AND COALESCE(jsonb_array_length(COALESCE(f.schemes, '[]'::jsonb)), 0) = 0
     )
     SELECT amc_code, MIN(amc_name) AS amc_name, rm_id, investor_id, MIN(investor_name) AS investor_name, category, SUM(value) AS aum
@@ -166,7 +178,7 @@ export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<Tr
       AND type IN ('redemption', 'swp')
       AND direction = 'outflow'
       AND status IN ('processed', 'successful', 'pending', 'submitted')
-      AND order_date >= (CURRENT_DATE - INTERVAL '30 days')
+      AND order_date >= (CURRENT_DATE - INTERVAL '30 days')${inScope("transactions.investor_id")}
     GROUP BY scheme_category, amc_code
   `);
   let redemptionOutflow30d = 0;
@@ -190,7 +202,7 @@ export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<Tr
     LEFT JOIN mandates m ON m.id = s.mandate_id
     LEFT JOIN investors i ON i.id = s.investor_id
     WHERE s.tenant_id = ${tenantId}
-      AND s.status = 'active'
+      AND s.status = 'active'${inScope("s.investor_id")}
       AND (
         COALESCE(NULLIF(s.consecutive_failures, '')::int, 0) >= 2
         OR (s.end_date IS NOT NULL AND s.end_date <= (CURRENT_DATE + INTERVAL '60 days'))
@@ -225,7 +237,7 @@ export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<Tr
     FROM transactions t LEFT JOIN investors i ON i.id = t.investor_id
     WHERE t.tenant_id = ${tenantId} AND t.type IN ('redemption','swp') AND t.direction = 'outflow'
       AND t.status IN ('processed','successful','pending','submitted')
-      AND t.order_date >= (CURRENT_DATE - INTERVAL '30 days')
+      AND t.order_date >= (CURRENT_DATE - INTERVAL '30 days')${inScope("t.investor_id")}
     GROUP BY t.investor_id, i.name, t.amc_code, t.scheme_category
     ORDER BY amt DESC LIMIT 12
   `);
@@ -238,19 +250,22 @@ export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<Tr
   const healthySipRes = await tx.execute(sql`
     SELECT COALESCE(SUM(${sipMonthlySql("s")}), 0) AS monthly_inflow
     FROM sips s
-    WHERE s.tenant_id = ${tenantId} AND s.status = 'active'
+    WHERE s.tenant_id = ${tenantId} AND s.status = 'active'${inScope("s.investor_id")}
       AND COALESCE(NULLIF(s.consecutive_failures, '')::int, 0) < 2
   `);
   const netMonthlySipInflow = Number((healthySipRes.rows[0] as any)?.monthly_inflow ?? 0);
 
   // ── 6. Trail commission actually RECEIVED — trailing 12 months (amc_payouts) ─
-  const recvRes = await tx.execute(sql`
-    SELECT COALESCE(SUM(net_amount::numeric), 0) AS received
-    FROM amc_payouts
-    WHERE tenant_id = ${tenantId} AND payout_type = 'trail'
-      AND period >= to_char(CURRENT_DATE - INTERVAL '12 months', 'YYYY-MM')
-  `);
-  const received12mo = Number((recvRes.rows[0] as any)?.received ?? 0);
+  let received12mo = 0;
+  if (receivedApplies) {
+    const recvRes = await tx.execute(sql`
+      SELECT COALESCE(SUM(net_amount::numeric), 0) AS received
+      FROM amc_payouts
+      WHERE tenant_id = ${tenantId} AND payout_type = 'trail'
+        AND period >= to_char(CURRENT_DATE - INTERVAL '12 months', 'YYYY-MM')
+    `);
+    received12mo = Number((recvRes.rows[0] as any)?.received ?? 0);
+  }
 
   return {
     totalAum,
@@ -259,6 +274,7 @@ export async function computeTrailForecast(tx: Tx, tenantId: string): Promise<Tr
     projectedMonthly: projectedAnnual / 12,
     netMonthlySipInflow,
     received12mo,
+    receivedApplies,
     byAmc: toSlices(amcAgg),
     byCategory: toSlices(catAgg),
     byRm: toSlices(rmAgg),

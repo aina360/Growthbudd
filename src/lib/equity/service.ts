@@ -5,11 +5,16 @@
  * Metrics: Brokerage (₹, from monthly equity_brokerage), New DMAT (count opened
  * per month, from equity_dmat_accounts), Active Clients (count active as of a
  * month-end, derived from opened/closed dates). Targets live in annual_targets.
+ *
+ * FIRM-ONLY by nature: brokerage is one figure per month for the firm and the
+ * targets are firm targets, so the MIS cannot be narrowed to a branch (the
+ * report API refuses a branch-locked head).
  */
 
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { annualTargets, equityBrokerage, equityDmatAccounts } from "@/db/schema";
+import { addMonths, thisFy } from "@/lib/reports/board/periods";
 
 const METRICS = {
   brokerage: "equity_brokerage",
@@ -22,10 +27,9 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 
+/** This FY, 'YYYY-YY', in INDIA time (the server clock is UTC). */
 export function currentFiscalYear(): string {
-  const d = new Date();
-  const y = d.getMonth() + 1 >= 4 ? d.getFullYear() : d.getFullYear() - 1;
-  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+  return thisFy();
 }
 function fyStartPeriod(fy: string): string {
   return `${parseInt(fy.slice(0, 4), 10)}-04`;
@@ -127,6 +131,54 @@ export async function loadEquityTeam(tx: Tx, fy: string, period: string): Promis
   ];
 
   return { fiscalYear: fy, period, prevPeriod: prev, rows };
+}
+
+export type EquityMonth = { period: string; brokerage: number; newDmat: number; activeClients: number };
+
+/**
+ * Month by month through the FY up to the "as of" month (April first): the
+ * brokerage entered, DMATs opened and accounts active at month-end — the
+ * trend behind the MIS's single month. Three queries for the whole run.
+ */
+export async function loadEquityMonthly(tx: Tx, fy: string, period: string): Promise<EquityMonth[]> {
+  const first = fyStartPeriod(fy);
+  if (period < first) return [];
+  const months: string[] = [];
+  for (let p = first; p <= period && months.length < 12; p = addMonths(p, 1)) months.push(p);
+  const last = months[months.length - 1];
+
+  const brk = await tx.execute(sql`
+    SELECT period, COALESCE(SUM(amount), 0)::numeric AS s FROM equity_brokerage
+     WHERE period >= ${first} AND period <= ${last}
+     GROUP BY period
+  `);
+  const fromDate = first + "-01";
+  const toDate = addMonths(last, 1) + "-01";
+  const opened = await tx.execute(sql`
+    SELECT to_char(opened_date, 'YYYY-MM') AS p, COUNT(*)::int AS c FROM equity_dmat_accounts
+     WHERE opened_date >= ${fromDate}::date AND opened_date < ${toDate}::date
+     GROUP BY 1
+  `);
+  // Active at each month-end (the first day of the next month as the cutoff, as loadEquityTeam).
+  const cutoffs = months.map((m) => addMonths(m, 1) + "-01");
+  const cutoffArray = "{" + cutoffs.join(",") + "}";
+  const active = await tx.execute(sql`
+    SELECT c.cutoff::text AS cutoff, COUNT(d.id)::int AS c
+      FROM unnest(${cutoffArray}::date[]) AS c(cutoff)
+      LEFT JOIN equity_dmat_accounts d
+        ON d.opened_date <= c.cutoff AND (d.closed_date IS NULL OR d.closed_date > c.cutoff) AND d.status <> 'closed'
+     GROUP BY c.cutoff
+  `);
+
+  const brkBy = new Map((brk.rows as Array<{ period: string; s: unknown }>).map((r) => [r.period, n(r.s)]));
+  const openBy = new Map((opened.rows as Array<{ p: string; c: unknown }>).map((r) => [r.p, n(r.c)]));
+  const actBy = new Map((active.rows as Array<{ cutoff: string; c: unknown }>).map((r) => [String(r.cutoff).slice(0, 10), n(r.c)]));
+  return months.map((m, i) => ({
+    period: m,
+    brokerage: brkBy.get(m) ?? 0,
+    newDmat: openBy.get(m) ?? 0,
+    activeClients: actBy.get(cutoffs[i]) ?? 0,
+  }));
 }
 
 // ---- Data ops ----

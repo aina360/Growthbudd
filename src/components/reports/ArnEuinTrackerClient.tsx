@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * ARN/EUIN/NISM/DSC tracker — client-side filtering, sorting, CSV export.
+ * ARN/EUIN/NISM/DSC tracker — client-side filtering, header sorting,
+ * Excel / CSV export.
  *
  * Why client-side filter rather than re-fetch: typical MFD has 5-30
  * employees, the whole list fits in a single page. Filtering in JS keeps
@@ -15,11 +16,13 @@
  *   expired  → rose + strike-through
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Download, FileText } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, FileText } from "lucide-react";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { formatDate } from "@/lib/format";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { nextSort, sortRows, type SortDir, type SortValue } from "@/components/reports/worklist/sort";
 
 type Row = {
   id: string;
@@ -46,6 +49,50 @@ type Row = {
   docs?: Array<{ id: string; category: string; name: string }>;
 };
 
+type SortKey =
+  | "name" | "code" | "amcs"
+  | "nismNo" | "nismExam" | "nismExpiry"
+  | "arn" | "arnReg" | "arnExpiry"
+  | "euin" | "euinExpiry"
+  | "dsc" | "dscLast" | "dscExpiry";
+
+const SORT_VALUE: Record<SortKey, (r: Row) => SortValue> = {
+  name: (r) => r.name,
+  code: (r) => r.employeeCode,
+  amcs: (r) => (r.distributingAmcs?.length ? r.distributingAmcs.length : null),
+  nismNo: (r) => r.nismCertificateNo,
+  nismExam: (r) => r.nismExamDate,
+  nismExpiry: (r) => r.nismExpiryAt,
+  arn: (r) => r.personalArn,
+  arnReg: (r) => r.arnRegistrationDate,
+  arnExpiry: (r) => r.arnExpiryAt,
+  euin: (r) => r.euin,
+  euinExpiry: (r) => r.euinExpiryAt,
+  dsc: (r) => (r.dscSubmitted ? 1 : 0),
+  dscLast: (r) => r.dscLastSubmittedAt,
+  dscExpiry: (r) => r.dscExpiryAt,
+};
+
+const EXPORT_COLUMNS = [
+  { key: "employeeCode", label: "Employee Code" },
+  { key: "name", label: "Employee Name" },
+  { key: "email", label: "Email" },
+  { key: "department", label: "Department" },
+  { key: "amcs", label: "Distributing AMCs" },
+  { key: "nismCertificateNo", label: "NISM Cert No" },
+  { key: "nismExamDate", label: "NISM Exam Date" },
+  { key: "nismExpiryAt", label: "NISM Expiry" },
+  { key: "nismCategory", label: "NISM Category" },
+  { key: "personalArn", label: "Personal ARN" },
+  { key: "arnRegistrationDate", label: "ARN Reg Date" },
+  { key: "arnExpiryAt", label: "ARN Expiry" },
+  { key: "euin", label: "EUIN" },
+  { key: "euinExpiryAt", label: "EUIN Expiry" },
+  { key: "dsc", label: "DSC Submitted" },
+  { key: "dscLastSubmittedAt", label: "DSC Last Submitted" },
+  { key: "dscExpiryAt", label: "DSC Expiry" },
+];
+
 const WITHIN_OPTIONS = [
   { value: 30, label: "next 30d" },
   { value: 60, label: "next 60d" },
@@ -61,6 +108,7 @@ export function ArnEuinTrackerClient({
 }) {
   const [within, setWithin] = useState<number | null>(initialWithin);
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | null>(null);
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -102,60 +150,41 @@ export function ArnEuinTrackerClient({
     });
   }, [initialRows, within, q]);
 
-  function exportCsv() {
-    const headers = [
-      "Employee Code",
-      "Employee Name",
-      "Email",
-      "Department",
-      "Distributing AMCs",
-      "NISM Cert No",
-      "NISM Exam Date",
-      "NISM Expiry",
-      "NISM Category",
-      "Personal ARN",
-      "ARN Reg Date",
-      "ARN Expiry",
-      "EUIN",
-      "EUIN Expiry",
-      "DSC Submitted",
-      "DSC Last Submitted",
-      "DSC Expiry",
-    ];
-    const lines = [
-      headers.join(","),
-      ...filtered.map((r) =>
-        [
-          r.employeeCode ?? "",
-          r.name,
-          r.email,
-          r.department ?? "",
-          (r.distributingAmcs ?? []).join("; "),
-          r.nismCertificateNo ?? "",
-          r.nismExamDate ?? "",
-          r.nismExpiryAt ?? "",
-          r.nismCategory ?? "",
-          r.personalArn ?? "",
-          r.arnRegistrationDate ?? "",
-          r.arnExpiryAt ?? "",
-          r.euin ?? "",
-          r.euinExpiryAt ?? "",
-          r.dscSubmitted ? "Yes" : "No",
-          r.dscLastSubmittedAt ?? "",
-          r.dscExpiryAt ?? "",
-        ]
-          .map(csvEscape)
-          .join(",")
-      ),
-    ];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `arn-euin-tracker-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  const sorted = useMemo(() => (sort ? sortRows(filtered, SORT_VALUE[sort.key], sort.dir) : filtered), [filtered, sort]);
+
+  const exportRows = useMemo(
+    () =>
+      sorted.map((r) => ({
+        employeeCode: r.employeeCode ?? "",
+        name: r.name,
+        email: r.email,
+        department: r.department ?? "",
+        amcs: (r.distributingAmcs ?? []).join("; "),
+        nismCertificateNo: r.nismCertificateNo ?? "",
+        nismExamDate: r.nismExamDate ?? "",
+        nismExpiryAt: r.nismExpiryAt ?? "",
+        nismCategory: r.nismCategory ?? "",
+        personalArn: r.personalArn ?? "",
+        arnRegistrationDate: r.arnRegistrationDate ?? "",
+        arnExpiryAt: r.arnExpiryAt ?? "",
+        euin: r.euin ?? "",
+        euinExpiryAt: r.euinExpiryAt ?? "",
+        dsc: r.dscSubmitted ? "Yes" : "No",
+        dscLastSubmittedAt: r.dscLastSubmittedAt ?? "",
+        dscExpiryAt: r.dscExpiryAt ?? "",
+      })),
+    [sorted]
+  );
+
+  const th = (key: SortKey, label: ReactNode, group?: string) => (
+    <Th
+      group={group}
+      active={sort?.key === key ? sort.dir : null}
+      onSort={() => setSort((s) => ({ key, dir: nextSort(s, key, "asc").dir }))}
+    >
+      {label}
+    </Th>
+  );
 
   return (
     <>
@@ -193,9 +222,9 @@ export function ArnEuinTrackerClient({
             </button>
           ))}
         </div>
-        <button onClick={exportCsv} className="btn-ghost text-xs ml-auto">
-          <Download className="size-3.5" /> Export CSV
-        </button>
+        <div className="ml-auto">
+          <ReportExportButtons rows={exportRows} columns={EXPORT_COLUMNS} filename="arn-euin-tracker" />
+        </div>
       </div>
 
       {/* Summary stats */}
@@ -206,24 +235,24 @@ export function ArnEuinTrackerClient({
         <table className="w-full text-xs min-w-[1280px]">
           <thead className="bg-secondary text-muted-foreground">
             <tr>
-              <Th>Employee</Th>
-              <Th>Code</Th>
-              <Th>Distributing AMCs</Th>
-              <Th group="nism">NISM cert</Th>
-              <Th group="nism">Exam date</Th>
-              <Th group="nism">Expiry</Th>
-              <Th group="arn">Personal ARN</Th>
-              <Th group="arn">Reg date</Th>
-              <Th group="arn">Expiry</Th>
-              <Th group="euin">EUIN</Th>
-              <Th group="euin">Expiry</Th>
-              <Th group="dsc">DSC?</Th>
-              <Th group="dsc">Last filed</Th>
-              <Th group="dsc">Expiry</Th>
+              {th("name", "Employee")}
+              {th("code", "Code")}
+              {th("amcs", "Distributing AMCs")}
+              {th("nismNo", "NISM cert", "nism")}
+              {th("nismExam", "Exam date", "nism")}
+              {th("nismExpiry", "Expiry", "nism")}
+              {th("arn", "Personal ARN", "arn")}
+              {th("arnReg", "Reg date", "arn")}
+              {th("arnExpiry", "Expiry", "arn")}
+              {th("euin", "EUIN", "euin")}
+              {th("euinExpiry", "Expiry", "euin")}
+              {th("dsc", "DSC?", "dsc")}
+              {th("dscLast", "Last filed", "dsc")}
+              {th("dscExpiry", "Expiry", "dsc")}
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {sorted.length === 0 ? (
               <tr>
                 <td
                   colSpan={14}
@@ -233,7 +262,7 @@ export function ArnEuinTrackerClient({
                 </td>
               </tr>
             ) : (
-              filtered.map((r) => (
+              sorted.map((r) => (
                 <tr
                   key={r.id}
                   className="border-t hover:bg-secondary/60 align-top"
@@ -402,7 +431,17 @@ export function ArnEuinTrackerClient({
   );
 }
 
-function Th({ children, group }: { children: React.ReactNode; group?: string }) {
+function Th({
+  children,
+  group,
+  active,
+  onSort,
+}: {
+  children: React.ReactNode;
+  group?: string;
+  active: SortDir | null;
+  onSort: () => void;
+}) {
   const tone =
     group === "nism"
       ? "bg-blue-50/60"
@@ -416,8 +455,16 @@ function Th({ children, group }: { children: React.ReactNode; group?: string }) 
   return (
     <th
       className={`px-3 py-2 text-left text-2xs uppercase tracking-wide font-medium ${tone}`}
+      aria-sort={active ? (active === "asc" ? "ascending" : "descending") : undefined}
     >
-      {children}
+      <button type="button" onClick={onSort} className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-foreground">
+        {children}
+        {active ? (
+          active === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />
+        ) : (
+          <ArrowUpDown className="size-3 opacity-30" aria-hidden />
+        )}
+      </button>
     </th>
   );
 }
@@ -459,15 +506,6 @@ function fmt(d: string | null): string {
   } catch {
     return d;
   }
-}
-
-function csvEscape(v: string): string {
-  if (v == null) return "";
-  const s = String(v);
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }
 
 function SummaryStats({ rows }: { rows: Row[] }) {

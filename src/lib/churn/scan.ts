@@ -12,7 +12,7 @@
  * rows).
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { churnScore, type ChurnResult, type ChurnSignals } from "./score";
 
@@ -77,11 +77,17 @@ export type ChurnRow = {
 
 export async function scanChurn(
   tx: Tx,
-  opts: { limit?: number; minBand?: "medium" | "high"; rmId?: string } = {}
+  opts: {
+    limit?: number;
+    minBand?: "medium" | "high";
+    rmId?: string;
+    /** A condition on the client alias `i` — the viewer's client scope (report pages). */
+    where?: SQL;
+  } = {}
 ): Promise<ChurnRow[]> {
   // RM scope: when an rmId is passed (a non-manager viewing their own book),
   // only that RM's clients are scanned — managers pass no rmId and see the firm.
-  const rmScope = opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``;
+  const rmScope = sql`${opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``}${opts.where ? sql` AND ${opts.where}` : sql``}`;
   const res = await tx.execute(sql`
     SELECT
       i.id, i.name, i.phone, i.status, i.service_tier, i.onboarded_at,

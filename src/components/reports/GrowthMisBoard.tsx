@@ -3,47 +3,35 @@
 /**
  * Unified Growth MIS (Finowise "EFFORTS × EFFECTIVENESS = RESULT") — one screen
  * tying Efforts (Plan vs Actual) to Results (Net Sales + SIP Health), per month.
- * Read-only summary; deep-links to each full report.
+ * Read-only summary; deep-links to each full report. Each part is its own
+ * report's API, so each keeps its own access rule (Efforts is firm-only).
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Printer, ArrowRight } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
+import { ArrowRight } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import { TableSkeleton } from "@/components/common/Skeleton";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
 import type { EffortsStatus } from "@/lib/finance/efforts";
 import type { SipHealth } from "@/lib/finance/sip-health";
 import type { NetSalesMatrix } from "@/lib/business/net-sales-matrix";
-import { formatDate } from "@/lib/format";
-import { TableSkeleton } from "@/components/common/Skeleton";
+import { defaultBoardMonth } from "@/lib/reports/board/periods";
+import { flattenGrowthMis } from "@/lib/reports/board/flatten";
 
 const money = (n: number) => "₹ " + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
-
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-function recentMonths(count = 24) {
-  const out: { value: string; label: string }[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = 0; i < count; i++) {
-    out.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: formatDate(d, "monthYear") });
-    d.setMonth(d.getMonth() - 1);
-  }
-  return out;
-}
+const pctTone = (pct: number | null) =>
+  pct == null ? "" : pct >= 100 ? "text-success" : pct >= 50 ? "text-warning" : "text-destructive";
 
 export function GrowthMisBoard() {
   const toast = useToast();
-  const months = useMemo(() => recentMonths(), []);
-  const [period, setPeriod] = useState(defaultPeriod());
+  const [period, setPeriod] = useState(() => defaultBoardMonth());
   const [efforts, setEfforts] = useState<EffortsStatus | null>(null);
   const [sip, setSip] = useState<SipHealth | null>(null);
   const [net, setNet] = useState<NetSalesMatrix | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(
     async (p: string) => {
@@ -61,6 +49,7 @@ export function GrowthMisBoard() {
         toast.error("Could not load the Growth MIS.", "Load failed");
       } finally {
         setLoading(false);
+        setLoaded(true);
       }
     },
     [toast]
@@ -70,31 +59,28 @@ export function GrowthMisBoard() {
     load(period);
   }, [period, load]);
 
+  const flat = useMemo(() => flattenGrowthMis(efforts, sip, net), [efforts, sip, net]);
+  const effortChart = useMemo(
+    () => (efforts?.rows ?? []).filter((r) => r.planned > 0 || r.actual > 0).map((r) => ({ label: r.label, planned: r.planned, actual: r.actual })),
+    [efforts]
+  );
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Month</span>
-          <SelectField className="w-44" value={period} onChange={(e) => setPeriod(e.target.value)}>
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="month"
+        value={period}
+        onChange={setPeriod}
+        busy={loading && loaded}
+        exportSpec={loaded && flat.rows.length > 0 ? { ...flat, filename: `growth-mis-${period}` } : null}
+      />
 
       <div className="text-center rounded-xl border border-border bg-brand-cyan-light/30 py-3 font-bold tracking-wide">
         EFFORTS × EFFECTIVENESS = RESULT
       </div>
 
-      {loading ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !loaded ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
       ) : (
         <div className="grid md:grid-cols-2 gap-5">
           {/* EFFORTS */}
@@ -117,9 +103,7 @@ export function GrowthMisBoard() {
                         <td className="py-1">{r.label}</td>
                         <td className="py-1 text-right tabular-nums">{r.planned || "—"}</td>
                         <td className="py-1 text-right tabular-nums">{r.actual || "—"}</td>
-                        <td className={`py-1 text-right tabular-nums ${pct != null && pct >= 100 ? "text-emerald-600" : pct != null && pct >= 50 ? "text-amber-600" : pct != null ? "text-rose-600" : ""}`}>
-                          {pct != null ? `${pct.toFixed(0)}%` : "—"}
-                        </td>
+                        <td className={`py-1 text-right tabular-nums ${pctTone(pct)}`}>{pct != null ? `${pct.toFixed(0)}%` : "—"}</td>
                       </tr>
                     );
                   })}
@@ -146,6 +130,21 @@ export function GrowthMisBoard() {
             )}
           </Section>
 
+          {/* Efforts: plan against actual, for the activities that have either. */}
+          {effortChart.length >= 2 && (
+            <div className="md:col-span-2">
+              <ReportRowsChart
+                rows={effortChart}
+                x="label"
+                series={[
+                  { key: "planned", label: "Plan" },
+                  { key: "actual", label: "Actual" },
+                ]}
+                type="bar"
+              />
+            </div>
+          )}
+
           {/* RESULTS — Net Sales */}
           <Section title="Results — Net Sales (all products)" href="/dashboard/reports/net-sales" wide>
             {net && net.rows.length ? (
@@ -164,14 +163,14 @@ export function GrowthMisBoard() {
                       <td className="py-1 font-medium">{r.label}</td>
                       <td className="py-1 text-right tabular-nums">{money(r.gross)}</td>
                       <td className="py-1 text-right tabular-nums">{money(r.redemption)}</td>
-                      <td className={`py-1 text-right tabular-nums ${r.net < 0 ? "text-rose-600" : ""}`}>{money(r.net)}</td>
+                      <td className={`py-1 text-right tabular-nums ${r.net < 0 ? "text-destructive" : ""}`}>{money(r.net)}</td>
                     </tr>
                   ))}
                   <tr className="border-t-2 border-border font-semibold">
                     <td className="py-1">Total</td>
                     <td className="py-1 text-right tabular-nums">{money(net.total.gross)}</td>
                     <td className="py-1 text-right tabular-nums">{money(net.total.redemption)}</td>
-                    <td className={`py-1 text-right tabular-nums ${net.total.net < 0 ? "text-rose-600" : ""}`}>{money(net.total.net)}</td>
+                    <td className={`py-1 text-right tabular-nums ${net.total.net < 0 ? "text-destructive" : ""}`}>{money(net.total.net)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -202,7 +201,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "go
   return (
     <div className="rounded-lg border border-border/60 px-3 py-2">
       <div className="text-2xs uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className={`font-semibold tabular-nums ${tone === "good" ? "text-emerald-600" : tone === "bad" ? "text-rose-600" : ""}`}>{value}</div>
+      <div className={`font-semibold tabular-nums ${tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : ""}`}>{value}</div>
     </div>
   );
 }

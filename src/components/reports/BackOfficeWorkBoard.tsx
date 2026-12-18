@@ -7,12 +7,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
+import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import type { BackOfficeWorkReport } from "@/lib/service/back-office-work";
-import { formatDate } from "@/lib/format";
+import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/Skeleton";
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
+import type { BackOfficeWorkReport } from "@/lib/service/back-office-work";
+import { defaultBoardMonth, monthLabel } from "@/lib/reports/board/periods";
+import { flattenBackOffice } from "@/lib/reports/board/flatten";
 
 type Payload = { branches: { id: string; name: string }[]; report: BackOfficeWorkReport | null };
 
@@ -26,27 +32,9 @@ const PARTICULARS = [
 
 const money = (n: number) => "₹ " + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-function recentMonths(count = 24) {
-  const out: { value: string; label: string }[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = 0; i < count; i++) {
-    out.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: formatDate(d, "monthYear") });
-    d.setMonth(d.getMonth() - 1);
-  }
-  return out;
-}
-
 export function BackOfficeWorkBoard() {
   const toast = useToast();
-  const months = useMemo(() => recentMonths(), []);
-  const [period, setPeriod] = useState(defaultPeriod());
+  const [period, setPeriod] = useState(() => defaultBoardMonth());
   const [branch, setBranch] = useState("");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -118,114 +106,118 @@ export function BackOfficeWorkBoard() {
     return acc;
   }, [report]);
 
+  const flat = useMemo(() => (report ? flattenBackOffice(report) : null), [report]);
+  const chartRows = useMemo(
+    () => (report?.rows ?? []).filter((r) => r.total.count > 0).map((r) => ({ label: r.label, online: r.online.count, offline: r.offline.count })),
+    [report]
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Branch</span>
-          <SelectField className="w-48" value={branch} onChange={(e) => setBranch(e.target.value)}>
-            {(data?.branches ?? []).map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Month</span>
-          <SelectField className="w-44" value={period} onChange={(e) => setPeriod(e.target.value)}>
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="month"
+        value={period}
+        onChange={setPeriod}
+        branch={{ value: branch, onChange: setBranch, options: data?.branches ?? [] }}
+        busy={loading && !!data}
+        exportSpec={flat && report ? { ...flat, filename: `back-office-work-${report.branchName}-${period}` } : null}
+      />
 
       {/* Quick add */}
       <div className="rounded-xl border border-border p-3 flex flex-wrap items-end gap-2 print:hidden">
         <span className="text-xs text-muted-foreground w-full">Log back-office work (to your branch):</span>
-        <SelectField className="w-56" value={entry.particular} onChange={(e) => setEntry((s) => ({ ...s, particular: e.target.value }))}>
+        <SelectField aria-label="Particular" className="w-56" value={entry.particular} onChange={(e) => setEntry((s) => ({ ...s, particular: e.target.value }))}>
           {PARTICULARS.map(([k, l]) => (
             <option key={k} value={k}>
               {l}
             </option>
           ))}
         </SelectField>
-        <SelectField className="w-32" value={entry.channel} onChange={(e) => setEntry((s) => ({ ...s, channel: e.target.value }))}>
+        <SelectField aria-label="Channel" className="w-32" value={entry.channel} onChange={(e) => setEntry((s) => ({ ...s, channel: e.target.value }))}>
           <option value="online">Online</option>
           <option value="offline">Offline</option>
         </SelectField>
         <input
           type="number"
           min="0"
+          aria-label="Value in rupees"
           value={entry.value}
           onChange={(e) => setEntry((s) => ({ ...s, value: e.target.value }))}
           placeholder="Value ₹"
           className="w-32 rounded-md border border-border px-2 py-1.5 text-sm focus:outline-none focus:border-brand-cyan"
         />
-        <button type="button" onClick={addWork} disabled={adding} className="btn-primary">
-          <Plus className="size-4" /> Log
-        </button>
+        <Button variant="primary" onClick={addWork} loading={adding} icon={<Plus className="size-4" />}>
+          Log
+        </Button>
       </div>
 
-      {loading ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !data ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
       ) : !report ? (
-        <div className="text-sm text-muted-foreground py-10 text-center">No branches found.</div>
+        <EmptyState title="No branches found" description="Add a branch under Settings to use this report." />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-brand-cyan-light/40 text-center">
-                <th rowSpan={2} className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-left">{report.branchName}</th>
-                <th colSpan={2} className="px-3 py-1.5 font-semibold text-xs uppercase tracking-wide border-l border-border">Online</th>
-                <th colSpan={2} className="px-3 py-1.5 font-semibold text-xs uppercase tracking-wide border-l border-border">Offline</th>
-                <th colSpan={2} className="px-3 py-1.5 font-semibold text-xs uppercase tracking-wide border-l border-border">Total</th>
-              </tr>
-              <tr className="bg-brand-cyan-light/20 text-right text-2xs text-muted-foreground uppercase">
-                <th className="px-3 py-1 border-l border-border">Value</th><th className="px-3 py-1">No.</th>
-                <th className="px-3 py-1 border-l border-border">Value</th><th className="px-3 py-1">No.</th>
-                <th className="px-3 py-1 border-l border-border">Value</th><th className="px-3 py-1">No.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.rows.map((r) => (
-                <tr key={r.label} className="border-t border-border">
-                  <td className="px-3 py-1.5">{r.label}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(r.online.value)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.online.count}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(r.offline.value)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.offline.count}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(r.total.value)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.total.count}</td>
+        <>
+          <div className="flex items-center gap-1 text-sm font-semibold">
+            {report.branchName} — {monthLabel(report.period)}
+            <InfoTip>
+              Rectification work logged as back-office tasks in the month (India time), grouped by particular and
+              channel, by the staff member&apos;s branch. Source: Tasks (Back-Office classification).
+            </InfoTip>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-brand-cyan-light/40 text-center">
+                  <th rowSpan={2} className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-left">{report.branchName}</th>
+                  <th colSpan={2} className="px-3 py-1.5 font-semibold text-xs uppercase tracking-wide border-l border-border">Online</th>
+                  <th colSpan={2} className="px-3 py-1.5 font-semibold text-xs uppercase tracking-wide border-l border-border">Offline</th>
+                  <th colSpan={2} className="px-3 py-1.5 font-semibold text-xs uppercase tracking-wide border-l border-border">Total</th>
                 </tr>
-              ))}
-              {totals && (
-                <tr className="border-t-2 border-border bg-brand-cyan-light/60 font-semibold">
-                  <td className="px-3 py-1.5">Total</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(totals.ov)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{totals.oc}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(totals.fv)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{totals.fc}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(totals.tv)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{totals.tc}</td>
+                <tr className="bg-brand-cyan-light/20 text-right text-2xs text-muted-foreground uppercase">
+                  <th className="px-3 py-1 border-l border-border">Value</th><th className="px-3 py-1">No.</th>
+                  <th className="px-3 py-1 border-l border-border">Value</th><th className="px-3 py-1">No.</th>
+                  <th className="px-3 py-1 border-l border-border">Value</th><th className="px-3 py-1">No.</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {report.rows.map((r) => (
+                  <tr key={r.label} className="border-t border-border">
+                    <td className="px-3 py-1.5">{r.label}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(r.online.value)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{r.online.count}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(r.offline.value)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{r.offline.count}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(r.total.value)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{r.total.count}</td>
+                  </tr>
+                ))}
+                {totals && (
+                  <tr className="border-t-2 border-border bg-brand-cyan-light/60 font-semibold">
+                    <td className="px-3 py-1.5">Total</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(totals.ov)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{totals.oc}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(totals.fv)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{totals.fc}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums border-l border-border">{money(totals.tv)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{totals.tc}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
 
-      <p className="text-xs text-muted-foreground print:hidden">
-        Rectification work logged as back-office tasks, grouped by particular and channel, by the staff member's
-        branch. Source: Tasks (Back-Office classification).
-      </p>
+          {/* Online vs Offline, by particular (number of pieces of work). */}
+          <ReportRowsChart
+            rows={chartRows}
+            x="label"
+            series={[
+              { key: "online", label: "Online" },
+              { key: "offline", label: "Offline" },
+            ]}
+            type="bar"
+          />
+        </>
+      )}
     </div>
   );
 }

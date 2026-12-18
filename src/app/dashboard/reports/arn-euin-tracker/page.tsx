@@ -12,7 +12,9 @@
  *   - Colour band on each expiry: green > 90d, amber 30-90d, rose < 30d,
  *     gray = no data
  *   - Top filter chips for "expiring in next N days"
- *   - Export to CSV via existing ReportExportButtons
+ *   - Sortable headers; Excel / CSV / Print via ReportExportButtons
+ *   - RM / Branch quick filter (StandardReportFilterBar). Under the firm's
+ *     data wall a branch-locked head sees only their branch's people.
  *
  * Why not reuse the generic /dashboard/reports/[key] runner? Two reasons:
  *   1. The traffic-light colouring needs per-column expiry math the
@@ -28,24 +30,32 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { isBranchScoped } from "@/lib/leads/access";
+import { openReport, reportFilterOptions } from "@/lib/reports/access";
 import { users, complianceDocuments } from "@/db/schema";
 import { ArnEuinTrackerClient } from "@/components/reports/ArnEuinTrackerClient";
+import { WorklistFilterBar } from "@/components/reports/worklist/WorklistFilterBar";
 
 export const dynamic = "force-dynamic";
 
 export default async function ArnEuinTrackerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ within?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await requireSession();
   // Owner / compliance only — this is sensitive licensing data.
   requireCap(session.roles, "compliance.edit", session.permissions);
   await assertActiveLicense(session.tenantId, session.roles);
   const sp = await searchParams;
-  const within = sp.within ? Math.max(0, parseInt(sp.within, 10) || 0) : null;
+  const withinRaw = Array.isArray(sp.within) ? sp.within[0] : sp.within;
+  const within = withinRaw ? Math.max(0, parseInt(withinRaw, 10) || 0) : null;
 
   const data = await withTenant(session.tenantId, async (tx) => {
+    // People, not clients: the RM / Branch filter narrows by the person
+    // (scope.staff); the wall keeps a branch-locked head to their branch.
+    const ctx = await openReport(tx, session, sp, "all");
+    const branchLock = ctx.wallOn && isBranchScoped(session) && session.branchId ? eq(users.branchId, session.branchId) : undefined;
     const rows = await tx
       .select({
         id: users.id,
@@ -78,7 +88,9 @@ export default async function ArnEuinTrackerPage({
       .where(
         and(
           eq(users.tenantId, session.tenantId),
-          inArray(users.status, ["active", "offboarding"])
+          inArray(users.status, ["active", "offboarding"]),
+          branchLock,
+          ctx.scope.staff("users.id")
         )
       );
 
@@ -97,7 +109,7 @@ export default async function ArnEuinTrackerPage({
         )
       );
 
-    return { rows, userDocs };
+    return { rows, userDocs, filters: ctx.filters, options: await reportFilterOptions(tx, session, ctx) };
   });
 
   // Serialise dates to strings to avoid client-component issues.
@@ -136,6 +148,15 @@ export default async function ArnEuinTrackerPage({
         <h1 className="page-title">ARN / EUIN / NISM / DSC tracker</h1>
         
       </div>
+
+      <WorklistFilterBar
+        reportKey="arn-euin-tracker"
+        reportTitle="ARN / EUIN / NISM / DSC tracker"
+        options={data.options}
+        rmId={data.filters.rmId}
+        branchId={data.filters.branchId}
+        savable={!withinRaw}
+      />
 
       <ArnEuinTrackerClient initialRows={serialised} initialWithin={within} />
     </div>

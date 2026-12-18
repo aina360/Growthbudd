@@ -26,6 +26,7 @@ import { REPORT_PERIOD_KEYS, REPORT_PERIOD_NAMES, type ReportPeriodKey } from "@
 type Option = { value: string; label: string };
 
 export function StandardReportFilterBar({
+  savable = true,
   reportKey,
   reportTitle,
   period,
@@ -34,7 +35,9 @@ export function StandardReportFilterBar({
   people,
   branches,
 }: {
-  /** The standard report's key and title — what a saved view points at. */
+  /** Offer "Save view" (a view stores period / from / to / rm / branch only). */
+  savable?: boolean;
+  /** The report's catalog key (lib/reports/catalog.ts) and title — what a saved view points at. */
   reportKey: string;
   reportTitle: string;
   /** Null when the report has no date to filter on. */
@@ -138,7 +141,7 @@ export function StandardReportFilterBar({
           Clear filters
         </Button>
       )}
-      {narrowed && (
+      {narrowed && savable && (
         <Button variant="ghost" size="sm" icon={<BookmarkPlus className="size-3.5" />} onClick={saveView}>
           Save view
         </Button>

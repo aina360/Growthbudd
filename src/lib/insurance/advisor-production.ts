@@ -10,6 +10,7 @@
 import { asc, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { users } from "@/db/schema";
+import { thisFy } from "@/lib/reports/board/periods";
 
 type CatDef = { key: string; label: string; types: string[] };
 
@@ -45,21 +46,25 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 
+/** This FY, 'YYYY-YY', in INDIA time (the server clock is UTC). */
 export function currentFiscalYear(): string {
-  const d = new Date();
-  const y = d.getMonth() + 1 >= 4 ? d.getFullYear() : d.getFullYear() - 1;
-  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+  return thisFy();
 }
 function fyRange(fy: string): { start: string; end: string } {
   const y = parseInt(fy.slice(0, 4), 10);
   return { start: `${y}-04-01`, end: `${y + 1}-04-01` };
 }
 
-export async function listAdvisors(tx: Tx): Promise<{ id: string; name: string }[]> {
+/**
+ * The advisors the report can open. With `branchId`, only that branch's
+ * people (users.branch_id) — how a branch-locked head is kept to their branch.
+ */
+export async function listAdvisors(tx: Tx, branchId?: string | null): Promise<{ id: string; name: string }[]> {
+  const inBranch = branchId ? sql` AND ${users.branchId} = ${branchId}` : sql``;
   return tx
     .select({ id: users.id, name: users.name })
     .from(users)
-    .where(sql`('rm' = ANY(${users.roles}) OR 'branch_head' = ANY(${users.roles}) OR 'owner' = ANY(${users.roles}))`)
+    .where(sql`('rm' = ANY(${users.roles}) OR 'branch_head' = ANY(${users.roles}) OR 'owner' = ANY(${users.roles}))${inBranch}`)
     .orderBy(asc(users.name));
 }
 

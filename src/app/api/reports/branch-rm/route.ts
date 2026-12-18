@@ -13,17 +13,9 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { listBranches, loadRmMatrix } from "@/lib/business/rm-matrix";
 import { isRmMatrixKey } from "@/lib/business/rm-matrix-config";
 import { reportBranchLock } from "@/lib/reports/scope";
+import { parseBoardMonth } from "@/lib/reports/board/periods";
 
 export const dynamic = "force-dynamic";
-
-const PERIOD_RE = /^\d{4}-\d{2}$/;
-
-function currentPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1); // default: last closed month
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -33,8 +25,8 @@ export async function GET(req: NextRequest) {
     if (!isRmMatrixKey(kind)) {
       return NextResponse.json({ error: "unknown kind" }, { status: 400 });
     }
-    const rawPeriod = req.nextUrl.searchParams.get("period") ?? "";
-    const period = PERIOD_RE.test(rawPeriod) ? rawPeriod : currentPeriod();
+    // Default: the last closed month in INDIA time.
+    const period = parseBoardMonth(req.nextUrl.searchParams.get("period"));
     const branchParam = req.nextUrl.searchParams.get("branch") ?? "";
 
     const data = await withTenant(session.tenantId, async (tx) => {

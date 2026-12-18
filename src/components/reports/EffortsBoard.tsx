@@ -3,43 +3,34 @@
 /**
  * EFFORTS Plan-vs-Actual board (Finowise). Editable Plan + Actual per activity
  * metric; auto metrics (New Leads, FBPs) can pull their actual from the CRM.
+ * One sheet for the whole firm — a branch-locked head is refused by the API.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Save, Printer, RefreshCw } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
+import { Save, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import type { EffortsStatus } from "@/lib/finance/efforts";
-import { formatDate } from "@/lib/format";
+import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/Skeleton";
-
-function defaultPeriod(): string {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-function recentMonths(count = 24) {
-  const out: { value: string; label: string }[] = [];
-  const d = new Date();
-  d.setDate(1);
-  for (let i = 0; i < count; i++) {
-    out.push({ value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: formatDate(d, "monthYear") });
-    d.setMonth(d.getMonth() - 1);
-  }
-  return out;
-}
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
+import type { EffortsStatus } from "@/lib/finance/efforts";
+import { defaultBoardMonth, monthLabel } from "@/lib/reports/board/periods";
+import { pctOf } from "@/lib/reports/board/flatten";
 
 type Edit = { planned: string; actual: string };
 
+const pctTone = (pct: number | null) =>
+  pct == null ? "text-muted-foreground" : pct >= 100 ? "text-success" : pct >= 50 ? "text-warning" : "text-destructive";
+
 export function EffortsBoard() {
   const toast = useToast();
-  const months = useMemo(() => recentMonths(), []);
-  const [period, setPeriod] = useState(defaultPeriod());
+  const [period, setPeriod] = useState(() => defaultBoardMonth());
   const [data, setData] = useState<EffortsStatus | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
 
   const hydrate = useCallback((d: EffortsStatus) => {
     setData(d);
@@ -53,6 +44,11 @@ export function EffortsBoard() {
       setLoading(true);
       try {
         const res = await fetch(`/api/reports/efforts?period=${p}`, { cache: "no-store" });
+        if (res.status === 403) {
+          const body = await res.json().catch(() => ({}));
+          setRefused(typeof body.error === "string" ? body.error : "This report is not available to you.");
+          return;
+        }
         if (!res.ok) throw new Error();
         hydrate(await res.json());
       } catch {
@@ -103,78 +99,102 @@ export function EffortsBoard() {
     }
   };
 
+  // Export what is on screen — the edited Plan / Actual, saved or not.
+  const exportSpec = useMemo(() => {
+    if (!data) return null;
+    return {
+      filename: `efforts-${period}`,
+      columns: [
+        { key: "label", label: "Efforts" },
+        { key: "planned", label: "Plan" },
+        { key: "actual", label: "Actual" },
+        { key: "pct", label: "% achieved" },
+      ],
+      rows: data.rows.map((r) => {
+        const planned = num(edits[r.key]?.planned ?? "");
+        const actual = num(edits[r.key]?.actual ?? "");
+        return { label: r.label, planned, actual, pct: pctOf(actual, planned) };
+      }),
+    };
+  }, [data, edits, period]);
+
+  if (refused) {
+    return <EmptyState title="Not available for a branch view" description={refused} />;
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Month</span>
-          <SelectField className="w-44" value={period} onChange={(e) => setPeriod(e.target.value)}>
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={pullActuals} className="btn-secondary" disabled={loading}>
-          <RefreshCw className="size-4" /> Pull actuals
-        </button>
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-        <button type="button" onClick={save} className="btn-primary" disabled={saving || loading}>
-          <Save className="size-4" /> {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="month"
+        value={period}
+        onChange={setPeriod}
+        busy={loading && !!data}
+        exportSpec={exportSpec}
+        actions={
+          <>
+            <Button size="sm" onClick={pullActuals} disabled={loading} icon={<RefreshCw className="size-4" />}>
+              Pull actuals
+            </Button>
+            <Button size="sm" variant="primary" onClick={save} disabled={loading} loading={saving} icon={<Save className="size-4" />}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </>
+        }
+      />
 
-      {loading || !data ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !data ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
+      ) : !data ? (
+        <EmptyState title="Could not load efforts" description="Pick the month again to retry." />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border max-w-2xl">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-brand-cyan-light/40 text-left">
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide">Efforts</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Plan</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Actual</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">%</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => {
-                const plan = num(edits[r.key]?.planned ?? "");
-                const act = num(edits[r.key]?.actual ?? "");
-                const pct = plan > 0 ? (act / plan) * 100 : null;
-                return (
-                  <tr key={r.key} className="border-t border-border">
-                    <td className="px-3 py-1.5">
-                      {r.label}
-                      {r.auto && <span className="text-2xs text-muted-foreground ml-1">(auto)</span>}
-                    </td>
-                    <td className="px-3 py-1.5 text-right">
-                      <input type="number" min="0" value={edits[r.key]?.planned ?? ""} onChange={(e) => setEdits((s) => ({ ...s, [r.key]: { ...s[r.key], planned: e.target.value } }))}
-                        className="w-24 text-right tabular-nums bg-transparent border-b border-dashed border-border focus:outline-none focus:border-brand-cyan px-0.5 py-0.5 print:border-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="0" />
-                    </td>
-                    <td className="px-3 py-1.5 text-right">
-                      <input type="number" min="0" value={edits[r.key]?.actual ?? ""} onChange={(e) => setEdits((s) => ({ ...s, [r.key]: { ...s[r.key], actual: e.target.value } }))}
-                        className="w-24 text-right tabular-nums bg-transparent border-b border-dashed border-border focus:outline-none focus:border-brand-cyan px-0.5 py-0.5 print:border-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="0" />
-                    </td>
-                    <td className={`px-3 py-1.5 text-right tabular-nums font-medium ${pct != null && pct >= 100 ? "text-emerald-600" : pct != null && pct >= 50 ? "text-amber-600" : "text-rose-600"}`}>
-                      {pct != null ? `${pct.toFixed(0)}%` : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="flex items-center gap-1 text-sm font-semibold">
+            Efforts — {monthLabel(data.period)}
+            <InfoTip>
+              Set the monthly Plan and record Actuals. &ldquo;Auto&rdquo; metrics (New Leads, FBPs) can be pulled from the CRM;
+              the rest are entered manually. EFFORTS × EFFECTIVENESS = RESULT.
+            </InfoTip>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border max-w-2xl">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-brand-cyan-light/40 text-left">
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide">Efforts</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Plan</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Actual</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">%</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((r) => {
+                  const plan = num(edits[r.key]?.planned ?? "");
+                  const act = num(edits[r.key]?.actual ?? "");
+                  const pct = plan > 0 ? (act / plan) * 100 : null;
+                  return (
+                    <tr key={r.key} className="border-t border-border">
+                      <td className="px-3 py-1.5">
+                        {r.label}
+                        {r.auto && <span className="text-2xs text-muted-foreground ml-1">(auto)</span>}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        <input type="number" min="0" aria-label={`${r.label} — plan`} value={edits[r.key]?.planned ?? ""} onChange={(e) => setEdits((s) => ({ ...s, [r.key]: { ...s[r.key], planned: e.target.value } }))}
+                          className="w-24 text-right tabular-nums bg-transparent border-b border-dashed border-border focus:outline-none focus:border-brand-cyan px-0.5 py-0.5 print:border-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="0" />
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        <input type="number" min="0" aria-label={`${r.label} — actual`} value={edits[r.key]?.actual ?? ""} onChange={(e) => setEdits((s) => ({ ...s, [r.key]: { ...s[r.key], actual: e.target.value } }))}
+                          className="w-24 text-right tabular-nums bg-transparent border-b border-dashed border-border focus:outline-none focus:border-brand-cyan px-0.5 py-0.5 print:border-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" placeholder="0" />
+                      </td>
+                      <td className={`px-3 py-1.5 text-right tabular-nums font-medium ${pctTone(pct)}`}>
+                        {pct != null ? `${pct.toFixed(0)}%` : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-
-      <p className="text-xs text-muted-foreground print:hidden">
-        Set the monthly Plan and record Actuals. “Auto” metrics (New Leads, FBPs) can be pulled from the CRM;
-        the rest are entered manually. EFFORTS × EFFECTIVENESS = RESULT.
-      </p>
     </div>
   );
 }

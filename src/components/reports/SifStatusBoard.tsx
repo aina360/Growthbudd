@@ -8,36 +8,35 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Save, Printer } from "lucide-react";
-import { SelectField } from "@/components/ui/SelectField";
+import { Save } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import type { SifStatus, SifRow } from "@/lib/business/sif-status";
+import { EmptyState } from "@/components/common/EmptyState";
 import { TableSkeleton } from "@/components/common/Skeleton";
+import { InfoTip } from "@/components/dashboards/my/InfoTip";
+import { MisBoardToolbar } from "@/components/reports/board/MisBoardToolbar";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
+import type { SifStatus, SifRow, SifMonth } from "@/lib/business/sif-status";
+import { shortMonthLabel, thisFy } from "@/lib/reports/board/periods";
+import { flattenSif } from "@/lib/reports/board/flatten";
+
+type Payload = SifStatus & { months?: SifMonth[]; branches?: { id: string; name: string }[]; branchId?: string | null };
 
 const fmt = (n: number): string =>
   "₹ " + n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-
-function recentFYs(count = 5): string[] {
-  const d = new Date();
-  const startY = d.getMonth() + 1 >= 4 ? d.getFullYear() : d.getFullYear() - 1;
-  const out: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const y = startY - i + 1; // include next FY first
-    out.push(`${y}-${String((y + 1) % 100).padStart(2, "0")}`);
-  }
-  return out;
-}
+const pctTone = (p: number | null) =>
+  p == null ? "text-muted-foreground" : p >= 100 ? "text-success" : p >= 50 ? "text-warning" : "text-destructive";
 
 export function SifStatusBoard() {
   const toast = useToast();
-  const fys = useMemo(() => recentFYs(), []);
-  const [fy, setFy] = useState<string>(fys[1] ?? fys[0]);
-  const [data, setData] = useState<SifStatus | null>(null);
+  const [fy, setFy] = useState<string>(() => thisFy());
+  const [branch, setBranch] = useState("");
+  const [data, setData] = useState<Payload | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({}); // scopeId -> target string
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const hydrate = useCallback((d: SifStatus) => {
+  const hydrate = useCallback((d: Payload) => {
     setData(d);
     const e: Record<string, string> = {};
     for (const r of d.rows) if (r.editable && r.scopeId) e[r.scopeId] = String(r.target || "");
@@ -45,10 +44,12 @@ export function SifStatusBoard() {
   }, []);
 
   const load = useCallback(
-    async (f: string) => {
+    async (f: string, b: string) => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/reports/sif-status?fy=${f}`, { cache: "no-store" });
+        const qs = new URLSearchParams({ fy: f });
+        if (b) qs.set("branch", b);
+        const res = await fetch(`/api/reports/sif-status?${qs}`, { cache: "no-store" });
         if (!res.ok) throw new Error();
         hydrate(await res.json());
       } catch {
@@ -61,8 +62,8 @@ export function SifStatusBoard() {
   );
 
   useEffect(() => {
-    load(fy);
-  }, [fy, load]);
+    load(fy, branch);
+  }, [fy, branch, load]);
 
   const num = (s: string) => {
     const x = parseFloat(s);
@@ -104,7 +105,7 @@ export function SifStatusBoard() {
       const res = await fetch("/api/reports/sif-status", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ fiscalYear: fy, targets }),
+        body: JSON.stringify({ fiscalYear: fy, targets, branch: branch || null }),
       });
       if (!res.ok) throw new Error();
       hydrate(await res.json());
@@ -117,88 +118,102 @@ export function SifStatusBoard() {
   };
 
   const pct = (a: number, t: number) => (t > 0 ? (a / t) * 100 : null);
+  const branchName = data?.branches?.find((b) => b.id === data.branchId)?.name;
+  const flat = useMemo(() => (rows.length ? flattenSif(rows) : null), [rows]);
+  const trend = useMemo(() => (data?.months ?? []).map((m) => ({ label: shortMonthLabel(m.period), actual: m.actual })), [data]);
+  const anyActual = trend.some((t) => t.actual > 0);
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="text-sm">
-          <span className="block text-muted-foreground mb-1">Financial year</span>
-          <SelectField className="w-40" value={fy} onChange={(e) => setFy(e.target.value)}>
-            {fys.map((f) => (
-              <option key={f} value={f}>
-                FY {f}
-              </option>
-            ))}
-          </SelectField>
-        </label>
-        <div className="flex-1" />
-        <button type="button" onClick={() => window.print()} className="btn-secondary">
-          <Printer className="size-4" /> Print
-        </button>
-        <button type="button" onClick={save} className="btn-primary" disabled={saving || loading}>
-          <Save className="size-4" /> {saving ? "Saving…" : "Save targets"}
-        </button>
-      </div>
+      <MisBoardToolbar
+        grain="fy"
+        value={fy}
+        onChange={setFy}
+        branch={{ value: branch, onChange: setBranch, options: data?.branches ?? [], allLabel: "All branches" }}
+        busy={loading && !!data}
+        exportSpec={flat ? { ...flat, filename: `sif-status-${branchName ?? "all"}-${fy}` } : null}
+        actions={
+          <Button size="sm" variant="primary" onClick={save} disabled={loading || !data} loading={saving} icon={<Save className="size-4" />}>
+            {saving ? "Saving…" : "Save targets"}
+          </Button>
+        }
+      />
 
-      {loading ? (
-        <div className="text-sm text-muted-foreground py-10 text-center" aria-busy="true"><TableSkeleton rows={4} /></div>
+      {loading && !data ? (
+        <div aria-busy="true"><TableSkeleton rows={4} /></div>
+      ) : !data || rows.length === 0 ? (
+        <EmptyState title="No branches found" description="Add branches (and desks) under Settings to set SIF targets." />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-brand-cyan-light/40 text-left">
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide">SIF Business</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Target {fy}</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Actual {fy}</th>
-                <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">%</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => {
-                const p = pct(r.actual, r.target);
-                const isTotal = r.kind === "branch_total" || r.kind === "firm_total";
-                const rowCls =
-                  r.kind === "firm_total"
-                    ? "bg-brand-cyan-light/60 font-semibold border-t-2 border-border"
-                    : r.kind === "branch_total"
-                      ? "bg-muted/60 font-semibold border-t border-border"
-                      : r.kind === "unassigned"
-                        ? "bg-amber-50/30 border-t border-border text-muted-foreground"
-                        : "border-t border-border";
-                return (
-                  <tr key={i} className={rowCls}>
-                    <td className={`px-3 py-1.5 ${r.indent && !isTotal ? "pl-7" : ""}`}>{r.label}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">
-                      {r.editable && r.scopeId ? (
-                        <input
-                          type="number"
-                          min="0"
-                          value={edits[r.scopeId] ?? ""}
-                          onChange={(e) => setEdits((s) => ({ ...s, [r.scopeId as string]: e.target.value }))}
-                          className="w-36 text-right tabular-nums bg-transparent border-b border-dashed border-border focus:outline-none focus:border-brand-cyan px-0.5 py-0.5 print:border-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          placeholder="0"
-                        />
-                      ) : (
-                        fmt(r.target)
-                      )}
-                    </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{fmt(r.actual)}</td>
-                    <td className={`px-3 py-1.5 text-right tabular-nums ${p != null && p >= 100 ? "text-emerald-600" : p != null && p >= 50 ? "text-amber-600" : "text-rose-600"}`}>
-                      {p != null ? `${p.toFixed(0)}%` : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+        <>
+          <div className="flex items-center gap-1 text-sm font-semibold">
+            SIF Business — FY {fy}
+            {branchName ? ` · ${branchName}` : ""}
+            <InfoTip>
+              Enter the FY target on each desk row (and on branches without desks). Branch subtotals, the &ldquo;(No
+              desk)&rdquo; residual and the WCFW total are computed. Actual = SIF business booked in the year, attributed by
+              the booking RM&apos;s desk/branch. Set up desks under Settings → Desks.
+            </InfoTip>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-brand-cyan-light/40 text-left">
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide">SIF Business</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Target {fy}</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">Actual {fy}</th>
+                  <th className="px-3 py-2 font-semibold text-xs uppercase tracking-wide text-right">%</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const p = pct(r.actual, r.target);
+                  const isTotal = r.kind === "branch_total" || r.kind === "firm_total";
+                  const rowCls =
+                    r.kind === "firm_total"
+                      ? "bg-brand-cyan-light/60 font-semibold border-t-2 border-border"
+                      : r.kind === "branch_total"
+                        ? "bg-muted/60 font-semibold border-t border-border"
+                        : r.kind === "unassigned"
+                          ? "bg-secondary/60 border-t border-border text-muted-foreground"
+                          : "border-t border-border";
+                  return (
+                    <tr key={i} className={rowCls}>
+                      <td className={`px-3 py-1.5 ${r.indent && !isTotal ? "pl-7" : ""}`}>{r.label}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {r.editable && r.scopeId ? (
+                          <input
+                            type="number"
+                            min="0"
+                            aria-label={`${r.label} — target`}
+                            value={edits[r.scopeId] ?? ""}
+                            onChange={(e) => setEdits((s) => ({ ...s, [r.scopeId as string]: e.target.value }))}
+                            className="w-36 text-right tabular-nums bg-transparent border-b border-dashed border-border focus:outline-none focus:border-brand-cyan px-0.5 py-0.5 print:border-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            placeholder="0"
+                          />
+                        ) : (
+                          fmt(r.target)
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{fmt(r.actual)}</td>
+                      <td className={`px-3 py-1.5 text-right tabular-nums ${pctTone(p)}`}>
+                        {p != null ? `${p.toFixed(0)}%` : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
-      <p className="text-xs text-muted-foreground print:hidden">
-        Enter the FY target on each desk row (and on branches without desks). Branch subtotals, the “(No desk)”
-        residual and the WCFW total are computed. Actual = SIF business booked in the year, attributed by the
-        booking RM’s desk/branch. Set up desks under Settings → Desks.
-      </p>
+          {/* SIF booked month by month through the FY. */}
+          {anyActual && (
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">SIF booked by month — FY {fy}</h3>
+              <ReportRowsChart rows={trend} x="label" series={[{ key: "actual", label: "SIF booked" }]} type="bar" />
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

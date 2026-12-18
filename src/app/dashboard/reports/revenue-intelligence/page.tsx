@@ -11,8 +11,14 @@ import {
 } from "lucide-react";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
-import { requireSession } from "@/lib/auth/session";
+import { requireSession, type SessionUser } from "@/lib/auth/session";
 import { formatINR } from "@/lib/utils";
+import { LIST_LIMIT, type FilterOption } from "@/lib/reports/access";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { openWorklist } from "@/components/reports/worklist/scope";
+import { WorklistFilterBar } from "@/components/reports/worklist/WorklistFilterBar";
+import { WorklistTable, type WorklistColumn, type WorklistRow } from "@/components/reports/worklist/WorklistTable";
+import { countLabel } from "@/components/reports/worklist/sort";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +60,12 @@ type ClientRow = {
   bps: number; // effective annual bps on this client's AUM
 };
 
+type SP = Record<string, string | string[] | undefined>;
+
 type ReportData = {
+  /** The RM / Branch quick filter and the pickers to offer. */
+  filters: { rmId: string | null; branchId: string | null };
+  options: { offerPeople: boolean; people: FilterOption[]; branches: FilterOption[] };
   hasBrokerage: boolean;
   latestPeriodEnd: string | null;
   amcRates: AmcRate[];
@@ -64,13 +75,15 @@ type ReportData = {
   totalTrail: number;
 };
 
-async function loadReport(
-  tenantId: string,
-  session: { userId: string; branchId?: string | null; roles: string[] }
-): Promise<ReportData> {
+async function loadReport(session: SessionUser, sp: SP): Promise<ReportData> {
+  const tenantId = session.tenantId;
   return withTenant(
     tenantId,
     async (tx) => {
+      // Clients follow the viewer's client access + the RM / Branch filter. The
+      // per-AMC rates stay firm-wide: a brokerage statement is the ARN's.
+      const wl = await openWorklist(tx, session, sp);
+
       // ── 1. Blended annual trail rate per AMC, from each AMC's LATEST brokerage
       //      period in commission_rows (populated by the Monthly Brokerage
       //      Statement import — src/lib/rta/process.ts processBrokerageStatement).
@@ -168,7 +181,7 @@ async function loadReport(
                ) AS aum
         FROM folios f
         JOIN investors i ON i.id = f.investor_id
-        WHERE f.tenant_id = ${tenantId} AND f.closed_at IS NULL AND i.deleted_at IS NULL
+        WHERE f.tenant_id = ${tenantId} AND f.closed_at IS NULL AND i.deleted_at IS NULL AND ${wl.inv("i.id")}
         GROUP BY i.id, i.name, upper(trim(COALESCE(f.amc_code, '')))
       `);
 
@@ -203,6 +216,8 @@ async function loadReport(
       const totalTrail = clients.reduce((s, c) => s + c.estTrail, 0);
 
       return {
+        filters: { rmId: wl.filters.rmId, branchId: wl.filters.branchId },
+        options: await wl.filterOptions(),
         hasBrokerage: amcRates.length > 0,
         latestPeriodEnd,
         amcRates,
@@ -216,14 +231,35 @@ async function loadReport(
   );
 }
 
+const COLUMNS: WorklistColumn[] = [
+  { key: "rank", label: "#", align: "right", firstDir: "asc", className: "w-10" },
+  { key: "client", label: "Client" },
+  { key: "aum", label: "AUM", align: "right" },
+  { key: "trail", label: "Est. annual trail", align: "right" },
+  { key: "bps", label: "Eff. bps", align: "right" },
+  { key: "share", label: "Share", align: "right" },
+  { key: "signals", label: "Signals", sortable: false },
+];
+
+const EXPORT_COLUMNS = [
+  { key: "rank", label: "#" },
+  { key: "client", label: "Client" },
+  { key: "aum", label: "AUM" },
+  { key: "trail", label: "Est. annual trail" },
+  { key: "approx", label: "Partly at firm blended rate" },
+  { key: "bps", label: "Effective bps" },
+  { key: "share", label: "Share of estimated trail %" },
+  { key: "signals", label: "Signals" },
+];
+
 // ── Page ────────────────────────────────────────────────────────────────────
 
-export default async function RevenueIntelligencePage() {
+export default async function RevenueIntelligencePage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   if (!session.roles.some((r) => ALLOWED.includes(r))) {
     return (
       <div className="max-w-2xl mx-auto mt-12 card-surface p-8 text-center">
-        <AlertTriangle className="size-8 text-amber-600 mx-auto" />
+        <AlertTriangle className="size-8 text-warning mx-auto" />
         <h1 className="page-title mt-3">Not available for your role</h1>
         <p className="text-muted-foreground text-sm mt-1">
           Revenue intelligence is visible to owners, branch heads and compliance.
@@ -232,11 +268,7 @@ export default async function RevenueIntelligencePage() {
     );
   }
 
-  const data = await loadReport(session.tenantId, {
-    userId: session.userId,
-    branchId: session.branchId,
-    roles: session.roles,
-  });
+  const data = await loadReport(session, await searchParams);
 
   const { clients, totalAum, totalTrail, hasBrokerage } = data;
 
@@ -268,17 +300,89 @@ export default async function RevenueIntelligencePage() {
     }
   }
 
-  const top100 = clients.slice(0, 100);
+  const shown = clients.slice(0, LIST_LIMIT);
+  const shareOf = (c: ClientRow) => (totalTrail > 0 ? (c.estTrail / totalTrail) * 100 : 0);
+  const signalsOf = (c: ClientRow) => [anchorIds.has(c.investorId) ? "anchor" : null, isThin(c) ? "thin trail" : null].filter(Boolean).join("; ");
+
+  const tableRows: WorklistRow[] = shown.map((c, i) => {
+    const approx = c.approxAum > 0; // some AUM priced at the firm fallback rate
+    const estimable = hasBrokerage && c.estTrail > 0;
+    const thin = isThin(c);
+    const anchor = anchorIds.has(c.investorId);
+    return {
+      id: c.investorId,
+      sort: {
+        rank: i + 1,
+        client: c.name,
+        aum: c.aum,
+        trail: estimable ? c.estTrail : null,
+        bps: estimable ? c.bps : null,
+        share: hasBrokerage && totalTrail > 0 ? shareOf(c) : null,
+      },
+      cells: {
+        rank: <span className="text-muted-foreground">{i + 1}</span>,
+        client: (
+          <Link href={`/dashboard/investors/${c.investorId}`} className="font-medium hover:underline">
+            {c.name}
+          </Link>
+        ),
+        aum: formatCr(c.aum),
+        trail: estimable ? (
+          <span className="font-medium">
+            {approx && (
+              <span className="text-muted-foreground" title="Part of this AUM sits in AMCs without brokerage data — priced at the firm-wide blended rate">
+                ~
+              </span>
+            )}
+            {formatINR(c.estTrail)}
+          </span>
+        ) : (
+          "—"
+        ),
+        bps: <span className="text-muted-foreground">{estimable ? c.bps.toFixed(0) : "—"}</span>,
+        share: <span className="text-muted-foreground">{hasBrokerage && totalTrail > 0 ? `${shareOf(c).toFixed(1)}%` : "—"}</span>,
+        signals: (
+          <div className="flex flex-wrap gap-1">
+            {anchor && (
+              <span className="chip text-2xs bg-success/10 text-success" title="Top-5 trail contributor — an anchor client">
+                🏆 anchor
+              </span>
+            )}
+            {thin && (
+              <span
+                className="chip text-2xs bg-warning/10 text-warning"
+                title={`Top-quartile AUM but only ${c.bps.toFixed(0)} bps vs firm average ${firmBps.toFixed(0)} bps — likely direct plans, liquid/debt-heavy, or an AMC paying below your blend`}
+              >
+                ⚠ thin trail
+              </span>
+            )}
+          </div>
+        ),
+      },
+    };
+  });
+  const exportRows = shown.map((c, i) => ({
+    rank: i + 1,
+    client: c.name,
+    aum: Math.round(c.aum),
+    trail: hasBrokerage && c.estTrail > 0 ? Math.round(c.estTrail) : null,
+    approx: c.approxAum > 0 ? "Yes" : "",
+    bps: hasBrokerage && c.estTrail > 0 ? Math.round(c.bps) : null,
+    share: hasBrokerage && totalTrail > 0 ? Math.round(shareOf(c) * 10) / 10 : null,
+    signals: signalsOf(c),
+  }));
 
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Header */}
-      <div>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <h1 className="page-title">
           <PieChart className="size-6 text-muted-foreground" /> Revenue Intelligence
         </h1>
-        
+        {clients.length > 0 && <ReportExportButtons rows={exportRows} columns={EXPORT_COLUMNS} filename="revenue-intelligence" />}
       </div>
+
+      <WorklistFilterBar reportKey="revenue-intelligence" reportTitle="Revenue Intelligence" options={data.options} rmId={data.filters.rmId} branchId={data.filters.branchId} />
 
       {clients.length === 0 ? (
         // Nothing on the book at all
@@ -297,12 +401,12 @@ export default async function RevenueIntelligencePage() {
         <>
           {/* Honest banner when there is AUM but no brokerage data */}
           {!hasBrokerage && (
-            <div className="card-surface p-5 border border-amber-200 bg-amber-50/50">
+            <div className="card-surface p-5 border border-warning/50 bg-warning/5">
               <div className="flex items-start gap-3">
-                <FileUp className="size-5 text-amber-700 mt-0.5 flex-shrink-0" />
+                <FileUp className="size-5 text-warning mt-0.5 flex-shrink-0" />
                 <div>
-                  <h2 className="font-semibold text-amber-900">No brokerage statement imported yet</h2>
-                  <p className="text-sm text-amber-800/90 mt-1 max-w-2xl">
+                  <h2 className="font-semibold">No brokerage statement imported yet</h2>
+                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
                     This report derives each AMC&apos;s real blended trail rate from your{" "}
                     <strong>Monthly Brokerage Statement</strong> (CAMS / KFintech), uploaded via RTA File
                     Imports. Without it, trail per client cannot be estimated honestly — so below is your
@@ -402,81 +506,9 @@ export default async function RevenueIntelligencePage() {
               <h2 className="section-title">
                 {hasBrokerage ? "Clients by estimated annual trail" : "Clients by AUM"}
               </h2>
-              <span className="text-2xs text-muted-foreground">
-                top {top100.length} of {clients.length}
-              </span>
+              <span className="text-2xs text-muted-foreground">{countLabel(shown.length, clients.length, "client")}</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-xs text-muted-foreground border-b">
-                  <tr>
-                    <th className="text-left px-4 py-2 font-medium w-10">#</th>
-                    <th className="text-left py-2 font-medium">Client</th>
-                    <th className="text-right py-2 font-medium">AUM</th>
-                    <th className="text-right py-2 font-medium">Est. annual trail</th>
-                    <th className="text-right py-2 font-medium">Eff. bps</th>
-                    <th className="text-right py-2 font-medium">Share of firm</th>
-                    <th className="text-left px-4 py-2 font-medium">Signals</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {top100.map((c, i) => {
-                    const approx = c.approxAum > 0; // some AUM priced at the firm fallback rate
-                    const share = totalTrail > 0 ? (c.estTrail / totalTrail) * 100 : 0;
-                    const thin = isThin(c);
-                    const anchor = anchorIds.has(c.investorId);
-                    return (
-                      <tr key={c.investorId} className="border-b last:border-0 hover:bg-secondary/40">
-                        <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{i + 1}</td>
-                        <td className="py-2.5">
-                          <Link href={`/dashboard/investors/${c.investorId}`} className="font-medium hover:underline">
-                            {c.name}
-                          </Link>
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums">{formatCr(c.aum)}</td>
-                        <td className="py-2.5 text-right tabular-nums font-medium">
-                          {hasBrokerage && c.estTrail > 0 ? (
-                            <>
-                              {approx && (
-                                <span className="text-muted-foreground" title="Part of this AUM sits in AMCs without brokerage data — priced at the firm-wide blended rate">
-                                  ~
-                                </span>
-                              )}
-                              {formatINR(c.estTrail)}
-                            </>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums text-muted-foreground">
-                          {hasBrokerage && c.estTrail > 0 ? c.bps.toFixed(0) : "—"}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums text-muted-foreground">
-                          {hasBrokerage && totalTrail > 0 ? `${share.toFixed(1)}%` : "—"}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="flex flex-wrap gap-1">
-                            {anchor && (
-                              <span className="chip text-2xs bg-emerald-50 text-emerald-700" title="Top-5 trail contributor — an anchor client">
-                                🏆 anchor
-                              </span>
-                            )}
-                            {thin && (
-                              <span
-                                className="chip text-2xs bg-amber-50 text-amber-700"
-                                title={`Top-quartile AUM but only ${c.bps.toFixed(0)} bps vs firm average ${firmBps.toFixed(0)} bps — likely direct plans, liquid/debt-heavy, or an AMC paying below your blend`}
-                              >
-                                ⚠ thin trail
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <WorklistTable columns={COLUMNS} rows={tableRows} />
           </div>
 
           {/* Methodology footnote */}

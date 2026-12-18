@@ -14,6 +14,12 @@ import { requireSession } from "@/lib/auth/session";
 import { computeTrailForecast, type SliceRow } from "@/lib/finance/trail-forecast";
 import { TrailProjectionChart } from "@/components/finance/TrailProjectionChart";
 import { formatINR } from "@/lib/utils";
+import { LIST_LIMIT } from "@/lib/reports/access";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
+import { openWorklist } from "@/components/reports/worklist/scope";
+import { WorklistFilterBar } from "@/components/reports/worklist/WorklistFilterBar";
+import { countLabel } from "@/components/reports/worklist/sort";
 
 export const dynamic = "force-dynamic";
 
@@ -27,12 +33,27 @@ function formatCr(n: number): string {
   return formatINR(n);
 }
 
-export default async function TrailForecastPage() {
+type SP = Record<string, string | string[] | undefined>;
+
+const CLIENT_COLUMNS: ReportColumn[] = [
+  { key: "client", label: "Client", link: { base: "/dashboard/investors/", idKey: "__client" } },
+  { key: "aum", label: "AUM", format: "inr" },
+  { key: "trail", label: "Annual trail", format: "inr" },
+  { key: "share", label: "Share of trail", format: "pct" },
+];
+
+/**
+ * Rows follow the viewer's client access + the RM / Branch filter
+ * (components/reports/worklist/scope.ts). Trail actually received is the ARN's
+ * (amc_payouts has no client), so "Projected vs received" shows only for a
+ * view of the whole firm.
+ */
+export default async function TrailForecastPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   if (!session.roles.some((r) => ALLOWED.includes(r))) {
     return (
       <div className="max-w-2xl mx-auto mt-12 card-surface p-8 text-center">
-        <AlertTriangle className="size-8 text-amber-600 mx-auto" />
+        <AlertTriangle className="size-8 text-warning mx-auto" />
         <h1 className="page-title mt-3">Not available for your role</h1>
         <p className="text-muted-foreground text-sm mt-1">
           Trail forecasting is visible to owners, branch heads and compliance.
@@ -41,13 +62,26 @@ export default async function TrailForecastPage() {
     );
   }
 
-  const forecast = await withTenant(
+  const sp = await searchParams;
+  const { forecast, wl, options } = await withTenant(
     session.tenantId,
-    async (tx) => computeTrailForecast(tx, session.tenantId),
+    async (tx) => {
+      const wl = await openWorklist(tx, session, sp);
+      const forecast = await computeTrailForecast(tx, session.tenantId, { scope: wl.inv, firmWide: !wl.narrowed });
+      return { forecast, wl, options: await wl.filterOptions() };
+    },
     { userId: session.userId, branchId: session.branchId, roles: session.roles }
   );
 
   const f = forecast;
+  const clientsShown = f.byClient.slice(0, LIST_LIMIT);
+  const clientRows = clientsShown.map((c) => ({
+    client: c.label,
+    __client: c.key === "__noclient__" ? null : c.key,
+    aum: Math.round(c.aum),
+    trail: Math.round(c.annualTrail),
+    share: Math.round(c.sharePct * 10) / 10,
+  }));
   const hasData = f.totalAum > 0;
   const riskPctOfAnnual =
     f.projectedAnnual > 0 ? (f.atRisk.totalRevenueAtRisk / f.projectedAnnual) * 100 : 0;
@@ -55,11 +89,14 @@ export default async function TrailForecastPage() {
   return (
     <div className="space-y-6 max-w-6xl">
       {/* Header */}
-      <div>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <h1 className="page-title">
           <TrendingUp className="size-6 text-muted-foreground" /> Trail Forecast &amp; Revenue-at-Risk
         </h1>
+        {hasData && <ReportExportButtons rows={clientRows} columns={CLIENT_COLUMNS} filename="trail-forecast-clients" />}
       </div>
+
+      <WorklistFilterBar reportKey="trail-forecast" reportTitle="Trail Forecast" options={options} rmId={wl.filters.rmId} branchId={wl.filters.branchId} />
 
       {!hasData ? (
         <div className="card-surface p-8 text-center">
@@ -112,8 +149,8 @@ export default async function TrailForecastPage() {
             staticAnnual={f.projectedAnnual}
           />
 
-          {/* Projected vs actually received (amc_payouts trail, last 12 mo) */}
-          <div className="card-surface p-5">
+          {/* Projected vs actually received (amc_payouts trail, last 12 mo) — the ARN's, so whole-firm views only */}
+          {f.receivedApplies && <div className="card-surface p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="section-title flex items-center gap-2"><Percent className="size-4 text-brand-cyan" /> Projected vs received</h2>
               {f.received12mo > 0 ? (
@@ -145,7 +182,7 @@ export default async function TrailForecastPage() {
               </Link>
             </div>
             <p className="text-2xs text-muted-foreground mt-2">AMC trail under-payment (wrong ARN mapping, missed trail-on-transfer) is a common leak — record payouts in Commission Reconciliation to track recovery.</p>
-          </div>
+          </div>}
 
           {/* Revenue at risk */}
           <div className="card-surface p-5">
@@ -221,7 +258,12 @@ export default async function TrailForecastPage() {
           {(f.atRiskSipList.length > 0 || f.redeemedClients.length > 0) && (
             <div className="grid lg:grid-cols-2 gap-4">
               <div className="card-surface p-5">
-                <h2 className="section-title flex items-center gap-2 mb-3"><Repeat className="size-4 text-amber-600" /> At-risk SIPs to save</h2>
+                <h2 className="section-title flex items-center gap-2 mb-3">
+                  <Repeat className="size-4 text-warning" /> At-risk SIPs to save
+                  {f.atRisk.atRiskSipCount > f.atRiskSipList.length && (
+                    <span className="text-2xs font-normal text-muted-foreground">largest {f.atRiskSipList.length} of {f.atRisk.atRiskSipCount}</span>
+                  )}
+                </h2>
                 {f.atRiskSipList.length === 0 ? (
                   <p className="text-sm text-muted-foreground">None — your active SIPs look healthy.</p>
                 ) : (
@@ -242,7 +284,10 @@ export default async function TrailForecastPage() {
                 )}
               </div>
               <div className="card-surface p-5">
-                <h2 className="section-title flex items-center gap-2 mb-3"><ArrowDownRight className="size-4 text-rose-600" /> Recent redemptions (30d)</h2>
+                <h2 className="section-title flex items-center gap-2 mb-3">
+                  <ArrowDownRight className="size-4 text-destructive" /> Recent redemptions (30d)
+                  {f.redeemedClients.length >= 12 && <span className="text-2xs font-normal text-muted-foreground">largest 12</span>}
+                </h2>
                 {f.redeemedClients.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No redemptions in the last 30 days.</p>
                 ) : (
@@ -268,6 +313,15 @@ export default async function TrailForecastPage() {
             <SliceCard title="By asset class" rows={f.byCategory} />
             <SliceCard title="By AMC" rows={f.byAmc.slice(0, 8)} />
             <SliceCard title="By relationship manager" rows={f.byRm.slice(0, 8)} />
+          </div>
+
+          {/* Every client, sortable and exportable */}
+          <div className="card-surface overflow-hidden">
+            <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-3">
+              <h2 className="section-title">Clients by trail</h2>
+              <span className="text-2xs text-muted-foreground">{countLabel(clientsShown.length, f.byClient.length, "client")}</span>
+            </div>
+            <ReportTable columns={CLIENT_COLUMNS} rows={clientRows} maxHeightClass="max-h-screen" />
           </div>
 
           {/* Methodology note */}

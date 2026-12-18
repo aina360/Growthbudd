@@ -5,146 +5,13 @@ import { sql, type SQL } from "drizzle-orm";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { formatINR, formatDate } from "@/lib/utils";
 import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
-import { can } from "@/lib/auth/rbac";
-import type { SessionUser } from "@/lib/auth/session";
-import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
-import { leadScopeSql } from "@/lib/leads/access";
-import { familyScopeSql } from "@/lib/families/access";
-import { serviceRequestScopeSql } from "@/lib/service-requests/access";
-import { resolveReportPeriod, type ReportPeriod, type ReportPeriodKey } from "@/lib/reports/period";
+import { type ReportPeriodKey } from "@/lib/reports/period";
 import { StandardReportFilterBar } from "@/components/reports/StandardReportFilterBar";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
-
-/**
- * Row scope every report query runs under — the viewer's client / lead /
- * family / ticket access, the same rules as the list pages. A report can never
- * show a client the viewer could not open from the Clients list.
- *   inv(col)   the client id in `col` is visible
- *   lead(col)  the lead id in `col` is visible
- *   fam(col)   the family id in `col` is visible
- *   sr         service_requests aliased `sr` is visible
- *   srTable    service_requests (unaliased) is visible
- *
- * and the report's own filters (Zoho-style quick filters, 2026-11-19), which
- * only ever NARROW what the viewer may already see:
- *   inv / lead / fam / sr / srTable also apply the RM and Branch filter
- *     (a client fact follows the client's RM and branch; a lead its owner and
- *     branch; a ticket its client)
- *   staff(col)  the person in `col` (users.id) passes the RM / Branch filter —
- *               for per-person reports (RM-wise, employee-wise)
- *   inPeriod(col) `col` (a date or timestamp) falls in the Period, India time
- *   limit       the row cap of a list report (LIST_LIMIT)
- * Calling a helper is what puts its filter on the page (`uses`), so a report
- * is never offered a filter it would ignore.
- */
-type ReportScope = {
-  inv: (col: string) => SQL;
-  lead: (col: string) => SQL;
-  fam: (col: string) => SQL;
-  sr: SQL;
-  srTable: SQL;
-  staff: (col: string) => SQL;
-  inPeriod: (col: string) => SQL;
-  limit: SQL;
-};
-
-/** A list report shows at most this many rows, and says so when it hits it. */
-const LIST_LIMIT = 2000;
-
-type ReportFilters = { period: ReportPeriod; rmId: string | null; branchId: string | null };
-type FilterUse = { period: boolean; people: boolean };
-
-/** Wrap the access scope with the report's own filters, and note which it uses. */
-function withReportFilters(base: Omit<ReportScope, "staff" | "inPeriod" | "limit">, f: ReportFilters, uses: FilterUse): ReportScope {
-  const { rmId, branchId, period } = f;
-  const narrowed = !!(rmId || branchId);
-  const and = (a: SQL, b: SQL | null) => (b ? sql`(${a} AND ${b})` : a);
-  const byClient = (col: string): SQL | null =>
-    narrowed
-      ? sql`EXISTS (SELECT 1 FROM investors rf_i WHERE rf_i.id = ${sql.raw(col)}
-          ${rmId ? sql`AND rf_i.rm_id = ${rmId}::uuid` : sql``}
-          ${branchId ? sql`AND rf_i.branch_id = ${branchId}::uuid` : sql``})`
-      : null;
-  const byLead = (col: string): SQL | null =>
-    narrowed
-      ? sql`EXISTS (SELECT 1 FROM leads rf_l WHERE rf_l.id = ${sql.raw(col)}
-          ${rmId ? sql`AND rf_l.owner_id = ${rmId}::uuid` : sql``}
-          ${branchId ? sql`AND rf_l.branch_id = ${branchId}::uuid` : sql``})`
-      : null;
-  const byFamily = (col: string): SQL | null =>
-    narrowed
-      ? sql`EXISTS (SELECT 1 FROM families rf_f WHERE rf_f.id = ${sql.raw(col)}
-          ${rmId ? sql`AND rf_f.rm_id = ${rmId}::uuid` : sql``}
-          ${branchId ? sql`AND rf_f.branch_id = ${branchId}::uuid` : sql``})`
-      : null;
-  const people = <T,>(v: T): T => {
-    uses.people = true;
-    return v;
-  };
-  return {
-    inv: (col) => people(and(base.inv(col), byClient(col))),
-    lead: (col) => people(and(base.lead(col), byLead(col))),
-    fam: (col) => people(and(base.fam(col), byFamily(col))),
-    get sr() {
-      return people(and(base.sr, byClient("sr.investor_id")));
-    },
-    get srTable() {
-      return people(and(base.srTable, byClient("service_requests.investor_id")));
-    },
-    staff: (col) =>
-      people(
-        narrowed
-          ? sql`EXISTS (SELECT 1 FROM users rf_u WHERE rf_u.id = ${sql.raw(col)}
-              ${rmId ? sql`AND rf_u.id = ${rmId}::uuid` : sql``}
-              ${branchId ? sql`AND rf_u.branch_id = ${branchId}::uuid` : sql``})`
-          : sql`TRUE`,
-      ),
-    inPeriod: (col) => {
-      uses.period = true;
-      if (period.unbounded) return sql`TRUE`;
-      // Bounds as India-midnight instants, so an index on `col` still serves
-      // and a date column compares the same whatever the server's zone.
-      return sql`(${sql.raw(col)} >= (${period.from}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'
-        AND ${sql.raw(col)} < (${period.to}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
-    },
-    limit: sql.raw(String(LIST_LIMIT)),
-  };
-}
-
-async function buildReportScope(tx: any, session: SessionUser, wallOn: boolean): Promise<Omit<ReportScope, "staff" | "inPeriod" | "limit">> {
-  // Without the data wall the reports run over the firm's rows, as before.
-  if (!wallOn) return { inv: () => sql`TRUE`, lead: () => sql`TRUE`, fam: () => sql`TRUE`, sr: sql`TRUE`, srTable: sql`TRUE` };
-  const cap = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
-  const invAllowed = cap("investor.view.all") || cap("investor.view.assigned");
-  const leadAllowed = cap("lead.view.all") || cap("lead.view.assigned");
-  // A firm-wide client viewer keeps rows whose client (or family) is missing
-  // or deleted — the EXISTS would drop them.
-  const clientsFree = invAllowed && !(await clientScopeNarrows(tx, session));
-  const invScope = invAllowed ? await investorScopeSql(tx, session, "rs_i") : sql`FALSE`;
-  const leadScope = leadAllowed ? leadScopeSql(session, "rs_l") : sql`FALSE`;
-  const famScope = invAllowed || cap("family.view") ? await familyScopeSql(tx, session, "rs_f") : sql`FALSE`;
-  return {
-    inv: (col) => clientsFree ? sql`TRUE` : sql`EXISTS (SELECT 1 FROM investors rs_i WHERE rs_i.id = ${sql.raw(col)} AND ${invScope})`,
-    lead: (col) => sql`EXISTS (SELECT 1 FROM leads rs_l WHERE rs_l.id = ${sql.raw(col)} AND ${leadScope})`,
-    fam: (col) => clientsFree ? sql`TRUE` : sql`EXISTS (SELECT 1 FROM families rs_f WHERE rs_f.id = ${sql.raw(col)} AND ${famScope})`,
-    sr: await serviceRequestScopeSql(tx, session, "sr"),
-    srTable: await serviceRequestScopeSql(tx, session, "service_requests"),
-  };
-}
-
-/** Firm / team MIS — the report audience (the sidebar shows Reports to them). */
-function isReportManager(session: SessionUser) {
-  return (["reports.business", "reports.manage", "reports.team"] as const)
-    .some((c) => can(session.roles, c, session.permissions));
-}
-
-/** The marketing team — the audience of the campaign / content reports. */
-function isMarketingViewer(session: SessionUser) {
-  return (["campaign.send", "dashboard.view.marketing"] as const)
-    .some((c) => can(session.roles, c, session.permissions));
-}
+import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
+import { LIST_LIMIT, isMarketingViewer, isReportManager, openReport, reportFilterOptions, type ReportScope } from "@/lib/reports/access";
 
 /**
  * Generic report viewer. Routes /dashboard/reports/<key> through a registry
@@ -156,7 +23,10 @@ const REPORTS: Record<
   {
     title: string;
     desc: string;
-    columns: { key: string; label: string; format?: "inr" | "date" | "number" }[];
+    /** `link` makes the column open the row's record (the SQL selects its id as __client / __family / __lead / __ticket). */
+    columns: { key: string; label: string; format?: "inr" | "date" | "number"; link?: "client" | "family" | "lead" | "ticket" }[];
+    /** A chart over the rows: `x` labels each row, `series` are numeric columns. */
+    chart?: { x: string; series: string[]; type: "bar" | "line" | "area" | "pie" | "donut"; chronological?: boolean; limit?: number };
     /** Firm / team MIS (per-RM, per-employee, campaign, funnel) — managers only. */
     manager?: boolean;
     /** A campaign / content report — the marketing team may open it too. */
@@ -171,6 +41,7 @@ const REPORTS: Record<
   }
 > = {
   daily_sip_added: {
+    chart: { x: "day", series: ["amount"], type: "bar", chronological: true },
     title: "Daily SIP Added",
     desc: "New SIPs registered, by day.",
     period: "last_30",
@@ -186,6 +57,7 @@ const REPORTS: Record<
     `,
   },
   daily_lumpsum: {
+    chart: { x: "day", series: ["amount"], type: "bar", chronological: true },
     title: "Daily Lumpsum",
     desc: "Lumpsum purchases by day.",
     period: "last_30",
@@ -202,6 +74,7 @@ const REPORTS: Record<
     `,
   },
   redemption: {
+    chart: { x: "day", series: ["amount"], type: "bar", chronological: true },
     title: "Redemption Report",
     desc: "Outflows by day.",
     period: "last_30",
@@ -218,6 +91,7 @@ const REPORTS: Record<
     `,
   },
   net_sales: {
+    chart: { x: "day", series: ["gross", "redemption", "net"], type: "bar", chronological: true },
     title: "Net Sales",
     desc: "Gross inflow minus redemption, by day.",
     period: "last_30",
@@ -242,20 +116,21 @@ const REPORTS: Record<
     desc: "Rejected SIPs, latest first.",
     period: "all",
     columns: [
-      { key: "name", label: "Investor" },
+      { key: "name", label: "Investor", link: "client" },
       { key: "scheme_name", label: "Scheme" },
       { key: "amount", label: "Amount", format: "inr" },
       { key: "reason_code", label: "Reason" },
       { key: "created_at", label: "When", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name, t.scheme_name, t.amount, t.reason_code, t.created_at
+      SELECT i.id AS __client, i.name, t.scheme_name, t.amount, t.reason_code, t.created_at
       FROM transactions t LEFT JOIN investors i ON i.id = t.investor_id
       WHERE t.type = 'sip' AND t.status = 'rejected' AND ${s.inv("t.investor_id")} AND ${s.inPeriod("t.created_at")}
       ORDER BY t.created_at DESC LIMIT ${s.limit}
     `,
   },
   active_sip_book: {
+    chart: { x: "scheme_name", series: ["monthly_value"], type: "bar", limit: 12 },
     title: "Active SIP Book",
     desc: "Active SIPs by scheme.",
     columns: [
@@ -270,6 +145,7 @@ const REPORTS: Record<
     `,
   },
   rm_business: {
+    chart: { x: "rm_name", series: ["aum"], type: "bar", limit: 15 },
     manager: true,
     title: "RM-wise Business",
     desc: "AUM and SIP book per RM.",
@@ -289,29 +165,29 @@ const REPORTS: Record<
   },
   high_aum: {
     title: "High-AUM Clients",
-    desc: "Top 100 clients by AUM.",
+    desc: "Clients by AUM, largest first.",
     columns: [
-      { key: "name", label: "Investor" },
+      { key: "name", label: "Investor", link: "client" },
       { key: "segment_tag", label: "Segment" },
       { key: "aum", label: "AUM", format: "inr" },
       { key: "active_sip_amount", label: "Active SIP", format: "inr" },
       { key: "last_review_at", label: "Last review", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT name, segment_tag, aum, active_sip_amount, last_review_at
-      FROM investors WHERE status = 'active' AND deleted_at IS NULL AND ${s.inv("investors.id")} ORDER BY aum::numeric DESC LIMIT 100
+      SELECT id AS __client, name, segment_tag, aum, active_sip_amount, last_review_at
+      FROM investors WHERE status = 'active' AND deleted_at IS NULL AND ${s.inv("investors.id")} ORDER BY aum::numeric DESC NULLS LAST LIMIT ${s.limit}
     `,
   },
   dormant: {
     title: "Dormant Clients",
     desc: "No transactions in 180+ days.",
     columns: [
-      { key: "name", label: "Investor" },
+      { key: "name", label: "Investor", link: "client" },
       { key: "aum", label: "AUM", format: "inr" },
       { key: "last_transaction_at", label: "Last txn", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT name, aum, last_transaction_at FROM investors
+      SELECT id AS __client, name, aum, last_transaction_at FROM investors
       WHERE status = 'active' AND deleted_at IS NULL AND ${s.inv("investors.id")}
         AND (last_transaction_at IS NULL OR last_transaction_at < now() - make_interval(days => COALESCE((SELECT dormancy_window_days FROM tenants WHERE id = investors.tenant_id), 180)))
       ORDER BY last_transaction_at NULLS FIRST LIMIT ${s.limit}
@@ -321,13 +197,13 @@ const REPORTS: Record<
     title: "Review Pending",
     desc: "Investors with reviews overdue or upcoming.",
     columns: [
-      { key: "name", label: "Investor" },
+      { key: "name", label: "Investor", link: "client" },
       { key: "segment_tag", label: "Segment" },
       { key: "last_review_at", label: "Last review", format: "date" },
       { key: "next_review_at", label: "Next review", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT name, segment_tag, last_review_at, next_review_at FROM investors
+      SELECT id AS __client, name, segment_tag, last_review_at, next_review_at FROM investors
       WHERE status = 'active' AND deleted_at IS NULL AND next_review_at IS NOT NULL AND ${s.inv("investors.id")}
       ORDER BY next_review_at ASC LIMIT ${s.limit}
     `,
@@ -336,18 +212,19 @@ const REPORTS: Record<
     title: "Service Requests Pending",
     desc: "Open + in-progress service requests.",
     columns: [
-      { key: "ticket_no", label: "Ticket" },
+      { key: "ticket_no", label: "Ticket", link: "ticket" },
       { key: "type", label: "Type" },
       { key: "status", label: "Status" },
       { key: "sla_resolution_at", label: "SLA", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT ticket_no, type, status, sla_resolution_at
+      SELECT id AS __ticket, ticket_no, type, status, sla_resolution_at
       FROM service_requests WHERE status IN ('open', 'in_progress') AND ${s.srTable}
       ORDER BY sla_resolution_at ASC NULLS LAST LIMIT ${s.limit}
     `,
   },
   lead_conversion: {
+    chart: { x: "source", series: ["total", "converted"], type: "bar", limit: 12 },
     title: "Lead Conversion",
     desc: "Conversion funnel by source.",
     period: "all",
@@ -369,14 +246,14 @@ const REPORTS: Record<
     title: "Family-wise AUM",
     desc: "Combined AUM and member count per family group.",
     columns: [
-      { key: "family_name", label: "Family" },
+      { key: "family_name", label: "Family", link: "family" },
       { key: "members", label: "Members", format: "number" },
       { key: "aum", label: "Combined AUM", format: "inr" },
       { key: "sip", label: "Combined SIP", format: "inr" },
       { key: "primary", label: "Primary client" },
     ],
     runSql: (sql, s) => sql`
-      SELECT COALESCE(f.family_name, f.head_name) AS family_name,
+      SELECT f.id AS __family, COALESCE(f.family_name, f.head_name) AS family_name,
         COUNT(i.id)::int AS members,
         COALESCE(SUM(i.aum::numeric), 0)::numeric AS aum,
         COALESCE(SUM(i.active_sip_amount::numeric), 0)::numeric AS sip,
@@ -391,13 +268,13 @@ const REPORTS: Record<
     title: "Family-wise SIP",
     desc: "Total monthly SIP commitment by family.",
     columns: [
-      { key: "family_name", label: "Family" },
+      { key: "family_name", label: "Family", link: "family" },
       { key: "members_with_sip", label: "Members with SIP", format: "number" },
       { key: "monthly_sip", label: "Monthly SIP", format: "inr" },
       { key: "yearly_run_rate", label: "Yearly run-rate", format: "inr" },
     ],
     runSql: (sql, s) => sql`
-      SELECT COALESCE(f.family_name, f.head_name) AS family_name,
+      SELECT f.id AS __family, COALESCE(f.family_name, f.head_name) AS family_name,
         COUNT(i.id) FILTER (WHERE i.active_sip_amount::numeric > 0)::int AS members_with_sip,
         COALESCE(SUM(i.active_sip_amount::numeric), 0)::numeric AS monthly_sip,
         COALESCE(SUM(i.active_sip_amount::numeric) * 12, 0)::numeric AS yearly_run_rate
@@ -413,7 +290,7 @@ const REPORTS: Record<
     title: "Unmapped family members",
     desc: "Active investors not yet linked to any family group.",
     columns: [
-      { key: "name", label: "Investor" },
+      { key: "name", label: "Investor", link: "client" },
       { key: "pan", label: "PAN" },
       { key: "segment_tag", label: "Segment" },
       { key: "aum", label: "AUM", format: "inr" },
@@ -421,7 +298,7 @@ const REPORTS: Record<
       { key: "onboarded_at", label: "Client since", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name, i.pan, i.segment_tag, i.aum,
+      SELECT i.id AS __client, i.name, i.pan, i.segment_tag, i.aum,
         u.name AS rm_name, i.onboarded_at
       FROM investors i
       LEFT JOIN users u ON u.id = i.rm_id
@@ -433,14 +310,14 @@ const REPORTS: Record<
     title: "Family review due",
     desc: "Families with next-review date overdue or within 30 days.",
     columns: [
-      { key: "family_name", label: "Family" },
+      { key: "family_name", label: "Family", link: "family" },
       { key: "members", label: "Members", format: "number" },
       { key: "combined_aum", label: "Combined AUM", format: "inr" },
       { key: "last_review_at", label: "Last review", format: "date" },
       { key: "next_review_at", label: "Next review", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT COALESCE(f.family_name, f.head_name) AS family_name,
+      SELECT f.id AS __family, COALESCE(f.family_name, f.head_name) AS family_name,
         COUNT(i.id)::int AS members,
         COALESCE(SUM(i.aum::numeric), 0)::numeric AS combined_aum,
         f.last_review_at, f.next_review_at
@@ -455,8 +332,8 @@ const REPORTS: Record<
     title: "Next-generation prospect list",
     desc: "Family members aged 18–30 (or minors approaching majority) with no AUM yet.",
     columns: [
-      { key: "investor_name", label: "Prospect" },
-      { key: "family_name", label: "Family" },
+      { key: "investor_name", label: "Prospect", link: "client" },
+      { key: "family_name", label: "Family", link: "family" },
       { key: "family_role", label: "Relation" },
       { key: "dob", label: "DOB", format: "date" },
       { key: "age", label: "Age", format: "number" },
@@ -464,8 +341,9 @@ const REPORTS: Record<
       { key: "rm_name", label: "Family RM" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name,
+      SELECT i.id AS __client, i.name AS investor_name,
         COALESCE(f.family_name, f.head_name) AS family_name,
+        f.id AS __family,
         i.family_role,
         i.dob,
         EXTRACT(YEAR FROM age(current_date, i.dob))::int AS age,
@@ -487,6 +365,7 @@ const REPORTS: Record<
   },
   // -------------------- Module 8: Goal Planning reports --------------------
   goal_clients: {
+    chart: { x: "category", series: ["client_count"], type: "bar" },
     title: "Goal-wise clients",
     desc: "Clients with each goal category — count, total target, average target.",
     columns: [
@@ -511,7 +390,7 @@ const REPORTS: Record<
     title: "Goals behind track",
     desc: "Goals where projected corpus is short of target.",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "goal_name", label: "Goal" },
       { key: "category", label: "Category" },
       { key: "target_amount", label: "Target", format: "inr" },
@@ -522,7 +401,7 @@ const REPORTS: Record<
       { key: "target_date", label: "Target", format: "date" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, g.name AS goal_name, g.category,
+      SELECT i.id AS __client, i.name AS investor_name, g.name AS goal_name, g.category,
         g.target_amount, g.current_value,
         g.required_monthly_sip, g.existing_monthly_sip, g.gap_amount, g.target_date
       FROM goals g
@@ -535,7 +414,7 @@ const REPORTS: Record<
     title: "Goals due in next 5 years",
     desc: "Goals with target date within the next 60 months — review and rebalance candidates.",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "goal_name", label: "Goal" },
       { key: "category", label: "Category" },
       { key: "target_amount", label: "Target", format: "inr" },
@@ -545,7 +424,7 @@ const REPORTS: Record<
       { key: "status", label: "Status" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, g.name AS goal_name, g.category,
+      SELECT i.id AS __client, i.name AS investor_name, g.name AS goal_name, g.category,
         g.target_amount, g.current_value, g.gap_amount, g.target_date, g.status
       FROM goals g
       LEFT JOIN investors i ON i.id = g.investor_id
@@ -559,7 +438,7 @@ const REPORTS: Record<
     title: "Retirement planning clients",
     desc: "Clients with an active retirement goal — corpus needed vs current investment.",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "goal_name", label: "Goal" },
       { key: "target_amount", label: "Corpus target", format: "inr" },
       { key: "current_value", label: "Linked", format: "inr" },
@@ -569,7 +448,7 @@ const REPORTS: Record<
       { key: "status", label: "Status" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, g.name AS goal_name,
+      SELECT i.id AS __client, i.name AS investor_name, g.name AS goal_name,
         g.target_amount, g.current_value,
         g.required_monthly_sip, g.existing_monthly_sip, g.target_date, g.status
       FROM goals g
@@ -582,7 +461,7 @@ const REPORTS: Record<
     title: "Child education planning clients",
     desc: "Clients with an active child-education goal.",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "goal_name", label: "Goal" },
       { key: "target_amount", label: "Target", format: "inr" },
       { key: "current_value", label: "Linked", format: "inr" },
@@ -592,7 +471,7 @@ const REPORTS: Record<
       { key: "status", label: "Status" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, g.name AS goal_name,
+      SELECT i.id AS __client, i.name AS investor_name, g.name AS goal_name,
         g.target_amount, g.current_value,
         g.required_monthly_sip, g.existing_monthly_sip, g.target_date, g.status
       FROM goals g
@@ -604,6 +483,7 @@ const REPORTS: Record<
   },
   // -------------------- Module 9: MF Transaction reports --------------------
   amc_business: {
+    chart: { x: "amc", series: ["inflow", "outflow"], type: "bar", limit: 12 },
     title: "AMC-wise business",
     desc: "Inflow / outflow / net business per AMC.",
     period: "last_90",
@@ -629,6 +509,7 @@ const REPORTS: Record<
   },
   // -------------------- Module 11: SIP Rejection recovery report --------------------
   sip_recovery_monthly: {
+    chart: { x: "month", series: ["rejected_value", "recovered_value"], type: "bar", chronological: true },
     title: "Monthly SIP Rejection Recovery",
     desc: "By month — rejections raised vs. recovered, with recovery %.",
     period: "last_6m",
@@ -667,7 +548,7 @@ const REPORTS: Record<
     desc: "New SIPs registered in the period.",
     period: "month",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "scheme_name", label: "Scheme" },
       { key: "amc_name", label: "AMC" },
       { key: "amount", label: "Amount", format: "inr" },
@@ -676,7 +557,7 @@ const REPORTS: Record<
       { key: "rm_name", label: "RM" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, s.scheme_name, s.amc_name, s.amount,
+      SELECT i.id AS __client, i.name AS investor_name, s.scheme_name, s.amc_name, s.amount,
              s.frequency, s.start_date, u.name AS rm_name
       FROM sips s
       LEFT JOIN investors i ON i.id = s.investor_id
@@ -690,7 +571,7 @@ const REPORTS: Record<
     title: "SIP Expiring Soon",
     desc: "Active SIPs whose end_date is within the next 120 days — candidates for renewal or step-up.",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "scheme_name", label: "Scheme" },
       { key: "amc_name", label: "AMC" },
       { key: "amount", label: "Amount", format: "inr" },
@@ -699,7 +580,7 @@ const REPORTS: Record<
       { key: "rm_name", label: "RM" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, s.scheme_name, s.amc_name, s.amount,
+      SELECT i.id AS __client, i.name AS investor_name, s.scheme_name, s.amc_name, s.amount,
              s.end_date,
              (s.end_date - current_date)::int AS days_left,
              u.name AS rm_name
@@ -715,7 +596,7 @@ const REPORTS: Record<
     title: "SIP Top-Up Opportunity",
     desc: "HNI / Affluent investors with active SIPs unchanged for 12+ months — top-up candidates.",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "segment_tag", label: "Segment" },
       { key: "current_monthly_sip", label: "Current SIP", format: "inr" },
       { key: "aum", label: "AUM", format: "inr" },
@@ -723,7 +604,7 @@ const REPORTS: Record<
       { key: "rm_name", label: "RM" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, i.segment_tag,
+      SELECT i.id AS __client, i.name AS investor_name, i.segment_tag,
              i.active_sip_amount AS current_monthly_sip, i.aum,
              EXTRACT(MONTH FROM age(now(), MAX(s.created_at)))::int
                + 12 * EXTRACT(YEAR FROM age(now(), MAX(s.created_at)))::int AS months_since_change,
@@ -770,6 +651,7 @@ const REPORTS: Record<
     `,
   },
   scheme_category_business: {
+    chart: { x: "category", series: ["inflow", "outflow"], type: "bar" },
     title: "Scheme category-wise business",
     desc: "Equity / Debt / Hybrid / etc. — inflow + outflow + net.",
     period: "last_90",
@@ -800,8 +682,8 @@ const REPORTS: Record<
     title: "Open complaints",
     desc: "Complaints currently open, in-progress, or escalated — with age in days and SLA status.",
     columns: [
-      { key: "ticket_no", label: "Complaint ID" },
-      { key: "investor_name", label: "Client" },
+      { key: "ticket_no", label: "Complaint ID", link: "ticket" },
+      { key: "investor_name", label: "Client", link: "client" },
       { key: "sebi_category", label: "Category" },
       { key: "subject", label: "Subject" },
       { key: "priority", label: "Priority" },
@@ -812,7 +694,7 @@ const REPORTS: Record<
       { key: "breached", label: "Breached?" },
     ],
     runSql: (sql, s) => sql`
-      SELECT sr.ticket_no,
+      SELECT sr.id AS __ticket, i.id AS __client, sr.ticket_no,
         i.name AS investor_name,
         COALESCE(sr.sebi_category, 'Other') AS sebi_category,
         sr.subject,
@@ -836,8 +718,8 @@ const REPORTS: Record<
     desc: "Complaints resolved or closed in the period — TAT + resolution notes.",
     period: "last_90",
     columns: [
-      { key: "ticket_no", label: "Complaint ID" },
-      { key: "investor_name", label: "Client" },
+      { key: "ticket_no", label: "Complaint ID", link: "ticket" },
+      { key: "investor_name", label: "Client", link: "client" },
       { key: "sebi_category", label: "Category" },
       { key: "subject", label: "Subject" },
       { key: "assignee_name", label: "Assigned to" },
@@ -847,7 +729,7 @@ const REPORTS: Record<
       { key: "resolution_notes", label: "Resolution notes" },
     ],
     runSql: (sql, s) => sql`
-      SELECT sr.ticket_no,
+      SELECT sr.id AS __ticket, i.id AS __client, sr.ticket_no,
         i.name AS investor_name,
         COALESCE(sr.sebi_category, 'Other') AS sebi_category,
         sr.subject,
@@ -871,6 +753,7 @@ const REPORTS: Record<
     `,
   },
   complaint_tat: {
+    chart: { x: "month", series: ["total_resolved", "breached"], type: "bar", chronological: true },
     title: "Complaint TAT report",
     desc: "Monthly resolution metrics — average TAT, SEBI 21-day compliance %, breach count.",
     period: "last_12m",
@@ -980,6 +863,7 @@ const REPORTS: Record<
     `,
   },
   marketing_calendar: {
+    chart: { x: "month", series: ["leads", "converted"], type: "bar", chronological: true },
     manager: true,
     marketing: true,
     title: "Monthly marketing calendar",
@@ -1047,6 +931,7 @@ const REPORTS: Record<
     `,
   },
   complaint_category: {
+    chart: { x: "category", series: ["total"], type: "bar" },
     title: "Complaint category report",
     desc: "Volume + resolution metrics by SEBI complaint category — drives the FY-end SEBI inspection report.",
     period: "all",
@@ -1207,6 +1092,7 @@ const REPORTS: Record<
   },
 
   blueprint_drop_off: {
+    chart: { x: "stage_name", series: ["entered", "exited"], type: "bar" },
     manager: true,
     title: "Lead drop-off analysis",
     desc:
@@ -1253,7 +1139,7 @@ const REPORTS: Record<
     title: "SLA-overdue leads",
     desc: "Lead-blueprint instances that have breached the current stage's SLA. Owner + RM should action these today.",
     columns: [
-      { key: "name", label: "Lead" },
+      { key: "name", label: "Lead", link: "lead" },
       { key: "stage_name", label: "Stage" },
       { key: "owner_role", label: "Owner role" },
       { key: "rm_name", label: "RM" },
@@ -1263,6 +1149,7 @@ const REPORTS: Record<
     ],
     runSql: (sql, s) => sql`
       SELECT
+        l.id AS __lead,
         l.name,
         bs.stage_name,
         bs.owner_role,
@@ -1330,6 +1217,7 @@ const REPORTS: Record<
   },
 
   blueprint_lost_reasons: {
+    chart: { x: "reason", series: ["leads"], type: "donut", limit: 8 },
     manager: true,
     title: "Lead loss reasons",
     desc:
@@ -1420,6 +1308,7 @@ const REPORTS: Record<
   // ───────────────────────────────────────────────────────────────────────
 
   aum_movement: {
+    chart: { x: "month", series: ["inflow", "outflow", "net"], type: "bar", chronological: true },
     title: "AUM Movement",
     desc: "Monthly gross inflow, redemption outflow, and net business.",
     period: "last_12m",
@@ -1447,7 +1336,7 @@ const REPORTS: Record<
     desc: "SIPs stopped or rejected in the period — recovery candidates.",
     period: "month",
     columns: [
-      { key: "investor_name", label: "Investor" },
+      { key: "investor_name", label: "Investor", link: "client" },
       { key: "scheme_name", label: "Scheme" },
       { key: "amc_name", label: "AMC" },
       { key: "amount", label: "Amount", format: "inr" },
@@ -1456,7 +1345,7 @@ const REPORTS: Record<
       { key: "rm_name", label: "RM" },
     ],
     runSql: (sql, s) => sql`
-      SELECT i.name AS investor_name, s.scheme_name, s.amc_name, s.amount, s.status,
+      SELECT i.id AS __client, i.name AS investor_name, s.scheme_name, s.amc_name, s.amount, s.status,
         s.updated_at, u.name AS rm_name
       FROM sips s
       LEFT JOIN investors i ON i.id = s.investor_id
@@ -1468,6 +1357,7 @@ const REPORTS: Record<
   },
 
   branch_business: {
+    chart: { x: "branch_name", series: ["aum"], type: "bar" },
     manager: true,
     title: "Branch-wise Business",
     desc: "Clients, AUM and SIP book per branch.",
@@ -1519,6 +1409,7 @@ const REPORTS: Record<
   },
 
   segmentation: {
+    chart: { x: "segment", series: ["aum"], type: "donut" },
     title: "Client Segmentation",
     desc: "Client count, AUM and SIP book by segment (HNI / Affluent / Retail / …).",
     columns: [
@@ -1545,8 +1436,14 @@ const REPORTS: Record<
 export const dynamic = "force-dynamic";
 
 type SP = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
-const UUID = /^[0-9a-f-]{36}$/i;
+
+/** Where a linked column opens: the row field holding the id → the record page. */
+const LINKS = {
+  client: { base: "/dashboard/investors/", idKey: "__client" },
+  family: { base: "/dashboard/families/", idKey: "__family" },
+  lead: { base: "/dashboard/leads/", idKey: "__lead" },
+  ticket: { base: "/dashboard/service-requests/", idKey: "__ticket" },
+} as const;
 
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<SP> }) {
   const { key } = await params;
@@ -1555,46 +1452,25 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (!report) notFound();
 
   const session = await requireSession();
-  const period = resolveReportPeriod(one(sp.period), { from: one(sp.from), to: one(sp.to), fallback: report.period ?? "all" });
-  const rmParam = one(sp.rm);
-  const branchParam = one(sp.branch);
-  const filters: ReportFilters = {
-    period,
-    rmId: rmParam && UUID.test(rmParam) ? rmParam : null,
-    branchId: branchParam && UUID.test(branchParam) ? branchParam : null,
-  };
-  const uses: FilterUse = { period: false, people: false };
-
   const result = await withTenant(session.tenantId, async (tx) => {
-    const wallOn = await dataWallApplies(tx, session);
+    const ctx = await openReport(tx, session, sp, report.period ?? "all");
     // Under the data wall, per-RM / per-employee / campaign MIS is for the
     // report audience only (marketing for the campaign / content reports);
     // everyone else 404s rather than learning the report exists. Without the
     // wall every report opens, as before.
-    if (wallOn && report.manager && !isReportManager(session) && !(report.marketing && isMarketingViewer(session))) {
+    if (ctx.wallOn && report.manager && !isReportManager(session) && !(report.marketing && isMarketingViewer(session))) {
       return null;
     }
-    const scope = withReportFilters(await buildReportScope(tx, session, wallOn), filters, uses);
-    const r = await tx.execute(report.runSql(sql, scope));
-    // The RM / Branch pickers: for whoever sees more than their own book. The
-    // filter only narrows, so the lists are simply the firm's people and branches.
-    const offerPeople = uses.people && (!wallOn || isReportManager(session));
-    const [people, branchRows] = offerPeople
-      ? await Promise.all([
-          tx.execute(sql`SELECT id, name FROM users WHERE status = 'active' ORDER BY name`),
-          tx.execute(sql`SELECT id, name FROM branches ORDER BY name`),
-        ])
-      : [{ rows: [] }, { rows: [] }];
-    return {
-      rows: r.rows as any[],
-      offerPeople,
-      people: (people.rows as any[]).map((u) => ({ value: String(u.id), label: String(u.name) })),
-      branches: (branchRows.rows as any[]).map((b) => ({ value: String(b.id), label: String(b.name) })),
-    };
+    const r = await tx.execute(report.runSql(sql, ctx.scope));
+    const options = await reportFilterOptions(tx, session, ctx);
+    return { rows: r.rows as Record<string, unknown>[], ctx, ...options };
   });
   if (!result) notFound();
-  const { rows } = result;
+  const { rows, ctx } = result;
+  const { period } = ctx.filters;
   const capped = rows.length >= LIST_LIMIT;
+  const plainRows = JSON.parse(JSON.stringify(rows)) as Record<string, unknown>[];
+  const columns: ReportColumn[] = report.columns.map((c) => ({ key: c.key, label: c.label, format: c.format, link: c.link ? LINKS[c.link] : undefined }));
 
   return (
     <div className="space-y-6 max-w-7xl">
@@ -1605,19 +1481,19 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       <PageHeaderCard title={<><BarChart3 className="size-5" /> {report.title}</>} actions={<><div className="flex items-center gap-3 flex-wrap">
           <span className="text-xs text-muted-foreground">{capped ? `First ${LIST_LIMIT.toLocaleString("en-IN")} rows` : `${rows.length} rows`}</span>
           <ReportExportButtons
-            rows={JSON.parse(JSON.stringify(rows))}
+            rows={plainRows}
             columns={report.columns.map((c) => ({ key: c.key, label: c.label }))}
             filename={key}
           />
         </div></>} />
 
-      {(uses.period || result.offerPeople) && (
+      {(ctx.uses.period || result.offerPeople) && (
         <StandardReportFilterBar
           reportKey={key}
           reportTitle={report.title}
-          period={uses.period ? { key: period.key, from: period.from, to: period.to, label: period.label, defaultKey: report.period ?? "all" } : null}
-          rm={result.offerPeople ? filters.rmId : undefined}
-          branch={result.offerPeople ? filters.branchId : undefined}
+          period={ctx.uses.period ? { key: period.key, from: period.from, to: period.to, label: period.label, defaultKey: report.period ?? "all" } : null}
+          rm={result.offerPeople ? ctx.filters.rmId : undefined}
+          branch={result.offerPeople ? ctx.filters.branchId : undefined}
           people={result.people}
           branches={result.branches}
         />
@@ -1629,49 +1505,21 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         </p>
       )}
 
+      {report.chart && (
+        <ReportRowsChart
+          rows={plainRows}
+          x={report.chart.x}
+          xFormat={report.columns.find((c) => c.key === report.chart!.x)?.format}
+          series={report.chart.series.map((k) => ({ key: k, label: report.columns.find((c) => c.key === k)?.label ?? k }))}
+          type={report.chart.type}
+          chronological={report.chart.chronological}
+          limit={report.chart.limit}
+        />
+      )}
+
       <div className="border rounded-lg bg-card">
-        {rows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">No data for this report.</div>
-        ) : (
-          <div className="max-h-[65vh] overflow-auto scrollbar-none rounded-lg">
-            <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground border-b sticky top-0 z-10 bg-card">
-              <tr>
-                {report.columns.map((c) => (
-                  <th key={c.key} className={`px-4 py-2 font-medium ${c.format === "inr" || c.format === "number" ? "text-right" : "text-left"}`}>
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i} className="border-b last:border-0 hover:bg-accent/40">
-                  {report.columns.map((c) => (
-                    <td
-                      key={c.key}
-                      className={`px-4 py-2 ${
-                        c.format === "inr" || c.format === "number" ? "text-right tabular-nums" : "text-left"
-                      }`}
-                    >
-                      {formatCell(r[c.key], c.format)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-            </table>
-          </div>
-        )}
+        <ReportTable columns={columns} rows={plainRows} />
       </div>
     </div>
   );
-}
-
-function formatCell(v: any, fmt?: "inr" | "date" | "number"): string {
-  if (v === null || v === undefined) return "—";
-  if (fmt === "inr") return formatINR(Number(v));
-  if (fmt === "date") return formatDate(v as any);
-  if (fmt === "number") return Number(v).toLocaleString("en-IN");
-  return String(v);
 }

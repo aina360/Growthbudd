@@ -6,9 +6,11 @@
  * Back-Office classification). Branch attribution via the assignee's branch.
  */
 
-import { asc, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { branches } from "@/db/schema";
+import { monthBounds } from "@/lib/reports/board/periods";
+import { tsInIndiaDays } from "@/lib/reports/board/sql";
 
 type ParticularDef = { key: string; label: string };
 export const BO_PARTICULARS: ParticularDef[] = [
@@ -38,15 +40,9 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 
-function periodRange(period: string): { start: string; end: string } {
-  const [y, m] = period.split("-").map(Number);
-  const start = `${y}-${String(m).padStart(2, "0")}-01`;
-  const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-  return { start, end };
-}
-
 export async function loadBackOfficeWork(tx: Tx, branchId: string, period: string): Promise<BackOfficeWorkReport> {
-  const { start, end } = periodRange(period);
+  const { start, end } = monthBounds(period);
+  const createdInMonth = tsInIndiaDays(sql.raw("t.created_at"), start, end);
   const [branch] = await tx.select({ id: branches.id, name: branches.name }).from(branches).where(sql`id = ${branchId}`);
   const branchName = branch?.name ?? "Branch";
 
@@ -60,7 +56,7 @@ export async function loadBackOfficeWork(tx: Tx, branchId: string, period: strin
       JOIN users u ON u.id = t.assignee_id
      WHERE t.meta->>'boParticular' IS NOT NULL
        AND u.branch_id = ${branchId}
-       AND t.created_at >= ${start} AND t.created_at < ${end}
+       AND ${createdInMonth}
      GROUP BY t.meta->>'boParticular', COALESCE(t.meta->>'boChannel','offline')
   `);
 

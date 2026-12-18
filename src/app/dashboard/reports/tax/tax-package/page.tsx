@@ -2,37 +2,49 @@
  * Tax Package — one PDF per client for the FY: realised capital gains (FIFO
  * working), IDCW received, and the unrealised position as of today, on the
  * firm's letterhead. The list shows every client with a taxable event in the
- * year so the MFD can work down it in January.
+ * year so the MFD can work down it in January; the list itself exports to
+ * Excel / CSV.
+ *
+ * Who it covers: period-pages/tax-access.ts (firm or own book, then RM /
+ * Branch narrowing).
  */
 
 import Link from "next/link";
 import { Users, FileText, Receipt, IndianRupee } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { requireAny, can } from "@/lib/auth/rbac";
+import { requireAny } from "@/lib/auth/rbac";
 import { formatINR } from "@/lib/utils";
 import { loadFirmTxGroups, realisedByClient, loadDividendsByClient, fyChoices, parseFy, fyLabel } from "@/lib/tax/firm-gains";
 import { TaxReportShell, Stat, signedINR } from "@/components/reports/TaxReportShell";
 import { DownloadButton, OpenDocButton } from "@/components/common/SecureLinkButtons";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { EmptyState } from "@/components/common/EmptyState";
+import { openTaxReport } from "@/components/reports/period-pages/tax-access";
 
 export const dynamic = "force-dynamic";
+
+const EXPORT_COLS = [
+  { key: "name", label: "Client" },
+  { key: "pan", label: "PAN" },
+  { key: "stcg", label: "STCG" },
+  { key: "ltcg", label: "LTCG" },
+  { key: "ltcgTaxable", label: "LTCG taxable" },
+  { key: "idcw", label: "IDCW" },
+];
 
 export default async function TaxPackagePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
   requireAny(session.roles, ["reports.business", "reports.team", "investor.view.all", "investor.view.assigned"], session.permissions);
-  const seesAll =
-    can(session.roles, "investor.view.all", session.permissions) ||
-    can(session.roles, "reports.business", session.permissions) ||
-    can(session.roles, "reports.team", session.permissions);
   const sp = await searchParams;
   const fy = parseFy(sp.fy);
   const fys = fyChoices();
 
-  const rows = await withTenant(session.tenantId, async (tx) => {
-    const rmId = seesAll ? undefined : session.userId;
+  const { rows, access } = await withTenant(session.tenantId, async (tx) => {
+    const access = await openTaxReport(tx, session, sp);
     const [groups, dividends] = await Promise.all([
-      loadFirmTxGroups(tx, { tenantId: session.tenantId, rmId }),
-      loadDividendsByClient(tx, { tenantId: session.tenantId, fy, rmId }),
+      loadFirmTxGroups(tx, { tenantId: session.tenantId, ...access.load }),
+      loadDividendsByClient(tx, { tenantId: session.tenantId, fy, ...access.load }),
     ]);
     const realised = realisedByClient(groups, fy);
     // Union of clients with a taxable event: a redemption OR any IDCW in the FY.
@@ -43,18 +55,23 @@ export default async function TaxPackagePage({ searchParams }: { searchParams: P
       e.idcw = d.total;
       byId.set(d.investorId, e);
     }
-    return [...byId.values()].sort((a, b) => (b.ltcgTaxable + Math.max(0, b.stcg) + b.idcw) - (a.ltcgTaxable + Math.max(0, a.stcg) + a.idcw));
+    const rows = [...byId.values()].sort((a, b) => (b.ltcgTaxable + Math.max(0, b.stcg) + b.idcw) - (a.ltcgTaxable + Math.max(0, a.stcg) + a.idcw));
+    return { rows, access };
   });
+  const seesAll = access.seesAll;
 
   const t = rows.reduce((a, r) => ({ taxable: a.taxable + r.ltcgTaxable + Math.max(0, r.stcg), idcw: a.idcw + r.idcw }), { taxable: 0, idcw: 0 });
+  const exportRows = rows.map((r) => ({ ...r, pan: r.pan ?? "" }));
 
   return (
     <TaxReportShell
       active="package"
       fy={fy}
       fys={fys}
+      access={access}
       title={`Tax package — ${fyLabel(fy)}`}
       subtitle="One PDF per client on your letterhead: realised gains (FIFO working), IDCW received, and today's unrealised position."
+      right={rows.length > 0 && <ReportExportButtons rows={exportRows} columns={EXPORT_COLS} filename={`tax-package-list-${fy}`} />}
     >
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <Stat icon={Users} label="Clients with a taxable event" value={String(rows.length)} />
@@ -64,9 +81,10 @@ export default async function TaxPackagePage({ searchParams }: { searchParams: P
 
       <div className="card-surface overflow-hidden">
         {rows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">
-            No client has a redemption or IDCW in {fyLabel(fy)}{seesAll ? "" : " in your book"} — nothing to package.
-          </div>
+          <EmptyState
+            title={`No client has a redemption or IDCW in ${fyLabel(fy)}${seesAll ? "" : " in your book"}`}
+            description="Nothing to package."
+          />
         ) : (
           <div className="table-scroll">
             <table className="w-full text-sm">
@@ -86,9 +104,9 @@ export default async function TaxPackagePage({ searchParams }: { searchParams: P
                   <tr key={r.investorId} className="border-b last:border-0 hover:bg-secondary/30">
                     <td className="py-2.5 px-4 font-medium"><Link href={`/dashboard/investors/${r.investorId}`} className="hover:underline">{r.name}</Link></td>
                     <td className="py-2.5 px-3 font-mono text-xs text-muted-foreground">{r.pan ?? "—"}</td>
-                    <td className={`py-2.5 px-3 text-right tabular-nums ${r.stcg < 0 ? "text-rose-700" : ""}`}>{r.stcg ? signedINR(r.stcg, formatINR) : "—"}</td>
-                    <td className={`py-2.5 px-3 text-right tabular-nums ${r.ltcg < 0 ? "text-rose-700" : ""}`}>{r.ltcg ? signedINR(r.ltcg, formatINR) : "—"}</td>
-                    <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${r.ltcgTaxable > 0 ? "text-rose-700" : "text-emerald-700"}`}>{r.ltcgTaxable > 0 ? formatINR(r.ltcgTaxable) : "Nil"}</td>
+                    <td className={`py-2.5 px-3 text-right tabular-nums ${r.stcg < 0 ? "text-destructive" : ""}`}>{r.stcg ? signedINR(r.stcg, formatINR) : "—"}</td>
+                    <td className={`py-2.5 px-3 text-right tabular-nums ${r.ltcg < 0 ? "text-destructive" : ""}`}>{r.ltcg ? signedINR(r.ltcg, formatINR) : "—"}</td>
+                    <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${r.ltcgTaxable > 0 ? "text-destructive" : "text-success"}`}>{r.ltcgTaxable > 0 ? formatINR(r.ltcgTaxable) : "Nil"}</td>
                     <td className="py-2.5 px-3 text-right tabular-nums">{r.idcw ? formatINR(r.idcw) : "—"}</td>
                     <td className="py-2.5 px-4 text-right whitespace-nowrap">
                       <span className="inline-flex items-center gap-1">

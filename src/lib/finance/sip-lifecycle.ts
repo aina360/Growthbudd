@@ -20,7 +20,7 @@
  * (end - start) / frequency would say it had.
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 
 /** Installments per year, by SIP frequency. Mirrors PERIODS_PER_YEAR in
@@ -67,13 +67,27 @@ const num = (v: unknown): number => {
  * expire, so a "pending" count would be fiction. They are excluded from the
  * worklist entirely for the same reason.
  */
-export async function loadSipExpiry(tx: Tx, withinDays = 90): Promise<SipExpiryRow[]> {
+/** Today in India — the expiry edges are India dates whatever the server's zone. */
+const TODAY_IST = sql.raw(`(now() AT TIME ZONE 'Asia/Kolkata')::date`);
+
+/** The worklist window: ended up to 30 days ago (still marked active) through `withinDays` ahead. */
+function expiryWindow(withinDays: number) {
+  const days = Math.max(1, Math.min(withinDays, 730));
+  return sql`s.end_date >= ${TODAY_IST} - 30 AND s.end_date <= ${TODAY_IST} + ${sql.raw(String(days))}`;
+}
+
+/** Optional narrowing for the expiry loaders. `scope` is a condition on `s.investor_id`
+ *  (the viewer's client access — RLS on sips isolates only the firm). */
+export type SipExpiryOptions = { scope?: SQL; limit?: number };
+
+export async function loadSipExpiry(tx: Tx, withinDays = 90, opts: SipExpiryOptions = {}): Promise<SipExpiryRow[]> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 500, 5000));
   const rows = (await tx.execute(sql`
     SELECT s.id, s.investor_id, i.name AS investor_name, i.pan,
            s.folio_number, s.scheme_name, s.amc_name, s.amount::numeric AS amount,
            COALESCE(s.frequency, 'monthly') AS frequency,
            s.start_date, s.end_date, s.status,
-           (s.end_date - current_date)::int AS days_to_expiry,
+           (s.end_date - ${TODAY_IST})::int AS days_to_expiry,
            u.name AS rm_name,
            -- Term length in installments, from the SIP's own dates + frequency.
            CASE WHEN s.start_date IS NOT NULL AND s.end_date IS NOT NULL
@@ -105,10 +119,10 @@ export async function loadSipExpiry(tx: Tx, withinDays = 90): Promise<SipExpiryR
       LEFT JOIN users u ON u.id = s.rm_id
      WHERE s.status = 'active'
        AND s.end_date IS NOT NULL
-       AND s.end_date >= current_date - interval '30 days'
-       AND s.end_date <= current_date + ${sql.raw(String(Math.max(1, Math.min(withinDays, 730))))} * interval '1 day'
-     ORDER BY s.end_date ASC
-     LIMIT 500
+       AND ${expiryWindow(withinDays)}
+       ${opts.scope ? sql`AND ${opts.scope}` : sql``}
+     ORDER BY s.end_date ASC, s.id
+     LIMIT ${sql.raw(String(limit))}
   `)).rows as any[];
 
   return rows.map((r) => {
@@ -310,18 +324,29 @@ export type SipExpirySummary = {
   amount30: number;
   amount90: number;
   overdue: number;
+  /** Rows in the worklist window (`withinDays`) — the true count, not the capped list length. */
+  inWindow: number;
+  amountInWindow: number;
 };
 
-export async function loadSipExpirySummary(tx: Tx): Promise<SipExpirySummary> {
+/**
+ * Counts over the same rows the worklist reads: active SIPs with an end date
+ * whose client is live, narrowed by `scope` (a condition on `s.investor_id`).
+ */
+export async function loadSipExpirySummary(tx: Tx, opts: { scope?: SQL; withinDays?: number } = {}): Promise<SipExpirySummary> {
   const r = (await tx.execute(sql`
     SELECT
-      count(*) FILTER (WHERE end_date BETWEEN current_date AND current_date + 30)::int   AS expiring30,
-      count(*) FILTER (WHERE end_date BETWEEN current_date AND current_date + 90)::int   AS expiring90,
-      COALESCE(SUM(amount::numeric) FILTER (WHERE end_date BETWEEN current_date AND current_date + 30), 0) AS amount30,
-      COALESCE(SUM(amount::numeric) FILTER (WHERE end_date BETWEEN current_date AND current_date + 90), 0) AS amount90,
-      count(*) FILTER (WHERE end_date < current_date)::int                                AS overdue
-      FROM sips
-     WHERE status = 'active' AND end_date IS NOT NULL
+      count(*) FILTER (WHERE s.end_date BETWEEN ${TODAY_IST} AND ${TODAY_IST} + 30)::int   AS expiring30,
+      count(*) FILTER (WHERE s.end_date BETWEEN ${TODAY_IST} AND ${TODAY_IST} + 90)::int   AS expiring90,
+      COALESCE(SUM(s.amount::numeric) FILTER (WHERE s.end_date BETWEEN ${TODAY_IST} AND ${TODAY_IST} + 30), 0) AS amount30,
+      COALESCE(SUM(s.amount::numeric) FILTER (WHERE s.end_date BETWEEN ${TODAY_IST} AND ${TODAY_IST} + 90), 0) AS amount90,
+      count(*) FILTER (WHERE s.end_date < ${TODAY_IST})::int                                AS overdue,
+      count(*) FILTER (WHERE ${expiryWindow(opts.withinDays ?? 90)})::int                    AS in_window,
+      COALESCE(SUM(s.amount::numeric) FILTER (WHERE ${expiryWindow(opts.withinDays ?? 90)}), 0) AS amount_in_window
+      FROM sips s
+      JOIN investors i ON i.id = s.investor_id AND i.deleted_at IS NULL
+     WHERE s.status = 'active' AND s.end_date IS NOT NULL
+       ${opts.scope ? sql`AND ${opts.scope}` : sql``}
   `)).rows[0] as any;
   return {
     expiring30: num(r?.expiring30),
@@ -329,5 +354,7 @@ export async function loadSipExpirySummary(tx: Tx): Promise<SipExpirySummary> {
     amount30: num(r?.amount30),
     amount90: num(r?.amount90),
     overdue: num(r?.overdue),
+    inWindow: num(r?.in_window),
+    amountInWindow: num(r?.amount_in_window),
   };
 }

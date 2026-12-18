@@ -49,16 +49,18 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const holdingDays = (buy: string, sell: string) => Math.floor((Date.parse(sell) - Date.parse(buy)) / 86_400_000);
 
 /**
- * Every settled transaction for the firm (or one RM's book / one client),
+ * Every settled transaction for the firm (or one RM's book / one branch's
+ * clients / one client),
  * grouped per investor in FIFO order. Dormant and inactive clients are
  * INCLUDED — a client who redeemed everything last year still owes tax on it;
  * only deleted / merged-away records are excluded.
  */
 export async function loadFirmTxGroups(
   tx: Tx,
-  opts: { tenantId: string; rmId?: string; investorId?: string }
+  opts: { tenantId: string; rmId?: string; investorId?: string; branchId?: string }
 ): Promise<Map<string, TxGroup>> {
   const rmScope = opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``;
+  const branchScope = opts.branchId ? sql` AND i.branch_id = ${opts.branchId}::uuid` : sql``;
   const invScope = opts.investorId ? sql` AND i.id = ${opts.investorId}::uuid` : sql``;
   const res = await tx.execute(sql`
     SELECT t.investor_id, i.name AS investor_name, i.pan, i.rm_id,
@@ -67,7 +69,7 @@ export async function loadFirmTxGroups(
       FROM transactions t
       JOIN investors i ON i.id = t.investor_id
                       AND i.tenant_id = ${opts.tenantId}::uuid
-                      AND i.deleted_at IS NULL AND i.merged_into_id IS NULL${rmScope}${invScope}
+                      AND i.deleted_at IS NULL AND i.merged_into_id IS NULL${rmScope}${branchScope}${invScope}
      WHERE t.tenant_id = ${opts.tenantId}::uuid
        AND t.status IN ('processed', 'successful') AND t.order_date IS NOT NULL
      ORDER BY t.investor_id, t.order_date ASC, t.id ASC
@@ -216,10 +218,11 @@ export type DividendClientRow = ClientRef & { payout: number; reinvest: number; 
 
 export async function loadDividendsByClient(
   tx: Tx,
-  opts: { tenantId: string; fy: number; rmId?: string }
+  opts: { tenantId: string; fy: number; rmId?: string; branchId?: string }
 ): Promise<DividendClientRow[]> {
   const { start, end } = fyRange(opts.fy);
   const rmScope = opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``;
+  const branchScope = opts.branchId ? sql` AND i.branch_id = ${opts.branchId}::uuid` : sql``;
   const res = await tx.execute(sql`
     SELECT i.id AS investor_id, i.name, i.pan, i.rm_id,
            COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'dividend_payout'), 0)::float8   AS payout,
@@ -227,7 +230,7 @@ export async function loadDividendsByClient(
            COUNT(*)::int AS entries
       FROM transactions t
       JOIN investors i ON i.id = t.investor_id AND i.tenant_id = ${opts.tenantId}::uuid
-                      AND i.deleted_at IS NULL AND i.merged_into_id IS NULL${rmScope}
+                      AND i.deleted_at IS NULL AND i.merged_into_id IS NULL${rmScope}${branchScope}
      WHERE t.tenant_id = ${opts.tenantId}::uuid
        AND t.type IN ('dividend_payout', 'dividend_reinvest')
        AND t.status IN ('processed', 'successful')

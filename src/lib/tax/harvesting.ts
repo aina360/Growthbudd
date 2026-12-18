@@ -20,7 +20,7 @@
  * Pure aggregation over a single SQL sweep — pass the tx from withTenant.
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { fifoOpenLots, currentFyStartYear, type TxRow } from "@/lib/tax/realized-gains";
 
@@ -80,10 +80,18 @@ export type LossRow = {
 
 export type HarvestScan = { gains: HarvestRow[]; losses: LossRow[]; fyStartYear: number };
 
-export async function scanTaxHarvest(tx: Tx, opts: { limit?: number; rmId?: string } = {}): Promise<HarvestScan> {
+export async function scanTaxHarvest(
+  tx: Tx,
+  opts: {
+    limit?: number;
+    rmId?: string;
+    /** A condition on the client alias `i` — the viewer's client scope (report pages). */
+    where?: SQL;
+  } = {}
+): Promise<HarvestScan> {
   // RM scope: a non-manager viewing their own book passes rmId; managers omit it
   // and sweep the whole firm.
-  const rmScope = opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``;
+  const rmScope = sql`${opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``}${opts.where ? sql` AND ${opts.where}` : sql``}`;
   // One sweep of every transaction for active investors, ordered so we can FIFO
   // per (investor, scheme). Redeemed lots fall out of FIFO automatically.
   const res = await tx.execute(sql`
