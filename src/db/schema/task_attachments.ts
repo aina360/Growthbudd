@@ -18,6 +18,8 @@ export const taskAttachments = pgTable(
     contentType: text("content_type"),
     sizeBytes: bigint("size_bytes", { mode: "number" }),
     storageKey: text("storage_key").notNull(),
+    /** The sub-task (an item id of tasks.meta.checklist) the file was attached to; null = the task itself. */
+    subTaskId: text("sub_task_id"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

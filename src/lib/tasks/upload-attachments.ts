@@ -14,7 +14,8 @@ export const TASK_ATTACHMENTS_FLAG = "taskAttachmentsMulti";
 
 export type UploadResult = { uploaded: Array<{ file: File; attachment: unknown }>; failed: Array<{ file: File; error: string }> };
 
-export async function uploadTaskFiles(taskId: string, files: File[], concurrency = 3): Promise<UploadResult> {
+/** `subTaskId` puts every file on that sub-task of the task (task_attachments.sub_task_id). */
+export async function uploadTaskFiles(taskId: string, files: File[], concurrency = 3, subTaskId?: string): Promise<UploadResult> {
   const out: UploadResult = { uploaded: [], failed: [] };
   let next = 0;
   async function worker() {
@@ -27,6 +28,7 @@ export async function uploadTaskFiles(taskId: string, files: File[], concurrency
       try {
         const fd = new FormData();
         fd.append("file", file);
+        if (subTaskId) fd.append("subTaskId", subTaskId);
         const res = await fetch(`/api/tasks/${taskId}/attachments`, { method: "POST", body: fd });
         const j = await res.json().catch(() => ({}));
         if (!res.ok) out.failed.push({ file, error: typeof j?.error === "string" ? j.error : `upload failed (${res.status})` });
