@@ -52,7 +52,7 @@ export function useCategoryAuto(): boolean {
     if (!autoCached) {
       autoCached = fetch("/api/client-categories/rule")
         .then((r) => (r.ok ? r.json() : {}))
-        .then((j) => j?.rule?.enabled === true)
+        .then((j: { rule?: { enabled?: boolean } }) => j?.rule?.enabled === true)
         .catch(() => {
           autoCached = null;
           return false;

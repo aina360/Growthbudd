@@ -134,7 +134,7 @@ export default async function CategoryChangesPage({ searchParams }: { searchPara
       </div>
 
       {pairs.length === 0 ? (
-        <EmptyState title="No category changes in this period" />
+        <EmptyState title="No category changes in this period" description="Try a longer period." />
       ) : (
         <div className="grid gap-4 lg:grid-cols-5">
           <div className="card-surface overflow-x-auto lg:col-span-2">
