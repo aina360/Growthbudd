@@ -8,6 +8,26 @@ import { isLegacyBody, renderLegacyPreviewHtml } from "@/lib/email-designer/lega
 
 export const dynamic = "force-dynamic";
 
+/**
+ * The same branding and sample values as POST, for the editor canvas, which
+ * draws the email in the browser so every keystroke shows at once.
+ */
+export async function GET() {
+  try {
+    const session = await requireSession();
+    requireAny(
+      session.roles,
+      ["template.view", "template.edit", "communication.send", "workflow.edit"],
+      session.permissions
+    );
+    const ctx = await loadPreviewContext(session.tenantId, session.userId);
+    return NextResponse.json({ tenant: ctx.tenant, variables: ctx.variables });
+  } catch (err: any) {
+    const status = typeof err?.status === "number" ? err.status : 500;
+    return NextResponse.json({ error: err?.message ?? "preview context failed" }, { status });
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();

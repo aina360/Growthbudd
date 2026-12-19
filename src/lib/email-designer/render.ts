@@ -41,6 +41,15 @@ export interface RenderContext {
   /** Designer-only: wrap each block in `<div id="eb-<blockId>">` so the live
    *  preview can scroll the edited block into view. Never set on a real send. */
   previewMarkers?: boolean;
+  /**
+   * Designer CANVAS only (implies previewMarkers). Every block is drawn — a
+   * `showIf` block too, so the author can still click it — each text field
+   * carries `data-eb-field="<path>"` for in-place editing, and a merge field in
+   * text is a chip (`.eb-mf`) rather than a sample value. Never set on a send.
+   */
+  editable?: boolean;
+  /** Canvas only: the friendly name a merge-field chip shows. */
+  chipLabel?: (token: string) => string;
 }
 
 const FONT_STACKS: Record<string, string> = {
@@ -69,14 +78,13 @@ export function renderEmailHtml(body: EmailDesignerBody, ctx: RenderContext): st
   // print it twice. The block still controls height/align — it is the masthead's
   // settings, not a second image.
   const logoBlock = blocks.find((b) => (b as any)?.type === "logo") as any;
-  const bodyBlocks = blocks.filter((b) => (b as any)?.type !== "logo" && blockIsShown(b, ctx));
+  const bodyBlocks = blocks.filter((b) => (b as any)?.type !== "logo" && (ctx.editable || blockIsShown(b, ctx)));
   const mastheadHtml = renderMasthead(logoBlock, theme, ctx);
-  const inner = bodyBlocks
-    .map((b) => {
-      const rendered = renderBlock(b, theme, ctx);
-      return ctx.previewMarkers ? `<div id="eb-${escape(String((b as any).id ?? ""))}">${rendered}</div>` : rendered;
-    })
-    .join("");
+  const inner =
+    bodyBlocks.map((b) => renderBlockWrapped(b, theme, ctx)).join("") ||
+    (ctx.editable
+      ? `<div style="margin:8px 0;padding:40px 16px;border:2px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:14px;text-align:center;">Drag a block here, or pick one from Content</div>`
+      : "");
   const footerHtml = renderFooter(footer, theme, ctx);
   const subject = substituteVariables(body.subject ?? "", ctx);
   const preheader = substituteVariables(body.preheader ?? "", ctx);
@@ -88,7 +96,7 @@ export function renderEmailHtml(body: EmailDesignerBody, ctx: RenderContext): st
     `<html lang="en">`,
     `<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>`,
     `<title>${escape(subject)}</title>`,
-    `<style>body{margin:0;padding:0;background:${theme.pageBackground};font-family:${fontStack};color:${theme.textColor};} a{color:${theme.brandColor};} .email-card{max-width:${theme.containerWidth}px;margin:0 auto;background:${theme.cardBackground};border-radius:${theme.cornerRadius}px;overflow:hidden;}</style>`,
+    `<style>body{margin:0;padding:0;background:${theme.pageBackground};font-family:${fontStack};color:${theme.textColor};} a{color:${theme.brandColor};} .email-card{max-width:${theme.containerWidth}px;margin:0 auto;background:${theme.cardBackground};border-radius:${theme.cornerRadius}px;overflow:hidden;} @media (max-width:520px){.eb-col{display:block!important;width:100%!important;padding:0 0 18px!important;}}</style>`,
     `</head>`,
     `<body style="margin:0;padding:0;background:${theme.pageBackground};font-family:${fontStack};color:${theme.textColor};font-size:${theme.baseFontSize}px;line-height:1.55;">`,
     preheader
@@ -137,6 +145,91 @@ export function renderEmailText(body: EmailDesignerBody, ctx: RenderContext): st
 // Block renderers
 // ---------------------------------------------------------------------------
 
+/**
+ * One body block as the email shows it — wrapped, on the designer's preview
+ * and canvas, in the `eb-<id>` marker the editor finds it by. On the canvas a
+ * block that would draw nothing (an image with no picture yet) draws a
+ * placeholder instead, so it can still be clicked.
+ */
+export function renderBlockWrapped(b: EmailBlock, theme: EmailTheme, ctx: RenderContext): string {
+  let rendered = renderBlock(b, theme, ctx);
+  if (!ctx.previewMarkers && !ctx.editable) return rendered;
+  const id = escape(String((b as any).id ?? ""));
+  if (!ctx.editable) return `<div id="eb-${id}">${rendered}</div>`;
+  if (!rendered.trim()) rendered = editPlaceholder(b);
+  const cond = b.showIf ? ` data-eb-cond="${escape(String(b.showIf))}"` : "";
+  return `<div id="eb-${id}" data-eb-block="${escape(b.type)}"${cond}>${rendered}</div>`;
+}
+
+/** The theme a body renders with — the firm's branding under the template's. */
+export function resolvedTheme(body: EmailDesignerBody, ctx: RenderContext): EmailTheme {
+  return resolveTheme(body.theme, ctx.tenant);
+}
+
+const PLACEHOLDER_TEXT: Record<string, string> = {
+  image: "Image — choose a picture in the panel",
+  image_row: "Image row — choose pictures in the panel",
+  video: "Video — paste a link in the panel",
+  html: "Custom HTML — edit it in the panel",
+  signature: "Sign-off — your relationship manager's name and contact",
+  social: "Social links — add your pages in the panel",
+  columns: "Columns — fill them in the panel",
+  data_table: "Table — add rows in the panel",
+};
+
+function editPlaceholder(b: EmailBlock): string {
+  const text = PLACEHOLDER_TEXT[b.type] ?? "Empty block — edit it in the panel";
+  return `<div style="margin:12px 0;padding:22px 16px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;color:#64748b;font-size:13px;text-align:center;">${escape(text)}</div>`;
+}
+
+/** Canvas only: `data-eb-field` marks the element that holds a text field. */
+function fieldAttr(ctx: RenderContext, path: string, placeholder?: string): string {
+  if (!ctx.editable) return "";
+  return ` data-eb-field="${escape(path)}"${placeholder ? ` data-eb-placeholder="${escape(placeholder)}"` : ""}`;
+}
+
+/** Canvas only: a merge field drawn as a chip the author cannot type inside. */
+function chipHtml(path: string, ctx: RenderContext): string {
+  const label = ctx.chipLabel?.(path) ?? path;
+  return `<span class="eb-mf" contenteditable="false" data-token="${escape(path)}">${escape(label)}</span>`;
+}
+
+/** A plain-text field: escaped, with merge values (chips on the canvas). */
+function plainField(value: string | undefined, ctx: RenderContext): string {
+  const v = String(value ?? "");
+  if (!ctx.editable) return escape(substituteVariables(v, ctx));
+  return splitOnTokens(v)
+    .map((part) => (part.token ? chipHtml(part.token, ctx) : escape(part.text)))
+    .join("");
+}
+
+/** A field whose text is written into the HTML as it stands (button label, caption). */
+function rawField(value: string | undefined, ctx: RenderContext): string {
+  const v = String(value ?? "");
+  if (!ctx.editable) return substituteVariables(v, ctx);
+  return v.replace(MERGE_FIELD_RE, (_full, path: string) => chipHtml(path, ctx));
+}
+
+/** An HTML field (a text block): the author's markup, merge values escaped. */
+function htmlField(value: string | undefined, ctx: RenderContext): string {
+  const v = String(value ?? "");
+  if (!ctx.editable) return substituteVariables(v, ctx, /* htmlEscapeValues */ true);
+  return v.replace(MERGE_FIELD_RE, (_full, path: string) => chipHtml(path, ctx));
+}
+
+function splitOnTokens(input: string): { text: string; token?: string }[] {
+  const out: { text: string; token?: string }[] = [];
+  let last = 0;
+  for (const m of input.matchAll(MERGE_FIELD_RE)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push({ text: input.slice(last, at) });
+    out.push({ text: m[0], token: m[1] });
+    last = at + m[0].length;
+  }
+  if (last < input.length) out.push({ text: input.slice(last) });
+  return out;
+}
+
 function renderBlock(block: EmailBlock, theme: EmailTheme, ctx: RenderContext): string {
   switch (block.type) {
     case "logo":
@@ -167,6 +260,10 @@ function renderBlock(block: EmailBlock, theme: EmailTheme, ctx: RenderContext): 
       return renderSocial(block, theme, ctx);
     case "html":
       return substituteVariables(block.html ?? "", ctx);
+    case "columns":
+      return renderColumns(block, theme, ctx);
+    case "video":
+      return renderVideo(block, theme, ctx);
     default:
       return "";
   }
@@ -202,7 +299,9 @@ function renderMasthead(logoBlock: any, theme: EmailTheme, ctx: RenderContext): 
     ? `<div style="margin-top:6px;font-size:11px;letter-spacing:.3px;color:${theme.mutedColor};">AMFI Registered Mutual Fund Distributor &nbsp;&middot;&nbsp; ${escape(arn)}</div>`
     : "";
 
-  return `<tr><td style="padding:22px 32px 18px;background:${band};border-bottom:3px solid ${theme.brandColor};text-align:${align};">${mark}${sub}</td></tr>`;
+  // On the canvas the masthead IS the logo block: clicking it selects it.
+  const marker = !ctx.editable ? "" : logoBlock?.id ? ` id="eb-${escape(String(logoBlock.id))}" data-eb-block="logo"` : ` data-eb-masthead="1"`;
+  return `<tr><td${marker} style="padding:22px 32px 18px;background:${band};border-bottom:3px solid ${theme.brandColor};text-align:${align};">${mark}${sub}</td></tr>`;
 }
 
 function renderLogo(b: any, theme: EmailTheme, ctx: RenderContext): string {
@@ -302,10 +401,10 @@ function renderSignature(b: any, theme: EmailTheme, ctx: RenderContext): string 
 }
 
 function renderHero(b: any, theme: EmailTheme, ctx: RenderContext): string {
-  const titleHtml = escape(substituteVariables(b.title ?? "", ctx));
-  const subHtml = escape(substituteVariables(b.subtitle ?? "", ctx));
+  const titleHtml = plainField(b.title, ctx);
+  const subHtml = plainField(b.subtitle, ctx);
   const img = b.imageUrl ? `<img src="${escape(b.imageUrl)}" alt="${escape(b.imageAlt ?? "")}" style="max-width:100%;border-radius:8px;margin-bottom:18px;display:block;"/>` : "";
-  return `<div style="text-align:${b.align};margin-bottom:24px;">${img}<h1 style="font-size:26px;line-height:1.25;color:${theme.accentColor};margin:0 0 8px;font-weight:700;">${titleHtml}</h1>${subHtml ? `<p style="margin:0;color:${theme.mutedColor};font-size:15px;">${subHtml}</p>` : ""}</div>`;
+  return `<div style="text-align:${b.align};margin-bottom:24px;">${img}<h1${fieldAttr(ctx, "title", "Title")} style="font-size:26px;line-height:1.25;color:${theme.accentColor};margin:0 0 8px;font-weight:700;">${titleHtml}</h1>${subHtml || ctx.editable ? `<p${fieldAttr(ctx, "subtitle", "Add a subtitle")} style="margin:0;color:${theme.mutedColor};font-size:15px;">${subHtml}</p>` : ""}</div>`;
 }
 
 function renderHeading(b: any, theme: EmailTheme, ctx: RenderContext): string {
@@ -315,21 +414,22 @@ function renderHeading(b: any, theme: EmailTheme, ctx: RenderContext): string {
   const size = b.level === "h1" ? 25 : b.level === "h2" ? 20 : 15;
   const margin = b.level === "h3" ? "26px 0 8px" : "22px 0 12px";
   const spacing = b.level === "h3" ? "letter-spacing:.1px;" : "letter-spacing:-.2px;";
-  return `<${tag} style="font-size:${size}px;color:${theme.accentColor};margin:${margin};text-align:${b.align};font-weight:700;line-height:1.32;${spacing}">${escape(substituteVariables(b.text ?? "", ctx))}</${tag}>`;
+  return `<${tag}${fieldAttr(ctx, "text", "Heading")} style="font-size:${size}px;color:${theme.accentColor};margin:${margin};text-align:${b.align};font-weight:700;line-height:1.32;${spacing}">${plainField(b.text, ctx)}</${tag}>`;
 }
 
 function renderText(b: any, theme: EmailTheme, ctx: RenderContext): string {
-  const html = substituteVariables(b.html ?? "", ctx, /* htmlEscapeValues */ true);
+  const html = htmlField(b.html, ctx);
+  const field = fieldAttr(ctx, "html", "Type your text");
   // "note" = small print (disclaimers, link caveats). Set at body size it
   // competed with the message; it now reads as a footnote, separated by a rule.
   if (b.variant === "note") {
-    return `<div style="margin:18px 0 0;padding-top:12px;border-top:1px solid ${tint(theme.mutedColor, 0.35)};text-align:${b.align};font-size:11.5px;line-height:1.55;color:${theme.mutedColor};">${html}</div>`;
+    return `<div${field} style="margin:18px 0 0;padding-top:12px;border-top:1px solid ${tint(theme.mutedColor, 0.35)};text-align:${b.align};font-size:11.5px;line-height:1.55;color:${theme.mutedColor};">${html}</div>`;
   }
-  return `<div style="margin:0 0 15px;text-align:${b.align};font-size:${theme.baseFontSize}px;line-height:1.62;color:${theme.textColor};">${html}</div>`;
+  return `<div${field} style="margin:0 0 15px;text-align:${b.align};font-size:${theme.baseFontSize}px;line-height:1.62;color:${theme.textColor};">${html}</div>`;
 }
 
 function renderButton(b: any, theme: EmailTheme, ctx: RenderContext): string {
-  const label = substituteVariables(b.label ?? "Click", ctx);
+  const label = rawField(b.label ?? "Click", ctx);
   const url = substituteVariables(b.url ?? "#", ctx);
   const solid = b.style !== "outline";
   const bg = solid ? theme.brandColor : "transparent";
@@ -340,7 +440,7 @@ function renderButton(b: any, theme: EmailTheme, ctx: RenderContext): string {
   // outline variant exactly; a 2px border made solid buttons visibly chunkier.
   const bw = solid ? 1 : 2;
   return `<div style="text-align:${b.align};margin:24px 0;">
-<a href="${escape(url)}" style="${width}display:inline-block;background:${bg};color:${color};border:${bw}px solid ${border};border-radius:8px;padding:13px 28px;font-weight:600;text-decoration:none;font-size:14.5px;line-height:1.2;letter-spacing:.2px;">${label}</a>
+<a href="${escape(url)}" style="${width}display:inline-block;background:${bg};color:${color};border:${bw}px solid ${border};border-radius:8px;padding:13px 28px;font-weight:600;text-decoration:none;font-size:14.5px;line-height:1.2;letter-spacing:.2px;"${fieldAttr(ctx, "label", "Button")}>${label}</a>
 </div>`;
 }
 
@@ -370,18 +470,18 @@ function renderImageRow(b: any, _theme: EmailTheme, ctx: RenderContext): string 
 }
 
 function renderDataTable(b: any, theme: EmailTheme, ctx: RenderContext): string {
-  const caption = substituteVariables(b.caption ?? "", ctx);
+  const caption = rawField(b.caption ?? "", ctx);
   const all = (b.rows ?? []) as any[];
   const rows = all
     .map((r: any, i: number) => {
       const last = i === all.length - 1;
-      return `<tr><td style="padding:11px 16px;color:${theme.mutedColor};font-size:13px;${last ? "" : `border-bottom:1px solid ${tint(theme.mutedColor, 0.28)};`}width:44%;vertical-align:top;">${escape(substituteVariables(r.label ?? "", ctx))}</td><td style="padding:11px 16px;font-weight:600;font-size:14px;color:${theme.textColor};${last ? "" : `border-bottom:1px solid ${tint(theme.mutedColor, 0.28)};`}vertical-align:top;">${escape(substituteVariables(r.value ?? "", ctx))}</td></tr>`;
+      return `<tr><td style="padding:11px 16px;color:${theme.mutedColor};font-size:13px;${last ? "" : `border-bottom:1px solid ${tint(theme.mutedColor, 0.28)};`}width:44%;vertical-align:top;"${fieldAttr(ctx, `rows.${i}.label`, "Label")}>${plainField(r.label, ctx)}</td><td style="padding:11px 16px;font-weight:600;font-size:14px;color:${theme.textColor};${last ? "" : `border-bottom:1px solid ${tint(theme.mutedColor, 0.28)};`}vertical-align:top;"${fieldAttr(ctx, `rows.${i}.value`, "Value")}>${plainField(r.value, ctx)}</td></tr>`;
     })
     .join("");
   // The caption becomes a proper header strip rather than a floating line, so
   // the block reads as one panel instead of a stray label above a grid.
   const head = caption
-    ? `<tr><td colspan="2" style="padding:11px 16px;background:${tint(theme.brandColor, 0.07)};font-weight:700;font-size:12px;letter-spacing:.4px;text-transform:uppercase;color:${theme.accentColor};border-bottom:1px solid ${tint(theme.brandColor, 0.22)};">${caption}</td></tr>`
+    ? `<tr><td colspan="2" style="padding:11px 16px;background:${tint(theme.brandColor, 0.07)};font-weight:700;font-size:12px;letter-spacing:.4px;text-transform:uppercase;color:${theme.accentColor};border-bottom:1px solid ${tint(theme.brandColor, 0.22)};"${fieldAttr(ctx, "caption")}>${caption}</td></tr>`
     : "";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0;border:1px solid ${tint(theme.mutedColor, 0.3)};border-radius:10px;overflow:hidden;background:#ffffff;">${head}${rows}</table>`;
 }
@@ -391,7 +491,7 @@ function renderDivider(b: any, _theme: EmailTheme): string {
 }
 
 function renderQuote(b: any, theme: EmailTheme, ctx: RenderContext): string {
-  return `<blockquote style="margin:18px 0;padding:14px 18px;border-left:3px solid ${theme.brandColor};background:#f9fafb;color:${theme.textColor};font-style:italic;border-radius:0 6px 6px 0;">"${escape(substituteVariables(b.text ?? "", ctx))}"${b.author ? `<div style="margin-top:6px;font-style:normal;color:${theme.mutedColor};font-size:13px;">— ${escape(substituteVariables(b.author, ctx))}</div>` : ""}</blockquote>`;
+  return `<blockquote style="margin:18px 0;padding:14px 18px;border-left:3px solid ${theme.brandColor};background:#f9fafb;color:${theme.textColor};font-style:italic;border-radius:0 6px 6px 0;">"${ctx.editable ? `<span${fieldAttr(ctx, "text", "Quote")}>${plainField(b.text, ctx)}</span>` : plainField(b.text, ctx)}"${b.author ? `<div style="margin-top:6px;font-style:normal;color:${theme.mutedColor};font-size:13px;">— ${escape(substituteVariables(b.author, ctx))}</div>` : ""}</blockquote>`;
 }
 
 function renderSocial(b: any, theme: EmailTheme, ctx: RenderContext): string {
@@ -414,6 +514,63 @@ function renderSocial(b: any, theme: EmailTheme, ctx: RenderContext): string {
   }
   if (!items.length) return "";
   return `<div style="text-align:center;margin:18px 0;">${items.join("")}</div>`;
+}
+
+/**
+ * Side-by-side cards. A table, because Outlook ignores flex and grid; each cell
+ * carries `eb-col` so the head's media query stacks them on a phone.
+ */
+function renderColumns(b: any, theme: EmailTheme, ctx: RenderContext): string {
+  const cols = ((b.columns ?? []) as any[]).slice(0, 3);
+  if (!cols.length) return "";
+  const width = Math.floor(100 / cols.length);
+  const align = b.align === "center" ? "center" : "left";
+  const cells = cols
+    .map((c, i) => {
+      const imgUrl = substituteVariables(String(c.imageUrl ?? ""), ctx).trim();
+      const img = imgUrl
+        ? `<img src="${escape(imgUrl)}" alt="${escape(c.imageAlt ?? "")}" style="width:100%;max-width:100%;height:auto;border-radius:8px;display:block;margin:0 0 12px;border:0;"/>`
+        : "";
+      const heading =
+        c.heading || ctx.editable
+          ? `<div${fieldAttr(ctx, `columns.${i}.heading`, "Heading")} style="font-weight:700;font-size:15.5px;line-height:1.35;color:${theme.accentColor};margin:0 0 6px;">${plainField(c.heading, ctx)}</div>`
+          : "";
+      const text =
+        c.text || ctx.editable
+          ? `<div${fieldAttr(ctx, `columns.${i}.text`, "Text")} style="font-size:14px;line-height:1.6;color:${theme.textColor};margin:0 0 8px;">${htmlField(c.text, ctx)}</div>`
+          : "";
+      const linkUrl = substituteVariables(String(c.linkUrl ?? ""), ctx).trim();
+      const link =
+        c.linkLabel && (linkUrl || ctx.editable)
+          ? `<a href="${escape(linkUrl || "#")}" style="color:${theme.brandColor};font-weight:600;font-size:14px;text-decoration:none;"${fieldAttr(ctx, `columns.${i}.linkLabel`)}>${rawField(c.linkLabel, ctx)}</a>`
+          : "";
+      const pad = cols.length === 1 ? "0" : i === 0 ? "0 10px 0 0" : i === cols.length - 1 ? "0 0 0 10px" : "0 5px";
+      return `<td class="eb-col" valign="top" width="${width}%" style="width:${width}%;padding:${pad};text-align:${align};vertical-align:top;">${img}${heading}${text}${link}</td>`;
+    })
+    .join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 18px;"><tr>${cells}</tr></table>`;
+}
+
+/** YouTube's own still for a watch / share / shorts / embed link. */
+export function youtubeThumbnail(url: string): string {
+  const m =
+    url.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/) ||
+    url.match(/[?&]v=([A-Za-z0-9_-]{6,})/) ||
+    url.match(/youtube\.com\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{6,})/);
+  return m ? `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg` : "";
+}
+
+/** A video can't play in an inbox: a still that links to it, and a label. */
+function renderVideo(b: any, theme: EmailTheme, ctx: RenderContext): string {
+  const url = substituteVariables(String(b.url ?? ""), ctx).trim();
+  if (!url) return "";
+  const thumb = substituteVariables(String(b.thumbnailUrl ?? ""), ctx).trim() || youtubeThumbnail(url);
+  const width = Number(b.width) || 560;
+  const still = thumb
+    ? `<img src="${escape(thumb)}" alt="${escape(b.label || "Video")}" width="${width}" style="max-width:100%;height:auto;border-radius:10px;display:block;margin:0 auto;border:0;"/>`
+    : `<div style="max-width:${width}px;margin:0 auto;padding:56px 16px;border-radius:10px;background:${theme.accentColor};color:#ffffff;font-size:34px;line-height:1;text-align:center;">&#9654;</div>`;
+  const label = String(b.label ?? "").trim() || "Watch the video";
+  return `<div style="text-align:center;margin:18px 0;"><a href="${escape(url)}" style="text-decoration:none;display:block;">${still}</a><a href="${escape(url)}" style="display:inline-block;margin-top:10px;color:${theme.brandColor};font-weight:600;font-size:14.5px;text-decoration:none;">&#9654;&nbsp; ${ctx.editable ? `<span${fieldAttr(ctx, "label")}>${rawField(label, ctx)}</span>` : rawField(label, ctx)}</a></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +628,7 @@ function renderFooter(footer: EmailFooter, theme: EmailTheme, ctx: RenderContext
   const privacy = t.privacyUrl
     ? `<div style="margin-top:6px;">How we use your personal data: <a href="${escape(t.privacyUrl)}" style="color:${theme.mutedColor};text-decoration:underline;">privacy notice</a>${t.privacyContact ? ` · Privacy questions: ${escape(t.privacyContact)}` : ""}</div>`
     : "";
-  return `<tr><td style="padding:18px 28px 28px;background:#fafbfd;border-top:1px solid #eef0f4;font-size:11px;color:${theme.mutedColor};text-align:center;line-height:1.6;">${lines.map((l) => `<div>${l}</div>`).join("")}<div style="margin-top:6px;">Mutual fund investments are subject to market risks. Please read the scheme information document carefully before investing.</div>${privacy}${unsubscribe}</td></tr>`;
+  return `<tr><td${ctx.editable ? ` data-eb-footer="1"` : ""} style="padding:18px 28px 28px;background:#fafbfd;border-top:1px solid #eef0f4;font-size:11px;color:${theme.mutedColor};text-align:center;line-height:1.6;">${lines.map((l) => `<div>${l}</div>`).join("")}<div style="margin-top:6px;">Mutual fund investments are subject to market risks. Please read the scheme information document carefully before investing.</div>${privacy}${unsubscribe}</td></tr>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -627,6 +784,17 @@ function blockToText(b: EmailBlock): string {
       return ((b as any).rows as { label: string; value: string }[]).map((r) => `${r.label}: ${r.value}`).join("\n");
     case "html":
       return stripHtml((b as any).html ?? "");
+    case "columns":
+      return (((b as any).columns ?? []) as any[])
+        .map((c) =>
+          [c.heading, stripHtml(c.text ?? ""), c.linkUrl ? `${c.linkLabel || "Read more"}: ${c.linkUrl}` : ""]
+            .filter(Boolean)
+            .join("\n")
+        )
+        .filter(Boolean)
+        .join("\n\n");
+    case "video":
+      return (b as any).url ? `${(b as any).label || "Watch the video"}: ${(b as any).url}` : "";
     default:
       return "";
   }

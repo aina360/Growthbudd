@@ -69,14 +69,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         updatedAt: new Date(),
       } as any);
 
-      // Update template to point to new draft version and set status to draft
+      // An APPROVED template keeps sending its approved version while the new
+      // draft is edited and reviewed (submit / approve / reject already treat an
+      // approved version in use as "live elsewhere"; approving the draft is what
+      // switches it over). Editing used to take the template off the air for
+      // the whole review. Any other template points at the draft, as before.
+      const keepLive = tpl.status === "approved" && !!tpl.currentVersionId;
       await tx
         .update(templates)
-        .set({
-          currentVersionId: newVerId,
-          status: "draft",
-          updatedAt: new Date(),
-        } as any)
+        .set(
+          (keepLive
+            ? { updatedAt: new Date() }
+            : { currentVersionId: newVerId, status: "draft", updatedAt: new Date() }) as any
+        )
         .where(and(eq(templates.id, id), eq(templates.tenantId, session.tenantId)));
 
       await recordAudit(tx, {

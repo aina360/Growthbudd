@@ -41,6 +41,9 @@ const CreateBody = z.object({
   body: z.any(),
   variables: z.array(VariableDecl).default([]),
   attachments: z.array(z.object({ name: z.string().max(200), url: z.string().max(2000) })).default([]),
+  // Organisation only (0389) — never changes what is sent.
+  folder: z.string().trim().max(60).nullable().optional(),
+  audience: z.enum(["client", "lead", "team"]).nullable().optional(),
 });
 
 export async function GET() {
@@ -121,6 +124,8 @@ export async function POST(req: NextRequest) {
         description: body.description,
         category: body.category,
         locale: body.locale,
+        folder: body.folder || null,
+        audience: body.audience ?? null,
         status: "draft",
         currentVersionId: verId,
       } as any);

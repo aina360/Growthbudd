@@ -5,7 +5,6 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import dynamic from "next/dynamic";
 import {
   ChevronLeft, ChevronDown, ShieldCheck, AlertCircle, Save, Send, Plus, Trash, Paperclip,
   Mail, MessageSquare, Smartphone, Check, ArrowRight, Sparkles, Upload, Loader2,
@@ -15,13 +14,10 @@ import { MergeFieldInserter, type VarDecl } from "@/components/templates/MergeFi
 import { SelectField } from "@/components/ui/SelectField";
 import type { EmailDesignerBody } from "@/lib/email-designer/types";
 import { STARTER_TEMPLATES, applyStarter } from "@/lib/email-designer/starters";
+import { notify } from "@/components/ui/Toast";
+import { EmailTemplateEditor, type EmailTemplateValues } from "@/components/templates/EmailTemplateEditor";
+import { TemplateGallery, valuesFor } from "@/components/templates/TemplateGallery";
 
-// Code-split the block-based email designer (847 lines + its editor deps) so
-// it loads only when the email channel is actually edited, not on page open.
-const EmailDesigner = dynamic(
-  () => import("@/components/email-designer/EmailDesigner").then((m) => m.EmailDesigner),
-  { ssr: false, loading: () => <div className="skeleton h-[60vh] min-h-[400px] w-full rounded-xl" /> }
-);
 
 type Channel = "whatsapp" | "email" | "sms";
 type Category = "transactional" | "utility" | "marketing" | "authentication";
@@ -72,7 +68,113 @@ const STEPS = [
   { n: 3 as const, label: "Review & send" },
 ];
 
+/**
+ * New template (2026-12-19): an EMAIL starts from the gallery and opens the
+ * full-screen editor; WhatsApp and SMS keep the short wizard below.
+ */
 export default function NewTemplatePage() {
+  const router = useRouter();
+  const [channel, setChannel] = useState<Channel>("email");
+  const [picked, setPicked] = useState<EmailTemplateValues | null>(null);
+
+  // "Create new template" in a record's Send mail / Send WhatsApp dialog links
+  // here with ?channel=; Duplicate on the list links with ?from=<template id>.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const c = sp.get("channel");
+    if (c === "email" || c === "whatsapp" || c === "sms") setChannel(c);
+    const from = sp.get("from");
+    if (!from) return;
+    fetch(`/api/templates/${encodeURIComponent(from)}?body=1`)
+      .then(async (r) => ({ ok: r.ok, t: await r.json().catch(() => null) }))
+      .then(({ ok, t }) => {
+        if (!ok || !t?.body || t.channel !== "email") return;
+        setChannel("email");
+        setPicked(
+          valuesFor({
+            name: `Copy of ${t.name}`,
+            description: t.description ?? "",
+            category: t.category,
+            locale: t.locale ?? "en-IN",
+            attachments: t.attachments ?? [],
+            variables: t.variables ?? [],
+            body: t.body,
+            folder: t.folder ?? "",
+            audience: t.audience ?? null,
+          })
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  async function create(v: EmailTemplateValues, submit: boolean) {
+    const base = (v.key || "").replace(/^_+|_+$/g, "").slice(0, 72) || "email_template";
+    let key = base;
+    let created: { id: string } | null = null;
+    // The key is made from the name; when another template already has it, add a short suffix.
+    for (let attempt = 0; attempt < 4 && !created; attempt++) {
+      const r = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          key,
+          name: v.name,
+          description: v.description.trim() || undefined,
+          channel: "email",
+          category: v.category,
+          locale: v.locale,
+          body: v.body,
+          variables: v.variables,
+          attachments: v.attachments.filter((a) => a.url.trim()),
+          folder: v.folder || null,
+          audience: v.audience ?? null,
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 409) {
+        key = `${base}_${Math.random().toString(36).slice(2, 6)}`;
+        continue;
+      }
+      if (!r.ok) throw new Error(data?.error === "invalid body" ? "Something in the template is not valid — check the name and key." : data?.error ?? `HTTP ${r.status}`);
+      created = { id: data.id };
+    }
+    if (!created) throw new Error("Could not find a free key for this name — change the key in Settings.");
+    if (submit) {
+      const sr = await fetch(`/api/templates/${created.id}/submit`, { method: "POST" });
+      const sd = await sr.json().catch(() => ({}));
+      if (!sr.ok) {
+        // Saved as a draft; open it so the next save edits it, not a second copy.
+        notify.error(`Saved as a draft, but not submitted: ${sd?.error ?? `HTTP ${sr.status}`}`);
+        router.replace(`/dashboard/templates/${created.id}/edit`);
+        return;
+      }
+      notify.success("Submitted for approval");
+      router.push(`/dashboard/templates/${created.id}`);
+      return;
+    }
+    notify.success("Draft saved");
+    router.replace(`/dashboard/templates/${created.id}/edit`);
+  }
+
+  if (channel === "email") {
+    if (picked)
+      return (
+        <EmailTemplateEditor
+          initial={picked}
+          backHref="/dashboard/templates/new"
+          onLeave={() => setPicked(null)}
+          status={<span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">New</span>}
+          localeEditable
+          keyEditable
+          onSave={create}
+        />
+      );
+    return <TemplateGallery channel={channel} onChannel={setChannel} onPick={setPicked} />;
+  }
+  return <PlainTemplateWizard channel={channel} onChannel={setChannel} />;
+}
+
+function PlainTemplateWizard({ channel, onChannel: setChannel }: { channel: Channel; onChannel: (c: Channel) => void }) {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState("New template");
@@ -81,13 +183,6 @@ export default function NewTemplatePage() {
   // two templates never collide on the static default "new_template".
   const [keyEdited, setKeyEdited] = useState(false);
   const [description, setDescription] = useState("");
-  const [channel, setChannel] = useState<Channel>("email");
-  // "Create new template" in a record's Send mail / Send WhatsApp dialog links
-  // here with ?channel=, so the designer opens on that channel.
-  useEffect(() => {
-    const c = new URLSearchParams(window.location.search).get("channel");
-    if (c === "email" || c === "whatsapp" || c === "sms") setChannel(c);
-  }, []);
   const [category, setCategory] = useState<Category>("transactional");
   const [locale, setLocale] = useState("en-IN");
   const [attachments, setAttachments] = useState<Array<{ name: string; url: string }>>([]);
@@ -409,10 +504,6 @@ export default function NewTemplatePage() {
 
   const editorForChannel = (
     <>
-      {channel === "email" && (
-        <EmailDesigner value={emailBody} onChange={setEmailBody} tenant={tenant ?? undefined} />
-      )}
-
       {channel === "whatsapp" && (
         <div className="card-surface p-5 space-y-3">
           <Field label="Message text">

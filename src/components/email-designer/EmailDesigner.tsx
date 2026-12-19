@@ -1,63 +1,81 @@
 "use client";
 
 /**
- * Zoho-style Email Template Designer.
+ * The email template editor — full screen, edited on the email itself, the
+ * way Zoho CRM's template editor works (2026-12-19, the firm's request).
  *
- * Two authoring modes:
- *   - "Designer"  → block-based UI: drag from a palette, configure inline, see live preview
- *   - "HTML"      → raw HTML editor with merge-field hinting
+ *   Top bar     back · name · status · undo / redo · desktop / mobile ·
+ *               preview · compliance · send test · save / submit (the host's)
+ *   Envelope    subject and preview text, each with Insert field
+ *   Canvas      the real email (EditorCanvas): click a block, type into it
+ *   Panel       Content (blocks to click or drag in) · Style (brand, logo,
+ *               fonts, the SEBI footer) · Fields · Settings (the host's) —
+ *               and, while a block is selected, that block's settings
  *
- * Both modes share: subject, preheader, theme (brand color, logo, fonts), and
- * the auto-generated SEBI footer.
+ * The stored body is unchanged (EmailDesignerBody), so every existing template
+ * opens as it was. "Code your own HTML" is the body's html mode. A body in the
+ * older vendor block format can be previewed and its settings changed, not
+ * redesigned.
  *
- * Designed as a controlled component — parent owns the EmailDesignerBody.
+ * Controlled: the host owns the body. Undo / redo live here.
  */
 
-import { useId, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { v4 as uuid } from "uuid";
 import {
-  PenLine,
-  Type as TypeIcon,
+  ArrowLeft,
+  ArrowUpDown,
+  CheckCircle2,
+  Code,
+  Columns3,
+  Copy,
+  Eye,
+  EyeOff,
   Heading as HeadingIcon,
   Image as ImageIcon,
   Images,
-  MousePointerClick,
-  Minus,
-  ArrowUpDown,
-  Quote,
-  Share2,
-  Table as TableIcon,
-  Code,
-  Trash2,
-  ChevronUp,
-  GripVertical,
-  ChevronDown,
-  PaintBucket,
-  Eye,
-  Palette,
-  Variable,
-  Sparkles,
-  X,
-  Send,
   Loader2,
-  Check,
+  Minus,
+  Monitor,
+  MousePointerClick,
+  PenLine,
+  Quote,
+  Redo2,
+  Send,
+  Share2,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Table as TableIcon,
+  Trash2,
+  Type as TypeIcon,
+  Undo2,
   UploadCloud,
+  Variable,
+  Video,
+  X,
+  ChevronDown,
 } from "lucide-react";
 import type { EmailDesignerBody, EmailBlock, EmailTheme } from "@/lib/email-designer/types";
 import { mergeFieldsByCategory, MERGE_FIELDS, FIRM_INTRO_CATEGORY, type MergeField } from "@/lib/email-designer/merge-fields";
+import { renderEmailHtml, substituteVariables, youtubeThumbnail, type RenderContext } from "@/lib/email-designer/render";
+import { Button } from "@/components/ui/Button";
+import { FileDrop } from "@/components/ui/FileDrop";
+import { notify } from "@/components/ui/Toast";
+import { EditorCanvas, endCanvasDrag, startCanvasDrag, type CanvasHandle } from "./EditorCanvas";
+import { PREVIEW_CSS, setAtPath } from "./canvas-dom";
 
 type Mode = "designer" | "html";
-type SectionId = "properties" | "blocks" | "theme" | "fields";
+type PanelTab = "content" | "style" | "fields" | "settings" | "block";
 
-// Sample values keyed by token — the SAME examples the preview API uses to
-// render the body — so the subject/preheader preview resolves to realistic text
-// (e.g. "Rajesh") instead of showing raw {{investor.first_name}} tokens.
-const EXAMPLE_BY_TOKEN: Record<string, string> = Object.fromEntries(
-  MERGE_FIELDS.map((f) => [f.token, String(f.example ?? "")])
-);
-function resolvePreviewTokens(text: string): string {
-  if (!text) return text;
-  return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, tok) => (tok in EXAMPLE_BY_TOKEN ? EXAMPLE_BY_TOKEN[tok] : m));
+/** The vendor starters' older block format (see legacy-preview.ts) — kept
+ *  inline so this client module never pulls the server renderer in. */
+function isLegacyBody(body: unknown): boolean {
+  const b = body as { mode?: unknown; blocks?: unknown } | null | undefined;
+  if (!b || typeof b !== "object") return false;
+  return b.mode !== "designer" && b.mode !== "html" && Array.isArray(b.blocks);
 }
 
 /**
@@ -95,13 +113,13 @@ function ShowIfSelect({ value, onChange }: { value: string | undefined; onChange
   const cats = mergeFieldsByCategory(useFirmFields());
   const known = Object.values(cats).some((fs) => fs.some((f) => f.token === value));
   return (
-    <div className="pt-1.5 border-t border-border">
-      <label htmlFor={`${uid}-showif`} className="text-2xs text-muted-foreground block">Show this block</label>
+    <div className="pt-3 border-t border-border">
+      <label htmlFor={`${uid}-showif`} className="text-xs font-medium text-muted-foreground block mb-1">Show this block</label>
       <select
         id={`${uid}-showif`}
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value || undefined)}
-        className="input-base text-xs w-full"
+        className="input-base text-sm w-full"
       >
         <option value="">Always</option>
         {value && !known && <option value={value}>Only when {value} has a value</option>}
@@ -117,56 +135,80 @@ function ShowIfSelect({ value, onChange }: { value: string | undefined; onChange
   );
 }
 
-/** Friendly, content-aware label for a block in the Properties list. */
+/** Friendly name for a block — on the canvas outline and the panel header. */
 function blockTypeLabel(b: any): string {
   switch (b.type) {
     case "logo": return "Logo";
     case "signature": return "Sign-off";
     case "hero": return "Hero";
-    case "heading": return `Heading (${String(b.level ?? "h2").toUpperCase()})`;
-    case "text": return "Paragraph";
+    case "heading": return "Heading";
+    case "text": return "Text";
     case "button": return "Button";
     case "image": return "Image";
     case "image_row": return "Image row";
-    case "data_table": return "Data table";
+    case "data_table": return "Table";
     case "divider": return "Divider";
     case "spacer": return "Spacer";
     case "quote": return "Quote";
     case "social": return "Social links";
     case "html": return "Custom HTML";
+    case "columns": return `${(b.columns ?? []).length || 2} columns`;
+    case "video": return "Video";
     default: return String(b.type).replace(/_/g, " ");
   }
+}
+
+export interface DesignerCompliance {
+  score: number;
+  blocked: boolean;
+  findings: { severity: string; message: string }[];
+}
+
+export interface EmailDesignerProps {
+  value: EmailDesignerBody;
+  onChange: (next: EmailDesignerBody) => void;
+  tenant?: { displayName?: string | null; arn?: string | null; logoUrl?: string | null; brandColor?: string | null };
+  /** Top bar, left: the template's name (usually an input) and status. */
+  title?: ReactNode;
+  /** Top bar, right: Save / Submit. */
+  actions?: ReactNode;
+  /** The back arrow: a link, or a handler. */
+  backHref?: string;
+  onBack?: () => void;
+  /** One slim line under the top bar. */
+  notice?: ReactNode;
+  /** The Settings tab — message type, language, attachments … */
+  settings?: ReactNode;
+  compliance?: DesignerCompliance;
 }
 
 export function EmailDesigner({
   value,
   onChange,
   tenant,
-}: {
-  value: EmailDesignerBody;
-  onChange: (next: EmailDesignerBody) => void;
-  tenant?: { displayName?: string | null; arn?: string | null; logoUrl?: string | null; brandColor?: string | null };
-}) {
+  title,
+  actions,
+  backHref,
+  onBack,
+  notice,
+  settings,
+  compliance,
+}: EmailDesignerProps) {
   const uid = useId();
+  const firmFields = useFirmFields();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  // Expand/shrink accordion sections in the left rail — several may be open at
-  // once; the rail scrolls (hidden scrollbar) when content overflows.
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({
-    properties: true,
-    blocks: true,
-    theme: false,
-    fields: false,
-  });
-  const toggleSection = (id: SectionId) => setOpen((o) => ({ ...o, [id]: !o[id] }));
-  const [previewHtml, setPreviewHtml] = useState<string>("");
-  const [testState, setTestState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const [testMsg, setTestMsg] = useState<string | null>(null);
-  // Remember the last designer input the user touched so "Insert field" / the
-  // Fields tab drop the token into the right place even after the click blurs it.
-  const lastFocused = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const [tab, setTab] = useState<PanelTab>("content");
+  const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
+  const [preview, setPreview] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const canvasRef = useRef<CanvasHandle>(null);
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const preheaderRef = useRef<HTMLInputElement>(null);
+  const lastInput = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const lastTarget = useRef<"canvas" | "input" | null>(null);
 
   const mode = (value.mode ?? "designer") as Mode;
+  const legacy = isLegacyBody(value);
   const theme: EmailTheme = useMemo(
     () =>
       (value.theme ?? {
@@ -187,520 +229,770 @@ export function EmailDesigner({
     [value.theme, tenant]
   );
 
-  // Give the designer maximum width: collapse the app sidebar while this module
-  // is open, then restore the user's saved pin state on leave.
+  // The page behind must not scroll under the editor.
   useEffect(() => {
-    try { window.dispatchEvent(new CustomEvent("aina:sidebar-collapse")); } catch { /* SSR/no-window */ }
+    const html = document.documentElement;
+    const prev = html.style.overflow;
+    html.style.overflow = "hidden";
     return () => {
-      try { window.dispatchEvent(new CustomEvent("aina:sidebar-restore")); } catch { /* noop */ }
+      html.style.overflow = prev;
     };
   }, []);
 
-  // Initialise blocks with sensible defaults
+  // A new design starts with a sensible email rather than an empty card.
   useEffect(() => {
-    if (mode === "designer" && (!value.blocks || value.blocks.length === 0)) {
+    if (!legacy && mode === "designer" && (!value.blocks || value.blocks.length === 0)) {
       onChange({
         ...value,
         blocks: [
           mkBlock("logo", {}),
-          mkBlock("hero", { title: "Welcome, {{investor.name}}", subtitle: "Thank you for choosing {{tenant.displayName}}." }),
-          mkBlock("text", { html: "We're delighted to be your wealth-management partner. This is the start of a long, fruitful relationship." }),
-          mkBlock("button", { label: "View dashboard", url: "{{system.dashboard_url}}" }),
+          mkBlock("heading", { text: "Dear {{investor.first_name}},", level: "h2" }),
+          mkBlock("text", { html: "Type your message here." }),
+          mkBlock("button", { label: "Get in touch", url: "{{tenant.websiteUrl}}" }),
+          mkBlock("signature", {}),
         ],
         theme,
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Live preview refresh — server renders.
-  const debounce = useRef<NodeJS.Timeout | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  // Always send the latest body, but only RE-RENDER the preview when the body
-  // content actually changes. Subject/preheader show in the inbox header (not
-  // the email body), so keying the refresh on the body alone stops the preview
-  // iframe from reloading — and flickering — on every subject keystroke.
-  const valueRef = useRef(value);
-  valueRef.current = value;
-  const previewKey = JSON.stringify({ ...value, subject: undefined, preheader: undefined });
+  // ---- render context: the firm's branding + sample values ------------------
+  const [ctx, setCtx] = useState<RenderContext>(() => ({
+    variables: {},
+    tenant: tenant ? { displayName: tenant.displayName, arn: tenant.arn, logoUrl: tenant.logoUrl, brandColor: tenant.brandColor } : undefined,
+  }));
   useEffect(() => {
-    if (debounce.current) clearTimeout(debounce.current);
-    debounce.current = setTimeout(() => {
-      void fetch("/api/email-designer/preview", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: valueRef.current }),
+    let live = true;
+    fetch("/api/email-designer/preview")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (live && j && !j.error) setCtx({ variables: j.variables ?? {}, tenant: j.tenant ?? undefined });
       })
-        .then(async (r) => {
-          if (!r.ok) {
-            // Surface the server's actual reason (e.g. a permissions message)
-            // rather than a bare status code — "returned 500" told the user
-            // nothing and made this class of failure undiagnosable from the UI.
-            const detail = await r
-              .json()
-              .then((d: any) => (typeof d?.error === "string" ? d.error : ""))
-              .catch(() => "");
-            setPreviewError(detail ? `${detail} (HTTP ${r.status})` : `Preview API returned ${r.status}`);
-            return { html: "" };
-          }
-          setPreviewError(null);
-          return r.json();
-        })
-        .then((d) => setPreviewHtml(d.html ?? ""))
-        .catch(() => setPreviewHtml(""));
-    }, 250);
+      .catch(() => {});
     return () => {
-      if (debounce.current) clearTimeout(debounce.current);
+      live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewKey]);
+  }, []);
 
-  function update<K extends keyof EmailDesignerBody>(patch: Partial<EmailDesignerBody>) {
-    onChange({ ...value, ...patch });
-  }
-  function updateTheme(patch: Partial<EmailTheme>) {
-    onChange({ ...value, theme: { ...theme, ...patch } });
-  }
-  // Select a block and make sure its editor (the Properties section) is visible.
-  function selectBlock(id: string) {
+  const chipLabels = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of [...MERGE_FIELDS, ...firmFields]) m.set(f.token, f.label);
+    return m;
+  }, [firmFields]);
+  const chipLabel = useCallback((t: string) => chipLabels.get(t) ?? t, [chipLabels]);
+
+  // ---- history --------------------------------------------------------------
+  const latest = useRef(value);
+  latest.current = value;
+  const hist = useRef({ past: [] as EmailDesignerBody[], future: [] as EmailDesignerBody[], key: "", at: 0 });
+  const [, bump] = useState(0);
+
+  const commit = useCallback(
+    (next: EmailDesignerBody, key = "") => {
+      const h = hist.current;
+      const now = Date.now();
+      // Typing into one field is one undo step, not one per letter.
+      if (!(key && key === h.key && now - h.at < 1200)) {
+        h.past.push(latest.current);
+        if (h.past.length > 80) h.past.shift();
+      }
+      h.future = [];
+      h.key = key;
+      h.at = now;
+      latest.current = next;
+      onChange(next);
+    },
+    [onChange]
+  );
+  const undo = useCallback(() => {
+    const h = hist.current;
+    if (!h.past.length) return;
+    canvasRef.current?.blur();
+    h.future.push(latest.current);
+    const prev = h.past.pop()!;
+    h.key = "";
+    latest.current = prev;
+    onChange(prev);
+    bump((x) => x + 1);
+  }, [onChange]);
+  const redo = useCallback(() => {
+    const h = hist.current;
+    if (!h.future.length) return;
+    canvasRef.current?.blur();
+    h.past.push(latest.current);
+    const next = h.future.pop()!;
+    h.key = "";
+    latest.current = next;
+    onChange(next);
+    bump((x) => x + 1);
+  }, [onChange]);
+
+  const update = (patch: Partial<EmailDesignerBody>, key = "") => commit({ ...latest.current, ...patch }, key);
+  const updateTheme = (patch: Partial<EmailTheme>) =>
+    commit({ ...latest.current, theme: { ...theme, ...patch } }, `theme:${Object.keys(patch).join(",")}`);
+
+  // ---- blocks ---------------------------------------------------------------
+  const blocks = value.blocks ?? [];
+  const cur = () => latest.current.blocks ?? [];
+  const setBlocks = (next: EmailBlock[], key = "") => commit({ ...latest.current, blocks: next }, key);
+
+  function select(id: string | null) {
     setSelectedId(id);
-    setOpen((o) => ({ ...o, properties: true }));
+    setTab(id ? "block" : "content");
   }
-  // Properties lists every block; clicking a block's header expands its editor
-  // (and highlights it in the preview) — clicking again collapses it.
-  function toggleSelect(id: string) {
-    setSelectedId((cur) => (cur === id ? null : id));
-    setOpen((o) => ({ ...o, properties: true }));
+  /** Add a block: before `beforeId`; with none given, below the selected block
+   *  (or above the sign-off, so a new paragraph never lands under the name). */
+  function insertBlock(type: string, beforeId?: string | null) {
+    const list = cur();
+    const b = mkBlock(type);
+    let at: number;
+    if (beforeId === undefined) {
+      const sel = selectedId ? list.findIndex((x) => x.id === selectedId) : -1;
+      if (sel >= 0 && list[sel].type !== "logo") at = sel + 1;
+      else {
+        const sig = list.findIndex((x) => x.type === "signature");
+        at = sig >= 0 ? sig : list.length;
+      }
+    } else if (beforeId === null) at = list.length;
+    else {
+      const i = list.findIndex((x) => x.id === beforeId);
+      at = i >= 0 ? i : list.length;
+    }
+    const next = [...list];
+    next.splice(at, 0, b);
+    setBlocks(next);
+    select(b.id);
   }
-  function addBlock(type: any) {
-    const b = mkBlock(type, {});
-    update({ blocks: [...(value.blocks ?? []), b] });
-    selectBlock(b.id);
+  function moveBlock(id: string, beforeId: string | null) {
+    if (id === beforeId) return;
+    const list = [...cur()];
+    const from = list.findIndex((b) => b.id === id);
+    if (from < 0) return;
+    const [m] = list.splice(from, 1);
+    const at = beforeId ? list.findIndex((b) => b.id === beforeId) : list.length;
+    list.splice(at < 0 ? list.length : at, 0, m);
+    setBlocks(list);
   }
-  function updateBlock(id: string, patch: any) {
-    update({
-      blocks: (value.blocks ?? []).map((b: any) => (b.id === id ? { ...b, ...patch } : b)),
-    });
+  function stepBlock(id: string, dir: -1 | 1) {
+    const list = [...cur()];
+    const i = list.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    let j = i + dir;
+    while (j >= 0 && j < list.length && list[j].type === "logo") j += dir;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    setBlocks(list);
+  }
+  function duplicateBlock(id: string) {
+    const list = [...cur()];
+    const i = list.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    const copy = { ...JSON.parse(JSON.stringify(list[i])), id: uuid() } as EmailBlock;
+    list.splice(i + 1, 0, copy);
+    setBlocks(list);
+    select(copy.id);
   }
   function removeBlock(id: string) {
-    update({ blocks: (value.blocks ?? []).filter((b: any) => b.id !== id) });
-    if (selectedId === id) setSelectedId(null);
+    setBlocks(cur().filter((b) => b.id !== id));
+    if (selectedId === id) select(null);
   }
-  function moveBlock(id: string, dir: -1 | 1) {
-    const arr = [...(value.blocks ?? [])];
-    const idx = arr.findIndex((b: any) => b.id === id);
-    if (idx < 0) return;
-    const j = idx + dir;
-    if (j < 0 || j >= arr.length) return;
-    [arr[idx], arr[j]] = [arr[j], arr[idx]];
-    update({ blocks: arr });
+  function updateBlock(id: string, patch: Record<string, unknown>) {
+    setBlocks(
+      cur().map((b) => (b.id === id ? ({ ...b, ...patch } as EmailBlock) : b)),
+      `b:${id}:${Object.keys(patch).join(",")}`
+    );
   }
-  /** Drag-drop reorder: move `fromId` to occupy `toId`'s position. */
-  function moveBlockTo(fromId: string, toId: string) {
-    if (fromId === toId) return;
-    const arr = [...(value.blocks ?? [])];
-    const from = arr.findIndex((b: any) => b.id === fromId);
-    const to = arr.findIndex((b: any) => b.id === toId);
-    if (from < 0 || to < 0) return;
-    const [moved] = arr.splice(from, 1);
-    arr.splice(to, 0, moved);
-    update({ blocks: arr });
+  function onField(id: string, path: string, val: string) {
+    setBlocks(
+      cur().map((b) => (b.id === id ? (setAtPath(b as any, path, val) as EmailBlock) : b)),
+      `f:${id}:${path}`
+    );
   }
+
+  /** Footer or masthead clicked: open Style at that section. */
+  function openStyle(section: "footer" | "logo") {
+    setSelectedId(null);
+    setTab("style");
+    requestAnimationFrame(() =>
+      document.getElementById(`eb-style-${section}`)?.scrollIntoView({ block: "start", behavior: "smooth" })
+    );
+  }
+
+  // ---- keyboard ---------------------------------------------------------------
+  const onHotkey = useCallback(
+    (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (mod && k === "y") {
+        e.preventDefault();
+        redo();
+      } else if (e.key === "Escape") {
+        setSelectedId(null);
+        setTab((t) => (t === "block" ? "content" : t));
+      }
+    },
+    [undo, redo]
+  );
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input,textarea,select,[contenteditable='true']")) return;
+      if (document.querySelector("[role=dialog],[role=alertdialog]")) return;
+      onHotkey(e);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onHotkey]);
+
+  // ---- merge fields -------------------------------------------------------------
+  function spliceInto(el: HTMLInputElement | HTMLTextAreaElement, token: string) {
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    const next = el.value.slice(0, start) + token + el.value.slice(end);
+    const proto = el.tagName === "INPUT" ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, next);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.focus();
+    try {
+      el.setSelectionRange(start + token.length, start + token.length);
+    } catch {
+      /* noop */
+    }
+  }
+  /** The Fields tab: into the canvas caret, else the last box typed in, else the subject. */
+  function insertMergeField(f: MergeField) {
+    const token = `{{${f.token}}}`;
+    if (lastTarget.current === "canvas" && canvasRef.current?.insertToken(f.token, f.label)) return;
+    const el = lastInput.current;
+    if (el && document.contains(el)) return spliceInto(el, token);
+    update({ subject: `${latest.current.subject ?? ""}${token}` });
+  }
+
   async function sendTest() {
-    setTestState("sending");
-    setTestMsg(null);
+    setTesting(true);
     try {
       const res = await fetch("/api/email-designer/test-send", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: value }),
+        body: JSON.stringify({ body: latest.current }),
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) { setTestState("error"); setTestMsg(j.error ?? "Send failed"); return; }
-      setTestState("sent"); setTestMsg(`Sent to ${j.sentTo}`);
-      setTimeout(() => setTestState("idle"), 3500);
+      if (!res.ok) notify.error(j.error ?? "The test email could not be sent.");
+      else notify.success(`Test email sent to ${j.sentTo}`);
     } catch (e: any) {
-      setTestState("error"); setTestMsg(e?.message ?? "Network error");
+      notify.error(e?.message ?? "The test email could not be sent.");
+    } finally {
+      setTesting(false);
     }
   }
 
-  function insertMergeField(field: MergeField) {
-    // Insert into the last-touched designer input (preferred — survives the
-    // click that blurs it); fall back to whatever's focused, else the subject.
-    const token = `{{${field.token}}}`;
-    const active = (lastFocused.current && document.contains(lastFocused.current))
-      ? lastFocused.current
-      : (document.activeElement as HTMLInputElement | HTMLTextAreaElement | null);
-    if (active && ("value" in active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
-      const start = (active as any).selectionStart ?? active.value.length;
-      const end = (active as any).selectionEnd ?? active.value.length;
-      const newVal = active.value.slice(0, start) + token + active.value.slice(end);
-      const evt = new Event("input", { bubbles: true });
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-      if (active.tagName === "INPUT" && setter) setter.call(active, newVal);
-      else {
-        const taSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-        taSetter?.call(active, newVal);
-      }
-      active.dispatchEvent(evt);
-      try {
-        (active as any).setSelectionRange(start + token.length, start + token.length);
-      } catch {
-        /* noop */
-      }
-    } else {
-      // Append to subject as a fallback
-      update({ subject: `${value.subject ?? ""}${token}` });
-    }
-  }
-  const blocks = value.blocks ?? [];
+  const selected = selectedId ? blocks.find((b) => b.id === selectedId) ?? null : null;
+  useEffect(() => {
+    if (selectedId && !selected) select(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, selected]);
+
+  const firm = ctx.tenant?.displayName || ctx.tenant?.legalName || tenant?.displayName || "";
+  const subjectShown = substituteVariables(value.subject ?? "", ctx);
+  const preheaderShown = substituteVariables(value.preheader ?? "", ctx);
+  const canDesign = !legacy && mode === "designer";
+  const tabs: { id: PanelTab; label: string }[] = [
+    ...(canDesign ? ([{ id: "content", label: "Content" }, { id: "style", label: "Style" }] as const) : []),
+    ...(!legacy ? ([{ id: "fields", label: "Fields" }] as const) : []),
+    { id: "settings", label: "Settings" },
+  ];
+  const activeTab: PanelTab = tab === "block" && selected ? "block" : tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
+  const h = hist.current;
 
   return (
     <div
-      className="card-surface overflow-hidden grid grid-cols-[minmax(0,380px)_minmax(0,1fr)] h-[calc(100vh-11rem)] min-h-[560px]"
+      className="fixed inset-0 z-[80] flex flex-col bg-background"
       onFocusCapture={(e) => {
         const t = e.target as HTMLElement;
-        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") lastFocused.current = t as any;
+        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") {
+          lastInput.current = t as HTMLInputElement;
+          lastTarget.current = "input";
+        }
       }}
     >
-      {/* ============================ LEFT — properties rail ==================== */}
-      <div className="border-r border-border flex flex-col min-h-0 bg-card">
-        {/* Header: subject / preheader / mode */}
-        <div className="px-3.5 py-3 border-b border-border space-y-2 shrink-0">
-          <div>
-            <label htmlFor={`${uid}-subject`} className="text-2xs font-medium text-muted-foreground">Subject</label>
-            <input id={`${uid}-subject`} value={value.subject ?? ""} onChange={(e) => update({ subject: e.target.value })} placeholder="Subject line — visible in the inbox" className="input-base text-sm w-full mt-0.5" />
-          </div>
-          <div>
-            <label htmlFor={`${uid}-preheader-inbox-preview`} className="text-2xs font-medium text-muted-foreground">Preheader (inbox preview)</label>
-            <input id={`${uid}-preheader-inbox-preview`} value={value.preheader ?? ""} onChange={(e) => update({ preheader: e.target.value })} placeholder="Short preview text after the subject" className="input-base text-sm w-full mt-0.5" />
-          </div>
-          <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5 bg-background w-fit">
-            <ModeChip active={mode === "designer"} onClick={() => update({ mode: "designer" })} label="Designer" />
-            <ModeChip active={mode === "html"} onClick={() => update({ mode: "html" })} label="HTML" />
-          </div>
-        </div>
+      {/* ======================== top bar ======================== */}
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
+        {onBack ? (
+          <button type="button" onClick={onBack} className="btn-icon" aria-label="Back" title="Back">
+            <ArrowLeft className="size-4" />
+          </button>
+        ) : (
+          <Link href={backHref ?? "/dashboard/templates"} className="btn-icon" aria-label="Back to templates" title="Back to templates">
+            <ArrowLeft className="size-4" />
+          </Link>
+        )}
+        <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
 
-        {/* Scrollable accordion rail — hidden scrollbar, mouse-wheel scrolls */}
-        <div className="flex-1 overflow-y-auto scrollbar-none min-h-0">
-          {mode === "designer" ? (
-            <>
-              {/* Properties — EVERY block, prefilled, expand to edit in place.
-                  Seeing all content at once (Heading, Paragraph, Button, …) makes
-                  it obvious which control maps to which part of the preview. */}
-              <AccordionSection
-                id="properties"
-                title="Properties"
-                icon={PaintBucket}
-                open={open.properties}
-                onToggle={() => toggleSection("properties")}
-                count={blocks.length}
-              >
-                {blocks.length === 0 ? (
-                  <div className="text-center text-xs text-muted-foreground py-6 px-3">
-                    <Sparkles className="size-6 mx-auto text-muted-foreground/40 mb-2" />
-                    Add a block below to start building.
-                  </div>
-                ) : (
-                  <BlockList
-                    blocks={blocks}
-                    selectedId={selectedId}
-                    dragId={dragId}
-                    onToggleSelect={toggleSelect}
-                    onMoveUp={(id) => moveBlock(id, -1)}
-                    onMoveDown={(id) => moveBlock(id, 1)}
-                    onRemove={removeBlock}
-                    onDragStart={setDragId}
-                    onDragEnd={() => setDragId(null)}
-                    onDropOn={(toId) => { if (dragId) moveBlockTo(dragId, toId); setDragId(null); }}
-                    onEditBlock={updateBlock}
-                    onInsertField={insertMergeField}
-                  />
-                )}
-              </AccordionSection>
-
-              {/* Blocks — palette to add new blocks (edit/reorder live in Properties) */}
-              <AccordionSection id="blocks" title="Add a block" icon={Sparkles} open={open.blocks} onToggle={() => toggleSection("blocks")}>
-                <BlockPalette onAdd={addBlock} />
-              </AccordionSection>
-
-              {/* Theme */}
-              <AccordionSection id="theme" title="Theme" icon={Palette} open={open.theme} onToggle={() => toggleSection("theme")}>
-                <ThemePanel theme={theme} onChange={updateTheme} footer={value.footer ?? {}} onFooterChange={(f) => update({ footer: f })} />
-              </AccordionSection>
-
-              {/* Merge fields */}
-              <AccordionSection id="fields" title="Fields" icon={Variable} open={open.fields} onToggle={() => toggleSection("fields")}>
-                <MergeFieldPicker onPick={insertMergeField} />
-              </AccordionSection>
-            </>
-          ) : (
-            <>
-              {/* HTML mode — raw editor + fields */}
-              <div className="p-3.5">
-                <HtmlMode html={value.html ?? ""} onChange={(html) => update({ html })} />
-              </div>
-              <AccordionSection id="fields" title="Fields" icon={Variable} open={open.fields} onToggle={() => toggleSection("fields")}>
-                <MergeFieldPicker onPick={insertMergeField} />
-              </AccordionSection>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* ============================ RIGHT — full-width live preview ========== */}
-      <div className="flex flex-col min-w-0 min-h-0 bg-white">
-        <div className="border-b border-border px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap bg-card shrink-0">
-          <span className="text-xs font-semibold flex items-center gap-1.5 text-muted-foreground">
-            <Eye className="size-3.5 text-primary" /> Live preview
-          </span>
-          <div className="flex items-center gap-2">
-            {testMsg && (
-              <span className={`text-2xs ${testState === "error" ? "text-rose-600" : "text-emerald-600"}`}>{testMsg}</span>
-            )}
-            <button
-              onClick={sendTest}
-              disabled={testState === "sending"}
-              className="text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-secondary inline-flex items-center gap-1.5 disabled:opacity-50"
-              title="Send a sample render of this email to yourself"
-            >
-              {testState === "sending" ? <Loader2 className="size-3.5 animate-spin" /> : testState === "sent" ? <Check className="size-3.5 text-emerald-600" /> : <Send className="size-3.5" />}
-              Send test
+        {canDesign && (
+          <div className="hidden items-center gap-1 md:flex">
+            <button type="button" className="btn-icon" onClick={undo} disabled={!h.past.length} aria-label="Undo" title="Undo (Ctrl+Z)">
+              <Undo2 className="size-4" />
             </button>
+            <button type="button" className="btn-icon" onClick={redo} disabled={!h.future.length} aria-label="Redo" title="Redo (Ctrl+Y)">
+              <Redo2 className="size-4" />
+            </button>
+            <span className="mx-1 h-5 w-px bg-border" />
+            <div className="inline-flex rounded-lg border border-border p-0.5" role="group" aria-label="Screen size">
+              <SegButton active={device === "desktop"} onClick={() => setDevice("desktop")} label="Desktop">
+                <Monitor className="size-4" />
+              </SegButton>
+              <SegButton active={device === "mobile"} onClick={() => setDevice("mobile")} label="Mobile">
+                <Smartphone className="size-4" />
+              </SegButton>
+            </div>
+            <Button
+              size="sm"
+              variant={preview ? "primary" : "ghost"}
+              onClick={() => {
+                canvasRef.current?.blur();
+                setPreview((p) => !p);
+              }}
+              icon={preview ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            >
+              {preview ? "Back to editing" : "Preview"}
+            </Button>
           </div>
+        )}
+        {compliance && <ComplianceChip c={compliance} />}
+        {!legacy && (
+          <Button size="sm" variant="secondary" onClick={sendTest} loading={testing} icon={<Send className="size-4" />}>
+            <span className="hidden lg:inline">Send test</span>
+          </Button>
+        )}
+        {actions}
+      </header>
+      {notice && (
+        <div className="shrink-0 border-b border-border bg-secondary/60 px-4 py-1.5 text-xs text-muted-foreground">{notice}</div>
+      )}
+
+      {/* ======================== envelope ======================== */}
+      {!legacy && (
+        <div className="grid shrink-0 gap-x-6 gap-y-2 border-b border-border bg-card px-4 py-2.5 lg:grid-cols-2">
+          <EnvelopeRow
+            id={`${uid}-subject`}
+            label="Subject"
+            inputRef={subjectRef}
+            value={value.subject ?? ""}
+            placeholder="What the client sees in the inbox"
+            onChange={(v) => update({ subject: v }, "subject")}
+            onField={(f) => subjectRef.current && spliceInto(subjectRef.current, `{{${f.token}}}`)}
+          />
+          <EnvelopeRow
+            id={`${uid}-preheader`}
+            label="Preview text"
+            inputRef={preheaderRef}
+            value={value.preheader ?? ""}
+            placeholder="The line shown after the subject"
+            onChange={(v) => update({ preheader: v }, "preheader")}
+            onField={(f) => preheaderRef.current && spliceInto(preheaderRef.current, `{{${f.token}}}`)}
+          />
         </div>
-        {/* Opened-email header — the Subject + preheader read as the top of the
-            message being previewed (not a separate labelled box), with merge
-            tokens resolved to sample values so it matches the body preview. */}
-        <div className="border-b border-border px-6 pt-4 pb-3 bg-white shrink-0">
-          <div className={`text-[17px] font-semibold leading-snug ${value.subject?.trim() ? "text-foreground" : "text-muted-foreground italic"}`}>
-            {value.subject?.trim() ? resolvePreviewTokens(value.subject) : "(no subject yet)"}
-          </div>
-          {value.preheader?.trim() && (
-            <div className="text-xs text-muted-foreground mt-1 leading-snug">{resolvePreviewTokens(value.preheader)}</div>
+      )}
+
+      {/* ======================== canvas + panel ======================== */}
+      <div className="flex min-h-0 flex-1">
+        <main
+          className="min-w-0 flex-1 overflow-y-auto"
+          style={{ background: canDesign ? theme.pageBackground : undefined }}
+          onMouseDown={(e) => {
+            // A click on the grey around the email clears the selection.
+            if (e.target === e.currentTarget) select(null);
+          }}
+        >
+          {legacy ? (
+            <LegacyPreview body={value} />
+          ) : mode === "html" ? (
+            <HtmlMode value={value} ctx={ctx} onChange={(html) => update({ html }, "html")} />
+          ) : (
+            <div
+              className="px-4 pb-16 pt-6"
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) select(null);
+              }}
+            >
+              {preview && (
+                <div className="mx-auto mb-4 rounded-xl border border-border bg-card px-5 py-3.5 shadow-sm" style={{ maxWidth: device === "mobile" ? 390 : 640 }}>
+                  <div className="text-xs text-muted-foreground">{firm ? `From ${firm}` : "From your firm"}</div>
+                  <div className={`mt-0.5 text-base font-semibold ${subjectShown.trim() ? "" : "italic text-muted-foreground"}`}>
+                    {subjectShown.trim() || "No subject yet"}
+                  </div>
+                  {preheaderShown.trim() && <div className="mt-0.5 text-sm text-muted-foreground">{preheaderShown}</div>}
+                </div>
+              )}
+              <EditorCanvas
+                ref={canvasRef}
+                body={value}
+                ctx={ctx}
+                chipLabel={chipLabel}
+                device={device}
+                preview={preview}
+                selectedId={selectedId}
+                labelOf={(b) => blockTypeLabel(b)}
+                onSelect={(id, area) => {
+                  if (area === "footer") openStyle("footer");
+                  else if (area === "masthead") openStyle("logo");
+                  else select(id);
+                }}
+                onField={onField}
+                onInsert={(type, beforeId) => insertBlock(type, beforeId)}
+                onMove={moveBlock}
+                onStep={stepBlock}
+                onDuplicate={duplicateBlock}
+                onRemove={removeBlock}
+                onHotkey={onHotkey}
+                onCanvasFocus={() => {
+                  lastTarget.current = "canvas";
+                }}
+                renderInsertMenu={(onPick, onClose) => <InsertMenu onPick={onPick} onClose={onClose} />}
+                renderFieldMenu={(onPick) => <FieldMenu onPick={(f) => onPick(f.token, f.label)} />}
+              />
+            </div>
           )}
-        </div>
-        <div className="flex-1 min-h-0">
-          <LivePreview html={previewHtml} error={previewError} scrollToId={mode === "designer" ? selectedId : null} />
-        </div>
+        </main>
+
+        <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-card xl:w-96">
+          <div className="flex shrink-0 items-center gap-1 border-b border-border px-2" role="tablist" aria-label="Editor panel">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+                  activeTab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {activeTab === "block" && selected && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    {(() => {
+                      const Icon = PALETTE.find((p) => p.type === selected.type)?.icon ?? TypeIcon;
+                      return <Icon className="size-4 text-primary" />;
+                    })()}
+                    {blockTypeLabel(selected)}
+                  </div>
+                  <button type="button" className="btn-icon" onClick={() => select(null)} aria-label="Close block settings" title="Close">
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <BlockEditor block={selected} onChange={(patch) => updateBlock(selected.id, patch)} />
+                {selected.type !== "logo" && (
+                  <ShowIfSelect value={selected.showIf} onChange={(v) => updateBlock(selected.id, { showIf: v })} />
+                )}
+                {selected.type !== "logo" && (
+                  <div className="flex gap-2 border-t border-border pt-3">
+                    <Button size="sm" variant="secondary" icon={<Copy className="size-4" />} onClick={() => duplicateBlock(selected.id)}>
+                      Duplicate
+                    </Button>
+                    <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" icon={<Trash2 className="size-4" />} onClick={() => removeBlock(selected.id)}>
+                      Delete
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+            {activeTab === "content" && <ContentTiles onAdd={(t) => insertBlock(t)} />}
+            {activeTab === "style" && (
+              <ThemePanel theme={theme} onChange={updateTheme} footer={value.footer ?? {}} onFooterChange={(f) => update({ footer: f }, "footer")} />
+            )}
+            {activeTab === "fields" && <MergeFieldPicker onPick={insertMergeField} />}
+            {activeTab === "settings" && (
+              <div className="space-y-5">
+                {!legacy && (
+                  <div>
+                    <div className="mb-1.5 text-xs font-medium text-muted-foreground">Build with</div>
+                    <div className="inline-flex rounded-lg border border-border p-0.5" role="group" aria-label="Build with">
+                      <SegButton
+                        active={mode === "designer"}
+                        onClick={() => {
+                          select(null);
+                          update({ mode: "designer" });
+                        }}
+                        label="Visual editor"
+                        text
+                      />
+                      <SegButton
+                        active={mode === "html"}
+                        onClick={() => {
+                          select(null);
+                          update({ mode: "html", html: latest.current.html?.trim() ? latest.current.html : DEFAULT_HTML_TEMPLATE });
+                        }}
+                        label="HTML code"
+                        text
+                      />
+                    </div>
+                  </div>
+                )}
+                {settings}
+              </div>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );
 }
 
 // =============================================================================
-// Full-width live preview + layer outline
+// Shell pieces
 // =============================================================================
 
-/** Full-width email preview. Hides the iframe's own scrollbar and — whenever the
- *  content re-renders or the selected block changes — scrolls that block to the
- *  centre of the viewport so the author always sees what they're editing. */
-function LivePreview({ html, error, scrollToId }: { html: string; error: string | null; scrollToId: string | null }) {
-  const ref = useRef<HTMLIFrameElement>(null);
-  const srcDoc =
-    html ||
-    (error
-      ? `<div style='padding:40px;color:#b91c1c;text-align:center;font-family:system-ui;'>Preview unavailable — ${error}.<br/><span style='color:#6b7280;font-size:12px'>Your email content is saved; this is just a preview issue.</span></div>`
-      : "<div style='padding:48px;color:#9ca3af;text-align:center;font-family:system-ui;'>Rendering preview…</div>");
-
-  const sync = () => {
-    const doc = ref.current?.contentDocument;
-    if (!doc) return;
-    // Hide the email's own scrollbar (srcDoc is same-origin).
-    if (doc.head && !doc.getElementById("__hide_sb")) {
-      const st = doc.createElement("style");
-      st.id = "__hide_sb";
-      st.textContent = "html{scrollbar-width:none;-ms-overflow-style:none;} ::-webkit-scrollbar{width:0;height:0;display:none;}";
-      doc.head.appendChild(st);
-    }
-    // Neutralise link clicks in the preview: button/link hrefs still hold
-    // unresolved merge tokens (e.g. "{{tenant.websiteUrl}}"), which as a relative
-    // URL would navigate the iframe INTO the app and throw. This is only a
-    // preview — real sends resolve the tokens to working URLs. Block once per
-    // loaded document (the flag lives on the doc, so a reload re-arms it).
-    if (!(doc as any).__linksBlocked) {
-      (doc as any).__linksBlocked = true;
-      doc.addEventListener(
-        "click",
-        (e) => {
-          const a = (e.target as HTMLElement | null)?.closest?.("a");
-          if (a) {
-            e.preventDefault();
-            e.stopPropagation();
-          }
-        },
-        true
-      );
-    }
-    if (scrollToId) {
-      doc.getElementById(`eb-${scrollToId}`)?.scrollIntoView({ block: "center", behavior: "auto" });
-    }
-  };
-
-  // Re-centre when the selection changes (no reload) — the load handler covers
-  // content edits (which reload the iframe and reset scroll).
-  useEffect(() => {
-    sync();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollToId, html]);
-
-  return (
-    <iframe
-      ref={ref}
-      title="Email preview"
-      srcDoc={srcDoc}
-      onLoad={sync}
-      className="w-full h-full bg-white block"
-      style={{ border: 0 }}
-    />
-  );
-}
-
-/** Collapsible (expand/shrink) accordion section for the left properties rail. */
-function AccordionSection({
-  title,
-  icon: Icon,
-  open,
-  onToggle,
-  count,
-  action,
-  titleClassName,
+function SegButton({
+  active,
+  onClick,
+  label,
+  text,
   children,
 }: {
-  id: SectionId;
-  title: string;
-  icon: any;
-  open: boolean;
-  onToggle: () => void;
-  count?: number;
-  action?: React.ReactNode;
-  titleClassName?: string;
-  children: React.ReactNode;
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  text?: boolean;
+  children?: ReactNode;
 }) {
   return (
-    <div className="border-b border-border">
-      <button
-        onClick={onToggle}
-        className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold hover:bg-secondary/30 transition-colors"
-      >
-        <Icon className="size-3.5 text-primary shrink-0" />
-        <span className={`flex-1 text-left truncate ${titleClassName ?? ""}`}>{title}</span>
-        {action}
-        {count != null && (
-          <span className="text-2xs text-muted-foreground bg-secondary rounded-full px-1.5 leading-5">{count}</span>
-        )}
-        <ChevronDown className={`size-4 text-muted-foreground shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
-      </button>
-      {/* grid-rows 0fr↔1fr gives a smooth height transition without measuring */}
-      <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
-        <div className="overflow-hidden">
-          <div className="px-3.5 pb-3.5 pt-0.5">{children}</div>
-        </div>
-      </div>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={text ? undefined : label}
+      title={text ? undefined : label}
+      className={`inline-flex h-7 items-center justify-center rounded-md text-xs font-medium transition-colors ${text ? "px-3" : "w-8"} ${
+        active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+      }`}
+    >
+      {text ? label : children}
+    </button>
+  );
+}
+
+function EnvelopeRow({
+  id,
+  label,
+  value,
+  placeholder,
+  onChange,
+  onField,
+  inputRef,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (v: string) => void;
+  onField: (f: MergeField) => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <label htmlFor={id} className="w-24 shrink-0 text-sm font-medium text-muted-foreground">
+        {label}
+      </label>
+      <input
+        id={id}
+        ref={inputRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="input-base min-w-0 flex-1 text-sm"
+      />
+      <FieldMenu onPick={onField} />
     </div>
   );
 }
 
-function blockSummary(b: any): string {
-  switch (b.type) {
-    case "logo": return "Brand logo";
-    case "signature": return b.closing || "Sign-off";
-    case "hero": return b.title || "Hero";
-    case "heading": return b.text || "Heading";
-    case "text": return (b.html || "").replace(/<[^>]+>/g, "").slice(0, 36) || "Text";
-    case "button": return b.label || "Button";
-    case "image": return b.alt || b.url || "Image";
-    case "image_row": return `${(b.items ?? []).length} images`;
-    case "data_table": return b.caption || `${(b.rows ?? []).length}-row table`;
-    case "divider": return "Divider";
-    case "spacer": return `Spacer · ${b.height ?? 24}px`;
-    case "quote": return b.text || "Quote";
-    case "social": return "Social links";
-    case "html": return "Custom HTML";
-    default: return b.type;
-  }
-}
-
-/** The Properties list: every block shown with a content-aware label + summary,
- *  expandable in place to reveal its prefilled editor. Also supports drag / up /
- *  down / delete so the whole content of the email is authored from one panel. */
-function BlockList({
-  blocks, selectedId, dragId,
-  onToggleSelect, onMoveUp, onMoveDown, onRemove,
-  onDragStart, onDragEnd, onDropOn, onEditBlock, onInsertField,
-}: {
-  blocks: any[];
-  selectedId: string | null;
-  dragId: string | null;
-  onToggleSelect: (id: string) => void;
-  onMoveUp: (id: string) => void;
-  onMoveDown: (id: string) => void;
-  onRemove: (id: string) => void;
-  onDragStart: (id: string) => void;
-  onDragEnd: () => void;
-  onDropOn: (id: string) => void;
-  onEditBlock: (id: string, patch: any) => void;
-  onInsertField: (f: MergeField) => void;
-}) {
+function ComplianceChip({ c }: { c: DesignerCompliance }) {
+  const [open, setOpen] = useState(false);
+  const tone = c.blocked
+    ? "bg-destructive/10 text-destructive"
+    : c.score >= 90
+      ? "bg-success/10 text-success"
+      : "bg-warning/15 text-warning-foreground";
+  const Icon = c.blocked ? ShieldAlert : ShieldCheck;
+  const fix = c.findings.filter((f) => f.severity === "block").length;
   return (
-    <div className="space-y-1.5">
-      {blocks.map((b, i) => {
-        const Icon = PALETTE.find((p) => p.type === b.type)?.icon ?? TypeIcon;
-        const sel = selectedId === b.id;
-        // logo/divider/spacer have no text to insert merge fields into.
-        const canInsertField = !["logo", "divider", "spacer"].includes(b.type);
-        return (
-          <div
-            key={b.id}
-            onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}
-            onDrop={(e) => { e.preventDefault(); onDropOn(b.id); }}
-            className={`rounded-lg border overflow-hidden transition-colors ${
-              sel ? "border-primary" : "border-border"
-            } ${dragId === b.id ? "opacity-40" : ""}`}
-          >
-            <div
-              onClick={() => onToggleSelect(b.id)}
-              className={`group flex items-center gap-1.5 px-2 py-1.5 cursor-pointer transition-colors ${
-                sel ? "bg-primary/5" : "hover:bg-secondary/40"
-              }`}
-            >
-              <span
-                draggable
-                onDragStart={(e) => { e.stopPropagation(); onDragStart(b.id); }}
-                onDragEnd={onDragEnd}
-                onClick={(e) => e.stopPropagation()}
-                title="Drag to reorder"
-                className="cursor-grab text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing shrink-0"
-              >
-                <GripVertical className="size-3.5" />
-              </span>
-              <Icon className={`size-3.5 shrink-0 ${sel ? "text-primary" : "text-muted-foreground"}`} />
-              <div className="min-w-0 flex-1">
-                <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground leading-none">{blockTypeLabel(b)}</div>
-                <div className="text-2xs truncate text-foreground/80 leading-tight mt-0.5">{blockSummary(b)}</div>
-              </div>
-              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                <button onClick={(e) => { e.stopPropagation(); onMoveUp(b.id); }} disabled={i === 0} title="Move up" className="btn-icon h-5 w-5 disabled:opacity-30"><ChevronUp className="size-3" /></button>
-                <button onClick={(e) => { e.stopPropagation(); onMoveDown(b.id); }} disabled={i === blocks.length - 1} title="Move down" className="btn-icon h-5 w-5 disabled:opacity-30"><ChevronDown className="size-3" /></button>
-                <button onClick={(e) => { e.stopPropagation(); onRemove(b.id); }} title="Delete block" className="btn-icon h-5 w-5 text-rose-600"><Trash2 className="size-3" /></button>
-              </div>
-              <ChevronDown className={`size-3.5 text-muted-foreground shrink-0 transition-transform duration-200 ${sel ? "rotate-180" : ""}`} />
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${tone}`}
+        aria-expanded={open}
+        title="Compliance check"
+      >
+        <Icon className="size-4" />
+        {c.blocked ? `${fix} to fix` : c.score >= 90 ? "Compliant" : "Check"}
+        <span className="tabular-nums opacity-70">{c.score}</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-10 z-40 w-80 rounded-xl border border-border bg-card p-3 shadow-xl">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <Icon className="size-4" />
+              {c.blocked ? "Fix these before it can be sent" : "Compliance check passed"}
             </div>
-            {sel && (
-              <div className="border-t border-border p-2.5 bg-card space-y-1.5">
-                {canInsertField && (
-                  <div className="flex justify-end">
-                    <FieldMenu onPick={onInsertField} />
-                  </div>
-                )}
-                <BlockEditor block={b} onChange={(patch) => onEditBlock(b.id, patch)} />
-                {b.type !== "logo" && (
-                  <ShowIfSelect value={b.showIf} onChange={(v) => onEditBlock(b.id, { showIf: v })} />
-                )}
+            {c.findings.length === 0 ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <CheckCircle2 className="size-4 text-success" /> Nothing to change.
               </div>
+            ) : (
+              <ul className="space-y-1.5 text-xs">
+                {c.findings.map((f, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    <span
+                      className={`mt-1 size-2 shrink-0 rounded-full ${
+                        f.severity === "block" ? "bg-destructive" : f.severity === "warn" ? "bg-warning" : "bg-info"
+                      }`}
+                    />
+                    <span>{f.message}</span>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
-        );
-      })}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The "+" below a selected block: pick what to add. */
+function InsertMenu({ onPick, onClose }: { onPick: (type: string) => void; onClose: () => void }) {
+  return (
+    <>
+      <div className="fixed inset-0 z-10" onClick={onClose} />
+      <div className="relative z-20 grid w-72 grid-cols-3 gap-1 rounded-xl border border-border bg-card p-2 shadow-xl">
+        {PALETTE.map((p) => (
+          <button
+            key={p.type}
+            type="button"
+            onClick={() => onPick(p.type)}
+            className="flex flex-col items-center gap-1 rounded-lg px-1.5 py-2 text-xs hover:bg-secondary"
+          >
+            <p.icon className="size-4 text-primary" />
+            {p.label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Content tab: blocks to click in (below the selected block) or drag onto the email. */
+function ContentTiles({ onAdd }: { onAdd: (type: string) => void }) {
+  const groups: { title: string; types: string[] }[] = [
+    { title: "Basic", types: ["text", "heading", "image", "button", "divider", "spacer"] },
+    { title: "Layout", types: ["columns", "image_row", "hero"] },
+    { title: "More", types: ["video", "data_table", "quote", "social", "signature", "html"] },
+  ];
+  return (
+    <div className="space-y-4">
+      {groups.map((g) => (
+        <div key={g.title}>
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g.title}</div>
+          <div className="grid grid-cols-3 gap-2">
+            {g.types.map((t) => {
+              const p = PALETTE.find((x) => x.type === t);
+              if (!p) return null;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  draggable
+                  onDragStart={(e) => {
+                    startCanvasDrag({ kind: "new", type: t });
+                    e.dataTransfer.effectAllowed = "copy";
+                    e.dataTransfer.setData("text/plain", t);
+                  }}
+                  onDragEnd={endCanvasDrag}
+                  onClick={() => onAdd(t)}
+                  className="flex cursor-grab flex-col items-center gap-1.5 rounded-lg border border-border bg-card px-1.5 py-3 text-xs font-medium transition-colors hover:border-primary/50 hover:bg-primary/5 active:cursor-grabbing"
+                >
+                  <p.icon className="size-5 text-primary" />
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** "Code your own": the HTML beside its live preview. */
+function HtmlMode({ value, ctx, onChange }: { value: EmailDesignerBody; ctx: RenderContext; onChange: (v: string) => void }) {
+  const uid = useId();
+  const html = useMemo(() => {
+    const out = renderEmailHtml(value, { ...ctx, unsubscribeUrl: "#preview" });
+    return out.replace(/<\/head>/i, `<style>${PREVIEW_CSS.replace("body{overflow:hidden;}", "")}</style></head>`);
+  }, [value, ctx]);
+  return (
+    <div className="grid h-full min-h-0 lg:grid-cols-2">
+      <div className="flex min-h-0 flex-col border-r border-border bg-card">
+        <label htmlFor={`${uid}-html`} className="flex items-center gap-2 border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground">
+          <Code className="size-4 text-primary" /> HTML
+        </label>
+        <textarea
+          id={`${uid}-html`}
+          value={value.html ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          spellCheck={false}
+          className="min-h-0 flex-1 resize-none bg-card p-4 font-mono text-xs leading-relaxed outline-none"
+        />
+      </div>
+      <iframe title="HTML preview" sandbox="" srcDoc={html} className="h-full min-h-96 w-full bg-white" style={{ border: 0 }} />
+    </div>
+  );
+}
+
+/** A body in the older vendor format: drawn by the server, as it sends. */
+function LegacyPreview({ body }: { body: EmailDesignerBody }) {
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/email-designer/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body }),
+    })
+      .then((r) => (r.ok ? r.json() : { html: "" }))
+      .then((j) => live && setHtml(j.html ?? ""))
+      .catch(() => live && setHtml(""));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-6">
+      <div className="mb-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground">
+        This template uses an older layout, so it can be previewed here but not redesigned.
+      </div>
+      {html === null ? (
+        <div className="grid h-64 place-items-center text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+        </div>
+      ) : (
+        <iframe title="Email preview" sandbox="" srcDoc={html} className="h-screen w-full rounded-lg bg-white" style={{ border: 0 }} />
+      )}
     </div>
   );
 }
@@ -709,48 +1001,24 @@ function BlockList({
 // SIDEBAR — palette, theme, merge fields
 // =============================================================================
 
-const PALETTE: Array<{ type: any; label: string; icon: any }> = [
-  { type: "logo", label: "Logo", icon: ImageIcon },
-  { type: "hero", label: "Hero", icon: Sparkles },
-  { type: "heading", label: "Heading", icon: HeadingIcon },
+/** Every block an author can add. The logo is the masthead, set in Style. */
+const PALETTE: Array<{ type: string; label: string; icon: any }> = [
   { type: "text", label: "Text", icon: TypeIcon },
-  { type: "button", label: "Button", icon: MousePointerClick },
+  { type: "heading", label: "Heading", icon: HeadingIcon },
   { type: "image", label: "Image", icon: ImageIcon },
-  { type: "image_row", label: "Image row", icon: Images },
-  { type: "data_table", label: "Data table", icon: TableIcon },
+  { type: "button", label: "Button", icon: MousePointerClick },
   { type: "divider", label: "Divider", icon: Minus },
   { type: "spacer", label: "Spacer", icon: ArrowUpDown },
-  { type: "signature", label: "Sign-off", icon: PenLine },
+  { type: "columns", label: "Columns", icon: Columns3 },
+  { type: "image_row", label: "Image row", icon: Images },
+  { type: "hero", label: "Hero", icon: Sparkles },
+  { type: "video", label: "Video", icon: Video },
+  { type: "data_table", label: "Table", icon: TableIcon },
   { type: "quote", label: "Quote", icon: Quote },
   { type: "social", label: "Social", icon: Share2 },
-  { type: "html", label: "Custom HTML", icon: Code },
+  { type: "signature", label: "Sign-off", icon: PenLine },
+  { type: "html", label: "HTML", icon: Code },
 ];
-
-function BlockPalette({ onAdd, disabled }: { onAdd: (t: any) => void; disabled?: boolean }) {
-  return (
-    <div>
-      <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground mb-2">Add a block</div>
-      {disabled && (
-        <div className="text-2xs text-muted-foreground italic mb-2">
-          Switch to <strong>Designer</strong> mode to use blocks. HTML mode is a raw paste-area.
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-1.5">
-        {PALETTE.map((p) => (
-          <button
-            key={p.type}
-            disabled={disabled}
-            onClick={() => onAdd(p.type)}
-            className="flex flex-col items-center gap-1 p-2 rounded-lg border border-border hover:border-primary/40 hover:bg-primary/5 disabled:opacity-40 text-xs transition-colors"
-          >
-            <p.icon className="size-4 text-primary" />
-            {p.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function ThemePanel({
   theme,
@@ -773,8 +1041,7 @@ function ThemePanel({
         <ColorRow label="Card background" value={theme.cardBackground} onChange={(v) => onChange({ cardBackground: v })} />
       </Section>
 
-      <Section title="Logo">
-        <label className="text-2xs text-muted-foreground">Logo image</label>
+      <Section title="Logo" id="eb-style-logo">
         <ImageUploadInput value={theme.logoUrl ?? ""} onChange={(v) => onChange({ logoUrl: v })} placeholder="https://…/logo.png" />
         <div className="grid grid-cols-2 gap-2 mt-1">
           <div>
@@ -853,7 +1120,7 @@ function ThemePanel({
         </div>
       </Section>
 
-      <Section title="Footer (SEBI compliance)">
+      <Section title="Footer (SEBI compliance)" id="eb-style-footer">
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -899,10 +1166,7 @@ function MergeFieldPicker({ onPick }: { onPick: (f: MergeField) => void }) {
   );
   return (
     <div className="space-y-1.5 text-xs">
-      <div className="text-2xs text-muted-foreground mb-1">
-        Click a field to insert it at the cursor. Use{" "}
-        <code className="bg-secondary px-1 rounded">{`{{token}}`}</code> syntax anywhere in your text.
-      </div>
+      <div className="text-xs text-muted-foreground mb-1">Click a field to put it where you are typing.</div>
       {entries.map(([cat, fields]) => (
         <div key={cat} className="rounded-lg border border-border overflow-hidden bg-card">
           <button
@@ -998,16 +1262,20 @@ function ImageUploadInput({ value, onChange, placeholder }: { value: string; onC
     } catch (e: any) { setErr(e?.message ?? "Upload failed"); } finally { setBusy(false); }
   }
   return (
-    <div className="space-y-1">
+    <FileDrop className="space-y-1.5" label="Drop the picture">
+      {/^(https?:|\/)/.test(value ?? "") ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={value} alt="" className="max-h-28 w-full rounded-md border border-border bg-secondary/40 object-contain" />
+      ) : null}
       <div className="flex gap-1.5">
-        <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={placeholder ?? "https://…/image.png"} className="input-base text-xs flex-1 font-mono" />
-        <label className="shrink-0 inline-flex items-center gap-1 px-2 rounded-md border border-border hover:bg-secondary cursor-pointer text-2xs" title="Upload image">
+        <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={placeholder ?? "https://…/image.png"} aria-label="Image address" className="input-base text-xs flex-1 font-mono min-w-0" />
+        <label className="shrink-0 inline-flex items-center gap-1 px-2.5 rounded-md border border-border hover:bg-secondary cursor-pointer text-xs" title="Upload image">
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <UploadCloud className="size-3.5" />} Upload
           <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.currentTarget.value = ""; }} />
         </label>
       </div>
-      {err && <div className="text-2xs text-rose-600">{err}</div>}
-    </div>
+      {err && <div className="text-xs text-destructive">{err}</div>}
+    </FileDrop>
   );
 }
 
@@ -1148,29 +1416,95 @@ function BlockEditor({ block, onChange }: { block: any; onChange: (patch: any) =
         </div>
       );
     case "text":
+      // The words are typed on the email itself; the panel holds the rest.
       return (
-        <div>
-          <textarea
-            rows={3}
-            value={block.html ?? ""}
-            onChange={(e) => onChange({ html: e.target.value })}
-            placeholder="Paragraph text — supports basic HTML: <b>, <i>, <a href='…'>, <br>"
-            className="input-base text-xs w-full"
-          />
-          <div className="mt-1.5">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap gap-3">
             <SelectInline
               label="Style"
               value={block.variant ?? "body"}
               onChange={(v) => onChange({ variant: v === "body" ? undefined : v })}
               options={[
                 { value: "body", label: "Body text" },
-                { value: "note", label: "Small print / disclaimer" },
+                { value: "note", label: "Small print" },
               ]}
             />
+            <SelectInline label="Align" value={block.align ?? "left"} onChange={(v) => onChange({ align: v })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }]} />
           </div>
-          <SelectInline label="Align" value={block.align ?? "left"} onChange={(v) => onChange({ align: v })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }]} />
+          <details className="group rounded-lg border border-border">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-muted-foreground">
+              <Code className="size-3.5" /> Edit as HTML
+              <ChevronDown className="ml-auto size-3.5 transition-transform group-open:rotate-180" />
+            </summary>
+            <textarea
+              rows={6}
+              aria-label="Text as HTML"
+              value={block.html ?? ""}
+              onChange={(e) => onChange({ html: e.target.value })}
+              className="input-base m-2 w-auto font-mono text-xs"
+              style={{ width: "calc(100% - 1rem)" }}
+            />
+          </details>
         </div>
       );
+    case "columns": {
+      const cols: any[] = block.columns ?? [];
+      const setCol = (i: number, patch: any) => onChange({ columns: cols.map((c, ix) => (ix === i ? { ...c, ...patch } : c)) });
+      const blank = { imageUrl: "", imageAlt: "", heading: "", text: "", linkLabel: "", linkUrl: "" };
+      return (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <SelectInline
+              label="Columns"
+              value={String(cols.length || 2)}
+              onChange={(v) => {
+                const n = Number(v);
+                const next = cols.slice(0, n);
+                while (next.length < n) next.push({ ...blank, heading: "Heading", text: "A line or two about it." });
+                onChange({ columns: next });
+              }}
+              options={[
+                { value: "1", label: "1" },
+                { value: "2", label: "2" },
+                { value: "3", label: "3" },
+              ]}
+            />
+            <SelectInline label="Align" value={block.align ?? "left"} onChange={(v) => onChange({ align: v })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Center" }]} />
+          </div>
+          {cols.map((c, i) => (
+            <div key={i} className="space-y-1.5 rounded-lg border border-border p-2.5">
+              <div className="text-xs font-semibold text-muted-foreground">Column {i + 1}</div>
+              <ImageUploadInput value={c.imageUrl ?? ""} onChange={(v) => setCol(i, { imageUrl: v })} placeholder="Picture (optional)" />
+              <input aria-label={`Column ${i + 1} heading`} value={c.heading ?? ""} onChange={(e) => setCol(i, { heading: e.target.value })} placeholder="Heading" className="input-base text-sm w-full font-semibold" />
+              <textarea aria-label={`Column ${i + 1} text`} rows={2} value={c.text ?? ""} onChange={(e) => setCol(i, { text: e.target.value })} placeholder="Text" className="input-base text-xs w-full" />
+              <div className="grid grid-cols-2 gap-1.5">
+                <input aria-label={`Column ${i + 1} link label`} value={c.linkLabel ?? ""} onChange={(e) => setCol(i, { linkLabel: e.target.value })} placeholder="Link text" className="input-base text-xs" />
+                <input aria-label={`Column ${i + 1} link address`} value={c.linkUrl ?? ""} onChange={(e) => setCol(i, { linkUrl: e.target.value })} placeholder="https://…" className="input-base text-xs font-mono" />
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    case "video": {
+      const auto = youtubeThumbnail(String(block.url ?? ""));
+      return (
+        <div className="space-y-2">
+          <label className="block">
+            <span className="text-xs text-muted-foreground">Video link (YouTube, Vimeo, Drive …)</span>
+            <input value={block.url ?? ""} onChange={(e) => onChange({ url: e.target.value })} placeholder="https://youtu.be/…" className="input-base mt-0.5 w-full font-mono text-xs" />
+          </label>
+          <label className="block">
+            <span className="text-xs text-muted-foreground">Link text</span>
+            <input value={block.label ?? ""} onChange={(e) => onChange({ label: e.target.value })} placeholder="Watch the video" className="input-base mt-0.5 w-full text-sm" />
+          </label>
+          <div>
+            <div className="mb-0.5 text-xs text-muted-foreground">{auto ? "Thumbnail — YouTube's own is used unless you pick one" : "Thumbnail"}</div>
+            <ImageUploadInput value={block.thumbnailUrl ?? ""} onChange={(v) => onChange({ thumbnailUrl: v })} placeholder="Thumbnail picture" />
+          </div>
+        </div>
+      );
+    }
     case "button":
       return (
         <div className="space-y-1.5">
@@ -1292,28 +1626,8 @@ function BlockEditor({ block, onChange }: { block: any; onChange: (patch: any) =
 }
 
 // =============================================================================
-// HTML mode
+// HTML mode — the starting code for "Code your own"
 // =============================================================================
-
-function HtmlMode({ html, onChange }: { html: string; onChange: (v: string) => void }) {
-  return (
-    <div className="card-surface">
-      <div className="border-b border-border px-3 py-2 text-xs text-muted-foreground flex items-center gap-2">
-        <Code className="size-3.5 text-primary" />
-        Paste any HTML — Outlook/Gmail-safe code is recommended. Merge fields like{" "}
-        <code className="bg-secondary px-1 rounded">{`{{investor.name}}`}</code> are substituted at send time.
-      </div>
-      <textarea
-        rows={28}
-        value={html}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={DEFAULT_HTML_TEMPLATE}
-        className="w-full p-3 font-mono text-xs bg-white outline-none resize-none"
-        spellCheck={false}
-      />
-    </div>
-  );
-}
 
 const DEFAULT_HTML_TEMPLATE = `<!-- Custom HTML email - merge fields {{investor.name}} are supported -->
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7fb;padding:24px 0;">
@@ -1324,8 +1638,8 @@ const DEFAULT_HTML_TEMPLATE = `<!-- Custom HTML email - merge fields {{investor.
         <p>Hi {{investor.first_name}},</p>
         <p>Thank you for choosing {{tenant.displayName}}.</p>
         <p style="margin-top:24px;">
-          <a href="{{system.dashboard_url}}" style="background:#0ea5e9;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;">
-            View dashboard
+          <a href="{{tenant.websiteUrl}}" style="background:#0ea5e9;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;">
+            Visit our website
           </a>
         </p>
         <hr style="margin:24px 0;border:0;border-top:1px solid #e5e7eb;"/>
@@ -1342,21 +1656,10 @@ const DEFAULT_HTML_TEMPLATE = `<!-- Custom HTML email - merge fields {{investor.
 // Small helpers
 // =============================================================================
 
-function ModeChip({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      className={`px-2.5 py-1 rounded-md text-xs ${active ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground hover:bg-secondary/40"}`}
-    >
-      {label}
-    </button>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">{title}</div>
+    <div id={id} className="space-y-1.5 scroll-mt-4">
+      <div className="text-xs uppercase tracking-wider font-semibold text-muted-foreground">{title}</div>
       {children}
     </div>
   );
@@ -1404,8 +1707,9 @@ function mkBlock(type: any, patch: any = {}): EmailBlock {
     logo: { type: "logo" },
     hero: { type: "hero", title: "Welcome, {{investor.name}}", subtitle: "", imageUrl: "", imageAlt: "", align: "center" },
     heading: { type: "heading", text: "Section heading", level: "h2", align: "left" },
-    text: { type: "text", html: "Type your message here. Use the merge field picker to insert variables.", align: "left" },
-    button: { type: "button", label: "View dashboard", url: "{{system.dashboard_url}}", align: "center", style: "solid", fullWidth: false },
+    text: { type: "text", html: "Type your message here.", align: "left" },
+    // Never the firm's login page: a client cannot sign in there (see CLAUDE.md).
+    button: { type: "button", label: "Visit our website", url: "{{tenant.websiteUrl}}", align: "center", style: "solid", fullWidth: false },
     image: { type: "image", url: "", alt: "", width: 560, align: "center" },
     image_row: { type: "image_row", items: [{ url: "", alt: "" }, { url: "", alt: "" }] },
     data_table: { type: "data_table", caption: "", rows: [{ label: "Scheme", value: "{{transaction.scheme_name}}" }, { label: "Amount", value: "₹{{transaction.amount}}" }, { label: "Date", value: "{{transaction.transaction_date}}" }] },
@@ -1424,6 +1728,15 @@ function mkBlock(type: any, patch: any = {}): EmailBlock {
     },
     social: { type: "social", links: { website: "", linkedin: "", facebook: "", instagram: "", youtube: "", twitter: "" } },
     html: { type: "html", html: "<!-- Custom HTML — merge fields supported -->" },
+    columns: {
+      type: "columns",
+      align: "left",
+      columns: [
+        { imageUrl: "", imageAlt: "", heading: "Mutual funds", text: "Goal-based SIPs and lump sums, reviewed with you every year.", linkLabel: "", linkUrl: "" },
+        { imageUrl: "", imageAlt: "", heading: "Insurance", text: "Term, health and family cover that fits your plan.", linkLabel: "", linkUrl: "" },
+      ],
+    },
+    video: { type: "video", url: "", thumbnailUrl: "", label: "Watch the video", width: 560 },
   };
   return { id, ...defaults[type], ...patch };
 }

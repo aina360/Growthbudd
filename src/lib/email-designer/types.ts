@@ -67,6 +67,8 @@ export const BLOCK_TYPES = [
   "quote",
   "social",
   "html",
+  "columns",
+  "video",
 ] as const;
 
 export type BlockType = (typeof BLOCK_TYPES)[number];
@@ -211,6 +213,38 @@ export const HtmlBlock = z.object({
   html: z.string().default("<!-- Custom HTML — merge fields supported -->"),
 });
 
+/**
+ * Two or three side-by-side columns, each a small card: an optional image, a
+ * heading, a paragraph and a link. Stacks to one column on a phone.
+ */
+export const ColumnItem = z.object({
+  imageUrl: z.string().default(""),
+  imageAlt: z.string().default(""),
+  heading: z.string().default(""),
+  /** Basic HTML, like a text block. */
+  text: z.string().default(""),
+  linkLabel: z.string().default(""),
+  linkUrl: z.string().default(""),
+});
+export const ColumnsBlock = z.object({
+  ...baseBlock,
+  type: z.literal("columns"),
+  columns: z.array(ColumnItem).min(1).max(3),
+  align: z.enum(["left", "center"]).default("left"),
+});
+/**
+ * A video cannot play inside an email, so this is a thumbnail that links to
+ * it. A YouTube link brings its own thumbnail.
+ */
+export const VideoBlock = z.object({
+  ...baseBlock,
+  type: z.literal("video"),
+  url: z.string().default(""),
+  thumbnailUrl: z.string().default(""),
+  label: z.string().default("Watch the video"),
+  width: z.number().int().min(120).max(600).default(560),
+});
+
 export const BlockSchema = z.discriminatedUnion("type", [
   LogoBlock,
   HeroBlock,
@@ -226,6 +260,8 @@ export const BlockSchema = z.discriminatedUnion("type", [
   QuoteBlock,
   SocialBlock,
   HtmlBlock,
+  ColumnsBlock,
+  VideoBlock,
 ]);
 
 export type EmailBlock = z.infer<typeof BlockSchema>;

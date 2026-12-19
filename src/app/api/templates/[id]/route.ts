@@ -43,20 +43,45 @@ const Patch = z.object({
   body: z.any().optional(),
   variables: z.array(VariableDecl).optional(),
   attachments: z.array(z.object({ name: z.string().max(200), url: z.string().max(2000) })).optional(),
+  // Organisation only (0389): allowed in any state, since it never changes what is sent.
+  folder: z.string().trim().max(60).nullable().optional(),
+  audience: z.enum(["client", "lead", "team"]).nullable().optional(),
 });
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const session = await requireSession();
     // Firm message content — readable by template managers, comms senders, and
     // workflow builders (who pick templates), not every authenticated user.
     requireAny(session.roles, ["template.view", "template.edit", "communication.send", "workflow.edit"], session.permissions);
-    const row = await withTenant(session.tenantId, async (tx) =>
-      (await tx.select().from(templates).where(and(eq(templates.id, id), eq(templates.tenantId, session.tenantId))).limit(1))[0] ?? null
-    );
-    if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(row);
+    // ?body=1 adds the content (the version in use, else the newest) — what
+    // "Copy a template" starts a new one from.
+    const withBody = req.nextUrl.searchParams.get("body") === "1";
+    const out = await withTenant(session.tenantId, async (tx) => {
+      const row = (await tx.select().from(templates).where(and(eq(templates.id, id), eq(templates.tenantId, session.tenantId))).limit(1))[0] ?? null;
+      if (!row || !withBody) return row ? { row, version: null } : null;
+      const version =
+        (row.currentVersionId
+          ? (await tx.select().from(templateVersions).where(and(eq(templateVersions.id, row.currentVersionId), eq(templateVersions.tenantId, session.tenantId))).limit(1))[0]
+          : null) ??
+        (await tx
+          .select()
+          .from(templateVersions)
+          .where(and(eq(templateVersions.templateId, id), eq(templateVersions.tenantId, session.tenantId)))
+          .orderBy(desc(templateVersions.versionNumber))
+          .limit(1))[0] ??
+        null;
+      return { row, version };
+    });
+    if (!out) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if (!withBody) return NextResponse.json(out.row);
+    return NextResponse.json({
+      ...out.row,
+      body: out.version?.body ?? null,
+      variables: out.version?.variables ?? [],
+      attachments: (out.version as any)?.attachments ?? [],
+    });
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -71,7 +96,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     
     const parse = Patch.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
-    const { name, description, category, status, body, variables, attachments } = parse.data;
+    const { name, description, category, status, body, variables, attachments, folder, audience } = parse.data;
     
     const clientMeta = clientMetaFromHeaders(req.headers);
 
@@ -115,6 +140,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (description !== undefined) templateUpdates.description = description;
       if (category !== undefined) templateUpdates.category = category;
       if (status !== undefined) templateUpdates.status = status;
+      if (folder !== undefined) templateUpdates.folder = folder || null;
+      if (audience !== undefined) templateUpdates.audience = audience;
       templateUpdates.updatedAt = new Date();
 
       // Update parent template
