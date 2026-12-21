@@ -84,7 +84,7 @@ describe("Task and service request date-time wiring", () => {
     expect(read("src/app/api/service-requests/route.ts")).toContain("receivedAt");
     expect(read("src/app/api/service-requests/[id]/route.ts")).toContain("receivedAt");
     expect(read("src/lib/service-requests/open.ts")).toContain("receivedAt");
-    expect(read("src/app/dashboard/service-requests/new/page.tsx")).toContain("Request received date");
+    expect(read("src/components/service-requests/NewServiceRequestForm.tsx")).toContain("Request received date");
     expect(read("src/components/service-requests/ServiceRequestDetailEditor.tsx")).toContain("Request received");
     expect(read("src/app/dashboard/service-requests/page.tsx")).toContain("received");
     expect(read("src/lib/export/modules/work.ts")).toContain("Request received on");
