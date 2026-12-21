@@ -322,6 +322,7 @@ export default async function RuleDetailPage({
                 <th className="text-left px-4 py-2 font-medium">When</th>
                 <th className="text-left py-2 font-medium">Subject</th>
                 <th className="text-left py-2 font-medium">Status</th>
+                <th className="text-left py-2 font-medium">Why</th>
                 <th className="text-right py-2 font-medium">Instant</th>
                 <th className="text-right py-2 font-medium pr-4">Scheduled</th>
               </tr>
@@ -344,6 +345,7 @@ export default async function RuleDetailPage({
                       {e.status}
                     </span>
                   </td>
+                  <td className="py-2 pr-3 text-muted-foreground max-w-[28rem]">{outcomeReason(e.instantOutcomes)}</td>
                   <td className="py-2 text-right tabular-nums">{(e.instantOutcomes as any[])?.length ?? 0}</td>
                   <td className="py-2 text-right pr-4 tabular-nums">{e.scheduledQueued}</td>
                 </tr>
@@ -354,6 +356,15 @@ export default async function RuleDetailPage({
       </div>
     </div>
   );
+}
+
+/** What an action that did not send said: its reason (skipped) or error (failed). */
+function outcomeReason(outcomes: unknown): string {
+  const list = Array.isArray(outcomes) ? (outcomes as Array<{ type?: string; status?: string; detail?: string; error?: string }>) : [];
+  const parts = list
+    .filter((o) => o.status && o.status !== "succeeded")
+    .map((o) => `${(o.type ?? "action").replace(/_/g, " ")}: ${o.error ?? o.detail ?? o.status}`);
+  return parts.join(" · ") || "—";
 }
 
 function summarizeAction(a: any): string {
