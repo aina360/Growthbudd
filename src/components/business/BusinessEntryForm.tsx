@@ -20,7 +20,7 @@ import { useToast } from "@/components/ui/Toast";
 import { classifyAssetClass } from "@/lib/business/asset-class";
 import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
-import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
 import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 
@@ -105,8 +105,10 @@ type Line = {
   amount: string;
   frequency: string;
   sipDate: string;
-  /** The SIP's start date, YYYY-MM-DD (flag sipStartDate). */
+  /** The SIP's start date, YYYY-MM-DD (flag sipStartDate or sipEntryDates). */
   sipStartDate: string;
+  /** The SIP reminder date, YYYY-MM-DD (flag sipEntryDates). */
+  sipReminderDate: string;
   fromSchemeCode: string;
   fromSchemeName: string;
   fromAssetClass: string;
@@ -116,7 +118,7 @@ type Line = {
 let _k = 0;
 const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
-  txnType: "lumpsum", typeLabel: "", amount: "", frequency: "", sipDate: "", sipStartDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
+  txnType: "lumpsum", typeLabel: "", amount: "", frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
 });
 /** A blank line already set to the product's first type and default class. */
 function blankLineFor(pt: string): Line {
@@ -188,6 +190,8 @@ export function BusinessEntryForm({
   // A SIP line's start date (flag sipStartDate). The value is kept and sent
   // back whether or not the box shows, so an edit never wipes it.
   const [startDateOn, setStartDateOn] = useState(false);
+  // The SIP reminder date (flag sipEntryDates), which also asks the start date.
+  const [reminderDateOn, setReminderDateOn] = useState(false);
   // The client search shows PAN and CAN under each name (flag clientPickerIds);
   // the PAN only where the firm's licence shows PAN at all.
   const [pickerIds, setPickerIds] = useState<{ on: boolean; pan: boolean }>({ on: false, pan: false });
@@ -195,7 +199,9 @@ export function BusinessEntryForm({
     fetch("/api/me").then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         setPhysicalOn(j?.license?.featureFlags?.businessEntryPhysical === true);
-        setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
+        const entryDates = j?.license?.featureFlags?.[SIP_ENTRY_DATES_FLAG] === true;
+        setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true || entryDates);
+        setReminderDateOn(entryDates);
         const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
         setPickerIds({ on: idsOn, pan: idsOn && isFieldAllowed(j?.license, "investor", "pan") });
       }).catch(() => {});
@@ -219,7 +225,7 @@ export function BusinessEntryForm({
             schemeCode: l.schemeCode ?? "", schemeName: l.schemeName ?? "", amcName: l.amcName ?? "",
             assetCategory: l.assetCategory ?? "", assetClass: l.assetClass ?? "equity",
             txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
-            frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
+            frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", sipReminderDate: l.sipReminderDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
             fromAssetClass: l.fromAssetClass ?? "", folioNo: l.folioNo ?? "",
           }))
         : [blankLine()],
@@ -301,6 +307,7 @@ export function BusinessEntryForm({
           frequency: NEEDS_FREQ.has(l.txnType) ? l.frequency || null : null,
           sipDate: l.txnType === "sip" ? l.sipDate || null : null,
           sipStartDate: l.txnType === "sip" ? l.sipStartDate || null : null,
+          sipReminderDate: l.txnType === "sip" ? l.sipReminderDate || null : null,
           fromSchemeCode: NEEDS_FROM.has(l.txnType) ? l.fromSchemeCode || null : null,
           fromSchemeName: NEEDS_FROM.has(l.txnType) ? l.fromSchemeName || null : null,
           fromAssetClass: NEEDS_FROM.has(l.txnType) ? l.fromAssetClass || null : null,
@@ -423,6 +430,7 @@ export function BusinessEntryForm({
           setLines={setLinesOf(pt)}
           zohoTypes={zohoTypes}
           startDateOn={startDateOn}
+          reminderDateOn={reminderDateOn}
         />
       ))}
 
@@ -445,6 +453,7 @@ function ProductLines({
   setLines,
   zohoTypes,
   startDateOn,
+  reminderDateOn,
 }: {
   productType: string;
   /** The product's name, shown when the entry books several products. */
@@ -453,6 +462,7 @@ function ProductLines({
   setLines: (fn: (ls: Line[]) => Line[]) => void;
   zohoTypes: boolean;
   startDateOn: boolean;
+  reminderDateOn: boolean;
 }) {
   const cfg = productCfg(productType);
 
@@ -601,6 +611,12 @@ function ProductLines({
                     <div className="lg:col-span-3">
                       <Label sm>SIP Start Date</Label>
                       <DateField value={l.sipStartDate} onChange={(e) => patchLine(i, { sipStartDate: e.target.value })} className="w-full" />
+                    </div>
+                  )}
+                  {l.txnType === "sip" && reminderDateOn && (
+                    <div className="lg:col-span-3">
+                      <Label sm>SIP Reminder Date</Label>
+                      <DateField value={l.sipReminderDate} onChange={(e) => patchLine(i, { sipReminderDate: e.target.value })} className="w-full" />
                     </div>
                   )}
                   {NEEDS_FROM.has(l.txnType) && (

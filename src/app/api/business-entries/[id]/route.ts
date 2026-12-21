@@ -144,6 +144,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             frequency: l.frequency ?? null,
             sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
             sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
+            sipReminderDate: l.txnType === "sip" ? l.sipReminderDate ?? null : null,
             fromSchemeCode: l.fromSchemeCode ?? null,
             fromSchemeName: l.fromSchemeName ?? null,
             fromAssetClass: l.fromAssetClass ?? null,

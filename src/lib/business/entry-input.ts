@@ -40,6 +40,8 @@ export const LineInput = z.object({
   ),
   /** The SIP's start date (firm flag sipStartDate). Blank = none. */
   sipStartDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP start date must be a real date").nullish()),
+  /** The SIP reminder date (firm flag sipEntryDates). Blank = none. */
+  sipReminderDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP reminder date must be a real date").nullish()),
   fromSchemeCode: z.string().max(40).nullish(),
   fromSchemeName: z.string().max(250).nullish(),
   fromAssetClass: z.enum(ASSET_CLASSES).nullish(),

@@ -25,6 +25,10 @@ export const oldNewLabels = (requestKey: string) => OLD_NEW[requestKey];
 /** The firm flag `sipStartDate`: a SIP registration row asks when the SIP starts
  *  (We Care Freedom Wealth, 2026-12-12). */
 export const SIP_START_DATE_FLAG = "sipStartDate";
+/** The firm flag `sipEntryDates`: a Business Entry's SIP line asks the SIP start date AND the
+ *  SIP reminder date (Akshar Invest, 2026-12-21). Business Entries only; the New task form
+ *  follows `sipStartDate` alone. */
+export const SIP_ENTRY_DATES_FLAG = "sipEntryDates";
 export const asksStartDate = (requestKey: string) => requestKey === "sip_registration";
 
 /** A row as the web form stores it: request-lines' row, plus the insurance type

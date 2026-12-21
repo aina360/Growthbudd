@@ -323,6 +323,8 @@ export const businessEntriesExport: ExportModule = {
     { key: "units", label: "Units", group: "Line", sql: raw("bl.units"), kind: "number" },
     { key: "frequency", label: "Frequency", group: "Line", sql: nice(raw("bl.frequency")) },
     { key: "sip_day", label: "SIP day", group: "Line", sql: raw("bl.sip_date") },
+    { key: "sip_start_date", label: "SIP start date", group: "Line", sql: d(raw("bl.sip_start_date")), kind: "date" },
+    { key: "sip_reminder_date", label: "SIP reminder date", group: "Line", sql: d(raw("bl.sip_reminder_date")), kind: "date" },
     { key: "from_scheme", label: "From scheme (switch / STP)", group: "Line", sql: raw("bl.from_scheme_name") },
     { key: "folio", label: "Line folio", group: "Line", sql: raw("bl.folio_no") },
     { key: "line_notes", label: "Line notes", group: "Line", sql: raw("bl.notes") },

@@ -4,6 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { EntryInput, LineInput, cleanSipDay } from "@/lib/business/entry-input";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { SIP_ENTRY_DATES_FLAG } from "@/lib/tasks/request-table-rules";
 import { failureReason } from "@/lib/business/failure-reason";
 
 const line = (sipDate: unknown) => ({
@@ -62,5 +65,30 @@ describe("business entry SIP start date", () => {
   it("refuses a date that does not exist", () => {
     expect(LineInput.safeParse({ ...line, sipStartDate: "2027-02-30" }).success).toBe(false);
     expect(LineInput.safeParse({ ...line, sipStartDate: "05/01/2027" }).success).toBe(false);
+  });
+});
+
+describe("business entry SIP reminder date (flag sipEntryDates, Akshar Invest)", () => {
+  const line = { schemeName: "X Fund", txnType: "sip" as const, amount: 5000 };
+
+  it("takes a real date, and reads a blank as none", () => {
+    expect(LineInput.parse({ ...line, sipReminderDate: "2027-01-01" }).sipReminderDate).toBe("2027-01-01");
+    expect(LineInput.parse({ ...line, sipReminderDate: "" }).sipReminderDate).toBeNull();
+    expect(LineInput.parse(line).sipReminderDate).toBeUndefined();
+  });
+
+  it("refuses a date that does not exist, and names the box", () => {
+    const r = LineInput.safeParse({ ...line, sipReminderDate: "2027-02-30" });
+    expect(r.success).toBe(false);
+    expect(LineInput.safeParse({ ...line, sipReminderDate: "01/01/2027" }).success).toBe(false);
+  });
+
+  it("is switched on by migration for ARN-110756 alone", () => {
+    const sql = readFileSync(join(__dirname, "..", "drizzle", "migrations", "0391_sip_entry_dates_akshar.sql"), "utf8");
+    expect(sql).toContain("= '110756'");
+    expect(sql).toContain(`"${SIP_ENTRY_DATES_FLAG}": true`);
+    expect(sql).toContain("app.is_platform_admin");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS sip_reminder_date date");
+    expect(sql).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
   });
 });

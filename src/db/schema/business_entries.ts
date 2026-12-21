@@ -110,6 +110,8 @@ export const businessEntryLines = pgTable(
     sipDate: text("sip_date"),
     /** The SIP's start date (firm flag sipStartDate); SIP lines only. */
     sipStartDate: date("sip_start_date"),
+    /** The date the team is reminded of the SIP (firm flag sipEntryDates); SIP lines only. */
+    sipReminderDate: date("sip_reminder_date"),
 
     /** Source scheme for a switch / STP / SWP (money moving OUT of this). */
     fromSchemeCode: text("from_scheme_code"),

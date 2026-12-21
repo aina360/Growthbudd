@@ -2470,6 +2470,19 @@ lines hold (SIP, Lumpsum, Switch … or the firm's own line label) with the numb
 add up to more than All. Shown to the roles that work Business Entries; an RM without firm-wide view sees only their own bookings,
 as on the Business Entries list. Capped at 200 entries.
 
+## SIP start date and SIP reminder date on a Business Entry — a per-firm switch (2026-12-21)
+
+Akshar Invest. Firm switch `sipEntryDates` (group Business; on for ARN-110756 by migration 0391, which also adds
+`business_entry_lines.sip_reminder_date`). A SIP line on a Business Entry then asks **SIP Start Date** and **SIP Reminder Date**
+(`BusinessEntryForm`, after the SIP date box). Business Entries only: the New task form follows `sipStartDate` (We Care) alone.
+
+- The start date is the existing `sip_start_date` column, so the SIP book takes it as the SIP's start exactly as for We Care
+  (`registerEntrySips`); the form shows it when EITHER `sipStartDate` or `sipEntryDates` is on.
+- **The reminder date is recorded, not acted on.** It is kept on the line, shown on the entry page and offered as export columns
+  (SIP start date / SIP reminder date); nothing sends or creates a task from it yet. The existing SIP reminders still run from the
+  SIP date (the ECS day) in the SIP book. Wire it to a reminder only when the firm says what should happen on that date.
+- Both dates are SIP lines only (a line of another type stores neither) and blank is none. Never a tenant id.
+
 ## Business entry dropdowns — Product type and Platform (2026-12-14)
 
 Settings → Dropdown options → **Business Product Types** and **Business Platforms** (`master_values`,
