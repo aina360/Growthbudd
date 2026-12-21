@@ -30,8 +30,8 @@ import { nameAndLinkVariables, pickTemplateRow } from "@/lib/comms/template-vari
 import { getChecklist, type ClientType } from "@/lib/onboarding/doc-checklists";
 import { getFieldChecklist } from "@/lib/onboarding/kyc-fields";
 import { ensureDocCollectionTemplate } from "@/lib/onboarding/doc-template";
-
-const DOCS_LINE = "PAN card, Aadhaar, passport-size photo, recent bank statement, cancelled cheque";
+import { BANK_PROOF_FLAG, docsLine } from "@/lib/onboarding/doc-rules";
+import { loadTenantLicense } from "@/lib/auth/license";
 
 export const CLIENT_TYPES = ["individual", "huf", "nri", "minor", "company", "trust"] as const;
 
@@ -71,6 +71,9 @@ export async function sendDocChecklist(opts: {
   });
 
   if (!ctx.lead) throw refuse("Lead not found", 404);
+
+  // What the message says the client will need follows the firm's own rules on the form.
+  const DOCS_LINE = docsLine((await loadTenantLicense(tenantId)).featureFlags?.[BANK_PROOF_FLAG] === true);
 
   const name = (ctx.lead as any).name ?? "there";
   const email = (ctx.lead as any).email as string | null;

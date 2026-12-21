@@ -18,6 +18,8 @@ import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
 import { PublicDocsForm } from "@/components/public/PublicDocsForm";
 import { getFieldChecklist, type KycField } from "@/lib/onboarding/kyc-fields";
 import type { ClientType } from "@/lib/onboarding/doc-checklists";
+import { BANK_PROOF_FLAG, applyBankProofRules } from "@/lib/onboarding/doc-rules";
+import { loadTenantLicense } from "@/lib/auth/license";
 
 export const dynamic = "force-dynamic";
 
@@ -55,9 +57,13 @@ export default async function PublicDocsFormPage({ params }: { params: Promise<{
     return { tenant: t, recipientName };
   });
 
-  const requiredDocs =
+  const listedDocs =
     (info.payload?.requiredDocs as Array<{ key: string; label: string; required?: boolean }>) ??
     DEFAULT_REQUIRED_DOCS;
+  // A firm's own rules on the list apply to a link already sent, so they are
+  // applied here, where it is shown, and not where it was minted.
+  const bankProofOneDoc = (await loadTenantLicense(info.tenantId)).featureFlags?.[BANK_PROOF_FLAG] === true;
+  const requiredDocs = bankProofOneDoc ? applyBankProofRules(listedDocs) : listedDocs;
 
   // KYC data fields — present on links minted after this feature shipped.
   // Older links carry only the clientType (or nothing): derive the field set

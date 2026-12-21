@@ -11,6 +11,7 @@
  */
 
 import { getChecklist, type ClientType, type RequiredDoc } from "./doc-checklists";
+import { applyBankProofRules } from "./doc-rules";
 
 export interface ReceivedDoc {
   id: string;
@@ -45,8 +46,15 @@ function matches(doc: ReceivedDoc, key: string): boolean {
   return false;
 }
 
-export function computeCompleteness(received: ReceivedDoc[], clientType: ClientType): Completeness {
-  const checklist: RequiredDoc[] = getChecklist(clientType);
+export function computeCompleteness(
+  received: ReceivedDoc[],
+  clientType: ClientType,
+  opts: { bankProofOneDoc?: boolean } = {},
+): Completeness {
+  // The firm's own rules on the list (lib/onboarding/doc-rules.ts) count here too,
+  // or a client who uploaded what the form asked for would still read "missing".
+  const standard: RequiredDoc[] = getChecklist(clientType);
+  const checklist: RequiredDoc[] = opts.bankProofOneDoc ? applyBankProofRules(standard) : standard;
   const matchedDocIds = new Set<string>();
 
   const items: CompletenessItem[] = checklist.map((rd) => {

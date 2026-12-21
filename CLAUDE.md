@@ -971,6 +971,19 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   GET_LINK id and the SWP amount key (NSE's sample spells it
   `installmenamount`; both are sent).
 
+## Client document upload form — one bank proof, photo optional (2026-12-21, one firm only)
+
+Khushi Wealth Private Limited. Firm switch `onboardingBankProofOneDoc` (group Clients; on for ARN-195636 by migration 0395). On the form behind `/d/<token>`
+the Passport-size photograph is optional, and "Bank statement / passbook" and "Cancelled cheque" are ONE required document, "Bank statement / Cancelled
+Cheque / Passbook (Last 3 months)" (`lib/onboarding/doc-rules.ts`, pure).
+
+- **Applied where the list is shown or counted, not where a link is minted**: the `/d` page, `computeCompleteness` (the client's document-completeness
+  card) and the "you'll need" sentence of the email / WhatsApp (`docsLine`). So a link already sent follows it, and no mint site (send-doc-checklist,
+  the client page, client-forms/send) needed a change. A new place that shows or counts the checklist must go through `applyBankProofRules` when the switch is on.
+- The vault tag of the merged document stays `bank_statement` (the completeness check looks for it); `cancelled_cheque` is simply no longer asked. Only the
+  standard bank label is merged, so a minor's "guardian's bank" proof keeps its own cheque. The server never enforced "required" (the form does), so no
+  submit route changed. Not covered: the insurance journey's document list (`insurance-journey-data.ts`) and the mobile app's copy.
+
 ## Fresh KYC — Online or Physical KYC
 
 When a client needs a **fresh KYC** ("Register Fresh KYC" / the KYC Registered
