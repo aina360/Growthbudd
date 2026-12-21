@@ -22,7 +22,7 @@ import { sql } from "drizzle-orm";
 import { GitMerge, HeartHandshake, Search, ShieldCheck, Copy } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { can } from "@/lib/auth/rbac";
+import { canMergeClients, MERGE_FORBIDDEN } from "@/lib/investors/merge-access";
 import { investorScopeSql } from "@/lib/investors/access";
 import { loadMergeCounts, loadMergedClients, type MergedClient } from "@/lib/investors/merged";
 import { DUPLICATE_RULES, loadClientDuplicateClusters, type DuplicateCluster } from "@/lib/investors/duplicate-clusters";
@@ -54,7 +54,7 @@ export default async function MergeClientsPage({
   const { tab, systemOnly: systemFromOldLink } = resolveMergeHubTab(sp.tab);
   const systemOnly = systemFromOldLink || sp.by === "system";
   const q = (sp.q ?? "").trim();
-  const canMerge = can(session.roles, "dashboard.view.owner", session.permissions);
+  const canMerge = canMergeClients(session);
 
   const data = await withTenant(
     session.tenantId,
@@ -172,7 +172,7 @@ export default async function MergeClientsPage({
 function ReadOnlyNote() {
   return (
     <p className="text-xs text-muted-foreground">
-      Merging and separating clients is restricted to owners and branch heads — this view is read-only for your role.
+      Merging and separating clients needs the “Merge and unmerge clients” permission — this view is read-only for you.
     </p>
   );
 }

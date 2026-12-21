@@ -70,6 +70,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "investor.bulk_export": { group: "Clients & Households", label: "Bulk export clients", hint: "Exports client PII to Excel" },
   "data.export": { group: "Reports & Dashboards", label: "Export data", hint: "The Export button on every module list (clients also need Bulk export clients)" },
   "investor.delete": { group: "Clients & Households", label: "Delete clients permanently", hint: "Irreversible — erases the client's history" },
+  "investor.merge": { group: "Clients & Households", label: "Merge and unmerge clients", hint: "Merge Clients, Find Duplicates, Unmerge on a client, and moving folios between two clients" },
   "investor.note.add": { group: "Clients & Households", label: "Add client notes" },
   "family.view": { group: "Clients & Households", label: "View households" },
   "family.create": { group: "Clients & Households", label: "Create households" },

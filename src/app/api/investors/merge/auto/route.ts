@@ -21,13 +21,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { loadExactPanGroups, mergeInvestors, mergeScopeSql } from "@/lib/investors/merge";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const isManager = (roles: string[]) => roles.some((r) => ["owner", "branch_head"].includes(r));
 const MAX_MERGES_PER_CALL = 200;
 
 const Body = z.object({ dryRun: z.boolean().optional() });
@@ -35,9 +35,7 @@ const Body = z.object({ dryRun: z.boolean().optional() });
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    if (!isManager(session.roles)) {
-      return NextResponse.json({ error: "only owners / branch heads can run a system merge" }, { status: 403 });
-    }
+    requireCap(session.roles, "investor.merge", session.permissions);
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const dryRun = !!parse.data.dryRun;

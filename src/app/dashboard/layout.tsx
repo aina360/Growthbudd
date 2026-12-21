@@ -416,7 +416,7 @@ const PALETTE_ONLY: NavSection[] = [
     title: "Data & Admin",
     items: [
       { href: "/dashboard/product-offerings", label: "Products & services offered", icon: Package, roles: ["owner", "compliance"] },
-      { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, roles: ["owner", "branch_head"] },
+      { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, caps: ["investor.merge"] },
       { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
       { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },

@@ -93,6 +93,7 @@ import { RecordNotes } from "@/components/common/RecordNotes";
 import { InvestorAvatarEditor } from "@/components/investors/InvestorAvatarEditor";
 import { EmailRelatedList } from "@/components/comms/EmailRelatedList";
 import { can } from "@/lib/auth/rbac";
+import { canMergeClients, MERGE_FORBIDDEN } from "@/lib/investors/merge-access";
 import { ClientExitButton } from "@/components/investors/ClientExitButton";
 import { KycCheckButton } from "@/components/investors/KycCheckButton";
 import { WhatsAppRelatedList } from "@/components/comms/WhatsAppRelatedList";
@@ -516,10 +517,10 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
 
   if (!data) notFound();
-  // Merged into another record, or others merged into this one — with Unmerge (owner / branch head,
-  // the same rule as POST /api/investors/unmerge).
+  // Merged into another record, or others merged into this one — with Unmerge (the "Merge and unmerge
+  // clients" permission, the same rule as POST /api/investors/unmerge).
   const mergeLinks = await withTenant(session.tenantId, (tx) => loadMergeLinks(tx, session.tenantId, id));
-  const canUnmerge = session.roles.some((r) => r === "owner" || r === "branch_head");
+  const canUnmerge = canMergeClients(session);
 
   const inv = data.investor;
   // The client type decides which details this page shows (lib/investors/client-types.ts):

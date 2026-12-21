@@ -12,7 +12,7 @@
  * `reversible = false` at merge time and is refused here rather than
  * half-undone.
  *
- * Owner / branch-head only, one transaction, audited.
+ * Needs the Merge and unmerge clients permission; one transaction, audited.
  */
 
 import { handleApiError } from "@/lib/api/error-handler";
@@ -25,11 +25,11 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { recomputeInvestorAum } from "@/lib/finance/aum-persist";
 import { recomputeInvestorHealth } from "@/lib/investors/health-persist";
 import { allInMergeScope, MERGEABLE_FIELDS } from "@/lib/investors/merge";
+import { require as requireCap } from "@/lib/auth/rbac";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const isManager = (roles: string[]) => roles.some((r) => ["owner", "branch_head"].includes(r));
 
 /** Table names we will write to, restricted to the shape Postgres identifiers
  *  actually take. The values come from our own merge log, but this is the query
@@ -41,9 +41,7 @@ const Body = z.object({ mergeId: z.string().uuid() });
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    if (!isManager(session.roles)) {
-      return NextResponse.json({ error: "only owners / branch heads can un-merge records" }, { status: 403 });
-    }
+    requireCap(session.roles, "investor.merge", session.permissions);
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const { mergeId } = parse.data;

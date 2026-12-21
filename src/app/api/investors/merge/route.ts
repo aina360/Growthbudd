@@ -5,7 +5,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  * Body: { survivorId, loserId, reason? }. Reassigns every child row that
  * references the loser to the survivor, fills the survivor's blank contact
  * fields from the loser, then marks the loser status='inactive' +
- * merged_into_id=survivor. Owner / branch-head only. One transaction, fully
+ * merged_into_id=survivor. Needs the Merge and unmerge clients permission (owner; branch head by default). One transaction, fully
  * audited, reversible via /api/investors/unmerge.
  *
  * The mechanics live in src/lib/investors/merge.ts and are shared with the
@@ -19,10 +19,10 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { allInMergeScope, mergeInvestors } from "@/lib/investors/merge";
+import { require as requireCap } from "@/lib/auth/rbac";
 
 export const dynamic = "force-dynamic";
 
-const isManager = (roles: string[]) => roles.some((r) => ["owner", "branch_head"].includes(r));
 
 const Body = z.object({
   survivorId: z.string().uuid(),
@@ -42,7 +42,7 @@ const Body = z.object({
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    if (!isManager(session.roles)) return NextResponse.json({ error: "only owners / branch heads can merge records" }, { status: 403 });
+    requireCap(session.roles, "investor.merge", session.permissions);
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const { survivorId, loserId } = parse.data;

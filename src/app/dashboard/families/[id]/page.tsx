@@ -6,6 +6,7 @@ import { CalendarPlus, FileDown, FileText, Sparkles, Target, Users } from "lucid
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { canMergeClients } from "@/lib/investors/merge-access";
 import { formatINR, formatDate, formatRelative } from "@/lib/utils";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Avatar } from "@/components/ui/Avatar";
@@ -189,8 +190,8 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
   const canMapAdd = canMapFamily(session, "create", family.rmId);
   const canMapEdit = canMapFamily(session, "edit", family.rmId);
   const canMapRemove = canMapFamily(session, "delete", family.rmId);
-  // Merging clients is the owner's tool (Merge Clients).
-  const canMerge = can(session.roles, "dashboard.view.owner", session.permissions);
+  // Merging clients is the "Merge and unmerge clients" permission (Merge Clients).
+  const canMerge = canMergeClients(session);
   const canDelete = can(session.roles, "family.delete", session.permissions) || can(session.roles, "investor.edit.all", session.permissions);
   const review = familyReviewState(family as any);
   const closedCount = members.length - liveMembers.length;

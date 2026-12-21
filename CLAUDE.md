@@ -2491,6 +2491,16 @@ and a SIP registers with the row's folio first. A **Redemption** row also takes 
 the same as a Task's redemption row; with either, the amount may be left blank (`lineReady`). Task bookings (`book-business.ts`) now set `all_units` 
 instead of writing "All units" into the notes; older entries keep the note.
 
+## Merge and unmerge clients — a permission (2026-12-21)
+
+`investor.merge` ("Merge and unmerge clients", Customize Access Permissions → Clients & Households; `lib/investors/merge-access.ts`,
+`canMergeClients`) replaced the hard-coded owner / branch-head check. The Owner / Admin always has it, a Branch Head by default, anyone
+else only when ticked (and a Branch Head's can be unticked). It gates every merge surface: Merge Clients (page, merge, system merge,
+preview, Unmerge), Find Duplicates, the client page's Unmerge, and the Clients list's Merge (folio transfer). Migration 0394 added it to each
+Branch Head's existing custom list. **A new merge route or button must use `canMergeClients`**, never a role list. Not covered: Merge
+families (`/api/families/merge`) and the lead merge in Data Clean-up keep their own rules. The person also needs the Merge Clients sidebar
+item (Sidebar Access) to reach its page; the item itself now shows to whoever has the permission.
+
 ## Business entry dropdowns — Product type and Platform (2026-12-14)
 
 Settings → Dropdown options → **Business Product Types** and **Business Platforms** (`master_values`,

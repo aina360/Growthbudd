@@ -85,6 +85,7 @@ export type Capability =
    *  lists keep `investor.bulk_export`. Owner + compliance; grantable. */
   | "data.export"
   | "investor.delete"
+  | "investor.merge"
   | "investor.note.add"
   // Households (family mapping). Separate from investor.* so an owner can let
   // a team member group clients into households without granting client edits.
@@ -229,6 +230,9 @@ const MATRIX: Record<Capability, Role[]> = {
   // wins via can(); compliance owns DPDP erasure. RM / back_office / ops do NOT
   // get it — they soft-close instead.
   "investor.delete": ["compliance"],
+  // Merge and unmerge clients (2026-12-21). Owner / Admin always; the Branch Head had it by role before it
+  // was a permission, so keeps it by default. Others only when ticked (lib/investors/merge-access.ts).
+  "investor.merge": ["branch_head"],
   "investor.note.add": ["rm", "back_office", "ops", "branch_head", "compliance", "insurance_team", "service_team"],
   // Households: an RM groups their OWN book into families, so they manage.
   // Deleting unlinks every client in the household, so it stays narrower.

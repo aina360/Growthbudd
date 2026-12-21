@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { Copy, ShieldCheck, Info } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { canMergeClients, MERGE_FORBIDDEN } from "@/lib/investors/merge-access";
 import { DuplicateGroup, FamilyDuplicateGroup, SharedContactGroup, UndoMergeButton } from "@/components/investors/DuplicateMerge";
 import { DuplicateSearch } from "@/components/investors/DuplicateSearch";
 import { familyMatches, filterGroups } from "@/lib/investors/duplicate-search";
@@ -15,7 +16,6 @@ import { familyScopeSql } from "@/lib/families/access";
 
 export const dynamic = "force-dynamic";
 
-const isManager = (roles: string[]) => roles.some((r) => ["owner", "branch_head"].includes(r));
 
 type Tab = "duplicates" | "shared" | "families";
 
@@ -27,8 +27,8 @@ type RecentMerge = {
 
 export default async function DuplicatesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
-  if (!isManager(session.roles)) {
-    return <div className="max-w-2xl card-surface p-8 text-center text-sm text-muted-foreground">Duplicate detection &amp; merge is for owners and branch heads.</div>;
+  if (!canMergeClients(session)) {
+    return <div className="max-w-2xl card-surface p-8 text-center text-sm text-muted-foreground">Duplicate detection &amp; merge needs the &ldquo;Merge and unmerge clients&rdquo; permission.</div>;
   }
   const sp = await searchParams;
   // ?module=family is the old link to the families view.

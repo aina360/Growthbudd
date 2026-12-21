@@ -25,7 +25,7 @@ const RULE_ORDER: Record<string, number> = { PAN: 0, Email: 1, Phone: 2, Name: 3
 export async function GET() {
   try {
     const session = await requireSession();
-    if (!session.roles.some((r) => ["owner", "branch_head"].includes(r))) {
+    if (!canMergeClients(session)) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
 
