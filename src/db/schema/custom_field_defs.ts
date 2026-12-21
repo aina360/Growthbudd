@@ -16,10 +16,10 @@ export const customFieldDefs = pgTable(
     key: text("key").notNull(),
     label: text("label").notNull(),
     // `type` is a plain text column (no DB CHECK) — new types are additive and
-    // need no migration. `options` holds the choice list for select/radio/
+    // need no migration. "family" is a lookup into Families; the stored value is the family code (else its name). `options` holds the choice list for select/radio/
     // multiselect, and the single currency code (e.g. ["INR"]) for currency.
     type: text("type", {
-      enum: ["text", "textarea", "number", "currency", "date", "select", "radio", "multiselect", "checkbox", "email", "phone", "url"],
+      enum: ["text", "textarea", "number", "currency", "date", "select", "radio", "multiselect", "checkbox", "email", "phone", "url", "family"],
     }).notNull(),
     options: jsonb("options").$type<string[]>(),
     required: boolean("required").notNull().default(false),

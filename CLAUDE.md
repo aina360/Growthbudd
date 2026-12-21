@@ -661,6 +661,11 @@ fields"). The client / lead page and the Add forms draw one card per section, ti
 (no separate table); renaming one is `PATCH /api/settings/custom-fields` `{ entity, from, to }`. Sections show in the order their
 first field appears.
 
+**Family (lookup)** (2026-12-21, every firm): a field type that searches the Families module (`FamilyFieldPicker`, over `GET /api/families?q=`, so the
+viewer's Families access applies) and keeps the family's CODE (its name when it has none) as plain text, so exports, the header, global search and
+filters read it like any text field. A Text field can be switched to Family (and back) from its Edit panel — the one allowed type change, since both
+hold a string and stored values stay; every other type is fixed. The mobile app has no picker and shows it as a text box.
+
 **Show in Header** (2026-12-10, migration 0339, `custom_field_defs.show_in_header`, `lib/custom-fields/header.ts`): a CLIENT field ticked in Settings → Custom
 fields has its value drawn in the client page's header beside the PAN (`label: value`, in the firm's field order; a client with no value for it shows nothing).
 Clients only — the box is not offered on the Leads tab and the API ignores it for a lead field; the lead page has no such header row yet.

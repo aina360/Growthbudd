@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { DateField } from "@/components/ui/DateField";
+import { FamilyFieldPicker } from "@/components/common/FamilyFieldPicker";
 
 export type CustomFieldDef = {
   id: string;
@@ -71,6 +72,7 @@ export const FIELD_TYPES: Array<{ value: string; label: string }> = [
   { value: "email", label: "Email" },
   { value: "phone", label: "Phone" },
   { value: "url", label: "URL" },
+  { value: "family", label: "Family (lookup)" },
 ];
 
 function isEmptyValue(v: any): boolean {
@@ -145,6 +147,8 @@ function Field({ d, value, onChange }: { d: CustomFieldDef; value: any; onChange
       return <input type="email" value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="name@example.com" className="input-base text-sm w-full" />;
     case "phone":
       return <input type="tel" value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="+91 98765 43210" className="input-base text-sm w-full" />;
+    case "family":
+      return <FamilyFieldPicker value={typeof value === "string" ? value : ""} onChange={onChange} />;
     case "url":
       return <input type="url" value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="https://…" className="input-base text-sm w-full" />;
     default:

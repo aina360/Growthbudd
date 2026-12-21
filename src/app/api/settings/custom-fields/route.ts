@@ -18,7 +18,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 export const dynamic = "force-dynamic";
 
 const ENTITIES = ["lead", "investor"] as const;
-const TYPES = ["text", "textarea", "number", "currency", "date", "select", "radio", "multiselect", "checkbox", "email", "phone", "url"] as const;
+const TYPES = ["text", "textarea", "number", "currency", "date", "select", "radio", "multiselect", "checkbox", "email", "phone", "url", "family"] as const;
 // Types whose `options` array holds the user-defined list of choices.
 const CHOICE_TYPES = ["select", "radio", "multiselect"];
 

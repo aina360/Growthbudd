@@ -23,6 +23,9 @@ const PatchBody = z.object({
   showInHeader: z.boolean().optional(),
   allowGlobalSearch: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
+  // The one type change allowed: a plain Text field becomes a Family lookup (or back). Both keep a
+  // string, so stored values stay as they are.
+  type: z.enum(["text", "family"]).optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -44,6 +47,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         const [d] = await tx.select({ entity: customFieldDefs.entity }).from(customFieldDefs)
           .where(and(eq(customFieldDefs.id, id), eq(customFieldDefs.tenantId, session.tenantId)));
         patch.showInHeader = d?.entity === "investor" && parse.data.showInHeader;
+      }
+      if (parse.data.type !== undefined) {
+        const [d] = await tx.select({ type: customFieldDefs.type }).from(customFieldDefs)
+          .where(and(eq(customFieldDefs.id, id), eq(customFieldDefs.tenantId, session.tenantId)));
+        if (!d) throw Object.assign(new Error("field not found"), { status: 404 });
+        if (d.type !== "text" && d.type !== "family") {
+          throw Object.assign(new Error("Only a Text field can become a Family lookup."), { status: 400 });
+        }
+        patch.type = parse.data.type;
       }
       await tx.update(customFieldDefs).set(patch)
         .where(and(eq(customFieldDefs.id, id), eq(customFieldDefs.tenantId, session.tenantId)));

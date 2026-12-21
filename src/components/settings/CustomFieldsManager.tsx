@@ -68,6 +68,7 @@ export function CustomFieldsManager() {
   const [eShowInHeader, setEShowInHeader] = useState(false);
   const [eAllowSearch, setEAllowSearch] = useState(false);
   const [eSection, setESection] = useState("");
+  const [eType, setEType] = useState("text");
   const [eErr, setEErr] = useState<string | null>(null);
 
   // A section being renamed.
@@ -106,7 +107,7 @@ export function CustomFieldsManager() {
   }
 
   function startEdit(d: Def) {
-    setEditing(d.id); setEErr(null);
+    setEditing(d.id); setEErr(null); setEType(d.type);
     setELabel(d.label);
     setEOptions(CHOICE_TYPES.includes(d.type) ? (d.options ?? []).join(", ") : "");
     setECurrency(d.type === "currency" ? d.options?.[0] ?? "INR" : "INR");
@@ -126,6 +127,7 @@ export function CustomFieldsManager() {
         if (!body.options.length) { setEErr("This field type needs at least one option."); return; }
       }
       if (d.type === "currency") body.options = [eCurrency];
+      if ((d.type === "text" || d.type === "family") && eType !== d.type) body.type = eType;
       if (!body.label) { setEErr("The field needs a label."); return; }
       const res = await fetch(`/api/settings/custom-fields/${d.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({}));
@@ -199,8 +201,16 @@ export function CustomFieldsManager() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input value={eLabel} onChange={(e) => setELabel(e.target.value)} placeholder="Field label" className="input-base text-sm" />
                       <div className="flex items-center text-xs text-muted-foreground">
-                        {typeLabel(d.type)} · <span className="font-mono ml-1">{d.key}</span>
-                        <span className="ml-2">(type can't change)</span>
+                        {d.type === "text" || d.type === "family" ? (
+                          <SelectField value={eType} onChange={(e) => setEType(e.target.value)} className="mr-2" aria-label="Field type">
+                            <option value="text">Text</option>
+                            <option value="family">Family (lookup)</option>
+                          </SelectField>
+                        ) : (
+                          <>{typeLabel(d.type)} ·</>
+                        )}
+                        <span className="font-mono ml-1">{d.key}</span>
+                        {d.type !== "text" && d.type !== "family" && <span className="ml-2">(type can't change)</span>}
                       </div>
                       {CHOICE_TYPES.includes(d.type) && (
                         <input value={eOptions} onChange={(e) => setEOptions(e.target.value)} placeholder="Options, comma-separated" className="input-base text-sm sm:col-span-2" />
