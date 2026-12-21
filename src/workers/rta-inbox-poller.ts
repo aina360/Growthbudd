@@ -19,6 +19,7 @@
  * dropped.
  */
 
+import { mailArn, mailReference } from "@/lib/rta/mail-details";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { withSystem, withTenant } from "@/db/client";
@@ -254,11 +255,14 @@ async function ingestAttachment(
     const r = await tx.execute(sql`
       INSERT INTO rta_file_imports (
         tenant_id, source, kind, period_start, period_end,
-        file_name, file_key, file_size_bytes, file_checksum, status, remarks
+        file_name, file_key, file_size_bytes, file_checksum, status, remarks,
+        mail_received_at, mail_from, mail_reference, arn
       ) VALUES (
         ${tenantId}::uuid, ${cls.source}, ${cls.kind}, ${today()}::date, ${today()}::date,
         ${att.filename}, ${key}, ${att.size}, ${checksum}, 'uploaded',
-        ${`Auto-imported from forwarded email (${msg.from ?? "unknown sender"})`}
+        ${`Auto-imported from forwarded email (${msg.from ?? "unknown sender"})`},
+        ${(msg.date ?? new Date()).toISOString()}::timestamptz, ${msg.from ? msg.from.toLowerCase() : null},
+        ${mailReference(`${msg.subject ?? ""}\n${msg.text ?? ""}`)}, ${mailArn(`${msg.subject ?? ""}\n${msg.text ?? ""}`)}
       )
       RETURNING id
     `);

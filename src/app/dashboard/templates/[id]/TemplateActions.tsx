@@ -91,21 +91,20 @@ export function TemplateActions({
           </>
         )}
 
-        {(templateStatus === "approved" || versionStatus === "approved_internal" || versionStatus === "approved_external") && (
-          <button
-            onClick={() => handleAction(`/api/templates/${templateId}/version`)}
-            disabled={loading}
+        {versionStatus !== "draft" && (templateStatus === "approved" || versionStatus === "approved_internal" || versionStatus === "approved_external") && (
+          // The editor saves a new version only when something is saved.
+          <Link
+            href={`/dashboard/templates/${templateId}/edit`}
             className="rounded-md bg-primary text-primary-foreground hover:bg-primary/90 px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
           >
-            <Edit2 className="size-3.5" /> Edit template (creates a new draft)
-          </button>
+            <Edit2 className="size-3.5" /> Edit template
+          </Link>
         )}
       </div>
 
-      {(templateStatus === "approved" || versionStatus === "approved_internal" || versionStatus === "approved_external") && (
-        <p className="text-2xs text-muted-foreground -mt-2">
-          Approved versions stay locked so mail already sent can always be reproduced. Editing opens a new draft —
-          change the wording, logo size or colours there, then submit it to replace this version.
+      {versionStatus !== "draft" && (templateStatus === "approved" || versionStatus === "approved_internal" || versionStatus === "approved_external") && (
+        <p className="text-xs text-muted-foreground -mt-2">
+          Your changes become a new version. This one keeps sending until the new one is approved.
         </p>
       )}
 

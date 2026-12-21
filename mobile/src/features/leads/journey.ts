@@ -33,6 +33,9 @@ export type JourneyBehaviour =
   | { kind: "won_product" }
   | { kind: "advance" }
   | { kind: "call_api"; endpoint: string; afterStage?: string }
+  /** Make the client's risk profile link (POST /api/share-tokens) and open the
+   *  phone's share sheet. Their submission moves the lead to Risk Profile Done. */
+  | { kind: "risk_profile_link" }
   | { kind: "proposal"; step: "create_or_send" | "open" | "accept" };
 
 export interface JourneyAction {
@@ -87,7 +90,16 @@ export const LEAD_JOURNEY: Record<string, JourneyAction[]> = {
     a("confirmed", "Confirmed / Rescheduled", "secondary", "meeting_scheduled", { kind: "schedule_meeting" }),
     a("no_show", "Client No-show", "danger", "contact_in_future", ADVANCE),
   ],
+  // The risk profile comes before the proposal (2026-12-18); an insurance lead
+  // needs none and goes straight to its proposal.
   meeting_done: [
+    a("risk_profile", "Send Risk Profile", "primary", "meeting_done", { kind: "risk_profile_link" }, ["mf", "general"]),
+    a("risk_profile_done", "Risk Profile Already Done", "secondary", "risk_profiled", ADVANCE, ["mf", "general"]),
+    a("proposal", "Create Proposal", "primary", "proposal_sent", { kind: "proposal", step: "create_or_send" }, ["insurance"]),
+    a("skip_proposal", "Skip Proposal — Won Lead", "secondary", "won_lead", { kind: "won_product" }),
+    a("not_qualified", "Not a Fit", "danger", "not_qualified", ADVANCE),
+  ],
+  risk_profiled: [
     a("proposal", "Create Proposal", "primary", "proposal_sent", { kind: "proposal", step: "create_or_send" }),
     a("skip_proposal", "Skip Proposal — Won Lead", "secondary", "won_lead", { kind: "won_product" }),
     a("not_qualified", "Not a Fit", "danger", "not_qualified", ADVANCE),
@@ -110,7 +122,7 @@ export const LEAD_JOURNEY: Record<string, JourneyAction[]> = {
 /** The lead phase — after it the journey is client onboarding, run in the CRM. */
 export const LEAD_PHASE = new Set([
   "new", "call_done", "call_back_later", "call_not_connected", "contact_in_future",
-  "meeting_scheduled", "meeting_pending", "meeting_done", "proposal_sent", "won_lead", "not_qualified",
+  "meeting_scheduled", "meeting_pending", "meeting_done", "risk_profiled", "proposal_sent", "won_lead", "not_qualified",
 ]);
 
 /**
@@ -125,7 +137,7 @@ const STAGE_ALIASES: Record<string, string> = {
   contacted: "call_done", first_call_pending: "call_done", follow_up: "contact_in_future",
   appointment_scheduled: "meeting_scheduled", qualified: "meeting_scheduled",
   proposal_shared: "proposal_sent", proposal_drafted: "proposal_sent", proposal_approved: "won_lead",
-  risk_profile_sent: "meeting_done", risk_profiled: "meeting_done",
+  risk_profile_sent: "meeting_done",
   docs_requested: "request_documents", docs_received: "documents_received",
   converted: "won_lead", post_meeting_qualified: "won_lead",
   lost: "not_qualified", not_interested: "not_qualified", cold: "not_qualified",

@@ -3449,6 +3449,22 @@ It never creates anything itself.
 - Dates and times are India local (`action-parse.ts`, pure and tested):
   "kal 4 baje", "next Friday", "20 Dec", "parso subah".
 
+## The RTA File Imports page — three tabs
+
+`/dashboard/rta-imports` (2026-12-18, modelled on the firm's old back
+office): `?tab=upload` · `history` · `help`.
+
+- **Upload** picks the registrar's REPORT CODE ("CAMS Transaction file
+  (WBR2)"), not a registrar and a kind: `lib/rta/report-codes.ts` maps each code
+  to source + kind and also drives the Help tab. Both the picker and the Upload
+  dialog upload through `components/rta/upload-file.ts` — never a second copy.
+- **History** filters by registrar, file type, a date range (mail time, else
+  upload time, India date) and search, paged (`lib/rta/import-history.ts`).
+  Its mail columns come from `rta_file_imports.mail_received_at`, `mail_from`,
+  `mail_reference`, `arn` (migration 0387), written by the inbox poller from
+  the mail (`lib/rta/mail-details.ts`). A hand upload leaves them null and
+  shows "—": never guess an ARN or reference.
+
 ## Webhook handlers
 
 | Provider | Path | Verifies |
@@ -3495,7 +3511,13 @@ dashboard filters, each only narrowing). Client facts follow
   the Clients list calls `ensureHealthFresh` (once a day per firm).
 - **Leads**: the Leads board's seven columns (`LEAD_PIPELINE`, incl. the
   `proposal_sent` SOP stage from migration 0222); conversion = Won ÷ all leads
-  counted; a converted or onboarding lead is Won.
+  counted; a converted or onboarding lead is Won. The journey's **Risk Profile
+  Done** step (`risk_profiled`, migration 0388, 2026-12-18) sits between
+  Meeting Done and Proposal Sent — a canonical stage, shown on the board under
+  Meeting Done with a tag. Meeting Done asks for the risk profile (an
+  insurance lead goes straight to its proposal); the client's submission moves
+  the lead on (`risk_profile.submitted`, forward only). We Care's own journey
+  has no such step.
 - **Money that moved is BOOKED business** (the firm's decision of 2026-10-07):
   gross, redemption, net business and SIP added / stopped / net SIP on every
   dashboard — tiles, targets, trends, month on month, the FY scorecard, team

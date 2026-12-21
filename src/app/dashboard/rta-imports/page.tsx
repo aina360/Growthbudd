@@ -11,7 +11,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
  * upload dialog.
  */
 import Link from "next/link";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { FileText, CheckCircle2, AlertTriangle, Clock, ArrowRight, Inbox } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
@@ -24,6 +24,13 @@ import {
   cadenceLabel,
 } from "@/lib/rta/file-types";
 import { RtaUploadButton, RtaBulkUploadButton, RtaMailboxSyncButton, RtaUploadStep } from "./client";
+import { ReportCodeUpload } from "@/components/rta/ReportCodeUpload";
+import { HistoryFilters } from "@/components/rta/HistoryFilters";
+import { RtaHelp } from "@/components/rta/RtaHelp";
+import { loadImportHistory, loadMailSubscriptions, parseHistoryFilters, PER_PAGE, type HistoryFilters as Filters } from "@/lib/rta/import-history";
+import { getMailbackPasswords, getSourceAddresses, listPasswordEntries } from "@/lib/rta/mailback-config";
+import { rtaForwardAddresses } from "@/db/schema/rta_forward_addresses";
+import { can } from "@/lib/auth/rbac";
 import { RtaImportsTable } from "@/components/rta/RtaImportsTable";
 import { buttonClass } from "@/components/ui/button-class";
 import { rtaQueueDepth } from "@/lib/rta/queue-status";
@@ -31,8 +38,19 @@ import { loadBookBreakdown, bookBreakdownNotes, type BookBreakdown } from "@/lib
 
 export const dynamic = "force-dynamic";
 
-export default async function RtaImportsPage() {
+const TABS = [
+  { key: "upload", label: "Upload files" },
+  { key: "history", label: "Import history" },
+  { key: "help", label: "Help" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+
+export default async function RtaImportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
+  const sp = await searchParams;
+  const tab: Tab = sp.tab === "history" || sp.tab === "help" ? sp.tab : "upload";
+  const filters = parseHistoryFilters(sp);
+  const canSetUp = can(session.roles, "transactions.execute", session.permissions);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Latest successful import per kind
@@ -107,7 +125,31 @@ export default async function RtaImportsPage() {
       console.error("[rta-imports] book breakdown failed", { tenantId: session.tenantId, err });
     }
 
+    const history = tab === "history" ? await loadImportHistory(tx, filters) : null;
+    let subs: Subscriptions | null = null;
+    if (tab === "history") {
+      const pw = await getMailbackPasswords(tx, session.tenantId);
+      const [fwd] = canSetUp
+        ? await tx
+            .select({ address: rtaForwardAddresses.address })
+            .from(rtaForwardAddresses)
+            .where(and(eq(rtaForwardAddresses.tenantId, session.tenantId), eq(rtaForwardAddresses.isActive, true)))
+            .limit(1)
+        : [];
+      subs = {
+        address: fwd?.address ?? null,
+        mailboxes: canSetUp ? await getSourceAddresses(tx, session.tenantId) : [],
+        passwords: {
+          cams: listPasswordEntries(pw, "cams").map((e) => e.label),
+          kfintech: listPasswordEntries(pw, "kfintech").map((e) => e.label),
+        },
+        bySource: await loadMailSubscriptions(tx),
+      };
+    }
+
     return {
+      history,
+      subs,
       notImportedByMail,
       breakdown,
       latestByKind: new Map((latest.rows as any[]).map((r) => [r.kind, r])),
@@ -190,6 +232,40 @@ export default async function RtaImportsPage() {
           <RtaBulkUploadButton />
           <RtaUploadButton />
         </div></>} />
+
+      <nav aria-label="RTA import sections" className="border-b border-border">
+        <ul className="-mb-px flex gap-1 overflow-x-auto">
+          {TABS.map((t) => (
+            <li key={t.key}>
+              <Link
+                href={`/dashboard/rta-imports?tab=${t.key}`}
+                aria-current={t.key === tab ? "page" : undefined}
+                className={`inline-flex h-10 items-center whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors ${
+                  t.key === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      {tab === "help" && <RtaHelp />}
+
+      {tab === "history" && data.history && (
+        <>
+          <HistoryFilters initial={{ registrar: filters.registrar, group: filters.group, from: filters.from, to: filters.to, q: filters.q, per: filters.per }} />
+          {data.subs && <SubscriptionDetails s={data.subs} />}
+          <RtaImportsTable key={JSON.stringify(filters)} recent={data.history.rows as any[]} trashed={data.trashed as any[]} />
+          <Pager total={data.history.total} f={filters} />
+          {data.breakdown && <BookBreakdownCard b={data.breakdown} />}
+        </>
+      )}
+
+      {tab === "upload" && (
+        <>
+      <ReportCodeUpload />
 
       {inLine.length > 0 && (
         <section aria-live="polite" className="rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm">
@@ -292,11 +368,103 @@ export default async function RtaImportsPage() {
         </div>
       </section>
 
-      {/* Recent uploads + Trash (select / select-all / move-to-trash / recover /
-          delete permanently) — client-side table. */}
-      {data.breakdown && <BookBreakdownCard b={data.breakdown} />}
+        </>
+      )}
+    </div>
+  );
+}
 
-      <RtaImportsTable recent={data.recent as any[]} trashed={data.trashed as any[]} />
+type Subscriptions = {
+  address: string | null;
+  mailboxes: string[];
+  passwords: { cams: string[]; kfintech: string[] };
+  bySource: Awaited<ReturnType<typeof loadMailSubscriptions>>;
+};
+
+/** Per registrar: how the mailbox import is set up and what it has brought. */
+function SubscriptionDetails({ s }: { s: Subscriptions }) {
+  const blocks = (["cams", "kfintech"] as const).map((src) => ({
+    src,
+    label: src === "cams" ? "CAMS" : "KFintech",
+    got: s.bySource.find((b) => b.source === src),
+    passwords: s.passwords[src],
+  }));
+  return (
+    <div className="space-y-2">
+      {blocks.map((b) => (
+        <details key={b.src} className="card-surface">
+          <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3">
+            <span className="font-semibold text-primary">{b.label} subscription details</span>
+            <span className="text-xs text-muted-foreground">
+              {b.got?.last_at ? `Last file by mail ${formatRelative(b.got.last_at)}` : "No file by mail yet"}
+            </span>
+          </summary>
+          <dl className="grid gap-x-6 gap-y-2 border-t border-border px-4 py-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">ARN in the mails</dt>
+              <dd>{b.got?.arns?.length ? b.got.arns.map((a) => `ARN-${a}`).join(", ") : "Not stated yet"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Files by mail, last 30 days</dt>
+              <dd className="tabular-nums">{b.got?.files_30d ?? 0}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Forwarded from</dt>
+              <dd className="break-all">{b.got?.mailboxes?.length ? b.got.mailboxes.join(", ") : "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">ZIP passwords saved</dt>
+              <dd>{b.passwords.length ? b.passwords.join(", ") : "None — locked files from this registrar cannot be opened"}</dd>
+            </div>
+          </dl>
+        </details>
+      ))}
+      {(s.address || s.mailboxes.length > 0) && (
+        <p className="text-xs text-muted-foreground">
+          {s.address && <>Forward registrar mails to <span className="font-medium text-foreground">{s.address}</span>. </>}
+          {s.mailboxes.length > 0 && <>Registered mailboxes: {s.mailboxes.join(", ")}. </>}
+          <Link href="/dashboard/settings/integrations" className="text-primary hover:underline">Change in Settings → Integrations</Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Pager({ total, f }: { total: number; f: Filters }) {
+  const pages = Math.max(1, Math.ceil(total / f.per));
+  const href = (patch: { page?: number; per?: number }) => {
+    const p = new URLSearchParams({ tab: "history", from: f.from, to: f.to });
+    if (f.registrar !== "all") p.set("reg", f.registrar);
+    if (f.group !== "all") p.set("type", f.group);
+    if (f.q) p.set("q", f.q);
+    const per = patch.per ?? f.per;
+    if (per !== 20) p.set("per", String(per));
+    const page = patch.page ?? f.page;
+    if (page > 1) p.set("page", String(page));
+    return `/dashboard/rta-imports?${p.toString()}`;
+  };
+  const first = total ? (f.page - 1) * f.per + 1 : 0;
+  const last = Math.min(total, f.page * f.per);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div className="flex items-center gap-2 text-muted-foreground">
+        Rows per page
+        {PER_PAGE.map((n) => (
+          <Link
+            key={n}
+            href={href({ per: n, page: 1 })}
+            aria-current={n === f.per ? "true" : undefined}
+            className={`rounded-md px-2 py-0.5 tabular-nums ${n === f.per ? "bg-primary/10 font-medium text-primary" : "hover:bg-secondary"}`}
+          >
+            {n}
+          </Link>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-muted-foreground tabular-nums">{first}–{last} of {total.toLocaleString("en-IN")}</span>
+        {f.page > 1 && <Link href={href({ page: f.page - 1 })} className={buttonClass("secondary", "sm")}>Previous</Link>}
+        {f.page < pages && <Link href={href({ page: f.page + 1 })} className={buttonClass("secondary", "sm")}>Next</Link>}
+      </div>
     </div>
   );
 }

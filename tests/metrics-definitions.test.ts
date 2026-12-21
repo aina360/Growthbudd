@@ -13,12 +13,13 @@ import { SR_CLOSED, SR_ESCALATED, SR_OPEN, SR_OPEN_ON_US, SR_WAITING_CLIENT } fr
 import { coversPeriod, coversWholePeriod } from "@/lib/metrics/business";
 import { targetPct, onboardedInSql } from "@/lib/metrics/new-clients";
 import { TASK_DEAD, TASK_OPEN } from "@/lib/metrics/tasks";
-import { LEAD_PIPELINE, leadPipelineColumn, leadStageDisplay } from "@/lib/leads/stages";
+import { LEAD_PIPELINE, leadPipelineColumn, leadStageDisplay, stageLabel } from "@/lib/leads/stages";
 import { LEAD_PHASE_STAGES, normalizeLeadStage } from "@/lib/leads/normalize";
 import {
   LEAD_PHASE_LAST_ORDER,
   LEAD_TO_CLIENT_STAGES,
   LEAD_TO_CLIENT_TRANSITIONS,
+  leadPhaseOf,
   stageDisposition,
 } from "@/lib/blueprints/lead_to_client";
 import { STAGE_ACTIONS } from "@/lib/blueprints/stage-actions";
@@ -132,11 +133,12 @@ describe("Lead stages: one list", () => {
 });
 
 describe("Lead → Client SOP: Proposal Sent is a real stage", () => {
-  it("keeps stage orders a gapless sequence with Proposal Sent after Meeting Done", () => {
+  it("keeps stage orders a gapless sequence: Meeting Done → Risk Profile Done → Proposal Sent", () => {
     const orders = LEAD_TO_CLIENT_STAGES.map((s) => s.order);
     expect(orders).toEqual(orders.map((_, i) => i + 1));
     const at = (k: string) => LEAD_TO_CLIENT_STAGES.find((s) => s.key === k)!.order;
-    expect(at("proposal_sent")).toBe(at("meeting_done") + 1);
+    expect(at("risk_profiled")).toBe(at("meeting_done") + 1);
+    expect(at("proposal_sent")).toBe(at("risk_profiled") + 1);
     expect(at("won_lead")).toBe(at("proposal_sent") + 1);
     expect(LEAD_PHASE_LAST_ORDER).toBe(at("not_qualified"));
   });
@@ -157,6 +159,41 @@ describe("Lead → Client SOP: Proposal Sent is a real stage", () => {
     expect(STAGE_ACTIONS.proposal_sent?.map((a) => a.targetStage)).toEqual(["won_lead", "proposal_sent", "meeting_scheduled", "not_qualified"]);
     expect(stageDisposition("not_qualified")).toBe("lost");
     expect(stageDisposition("proposal_sent")).toBe("in_progress");
+  });
+
+  it("asks for the risk profile at Meeting Done and the proposal at Risk Profile Done", () => {
+    const md = STAGE_ACTIONS.meeting_done ?? [];
+    const forMf = md.filter((a) => !a.pipelines || a.pipelines.includes("mf"));
+    const forIns = md.filter((a) => !a.pipelines || a.pipelines.includes("insurance"));
+    // MF: the risk profile first — no proposal button until the profile is in.
+    expect(forMf[0]).toMatchObject({ label: "Send Risk Profile", tone: "primary" });
+    expect(forMf.some((a) => a.behaviour.kind === "proposal")).toBe(false);
+    expect(forMf.some((a) => a.targetStage === "risk_profiled")).toBe(true);
+    // Insurance needs no risk profile: its proposal is next.
+    expect(forIns[0]).toMatchObject({ label: "Create Proposal", tone: "primary" });
+    expect(forIns.some((a) => a.targetStage === "risk_profiled")).toBe(false);
+    // Risk Profile Done → the proposal, with the Skip shortcut kept.
+    expect(STAGE_ACTIONS.risk_profiled?.map((a) => a.targetStage)).toEqual(["proposal_sent", "won_lead", "not_qualified"]);
+    // Every button's move exists in the journey.
+    for (const [from, acts] of [["meeting_done", md], ["risk_profiled", STAGE_ACTIONS.risk_profiled ?? []]] as const) {
+      for (const a of acts) {
+        if (a.targetStage === from) continue;
+        expect(LEAD_TO_CLIENT_TRANSITIONS.some((t) => t.from === from && t.to === a.targetStage), `${from} → ${a.targetStage}`).toBe(true);
+      }
+    }
+  });
+
+  it("keeps Risk Profile Done a lead step, on the board under Meeting Done", () => {
+    expect(normalizeLeadStage("risk_profiled")).toBe("risk_profiled");
+    expect(normalizeLeadStage("risk_profile_sent")).toBe("meeting_done");
+    expect(leadStageDisplay("risk_profiled")).toBe("Meeting Done · Risk profile done");
+    expect(stageLabel("risk_profiled")).toBe("Risk Profile Done");
+    expect(leadPhaseOf("risk_profiled", null)).toBe("lead");
+    expect(leadPhaseOf("request_documents", null)).toBe("client");
+    // A firm's stored copy never given the new step keeps its old orders: the
+    // code's place for a known step decides, not the stored number.
+    expect(leadPhaseOf("request_documents", 12)).toBe("client");
+    expect(stageDisposition("risk_profiled")).toBe("in_progress");
   });
 });
 

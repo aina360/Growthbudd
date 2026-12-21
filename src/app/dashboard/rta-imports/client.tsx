@@ -11,13 +11,13 @@ import { UploadDialog } from "@/components/rta/UploadDialog";
 import { BulkUploadDialog } from "@/components/rta/BulkUploadDialog";
 import { buttonClass } from "@/components/ui/button-class";
 
-/** The page's one primary action. */
+/** CAS / MFU / BSE / NSE files, and any file the report-code picker does not list. */
 export function RtaUploadButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={buttonClass("primary")}>
-        <Upload className="size-4" /> Upload file
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass("secondary")}>
+        <Upload className="size-4" /> Other registrar
       </button>
       <UploadDialog open={open} onClose={() => setOpen(false)} />
     </>

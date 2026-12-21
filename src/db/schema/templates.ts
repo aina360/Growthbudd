@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { users } from "./users";
@@ -29,6 +29,11 @@ export const templates = pgTable(
       .default("transactional"),
 
     locale: text("locale").notNull().default("en-IN"),
+
+    /** A folder name the list groups by; null is "Unfiled" (migration 0389). */
+    folder: text("folder"),
+    /** Who it is written for — clients, leads or the team; null is not set (0389). */
+    audience: text("audience", { enum: ["client", "lead", "team"] }),
 
     currentVersionId: uuid("current_version_id"),
     status: text("status", {
@@ -172,3 +177,21 @@ export type Template = typeof templates.$inferSelect;
 export type TemplateVersion = typeof templateVersions.$inferSelect;
 export type TemplateApproval = typeof templateApprovals.$inferSelect;
 export type WhatsappTemplate = typeof whatsappTemplates.$inferSelect;
+
+/** Each person's starred templates (migration 0389). */
+export const templateFavourites = pgTable(
+  "template_favourites",
+  {
+    tenantId: tenantId.references(() => tenants.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    templateId: uuid("template_id")
+      .notNull()
+      .references(() => templates.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.tenantId, t.userId, t.templateId] }),
+  })
+);

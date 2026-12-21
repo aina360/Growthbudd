@@ -56,7 +56,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         if (orderOf(target) <= currentOrder) {
           return { advancedTo: currentKey ?? target, reason: `Already at or beyond ${target} — no change.` };
         }
-        await transitionTo(tx, session.tenantId, id, target, { systemBypass: true, remarks: reason });
+        const moved = await transitionTo(tx, session.tenantId, id, target, { systemBypass: true, remarks: reason });
+        // A firm whose stored journey has no such step (We Care, a redesigned
+        // blueprint) stays where it is.
+        if (!moved.ok) return { advancedTo: currentKey ?? "new", reason: moved.reason ?? `No ${target} step on this journey.` };
         return { advancedTo: target, reason };
       };
 
@@ -92,16 +95,15 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
           .from(proposalApprovals)
           .where(eq(proposalApprovals.proposalId, leadProposal.id))
           .limit(1);
+        // Only the client's acceptance wins a lead; a sent proposal is Proposal
+        // Sent, and a draft moves nothing (lib/blueprints/auto-advance).
         if (approval) return advanceIfForward("won_lead", "Backfill — proposal already approved.");
         if (leadProposal.status === "sent" || leadProposal.status === "viewed") {
-          return advanceIfForward("won_lead", "Backfill — proposal already sent.");
-        }
-        if (leadProposal.status === "draft" || leadProposal.status === "ready") {
-          return advanceIfForward("won_lead", "Backfill — proposal in draft.");
+          return advanceIfForward("proposal_sent", "Backfill — proposal already sent.");
         }
       }
 
-      // 4. Risk profile on file?
+      // 4. Risk profile on file? → Risk Profile Done, the step before the proposal.
       const [risk] = await tx
         .select()
         .from(riskProfileResponses)
@@ -109,7 +111,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         .orderBy(desc(riskProfileResponses.signedAt))
         .limit(1);
       if (risk) {
-        return advanceIfForward("won_lead", `Backfill — risk profile on file (${risk.finalCategory}, ${risk.totalScore}).`);
+        return advanceIfForward("risk_profiled", `Backfill — risk profile on file (${risk.finalCategory}, ${risk.totalScore}).`);
       }
 
       // 5. Just contacted?

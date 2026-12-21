@@ -144,19 +144,20 @@ const hasRiskProfileLinkSent: RuleFn = async (tx, _tenantId, leadId) => {
 const hasRiskProfileResponse: RuleFn = async (tx, _tenantId, leadId) => {
   // The lead's risk profile lives on risk_profile_responses with investor_id
   // pointing at either the lead id (pre-conversion) or the converted
-  // investor id (post-conversion).
+  // investor id (post-conversion). Signed in the last 12 months — the same
+  // age a mutual fund proposal accepts (proposal send gate).
   const r = await tx.execute(sql`
     SELECT COUNT(*)::int AS c
     FROM risk_profile_responses rpr
-    WHERE rpr.investor_id = ${leadId}::uuid
-       OR rpr.investor_id = (SELECT converted_investor_id FROM leads WHERE id = ${leadId}::uuid)
+    WHERE (rpr.investor_id = ${leadId}::uuid
+       OR rpr.investor_id = (SELECT converted_investor_id FROM leads WHERE id = ${leadId}::uuid))
+      AND rpr.signed_at >= now() - interval '12 months'
   `);
   const c = (r.rows[0] as any)?.c ?? 0;
   return {
-    label: "Risk profile has been submitted (or manually captured)",
+    label: "The client has completed the risk profile questionnaire",
     satisfied: c > 0,
-    hint: "Either the client submits via the share link, or you can capture it manually.",
-    cta: { href: `/dashboard/leads/${leadId}`, label: "Open lead" },
+    hint: "Click Send Risk Profile and share the link with the client. When they submit it, the lead moves to Risk Profile Done by itself.",
   };
 };
 
@@ -258,9 +259,11 @@ const PREREQ_RULES_BY_TARGET: Record<string, RuleFn[]> = {
   won_lead: [hasCallOutcome],
   // Documents on file before Documents Received.
   documents_received: [hasDocsUploaded],
+  // The client's own questionnaire before Risk Profile Done.
+  risk_profiled: [hasRiskProfileResponse],
 };
 
 // Retained for future SOP variants that re-introduce a risk-profile / proposal
 // gate; referenced here so they aren't flagged unused while the current 30-stage
 // graph collapses those steps into Won Lead.
-void [hasRiskProfileLinkSent, hasRiskProfileResponse, hasProposalDraft, hasProposalSent, hasProposalApproval, hasDocChecklistSent];
+void [hasRiskProfileLinkSent, hasProposalDraft, hasProposalSent, hasProposalApproval, hasDocChecklistSent];

@@ -3,17 +3,14 @@
 import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import dynamic from "next/dynamic";
 import { ChevronLeft, Eye, ShieldCheck, AlertCircle, Save, Send } from "lucide-react";
 import { runComplianceChecks, missingMandatoryLines } from "@/lib/comms/compliance";
 import { SelectField } from "@/components/ui/SelectField";
 import type { Template, TemplateVersion } from "@/db/schema";
 import type { EmailDesignerBody } from "@/lib/email-designer/types";
-
-const EmailDesigner = dynamic(
-  () => import("@/components/email-designer/EmailDesigner").then((m) => m.EmailDesigner),
-  { ssr: false, loading: () => <div className="skeleton h-[60vh] min-h-[400px] w-full rounded-xl" /> }
-);
+import { notify } from "@/components/ui/Toast";
+import { EmailTemplateEditor, type EmailTemplateValues } from "@/components/templates/EmailTemplateEditor";
+import type { TemplateCategory } from "@/components/templates/TemplateSettingsPanel";
 
 type Channel = "whatsapp" | "email" | "sms";
 type Category = "transactional" | "utility" | "marketing" | "authentication";
@@ -28,7 +25,107 @@ interface EditTemplateFormProps {
   initialVersion: TemplateVersion | null;
 }
 
-export function EditTemplateForm({ initialTemplate, initialVersion }: EditTemplateFormProps) {
+const VERSION_LABEL: Record<string, string> = {
+  draft: "Draft",
+  submitted: "Waiting for approval",
+  approved_internal: "Approved",
+  approved_external: "Approved",
+  rejected: "Rejected",
+};
+
+/** Email opens the full-screen editor; WhatsApp and SMS keep the form below. */
+export function EditTemplateForm(props: EditTemplateFormProps) {
+  if (props.initialTemplate.channel === "email") return <EmailEdit {...props} />;
+  return <PlainTemplateForm {...props} />;
+}
+
+function EmailEdit({ initialTemplate: t, initialVersion: v }: EditTemplateFormProps) {
+  const router = useRouter();
+  const n = v?.versionNumber ?? 1;
+  // Editing an approved or submitted version saves a NEW version; the one in
+  // use keeps sending until the new one is approved (see the version route).
+  const [ver, setVer] = useState({ number: n, draft: v?.approvalStatus === "draft" });
+  const live = t.status === "approved";
+
+  const initial = useMemo<EmailTemplateValues>(
+    () => ({
+      name: t.name,
+      category: t.category as TemplateCategory,
+      locale: t.locale,
+      description: (t as any).description ?? "",
+      attachments: ((v as any)?.attachments as Array<{ name: string; url: string }>) ?? [],
+      variables: ((v?.variables as any[]) ?? []) as EmailTemplateValues["variables"],
+      folder: (t as any).folder ?? "",
+      audience: (t as any).audience ?? null,
+      body: (v?.body as EmailDesignerBody) ?? ({ subject: "", preheader: "", mode: "designer", blocks: [], footer: { includeArn: true, includeAddress: true, includeUnsubscribe: true } } as EmailDesignerBody),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const notice = !ver.draft
+    ? v?.approvalStatus === "submitted"
+      ? `Version ${n} is waiting for approval. Saving makes version ${n + 1}.`
+      : live
+        ? `Saving makes version ${n + 1}. Version ${n} keeps sending until the new one is approved.`
+        : `Saving makes version ${n + 1}.`
+    : live
+      ? "The approved version keeps sending until this draft is approved."
+      : undefined;
+
+  async function save(values: EmailTemplateValues, submit: boolean) {
+    if (!ver.draft) {
+      const r = await fetch(`/api/templates/${t.id}/version`, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.error ?? `Could not start a new version (HTTP ${r.status})`);
+      setVer({ number: d?.versionNumber ?? n + 1, draft: true });
+    }
+    const payload: Record<string, unknown> = {
+      name: values.name,
+      description: values.description,
+      body: values.body,
+      variables: values.variables,
+      attachments: values.attachments.filter((a) => a.url.trim()),
+      folder: values.folder || null,
+      audience: values.audience ?? null,
+    };
+    if (values.category !== t.category) payload.category = values.category;
+    const r = await fetch(`/api/templates/${t.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d?.error ?? `HTTP ${r.status}`);
+    if (submit) {
+      const sr = await fetch(`/api/templates/${t.id}/submit`, { method: "POST" });
+      const sd = await sr.json().catch(() => ({}));
+      if (!sr.ok) throw new Error(`Saved, but not submitted: ${sd?.error ?? `HTTP ${sr.status}`}`);
+      notify.success("Submitted for approval");
+      router.push(`/dashboard/templates/${t.id}`);
+      router.refresh();
+      return;
+    }
+    notify.success("Draft saved");
+  }
+
+  return (
+    <EmailTemplateEditor
+      initial={initial}
+      backHref={`/dashboard/templates/${t.id}`}
+      status={
+        <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+          v{ver.draft && v?.approvalStatus !== "draft" ? ver.number : n} · {ver.draft ? "Draft" : VERSION_LABEL[v?.approvalStatus ?? ""] ?? v?.approvalStatus}
+        </span>
+      }
+      notice={notice}
+      categoryLockedReason={live ? "Locked while this template is in use." : undefined}
+      onSave={save}
+    />
+  );
+}
+
+function PlainTemplateForm({ initialTemplate, initialVersion }: EditTemplateFormProps) {
   const router = useRouter();
   const [name, setName] = useState(initialTemplate.name);
   const [category, setCategory] = useState<Category>(initialTemplate.category as Category);
@@ -456,10 +553,6 @@ export function EditTemplateForm({ initialTemplate, initialVersion }: EditTempla
       )}
 
       {/* Body editor — per channel */}
-      {initialTemplate.channel === "email" && (
-        <EmailDesigner value={emailBody} onChange={setEmailBody} tenant={undefined} />
-      )}
-
       {initialTemplate.channel === "whatsapp" && (
         <div className="card-surface p-5 space-y-3">
           <Field label="Body">

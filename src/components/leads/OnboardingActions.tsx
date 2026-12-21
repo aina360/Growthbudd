@@ -17,7 +17,7 @@
  * follow-up date or a lost reason).
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ShieldCheck,
@@ -84,6 +84,21 @@ export function OnboardingActions({
   }
 
   const isConverted = !!alreadyConvertedInvestorId;
+
+  // The journey's "Send Risk Profile" button (Meeting Done) makes the link
+  // here straight away — the page scrolls to this panel (LeadActions), where
+  // the WhatsApp / email buttons are.
+  const makeLinkRef = useRef(makeLink);
+  makeLinkRef.current = makeLink;
+  useEffect(() => {
+    function onOpen(e: Event) {
+      const detail = (e as CustomEvent).detail as { kind?: string; leadId?: string } | undefined;
+      if (detail?.leadId !== leadId || detail.kind !== "send_risk_profile" || isConverted) return;
+      void makeLinkRef.current("risk_profile");
+    }
+    window.addEventListener("blueprint:open-dialog", onOpen);
+    return () => window.removeEventListener("blueprint:open-dialog", onOpen);
+  }, [leadId, isConverted]);
 
   return (
     <div className="card-surface p-5 space-y-3">

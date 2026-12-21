@@ -1364,8 +1364,9 @@ function toLocalInput(ms: number): string {
 
 /** Steps that move in one click, with no "Transition notes" pop-up — the click
  *  itself is the record (KYC Validated also sets the client's KYC status). The
- *  Online / Physical KYC question belongs to a FRESH KYC (kyc_registered). */
-const NO_NOTES_STAGES = new Set(["kyc_validated"]);
+ *  Online / Physical KYC question belongs to a FRESH KYC (kyc_registered).
+ *  Risk Profile Done: the client's submitted questionnaire is the record. */
+const NO_NOTES_STAGES = new Set(["kyc_validated", "risk_profiled"]);
 
 /**
  * "Create Proposal" says what the click will do once a proposal exists: a

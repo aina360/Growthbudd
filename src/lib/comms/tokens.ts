@@ -201,8 +201,12 @@ export function templateBodyToText(channel: string, body: any): string {
       .map((b: any) =>
         // Every candidate text-bearing field across all block shapes, regardless
         // of `type` — guarantees we never under-scan relative to send-time.
-        [b?.content, b?.text, b?.title, b?.subtitle, b?.html, b?.label]
-          .filter(Boolean)
+        [
+          b?.content, b?.text, b?.title, b?.subtitle, b?.html, b?.label,
+          // A columns block keeps its words inside each column.
+          ...(Array.isArray(b?.columns) ? b.columns.flatMap((c: any) => [c?.heading, c?.text, c?.linkLabel]) : []),
+        ]
+          .filter((s) => typeof s === "string" && s)
           .join("\n")
       )
       .filter(Boolean)
