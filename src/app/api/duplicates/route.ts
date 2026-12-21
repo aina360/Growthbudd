@@ -16,6 +16,7 @@ import { requireSession } from "@/lib/auth/session";
 import { ignoredDuplicates } from "@/db/schema";
 import { investorScopeSql } from "@/lib/investors/access";
 import { familyScopeSql } from "@/lib/families/access";
+import { canMergeClients } from "@/lib/investors/merge-access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
