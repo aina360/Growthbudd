@@ -15,6 +15,8 @@
 import { sql } from "drizzle-orm";
 import { recordAudit } from "@/lib/audit";
 import { computeNextReview, type ReviewFrequency } from "@/lib/investors/review-cadence";
+import { nextFamilyReview } from "./cadence";
+import { loadFamilySettings } from "./master";
 
 export type SharedDetailsReason =
   | "mapped_to_family"
@@ -127,6 +129,40 @@ export async function applyFamilySharedDetails(
     changed++;
   }
   return changed;
+}
+
+/**
+ * A family with no review frequency of its own gives its members nothing to
+ * fetch, so they kept whatever they had (an older family shows "None"). For firms
+ * with the familyAddressAndCode switch (Ahpal) the family settles on one the
+ * first time a client joins: the head's, else the firm's default. Returns true
+ * when it did, so the caller gives EVERY member the new cadence, not only the
+ * client just added. A family that already has one is left alone.
+ */
+export async function ensureFamilyReviewFrequency(tx: any, tenantId: string, familyId: string): Promise<boolean> {
+  const f = (await tx.execute(sql`
+    SELECT f.review_frequency, f.first_meeting_date, f.last_review_at, f.next_review_at, f.created_at,
+           h.review_frequency AS head_frequency
+      FROM families f
+      LEFT JOIN investors h ON h.id = f.primary_investor_id AND h.tenant_id = f.tenant_id
+                           AND h.deleted_at IS NULL AND h.merged_into_id IS NULL
+     WHERE f.id = ${familyId}::uuid AND f.tenant_id = ${tenantId}::uuid
+     LIMIT 1`)).rows[0] as {
+    review_frequency: string | null; first_meeting_date: string | null; last_review_at: string | null;
+    next_review_at: string | null; created_at: string; head_frequency: string | null;
+  } | undefined;
+  if (!f || f.review_frequency) return false;
+  const frequency = f.head_frequency ?? (await loadFamilySettings(tx, tenantId)).defaultReviewFrequency ?? null;
+  if (!frequency) return false;
+  const next = f.next_review_at
+    ? null
+    : nextFamilyReview({ frequency, firstMeeting: f.first_meeting_date, lastReview: f.last_review_at, since: f.created_at });
+  await tx.execute(sql`
+    UPDATE families SET review_frequency = ${frequency},
+           ${next ? sql`next_review_at = ${next.toISOString()}::timestamptz,` : sql``}
+           updated_at = now()
+     WHERE id = ${familyId}::uuid AND tenant_id = ${tenantId}::uuid`);
+  return true;
 }
 
 /** The family a client heads, if any — their address is the family's. */

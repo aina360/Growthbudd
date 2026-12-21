@@ -2307,6 +2307,10 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
   (blank = automatic; a code another family holds is refused). `familySharedDetails` then gives that address to every member,
   head included, instead of the head's; a new address typed on the head's record replaces the family's. Left blank, members
   take the head's address as everywhere else.
+  **Same switch, review frequency** (2026-12-21): a member's review frequency is the family's, but an older family with none
+  gave members nothing to take. When a client joins such a family (the members route, or Add client with a family) it settles
+  on one first — the head's, else the firm's default (`ensureFamilyReviewFrequency`) — and then EVERY member follows it, not only
+  the new one. A family that already has one is untouched.
 
 **One relationship list** (2026-12-16, migration 0361): Settings → Dropdown options → Family Relationships edits
 `family_relationship_types`, the list every family picker reads (`lib/families/relationship-master`), and the app's

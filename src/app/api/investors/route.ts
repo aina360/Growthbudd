@@ -31,7 +31,8 @@ import { syncReferralLinks } from "@/lib/investors/referred-by";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
 import { computeNextReview } from "@/lib/investors/review-cadence";
-import { applyFamilySharedDetails } from "@/lib/families/shared-details";
+import { applyFamilySharedDetails, ensureFamilyReviewFrequency } from "@/lib/families/shared-details";
+import { familyAddressEnabled } from "@/lib/families/address-server";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { applyRiskCategory, RISK_CATEGORIES } from "@/lib/risk-profile/apply";
 import { cleanUccCodes } from "@/lib/investors/ucc";
@@ -277,6 +278,7 @@ export async function POST(req: NextRequest) {
 
     const id = uuid();
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const ownFamilyDetails = body.familyId ? await familyAddressEnabled(session) : false;
     await withTenant(session.tenantId, async (tx) => {
       // Sanitize firm custom fields against their definitions before storing.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
@@ -426,8 +428,11 @@ export async function POST(req: NextRequest) {
       // review frequency are the member's (lib/families/shared-details.ts), as
       // when a client is mapped into a family.
       if (body.familyId) {
+        const adopted = ownFamilyDetails
+          ? await ensureFamilyReviewFrequency(tx, session.tenantId, body.familyId)
+          : false;
         await applyFamilySharedDetails(tx, {
-          tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: [id],
+          tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: adopted ? undefined : [id],
           actorUserId: session.userId, reason: "mapped_to_family", clientMeta,
         });
       }

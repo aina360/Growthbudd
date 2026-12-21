@@ -38,7 +38,8 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { HEAD_ROLE, isHeadRole } from "@/lib/families/roles";
 import { onClientFamilyMapped } from "@/lib/families/journey";
 import { applyHeadRmToMembers } from "@/lib/families/head-rm";
-import { applyFamilySharedDetails } from "@/lib/families/shared-details";
+import { applyFamilySharedDetails, ensureFamilyReviewFrequency } from "@/lib/families/shared-details";
+import { familyAddressEnabled } from "@/lib/families/address-server";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const ownFamilyDetails = await familyAddressEnabled(session);
     const result = await withTenant(session.tenantId, async (tx) => {
       await assertFamilyEditable(tx, session, familyId, "create");
       const fam = (await tx.select().from(families).where(eq(families.id, familyId)).limit(1))[0];
@@ -153,10 +155,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         clientMeta,
       });
       // The head's address and the family's review frequency, the same way.
+      // Ahpal: a family with no review frequency settles on one now (the head's,
+      // else the firm's), and then every member follows it, not only the new ones.
+      const adopted = linked.length && ownFamilyDetails
+        ? await ensureFamilyReviewFrequency(tx, session.tenantId, familyId)
+        : false;
       await applyFamilySharedDetails(tx, {
         tenantId: session.tenantId,
         familyId,
-        onlyInvestorIds: headChanged ? undefined : linked,
+        onlyInvestorIds: headChanged || adopted ? undefined : linked,
         actorUserId: session.userId,
         reason: headChanged ? "head_changed" : "mapped_to_family",
         clientMeta,

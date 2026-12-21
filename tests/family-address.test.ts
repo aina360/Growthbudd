@@ -83,4 +83,20 @@ describe.skipIf(!TEST_DB)("members take the family's address and review frequenc
     const r = await rows();
     expect([r.family.city, r.head.city, r.child.city]).toEqual(["Anand", "Anand", "Anand"]);
   });
+
+  it("a family with no review frequency takes the head's, and everyone follows", async () => {
+    const { ensureFamilyReviewFrequency } = await import("@/lib/families/shared-details");
+    await withSystem(async (tx) => {
+      await tx.execute(sql`UPDATE families SET review_frequency = NULL WHERE id = ${family}::uuid`);
+      await tx.execute(sql`UPDATE investors SET review_frequency = 'half_yearly' WHERE id = ${head}::uuid`);
+      await tx.execute(sql`UPDATE investors SET review_frequency = 'monthly' WHERE id = ${child}::uuid`);
+      const adopted = await ensureFamilyReviewFrequency(tx, tenant, family);
+      expect(adopted).toBe(true);
+      await apply(tx, { tenantId: tenant, familyId: family, actorUserId: null, reason: "mapped_to_family" });
+      // One that already has a frequency is left alone.
+      expect(await ensureFamilyReviewFrequency(tx, tenant, family)).toBe(false);
+    });
+    const r = await rows();
+    expect([r.head.review_frequency, r.child.review_frequency]).toEqual(["half_yearly", "half_yearly"]);
+  });
 });
