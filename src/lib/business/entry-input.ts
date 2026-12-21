@@ -32,6 +32,8 @@ export const LineInput = z.object({
   typeLabel: z.string().trim().max(60).nullish(),
   amount: z.number().min(0).max(1e13),
   units: z.number().min(0).nullish(),
+  /** A redemption of every unit held. Then `units` is not needed. */
+  allUnits: z.boolean().optional(),
   frequency: z.enum(TXN_FREQUENCIES).nullish(),
   /** Recurring SIP installment day / ECS date — day of month 1..28. */
   sipDate: z.preprocess(

@@ -134,6 +134,14 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
                     {l.amcName ? `${l.amcName}` : ""}{l.assetCategory ? `${l.amcName ? " · " : ""}${l.assetCategory}` : ""}
                     {l.fromSchemeName ? `  ·  from ${l.fromSchemeName}` : ""}
                   </div>
+                  {(l.folioNo || l.allUnits || l.units != null) && (
+                    <div className="text-2xs text-muted-foreground">
+                      {[
+                        l.folioNo ? `Folio ${l.folioNo}` : null,
+                        l.allUnits ? "All units" : l.units != null ? `${Number(l.units)} units` : null,
+                      ].filter(Boolean).join("  ·  ")}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2.5 text-xs">
                   {l.typeLabel || (TXN_LABEL[l.txnType] ?? l.txnType)}{l.frequency ? <span className="text-muted-foreground"> · {l.frequency.replace(/_/g, " ")}</span> : null}

@@ -2483,6 +2483,14 @@ Akshar Invest. Firm switch `sipEntryDates` (group Business; on for ARN-110756 by
   SIP date (the ECS day) in the SIP book. Wire it to a reminder only when the firm says what should happen on that date.
 - Both dates are SIP lines only (a line of another type stores neither) and blank is none. Never a tenant id.
 
+## Business Entry — Folio and Units on each scheme row (2026-12-21)
+
+The form no longer has a header **Folio no.**: each scheme row carries its own (`business_entry_lines.folio_no`, which existed). An entry saved before 
+keeps its one folio on every row that has none (`initial.folioNo`); on save the entry's `folio_no` is the first row's (one product) or blank (several), 
+and a SIP registers with the row's folio first. A **Redemption** row also takes **Units** or **All units** (`units`, `all_units`, migration 0393), 
+the same as a Task's redemption row; with either, the amount may be left blank (`lineReady`). Task bookings (`book-business.ts`) now set `all_units` 
+instead of writing "All units" into the notes; older entries keep the note.
+
 ## Business entry dropdowns — Product type and Platform (2026-12-14)
 
 Settings → Dropdown options → **Business Product Types** and **Business Platforms** (`master_values`,

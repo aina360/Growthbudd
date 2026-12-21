@@ -103,6 +103,9 @@ type Line = {
   /** A firm's own label for the type (Zoho picklist, lib/business/zoho-types.ts); "" = standard. */
   typeLabel: string;
   amount: string;
+  /** Units redeemed (Redemption lines), and "every unit held" instead of a number. */
+  units: string;
+  allUnits: boolean;
   frequency: string;
   sipDate: string;
   /** The SIP's start date, YYYY-MM-DD (flag sipStartDate or sipEntryDates). */
@@ -118,7 +121,7 @@ type Line = {
 let _k = 0;
 const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
-  txnType: "lumpsum", typeLabel: "", amount: "", frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
+  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
 });
 /** A blank line already set to the product's first type and default class. */
 function blankLineFor(pt: string): Line {
@@ -130,6 +133,10 @@ function blankLineFor(pt: string): Line {
 }
 /** Has the person typed anything into this line? */
 const lineTouched = (l: Line) => !!(l.schemeName.trim() || l.amount.trim());
+/** A redemption can be given as units (or all units) instead of an amount. */
+const byUnits = (l: Line) => l.txnType === "redemption" && (l.allUnits || Number(l.units) > 0);
+/** A line is ready to save: a scheme, and an amount (or, for a redemption, its units). */
+const lineReady = (l: Line) => !!l.schemeName.trim() && (Number(l.amount) > 0 || byUnits(l));
 
 function inr(n: number): string {
   if (!Number.isFinite(n)) return "₹0";
@@ -210,10 +217,9 @@ export function BusinessEntryForm({
   const [businessDate, setBusinessDate] = useState(initial?.businessDate ?? new Date().toISOString().slice(0, 10));
   const [status, setStatus] = useState(initial?.status === "draft" || initial?.status === "confirmed" ? initial.status : "draft");
   const [rmId, setRmId] = useState(initial?.rmId ?? currentUserId);
-  // AMC is no longer an entry-level field — each scheme carries its own AMC
-  // (auto-fetched from the MF catalog), since one entry can mix AMCs. The
-  // entry-level amcName is derived from the lines on save for list/detail views.
-  const [folioNo, setFolioNo] = useState(initial?.folioNo ?? "");
+  // AMC and Folio are not entry-level fields — each scheme row carries its own
+  // (the AMC from the MF catalog), since one entry can mix AMCs and folios. The
+  // entry-level amcName / folioNo are derived from the lines on save.
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [busy, setBusy] = useState(false);
 
@@ -225,8 +231,11 @@ export function BusinessEntryForm({
             schemeCode: l.schemeCode ?? "", schemeName: l.schemeName ?? "", amcName: l.amcName ?? "",
             assetCategory: l.assetCategory ?? "", assetClass: l.assetClass ?? "equity",
             txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
+            units: l.units != null ? String(Number(l.units)) : "", allUnits: l.allUnits === true,
             frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", sipReminderDate: l.sipReminderDate ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
-            fromAssetClass: l.fromAssetClass ?? "", folioNo: l.folioNo ?? "",
+            fromAssetClass: l.fromAssetClass ?? "",
+            // An entry saved before Folio moved to the rows keeps its one folio, on every row without its own.
+            folioNo: l.folioNo ?? initial?.folioNo ?? "",
           }))
         : [blankLine()],
   }));
@@ -289,7 +298,7 @@ export function BusinessEntryForm({
 
   async function save() {
     if (!clientName.trim()) { toast.error("Pick or enter a client", "Missing client"); return; }
-    const parts = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter((l) => l.schemeName.trim() && Number(l.amount) > 0) }));
+    const parts = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter(lineReady) }));
     const empty = parts.find((p) => p.cleaned.length === 0);
     if (empty) {
       toast.error(multi ? `Add at least one line with an amount under ${productLabel(empty.pt)}` : "Add at least one scheme with an amount", "No schemes");
@@ -304,6 +313,8 @@ export function BusinessEntryForm({
           schemeCode: l.schemeCode || null, schemeName: l.schemeName.trim(), amcName: l.amcName || null,
           assetCategory: l.assetCategory || null, assetClass: l.assetClass,
           txnType: l.txnType, typeLabel: l.typeLabel || null, amount: Number(l.amount) || 0,
+          units: !l.allUnits && Number(l.units) > 0 ? Number(l.units) : null,
+          allUnits: l.allUnits,
           frequency: NEEDS_FREQ.has(l.txnType) ? l.frequency || null : null,
           sipDate: l.txnType === "sip" ? l.sipDate || null : null,
           sipStartDate: l.txnType === "sip" ? l.sipStartDate || null : null,
@@ -319,7 +330,10 @@ export function BusinessEntryForm({
         clientName: clientName.trim(),
         productType: first.pt, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
         ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
-        amcName: headerAmc(first.cleaned), folioNo: folioNo.trim() || null, notes: notes.trim() || null,
+        amcName: headerAmc(first.cleaned),
+        // One product: the first row's folio stands for the entry. Several products: each row carries its own.
+        folioNo: multi ? null : first.cleaned.find((l) => l.folioNo.trim())?.folioNo.trim() || null,
+        notes: notes.trim() || null,
         lines: toLines(first.cleaned),
         // Several products: one entry each, saved together.
         ...(!isEdit && multi
@@ -408,10 +422,6 @@ export function BusinessEntryForm({
           <SelectField value={status} onChange={(e) => setStatus(e.target.value)} className="w-full">
             {STATUS_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </SelectField>
-        </div>
-        <div>
-          <Label>Folio no. (optional)</Label>
-          <Input value={folioNo} onChange={setFolioNo} placeholder="Folio / account no." />
         </div>
         <div className="sm:col-span-2 lg:col-span-3">
           <Label>Notes (optional)</Label>
@@ -571,7 +581,7 @@ function ProductLines({
                 </SelectField>
               </div>
               <div className="lg:col-span-2">
-                <Label sm>Amount (₹)</Label>
+                <Label sm>Amount (₹){l.txnType === "redemption" ? <span className="text-muted-foreground"> · or units</span> : null}</Label>
                 <input type="number" min={0} inputMode="numeric" value={l.amount} onChange={(e) => patchLine(i, { amount: e.target.value })}
                   className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15" />
               </div>
@@ -582,9 +592,38 @@ function ProductLines({
                 </button>
               </div>
 
-              {/* Conditional row: frequency + from-scheme */}
-              {(NEEDS_FREQ.has(l.txnType) || NEEDS_FROM.has(l.txnType)) && (
-                <div className="lg:col-span-12 grid lg:grid-cols-12 gap-2.5 pt-1">
+              {/* Second row: the scheme's folio, a redemption's units, frequency + from-scheme */}
+              <div className="lg:col-span-12 grid lg:grid-cols-12 gap-2.5 pt-1">
+                  <div className="lg:col-span-3">
+                    <Label sm>Folio no. <span className="text-muted-foreground">(optional)</span></Label>
+                    <input
+                      value={l.folioNo}
+                      onChange={(e) => patchLine(i, { folioNo: e.target.value })}
+                      maxLength={60}
+                      placeholder="Folio / account no."
+                      className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
+                    />
+                  </div>
+                  {(l.txnType === "redemption" || l.allUnits || l.units.trim() !== "") && (
+                    <div className="lg:col-span-3">
+                      <Label sm>Units <span className="text-muted-foreground">(optional)</span></Label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={l.units}
+                          onChange={(e) => patchLine(i, { units: e.target.value })}
+                          disabled={l.allUnits}
+                          inputMode="decimal"
+                          placeholder="Units"
+                          aria-label={`Row ${i + 1} units`}
+                          className="min-w-0 flex-1 h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums text-right focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15 disabled:opacity-60"
+                        />
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-2xs" title="Redeem every unit held">
+                          <input type="checkbox" checked={l.allUnits} onChange={(e) => patchLine(i, { allUnits: e.target.checked, units: e.target.checked ? "" : l.units })} />
+                          All units
+                        </label>
+                      </div>
+                    </div>
+                  )}
                   {NEEDS_FREQ.has(l.txnType) && (
                     <div className="lg:col-span-3">
                       <Label sm>Frequency</Label>
@@ -647,8 +686,7 @@ function ProductLines({
                       </div>
                     </>
                   )}
-                </div>
-              )}
+              </div>
             </div>
           </div>
         ))}
@@ -690,12 +728,6 @@ function ProductLines({
 
 function Label({ children, sm }: { children: React.ReactNode; sm?: boolean }) {
   return <span className={`block font-medium text-muted-foreground ${sm ? "text-2xs mb-0.5" : "text-xs mb-1"}`}>{children}</span>;
-}
-function Input({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
-  return (
-    <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-      className="w-full h-9 rounded-lg border border-border bg-card px-3 text-sm focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15" />
-  );
 }
 
 /** Inline client search over /api/investors (free-text allowed for prospects). */

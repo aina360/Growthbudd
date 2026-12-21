@@ -9,7 +9,7 @@
  * ready to deploy into equity on a market dip).
  */
 
-import { date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { investors } from "./investors";
@@ -103,6 +103,8 @@ export const businessEntryLines = pgTable(
     sourceKind: text("source_kind"),
     amount: numeric("amount", { precision: 18, scale: 2 }).notNull().default("0"),
     units: numeric("units", { precision: 18, scale: 4 }),
+    /** A redemption of every unit held (migration 0393); then `units` is blank. */
+    allUnits: boolean("all_units").notNull().default(false),
     /** For SIP / STP / SWP. */
     frequency: text("frequency", { enum: TXN_FREQUENCIES }),
     /** Recurring SIP installment day / ECS date — day of month "1".."28".
