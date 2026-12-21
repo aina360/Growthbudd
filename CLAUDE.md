@@ -1958,6 +1958,16 @@ off, or replace the link).
   mailbox poller touches no ticket code and that `createServiceRequest` (the
   WhatsApp intake's) cannot be given the email channel.
 
+## A service request for a family — a per-firm switch (2026-12-21)
+
+Ahpal Financial Services. Firm switch `serviceRequestForFamily` (group Service requests; on for ARN-320014 by migration 0390). New service
+request then searches FAMILIES (`FamilyRequestPicker`, over `GET /api/families/lookup`) instead of one client, with "Whole family" or
+"Selected persons"; a link keeps the single-client search for someone who has no family. `POST /api/service-requests` takes `familyId` (+
+`memberIds`, absent = everyone) and opens **one request per person** through `openServiceRequest`, so each stands on that client's own profile
+with its own ticket number; remarks name the family and everyone it covers, and only the first request sends the client's acknowledgement.
+Only people the caller may open are used (`familyById`, `investorScopeSql`); a member outside the family or the viewer's book refuses the
+whole request. Other firms are refused `familyId`. The requests are not linked to each other beyond that remark.
+
 ## DPDP — the firm's privacy notice and consent record
 
 The Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025

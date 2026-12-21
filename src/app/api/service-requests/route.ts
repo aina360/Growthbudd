@@ -19,6 +19,8 @@ import { serviceRequests } from "@/db/schema";
 import { openServiceRequest } from "@/lib/service-requests/open";
 import { notFeedbackSql, serviceRequestScopeSql } from "@/lib/service-requests/access";
 import { loadViewableInvestor } from "@/lib/investors/access";
+import { familyById } from "@/lib/families/lookup";
+import { serviceRequestForFamilyEnabled } from "@/lib/service-requests/for-family";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,9 @@ export const dynamic = "force-dynamic";
 
 const CreateBody = z.object({
   investorId: z.string().uuid().optional(),
+  /** Firms with serviceRequestForFamily: raised for a household. No memberIds = the whole family. */
+  familyId: z.string().uuid().optional(),
+  memberIds: z.array(z.string().uuid()).min(1).max(30).optional(),
   assignedToUserId: z.string().uuid().optional(),
   type: z.enum([
     // Spec-canonical (13)
@@ -89,32 +94,70 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "The received date and time cannot be in the future." }, { status: 400 });
     }
 
-    const { id } = await withTenant(session.tenantId, async (tx) => {
-      // A ticket may only be raised for a client the caller can see.
-      if (body.investorId && !(await loadViewableInvestor(tx, session, body.investorId))) {
-        throw Object.assign(new Error("client not found"), { status: 404 });
-      }
-      return openServiceRequest(tx, {
+    if (body.familyId && !(await serviceRequestForFamilyEnabled(session))) {
+      return NextResponse.json({ error: "Requests for a family are not switched on for this firm." }, { status: 400 });
+    }
+
+    const ids = await withTenant(session.tenantId, async (tx) => {
+      const common = {
         tenantId: session.tenantId,
         type: body.type,
         subject: body.subject,
         description: body.description,
         priority: body.priority,
         channel: body.channel,
-        investorId: body.investorId ?? null,
         assignedToUserId: body.assignedToUserId ?? session.userId,
         sebiCategory: body.sebiCategory,
         sebiSubCategory: body.sebiSubCategory,
         complaintSource: body.complaintSource,
         scoresRefNo: body.scoresRefNo,
-        remarks: body.remarks,
         receivedAt: body.receivedAt ? new Date(body.receivedAt) : null,
+      };
+
+      // A household: one request for each person (the whole family, or the ones
+      // picked), so it stands on every client's own profile. Only people the
+      // caller may open are ever used.
+      if (body.familyId) {
+        const family = await familyById(tx as any, session, body.familyId);
+        if (!family) throw Object.assign(new Error("family not found"), { status: 404 });
+        const wanted = body.memberIds ? new Set(body.memberIds) : null;
+        const people = family.members.filter((m) => !wanted || wanted.has(m.id));
+        if (!people.length || (wanted && people.length !== wanted.size)) {
+          throw Object.assign(new Error("One of the people chosen is not in this family, or you cannot open their record."), { status: 400 });
+        }
+        const names = people.map((m) => m.name).join(", ");
+        const made: string[] = [];
+        for (const m of people) {
+          const r = await openServiceRequest(tx, {
+            ...common,
+            investorId: m.id,
+            remarks: [body.remarks, `Raised for the ${family.name}: ${people.length === family.members.length ? "whole family" : "chosen members"} (${names}).`]
+              .filter(Boolean).join("\n"),
+            createdBy: { by: session.userId, note: `Created by ${session.name} for the ${family.name}` },
+            eventMeta: { userId: session.userId, familyId: family.id },
+            // One acknowledgement for the family, not one per person.
+            acknowledge: made.length === 0,
+          });
+          made.push(r.id);
+        }
+        return made;
+      }
+
+      // A ticket may only be raised for a client the caller can see.
+      if (body.investorId && !(await loadViewableInvestor(tx, session, body.investorId))) {
+        throw Object.assign(new Error("client not found"), { status: 404 });
+      }
+      const r = await openServiceRequest(tx, {
+        ...common,
+        investorId: body.investorId ?? null,
+        remarks: body.remarks,
         createdBy: { by: session.userId, note: `Created by ${session.name}` },
         eventMeta: { userId: session.userId },
       });
+      return [r.id];
     });
 
-    return NextResponse.json({ id }, { status: 201 });
+    return NextResponse.json({ id: ids[0], ids }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
   }

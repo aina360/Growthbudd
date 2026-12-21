@@ -90,3 +90,15 @@ export async function searchFamilies(tx: Tx, session: SessionUser, q: string): P
     .map((f) => ({ id: String(f.id), name: String(f.family_name ?? f.head_name ?? "Family"), code: f.family_code ?? null, members: members.get(String(f.id)) ?? [] }))
     .filter((f) => f.members.length > 0);
 }
+
+/** One household by id with the members the viewer may open, or null (unknown, or nobody in it visible). */
+export async function familyById(tx: Tx, session: SessionUser, familyId: string): Promise<FamilyLite | null> {
+  const r = await tx.execute(sql`
+    SELECT f.id, f.family_name, f.head_name, f.family_code
+      FROM families f WHERE f.id = ${familyId}::uuid AND f.tenant_id = ${session.tenantId}::uuid LIMIT 1
+  `);
+  const f = r.rows[0];
+  if (!f) return null;
+  const members = (await membersOf(tx, session, [String(f.id)])).get(String(f.id)) ?? [];
+  return members.length ? { id: String(f.id), name: String(f.family_name ?? f.head_name ?? "Family"), code: f.family_code ?? null, members } : null;
+}
