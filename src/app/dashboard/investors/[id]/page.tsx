@@ -57,6 +57,7 @@ import { ReferralSection, type ReferredLead } from "@/components/investors/Refer
 import { ReferredBySection } from "@/components/investors/ReferredBySection";
 import { loadDirectReferrals, loadReferrer } from "@/lib/investors/referred-by";
 import { REFERRAL_DETAILS_FLAG, loadPeopleDetails } from "@/lib/investors/referral-details";
+import { CLIENT_FULL_ADDRESS_FLAG, profilePlace } from "@/lib/investors/full-address";
 import { displayPan } from "@/lib/investors/pan-display";
 import { loadClientHeaderFields } from "@/lib/custom-fields/header";
 import { ClientSipList } from "@/components/investors/ClientSipList";
@@ -594,8 +595,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
   // A tap on Call / Email / WhatsApp asks "how did it go?" (ActivityLauncher).
   const logAttrs = contactLogAttrs({ type: "investor", id: inv.id, name: inv.name });
-  const place = showAddress && inv.address
-    ? [(inv.address as any).city, (inv.address as any).state].filter(Boolean).join(", ")
+  const place = showAddress
+    ? profilePlace(inv.address, license.featureFlags?.[CLIENT_FULL_ADDRESS_FLAG] === true)
     : "";
 
   // Needs attention — one list of what is wrong or missing, blockers first
@@ -757,8 +758,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 </li>
               )}
               {place && (
-                <li className="flex items-center gap-2 text-muted-foreground">
-                  <MapPin className="size-4 shrink-0" aria-hidden /> {place}
+                <li className="flex items-start gap-2 text-muted-foreground">
+                  <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden /> <span className="min-w-0 break-words">{place}</span>
                 </li>
               )}
             </ul>

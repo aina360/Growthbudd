@@ -652,6 +652,13 @@ and for the last one. A firm with no rows at all reads as the four defaults. The
   written on A–D (+ none). A category added beyond those is stored, shown, filtered and bulk-set on the Clients screens, but has
   no cut of its own on a dashboard. The compact badge in the Clients list, the side peek and exports show the code.
 
+## Client profile card — the whole address (2026-12-21, one firm only)
+
+Shah Financial Services. Firm switch `clientProfileFullAddress` (group Clients; on for ARN-173086 by migration 0392): the profile card at the left of a
+client's page draws the whole address (lines, city, state, pincode, country; `profilePlace`, `lib/investors/full-address.ts`) where every other firm
+reads "City, State". Only that line changes; the Details card, edit, export and the licence's address hiding (`showAddress`) are as before. The page reads
+the switch from `license.featureFlags`. Never a tenant id.
+
 ## Custom fields — edit, and sections (2026-12-09)
 
 Settings → Custom fields: a field can be **edited** (label, options / currency, required, section — its type and key stay,
