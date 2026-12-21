@@ -54,3 +54,12 @@ describe("Sub-tasks have a tick box and a status menu (2026-12-18)", () => {
     expect(drawer).not.toContain("cycleStatus");
   });
 });
+
+describe("Task page: Related sits under the title, above the description (2026-12-21)", () => {
+  it("TaskRelatedEntities is drawn before the Description box", () => {
+    const drawer = read("src/app/dashboard/tasks/TaskDetailDrawer.tsx");
+    expect(drawer.match(/<TaskRelatedEntities/g)).toHaveLength(1);
+    expect(drawer.indexOf("<TaskRelatedEntities")).toBeGreaterThan(drawer.indexOf('placeholder="Task title"'));
+    expect(drawer.indexOf("<TaskRelatedEntities")).toBeLessThan(drawer.indexOf("-description`"));
+  });
+});

@@ -518,6 +518,11 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               className="text-lg font-bold bg-transparent border-none focus:outline-none w-full border-b focus:border-slate-300 py-0.5"
             />
 
+            {/* Related records — right under the title, above the description. Linked and
+                unlinked from here; reads both of a task's links to a client or lead
+                (TaskRelatedEntities). */}
+            <TaskRelatedEntities taskId={task.id} onChanged={onUpdate} />
+
             {/* A financial / non-financial request's details (New task form). */}
             <TaskRequestSummary type={task.type} meta={task.meta} />
             <TaskRequestEditor taskId={task.id} meta={task.meta} mayEdit={task.createdById === currentUserId || canManageAll} onSaved={onUpdate} />
@@ -831,12 +836,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               )
             )}
           </div>
-
-          <hr className="border-slate-100" />
-
-          {/* Related records — linked and unlinked from here; reads both of a
-              task's links to a client or lead (TaskRelatedEntities). */}
-          <TaskRelatedEntities taskId={task.id} onChanged={onUpdate} />
 
           <hr className="border-slate-100" />
 

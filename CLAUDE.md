@@ -1144,6 +1144,7 @@ is no longer picked under "Also link to". Switching clears the other side. `rela
 **The board sorts** (2026-12-18): the sort menu shows on the board too (`?sort=`, same keys as the list); it orders the cards inside
 each column. A comment's **Edit** button is always visible to its author (it only showed on hover); only the author can edit it.
 **Sub-tasks** (2026-12-18): each has a tick box (done / reopen) and a status menu (Not started · In progress · Completed); the old click-to-cycle pill is gone. Both set `status`, `done` and `doneAt` together (`setStatusOf`).
+**Related** (2026-12-21): on the task page the Related card sits right under the title, above the Description.
 **SIP Start Date** (2026-12-12, We Care Freedom Wealth): firm switch `sipStartDate` (migration 0344, ARN-249212) gives a
 SIP registration row its own date column, stored as `meta.request.lines[].startDate` (YYYY-MM-DD, optional) and shown on
 the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
