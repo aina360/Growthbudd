@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
       // picked), so it stands on every client's own profile. Only people the
       // caller may open are ever used.
       if (body.familyId) {
-        const family = await familyById(tx as any, session, body.familyId);
+        const family = await familyById(tx, session, body.familyId);
         if (!family) throw Object.assign(new Error("family not found"), { status: 404 });
         const wanted = body.memberIds ? new Set(body.memberIds) : null;
         const people = family.members.filter((m) => !wanted || wanted.has(m.id));
