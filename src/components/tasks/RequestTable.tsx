@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * The request table on the New task form — a Zoho-style subform: one row per
+ * The request table on the New task form and on a saved task ("Edit requests",
+ * TaskRequestEditor) — a Zoho-style subform: one row per
  * request of the task's type (Financial, Non-financial or Insurance), each row
  * for the client or a member of their family. Only the columns the rows' requests use
  * are drawn; in a row whose request does not use a drawn column the cell
@@ -23,75 +24,12 @@ import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { clearedHeld, heldColumnOf, heldKindOf } from "@/lib/tasks/held-schemes";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
-import { lineColumnLabel, lineColumns, modeOptions, type LineMode } from "@/lib/tasks/request-lines";
+import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
+import { lineColumnLabel, lineColumns, modeOptions } from "@/lib/tasks/request-lines";
 import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
-
-/** A row as edited (strings, so a half-typed number survives). */
-export type LineValues = {
-  key: string;
-  investorId: string;
-  requestKey: string;
-  insuranceType: string;
-  schemeCode: string;
-  schemeName: string;
-  amcName: string;
-  assetCategory: string;
-  fromSchemeCode: string;
-  fromSchemeName: string;
-  amount: string;
-  units: string;
-  allUnits: boolean;
-  folio: string;
-  sipDay: string;
-  /** A SIP registration's start date, YYYY-MM-DD (flag sipStartDate). */
-  startDate: string;
-  /** The bank to use, as a label (flag preferredBankChoice). */
-  preferredBank: string;
-  frequency: string;
-  mode: "" | LineMode;
-  oldDetails: string;
-  newDetails: string;
-  note: string;
-};
-
-export type FamilyMember = { id: string; name: string; role: string; isSelf: boolean };
-
-let seq = 0;
-export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
-  key: `l${++seq}`,
-  investorId,
-  requestKey,
-  insuranceType: "",
-  schemeCode: "",
-  schemeName: "",
-  amcName: "",
-  assetCategory: "",
-  fromSchemeCode: "",
-  fromSchemeName: "",
-  amount: "",
-  units: "",
-  allUnits: false,
-  folio: "",
-  sipDay: "",
-  startDate: "",
-  preferredBank: "",
-  frequency: "monthly",
-  mode: "",
-  oldDetails: "",
-  newDetails: "",
-  note: "",
-});
-
-/** Parse a typed rupee / unit figure ("5,00,000" → 500000); null when blank or bad. */
-export const lineNum = (s: string): number | null => {
-  const t = s.replace(/,/g, "").trim();
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-};
 
 const DAYS: [string, string][] = [["", "—"], ...Array.from({ length: 28 }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])];
 const CELL = "h-8 py-0 text-xs";
@@ -133,7 +71,12 @@ export function RequestTable({
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const options = requestTypesFor(category, more, ownList);
+  const offered = requestTypesFor(category, more, ownList);
+  // A saved task may hold a request the firm's list no longer offers: it stays on the list.
+  const options = [
+    ...offered,
+    ...[...new Set(lines.map((l) => l.requestKey))].map((k) => REQUEST_TYPE_BY_KEY[k]).filter((r): r is RequestType => !!r && !offered.some((o) => o.key === r.key)),
+  ];
   const searchable = ownList && category === "non_financial";
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
@@ -215,7 +158,7 @@ export function RequestTable({
 
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <table className="table-raw w-full border-collapse text-xs" style={{ minWidth }}>
-          <thead className="bg-secondary/60 text-left text-muted-foreground">
+          <thead className="bg-secondary text-left text-muted-foreground">
             <tr>
               <th className="w-8 px-2 py-2 font-medium">#</th>
               {family && <th className="w-40 px-2 py-2 font-medium">Member</th>}
@@ -235,7 +178,8 @@ export function RequestTable({
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
               <th className="w-44 px-2 py-2 font-medium">Note</th>
-              <th className="relative w-16 px-2 py-2"><span className="sr-only">Row actions</span></th>
+              {/* Stays in view while a wide row scrolls: Copy and Remove are never hidden. */}
+              <th className="sticky right-0 w-16 bg-secondary px-2 py-2"><span className="sr-only">Row actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -477,7 +421,7 @@ export function RequestTable({
                       className={`input-base ${CELL}`}
                     />
                   </td>
-                  <td className="px-1 py-1.5">
+                  <td className="sticky right-0 bg-card px-1 py-1.5">
                     <div className="flex items-center">
                       <button
                         type="button"

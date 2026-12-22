@@ -18,7 +18,6 @@ import { TaskInfoRequest } from "./TaskInfoRequest";
 import { TaskAttachments } from "./TaskAttachments";
 import { SubTaskFiles } from "./SubTaskFiles";
 import { TaskWatchersDeps } from "./TaskWatchersDeps";
-import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
 import { TaskRequestEditor } from "@/components/tasks/TaskRequestEditor";
 import { TaskRelatedEntities } from "./TaskRelatedEntities";
 import { HowWeDoThis } from "@/components/practice/HowWeDoThis";
@@ -103,6 +102,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [reminderDirty, setReminderDirty] = useState(false);
 
   const [title, setTitle] = useState(task.title);
+  /** The request rows are open for editing (TaskRequestEditor). */
+  const [requestsOpen, setRequestsOpen] = useState(false);
   const [description, setDescription] = useState(task.description ?? "");
   const [status, setStatus] = useState(task.status);
   // A Financial task's work step replaces the Status box (flag taskFinancialWorkStatus).
@@ -281,6 +282,11 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   }, [task.id]);
 
   async function handleSave() {
+    // Rows being edited are saved with their own button: never leave them behind.
+    if (requestsOpen) {
+      setErr("Save or cancel the requests you are editing first.");
+      return;
+    }
     // The work step: sent only when it (or its reason) changed; it sets the status.
     const savedStep = workStatusOf(task);
     const savedReason = String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? "");
@@ -524,8 +530,20 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             <TaskRelatedEntities taskId={task.id} onChanged={onUpdate} />
 
             {/* A financial / non-financial request's details (New task form). */}
-            <TaskRequestSummary type={task.type} meta={task.meta} />
-            <TaskRequestEditor taskId={task.id} meta={task.meta} mayEdit={task.createdById === currentUserId || canManageAll} onSaved={onUpdate} />
+            <TaskRequestEditor
+              key={task.id}
+              task={task}
+              mayEdit={mayChangeWorkers}
+              onEditing={(open) => {
+                setRequestsOpen(open);
+                setErr(null);
+              }}
+              onSaved={(t) => {
+                // The title follows the rows only while nobody is retyping it here.
+                if (t && title === task.title) setTitle(t);
+                onUpdate();
+              }}
+            />
 
             <div>
               <label htmlFor={`${uid}-description`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">Description</label>

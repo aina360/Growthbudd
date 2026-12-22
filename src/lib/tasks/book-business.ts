@@ -10,11 +10,13 @@
  * SERVER-ONLY.
  */
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { investors } from "@/db/schema";
-import { EntryInput } from "@/lib/business/entry-input";
-import { insertBusinessEntry } from "@/lib/business/create-entry";
+import { businessEntries, businessEntryLines, eventsOutbox, investors } from "@/db/schema";
+import { recordAudit } from "@/lib/audit";
+import { EntryInput, type EntryInputT } from "@/lib/business/entry-input";
+import { entryEventSnapshot, insertBusinessEntry, replaceEntryLines } from "@/lib/business/create-entry";
+import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { istToday } from "@/lib/dashboard/ops/params";
 import { REQUEST_TYPE_BY_KEY, type RequestRow } from "./request-types";
 import type { RequestLine } from "./request-lines";
@@ -89,47 +91,43 @@ export async function bookBusinessFromTask(
   return { booked: true, entryId };
 }
 
+type Client = { id: string; name: string; rmId: string | null };
+
+/** "<client>|<product>" for a row that books business, else null. */
+export function bookingKeyOf(l: Partial<RequestLine>): string | null {
+  const business = l.requestKey ? REQUEST_TYPE_BY_KEY[l.requestKey]?.business : undefined;
+  return business && l.schemeName?.trim() && l.investorId ? `${l.investorId}|${business.productType}` : null;
+}
+
 /**
- * The request table (lib/tasks/request-lines): rows may be for different
- * family members and different requests. Each member's rows that book business
+ * The entries a request table books: each member's rows that book business
  * become ONE draft entry per product (mutual fund / PMS / AIF), every line
  * carrying its own transaction type — a SIP and a lumpsum for the same client
  * sit in one entry, as Operations would key them. Credited to each member's RM.
  */
-export async function bookBusinessFromLines(
-  tx: Tx,
-  ctx: { tenantId: string; userId: string; roles: string[]; clientMeta?: Record<string, unknown> },
-  t: { taskId: string; title: string; lines: RequestLine[] },
-): Promise<{ entryIds: string[]; reason?: "not_allowed" }> {
-  const rows = t.lines.filter((l) => REQUEST_TYPE_BY_KEY[l.requestKey]?.business && l.schemeName?.trim() && l.investorId);
-  if (!rows.length) return { entryIds: [] };
-  if (!canBookBusiness(ctx.roles)) return { entryIds: [], reason: "not_allowed" };
-
+export function entryDraftsOf(
+  t: { title: string; lines: RequestLine[] },
+  clients: Map<string, Client>,
+  by: { userId: string; today: string },
+): Map<string, EntryInputT> {
   const groups = new Map<string, RequestLine[]>();
-  for (const l of rows) {
-    const k = `${l.investorId}|${REQUEST_TYPE_BY_KEY[l.requestKey].business!.productType}`;
-    groups.set(k, [...(groups.get(k) ?? []), l]);
+  for (const l of t.lines) {
+    const k = bookingKeyOf(l);
+    if (k) groups.set(k, [...(groups.get(k) ?? []), l]);
   }
-  const ids = [...new Set(rows.map((l) => l.investorId))];
-  const invs = await tx
-    .select({ id: investors.id, name: investors.name, rmId: investors.rmId })
-    .from(investors)
-    .where(and(eq(investors.tenantId, ctx.tenantId), inArray(investors.id, ids), isNull(investors.deletedAt)));
-  const byId = new Map(invs.map((i) => [i.id, i]));
-
-  const entryIds: string[] = [];
+  const out = new Map<string, EntryInputT>();
   for (const [k, lines] of groups) {
-    const [investorId, productType] = k.split("|") as [string, "mutual_fund" | "pms" | "aif"];
-    const inv = byId.get(investorId);
+    const inv = clients.get(lines[0].investorId);
     if (!inv) continue;
+    const { productType } = REQUEST_TYPE_BY_KEY[lines[0].requestKey].business!;
     const modes = [...new Set(lines.map((l) => l.mode).filter((m) => m === "online" || m === "offline"))];
-    const input = EntryInput.parse({
+    out.set(k, EntryInput.parse({
       investorId: inv.id,
       clientName: inv.name,
       productType,
-      businessDate: istToday(new Date()),
+      businessDate: by.today,
       status: "draft",
-      rmId: inv.rmId ?? ctx.userId,
+      rmId: inv.rmId ?? by.userId,
       amcName: lines.find((r) => r.amcName)?.amcName ?? null,
       folioNo: lines.find((r) => r.folio)?.folio ?? null,
       notes: [`Booked from task: ${t.title}`, modes.length === 1 ? `Mode: ${modes[0] === "online" ? "Online" : "Offline"}` : null]
@@ -157,14 +155,140 @@ export async function bookBusinessFromLines(
           notes: r.note ?? null,
         };
       }),
-    });
-    const { entryId } = await insertBusinessEntry(
-      tx,
-      { tenantId: ctx.tenantId, userId: ctx.userId, clientMeta: ctx.clientMeta },
-      input,
-      { registerSips: false, source: { taskId: t.taskId } },
-    );
+    }));
+  }
+  return out;
+}
+
+async function clientsOf(tx: Tx, tenantId: string, lines: Array<Partial<RequestLine>>): Promise<Map<string, Client>> {
+  const ids = [...new Set(lines.filter(bookingKeyOf).map((l) => l.investorId!))];
+  if (!ids.length) return new Map();
+  const rows = await tx
+    .select({ id: investors.id, name: investors.name, rmId: investors.rmId })
+    .from(investors)
+    .where(and(eq(investors.tenantId, tenantId), inArray(investors.id, ids), isNull(investors.deletedAt)));
+  return new Map(rows.map((i) => [i.id, i]));
+}
+
+type BookCtx = { tenantId: string; userId: string; roles: string[]; clientMeta?: Record<string, unknown> };
+
+/** The request table (lib/tasks/request-lines) of a NEW task: rows may be for
+ *  different family members and different requests (entryDraftsOf). */
+export async function bookBusinessFromLines(
+  tx: Tx,
+  ctx: BookCtx,
+  t: { taskId: string; title: string; lines: RequestLine[] },
+): Promise<{ entryIds: string[]; reason?: "not_allowed" }> {
+  if (!t.lines.some(bookingKeyOf)) return { entryIds: [] };
+  if (!canBookBusiness(ctx.roles)) return { entryIds: [], reason: "not_allowed" };
+  const drafts = entryDraftsOf(t, await clientsOf(tx, ctx.tenantId, t.lines), { userId: ctx.userId, today: istToday(new Date()) });
+  const entryIds: string[] = [];
+  for (const input of drafts.values()) {
+    const { entryId } = await insertBusinessEntry(tx, ctx, input, { registerSips: false, source: { taskId: t.taskId } });
     entryIds.push(entryId);
   }
   return { entryIds };
+}
+
+/**
+ * A line as the task wrote it, to tell a draft nobody touched from one somebody
+ * edited in Business Entries.
+ */
+export function lineMark(l: {
+  schemeName: string; txnType: string; amount: string | number; units?: string | number | null; allUnits?: boolean | null;
+  frequency?: string | null; sipDate?: string | null; sipStartDate?: string | null; fromSchemeName?: string | null; folioNo?: string | null;
+  notes?: string | null; preferredBank?: string | null; typeLabel?: string | null; sipReminderDate?: string | null;
+}): string {
+  const sip = l.txnType === "sip";
+  return JSON.stringify([
+    l.schemeName, l.txnType, Number(l.amount).toFixed(2), l.units == null || l.allUnits ? "" : Number(l.units).toFixed(4), l.allUnits === true,
+    l.frequency ?? "", sip ? l.sipDate ?? "" : "", sip ? l.sipStartDate ?? "" : "", l.fromSchemeName ?? "", l.folioNo ?? "", l.notes ?? "",
+    txnAsksBank(l.txnType) ? l.preferredBank || "" : "", l.typeLabel || "", sip ? l.sipReminderDate ?? "" : "",
+  ]);
+}
+
+/**
+ * An open task's requests were edited: its Business entries follow.
+ *
+ *  - An entry still a draft, holding exactly what the task wrote, takes the new
+ *    rows; with no rows left it is cancelled and the task lets go of it.
+ *  - A client or product the task had no rows for gets its own new draft.
+ *  - An entry already confirmed, or edited by hand in Business Entries, is never
+ *    overwritten, and rows that were left unbooked before are not booked now.
+ *
+ * Returns the task's entry ids and what the person must look at themselves.
+ */
+export async function rebookBusinessFromLines(
+  tx: Tx,
+  ctx: BookCtx,
+  t: { taskId: string; title: string; entryIds: string[]; before: TableLine[]; after: TableLine[] },
+): Promise<{ entryIds: string[]; updated: number; added: number; cancelled: number; left: number }> {
+  const out = { entryIds: [...t.entryIds], updated: 0, added: 0, cancelled: 0, left: 0 };
+  const clients = await clientsOf(tx, ctx.tenantId, [...t.before, ...t.after]);
+  const by = { userId: ctx.userId, today: istToday(new Date()) };
+  const was = entryDraftsOf({ title: t.title, lines: t.before }, clients, by);
+  const now = entryDraftsOf({ title: t.title, lines: t.after }, clients, by);
+  const marks = (d: EntryInputT | undefined) => (d?.lines ?? []).map(lineMark).join("\n");
+  // The codes and categories are not in the mark, so a scheme re-picked under the same name still counts as a change.
+  const content = (d: EntryInputT | undefined) => JSON.stringify([d?.lines, d?.notes]);
+  const same = (k: string) => content(was.get(k)) === content(now.get(k));
+  const changed = [...new Set([...was.keys(), ...now.keys()])].filter((k) => !same(k));
+  if (!changed.length) return out;
+  if (!canBookBusiness(ctx.roles)) return { ...out, left: changed.length };
+
+  const entries = t.entryIds.length
+    ? await tx.select().from(businessEntries).where(and(eq(businessEntries.tenantId, ctx.tenantId), inArray(businessEntries.id, t.entryIds))).for("update")
+    : [];
+  for (const k of changed) {
+    const next = now.get(k);
+    const old = was.get(k);
+    if (next && !old) {
+      const { entryId } = await insertBusinessEntry(tx, ctx, next, { registerSips: false, source: { taskId: t.taskId } });
+      out.entryIds.push(entryId);
+      out.added++;
+      continue;
+    }
+    const entry = entries.find((e) => `${e.investorId}|${e.productType}` === k && e.status === "draft");
+    const lines = entry
+      ? await tx.select().from(businessEntryLines).where(eq(businessEntryLines.entryId, entry.id)).orderBy(asc(businessEntryLines.sortOrder))
+      : [];
+    if (!entry || lines.map(lineMark).join("\n") !== marks(old)) {
+      out.left++;
+      continue;
+    }
+    const set: Partial<typeof businessEntries.$inferInsert> = { updatedAt: new Date() };
+    if (next) {
+      Object.assign(set, await replaceEntryLines(tx, ctx.tenantId, entry.id, next.lines));
+      // The header's own AMC, folio and note follow only while they are the ones the task wrote.
+      if ((entry.amcName ?? null) === (old!.amcName ?? null)) set.amcName = next.amcName ?? null;
+      if ((entry.folioNo ?? null) === (old!.folioNo ?? null)) set.folioNo = next.folioNo ?? null;
+      if ((entry.notes ?? null) === (old!.notes ?? null)) set.notes = next.notes ?? null;
+      out.updated++;
+    } else {
+      set.status = "cancelled";
+      out.entryIds = out.entryIds.filter((id) => id !== entry.id);
+      out.cancelled++;
+    }
+    const [after] = await tx.update(businessEntries).set(set).where(and(eq(businessEntries.id, entry.id), eq(businessEntries.tenantId, ctx.tenantId))).returning();
+    await tx.insert(eventsOutbox).values({
+      tenantId: ctx.tenantId,
+      kind: "business_entry.updated",
+      entityType: "business_entry",
+      entityId: entry.id,
+      before: entryEventSnapshot(entry),
+      after: entryEventSnapshot(after),
+      meta: { userId: ctx.userId, taskId: t.taskId },
+    });
+    await recordAudit(tx, {
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.userId,
+      action: next ? "business_entry.update" : "business_entry.cancel",
+      entityType: "business_entry",
+      entityId: entry.id,
+      before: { status: entry.status, total: entry.totalAmount, lines: lines.length },
+      after: { status: after.status, total: after.totalAmount, ...(next ? { lines: next.lines.length } : {}), fromTaskId: t.taskId },
+      ...(ctx.clientMeta ?? {}),
+    });
+  }
+  return out;
 }

@@ -8,7 +8,6 @@ import { handleApiError } from "@/lib/api/error-handler";
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { v4 as uuid } from "uuid";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
@@ -20,10 +19,9 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, businessEntryLines, eventsOutbox } from "@/db/schema";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { assertProductType } from "@/lib/business/dropdowns-server";
-import { LineInput, normalizeLine, computeTotals } from "@/lib/business/entry-input";
+import { LineInput } from "@/lib/business/entry-input";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
-import { onEntryCounted } from "@/lib/business/create-entry";
-import { txnAsksBank } from "@/lib/investors/bank-choice";
+import { entryEventSnapshot, onEntryCounted, replaceEntryLines } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
 
@@ -121,42 +119,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.notes !== undefined) set.notes = b.notes;
 
       // If a new line set is supplied, replace all lines + recompute totals.
-      if (b.lines) {
-        const lines = b.lines.map(normalizeLine);
-        const totals = computeTotals(lines);
-        set.totalAmount = String(totals.total);
-        set.assetBreakup = totals.assetBreakup;
-        set.liquidNet = String(totals.liquidNet);
-        await tx.delete(businessEntryLines).where(eq(businessEntryLines.entryId, id));
-        await tx.insert(businessEntryLines).values(
-          lines.map((l, i) => ({
-            id: uuid(),
-            tenantId: session.tenantId,
-            entryId: id,
-            schemeCode: l.schemeCode ?? null,
-            schemeName: l.schemeName,
-            amcName: l.amcName ?? null,
-            assetCategory: l.assetCategory ?? null,
-            assetClass: l.assetClass,
-            txnType: l.txnType,
-            typeLabel: l.typeLabel || null,
-            amount: String(l.amount),
-            units: l.units != null && !l.allUnits ? String(l.units) : null,
-            allUnits: l.allUnits === true,
-            frequency: l.frequency ?? null,
-            sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
-            sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
-            sipReminderDate: l.txnType === "sip" ? l.sipReminderDate ?? null : null,
-            fromSchemeCode: l.fromSchemeCode ?? null,
-            fromSchemeName: l.fromSchemeName ?? null,
-            fromAssetClass: l.fromAssetClass ?? null,
-            folioNo: l.folioNo ?? null,
-            preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
-            notes: l.notes ?? null,
-            sortOrder: i,
-          })) as any
-        );
-      }
+      if (b.lines) Object.assign(set, await replaceEntryLines(tx, session.tenantId, id, b.lines));
 
       await tx.update(businessEntries).set(set as any).where(eq(businessEntries.id, id));
 
@@ -169,21 +132,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         .from(businessEntries)
         .where(and(eq(businessEntries.id, id), eq(businessEntries.tenantId, session.tenantId)))
         .limit(1);
-      const snap = (e: any) =>
-        e
-          ? {
-              id: e.id,
-              investor_id: e.investorId ?? null,
-              client_name: e.clientName,
-              product_type: e.productType,
-              status: e.status,
-              total_amount: e.totalAmount,
-              amc_name: e.amcName ?? null,
-              platform: e.platform ?? null,
-              rm_id: e.rmId ?? null,
-              business_date: e.businessDate,
-            }
-          : null;
       // Booked or confirmed for a client at the first-investment step moves
       // their onboarding journey (lib/business/journey.ts).
       if (afterRow) await syncJourneyWithEntry(tx, session.tenantId, afterRow);
@@ -195,8 +143,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         kind: "business_entry.updated",
         entityType: "business_entry",
         entityId: id,
-        before: snap(before) as any,
-        after: snap(afterRow ?? before) as any,
+        before: entryEventSnapshot(before) as any,
+        after: entryEventSnapshot(afterRow ?? before) as any,
         meta: { userId: session.userId } as any,
       } as any);
 

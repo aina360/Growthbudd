@@ -1,67 +1,100 @@
 /**
- * Correcting a task's request after it was saved — even once completed
- * (Investment Options, 2026-12-07: "I assigned Mahindra Manulife Multi Cap –
- * IDCW instead of Growth and cannot undo it"). Firm flag `taskRequestEdit`.
+ * Editing a saved task's requests — add a scheme, change one, remove one — on
+ * the same table the New task form uses (every firm, 2026-12-22; before that
+ * one firm could only correct the rows it had). Pure; tested.
  *
- * Only what each row already holds is corrected — the scheme, from-scheme,
- * amount, units, folio, day and frequency. Rows are never added or removed
- * here (that changes what the task IS), so an edit carries exactly one entry
- * per stored row. Pure; tested.
+ * A task keeps its rows in one of three shapes, by age: `request.lines` (the
+ * request table), `request.rows` (one request type, several schemes) or flat
+ * fields (2026-10-01). `storedLines` reads all of them as table rows and a save
+ * always writes `lines`.
  */
-import { z } from "zod";
 
-export const TASK_REQUEST_EDIT_FLAG = "taskRequestEdit";
-
-export const RequestRowEdit = z
-  .object({
-    schemeName: z.string().trim().max(250).optional(),
-    schemeCode: z.string().trim().max(40).optional(),
-    amcName: z.string().trim().max(160).optional(),
-    assetCategory: z.string().trim().max(120).optional(),
-    fromSchemeName: z.string().trim().max(250).optional(),
-    fromSchemeCode: z.string().trim().max(40).optional(),
-    amount: z.number().min(0).max(1e12).nullable().optional(),
-    units: z.number().min(0).max(1e12).nullable().optional(),
-    folio: z.string().trim().max(60).optional(),
-    sipDay: z.string().trim().max(4).optional(),
-    frequency: z.string().trim().max(20).optional(),
-  })
-  .strict();
-export type RequestRowEdit = z.infer<typeof RequestRowEdit>;
-export const RequestEdit = z.object({ rows: z.array(RequestRowEdit).min(1).max(60) });
+import { REQUEST_TYPE_BY_KEY, categoryOfType, type RequestDetails } from "./request-types";
+import { channelOfLines, lineColumns, taskTypeForLines, totalOfLines, type LineMode } from "./request-lines";
+import type { TableLine } from "./request-table-rules";
 
 type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+
+/** The client a task's requests are for: its linked client, or the older subject link. */
+export const requestClientId = (t: { relatedInvestorId?: string | null; subjectType?: string | null; subjectId?: string | null }): string | null =>
+  t.relatedInvestorId ?? (t.subjectType === "investor" ? t.subjectId ?? null : null);
+
+const clean = (l: Obj): TableLine =>
+  Object.fromEntries(Object.entries(l).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== false)) as unknown as TableLine;
 
 /**
- * The task's meta with the request corrected, or an error. Edits apply to
- * `request.lines` (the request table) when present, else `request.rows`.
- * `boValue` follows the new amounts when any row carries one.
+ * The task's requests as table rows. A request task with nothing typed (an
+ * imported or automatic one) gives one row holding only its request.
  */
-export function applyRequestEdit(meta: unknown, edit: { rows: RequestRowEdit[] }): { meta: Obj } | { error: string } {
-  const m: Obj = meta && typeof meta === "object" ? { ...(meta as Obj) } : {};
-  const req: Obj = m.request && typeof m.request === "object" ? { ...(m.request as Obj) } : {};
-  const key = Array.isArray(req.lines) && (req.lines as unknown[]).length ? "lines" : Array.isArray(req.rows) && (req.rows as unknown[]).length ? "rows" : null;
-  if (!key) return { error: "This task has no scheme rows to correct." };
-  const stored = req[key] as Obj[];
-  if (edit.rows.length !== stored.length) return { error: "The request changed meanwhile — reopen the task and try again." };
+export function storedLines(type: string | null | undefined, meta: unknown, client: { id: string; name: string }): TableLine[] {
+  const m = obj(meta);
+  const r = obj(m.request) as RequestDetails & { lines?: unknown; kycMode?: unknown };
+  if (Array.isArray(r.lines) && r.lines.length) return r.lines as TableLine[];
 
-  const next = stored.map((row, i) => {
-    const out: Obj = { ...row };
-    for (const [k, v] of Object.entries(edit.rows[i])) {
-      if (v === undefined) continue;
-      if (v === null || v === "") delete out[k];
-      else out[k] = v;
-    }
-    // A free-typed scheme name drops the code of the scheme it replaced.
-    if (edit.rows[i].schemeName !== undefined && edit.rows[i].schemeCode === undefined && edit.rows[i].schemeName !== row.schemeName) delete out.schemeCode;
-    if (edit.rows[i].fromSchemeName !== undefined && edit.rows[i].fromSchemeCode === undefined && edit.rows[i].fromSchemeName !== row.fromSchemeName) delete out.fromSchemeCode;
-    return out;
-  });
-  if (next.some((r) => key === "rows" && !String(r.schemeName ?? "").trim())) return { error: "Every row needs a scheme." };
+  // `multi_…` and the old bare "financial" are not requests of their own.
+  const requestKey = type && REQUEST_TYPE_BY_KEY[type] ? type : "";
+  const cols = lineColumns(REQUEST_TYPE_BY_KEY[requestKey]);
+  const mode = (requestKey === "kyc_renewal" ? r.kycMode : m.boChannel) as LineMode | undefined;
+  const base = { investorId: client.id, investorName: client.name, requestKey, ...(cols.has("mode") ? { mode } : {}) };
+  if (Array.isArray(r.rows) && r.rows.length) return r.rows.map((x) => clean({ ...base, ...x }));
 
-  req[key] = next;
-  m.request = req;
-  const amounts = next.map((r) => Number(r.amount)).filter((n) => Number.isFinite(n) && n > 0);
-  if (amounts.length) m.boValue = amounts.reduce((a, b) => a + b, 0);
-  return { meta: m };
+  const amount = m.boValue != null && Number.isFinite(Number(m.boValue)) ? Number(m.boValue) : undefined;
+  const units = r.units ? Number(r.units) : undefined;
+  return [
+    clean({
+      ...base,
+      schemeName: r.toScheme ?? r.scheme,
+      fromSchemeName: r.toScheme ? r.scheme : undefined,
+      amount: cols.has("amount") || !requestKey ? amount : undefined,
+      units: Number.isFinite(units) ? units : undefined,
+      allUnits: r.allUnits,
+      folio: r.folio,
+      frequency: r.frequency,
+    }),
+  ];
+}
+
+/**
+ * What the editor opened on, as a short mark. The save sends it back, and one
+ * that no longer matches means somebody else changed the requests meanwhile.
+ */
+export function requestMark(type: string | null | undefined, meta: unknown): string {
+  const m = obj(meta);
+  // Keys in one order: Postgres and the browser may hold the same object differently.
+  const flat = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(flat) : v && typeof v === "object" ? Object.entries(v as Obj).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, flat(x)]) : v;
+  const s = JSON.stringify([type ?? "", flat(m.request ?? null), m.boValue ?? null, m.boChannel ?? null]);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length}.${h.toString(36)}`;
+}
+
+/** May this row's request be on a task of this type? Its own category, or one it already holds. */
+export function requestAllowed(type: string | null | undefined, held: Pick<TableLine, "requestKey">[], requestKey: string): boolean {
+  const req = REQUEST_TYPE_BY_KEY[requestKey];
+  return !!req && (req.category === categoryOfType(type) || held.some((l) => l.requestKey === requestKey));
+}
+
+/** The task's type and meta with these rows: type, total and mode follow them, as on a new task. */
+export function applyRequestLines(
+  task: { type: string | null | undefined; meta: unknown },
+  before: TableLine[],
+  lines: TableLine[],
+): { type: string; meta: Obj } {
+  const meta: Obj = { ...obj(task.meta) };
+  // What the older shapes held is in the rows now; anything else on the request stays.
+  const { rows: _r, scheme: _s, toScheme: _t, folio: _f, sipDate: _d, frequency: _q, units: _u, allUnits: _a, kycMode: _k, ...kept } = obj(meta.request);
+  // The instalment date of a 2026-10-01 task has no column in the table.
+  meta.request = { ...kept, ...(_d ? { sipDate: _d } : {}), lines };
+
+  const total = totalOfLines(lines);
+  if (total != null) meta.boValue = total;
+  else if (totalOfLines(before) != null) delete meta.boValue;
+
+  const channel = channelOfLines(lines);
+  if (channel) meta.boChannel = channel;
+  else if ([...before, ...lines].some((l) => lineColumns(REQUEST_TYPE_BY_KEY[l.requestKey]).has("mode"))) delete meta.boChannel;
+
+  return { type: taskTypeForLines(lines), meta };
 }

@@ -38,8 +38,8 @@ import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
-import { SIP_START_DATE_FLAG, asksInsuranceType, asksOldNewDetails, asksStartDate, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
-import { PREFERRED_BANK_FLAG, requestAsksBank } from "@/lib/investors/bank-choice";
+import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
@@ -48,16 +48,14 @@ import { DateTimeField } from "@/components/ui/DateTimeField";
 import { fromIstInput, istDayInput, istNowInput } from "@/lib/dates/ist-input";
 import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
 import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
-import { RequestTable, emptyLine, lineNum, type FamilyMember, type LineValues } from "@/components/tasks/RequestTable";
+import { RequestTable } from "@/components/tasks/RequestTable";
+import { emptyLine, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import {
   channelOfLines,
   checklistForLines,
-  lineColumns,
-  lineProblem,
   taskTypeForLines,
   titleForLines,
   totalOfLines,
-  type RequestLine,
 } from "@/lib/tasks/request-lines";
 import { reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
@@ -368,56 +366,6 @@ export default function NewTaskPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineSig, form.relatedInvestorName, reqMode, redemptionRoute]);
 
-  /** The table's rows as the API takes them, or an error to show. */
-  function tableLines(): { lines: RequestLine[] } | { error: string } {
-    if (!form.relatedInvestorId) return { error: "Pick the client these requests are for." };
-    const used = lines.filter((l) => l.requestKey || l.schemeName.trim() || l.amount.trim());
-    if (!used.length) return { error: "Add at least one request." };
-    const out: RequestLine[] = [];
-    for (const [i, l] of used.entries()) {
-      const cols = lineColumns(REQUEST_TYPE_BY_KEY[l.requestKey]);
-      const amount = lineNum(l.amount);
-      const units = lineNum(l.units);
-      if ((cols.has("amount") && l.amount.trim() && amount == null) || (cols.has("units") && !l.allUnits && l.units.trim() && units == null)) {
-        return { error: `Row ${i + 1}: enter amounts and units as numbers.` };
-      }
-      const who = l.investorId || form.relatedInvestorId;
-      const line: TableLine = {
-        investorId: who,
-        investorName: members.find((m) => m.id === who)?.name ?? form.relatedInvestorName,
-        requestKey: l.requestKey,
-        ...(asksInsuranceType(l.requestKey) && l.insuranceType ? { insuranceType: l.insuranceType } : {}),
-        ...(cols.has("scheme") && l.schemeName.trim()
-          ? {
-              schemeName: l.schemeName.trim(),
-              ...(l.schemeCode ? { schemeCode: l.schemeCode } : {}),
-              ...(l.amcName ? { amcName: l.amcName } : {}),
-              ...(l.assetCategory ? { assetCategory: l.assetCategory } : {}),
-            }
-          : {}),
-        ...(cols.has("fromScheme") && l.fromSchemeName.trim()
-          ? { fromSchemeName: l.fromSchemeName.trim(), ...(l.fromSchemeCode ? { fromSchemeCode: l.fromSchemeCode } : {}) }
-          : {}),
-        ...(cols.has("amount") && amount != null ? { amount } : {}),
-        ...(cols.has("units") && l.allUnits ? { allUnits: true } : {}),
-        ...(cols.has("units") && !l.allUnits && units != null ? { units } : {}),
-        ...(cols.has("folio") && l.folio.trim() ? { folio: l.folio.trim() } : {}),
-        ...(cols.has("sipDay") && l.sipDay ? { sipDay: l.sipDay } : {}),
-        ...(cols.has("frequency") && l.frequency ? { frequency: l.frequency } : {}),
-        ...(sipStartDate && asksStartDate(l.requestKey) && l.startDate ? { startDate: l.startDate } : {}),
-        ...(bankChoice && requestAsksBank(l.requestKey) && l.preferredBank ? { preferredBank: l.preferredBank } : {}),
-        ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
-        ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
-        ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
-        ...(l.note.trim() ? { note: l.note.trim() } : {}),
-      };
-      const problem = lineProblem(line, i) ?? (redemptionRoute ? redemptionRouteProblem(line, i) : null);
-      if (problem) return { error: problem };
-      out.push(line);
-    }
-    return { lines: out };
-  }
-
   async function save() {
     if (!form.title.trim()) {
       setErr("Title is required.");
@@ -427,7 +375,13 @@ export default function NewTaskPage() {
       setErr("Enter a name for the custom task type.");
       return;
     }
-    const table = reqMode ? tableLines() : null;
+    const table = reqMode
+      ? tableLinesOf(
+          lines,
+          { clientId: form.relatedInvestorId, clientName: form.relatedInvestorName, members },
+          { sipStartDate, bankChoice, redemptionRoute },
+        )
+      : null;
     if (table && "error" in table) {
       setErr(table.error);
       return;

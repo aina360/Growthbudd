@@ -17,7 +17,7 @@ import { businessEntries, businessEntryLines, eventsOutbox, sips } from "@/db/sc
 import { recordAudit } from "@/lib/audit";
 import { refreshActiveSipAmount } from "@/lib/metrics/sip";
 import { schemeMatches } from "@/lib/proposals/execution";
-import { computeTotals, normalizeLine, type EntryInputT } from "./entry-input";
+import { computeTotals, normalizeLine, type EntryInputT, type LineInputT } from "./entry-input";
 import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { syncJourneyWithEntry } from "./journey";
 
@@ -41,6 +41,65 @@ export function nextInstallmentDate(startISO: string, sipDay: string | null | un
 }
 
 type Ctx = { tenantId: string; userId: string; clientMeta?: Record<string, unknown> };
+
+type NormalLine = ReturnType<typeof normalizeLine>;
+
+async function insertEntryLines(tx: Tx, tenantId: string, entryId: string, lines: NormalLine[]): Promise<void> {
+  const rows = lines.map((l, i) => ({
+    id: uuid(),
+    tenantId,
+    entryId,
+    schemeCode: l.schemeCode ?? null,
+    schemeName: l.schemeName,
+    amcName: l.amcName ?? null,
+    assetCategory: l.assetCategory ?? null,
+    assetClass: l.assetClass,
+    txnType: l.txnType,
+    typeLabel: l.typeLabel || null,
+    amount: String(l.amount),
+    units: l.units != null && !l.allUnits ? String(l.units) : null,
+    allUnits: l.allUnits === true,
+    frequency: l.frequency ?? null,
+    sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
+    sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
+    sipReminderDate: l.txnType === "sip" ? l.sipReminderDate ?? null : null,
+    fromSchemeCode: l.fromSchemeCode ?? null,
+    fromSchemeName: l.fromSchemeName ?? null,
+    fromAssetClass: l.fromAssetClass ?? null,
+    folioNo: l.folioNo ?? null,
+    preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
+    notes: l.notes ?? null,
+    sortOrder: i,
+  }));
+  await tx.insert(businessEntryLines).values(rows);
+}
+
+/** Replace every line of an entry. Returns the header totals to write with them. */
+export async function replaceEntryLines(tx: Tx, tenantId: string, entryId: string, input: LineInputT[]) {
+  const lines = input.map(normalizeLine);
+  const totals = computeTotals(lines);
+  await tx.delete(businessEntryLines).where(and(eq(businessEntryLines.entryId, entryId), eq(businessEntryLines.tenantId, tenantId)));
+  await insertEntryLines(tx, tenantId, entryId, lines);
+  return { totalAmount: String(totals.total), assetBreakup: totals.assetBreakup, liquidNet: String(totals.liquidNet) };
+}
+
+/** What a business_entry.updated event carries: the snake_case keys the rule criteria and tokens read. */
+export function entryEventSnapshot(e: typeof businessEntries.$inferSelect | null | undefined) {
+  return e
+    ? {
+        id: e.id,
+        investor_id: e.investorId ?? null,
+        client_name: e.clientName,
+        product_type: e.productType,
+        status: e.status,
+        total_amount: e.totalAmount,
+        amc_name: e.amcName ?? null,
+        platform: e.platform ?? null,
+        rm_id: e.rmId ?? null,
+        business_date: e.businessDate,
+      }
+    : null;
+}
 
 /**
  * Insert a Business entry (header + lines), emit business_entry.created and
@@ -79,34 +138,7 @@ export async function insertBusinessEntry(
     createdById: ctx.userId,
   } as any);
 
-  await tx.insert(businessEntryLines).values(
-    lines.map((l, i) => ({
-      id: uuid(),
-      tenantId: ctx.tenantId,
-      entryId,
-      schemeCode: l.schemeCode ?? null,
-      schemeName: l.schemeName,
-      amcName: l.amcName ?? null,
-      assetCategory: l.assetCategory ?? null,
-      assetClass: l.assetClass,
-      txnType: l.txnType,
-      typeLabel: l.typeLabel || null,
-      amount: String(l.amount),
-      units: l.units != null && !l.allUnits ? String(l.units) : null,
-      allUnits: l.allUnits === true,
-      frequency: l.frequency ?? null,
-      sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
-      sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
-      sipReminderDate: l.txnType === "sip" ? l.sipReminderDate ?? null : null,
-      fromSchemeCode: l.fromSchemeCode ?? null,
-      fromSchemeName: l.fromSchemeName ?? null,
-      fromAssetClass: l.fromAssetClass ?? null,
-      folioNo: l.folioNo ?? null,
-      preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
-      notes: l.notes ?? null,
-      sortOrder: i,
-    })) as any,
-  );
+  await insertEntryLines(tx, ctx.tenantId, entryId, lines);
 
   if (opts.registerSips) await registerEntrySips(tx, ctx, entryId);
   // Booking business is the client's first order: move their journey.

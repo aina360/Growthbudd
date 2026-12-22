@@ -1175,6 +1175,16 @@ SIP registration row its own date column, stored as `meta.request.lines[].startD
 the task page. The same switch gives a Business Entry's SIP line the box (`business_entry_lines.sip_start_date`, migration
 0345): a task's date carries to the entry it books, and `registerEntrySips` uses it as the SIP's start (and first debit),
 else the business date as before. RTA matching still waits from the business date; Zoho write-back does not read it.
+**Edit requests on a saved task** (2026-12-22, every firm; it replaced one firm's `taskRequestEdit` switch, which could only correct the
+rows it had): the task page's **Edit requests** (`TaskRequestEditor`) opens the same table, so rows are added, changed, copied and removed
+(never the last one — cancel the task). Who: assignee, creator or `task.edit.all`, on any status. The rows are one PATCH
+(`requestEdit: { lines, mark }`; `mark` refuses a save over somebody else's change, 409); type, total, mode and a title nobody retyped
+follow. Older shapes (`rows`, flat fields) are read by `storedLines` (`lib/tasks/request-edit.ts`) and saved back as `lines`. The form's rows ↔
+stored rows is one place (`lib/tasks/line-values.ts`), as are the row's API shape (`request-line-input.ts`) and who a row may be for
+(`request-lines-server.ts`); New task and this use all three. **Business entries follow** (`rebookBusinessFromLines`): an entry still a draft and
+exactly as the task wrote it takes the new rows (cancelled when its last row goes), a new client / product gets a new draft; a confirmed or
+hand-edited entry, or a closed task's, is never touched and the person is told. The Timeline does not list row changes; the audit log
+keeps the rows before and after. Web only.
 **Own non-financial list** (2026-12-12, We Care): firm switch `ownServiceList` (migration 0346) replaces the Non-financial
 request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a searchable dropdown. Its new types are
 `own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by

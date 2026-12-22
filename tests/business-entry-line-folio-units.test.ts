@@ -21,7 +21,7 @@ describe("Business entry line: units and all units", () => {
     expect(read("src/db/schema/business_entries.ts")).toContain('allUnits: boolean("all_units")');
     expect(read("drizzle/migrations/0393_business_entry_all_units.sql")).toContain("all_units boolean NOT NULL DEFAULT false");
     expect(read("src/lib/business/create-entry.ts")).toContain("allUnits: l.allUnits === true");
-    expect(read("src/app/api/business-entries/[id]/route.ts")).toContain("allUnits: l.allUnits === true");
+    expect(read("src/app/api/business-entries/[id]/route.ts")).toContain("replaceEntryLines("); // the same writer
   });
 });
 

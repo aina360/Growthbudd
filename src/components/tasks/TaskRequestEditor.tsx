@@ -1,100 +1,127 @@
 "use client";
 
 /**
- * "Correct request" on a task — fix a wrongly picked scheme (IDCW for Growth),
- * amount, units or folio, even after the task is completed. Firm flag
- * `taskRequestEdit`; the task's creator or a manager. Rows are corrected in
- * place, never added or removed (lib/tasks/request-edit).
+ * "Edit requests" on a saved task — add a scheme, change one, copy one, remove
+ * one — on the table the New task form uses (every firm). Who: the assignee, the
+ * creator or a manager. The task's type, total and mode follow the rows, and so
+ * does its draft Business entry (lib/tasks/book-business rebookBusinessFromLines).
  */
 
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
-import { TASK_REQUEST_EDIT_FLAG, type RequestRowEdit } from "@/lib/tasks/request-edit";
+import { RequestTable } from "@/components/tasks/RequestTable";
+import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
+import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
+import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
+import { requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
+import { titleForLines } from "@/lib/tasks/request-lines";
+import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
-type Row = Record<string, unknown>;
-
-function storedRows(meta: unknown): Row[] {
-  const m = (meta && typeof meta === "object" ? meta : {}) as Row;
-  const r = (m.request && typeof m.request === "object" ? m.request : {}) as Row;
-  if (Array.isArray(r.lines) && r.lines.length) return r.lines as Row[];
-  if (Array.isArray(r.rows) && r.rows.length) return r.rows as Row[];
-  return [];
-}
-
-const str = (v: unknown) => (v == null ? "" : String(v));
+type TaskLike = {
+  id: string;
+  title: string;
+  type?: string | null;
+  meta: unknown;
+  status: string;
+  subjectType?: string | null;
+  subjectId?: string | null;
+  relatedInvestorId?: string | null;
+  investorName?: string | null;
+};
 
 export function TaskRequestEditor({
-  taskId,
-  meta,
+  task,
   mayEdit,
+  onEditing,
   onSaved,
 }: {
-  taskId: string;
-  meta: unknown;
-  /** The task's creator or a manager. */
+  task: TaskLike;
   mayEdit: boolean;
-  onSaved: () => void;
+  /** Open or closed — the task's own Save waits for these rows. */
+  onEditing: (open: boolean) => void;
+  /** Saved; `title` when the suggested title followed the rows. */
+  onSaved: (title?: string) => void;
 }) {
   const toast = useToast();
-  const [flagOn, setFlagOn] = useState(false);
-  const [open, setOpen] = useState(false);
+  const category = categoryOfType(task.type);
+  const clientId = requestClientId(task) ?? "";
+  const [flags, setFlags] = useState<Record<string, unknown>>({});
+  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const [opened, setOpened] = useState<{ mark: string; title: string } | null>(null);
+  const [lines, setLines] = useState<LineValues[]>([]);
   const [busy, setBusy] = useState(false);
-  const rows = storedRows(meta);
-  const [draft, setDraft] = useState<Row[]>(rows);
+  const [err, setErr] = useState<string | null>(null);
+  const open = opened !== null;
 
   useEffect(() => {
-    if (!mayEdit || !rows.length) return;
-    fetch("/api/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setFlagOn(j?.license?.featureFlags?.[TASK_REQUEST_EDIT_FLAG] === true))
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mayEdit]);
+    if (!open || !clientId) return;
+    let gone = false;
+    const get = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    void get("/api/me").then((j) => !gone && setFlags(j?.license?.featureFlags ?? {}));
+    // Someone who cannot open the client still sees the people already on the rows.
+    void get(`/api/investors/${clientId}/family-members`).then((j) => !gone && Array.isArray(j?.members) && setMembers(j.members));
+    return () => {
+      gone = true;
+    };
+  }, [open, clientId]);
 
-  if (!mayEdit || !flagOn || !rows.length) return null;
+  if (category === "general") return null;
 
-  const has = (k: string) => rows.some((r) => r[k] != null && r[k] !== "");
-  const set = (i: number, patch: Row) => setDraft((d) => d.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const stored = storedLines(task.type, task.meta, { id: clientId, name: task.investorName ?? "" });
+  const on = (flag: string) => flags[flag] === true;
+  // A value a row already holds is kept even where the firm's switch is off now.
+  const sipStartDate = on(SIP_START_DATE_FLAG) || stored.some((l) => l.startDate);
+  const bankChoice = on(PREFERRED_BANK_FLAG) || stored.some((l) => l.preferredBank);
+  const people: FamilyMember[] = [...members];
+  for (const p of [{ id: clientId, name: task.investorName ?? "Client" }, ...stored.map((l) => ({ id: l.investorId, name: l.investorName }))]) {
+    if (p.id && !people.some((m) => m.id === p.id)) people.push({ ...p, role: "", isSelf: p.id === clientId });
+  }
+
+  function start() {
+    setLines(stored.map(lineValuesOf));
+    setErr(null);
+    // A title the rows suggested follows them; one somebody typed stays.
+    const suggested = titleForLines(stored, task.investorName ?? "");
+    setOpened({ mark: requestMark(task.type, task.meta), title: suggested });
+    onEditing(true);
+  }
+  function close() {
+    setOpened(null);
+    onEditing(false);
+  }
 
   async function save() {
+    if (!opened) return;
+    const table = tableLinesOf(
+      lines,
+      { clientId, clientName: task.investorName ?? "", members: people },
+      { sipStartDate, bankChoice, redemptionRoute: on("redemptionOnlineOffline") },
+    );
+    if ("error" in table) {
+      setErr(table.error);
+      return;
+    }
+    const nextTitle = titleForLines(table.lines, task.investorName ?? "");
+    const title = opened.title && task.title === opened.title && nextTitle && nextTitle !== task.title ? nextTitle : undefined;
     setBusy(true);
+    setErr(null);
     try {
-      const edits: RequestRowEdit[] = draft.map((r) => {
-        const num = (v: unknown) => (str(v).trim() === "" ? null : Number(str(v).replace(/,/g, "")));
-        const e: RequestRowEdit = {
-          schemeName: str(r.schemeName).trim(),
-          schemeCode: str(r.schemeCode).trim() || undefined,
-          folio: str(r.folio).trim(),
-        };
-        if (r.amcName !== undefined) e.amcName = str(r.amcName);
-        if (r.assetCategory !== undefined) e.assetCategory = str(r.assetCategory);
-        if (has("fromSchemeName")) {
-          e.fromSchemeName = str(r.fromSchemeName).trim();
-          e.fromSchemeCode = str(r.fromSchemeCode).trim() || undefined;
-        }
-        if (has("amount") || str(r.amount)) e.amount = num(r.amount);
-        if (has("units") || str(r.units)) e.units = num(r.units);
-        if (has("sipDay")) e.sipDay = str(r.sipDay).trim();
-        return e;
-      });
-      if (edits.some((e) => (e.amount != null && !Number.isFinite(e.amount)) || (e.units != null && !Number.isFinite(e.units)))) {
-        throw new Error("Amount and units must be numbers.");
-      }
-      const res = await fetch(`/api/tasks/${taskId}`, {
+      const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestEdit: { rows: edits } }),
+        body: JSON.stringify({ ...(title ? { title: title.slice(0, 200) } : {}), requestEdit: { lines: table.lines, mark: opened.mark } }),
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j?.error ?? "Couldn't save the request");
-      toast.success("Request corrected");
-      setOpen(false);
-      onSaved();
+      if (!res.ok) throw new Error(j?.error ?? "Couldn't save the requests");
+      if (j?.requestWarn) toast.warning(j.requestNote, "Requests saved");
+      else toast.success(j?.requestNote ?? "The task's requests were updated.", "Requests saved");
+      close();
+      onSaved(title?.slice(0, 200));
     } catch (e) {
-      toast.error((e as Error).message, "Not saved");
+      setErr((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -102,82 +129,50 @@ export function TaskRequestEditor({
 
   if (!open) {
     return (
-      <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" aria-hidden />} onClick={() => { setDraft(rows); setOpen(true); }}>
-        Correct request
-      </Button>
+      <div className="space-y-2">
+        <TaskRequestSummary type={task.type} meta={task.meta} />
+        {mayEdit &&
+          (clientId ? (
+            <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" aria-hidden />} onClick={start}>
+              Edit requests
+            </Button>
+          ) : (
+            <p className="text-xs text-muted-foreground">Link the client under Related to add or edit requests.</p>
+          ))}
+      </div>
     );
   }
 
+  const closed = task.status === "completed" || task.status === "cancelled";
   return (
     <div className="space-y-3 rounded-lg border border-border p-3">
-      <div className="text-sm font-semibold">Correct the request</div>
-      {draft.map((r, i) => (
-        <div key={i} className="grid gap-2 sm:grid-cols-2 border-b border-border pb-3 last:border-0 last:pb-0">
-          {has("fromSchemeName") && (
-            <div className="sm:col-span-2">
-              <div className="text-2xs text-muted-foreground mb-0.5">From scheme</div>
-              <SchemeAutocomplete
-                size="sm"
-                floating
-                defaultValue={str(r.fromSchemeName)}
-                allowFreeText
-                onQueryChange={(q) => set(i, { fromSchemeName: q, fromSchemeCode: "" })}
-                onSelect={(s) => set(i, { fromSchemeName: s.schemeName, fromSchemeCode: s.schemeCode })}
-              />
-            </div>
-          )}
-          <div className="sm:col-span-2">
-            <div className="text-2xs text-muted-foreground mb-0.5">{has("fromSchemeName") ? "To scheme" : "Scheme"}</div>
-            <SchemeAutocomplete
-              size="sm"
-              floating
-              defaultValue={str(r.schemeName)}
-              allowFreeText
-              onQueryChange={(q) => set(i, { schemeName: q, schemeCode: "" })}
-              onSelect={(s) => set(i, { schemeName: s.schemeName, schemeCode: s.schemeCode, amcName: s.amc ?? "", assetCategory: s.category ?? "" })}
-            />
-          </div>
-          <input
-            aria-label={`Row ${i + 1} amount`}
-            placeholder="Amount (₹)"
-            inputMode="decimal"
-            value={str(r.amount)}
-            onChange={(e) => set(i, { amount: e.target.value })}
-            className="input-base text-sm"
-          />
-          {has("units") && (
-            <input
-              aria-label={`Row ${i + 1} units`}
-              placeholder="Units"
-              inputMode="decimal"
-              value={str(r.units)}
-              onChange={(e) => set(i, { units: e.target.value })}
-              className="input-base text-sm"
-            />
-          )}
-          <input
-            aria-label={`Row ${i + 1} folio`}
-            placeholder="Folio"
-            value={str(r.folio)}
-            onChange={(e) => set(i, { folio: e.target.value })}
-            className="input-base text-sm"
-          />
-          {has("sipDay") && (
-            <input
-              aria-label={`Row ${i + 1} day`}
-              placeholder="Day (1–28)"
-              value={str(r.sipDay)}
-              onChange={(e) => set(i, { sipDay: e.target.value })}
-              className="input-base text-sm"
-            />
-          )}
-        </div>
-      ))}
-      <div className="flex gap-2 justify-end">
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-        <Button size="sm" variant="primary" onClick={save} loading={busy}>Save</Button>
+      <RequestTable
+        lines={lines}
+        members={people}
+        category={category}
+        onChange={setLines}
+        redemptionRoute={on("redemptionOnlineOffline")}
+        more={on(MORE_SERVICE_TYPES_FLAG)}
+        sipStartDate={sipStartDate}
+        bankChoice={bankChoice}
+        ownList={on(OWN_SERVICE_LIST_FLAG)}
+      />
+      {err && (
+        <p role="alert" className="text-xs text-destructive">
+          {err}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {closed && (
+          <p className="mr-auto text-xs text-muted-foreground">This task is {task.status}: a Business entry it booked is not changed.</p>
+        )}
+        <Button size="sm" variant="ghost" onClick={close} disabled={busy}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="primary" onClick={save} loading={busy}>
+          Save requests
+        </Button>
       </div>
-      <p className="text-2xs text-muted-foreground">A Business entry this task booked is not changed — correct it from Business Entries.</p>
     </div>
   );
 }

@@ -27,7 +27,11 @@ import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
 import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
-import { RequestEdit, TASK_REQUEST_EDIT_FLAG, applyRequestEdit } from "@/lib/tasks/request-edit";
+import { applyRequestLines, requestAllowed, requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
+import { RequestEdit } from "@/lib/tasks/request-line-input";
+import { nameRequestLines } from "@/lib/tasks/request-lines-server";
+import { lineProblem } from "@/lib/tasks/request-lines";
+import { rebookBusinessFromLines } from "@/lib/tasks/book-business";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
 import { formatDate } from "@/lib/format";
@@ -119,7 +123,7 @@ const Patch = z.object({
     )
     .max(100)
     .optional(),
-  /** Correct the request's scheme rows (flag taskRequestEdit) — lib/tasks/request-edit. */
+  /** The task's requests after an edit: rows added, changed or removed — lib/tasks/request-edit. */
   requestEdit: RequestEdit.optional(),
   /** A Financial task's work step (flag taskFinancialWorkStatus) — lib/tasks/work-status.
    *  Sets the task's status from the step; three steps need a reason. */
@@ -189,9 +193,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       parse.data.status = statusForWorkStatus(workStatus);
     }
     const { checklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
-    if (requestEdit && (await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_REQUEST_EDIT_FLAG] !== true) {
-      return NextResponse.json({ error: "Editing a request is not switched on for this firm." }, { status: 403 });
-    }
     const patch: any = { ...rest, updatedAt: new Date() };
     // The closed date is written by the database when the status BECOMES completed
     // (migration 0254), so re-saving a task that is already completed keeps it.
@@ -235,6 +236,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       if (parse.data.assigneeId) await assertMobileAssignee(tx, session, parse.data.assigneeId);
       for (const item of checklist ?? []) if (item.assigneeId) await assertMobileAssignee(tx, session, item.assigneeId);
+      // meta is read, changed and written whole: two saves of it at once take turns,
+      // so ticking a sub-task never writes back the requests as they were.
+      if (requestEdit || checklist !== undefined || workStatus) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
       const before = (await tx
         .select()
         .from(tasks)
@@ -258,12 +262,58 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (checklist !== undefined) {
         patch.meta = { ...((before.meta as Record<string, unknown>) ?? {}), checklist };
       }
-      // Correcting the request: the task's creator or a manager, at any status.
+      // The requests: rows added, changed or removed by the assignee, the creator
+      // or a manager. Type, total and mode follow the rows; so does the draft
+      // Business entry of a task still being worked.
+      let requestNote: string | undefined;
+      let requestWarn = false; // the person has something to check
+      let requestBefore: unknown;
       if (requestEdit) {
-        if (!canEditAll && before.createdById !== session.userId) return { forbidden: true as const };
-        const r = applyRequestEdit(patch.meta ?? before.meta, requestEdit);
-        if ("error" in r) throw Object.assign(new Error(r.error), { status: 400 });
-        patch.meta = r.meta;
+        if (!canEditAll && !ownsTask(before, session.userId)) return { forbidden: true as const };
+        const clientId = requestClientId(before);
+        if (!clientId) throw Object.assign(new Error("Link the client under Related first."), { status: 400 });
+        if (requestMark(before.type, before.meta) !== requestEdit.mark) {
+          throw Object.assign(new Error("Someone changed these requests meanwhile. Reopen the task and try again."), { status: 409 });
+        }
+        const held = storedLines(before.type, before.meta, { id: clientId, name: "" });
+        const lines = requestEdit.lines;
+        if (lines.some((l) => !requestAllowed(before.type, held, l.requestKey))) {
+          throw Object.assign(new Error("That request does not belong to this type of task."), { status: 400 });
+        }
+        for (const [i, l] of lines.entries()) {
+          const problem = lineProblem(l, i);
+          if (problem) throw Object.assign(new Error(problem), { status: 400 });
+        }
+        await nameRequestLines(tx, session, clientId, lines, held);
+        const next = applyRequestLines({ type: before.type, meta: patch.meta ?? before.meta }, held, lines);
+        patch.type = next.type;
+        patch.meta = next.meta;
+        requestBefore = held;
+
+        const m = (before.meta ?? {}) as Record<string, unknown>;
+        const entryIds = [...new Set([m.businessEntryId, ...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : [])].filter((x): x is string => typeof x === "string"))];
+        if (before.status === "completed" || before.status === "cancelled") {
+          requestWarn = entryIds.length > 0;
+          if (entryIds.length) requestNote = `This task is ${before.status}, so its Business entry was not changed. Correct it in Business Entries.`;
+        } else {
+          const r = await rebookBusinessFromLines(
+            tx,
+            { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta },
+            { taskId: id, title: before.title, entryIds, before: held, after: lines },
+          );
+          patch.meta.businessEntryId = r.entryIds[0];
+          patch.meta.businessEntryIds = r.entryIds;
+          if (!r.entryIds.length) {
+            delete patch.meta.businessEntryId;
+            delete patch.meta.businessEntryIds;
+          }
+          if (r.left) {
+            requestWarn = true;
+            requestNote = entryIds.length
+              ? "A Business entry for these requests was not changed: it is confirmed, was edited by hand, or is not yours to edit. Check it in Business Entries."
+              : "No Business entry is linked to this task, so none was changed.";
+          } else if (r.updated + r.added + r.cancelled) requestNote = "The draft Business entry was updated to match.";
+        }
       }
       // The work step: only on a Financial task. The reason is kept on the task
       // and logged at the top of the remarks (which Zoho receives as Reason).
@@ -424,7 +474,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "task.update",
         entityType: "task",
         entityId: id,
-        before: { status: before.status, assigneeId: before.assigneeId, ...(ownerId !== undefined ? { ownerId: before.createdById } : {}) } as any,
+        before: { status: before.status, assigneeId: before.assigneeId, ...(ownerId !== undefined ? { ownerId: before.createdById } : {}), ...(requestEdit ? { type: before.type, requests: requestBefore } : {}) } as any,
         after: parse.data as any,
         ...clientMeta,
       });
@@ -548,10 +598,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // cancelled → the entry is cancelled, reopened → back to draft.
       if (finalStatus !== before.status) {
         const ctx = { tenantId: session.tenantId, userId: session.userId, clientMeta };
-        if (finalStatus === "completed") await syncTaskBusinessEntry(tx, ctx, before, "completed");
-        else if (finalStatus === "cancelled") await syncTaskBusinessEntry(tx, ctx, before, "cancelled");
+        const booked = { ...before, meta: patch.meta ?? before.meta }; // the entries it holds now
+        if (finalStatus === "completed") await syncTaskBusinessEntry(tx, ctx, booked, "completed");
+        else if (finalStatus === "cancelled") await syncTaskBusinessEntry(tx, ctx, booked, "cancelled");
         else if (before.status === "cancelled" || before.status === "completed")
-          await syncTaskBusinessEntry(tx, ctx, before, "reopened");
+          await syncTaskBusinessEntry(tx, ctx, booked, "reopened");
       }
 
       const spawnedId =
@@ -559,7 +610,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           ? await spawnNextOccurrence(tx, before, session.userId, clientMeta)
           : null;
 
-      return { ...after[0], spawnedNextId: spawnedId } as any;
+      return { ...after[0], spawnedNextId: spawnedId, ...(requestNote ? { requestNote, requestWarn } : {}) } as any;
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
     if ("forbidden" in result) return NextResponse.json({ error: "you can only edit tasks assigned to you" }, { status: 403 });

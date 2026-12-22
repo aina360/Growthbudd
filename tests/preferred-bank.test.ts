@@ -46,10 +46,10 @@ describe("preferred bank", () => {
   });
 
   it("reaches every place a task or an entry line is saved and shown", () => {
-    expect(read("src/app/api/tasks/route.ts")).toContain("preferredBank: z.string()");
+    expect(read("src/lib/tasks/request-line-input.ts")).toContain("preferredBank: z.string()");
     expect(read("src/lib/tasks/book-business.ts")).toContain("preferredBank: (r as TableLine).preferredBank");
     expect(read("src/lib/business/create-entry.ts")).toContain("preferredBank: txnAsksBank(");
-    expect(read("src/app/api/business-entries/[id]/route.ts")).toContain("preferredBank: txnAsksBank(");
+    expect(read("src/app/api/business-entries/[id]/route.ts")).toContain("replaceEntryLines("); // the same writer
     expect(read("src/components/tasks/TaskRequestSummary.tsx")).toContain("l.preferredBank");
     expect(read("src/app/dashboard/business-entries/[id]/page.tsx")).toContain("l.preferredBank");
   });
