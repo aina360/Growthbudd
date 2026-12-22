@@ -1167,9 +1167,11 @@ request list with `OWN_SERVICE_KEYS` (their Zoho "Request For" values) in a sear
 `own: true` (`nf_*`): offered in no other list, left out of the import sample and SOP links, and written back to Zoho by
 their label. `mobile/src/features/tasks/request-types.ts` is a verbatim copy — change both.
 
-**The client's own schemes** (2026-12-16, every firm): a Redemption or Additional purchase row lists the schemes the row's
-member holds, SIP modification / SIP stop their running SIPs, SIP rejection follow-up their open rejections — each with its
-folio, which fills the Folio box (`lib/tasks/held-schemes`, `GET /api/investors/[id]/held-schemes`, `HeldSchemeCell`). The
+**The client's own schemes** (2026-12-16, every firm): a Redemption, Additional purchase or SWP row lists the schemes the row's
+member holds, a Switch or STP row lists them under From scheme (To scheme searches the Scheme Master), SIP modification /
+SIP stop their running SIPs, SIP rejection follow-up their open rejections and then their running SIPs — each with its
+folio, which fills the Folio box (`lib/tasks/held-schemes`, `GET /api/investors/[id]/held-schemes`, `HeldSchemeCell`). A new
+request type must be added to `KIND_OF_REQUEST` there, or its row only searches. The
 Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
 the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
 

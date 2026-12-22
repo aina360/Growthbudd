@@ -35,13 +35,13 @@ export function useHeldSchemes(investorIds: string[]): Record<string, HeldState>
 const NOTHING: Record<HeldKind, string> = {
   holding: "No holdings on record",
   sip: "No running SIP on record",
-  rejected_sip: "No rejected SIP on record",
+  rejected_sip: "No SIP on record",
 };
 
 const CHOOSE: Record<HeldKind, string> = {
   holding: "Choose from their holdings…",
   sip: "Choose from their SIPs…",
-  rejected_sip: "Choose the rejected SIP…",
+  rejected_sip: "Choose their SIP…",
 };
 
 function detail(o: HeldScheme, kind: HeldKind): string {
@@ -65,6 +65,7 @@ export function HeldSchemeCell({
   onPick,
   onClear,
   search,
+  label,
 }: {
   kind: HeldKind;
   clientPicked: boolean;
@@ -77,6 +78,8 @@ export function HeldSchemeCell({
   onClear: () => void;
   /** The ordinary Scheme Master search for this row. */
   search: React.ReactNode;
+  /** "From scheme" on a switch / STP row, which has a second scheme under it. */
+  label?: string;
 }) {
   const [other, setOther] = useState(false);
   const options = held && held !== "error" ? held[kind] : [];
@@ -87,7 +90,16 @@ export function HeldSchemeCell({
     if (unlisted) setOther(true);
   }, [unlisted]);
 
-  if (clientPicked && held === undefined) return <p className="px-1 py-1.5 text-2xs text-muted-foreground">Loading their schemes…</p>;
+  const heading = label ? <div className="mb-0.5 text-2xs text-muted-foreground">{label}</div> : null;
+
+  if (clientPicked && held === undefined) {
+    return (
+      <div>
+        {heading}
+        <p className="px-1 py-1.5 text-2xs text-muted-foreground">Loading their schemes…</p>
+      </div>
+    );
+  }
 
   // A scheme that is not on their list (a template, "search all") keeps the search.
   if (other || !options.length || unlisted) {
@@ -116,6 +128,7 @@ export function HeldSchemeCell({
 
   return (
     <div className="space-y-1">
+      {heading}
       <Select
         size="sm"
         searchable

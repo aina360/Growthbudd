@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { heldKindOf, holdingOptions, matchHeld, uniqueHeld, type HeldScheme } from "@/lib/tasks/held-schemes";
+import { clearedHeld, heldColumnOf, heldKindOf, holdingOptions, matchHeld, rejectedSipOptions, uniqueHeld, type HeldScheme } from "@/lib/tasks/held-schemes";
 
 const held = (schemeName: string, folio: string, amount: number | null = null): HeldScheme => ({
   schemeName, folio, amount, amcName: "", category: "", frequency: null, date: null,
@@ -16,10 +16,30 @@ describe("which of the client's schemes a task request picks from", () => {
     expect(heldKindOf("sip_modification")).toBe("sip");
     expect(heldKindOf("sip_stop")).toBe("sip");
     expect(heldKindOf("sip_rejection_followup")).toBe("rejected_sip");
+    expect(heldKindOf("swp")).toBe("holding");
+    expect(heldKindOf("switch")).toBe("holding");
+    expect(heldKindOf("stp")).toBe("holding");
     // A new investment searches the Scheme Master.
     expect(heldKindOf("purchase")).toBeNull();
     expect(heldKindOf("sip_registration")).toBeNull();
     expect(heldKindOf("")).toBeNull();
+  });
+
+  it("fills a switch or STP's From scheme, leaving the To scheme to the search", () => {
+    expect(heldColumnOf("switch")).toBe("fromScheme");
+    expect(heldColumnOf("stp")).toBe("fromScheme");
+    expect(heldColumnOf("swp")).toBe("scheme");
+    expect(heldColumnOf("redemption")).toBe("scheme");
+    expect(heldColumnOf("purchase")).toBeNull();
+    expect(clearedHeld("switch")).toEqual({ fromSchemeName: "", fromSchemeCode: "", folio: "" });
+    expect(clearedHeld("swp")).toEqual({ schemeName: "", schemeCode: "", amcName: "", assetCategory: "", folio: "" });
+    expect(clearedHeld("purchase")).toEqual({});
+  });
+
+  it("lists bounced SIPs first for a rejection follow-up, then the running ones once", () => {
+    const options = rejectedSipOptions([held("Z Fund", "9", 500)], [held("A Fund", "1", 1000), held("z fund", "9", 500)]);
+    expect(options.map((r) => r.schemeName)).toEqual(["Z Fund", "A Fund"]);
+    expect(rejectedSipOptions([], [held("A Fund", "1", 1000)]).map((r) => r.schemeName)).toEqual(["A Fund"]);
   });
 
   it("lists only what is still held, with its folio", () => {

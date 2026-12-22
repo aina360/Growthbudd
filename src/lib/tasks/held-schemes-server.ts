@@ -9,7 +9,7 @@ import type { Tx } from "@/db/client";
 import { folios, sipRejections, sips, SIP_OPEN_STATUSES } from "@/db/schema";
 import { valueInvestor } from "@/lib/finance/valuation";
 import { withSchemeCategories } from "@/lib/investors/scheme-categories";
-import { holdingOptions, uniqueHeld, type HeldScheme, type HeldSchemes } from "@/lib/tasks/held-schemes";
+import { holdingOptions, rejectedSipOptions, uniqueHeld, type HeldScheme, type HeldSchemes } from "@/lib/tasks/held-schemes";
 
 export async function loadHeldSchemes(tx: Tx, tenantId: string, investorId: string): Promise<HeldSchemes> {
   // The same positions the client page shows.
@@ -61,11 +61,12 @@ export async function loadHeldSchemes(tx: Tx, tenantId: string, investorId: stri
   });
   const sipById = new Map(sipRows.map((s) => [s.id, s]));
 
+  const running = sipRows.filter((s) => s.status !== "rejected").map(fromSip);
   const lists: HeldSchemes = {
     holding: uniqueHeld(holdingOptions(valuation.holdings), "holding"),
-    sip: uniqueHeld(sipRows.filter((s) => s.status !== "rejected").map(fromSip), "sip"),
-    // Open rows of SIP Rejections first (newest first), then SIPs the registrar rejected outright.
-    rejected_sip: uniqueHeld(
+    sip: uniqueHeld(running, "sip"),
+    // Open rows of SIP Rejections first (newest first), then SIPs the registrar rejected outright, then running SIPs.
+    rejected_sip: rejectedSipOptions(
       [
         ...bounced.map((r): HeldScheme => {
           const sip = r.sipId ? sipById.get(r.sipId) : undefined;
@@ -81,7 +82,7 @@ export async function loadHeldSchemes(tx: Tx, tenantId: string, investorId: stri
         }),
         ...sipRows.filter((s) => s.status === "rejected").map(fromSip),
       ],
-      "rejected_sip",
+      running,
     ),
   };
 

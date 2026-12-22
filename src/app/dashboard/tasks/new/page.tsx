@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
-import { heldKindOf } from "@/lib/tasks/held-schemes";
+import { clearedHeld } from "@/lib/tasks/held-schemes";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
 import { SIP_START_DATE_FLAG, asksInsuranceType, asksOldNewDetails, asksStartDate, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
 import { notify } from "@/components/ui/Toast";
@@ -332,7 +332,7 @@ export default function NewTaskPage() {
       ls.map((l) => {
         if (ids.has(l.investorId)) return l;
         // Another client's scheme and folio do not carry over to this one.
-        const theirs = l.investorId && heldKindOf(l.requestKey) ? { schemeName: "", schemeCode: "", amcName: "", assetCategory: "", folio: "" } : {};
+        const theirs = l.investorId ? clearedHeld(l.requestKey) : {};
         return { ...l, investorId: id, ...theirs };
       }),
     );

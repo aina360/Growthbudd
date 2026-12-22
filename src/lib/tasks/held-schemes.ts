@@ -1,12 +1,15 @@
 /**
  * Which of the client's OWN schemes a task request picks from. Pure.
  *
- *   redemption, additional purchase    schemes they hold units in
- *   SIP modification, SIP stop         their running SIPs
- *   SIP rejection follow-up            SIPs that bounced and are still open
+ *   redemption, additional purchase, SWP   schemes they hold units in
+ *   switch, STP ("From scheme")            schemes they hold units in
+ *   SIP modification, SIP stop             their running SIPs
+ *   SIP rejection follow-up                SIPs that bounced and are still open,
+ *                                          then their running SIPs
  *
  * Every option carries its folio, so picking the scheme fills the folio. Every
- * other request (a new purchase, a new SIP …) searches the Scheme Master.
+ * other request (a new purchase, a new SIP …), and the "To scheme" of a switch
+ * or STP, searches the Scheme Master.
  */
 
 export type HeldKind = "holding" | "sip" | "rejected_sip";
@@ -14,12 +17,28 @@ export type HeldKind = "holding" | "sip" | "rejected_sip";
 const KIND_OF_REQUEST: Record<string, HeldKind> = {
   redemption: "holding",
   additional_purchase: "holding",
+  switch: "holding",
+  stp: "holding",
+  swp: "holding",
   sip_modification: "sip",
   sip_stop: "sip",
   sip_rejection_followup: "rejected_sip",
 };
 
 export const heldKindOf = (requestKey: string): HeldKind | null => KIND_OF_REQUEST[requestKey] ?? null;
+
+/** Which of a row's two scheme cells picks from their own list: a switch and an STP move money OUT of what they hold. */
+export const heldColumnOf = (requestKey: string): "scheme" | "fromScheme" | null =>
+  !heldKindOf(requestKey) ? null : requestKey === "switch" || requestKey === "stp" ? "fromScheme" : "scheme";
+
+/** The row fields one of their own schemes filled, emptied (another client or member holds other schemes). */
+export function clearedHeld(requestKey: string): Record<string, string> {
+  const column = heldColumnOf(requestKey);
+  if (!column) return {};
+  return column === "fromScheme"
+    ? { fromSchemeName: "", fromSchemeCode: "", folio: "" }
+    : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "", folio: "" };
+}
 
 export type HeldScheme = {
   schemeName: string;
@@ -83,6 +102,17 @@ export function uniqueHeld(rows: HeldScheme[], kind: HeldKind): HeldScheme[] {
       return true;
     })
     .sort((a, b) => a.schemeName.localeCompare(b.schemeName) || a.folio.localeCompare(b.folio));
+}
+
+/**
+ * A SIP rejection follow-up's list: what bounced first, then their running SIPs
+ * (a bounce the CRM has no open row for is still about one of those).
+ */
+export function rejectedSipOptions(bounced: HeldScheme[], running: HeldScheme[]): HeldScheme[] {
+  const first = uniqueHeld(bounced, "rejected_sip");
+  const key = (r: HeldScheme) => [r.schemeName, r.folio].join("|").toLowerCase();
+  const taken = new Set(first.map(key));
+  return [...first, ...uniqueHeld(running, "rejected_sip").filter((r) => !taken.has(key(r)))];
 }
 
 /** The option a row's scheme and folio stand for; -1 when the scheme is not one of them. */
