@@ -9,7 +9,7 @@ import { can } from "@/lib/auth/rbac";
 import { visibleClientOrOwnSql } from "@/lib/transactions/client-scope";
 import { dataWallApplies } from "@/lib/investors/access";
 import { formatDate, formatINR } from "@/lib/utils";
-import { getBusinessSummary } from "@/lib/business/report";
+import { BUSINESS_TYPES, getBusinessSummary } from "@/lib/business/report";
 import { ASSET_CLASS_LABELS, type AssetClass } from "@/lib/business/asset-class";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
@@ -88,8 +88,9 @@ export default async function BusinessDashboardPage({
 
   // A bar opens the clients and lines behind it, on the same filters.
   const detail = (await loadTenantLicense(session.tenantId)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  // The types behind a money figure, so the page it opens adds up to it.
   const drill = (extra: Record<string, string>) =>
-    clientwiseHref({ from: fromISO, to: toISO, rm: rmId, product, status, ...extra });
+    clientwiseHref({ from: fromISO, to: toISO, rm: rmId, product, status, txn: BUSINESS_TYPES, ...extra });
   const monthEnd = (m: string) => { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10); return d < toISO ? d : toISO; };
   const monthStart = (m: string) => (`${m}-01` > fromISO ? `${m}-01` : fromISO);
 
@@ -101,7 +102,7 @@ export default async function BusinessDashboardPage({
       <Link href="/dashboard/business-entries" className="text-sm text-muted-foreground hover:underline flex items-center gap-1">
         <ChevronLeft className="size-4" /> Back to entries
       </Link>
-      <PageHeaderCard title={<>Business Dashboard</>} subtitle={<>Booked business for <span className="font-medium text-foreground">{rangeLabel}</span>.</>} actions={<><Link href="/dashboard/business-entries/liquid" className="btn-secondary text-sm inline-flex items-center gap-1.5">
+      <PageHeaderCard title={<>Business Dashboard</>} subtitle={<>Booked business for <span className="font-medium text-foreground">{rangeLabel}</span>. Redemptions, SWPs and SIP stops are not counted.</>} actions={<><Link href="/dashboard/business-entries/liquid" className="btn-secondary text-sm inline-flex items-center gap-1.5">
           <Droplets className="size-4" /> Liquid report
         </Link></>} />
 

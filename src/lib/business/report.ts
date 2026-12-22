@@ -6,6 +6,12 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
+import { TXN_TYPES } from "@/db/schema/business_entries";
+
+/** Money that left, or a SIP that ended: recorded on an entry, never business brought in. */
+const NOT_BUSINESS: readonly string[] = ["redemption", "swp", "sip_stop"];
+/** The line types the Business dashboard's money figures add up. */
+export const BUSINESS_TYPES = TXN_TYPES.filter((t) => !NOT_BUSINESS.includes(t));
 
 export type BusinessSummary = {
   gross: number;
@@ -46,26 +52,29 @@ export async function getBusinessSummary(
       AND e.business_date <= ${toISO}::date${rmCond(rmId)}${productCond}${scopeCond(scope)}
   `;
 
+  // Every money figure but the by-type breakdown, where each type shows under its own name.
+  const counted = sql`l.txn_type NOT IN (${sql.join(NOT_BUSINESS.map((t) => sql`${t}`), sql`, `)})`;
+
   const totals = (await tx.execute(sql`
     SELECT
-      COALESCE(SUM(l.amount), 0)::numeric AS gross,
+      COALESCE(SUM(l.amount) FILTER (WHERE ${counted}), 0)::numeric AS gross,
       COUNT(DISTINCT e.id)::int AS entries,
       COUNT(DISTINCT e.investor_id)::int AS clients,
       COALESCE(SUM(l.amount) FILTER (WHERE l.txn_type IN ('sip','sip_topup')), 0)::numeric AS sip_amount
     ${base}
   `)).rows[0] as any;
 
-  const byClass = (await tx.execute(sql`SELECT l.asset_class AS key, COALESCE(SUM(l.amount),0)::numeric AS amount ${base} GROUP BY l.asset_class ORDER BY amount DESC`)).rows as any[];
+  const byClass = (await tx.execute(sql`SELECT l.asset_class AS key, COALESCE(SUM(l.amount),0)::numeric AS amount ${base} AND ${counted} GROUP BY l.asset_class ORDER BY amount DESC`)).rows as any[];
   const byType = (await tx.execute(sql`SELECT l.txn_type AS key, COALESCE(SUM(l.amount),0)::numeric AS amount ${base} GROUP BY l.txn_type ORDER BY amount DESC`)).rows as any[];
-  const byProduct = (await tx.execute(sql`SELECT e.product_type AS key, COALESCE(SUM(l.amount),0)::numeric AS amount ${base} GROUP BY e.product_type ORDER BY amount DESC`)).rows as any[];
+  const byProduct = (await tx.execute(sql`SELECT e.product_type AS key, COALESCE(SUM(l.amount),0)::numeric AS amount ${base} AND ${counted} GROUP BY e.product_type ORDER BY amount DESC`)).rows as any[];
   const byMonth = (await tx.execute(sql`
     SELECT to_char(date_trunc('month', e.business_date), 'YYYY-MM') AS month,
            COALESCE(SUM(l.amount),0)::numeric AS amount
-    ${base} GROUP BY 1 ORDER BY 1
+    ${base} AND ${counted} GROUP BY 1 ORDER BY 1
   `)).rows as any[];
   const top = (await tx.execute(sql`
     SELECT e.investor_id AS investor_id, MAX(e.client_name) AS name, COALESCE(SUM(l.amount),0)::numeric AS amount
-    ${base} GROUP BY e.investor_id ORDER BY amount DESC LIMIT 10
+    ${base} AND ${counted} GROUP BY e.investor_id ORDER BY amount DESC LIMIT 10
   `)).rows as any[];
 
   return {
