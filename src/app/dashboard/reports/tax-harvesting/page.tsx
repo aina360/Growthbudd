@@ -21,7 +21,8 @@ import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
 import { users } from "@/db/schema";
 import { formatINR } from "@/lib/utils";
-import { scanTaxHarvest, type HarvestRow } from "@/lib/tax/harvesting";
+import { scanTaxHarvest, type HarvestRow, type HarvestScan } from "@/lib/tax/harvesting";
+import { currentFyStartYear } from "@/lib/tax/realized-gains";
 import { LIST_LIMIT } from "@/lib/reports/access";
 import { HarvestTaskButton } from "@/components/finance/HarvestActions";
 import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
@@ -92,9 +93,21 @@ export default async function TaxHarvestingPage({ searchParams }: { searchParams
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const wl = await openWorklist(tx, session, sp, { seesAll: legacySeesAll(session) });
-    const scan = await scanTaxHarvest(tx, { where: wl.inv("i.id") });
+    const where = wl.inv("i.id");
+    // In a savepoint: a scan that fails says why on the page, not a bare
+    // "Something went wrong".
+    let problem: string | null = null;
+    const scan = await tx
+      .transaction((sp2) => scanTaxHarvest(sp2, { tenantId: session.tenantId, where }))
+      .catch((e: unknown): HarvestScan => {
+        console.error(`[tax-harvesting] scan failed for tenant ${session.tenantId}:`, e);
+        // drizzle wraps the database's own reason as `cause` under "Failed query: <sql>".
+        const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : null;
+        problem = (cause ?? (e instanceof Error ? e.message : String(e))).slice(0, 300);
+        return { gains: [], losses: [], fyStartYear: currentFyStartYear() };
+      });
     const rmRows = await tx.select({ id: users.id, name: users.name }).from(users);
-    return { scan, rmMap: new Map(rmRows.map((r) => [r.id, r.name])), wl, options: await wl.filterOptions() };
+    return { scan, problem: problem as string | null, rmMap: new Map(rmRows.map((r) => [r.id, r.name])), wl, options: await wl.filterOptions() };
   });
 
   const { gains, losses, fyStartYear } = data.scan;
@@ -198,6 +211,19 @@ export default async function TaxHarvestingPage({ searchParams }: { searchParams
     st: Math.round(r.stLoss),
     lt: Math.round(r.ltLoss),
   }));
+
+  // No figures at all on a failed scan: zeros would read as "nothing to harvest".
+  if (data.problem) {
+    return (
+      <div className="space-y-6 max-w-7xl">
+        <PageHeaderCard title={<><Sprout className="size-6 text-success" /> Tax-harvesting opportunities</>} />
+        <div className="card-surface border-destructive/30 bg-destructive/5 p-4 text-sm">
+          <div className="font-medium">This report could not be worked out.</div>
+          <div className="mt-1 text-xs text-muted-foreground">{data.problem}</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-7xl">

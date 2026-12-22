@@ -17,7 +17,9 @@
  * tracking, and "long-term" is judged from the first purchase date of each
  * holding. The MFD confirms exact figures from the CAS before acting.
  *
- * Pure aggregation over a single SQL sweep — pass the tx from withTenant.
+ * The ledger is read a few hundred clients at a time — pass the tx from
+ * withTenant. One sweep of the whole firm's ledger can pass the 30-second
+ * statement limit on a large book, which took the report page down.
  */
 
 import { sql, type SQL } from "drizzle-orm";
@@ -80,29 +82,29 @@ export type LossRow = {
 
 export type HarvestScan = { gains: HarvestRow[]; losses: LossRow[]; fyStartYear: number };
 
+/** Clients per ledger read. */
+export const HARVEST_BATCH = 500;
+
 export async function scanTaxHarvest(
   tx: Tx,
   opts: {
+    tenantId: string;
     limit?: number;
     rmId?: string;
     /** A condition on the client alias `i` — the viewer's client scope (report pages). */
     where?: SQL;
-  } = {}
+  }
 ): Promise<HarvestScan> {
   // RM scope: a non-manager viewing their own book passes rmId; managers omit it
   // and sweep the whole firm.
   const rmScope = sql`${opts.rmId ? sql` AND i.rm_id = ${opts.rmId}::uuid` : sql``}${opts.where ? sql` AND ${opts.where}` : sql``}`;
-  // One sweep of every transaction for active investors, ordered so we can FIFO
-  // per (investor, scheme). Redeemed lots fall out of FIFO automatically.
-  const res = await tx.execute(sql`
-    SELECT t.investor_id, i.name AS investor_name, i.rm_id,
-           t.folio_id, t.folio_number, t.amc_code, t.amc_name, t.scheme_code, t.scheme_name, t.scheme_category, t.type, t.direction,
-           t.units, t.nav, t.amount, t.order_date
-    FROM transactions t
-    JOIN investors i ON i.id = t.investor_id AND i.status = 'active' AND i.deleted_at IS NULL${rmScope}
-    WHERE t.status IN ('processed', 'successful') AND t.order_date IS NOT NULL
-    ORDER BY t.investor_id, t.order_date ASC, t.id ASC
+  const clientRes = await tx.execute(sql`
+    SELECT i.id, i.name, i.rm_id
+    FROM investors i
+    WHERE i.tenant_id = ${opts.tenantId}::uuid AND i.status = 'active' AND i.deleted_at IS NULL${rmScope}
+    ORDER BY i.id
   `);
+  const clients = clientRes.rows as Array<{ id: string; name: string; rm_id: string | null }>;
   const navRes = await tx.execute(sql`SELECT scheme_code, nav FROM scheme_nav WHERE scheme_code IS NOT NULL`);
   const navByScheme = new Map<string, number>();
   for (const r of navRes.rows as any[]) if (r.scheme_code != null && r.nav != null) navByScheme.set(String(r.scheme_code), Number(r.nav));
@@ -110,27 +112,25 @@ export async function scanTaxHarvest(
   const fyStartYear = currentFyStartYear();
   const nowStr = new Date().toISOString().slice(0, 10);
 
-  const byInv = new Map<string, { name: string; rmId: string | null; rows: TxRow[]; cat: Map<string, { category: string | null; name: string | null }> }>();
-  for (const r of res.rows as any[]) {
-    let grp = byInv.get(r.investor_id);
-    if (!grp) { grp = { name: r.investor_name, rmId: r.rm_id, rows: [], cat: new Map() }; byInv.set(r.investor_id, grp); }
-    grp.rows.push(r as TxRow);
-    const sk = r.scheme_code ?? r.scheme_name ?? "unknown";
-    if (!grp.cat.has(sk)) grp.cat.set(sk, { category: r.scheme_category, name: r.scheme_name });
-  }
-
   const gains: HarvestRow[] = [];
   const losses: LossRow[] = [];
 
-  for (const [investorId, g] of byInv) {
-    const { open, realizedLtcgThisFy } = fifoOpenLots(g.rows, fyStartYear);
+  /** One client's ledger, in date order → their rows in the two lists. */
+  const assess = (client: { id: string; name: string; rm_id: string | null }, rows: TxRow[]) => {
+    const investorId = client.id;
+    const cat = new Map<string, { category: string | null; name: string | null }>();
+    for (const r of rows as Array<TxRow & { scheme_category: string | null }>) {
+      const sk = r.scheme_code ?? r.scheme_name ?? "unknown";
+      if (!cat.has(sk)) cat.set(sk, { category: r.scheme_category, name: r.scheme_name });
+    }
+    const { open, realizedLtcgThisFy } = fifoOpenLots(rows, fyStartYear);
     const ltGainBy = new Map<string, { name: string | null; code: string | null; units: number; gain: number }>();
     const lossBy = new Map<string, { name: string | null; code: string | null; loss: number; term: "lt" | "st" }>();
     let ltGain = 0, ltLoss = 0, stLoss = 0;
 
     for (const lot of open) {
       const sk = lot.schemeCode ?? lot.schemeName ?? "unknown";
-      const meta = g.cat.get(sk);
+      const meta = cat.get(sk);
       if (!isEquityTaxed(meta?.category, meta?.name ?? lot.schemeName)) continue; // equity only
       const nav = lot.schemeCode != null ? navByScheme.get(String(lot.schemeCode)) : undefined;
       if (nav == null || !isFinite(nav)) continue; // unpriced — skip
@@ -154,7 +154,7 @@ export async function scanTaxHarvest(
       const remainingExemption = Math.max(0, LTCG_EXEMPTION - Math.max(0, realizedLtcgThisFy));
       const harvestable = Math.min(ltGain, remainingExemption);
       gains.push({
-        investorId, investorName: g.name, rmId: g.rmId,
+        investorId, investorName: client.name, rmId: client.rm_id,
         longTermGain: ltGain,
         realizedLtcgThisFy: Math.max(0, realizedLtcgThisFy),
         remainingExemption,
@@ -165,10 +165,35 @@ export async function scanTaxHarvest(
     }
     if (ltLoss + stLoss > 0.5) {
       losses.push({
-        investorId, investorName: g.name, rmId: g.rmId,
+        investorId, investorName: client.name, rmId: client.rm_id,
         ltLoss, stLoss, totalLoss: ltLoss + stLoss,
         holdings: [...lossBy.values()].map((e) => ({ schemeName: e.name, schemeCode: e.code, loss: e.loss, term: e.term })).sort((a, b) => b.loss - a.loss),
       });
+    }
+  };
+
+  for (let from = 0; from < clients.length; from += HARVEST_BATCH) {
+    const batch = clients.slice(from, from + HARVEST_BATCH);
+    // Ordered so we can FIFO per (investor, scheme). Redeemed lots fall out of
+    // FIFO automatically.
+    const res = await tx.execute(sql`
+      SELECT t.investor_id, t.folio_id, t.folio_number, t.amc_code, t.amc_name, t.scheme_code, t.scheme_name, t.scheme_category,
+             t.type, t.direction, t.units, t.nav, t.amount, t.order_date
+      FROM transactions t
+      WHERE t.tenant_id = ${opts.tenantId}::uuid
+        AND t.investor_id = ANY(ARRAY[${sql.join(batch.map((c) => sql`${c.id}`), sql`, `)}]::uuid[])
+        AND t.status IN ('processed', 'successful') AND t.order_date IS NOT NULL
+      ORDER BY t.investor_id, t.order_date ASC, t.id ASC
+    `);
+    const byInv = new Map<string, TxRow[]>();
+    for (const r of res.rows as any[]) {
+      const rows = byInv.get(r.investor_id);
+      if (rows) rows.push(r as TxRow);
+      else byInv.set(r.investor_id, [r as TxRow]);
+    }
+    for (const client of batch) {
+      const rows = byInv.get(client.id);
+      if (rows) assess(client, rows);
     }
   }
 
