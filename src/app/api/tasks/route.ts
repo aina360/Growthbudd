@@ -19,6 +19,7 @@ import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { REQUEST_TYPE_BY_KEY } from "@/lib/tasks/request-types";
 import { investorScopeSql } from "@/lib/investors/access";
+import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
@@ -157,6 +158,7 @@ const Body = z.object({
             newDetails: z.string().max(500).optional(),
             /** A SIP registration's start date (flag sipStartDate). */
             startDate: z.string().date().optional(),
+            preferredBank: z.string().trim().max(PREFERRED_BANK_MAX).optional(),
           }),
         )
         .max(50)

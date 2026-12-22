@@ -9,7 +9,7 @@ type Issue = { path?: Array<string | number>; message?: string };
 const FIELD: Record<string, string> = {
   clientName: "Client", businessDate: "Business date", schemeName: "Scheme", amount: "Amount",
   frequency: "Frequency", sipDate: "SIP date", sipStartDate: "SIP start date", sipReminderDate: "SIP reminder date", txnType: "Type", assetClass: "Asset class",
-  folioNo: "Folio no.", notes: "Notes", platform: "Platform", status: "Status",
+  folioNo: "Folio no.", preferredBank: "Preferred bank", notes: "Notes", platform: "Platform", status: "Status",
 };
 
 export function failureReason(j: { error?: string; issues?: Issue[] } | null | undefined): string {

@@ -157,6 +157,7 @@ function LinesSummary({
   const hasUnits = has((l) => l.units ?? (l.allUnits || null));
   const hasDay = has((l) => l.sipDay || l.frequency);
   const hasStart = has((l) => l.startDate);
+  const hasBank = has((l) => l.preferredBank);
   const hasFolio = has((l) => l.folio);
   const hasMode = has((l) => l.mode);
   const hasOldNew = has((l) => l.oldDetails || l.newDetails);
@@ -195,6 +196,7 @@ function LinesSummary({
               {hasUnits && <th className="py-1 pr-3 text-right font-medium">Units</th>}
               {hasDay && <th className="py-1 pr-3 text-left font-medium">Day · frequency</th>}
               {hasStart && <th className="py-1 pr-3 text-left font-medium">SIP Start Date</th>}
+              {hasBank && <th className="py-1 pr-3 text-left font-medium">Preferred bank</th>}
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
               {hasMode && <th className="py-1 pr-3 text-left font-medium">Mode</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
@@ -224,6 +226,7 @@ function LinesSummary({
                   </td>
                 )}
                 {hasStart && <td className="whitespace-nowrap py-1.5 pr-3">{l.startDate ? formatDate(l.startDate) : "—"}</td>}
+                {hasBank && <td className="py-1.5 pr-3">{l.preferredBank ?? "—"}</td>}
                 {hasFolio && <td className="py-1.5 pr-3">{l.folio ?? "—"}</td>}
                 {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l) : "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.oldDetails ?? "—"}</td>}

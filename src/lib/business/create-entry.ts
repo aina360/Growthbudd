@@ -18,6 +18,7 @@ import { recordAudit } from "@/lib/audit";
 import { refreshActiveSipAmount } from "@/lib/metrics/sip";
 import { schemeMatches } from "@/lib/proposals/execution";
 import { computeTotals, normalizeLine, type EntryInputT } from "./entry-input";
+import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { syncJourneyWithEntry } from "./journey";
 
 /** A business line's frequency as a SIP frequency. Every real SIP frequency
@@ -101,6 +102,7 @@ export async function insertBusinessEntry(
       fromSchemeName: l.fromSchemeName ?? null,
       fromAssetClass: l.fromAssetClass ?? null,
       folioNo: l.folioNo ?? null,
+      preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
       notes: l.notes ?? null,
       sortOrder: i,
     })) as any,

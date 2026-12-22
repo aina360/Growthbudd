@@ -18,9 +18,11 @@
  * read-only SELECTs without writing anything (powers the upload Preview).
  */
 
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { investors, folios as foliosTable } from "@/db/schema";
-import type { RtaFolioRecord } from "./types";
+import type { RtaBank, RtaFolioRecord } from "./types";
+import { mergeBanks } from "./bank-merge";
+import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { resolveSchemeIdentity } from "./resolve-scheme";
 import { ownersOfFolios, releaseFormerOwners } from "./former-owners";
 import { fillCityStateFromPincode } from "@/lib/pincode/fill";
@@ -106,6 +108,8 @@ export async function importRtaFolios(
   `)).rows[0] as { f?: Record<string, unknown> | null } | undefined)?.f ?? {};
   const dated = flags[STATEMENT_ROLL_FLAG] === true;
   const nameInKey = flags.rtaNameInKey === true;
+  // A firm that picks a bank per transaction keeps every one (bank-merge.ts).
+  const keepBanks = flags[PREFERRED_BANK_FLAG] === true && kind !== "holdings";
   for (const r of records) for (const s of r.schemes) {
     if (dated && s.balanceAsOf && s.units != null) s.snapshotDate = s.balanceAsOf;
     delete s.balanceAsOf;
@@ -174,6 +178,8 @@ export async function importRtaFolios(
     isMinor: boolean;
     nominees: RtaFolioRecord["nominees"];
     bank: RtaFolioRecord["bank"];
+    /** The bank of every folio row, repeats and blanks included. */
+    banks: RtaBank[];
   };
   const clientByKey = new Map<string, ClientEntry>();
   const recordKeys: (string | null)[] = []; // client key per record, by index
@@ -190,7 +196,7 @@ export async function importRtaFolios(
       continue;
     }
     if (noPan) noPanKeys.add(key);
-    if (!clientByKey.has(key)) clientByKey.set(key, { inv: { ...r.investor }, isMinor, nominees: r.nominees, bank: r.bank });
+    if (!clientByKey.has(key)) clientByKey.set(key, { inv: { ...r.investor }, isMinor, nominees: r.nominees, bank: r.bank, banks: [] });
     else {
       // A client's folios are separate records and the FIRST one decided the KYC status, so a client
       // whose first folio row carried no flag (another AMC, a blank cell) was imported "pending" although
@@ -199,6 +205,7 @@ export async function importRtaFolios(
       if (r.investor.kycVerified && !have.kycVerified) have.kycVerified = true;
       if (!have.ckycNumber && r.investor.ckycNumber) have.ckycNumber = r.investor.ckycNumber;
     }
+    clientByKey.get(key)!.banks.push(r.bank ?? {});
     if (isMinor && guardianPan) {
       minorGuardianPan.set(key, guardianPan);
       if (r.investor.guardianName && !guardianNames.get(guardianPan)) guardianNames.set(guardianPan, r.investor.guardianName);
@@ -213,6 +220,7 @@ export async function importRtaFolios(
         isMinor: false,
         nominees: [],
         bank: {},
+        banks: [],
       });
     }
   }
@@ -407,10 +415,31 @@ export async function importRtaFolios(
   };
   const investorSet = kind === "holdings" ? holdingsInvestorSet : masterInvestorSet;
 
+  // The banks already on each profile the upsert below will update (its own
+  // conflict target), so they are kept beside the file's.
+  const onRecord = new Map<string, RtaBank[]>();
+  if (keepBanks) {
+    for (const part of chunk(panKeys.filter((k) => clientByKey.get(k)!.banks.some((b) => b.bankName)), 1000)) {
+      if (!part.length) continue;
+      const rows = await tx
+        .select({ pan: investors.pan, accounts: investors.bankAccounts, bankName: investors.bankName, accountMasked: investors.bankAccountNumberMasked, ifsc: investors.bankIfsc })
+        .from(investors)
+        .where(and(eq(investors.tenantId, tenantId), eq(investors.dedupPan, true), inArray(investors.pan, part)));
+      for (const r of rows) {
+        const listed = Array.isArray(r.accounts) ? r.accounts : [];
+        const single = r.bankName ? [{ bankName: r.bankName, accountMasked: r.accountMasked ?? undefined, ifsc: r.ifsc ?? undefined }] : [];
+        onRecord.set(r.pan!, listed.length ? listed : single);
+      }
+    }
+  }
+
   const buildInvValues = (key: string) => {
     const entry = clientByKey.get(key)!;
     const inv = entry.inv;
     const firstNominee = entry.nominees[0];
+    // With no bank in the file the list stays empty, which leaves the profile's alone.
+    const all = keepBanks && entry.banks.some((b) => b.bankName) ? mergeBanks(entry.banks, onRecord.get(key) ?? []) : null;
+    const main = all ? all[0] : entry.bank;
     return {
       tenantId,
       pan: key, // real PAN for adults; synthetic "MINOR:" id for minors
@@ -431,12 +460,10 @@ export async function importRtaFolios(
       nomineeRelation: firstNominee?.relation ?? null,
       nomineeDob: firstNominee?.dob ?? null,
       nominees: entry.nominees.map((n) => ({ name: n.name, relation: n.relation, dob: n.dob ?? undefined, sharePct: n.sharePct })),
-      bankName: entry.bank.bankName ?? null,
-      bankAccountNumberMasked: entry.bank.accountMasked ?? null,
-      bankIfsc: entry.bank.ifsc ?? null,
-      bankAccounts: entry.bank.bankName
-        ? [{ bankName: entry.bank.bankName, accountMasked: entry.bank.accountMasked, ifsc: entry.bank.ifsc, accountType: entry.bank.accountType }]
-        : [],
+      bankName: main.bankName ?? null,
+      bankAccountNumberMasked: main.accountMasked ?? null,
+      bankIfsc: main.ifsc ?? null,
+      bankAccounts: (all ?? (entry.bank.bankName ? [entry.bank] : [])).map((b) => ({ bankName: b.bankName ?? "", accountMasked: b.accountMasked, ifsc: b.ifsc, accountType: b.accountType })),
       rmId: opts.assignRmId ?? null,
     };
   };

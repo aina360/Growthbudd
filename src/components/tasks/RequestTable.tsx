@@ -18,6 +18,8 @@ import { ThemeSelect } from "@/components/ui/ThemeSelect";
 import { Select } from "@/components/ui/Select";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { HeldSchemeCell, useHeldSchemes } from "@/components/tasks/HeldSchemeCell";
+import { useBankChoices } from "@/components/investors/useBankChoices";
+import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { clearedHeld, heldColumnOf, heldKindOf } from "@/lib/tasks/held-schemes";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
@@ -46,6 +48,8 @@ export type LineValues = {
   sipDay: string;
   /** A SIP registration's start date, YYYY-MM-DD (flag sipStartDate). */
   startDate: string;
+  /** The bank to use, as a label (flag preferredBankChoice). */
+  preferredBank: string;
   frequency: string;
   mode: "" | LineMode;
   oldDetails: string;
@@ -73,6 +77,7 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   folio: "",
   sipDay: "",
   startDate: "",
+  preferredBank: "",
   frequency: "monthly",
   mode: "",
   oldDetails: "",
@@ -104,6 +109,7 @@ export function RequestTable({
   redemptionRoute = false,
   more = false,
   sipStartDate = false,
+  bankChoice = false,
   ownList = false,
 }: {
   /** The firm's moreServiceTypes flag. */
@@ -118,6 +124,8 @@ export function RequestTable({
   redemptionRoute?: boolean;
   /** The firm's `sipStartDate` flag: a SIP registration row asks its start date. */
   sipStartDate?: boolean;
+  /** The firm's `preferredBankChoice` flag: pick which of the member's banks to use. */
+  bankChoice?: boolean;
   /** The firm's `ownServiceList` flag: its own non-financial list, searchable. */
   ownList?: boolean;
 }) {
@@ -129,6 +137,11 @@ export function RequestTable({
   const searchable = ownList && category === "non_financial";
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
+
+  // The banks of each member a row asks one for; offered only when there is a choice.
+  const banks = useBankChoices(bankChoice ? lines.filter((l) => requestAsksBank(l.requestKey)).map((l) => l.investorId || defaultMember) : []);
+  const banksOf = (l: LineValues) => banks[l.investorId || defaultMember] ?? [];
+  const offersBank = (l: LineValues) => bankChoice && requestAsksBank(l.requestKey) && banksOf(l).length > 1;
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
@@ -142,6 +155,7 @@ export function RequestTable({
     folio: used.has("folio"),
     mode: used.has("mode"),
     startDate: sipStartDate && picked.some((r) => asksStartDate(r.key)),
+    bank: lines.some(offersBank),
   };
   /** One request's own label when every row using the column agrees, else the general one. */
   const head = (c: LineColumn, general: string) => {
@@ -151,10 +165,10 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0);
   /** Columns left of Amount, and right of it, for the total row. */
   const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
-  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0);
+  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0);
 
   /** A new request keeps the row's member and drops what the request does not use. */
   const changeRequest = (i: number, key: string) => {
@@ -167,6 +181,7 @@ export function RequestTable({
       requestKey: key,
       ...(asksInsuranceType(key) ? {} : { insuranceType: "" }),
       ...(asksStartDate(key) ? {} : { startDate: "" }),
+      ...(requestAsksBank(key) ? {} : { preferredBank: "" }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
@@ -215,6 +230,7 @@ export function RequestTable({
               {show.day && <th className="w-44 px-2 py-2 font-medium">{dayHead}</th>}
               {show.startDate && <th className="w-36 px-2 py-2 font-medium">SIP Start Date</th>}
               {show.folio && <th className="w-32 px-2 py-2 font-medium">{head("folio", category === "insurance" ? "Policy no." : "Folio")}</th>}
+              {show.bank && <th className="w-56 px-2 py-2 font-medium">Preferred bank</th>}
               {show.mode && <th className="w-32 px-2 py-2 font-medium">{head("mode", "Mode")}</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
@@ -233,8 +249,8 @@ export function RequestTable({
                     <td className="px-2 py-1.5">
                       <ThemeSelect
                         value={l.investorId || defaultMember}
-                        // Another member holds other schemes.
-                        onChange={(v) => setLine(i, { investorId: v, ...(v !== (l.investorId || defaultMember) ? clearedHeld(l.requestKey) : {}) })}
+                        // Another member holds other schemes and banks.
+                        onChange={(v) => setLine(i, { investorId: v, ...(v !== (l.investorId || defaultMember) ? { ...clearedHeld(l.requestKey), preferredBank: "" } : {}) })}
                         className={CELL}
                         aria-label={`Row ${i + 1} member`}
                       >
@@ -398,6 +414,20 @@ export function RequestTable({
                         aria-label={`Row ${i + 1} ${lineColumnLabel("folio", req)}`}
                         className={`input-base ${CELL}`}
                       />
+                    ) : (
+                      NA
+                    )}
+                  </td>}
+                  {show.bank && <td className="px-2 py-1.5">
+                    {offersBank(l) ? (
+                      <ThemeSelect value={l.preferredBank} onChange={(v) => setLine(i, { preferredBank: v })} className={CELL} aria-label={`Row ${i + 1} preferred bank`}>
+                        <option value="">Choose bank…</option>
+                        {banksOf(l).map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </ThemeSelect>
                     ) : (
                       NA
                     )}

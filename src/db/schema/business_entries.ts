@@ -121,6 +121,8 @@ export const businessEntryLines = pgTable(
     fromAssetClass: text("from_asset_class", { enum: ASSET_CLASSES }),
 
     folioNo: text("folio_no"),
+    /** The bank to use, as a short label (firm flag preferredBankChoice; lib/investors/bank-choice). */
+    preferredBank: text("preferred_bank"),
     notes: text("notes"),
     sortOrder: integer("sort_order").notNull().default(0),
 

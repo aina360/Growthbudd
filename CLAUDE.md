@@ -2498,6 +2498,19 @@ Akshar Invest. Firm switch `sipEntryDates` (group Business; on for ARN-110756 by
   SIP date (the ECS day) in the SIP book. Wire it to a reminder only when the firm says what should happen on that date.
 - Both dates are SIP lines only (a line of another type stores neither) and blank is none. Never a tenant id.
 
+## Preferred bank on Additional purchase, Redemption and SIP — a per-firm switch (2026-12-22)
+
+Shah Financial Services. Firm switch `preferredBankChoice` (group Business; on for ARN-173086 by migration 0396, which also adds
+`business_entry_lines.preferred_bank`). A client with MORE THAN ONE bank on their profile (`investors.bank_accounts`) gets a "Preferred
+bank" box on the New task row (`meta.request.lines[].preferredBank`) and the Business Entry line of an Additional purchase, Redemption or
+SIP; a task's choice carries into the entry it books. Rules in `lib/investors/bank-choice.ts` (pure): what is stored is a label — bank,
+last four of the account, IFSC — never an account number. The list comes from `GET /api/investors/[id]/bank-accounts` (same access as the
+client; empty when the licence hides bank details). Optional; web only.
+**The registrar master import keeps every bank for such a firm** (`lib/rta/bank-merge.ts`; other firms' import still replaces the list with
+the one bank in the file): the bank of every folio row of the client, then each one already on the profile, one entry per account (last four
++ IFSC bank code or name). The file's first stays the main bank. Nothing is dropped, so a closed account is removed by hand on the profile
+(the next file that still carries it brings it back). A client with no PAN gets no registrar bank, as before.
+
 ## Business Entry — Folio and Units on each scheme row (2026-12-21)
 
 The form no longer has a header **Folio no.**: each scheme row carries its own (`business_entry_lines.folio_no`, which existed). An entry saved before 

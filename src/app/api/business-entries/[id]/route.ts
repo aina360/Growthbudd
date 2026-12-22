@@ -23,6 +23,7 @@ import { assertProductType } from "@/lib/business/dropdowns-server";
 import { LineInput, normalizeLine, computeTotals } from "@/lib/business/entry-input";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { onEntryCounted } from "@/lib/business/create-entry";
+import { txnAsksBank } from "@/lib/investors/bank-choice";
 
 export const dynamic = "force-dynamic";
 
@@ -150,6 +151,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             fromSchemeName: l.fromSchemeName ?? null,
             fromAssetClass: l.fromAssetClass ?? null,
             folioNo: l.folioNo ?? null,
+            preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
             notes: l.notes ?? null,
             sortOrder: i,
           })) as any

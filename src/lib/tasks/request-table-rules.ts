@@ -34,7 +34,7 @@ export const asksStartDate = (requestKey: string) => requestKey === "sip_registr
 /** A row as the web form stores it: request-lines' row, plus the insurance type
  *  (a policy type), a change's old and new details, and a SIP's start date
  *  (YYYY-MM-DD). */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string };
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string };
 
 /** The dropdown: the policy form's own types, Life then General. */
 export const INSURANCE_TYPE_GROUPS: Array<{ label: string; options: Array<[string, string]> }> = [

@@ -153,6 +153,7 @@ export async function bookBusinessFromLines(
           fromSchemeCode: r.fromSchemeCode ?? null,
           fromSchemeName: r.fromSchemeName ?? null,
           folioNo: r.folio ?? null,
+          preferredBank: (r as TableLine).preferredBank ?? null,
           notes: r.note ?? null,
         };
       }),

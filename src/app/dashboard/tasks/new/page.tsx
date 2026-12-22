@@ -39,6 +39,7 @@ import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
 import { SIP_START_DATE_FLAG, asksInsuranceType, asksOldNewDetails, asksStartDate, redemptionRouteProblem, type TableLine } from "@/lib/tasks/request-table-rules";
+import { PREFERRED_BANK_FLAG, requestAsksBank } from "@/lib/investors/bank-choice";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
@@ -126,6 +127,8 @@ export default function NewTaskPage() {
   const [redemptionRoute, setRedemptionRoute] = useState(false);
   /** The firm's `sipStartDate` flag: a SIP registration row asks its start date. */
   const [sipStartDate, setSipStartDate] = useState(false);
+  /** The firm's `preferredBankChoice` flag: pick the bank on a purchase, redemption or SIP row. */
+  const [bankChoice, setBankChoice] = useState(false);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
   const [ownList, setOwnList] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
@@ -154,6 +157,7 @@ export default function NewTaskPage() {
         setMyId(j?.user?.id ?? "");
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
         setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
+        setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
@@ -333,7 +337,7 @@ export default function NewTaskPage() {
         if (ids.has(l.investorId)) return l;
         // Another client's scheme and folio do not carry over to this one.
         const theirs = l.investorId ? clearedHeld(l.requestKey) : {};
-        return { ...l, investorId: id, ...theirs };
+        return { ...l, investorId: id, ...theirs, preferredBank: "" };
       }),
     );
   }
@@ -401,6 +405,7 @@ export default function NewTaskPage() {
         ...(cols.has("sipDay") && l.sipDay ? { sipDay: l.sipDay } : {}),
         ...(cols.has("frequency") && l.frequency ? { frequency: l.frequency } : {}),
         ...(sipStartDate && asksStartDate(l.requestKey) && l.startDate ? { startDate: l.startDate } : {}),
+        ...(bankChoice && requestAsksBank(l.requestKey) && l.preferredBank ? { preferredBank: l.preferredBank } : {}),
         ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
         ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
         ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
@@ -691,6 +696,7 @@ export default function NewTaskPage() {
               redemptionRoute={redemptionRoute}
               more={moreServices}
               sipStartDate={sipStartDate}
+              bankChoice={bankChoice}
               ownList={ownList}
             />
           )}

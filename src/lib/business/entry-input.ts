@@ -11,6 +11,7 @@ import {
   ASSET_CLASSES,
 } from "@/db/schema/business_entries";
 import { classifyAssetClass, type AssetClass } from "./asset-class";
+import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 
 /** A typed SIP day is read the way a person means it: " 04 " is 4, a blank is none. Anything else is left for the rule to refuse. */
 export function cleanSipDay(v: unknown): unknown {
@@ -48,6 +49,8 @@ export const LineInput = z.object({
   fromSchemeName: z.string().max(250).nullish(),
   fromAssetClass: z.enum(ASSET_CLASSES).nullish(),
   folioNo: z.string().max(60).nullish(),
+  /** The bank to use (firm flag preferredBankChoice). Kept on Additional purchase, Redemption and SIP lines. */
+  preferredBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
   notes: z.string().max(500).nullish(),
 });
 export type LineInputT = z.infer<typeof LineInput>;
