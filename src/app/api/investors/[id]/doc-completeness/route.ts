@@ -16,6 +16,8 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { complianceDocuments, investors } from "@/db/schema";
 import { computeCompleteness } from "@/lib/onboarding/doc-completeness";
 import { CLIENT_TYPE_LABELS, type ClientType } from "@/lib/onboarding/doc-checklists";
+import { BANK_PROOF_FLAG } from "@/lib/onboarding/doc-rules";
+import { loadTenantLicense } from "@/lib/auth/license";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     await assertInvestorAccess(session, (await params).id);
     requireCap(session.roles, "document.view", session.permissions);
     const override = (new URL(req.url).searchParams.get("clientType") ?? "").toLowerCase();
+    // The firm's own rules on the checklist (read before the transaction opens).
+    const bankProofOneDoc = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[BANK_PROOF_FLAG] === true;
 
     const out = await withTenant(session.tenantId, async (tx) => {
       const [inv] = await tx
@@ -60,7 +64,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
       return computeCompleteness(
         docs.map((d) => ({ id: d.id, name: d.name, description: d.description, tags: (d.tags as string[]) ?? [] })),
-        clientType
+        clientType,
+        { bankProofOneDoc },
       );
     });
 
