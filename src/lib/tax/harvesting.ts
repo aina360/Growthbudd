@@ -17,6 +17,11 @@
  * tracking, and "long-term" is judged from the first purchase date of each
  * holding. The MFD confirms exact figures from the CAS before acting.
  *
+ * A ledger row carries the REGISTRAR's scheme code ("HGFGPG", "101EQGP"), which
+ * the AMFI NAV list does not know. So a row the code cannot price is priced from
+ * its scheme name, exactly as AUM is (priceByName). Priced on the code alone,
+ * the report found no gains or losses for a book imported from RTA files.
+ *
  * The ledger is read a few hundred clients at a time — pass the tx from
  * withTenant. One sweep of the whole firm's ledger can pass the 30-second
  * statement limit on a large book, which took the report page down.
@@ -25,6 +30,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { fifoOpenLots, currentFyStartYear, type TxRow } from "@/lib/tax/realized-gains";
+import { priceByName } from "@/lib/finance/valuation";
 
 /** Whole days between two YYYY-MM-DD dates. */
 function holdingDays(buy: string, sell: string): number {
@@ -105,9 +111,14 @@ export async function scanTaxHarvest(
     ORDER BY i.id
   `);
   const clients = clientRes.rows as Array<{ id: string; name: string; rm_id: string | null }>;
-  const navRes = await tx.execute(sql`SELECT scheme_code, nav FROM scheme_nav WHERE scheme_code IS NOT NULL`);
+  const navRes = await tx.execute(sql`SELECT scheme_code, nav, scheme_category FROM scheme_nav WHERE scheme_code IS NOT NULL`);
   const navByScheme = new Map<string, number>();
-  for (const r of navRes.rows as any[]) if (r.scheme_code != null && r.nav != null) navByScheme.set(String(r.scheme_code), Number(r.nav));
+  const amfiCategory = new Map<string, string>();
+  for (const r of navRes.rows as any[]) {
+    if (r.scheme_code == null) continue;
+    if (r.nav != null) navByScheme.set(String(r.scheme_code), Number(r.nav));
+    if (r.scheme_category) amfiCategory.set(String(r.scheme_code), String(r.scheme_category));
+  }
 
   const fyStartYear = currentFyStartYear();
   const nowStr = new Date().toISOString().slice(0, 10);
@@ -115,13 +126,24 @@ export async function scanTaxHarvest(
   const gains: HarvestRow[] = [];
   const losses: LossRow[] = [];
 
+  /** A ledger row once priced: today's NAV and the AMFI scheme it was read from. */
+  type Priced = TxRow & { scheme_category: string | null; latest_nav: number | null; amfi_code: string | null };
+  /** A lot (or row) names its scheme by AMC + code + name; the shorter key covers
+   *  rows of one scheme that spell the name differently. */
+  const schemeKeys = (amc: string | null | undefined, code: string | null | undefined, name: string | null | undefined) => [
+    JSON.stringify([amc ?? "", code ?? "", name ?? ""]),
+    JSON.stringify([amc ?? "", code || name || ""]),
+  ];
+
   /** One client's ledger, in date order → their rows in the two lists. */
   const assess = (client: { id: string; name: string; rm_id: string | null }, rows: TxRow[]) => {
     const investorId = client.id;
-    const cat = new Map<string, { category: string | null; name: string | null }>();
-    for (const r of rows as Array<TxRow & { scheme_category: string | null }>) {
-      const sk = r.scheme_code ?? r.scheme_name ?? "unknown";
-      if (!cat.has(sk)) cat.set(sk, { category: r.scheme_category, name: r.scheme_name });
+    const priced = new Map<string, { nav: number; category: string }>();
+    for (const r of rows as Priced[]) {
+      const nav = Number(r.latest_nav);
+      if (!(nav > 0)) continue;
+      const category = `${r.scheme_category ?? ""} ${amfiCategory.get(String(r.amfi_code ?? r.scheme_code)) ?? ""}`;
+      for (const key of schemeKeys(r.amc_code, r.scheme_code, r.scheme_name)) if (!priced.has(key)) priced.set(key, { nav, category });
     }
     const { open, realizedLtcgThisFy } = fifoOpenLots(rows, fyStartYear);
     const ltGainBy = new Map<string, { name: string | null; code: string | null; units: number; gain: number }>();
@@ -130,10 +152,11 @@ export async function scanTaxHarvest(
 
     for (const lot of open) {
       const sk = lot.schemeCode ?? lot.schemeName ?? "unknown";
-      const meta = cat.get(sk);
-      if (!isEquityTaxed(meta?.category, meta?.name ?? lot.schemeName)) continue; // equity only
-      const nav = lot.schemeCode != null ? navByScheme.get(String(lot.schemeCode)) : undefined;
-      if (nav == null || !isFinite(nav)) continue; // unpriced — skip
+      const [exact, loose] = schemeKeys(lot.amcCode, lot.schemeCode, lot.schemeName);
+      const price = priced.get(exact) ?? priced.get(loose);
+      if (!price) continue; // unpriced — skip
+      if (!isEquityTaxed(price.category, lot.schemeName)) continue; // equity only
+      const nav = price.nav;
       const gain = (nav - lot.nav) * lot.units;
       const isLt = holdingDays(lot.date, nowStr) > 365;
       if (gain > 0) {
@@ -185,8 +208,14 @@ export async function scanTaxHarvest(
         AND t.status IN ('processed', 'successful') AND t.order_date IS NOT NULL
       ORDER BY t.investor_id, t.order_date ASC, t.id ASC
     `);
+    const ledger = (res.rows as any[]).map((r) => ({
+      ...r,
+      latest_nav: (r.scheme_code != null ? navByScheme.get(String(r.scheme_code)) : undefined) ?? null,
+      amfi_code: null,
+    }));
+    await priceByName(tx, ledger as never, [], [opts.tenantId]);
     const byInv = new Map<string, TxRow[]>();
-    for (const r of res.rows as any[]) {
+    for (const r of ledger) {
       const rows = byInv.get(r.investor_id);
       if (rows) rows.push(r as TxRow);
       else byInv.set(r.investor_id, [r as TxRow]);

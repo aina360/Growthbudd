@@ -289,7 +289,7 @@ async function firmCodeNames(tx: Tx, tenantId: string): Promise<Map<string, stri
   codeNameCache.set(tenantId, { at: Date.now(), names });
   return names;
 }
-async function priceByName(tx: Tx, transactions: ValuationTransaction[], snapshots: ValuationSnapshot[], tenantIds: string[] = []) {
+export async function priceByName(tx: Tx, transactions: ValuationTransaction[], snapshots: ValuationSnapshot[], tenantIds: string[] = []) {
   const needT = transactions.filter((r) => positive(r.latest_nav) == null && r.scheme_name);
   const needS = snapshots.filter((r) => positive(r.latest_nav) == null && r.scheme?.schemeName);
   if (!needT.length && !needS.length) return;
