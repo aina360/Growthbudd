@@ -25,6 +25,7 @@ import { startRtaInboxPollerWorker } from "./rta-inbox-poller";
 import { startZohoSyncWorker } from "./zoho-sync";
 import { startZohoAttachmentsWorker } from "./zoho-attachments";
 import { startZohoPullWorker } from "./zoho-pull";
+import { startZohoLoadWorker } from "./zoho-load";
 import { startRtaImportWorker, enqueueRerunsForAllFirms, enqueueRescansForAllFirms, enqueueSipReapplyForAllFirms } from "./rta-import-worker";
 import { startDailyBriefingWorker } from "./daily-briefing";
 import { startDailyTaskReportWorker } from "./daily-task-report";
@@ -143,6 +144,7 @@ if (groups.includes("mail")) {
 if (groups.includes("zoho")) stops.push(startZohoSyncWorker());
 if (groups.includes("zoho")) stops.push(startZohoAttachmentsWorker());
 if (groups.includes("zoho")) stops.push(startZohoPullWorker());
+if (groups.includes("zoho")) stops.push(startZohoLoadWorker());
 /**
  * RTA files that imported only partly — rows waiting on a folio master, or a
  * worker that died mid-file — are re-run every night (and after each master
