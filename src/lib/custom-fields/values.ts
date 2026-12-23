@@ -51,6 +51,20 @@ export function sanitizeCustomFields(defs: CustomFieldDefRow[], values: Record<s
   return clean;
 }
 
+/** Save only `keys`: each takes its value in `sent` (absent = cleared), the rest stay. */
+export function patchCustomFields(
+  existing: Record<string, unknown> | null | undefined,
+  sent: Record<string, unknown>,
+  keys: string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(existing ?? {}) };
+  for (const k of keys) {
+    if (sent[k] !== undefined) out[k] = sent[k];
+    else delete out[k];
+  }
+  return out;
+}
+
 /** Load a firm's custom-field definitions for an entity (inside an open tx). */
 export async function loadCustomFieldDefs(tx: Tx, tenantId: string, entity: "lead" | "investor"): Promise<CustomFieldDefRow[]> {
   const rows = await tx

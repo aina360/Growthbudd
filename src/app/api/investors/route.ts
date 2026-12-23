@@ -34,6 +34,7 @@ import { computeNextReview } from "@/lib/investors/review-cadence";
 import { applyFamilySharedDetails, ensureFamilyReviewFrequency } from "@/lib/families/shared-details";
 import { familyAddressEnabled } from "@/lib/families/address-server";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
+import { groupCodeFamilyEnabled, mapClientByGroupCode } from "@/lib/families/group-code";
 import { applyRiskCategory, RISK_CATEGORIES } from "@/lib/risk-profile/apply";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { investors, eventsOutbox } from "@/db/schema";
@@ -278,7 +279,8 @@ export async function POST(req: NextRequest) {
 
     const id = uuid();
     const clientMeta = clientMetaFromHeaders(req.headers);
-    const ownFamilyDetails = body.familyId ? await familyAddressEnabled(session) : false;
+    const groupCodes = !body.familyId && !!body.customFields && (await groupCodeFamilyEnabled(session));
+    const ownFamilyDetails = body.familyId || groupCodes ? await familyAddressEnabled(session) : false;
     await withTenant(session.tenantId, async (tx) => {
       // Sanitize firm custom fields against their definitions before storing.
       const cfDefs = await loadCustomFieldDefs(tx, session.tenantId, "investor");
@@ -435,6 +437,17 @@ export async function POST(req: NextRequest) {
           tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: adopted ? undefined : [id],
           actorUserId: session.userId, reason: "mapped_to_family", clientMeta,
         });
+      }
+
+      // A Group Code entered on the form: the new client joins that family.
+      if (groupCodes) {
+        const def = cfDefs.find((d) => d.type === "family" && typeof customFields[d.key] === "string");
+        if (def) {
+          await mapClientByGroupCode(tx, session, {
+            investorId: id, value: customFields[def.key] as string, clientMeta, ownFamilyDetails,
+            keepRm: !canAssignAnyRm || !!body.rmId,
+          });
+        }
       }
 
       // A client entered with a date of demise starts Inactive.

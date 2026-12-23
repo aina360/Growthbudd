@@ -66,6 +66,9 @@ import { RiskProfilePdfButtons } from "@/components/risk-profile/RiskProfileName
 import { SendRiskProfileLinkButton } from "@/components/risk-profile/SendRiskProfileLinkButton";
 import { UploadRiskProfileButton } from "@/components/risk-profile/UploadRiskProfileButton";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { GroupCodeField } from "@/components/investors/GroupCodeField";
+import { GROUP_CODE_FAMILY_FLAG } from "@/lib/families/group-code";
+import { loadGroupCodeDetails } from "@/lib/families/group-code-view";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { ClientTimelineButton } from "@/components/investors/ClientTimelineButton";
 import { InvestorBlueprintStageBar } from "@/components/investors/InvestorBlueprintStageBar";
@@ -559,6 +562,10 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   }));
   // Custom fields the firm ticked "Show in Header" (Settings → Custom fields), drawn beside the PAN.
   const headerFields = await withTenant(session.tenantId, (tx) => loadClientHeaderFields(tx, session.tenantId, inv.customFields ?? null));
+  // Group Code (firm switch): the Family (lookup) field and the family's head, at the top of Identity.
+  const groupCode = license.featureFlags?.[GROUP_CODE_FAMILY_FLAG] === true
+    ? await withTenant(session.tenantId, (tx) => loadGroupCodeDetails(tx, session.tenantId, inv.familyId ?? null))
+    : null;
   const isRiskProfileMissing = !inv.riskProfile;
   const isRiskProfileExpired = riskProfileLapsed(inv);
 
@@ -1203,6 +1210,16 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         </div>
 
         <Group title="Identity">
+          {groupCode?.fields.map((f) => (
+            <GroupCodeField
+              key={f.key}
+              investorId={inv.id}
+              fieldKey={f.key}
+              label={f.label}
+              value={String((inv.customFields as Record<string, unknown> | null)?.[f.key] ?? "")}
+            />
+          ))}
+          {!!groupCode?.fields.length && <KV label="Family head" value={groupCode.headName ?? "—"} />}
           {showPan && <KV label="PAN" node={inv.pan ? <PanReveal pan={inv.pan} /> : null} />}
           <KV label={typeKind === "huf" ? "HUF name" : typeKind === "entity" ? "Entity name" : typeKind === "minor" ? "Minor's name" : "Name"} value={inv.name} edit={{ id: inv.id, field: "name", value: inv.name ?? "" }} />
           <KV label="Name as per PAN" value={inv.nameAsPerPan ?? "—"} edit={{ id: inv.id, field: "nameAsPerPan", value: inv.nameAsPerPan ?? "", nullable: true }} />
@@ -1471,7 +1488,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       {/* MFD-defined custom fields (renders only if the firm has defined any). */}
       <RelatedListSection moduleKey="investors-detail" sectionKey="custom_fields">
-        <CustomFieldsCard entity="investor" recordId={inv.id} initialValues={(inv as any).customFields ?? null} />
+        <CustomFieldsCard entity="investor" recordId={inv.id} initialValues={(inv as any).customFields ?? null} hideKeys={groupCode?.fields.map((f) => f.key)} />
       </RelatedListSection>
 
       {/* ──────────────────────────── Engagement ──────────────────────────── */}

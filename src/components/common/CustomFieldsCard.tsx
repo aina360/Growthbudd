@@ -16,10 +16,13 @@ export function CustomFieldsCard({
   entity,
   recordId,
   initialValues,
+  hideKeys,
 }: {
   entity: "lead" | "investor";
   recordId: string;
   initialValues?: Record<string, any> | null;
+  /** Fields the page draws elsewhere (Group Code): left out here, and Save does not touch them. */
+  hideKeys?: string[];
 }) {
   const router = useRouter();
   const [defs, setDefs] = useState<Def[] | null>(null);
@@ -37,17 +40,18 @@ export function CustomFieldsCard({
     return () => { alive = false; };
   }, [entity]);
 
-  if (defs === null || defs.length === 0) return null; // no fields defined → nothing to show
+  const shown = defs?.filter((d) => !hideKeys?.includes(d.key)) ?? [];
+  if (shown.length === 0) return null; // no fields to show
 
   async function save() {
     setBusy(true); setErr(null);
     try {
-      const miss = missingRequired(defs!, values);
+      const miss = missingRequired(shown, values);
       if (miss) { setErr(`${miss.label} is required.`); return; }
       const res = await fetch("/api/custom-fields/values", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ entity, recordId, values }),
+        body: JSON.stringify({ entity, recordId, values, only: hideKeys?.length ? shown.map((d) => d.key) : undefined }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(j.error ?? "Couldn't save."); return; }
@@ -61,7 +65,7 @@ export function CustomFieldsCard({
   // keeps everything on the page (a field changed in another section is not lost).
   return (
     <div className="space-y-4">
-      {groupBySection(defs).map((g, i) => (
+      {groupBySection(shown).map((g, i) => (
         <div key={g.title} className="border rounded-lg bg-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="font-semibold text-sm flex items-center gap-2"><SlidersHorizontal className="size-4 text-brand-cyan" /> {g.title}</div>

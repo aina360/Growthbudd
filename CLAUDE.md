@@ -1995,6 +1995,19 @@ off, or replace the link).
   mailbox poller touches no ticket code and that `createServiceRequest` (the
   WhatsApp intake's) cannot be given the email channel.
 
+## Group Code is the client's family — a per-firm switch (2026-12-23)
+
+Ahpal Financial Services. Firm switch `groupCodeFamily` (group Families; on for ARN-320014 by migration 0397). A client custom field of type **Family
+(lookup)** (their "Group Code") is drawn at the top of Client details → Identity with **Family head** beside it (`GroupCodeField`), and left out of the
+Custom fields card. Picking a family there, or on Add client, puts the client into that family exactly as the Families module does
+(`linkClientsToFamily`, `lib/families/link-members.ts` — the ONE way a client is mapped): address, review frequency and RM follow it. Residential status
+takes the head's only when the client has none (it is a person's own). `lib/families/group-code.ts`.
+
+- A value naming no single family (code, else a unique name) is kept and the screen says the client was not added.
+- **Clear** empties the field and leaves the family membership alone (remove a member in Families). Mapping a client in Families does not write the field.
+- Values saved before the switch, and Excel imports, map nobody: pick the family again. Web only.
+- `PATCH /api/custom-fields/values` takes `only: [keys]` to save some fields and keep the rest; a card that does not show every field must send it.
+
 ## A service request for a family — a per-firm switch (2026-12-21)
 
 Ahpal Financial Services. Firm switch `serviceRequestForFamily` (group Service requests; on for ARN-320014 by migration 0390). New service
