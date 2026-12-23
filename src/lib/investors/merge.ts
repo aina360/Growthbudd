@@ -32,6 +32,7 @@ import { investorScopeSql } from "@/lib/investors/access";
 import { isClientBranchScoped } from "@/lib/leads/access";
 import { recordAudit } from "@/lib/audit";
 import { hasMinorKey, panConflict } from "@/lib/investors/pan-conflict";
+import { BUSINESS_TYPE, keptApart } from "@/lib/investors/business-record";
 import { recomputeInvestorAum } from "@/lib/finance/aum-persist";
 import { recomputeInvestorHealth } from "@/lib/investors/health-persist";
 
@@ -227,7 +228,8 @@ export type MergeError =
   | "one or both clients not found"
   | "a selected record is already merged"
   | "survivor and loser must differ"
-  | "different PAN";
+  | "different PAN"
+  | "A sole proprietorship and its owner are kept as separate clients, so these two are not merged.";
 
 export type MergeResult =
   | { ok: true; reassigned: number; skipped: string[]; reversible: boolean }
@@ -239,7 +241,7 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   if (survivorId === loserId) return { error: "survivor and loser must differ" };
 
   const both = await tx.execute(sql`
-    SELECT id, name, merged_into_id, status, upper(nullif(trim(pan), '')) AS pan, to_char(dob, 'YYYY-MM-DD') AS dob,
+    SELECT id, name, merged_into_id, status, investor_category AS type, upper(nullif(trim(pan), '')) AS pan, to_char(dob, 'YYYY-MM-DD') AS dob,
            COALESCE(aum::numeric, 0) AS aum,
            COALESCE(active_sip_amount::numeric, 0) AS sip
       FROM investors
@@ -255,6 +257,10 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   // import key is not a PAN (see panConflict).
   const survivorKept = (both.rows as any[]).find((r) => String(r.id) === survivorId);
   const loserFound = (both.rows as any[]).find((r) => String(r.id) === loserId);
+  // One PAN, a business and its owner: two clients (lib/investors/business-record).
+  if (keptApart(survivorKept, loserFound)) {
+    return { error: "A sole proprietorship and its owner are kept as separate clients, so these two are not merged." };
+  }
   if (!input.allowPanMismatch && panConflict(survivorKept, loserFound)) {
     return { error: "different PAN", survivorPan: survivorKept.pan, loserPan: loserFound.pan };
   }
@@ -665,6 +671,7 @@ export async function loadExactPanGroups(tx: Tx, tenantId: string, cap = 500, sc
   const r = await tx.execute(sql`
     WITH live AS (
       SELECT i.id, i.name, upper(trim(i.pan)) AS pan, i.created_at,
+             (COALESCE(i.investor_category, '') = ${BUSINESS_TYPE}) AS business,
              COALESCE(i.aum::numeric, 0) AS aum,
              (SELECT count(*) FROM folios f WHERE f.investor_id = i.id)::int AS folios
         FROM investors i
@@ -673,11 +680,11 @@ export async function loadExactPanGroups(tx: Tx, tenantId: string, cap = 500, sc
          AND NULLIF(trim(i.pan), '') IS NOT NULL
          AND ${scope}
     ),
-    dup AS (SELECT pan FROM live GROUP BY pan HAVING count(*) > 1)
-    SELECT l.id, l.name, l.pan, l.aum, l.folios, l.created_at
+    dup AS (SELECT pan, business FROM live GROUP BY pan, business HAVING count(*) > 1)
+    SELECT l.id, l.name, l.pan, l.business, l.aum, l.folios, l.created_at
       FROM live l
-     WHERE l.pan IN (SELECT pan FROM dup)
-     ORDER BY l.pan, l.aum DESC, l.folios DESC, l.created_at ASC
+     WHERE (l.pan, l.business) IN (SELECT pan, business FROM dup)
+     ORDER BY l.pan, l.business, l.aum DESC, l.folios DESC, l.created_at ASC
      LIMIT ${cap}
   `);
   const ignored = await tx.execute(sql`
@@ -691,14 +698,16 @@ export async function loadExactPanGroups(tx: Tx, tenantId: string, cap = 500, sc
   );
   const isIgnored = (a: string, b: string) => ignoredPairs.has([a, b].sort().join("|"));
 
-  const byPan = new Map<string, Array<{ id: string; name: string }>>();
+  // A business and its owner share a PAN and are not duplicates of each other.
+  const byPan = new Map<string, { pan: string; members: Array<{ id: string; name: string }> }>();
   for (const row of r.rows as any[]) {
-    const arr = byPan.get(row.pan) ?? [];
-    arr.push({ id: String(row.id), name: row.name ?? "—" });
-    byPan.set(row.pan, arr);
+    const key = `${row.pan}|${row.business}`;
+    const group = byPan.get(key) ?? { pan: String(row.pan), members: [] };
+    group.members.push({ id: String(row.id), name: row.name ?? "—" });
+    byPan.set(key, group);
   }
   const groups: PanGroup[] = [];
-  for (const [pan, members] of byPan) {
+  for (const { pan, members } of byPan.values()) {
     if (members.length < 2) continue;
     const [survivor, ...rest] = members; // already ordered: biggest book first
     const losers = rest.filter((m) => !isIgnored(survivor.id, m.id));

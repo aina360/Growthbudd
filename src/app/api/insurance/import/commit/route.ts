@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
         const planName = pick(row, reverse.planName);
         if (!pan || !insurer || !planName) { errors.push({ rowIndex: i, error: "missing PAN, insurer, or plan" }); continue; }
 
-        const inv = (await tx.execute(sql`SELECT id FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${pan} AND ${clientScope} LIMIT 1`)).rows[0] as any;
+        const inv = (await tx.execute(sql`SELECT id FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${pan} AND ${clientScope} ORDER BY dedup_pan DESC LIMIT 1`)).rows[0] as any;
         if (!inv) { errors.push({ rowIndex: i, error: `no client with PAN ${pan}` }); continue; }
 
         const policyNumber = pick(row, reverse.policyNumber) || null;

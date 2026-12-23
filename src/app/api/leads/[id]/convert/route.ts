@@ -33,6 +33,7 @@ import { loadEditableLead } from "@/lib/leads/access";
 import { normalizePan } from "@/lib/leads/normalize";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
 import { CLIENT_TYPE_KEYS } from "@/lib/investors/client-types";
+import { isBusinessType } from "@/lib/investors/business-record";
 import {
   leads,
   investors,
@@ -149,6 +150,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           address: lead.city ? ({ city: lead.city, country: "India" } as any) : null,
           segmentTag: body.segmentTag,
           investorCategory: body.investorCategory,
+          // A sole proprietorship sits beside its owner on one PAN.
+          ...(isBusinessType(body.investorCategory) ? { dedupPan: false } : {}),
           // Carry the referral forward: the new client's "Referred By" is
           // whoever the lead named, linked when that is a client.
           ...(await referrerFromLead(tx, session.tenantId, lead)),

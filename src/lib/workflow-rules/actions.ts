@@ -34,6 +34,7 @@ import {
   shareTokens,
 } from "@/db/schema";
 import { v4 as uuid } from "uuid";
+import { isBusinessType } from "@/lib/investors/business-record";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { recordAudit } from "@/lib/audit";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
@@ -725,6 +726,8 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
         address: lead.city ? ({ city: lead.city, country: "India" } as any) : null,
         segmentTag: (config?.segmentTag as any) ?? "Retail",
         investorCategory,
+        // A sole proprietorship sits beside its owner on one PAN.
+        ...(isBusinessType(investorCategory) ? { dedupPan: false } : {}),
         // Same carryover as the manual /api/leads/[id]/convert route.
         ...(await referrerFromLead(tx, tenantId, lead)),
         rmId: lead.ownerId,

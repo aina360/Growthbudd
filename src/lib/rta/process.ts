@@ -43,6 +43,7 @@ import {
 } from "./parsers";
 import { registrarSipState } from "./sip-registrar-status";
 import { clientIdForFolio, clientIdForPan, followMerges, resolvePanClients, type ClientHint } from "./client-match";
+import { businessRecordSql } from "@/lib/investors/business-record";
 import { hiddenSipsNote, isTransferRegistration, leftOutNote, notASipLabel } from "./sip-left-out";
 import { matchRegistration } from "./sip-match";
 
@@ -137,7 +138,12 @@ export function folioKey(folio?: string | null): string {
 }
 
 /** One folio row the book already holds under a folio number. */
-export type FolioOwner = { amcCode: string; investorId: string; isMinor: boolean };
+export type FolioOwner = {
+  amcCode: string;
+  investorId: string;
+  /** The folio stays theirs whatever PAN the row prints: a minor, or a sole proprietorship's own record. */
+  keepsFolio: boolean;
+};
 
 /**
  * Which client a row with this folio number belongs to.
@@ -165,10 +171,11 @@ export function pickFolioOwner(owners: FolioOwner[] | undefined, amcCode?: strin
  * PAN wins — except over a MINOR's folio. Registrars often print the
  * guardian's PAN on a minor's rows, so PAN-first moved the minor's
  * transactions and SIPs onto the guardian's record. A folio already mapped to
- * a minor stays the minor's.
+ * a minor stays the minor's. A sole proprietorship's folio stays the
+ * business's: it prints the owner's PAN (lib/investors/business-record).
  */
 export function chooseClient(panClientId: string | null, folioOwner: FolioOwner | null): string | null {
-  if (folioOwner?.isMinor && panClientId && panClientId !== folioOwner.investorId) return folioOwner.investorId;
+  if (folioOwner?.keepsFolio && panClientId && panClientId !== folioOwner.investorId) return folioOwner.investorId;
   return panClientId ?? folioOwner?.investorId ?? null;
 }
 
@@ -250,13 +257,13 @@ async function loadFolioIndex(tx: Tx, tenantId: string): Promise<Map<string, Fol
 async function clientForRow(tx: Tx, tenantId: string, pan: string | undefined, folioOwnerId: string | null): Promise<string | null> {
   const panId = pan ? await clientIdForPan(tx, tenantId, pan) : null;
   const owner = folioOwnerId ? await liveOf(tx, tenantId, folioOwnerId) : null;
-  let ownerIsMinor = false;
+  let keepsFolio = false;
   if (owner && panId && owner !== panId) {
-    // A minor, or one since given their own PAN: the registrar may still print the guardian's.
-    const m = await tx.execute(sql`SELECT (is_minor OR rta_minor_key IS NOT NULL) AS is_minor FROM investors WHERE tenant_id = ${tenantId}::uuid AND id = ${owner}::uuid`);
-    ownerIsMinor = !!(m.rows[0] as { is_minor?: boolean } | undefined)?.is_minor;
+    // A minor (or one since given their own PAN) or a business record: the row prints another person's PAN.
+    const m = await tx.execute(sql`SELECT (i.is_minor OR i.rta_minor_key IS NOT NULL OR ${businessRecordSql("i")}) AS keeps FROM investors i WHERE i.tenant_id = ${tenantId}::uuid AND i.id = ${owner}::uuid`);
+    keepsFolio = !!(m.rows[0] as { keeps?: boolean } | undefined)?.keeps;
   }
-  return chooseClient(panId, owner ? { amcCode: "", investorId: owner, isMinor: ownerIsMinor } : null);
+  return chooseClient(panId, owner ? { amcCode: "", investorId: owner, keepsFolio } : null);
 }
 
 /**
@@ -286,7 +293,7 @@ async function buildInvestorIndex(
       const p = k.pan?.toUpperCase();
       if (p && isLikelyPan(p) && !hints.has(p)) hints.set(p, { name: splitRepresentedBy(k.name).name });
     }
-    const res = await resolvePanClients(tx, tenantId, pans, { write: true, hints });
+    const res = await resolvePanClients(tx, tenantId, pans, { write: true, hints, businessFallback: true });
     for (const [p, id] of res.ids) panMap.set(p, id);
   }
   if (folios.length) {
@@ -302,18 +309,18 @@ async function buildInvestorIndex(
     const rows = res.rows as Array<{ investor_id: string; folio_number: string; amc_code: string }>;
     const live = await followMerges(tx, tenantId, [...new Set(rows.map((r) => String(r.investor_id)))]);
     const liveIds = [...new Set(rows.map((r) => live.get(String(r.investor_id)) ?? String(r.investor_id)))];
-    const minors = new Set<string>();
+    const keepers = new Set<string>();
     if (liveIds.length) {
       const m = await tx.execute(sql`
-        SELECT id FROM investors WHERE tenant_id = ${tenantId}::uuid AND (is_minor OR rta_minor_key IS NOT NULL) AND id = ANY(${pgArray(liveIds)}::uuid[])
+        SELECT i.id FROM investors i WHERE i.tenant_id = ${tenantId}::uuid AND (i.is_minor OR i.rta_minor_key IS NOT NULL OR ${businessRecordSql("i")}) AND i.id = ANY(${pgArray(liveIds)}::uuid[])
       `);
-      for (const r of m.rows as Array<{ id: string }>) minors.add(String(r.id));
+      for (const r of m.rows as Array<{ id: string }>) keepers.add(String(r.id));
     }
     for (const r of rows) {
       const id = live.get(String(r.investor_id)) ?? String(r.investor_id);
       const k = folioKey(r.folio_number);
       const list = folioOwners.get(k) ?? [];
-      list.push({ amcCode: r.amc_code, investorId: id, isMinor: minors.has(id) });
+      list.push({ amcCode: r.amc_code, investorId: id, keepsFolio: keepers.has(id) });
       folioOwners.set(k, list);
     }
   }
@@ -419,7 +426,7 @@ async function processTransactionFeed(
   const rememberFolio = (folio: string, amc: string, investorId: string) => {
     const k = folioKey(folio);
     const list = folioOwners.get(k) ?? [];
-    if (!list.some((o) => o.investorId === investorId && o.amcCode === amc)) list.push({ amcCode: amc, investorId, isMinor: false });
+    if (!list.some((o) => o.investorId === investorId && o.amcCode === amc)) list.push({ amcCode: amc, investorId, keepsFolio: false });
     folioOwners.set(k, list);
   };
   let reversals = 0;

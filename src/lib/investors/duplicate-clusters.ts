@@ -48,6 +48,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { nameMatchKey } from "@/lib/rta/client-match";
+import { isBusinessType, keptApart } from "@/lib/investors/business-record";
 
 export type ClusterMember = {
   id: string;
@@ -99,7 +100,7 @@ function nameContained(a: string | null | undefined, b: string | null | undefine
 type Row = {
   id: string; name: string | null; pan: string | null; phone: string | null; alternate_phone: string | null;
   whatsapp_phone: string | null; email: string | null; dob: string | null; is_minor: boolean;
-  aum: string | number | null; rm_name: string | null;
+  aum: string | number | null; rm_name: string | null; type?: string | null;
 };
 type Rec = Row & { vpan: string | null; nkey: string; emailKey: string | null; mobiles: string[] };
 
@@ -206,7 +207,9 @@ export function findClusters(rows: Row[]): Array<{ kind: ClusterKind; gkey: stri
   const out: Array<{ kind: ClusterKind; gkey: string; ids: string[] }> = [];
   const covered: Array<Set<string>> = [];
   const already = (ids: string[]) => covered.some((s) => ids.every((id) => s.has(id)));
-  const push = (kind: ClusterKind, gkey: string, rs: Rec[]) => {
+  const push = (kind: ClusterKind, gkey: string, members: Rec[]) => {
+    // A business record beside its owner's is meant to be there (lib/investors/business-record).
+    const rs = members.filter((r) => !(isBusinessType(r.type) && members.some((o) => !isBusinessType(o.type) && keptApart(r, o))));
     const ids = [...new Set(rs.map((r) => r.id))];
     if (ids.length < 2 || already(ids)) return;
     out.push({ kind, gkey, ids });
@@ -215,7 +218,9 @@ export function findClusters(rows: Row[]): Array<{ kind: ClusterKind; gkey: stri
   const label = (rs: Rec[]) => String(rs[0].name ?? "").trim();
 
   // PAN
-  for (const [pan, rs] of groupBy(recs.filter((r) => !r.is_minor), (r) => r.vpan)) push("PAN", pan, rs);
+  for (const [key, rs] of groupBy(recs.filter((r) => !r.is_minor), (r) => (r.vpan ? `${r.vpan}|${isBusinessType(r.type)}` : null))) {
+    push("PAN", key.slice(0, key.indexOf("|")), rs);
+  }
 
   // Name + date of birth
   for (const [, rs] of groupBy(recs, (r) => (r.nkey && r.dob ? `${r.nkey}|${r.dob}` : null))) {
@@ -316,7 +321,7 @@ export async function loadClientDuplicateClusters(
 ): Promise<{ clusters: DuplicateCluster[]; shared: DuplicateCluster[]; ruleCounts: Record<string, number> }> {
   const rows = (await tx.execute(sql`
     SELECT i.id::text AS id, i.name, i.pan, i.phone, i.alternate_phone, i.whatsapp_phone, i.email,
-           to_char(i.dob, 'YYYY-MM-DD') AS dob, COALESCE(i.is_minor, false) AS is_minor,
+           to_char(i.dob, 'YYYY-MM-DD') AS dob, COALESCE(i.is_minor, false) AS is_minor, i.investor_category AS type,
            COALESCE(i.aum, 0)::numeric AS aum, u.name AS rm_name
       FROM investors i LEFT JOIN users u ON u.id = i.rm_id
      WHERE i.tenant_id = ${tenantId}::uuid AND i.merged_into_id IS NULL AND i.deleted_at IS NULL

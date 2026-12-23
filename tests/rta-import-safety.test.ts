@@ -66,8 +66,8 @@ describe("a file with no transaction-number column", () => {
 });
 
 describe("folio numbers are unique only within an AMC", () => {
-  const a = { amcCode: "P", investorId: "client-a", isMinor: false };
-  const b = { amcCode: "H", investorId: "client-b", isMinor: false };
+  const a = { amcCode: "P", investorId: "client-a", keepsFolio: false };
+  const b = { amcCode: "H", investorId: "client-b", keepsFolio: false };
 
   it("normalises the number the way the registrar means it", () => {
     expect(folioKey(" 123 / 45 ")).toBe("12345");
@@ -101,12 +101,12 @@ describe("folio numbers are unique only within an AMC", () => {
 
 describe("a minor's folio", () => {
   it("stays the minor's when the row carries the guardian's PAN", () => {
-    expect(chooseClient("guardian", { amcCode: "", investorId: "minor", isMinor: true })).toBe("minor");
+    expect(chooseClient("guardian", { amcCode: "", investorId: "minor", keepsFolio: true })).toBe("minor");
   });
   it("PAN still wins over an adult's folio, and fills in when there is no folio", () => {
-    expect(chooseClient("pan-client", { amcCode: "", investorId: "other", isMinor: false })).toBe("pan-client");
+    expect(chooseClient("pan-client", { amcCode: "", investorId: "other", keepsFolio: false })).toBe("pan-client");
     expect(chooseClient("pan-client", null)).toBe("pan-client");
-    expect(chooseClient(null, { amcCode: "", investorId: "owner", isMinor: false })).toBe("owner");
+    expect(chooseClient(null, { amcCode: "", investorId: "owner", keepsFolio: false })).toBe("owner");
   });
 });
 

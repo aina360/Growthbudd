@@ -26,7 +26,10 @@ import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { resolveSchemeIdentity } from "./resolve-scheme";
 import { ownersOfFolios, releaseFormerOwners } from "./former-owners";
 import { fillCityStateFromPincode } from "@/lib/pincode/fill";
-import { followMerges, nameMatchKey, panClientByNameAndContact, resolveNoPanClients, resolvePanClients, type ClientHint } from "./client-match";
+import { followMerges, nameMatchKey, panClientByNameAndContact, resolveBusinessClients, resolveNoPanClients, resolvePanClients, type ClientHint } from "./client-match";
+import { BUSINESS_TYPE, isBusinessType } from "@/lib/investors/business-record";
+import { adoptBusinessRecords, moveFoliolessHistory } from "./business-split";
+import { randomUUID } from "node:crypto";
 import { STATEMENT_ROLL_FLAG, invalidateStatementDates } from "@/lib/finance/valuation";
 import { autoFamiliesAllowed } from "@/lib/families/auto";
 import { familyCodeNumber, formatFamilyCode, nextFamilyCode } from "@/lib/families/code";
@@ -188,8 +191,39 @@ export async function importRtaFolios(
   const noPanKeys = new Set<string>(); // keys whose client has NO PAN (pan stays NULL)
   let skippedNoPan = 0;
 
+  // A sole proprietorship invests on its owner's PAN and is its OWN client
+  // (lib/investors/business-record): its rows key on "BIZ:<PAN>". A row that
+  // does not say its tax status (a holdings statement) stays with the business
+  // when the business already holds that folio, or is all the PAN has.
+  const BIZ = "BIZ:";
+  const adultPan = (inv: RtaFolioRecord["investor"]) =>
+    inv.pan && inv.category !== "minor" && !inv.isMinor ? inv.pan.toUpperCase() : null;
+  const bizNow = await resolveBusinessClients(tx, tenantId, records.map((r) => adultPan(r.investor) ?? ""));
+  const bizFolios = new Set<string>(); // "client id::folio number"
+  const hasOwner = new Set<string>();
+  if (bizNow.size) {
+    for (const part of chunk([...bizNow.values()], 500)) {
+      const rows = await tx.execute(sql`
+        SELECT investor_id, folio_number FROM folios
+         WHERE tenant_id = ${tenantId}::uuid AND investor_id IN (${sql.join(part.map((id) => sql`${id}::uuid`), sql`, `)})
+      `);
+      for (const f of rows.rows as { investor_id: string; folio_number: string }[]) bizFolios.add(`${f.investor_id}::${f.folio_number}`);
+    }
+    const owners = await resolvePanClients(tx, tenantId, [...bizNow.keys()], { write: false });
+    for (const pan of owners.ids.keys()) hasOwner.add(pan);
+  }
+  const keyOf = (r: RtaFolioRecord) => {
+    const found = clientKeyFor(r.investor);
+    const pan = adultPan(r.investor);
+    if (!pan || found.key !== pan) return found;
+    const biz = bizNow.get(pan);
+    const business = isBusinessType(r.investor.category) ||
+      (!r.investor.taxStatus && !!biz && (bizFolios.has(`${biz}::${r.folioNumber}`) || !hasOwner.has(pan)));
+    return business ? { ...found, key: `${BIZ}${pan}` } : found;
+  };
+
   for (const r of records) {
-    const { key, isMinor, guardianPan, noPan } = clientKeyFor(r.investor);
+    const { key, isMinor, guardianPan, noPan } = keyOf(r);
     recordKeys.push(key);
     if (!key) {
       skippedNoPan++;
@@ -227,7 +261,8 @@ export async function importRtaFolios(
   const pans = [...clientByKey.keys()];
   // PAN-bearing keys (real PANs + MINOR: synthetic ids) go in the `pan` column;
   // NOPAN: keys are stored separately with pan NULL.
-  const panKeys = pans.filter((k) => !noPanKeys.has(k));
+  const bizKeys = pans.filter((k) => k.startsWith(BIZ));
+  const panKeys = pans.filter((k) => !noPanKeys.has(k) && !k.startsWith(BIZ));
   const noPanList = pans.filter((k) => noPanKeys.has(k));
   const minorsCount = [...clientByKey.values()].filter((c) => c.isMinor).length;
 
@@ -253,6 +288,27 @@ export async function importRtaFolios(
   }
   const existingPans = panRes.known;
   const existingNoPan = noPanRes.known;
+
+  // The business's record: the one it has, else a record that only ever held
+  // the business's folios, else a new one (made below).
+  const bizIds = new Map<string, string>(); // BIZ key → client id
+  for (const key of bizKeys) {
+    const id = bizNow.get(key.slice(BIZ.length));
+    if (id) bizIds.set(key, id);
+  }
+  const numbersByKey = new Map<string, Set<string>>();
+  records.forEach((r, i) => {
+    const k = recordKeys[i];
+    if (!k?.startsWith(BIZ)) return;
+    numbersByKey.set(k, (numbersByKey.get(k) ?? new Set()).add(r.folioNumber));
+  });
+  const adoptable = new Map(
+    bizKeys
+      .filter((k) => !bizIds.has(k) && !clientByKey.has(k.slice(BIZ.length)))
+      .map((k) => [k.slice(BIZ.length), numbersByKey.get(k)!] as const),
+  );
+  for (const [pan, id] of await adoptBusinessRecords(tx, tenantId, adoptable, { write: !dryRun })) bizIds.set(`${BIZ}${pan}`, id);
+  const bizNew = bizKeys.filter((k) => !bizIds.has(k));
 
   // ── 2a. A row with no PAN never takes a folio away from a real client. ─────
   //       Its key is only an email / mobile / name, and an email is shared by
@@ -332,6 +388,7 @@ export async function importRtaFolios(
     .sort((a, b) => b.folios - a.folios);
 
   const investorsCreated =
+    bizNew.length +
     panKeys.filter((p) => !existingPans.has(p)).length +
     noPanList.filter((k) => !existingNoPan.has(k) && !skipNoPan.has(k)).length;
   const investorsUpdated = pans.length - investorsCreated;
@@ -433,6 +490,16 @@ export async function importRtaFolios(
     }
   }
 
+  if (keepBanks && bizIds.size) {
+    for (const [key, id] of bizIds) {
+      const [r] = await tx
+        .select({ accounts: investors.bankAccounts })
+        .from(investors)
+        .where(and(eq(investors.tenantId, tenantId), eq(investors.id, id)));
+      if (Array.isArray(r?.accounts)) onRecord.set(key, r.accounts);
+    }
+  }
+
   const buildInvValues = (key: string) => {
     const entry = clientByKey.get(key)!;
     const inv = entry.inv;
@@ -522,11 +589,57 @@ export async function importRtaFolios(
     opts.onProgress?.("clients", clientsDone, pans.length);
   }
 
+  // ── 3a. The sole proprietorships' own records: the real PAN, outside the one
+  //        PAN slot, so the owner's record keeps it.
+  if (bizKeys.length) {
+    const ownerPans = bizKeys.map((k) => k.slice(BIZ.length));
+    const ownerIds = await resolvePanClients(tx, tenantId, ownerPans, { write: false });
+    const owners = new Map<string, { id: string; rm_id: string | null; branch_id: string | null; name: string }>();
+    for (const part of chunk([...ownerIds.ids.values()], 500)) {
+      const rows = await tx.execute(sql`
+        SELECT id, rm_id, branch_id, name FROM investors
+         WHERE tenant_id = ${tenantId}::uuid AND id IN (${sql.join(part.map((id) => sql`${id}::uuid`), sql`, `)})
+      `);
+      for (const o of rows.rows as { id: string; rm_id: string | null; branch_id: string | null; name: string }[]) owners.set(String(o.id), o);
+    }
+    const ownerOf = (key: string) => owners.get(ownerIds.ids.get(key.slice(BIZ.length)) ?? "");
+    for (const part of chunk(bizKeys, 400)) {
+      await tx
+        .insert(investors)
+        .values(part.map((key) => {
+          const id = bizIds.get(key) ?? randomUUID();
+          bizIds.set(key, id);
+          const values = buildInvValues(key);
+          return {
+            ...values,
+            id,
+            pan: key.slice(BIZ.length),
+            dedupPan: false,
+            investorCategory: BUSINESS_TYPE,
+            rmId: ownerOf(key)?.rm_id ?? values.rmId,
+            branchId: ownerOf(key)?.branch_id ?? null,
+          };
+        }))
+        .onConflictDoUpdate({ target: investors.id, set: investorSet });
+      clientsDone += part.length;
+      opts.onProgress?.("clients", clientsDone, pans.length);
+    }
+    // An owner's record that was named after the business takes the owner's own name.
+    for (const key of bizKeys) {
+      const pan = key.slice(BIZ.length);
+      const owner = ownerOf(key);
+      const mine = clientByKey.get(pan)?.inv.name;
+      const business = nameMatchKey(clientByKey.get(key)!.inv.name);
+      if (!owner || !mine || !business || nameMatchKey(owner.name) !== business || nameMatchKey(mine) === business) continue;
+      await tx.execute(sql`UPDATE investors SET name = ${mine}, updated_at = now() WHERE tenant_id = ${tenantId}::uuid AND id = ${owner.id}::uuid`);
+    }
+  }
+
   // ── 4. Resolve client key → investor id, then upsert folios ────────────────
   //       Keys resolved in step 2 keep that answer; a key created just now is
   //       read back from its slot (the PAN-unique row, or its no-PAN key) with
   //       merges followed, so a folio never lands on a retired record.
-  const keyToId = new Map<string, string>([...panRes.ids, ...noPanRes.ids]);
+  const keyToId = new Map<string, string>([...panRes.ids, ...noPanRes.ids, ...bizIds]);
   const slotIds = new Map<string, string>();
   for (const part of chunk(panKeys.filter((k) => !keyToId.has(k)), 1000)) {
     if (!part.length) continue;
@@ -811,6 +924,11 @@ export async function importRtaFolios(
   //        empty is merged into the client who took them, anyone else is
   //        revalued — never left holding AUM for money that moved. ───────────
   await releaseFormerOwners(tx, tenantId, formerOwners);
+  // A SIP or transaction filed with no folio row follows its folio NUMBER to the business's record.
+  if (bizIds.size) {
+    const owners = bizKeys.map((k) => keyToId.get(k.slice(BIZ.length))).filter((id): id is string => !!id);
+    await moveFoliolessHistory(tx, tenantId, [...bizIds.values()], [...formerOwners.keys(), ...owners]);
+  }
 
   // ── 6. Link each minor to its guardian + group them into one family. ───────
   if (minorGuardianPan.size > 0) {

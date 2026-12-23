@@ -76,7 +76,10 @@ export class ClientLookup {
     if (p) {
       const hit = this.byPan.get(p) ?? [];
       if (hit.length === 1) return found(hit[0]);
-      if (hit.length > 1) return miss(`${hit.length} clients share the PAN ${p}`);
+      // A sole proprietorship shares its owner's PAN: the name says which.
+      const named = name?.trim() ? hit.filter((c) => nameKey(c.name) === nameKey(name)) : [];
+      if (named.length === 1) return found(named[0]);
+      if (hit.length > 1) return miss(`${hit.length} clients share the PAN ${p}${name?.trim() ? "" : " — add the name"}`);
       return miss(`No client with PAN ${p} that you can see`);
     }
     const n = name?.trim();

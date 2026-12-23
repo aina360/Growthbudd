@@ -27,6 +27,7 @@ import { withSystem, withTenant, type Tx } from "@/db/client";
 import { tenants } from "@/db/schema";
 import { createShareToken } from "@/lib/share-tokens";
 import { isMinorClient } from "@/lib/investors/type-rules";
+import { businessRecordSql } from "@/lib/investors/business-record";
 import { recordAudit } from "@/lib/audit";
 
 /** 18 random bytes → 24 URL-safe characters. */
@@ -198,12 +199,13 @@ export async function findClientByPanAndMobile(
         SELECT s.id, s.merged_into_id, hit.depth + 1 FROM investors s JOIN hit ON s.id = hit.merged_into_id
          WHERE s.tenant_id = ${tenantId}::uuid AND hit.depth < 10
       )
-      SELECT DISTINCT i.id::text AS id, i.name, i.investor_category, i.is_minor, i.risk_profile_signed_at
+      SELECT DISTINCT i.id::text AS id, i.name, i.investor_category, i.is_minor, i.risk_profile_signed_at,
+             ${businessRecordSql("i")} AS business
         FROM hit JOIN investors i ON i.id = hit.id
        WHERE hit.merged_into_id IS NULL
          AND i.deleted_at IS NULL
          AND (${digits("phone")} = ${mobile} OR ${digits("alternate_phone")} = ${mobile} OR ${digits("whatsapp_phone")} = ${mobile})
-       LIMIT 2
+       LIMIT 5
     `)
   ).rows as Array<{
     id: string;
@@ -211,9 +213,13 @@ export async function findClientByPanAndMobile(
     investor_category: string | null;
     is_minor: boolean | null;
     risk_profile_signed_at: string | Date | null;
+    business: boolean;
   }>;
-  if (rows.length !== 1) return null;
-  const r = rows[0]!;
+  // The owner answers for themself, not the sole proprietorship on the same PAN.
+  const owners = rows.filter((x) => !x.business);
+  const found = owners.length ? owners : rows;
+  if (found.length !== 1) return null;
+  const r = found[0]!;
   return {
     id: r.id,
     name: r.name,

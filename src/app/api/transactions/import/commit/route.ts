@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
 
         try {
           const invRow = await tx.execute(sql`
-            SELECT id FROM investors WHERE tenant_id = ${session.tenantId} AND pan = ${pan} LIMIT 1
+            SELECT id FROM investors WHERE tenant_id = ${session.tenantId} AND pan = ${pan} ORDER BY dedup_pan DESC LIMIT 1
           `);
           const investor = (invRow.rows[0] as any) ?? null;
           if (!investor) {

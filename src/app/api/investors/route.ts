@@ -24,6 +24,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { buildInvestorConditions } from "@/lib/investors/list-filters";
 import { investorScopeCondition, investorScopeSql } from "@/lib/investors/access";
 import { existingClientForPan } from "@/lib/investors/client-return";
+import { BUSINESS_TYPE, isBusinessType } from "@/lib/investors/business-record";
 import { healthFields } from "@/lib/investors/health";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
@@ -265,7 +266,7 @@ export async function POST(req: NextRequest) {
     // (lib/investors/client-return.ts).
     const existing = await withTenant(session.tenantId, async (tx) => {
       const visible = await investorScopeSql(tx, session, "i2").catch(() => sql`FALSE`);
-      return existingClientForPan(tx, session.tenantId, storedPan, visible);
+      return existingClientForPan(tx, session.tenantId, storedPan, visible, isBusinessType(body.investorCategory));
     }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
     if (existing) {
       const error =
@@ -317,6 +318,16 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // A sole proprietorship and its owner are two clients on one PAN: the
+      // business's record never holds the PAN slot, the owner's does.
+      const business = isBusinessType(body.investorCategory);
+      if (!business) {
+        await tx.execute(sql`
+          UPDATE investors SET dedup_pan = false
+           WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${storedPan} AND dedup_pan
+             AND investor_category = ${BUSINESS_TYPE}`);
+      }
+
       const inserted = await tx
         .insert(investors)
         .values({
@@ -325,6 +336,7 @@ export async function POST(req: NextRequest) {
           branchId: session.branchId,
           name: body.name,
           pan: storedPan,
+          dedupPan: !business,
           email: body.email || null,
           phone: body.phone || null,
           whatsappPhone: body.whatsappPhone || null,

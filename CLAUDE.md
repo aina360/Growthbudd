@@ -1000,6 +1000,22 @@ import, whose journey bar is read-only — opens `KycRouteDialog` from the KYC
 Registered step (`components/investors/InvestorBlueprintStageBar.tsx`), which
 posts the task to `/api/tasks` linked to the client.
 
+## A sole proprietorship is its own client (2026-12-23)
+
+The firm's rule, for every firm: a proprietorship and its owner share a PAN and are TWO clients; each keeps its own
+folios, transactions and SIPs, and nothing merges them. `lib/investors/business-record.ts` is the one definition:
+the business's record is a `sole_proprietor` client with `dedup_pan` false, so the owner holds the one PAN slot.
+
+- **A bare PAN means the owner** (`clientIdForPan`, `resolvePanClients`); the business stands in only where the PAN
+  has no one else. A new PAN look-up must prefer `dedup_pan DESC` or use these.
+- **The registrar master import** (`lib/rta/import.ts`) files rows whose tax status is sole proprietorship on the
+  business's record (made on first sight, with the owner's RM and branch). A row with no tax status stays with the
+  business when it already holds the folio. In feeds, a folio the business holds stays with it (`chooseClient`).
+- **A record that already held both** is split by the next master import (or Re-import of a kept one):
+  `lib/rta/business-split.ts` moves the history; an owner record named after the business takes the owner's name.
+- **Never merged or suggested**: `keptApart` in `mergeInvestors` (every path, manual included), `loadExactPanGroups`
+  and `findClusters`. A record wrongly typed Sole proprietorship: change its type, then merge.
+
 ## Date of demise — a client who has died
 
 `investors.date_of_demise` (migration 0241), on every client type: the client

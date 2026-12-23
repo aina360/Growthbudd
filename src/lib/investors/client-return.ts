@@ -22,6 +22,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
+import { BUSINESS_TYPE } from "@/lib/investors/business-record";
 import { createNotification } from "@/lib/notifications/create";
 import { formatDate } from "@/lib/format";
 
@@ -105,13 +106,22 @@ export type ExistingClient = {
  * reported only as existing, without a name. Build `visibleSql` over alias
  * "i2": investorScopeSql(tx, session, "i2").
  */
-export async function existingClientForPan(tx: Tx, tenantId: string, pan: string, visibleSql: SQL): Promise<ExistingClient | null> {
+export async function existingClientForPan(
+  tx: Tx,
+  tenantId: string,
+  pan: string,
+  visibleSql: SQL,
+  /** Adding a sole proprietorship clashes only with one; anyone else only with the rest
+   *  (they share a PAN and are two clients, lib/investors/business-record). */
+  business = false,
+): Promise<ExistingClient | null> {
   const p = pan.trim().toUpperCase();
   if (!p) return null;
   const row = (await tx.execute(sql`
     WITH RECURSIVE hit AS (
       SELECT i.id, i.merged_into_id, 0 AS depth FROM investors i
        WHERE i.tenant_id = ${tenantId}::uuid AND upper(i.pan) = ${p}
+         AND (COALESCE(i.investor_category, '') = ${BUSINESS_TYPE}) = ${business}::boolean
       UNION ALL
       SELECT s.id, s.merged_into_id, hit.depth + 1 FROM investors s JOIN hit ON s.id = hit.merged_into_id
        WHERE s.tenant_id = ${tenantId}::uuid AND hit.depth < 10

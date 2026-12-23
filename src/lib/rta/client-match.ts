@@ -24,6 +24,9 @@
  *
  * The rules here, used by both import engines (import.ts and process.ts):
  *
+ *  - A sole proprietorship's own record (lib/investors/business-record) is not
+ *    "the client of the PAN": the owner is. It is found by itself
+ *    (resolveBusinessClients), and stands in only where a PAN has no one else.
  *  - A PAN resolves to its LIVE client, following merges to the survivor;
  *    among several live rows the one already holding the PAN slot wins, then
  *    the oldest. When that client does not hold the slot it is moved to it
@@ -43,6 +46,7 @@
 
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { businessRecordSql } from "@/lib/investors/business-record";
 
 const chunk = <T,>(arr: T[], n: number): T[][] => {
   const out: T[][] = [];
@@ -106,7 +110,16 @@ type Canonical = { id: string; pan: string | null; dedupPan: boolean; live: bool
  * (`rta_minor_key`, a minor given their own PAN at 18). Preference: live over deleted, a row holding the key itself
  * over a merge survivor, the PAN-slot holder, then the oldest.
  */
-async function canonicalBy(tx: Tx, tenantId: string, column: "pan" | "rta_nopan_key", keys: string[]): Promise<Map<string, Canonical>> {
+async function canonicalBy(
+  tx: Tx,
+  tenantId: string,
+  column: "pan" | "rta_nopan_key",
+  keys: string[],
+  /** Which of a PAN's records to start from (merges are followed from there). */
+  records: "owner" | "business" | "any" = "any",
+): Promise<Map<string, Canonical>> {
+  const only =
+    records === "owner" ? sql`AND NOT ${businessRecordSql("i")}` : records === "business" ? sql`AND ${businessRecordSql("i")}` : sql``;
   const out = new Map<string, Canonical>();
   const col = sql.raw(`i.${column}`);
   const held = column === "pan" ? sql.raw("(VALUES (i.pan), (i.rta_minor_key))") : sql.raw("(VALUES (i.rta_nopan_key))");
@@ -119,7 +132,7 @@ async function canonicalBy(tx: Tx, tenantId: string, column: "pan" | "rta_nopan_
                i.dedup_pan AS origin_dedup, i.created_at AS origin_created, 0 AS depth
           FROM investors i CROSS JOIN LATERAL ${held} AS k(key)
          WHERE i.tenant_id = ${tenantId}::uuid
-           AND ${match} AND k.key IN (${wanted})
+           AND ${match} AND k.key IN (${wanted}) ${only}
         UNION ALL
         SELECT c.key, s.id, s.merged_into_id, s.deleted_at, s.pan, s.dedup_pan,
                c.origin_dedup, c.origin_created, c.depth + 1
@@ -140,7 +153,14 @@ async function canonicalBy(tx: Tx, tenantId: string, column: "pan" | "rta_nopan_
 export async function clientIdForPan(tx: Tx, tenantId: string, pan: string | null | undefined): Promise<string | null> {
   const p = String(pan ?? "").trim().toUpperCase();
   if (!p) return null;
-  return (await canonicalBy(tx, tenantId, "pan", [p])).get(p)?.id ?? null;
+  const owner = (await canonicalBy(tx, tenantId, "pan", [p], "owner")).get(p);
+  return owner?.id ?? (await canonicalBy(tx, tenantId, "pan", [p], "business")).get(p)?.id ?? null;
+}
+
+/** PAN → the sole proprietorship's own record, where there is one. */
+export async function resolveBusinessClients(tx: Tx, tenantId: string, pans: string[]): Promise<Map<string, string>> {
+  const found = await canonicalBy(tx, tenantId, "pan", pans, "business");
+  return new Map([...found].map(([pan, c]) => [pan, c.id]));
 }
 
 /** The client that owns a folio number now (merges followed). */
@@ -179,11 +199,23 @@ export async function resolvePanClients(
   tx: Tx,
   tenantId: string,
   keys: string[],
-  opts: { write: boolean; hints?: Map<string, ClientHint> },
+  opts: {
+    write: boolean;
+    hints?: Map<string, ClientHint>;
+    /** A PAN only a business record holds resolves to it (a feed, which cannot tell the two apart). */
+    businessFallback?: boolean;
+  },
 ): Promise<PanResolution> {
   const res: PanResolution = { ids: new Map(), known: new Set(), claimed: 0, adopted: 0, mappedOnly: new Set() };
   if (!keys.length) return res;
-  const canon = await canonicalBy(tx, tenantId, "pan", keys);
+  const canon = await canonicalBy(tx, tenantId, "pan", keys, "owner");
+  if (opts.businessFallback) {
+    for (const [key, id] of await resolveBusinessClients(tx, tenantId, keys.filter((k) => !canon.has(k)))) {
+      res.ids.set(key, id);
+      res.known.add(key);
+      res.mappedOnly.add(key);
+    }
+  }
 
   const claims: Array<{ pan: string; id: string }> = [];
   const claimedBy = new Set<string>();
@@ -349,9 +381,9 @@ async function adoptByName(
   // date of birth is kept: on the date-of-birth tier only the same birthday blocks.)
   const panHolders = new Map<string, Set<string>>(); // name key → their dates of birth ('' when unknown)
   const holders = (await tx.execute(sql`
-    SELECT name, dob FROM investors
-     WHERE tenant_id = ${tenantId}::uuid AND pan IS NOT NULL
-       AND deleted_at IS NULL AND merged_into_id IS NULL
+    SELECT i.name, i.dob FROM investors i
+     WHERE i.tenant_id = ${tenantId}::uuid AND i.pan IS NOT NULL
+       AND i.deleted_at IS NULL AND i.merged_into_id IS NULL AND NOT ${businessRecordSql("i")}
   `)).rows as Array<{ name: string | null; dob: unknown }>;
   for (const h of holders) {
     const nk = nameMatchKey(h.name);
