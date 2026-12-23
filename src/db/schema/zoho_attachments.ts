@@ -107,7 +107,7 @@ export const zohoPullJobs = pgTable(
   (t) => ({ pk: primaryKey({ columns: [t.tenantId, t.module] }) })
 );
 
-/** A Zoho preview / load run by the worker, with its progress and result (migration 0400). */
+/** A Zoho preview / load run by the worker, with its progress and result (migration 0401). */
 export const zohoLoadJobs = pgTable(
   "zoho_load_jobs",
   {

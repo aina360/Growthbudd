@@ -51,7 +51,7 @@ describe("FF33 background load jobs — pure rules", () => {
   });
 
   it("the migration has RLS on the jobs table", () => {
-    const sql = readFileSync("drizzle/migrations/0400_zoho_load_jobs.sql", "utf8");
+    const sql = readFileSync("drizzle/migrations/0401_zoho_load_jobs.sql", "utf8");
     expect(sql).toContain("ENABLE ROW LEVEL SECURITY");
     expect(sql).toContain("FORCE ROW LEVEL SECURITY");
     expect(sql).toContain("tenant_isolation");
