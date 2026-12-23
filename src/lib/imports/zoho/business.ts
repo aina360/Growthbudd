@@ -51,6 +51,8 @@ export type PlannedEntry = {
   platform: string | null;
   notes: string;
   lines: PlannedLine[];
+  /** A plan made by another source (FinFreedom33 Deals) sets how the entry counts; the Zoho MFT sheets always book confirmed. */
+  status?: "draft" | "confirmed" | "cancelled";
 };
 
 export type BusinessPlan = {

@@ -67,6 +67,11 @@ const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 export const LEAD_STAGE: Record<string, string> = {
   "call done": "call_done",
   "meeting done": "meeting_done",
+  // FinFreedom33 (2026-12-23): statuses its Zoho has that We Care's did not.
+  "meeting schedule": "meeting_scheduled",
+  "meeting scheduled": "meeting_scheduled",
+  "qualified for follow up": "follow_up",
+  "document pending": "documents_pending",
   "documents pending": "documents_pending",
   "document collected": "documents_received",
   "kyc pending": "kyc_pending",

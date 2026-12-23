@@ -26,7 +26,7 @@ import { computeTotals, normalizeLine, type LineInputT } from "@/lib/business/en
 import { ENTRY_GROSS, ENTRY_REDEMPTION } from "@/lib/metrics/entries";
 import { ownerKey } from "./contacts";
 import { loadClientMatcher, stampZohoIds } from "./client-match";
-import { entryKey, planBusiness, type PlannedEntry } from "./business";
+import { entryKey, planBusiness, type BusinessPlan, type PlannedEntry } from "./business";
 import type { ImportActor, OwnerLine } from "./run-contacts";
 import { ZohoFileError } from "./workbook";
 import { refreshZohoEntries, type ExistingZohoEntry, type RefreshItem } from "./refresh-business";
@@ -74,15 +74,17 @@ export async function importZohoBusiness(
     refreshExisting?: boolean;
     /** Book an MFT that has an Associate under that associate's CRM user, when one exists (We Care, 2026-11-30). */
     associateAsRm?: boolean;
+    /** A plan already made (FinFreedom33: Deals read from the API); the sheets are then ignored. */
+    plan?: BusinessPlan;
     tx?: Tx;
   }
 ): Promise<BusinessImportResult> {
-  const plan = planBusiness(sheets.parent, sheets.sip, sheets.purchase);
+  const plan = opts.plan ?? planBusiness(sheets.parent, sheets.sip, sheets.purchase);
 
   const run = async (tx: Tx): Promise<BusinessImportResult> => {
     const result: BusinessImportResult = {
       dryRun: opts.dryRun,
-      parents: sheets.parent.length,
+      parents: opts.plan ? plan.entries.length + plan.skipped.length : sheets.parent.length,
       entries: plan.entries.length,
       created: 0,
       lines: 0,
@@ -233,11 +235,12 @@ export async function importZohoBusiness(
           ...(e.lines[i].rtaNotApplicable ? { rtaStatus: "not_applicable" as const, rtaNote: e.lines[i].rtaNotApplicable } : {}),
         })),
       });
+      const counted = (e.status ?? "confirmed") === "confirmed";
       for (const l of lines) {
         const label = l.typeLabel || l.txnType;
         typeCounts.set(label, (typeCounts.get(label) ?? 0) + 1);
-        if ((ENTRY_GROSS as readonly string[]).includes(l.txnType)) result.totals.gross += Number(l.amount) || 0;
-        if ((ENTRY_REDEMPTION as readonly string[]).includes(l.txnType)) result.totals.redemption += Number(l.amount) || 0;
+        if (counted && (ENTRY_GROSS as readonly string[]).includes(l.txnType)) result.totals.gross += Number(l.amount) || 0;
+        if (counted && (ENTRY_REDEMPTION as readonly string[]).includes(l.txnType)) result.totals.redemption += Number(l.amount) || 0;
       }
       productCounts.set(e.product, (productCounts.get(e.product) ?? 0) + 1);
     }
@@ -331,7 +334,7 @@ function entryRow(
     productType: e.product,
     platform: e.platform,
     businessDate: e.businessDate!,
-    status: "confirmed",
+    status: e.status ?? "confirmed",
     rmId,
     totalAmount: String(totals.total),
     assetBreakup: totals.assetBreakup,

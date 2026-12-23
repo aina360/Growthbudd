@@ -37,6 +37,11 @@ export const folios = pgTable(
      *  nominee, invested/current value, XIRR, units, SIP flag …) without needing
      *  a dedicated column each. */
     details: jsonb("details").$type<Record<string, unknown>>().default({}),
+    /** The Zoho RTA_Folios record this folio came from (migration 0399). Null for a registrar folio. */
+    zohoRecordId: text("zoho_record_id"),
+    /** What Zoho held for it — units, value, cost, CAGR, recommendation … — kept APART from
+     *  `schemes` / `aum`, which the registrar feeds own and the valuation reads. */
+    zohoSnapshot: jsonb("zoho_snapshot").$type<Record<string, unknown>>(),
     ...timestamps,
   },
   (t) => ({

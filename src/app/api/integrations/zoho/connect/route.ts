@@ -11,6 +11,8 @@ import { requireSession } from "@/lib/auth/session";
 import { withTenant } from "@/db/client";
 import { accountsServer } from "@/lib/integrations/zoho/datacenters";
 import { getZohoAppCreds } from "@/lib/integrations/zoho/credentials";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { zohoScopesFor } from "@/lib/integrations/zoho/scopes";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +34,10 @@ export async function GET(req: NextRequest) {
   const url = new URL(`${accountsServer(creds.dataCenter)}/oauth/v2/auth`);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", creds.clientId);
-  url.searchParams.set("scope", "ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,ZohoCRM.org.READ,ZohoCRM.users.READ,ZohoCRM.coql.READ");
+  // A firm that is only reading its Zoho into Aina (flag zohoApiPull, no write-back) is asked for READ scopes
+  // only, so the connection cannot change anything in Zoho.
+  const license = await loadTenantLicense(session.tenantId, session.roles);
+  url.searchParams.set("scope", zohoScopesFor(license.featureFlags));
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("access_type", "offline"); // we need a refresh token
   url.searchParams.set("prompt", "consent");
