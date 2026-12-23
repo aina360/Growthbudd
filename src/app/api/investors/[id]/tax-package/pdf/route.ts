@@ -14,7 +14,7 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
 import { fifoRealizedGains } from "@/lib/tax/realized-gains";
-import { loadFirmTxGroups, loadLatestNav, loadDividendDetail, notionalLotsFor, parseFy, fyLabel } from "@/lib/tax/firm-gains";
+import { loadFirmTxGroups, loadPrices, loadDividendDetail, notionalLotsFor, parseFy, fyLabel } from "@/lib/tax/firm-gains";
 import { renderTaxPackagePdf } from "@/lib/tax/tax-package-pdf";
 
 export const dynamic = "force-dynamic";
@@ -44,14 +44,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           FROM tenants WHERE id = ${session.tenantId}::uuid LIMIT 1
       `)).rows[0] as any;
 
-      const [groups, nav, dividends] = await Promise.all([
-        loadFirmTxGroups(tx, { tenantId: session.tenantId, investorId: id }),
-        loadLatestNav(tx),
-        loadDividendDetail(tx, { tenantId: session.tenantId, investorId: id, fy }),
-      ]);
+      const groups = await loadFirmTxGroups(tx, { tenantId: session.tenantId, investorId: id });
+      const amfi = await loadPrices(tx, groups, session.tenantId);
+      const dividends = await loadDividendDetail(tx, { tenantId: session.tenantId, investorId: id, fy });
       const group = groups.get(id) ?? { investorId: id, name: inv.name, pan: inv.pan, rmId: null, rows: [], cats: new Map() };
       const realised = fifoRealizedGains(group.rows, fy);
-      const { lots } = notionalLotsFor(group, nav, fy);
+      const { lots } = notionalLotsFor(group, amfi, fy);
 
       const pdf = await renderTaxPackagePdf({
         investor: { name: inv.name ?? "Client", pan: inv.pan ?? null },

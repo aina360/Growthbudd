@@ -13,7 +13,7 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
 import { formatINR } from "@/lib/utils";
-import { loadFirmTxGroups, loadLatestNav, notionalByClient, fyChoices, parseFy, fyLabel } from "@/lib/tax/firm-gains";
+import { loadFirmTxGroups, loadPrices, notionalByClient, fyChoices, parseFy, fyLabel } from "@/lib/tax/firm-gains";
 import { TaxReportShell, Stat, signedINR } from "@/components/reports/TaxReportShell";
 import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
 import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
@@ -44,11 +44,9 @@ export default async function NotionalCapitalGainsPage({ searchParams }: { searc
 
   const { rows, navCount, access } = await withTenant(session.tenantId, async (tx) => {
     const access = await openTaxReport(tx, session, sp);
-    const [groups, nav] = await Promise.all([
-      loadFirmTxGroups(tx, { tenantId: session.tenantId, ...access.load }),
-      loadLatestNav(tx),
-    ]);
-    return { rows: notionalByClient(groups, nav, fy), navCount: nav.size, access };
+    const groups = await loadFirmTxGroups(tx, { tenantId: session.tenantId, ...access.load });
+    const amfi = await loadPrices(tx, groups, session.tenantId);
+    return { rows: notionalByClient(groups, amfi, fy), navCount: amfi.nav.size, access };
   });
   const seesAll = access.seesAll;
 
@@ -84,7 +82,7 @@ export default async function NotionalCapitalGainsPage({ searchParams }: { searc
         <div className="rounded-lg border border-warning/50 bg-warning/5 px-4 py-2.5 text-xs text-warning">
           {navCount === 0
             ? "No NAVs are loaded yet — values show cost only until the AMFI NAV feed runs."
-            : `${t.unpriced} lot${t.unpriced === 1 ? "" : "s"} could not be priced (no NAV for the scheme code) and are excluded from current value and gain.`}
+            : `${t.unpriced} lot${t.unpriced === 1 ? "" : "s"} could not be priced (no NAV found by scheme code or name) and are excluded from current value and gain.`}
         </div>
       )}
 

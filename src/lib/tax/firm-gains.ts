@@ -23,6 +23,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { fifoRealizedGains, fifoOpenLots, currentFyStartYear, type TxRow, type RealizedGains } from "@/lib/tax/realized-gains";
 import { isEquityTaxed, LTCG_EXEMPTION } from "@/lib/tax/harvesting";
+import { loadAmfiNavs, priceBook, priceRows, type AmfiNavs } from "@/lib/tax/scheme-prices";
 
 export type ClientRef = { investorId: string; name: string; pan: string | null; rmId: string | null };
 export type TxGroup = ClientRef & {
@@ -99,12 +100,12 @@ export async function loadFirmTxGroups(
   return groups;
 }
 
-/** Latest NAV per scheme code from the AMFI feed table. */
-export async function loadLatestNav(tx: Tx): Promise<Map<string, number>> {
-  const res = await tx.execute(sql`SELECT scheme_code, nav FROM scheme_nav WHERE scheme_code IS NOT NULL AND nav IS NOT NULL`);
-  const m = new Map<string, number>();
-  for (const r of res.rows as any[]) m.set(String(r.scheme_code), num(r.nav));
-  return m;
+/** AMFI's NAVs, with today's price marked on every ledger row of these clients
+ *  (by scheme code, else by scheme name). The notional figures need both. */
+export async function loadPrices(tx: Tx, groups: Map<string, TxGroup>, tenantId: string): Promise<AmfiNavs> {
+  const amfi = await loadAmfiNavs(tx);
+  await priceRows(tx, [...groups.values()].flatMap((g) => g.rows), amfi, tenantId);
+  return amfi;
 }
 
 /* ───────────────────────── Realised ───────────────────────── */
@@ -166,12 +167,14 @@ export type NotionalClientRow = ClientRef & {
   ltcgHeadroom: number;
 };
 
-export function notionalLotsFor(g: TxGroup, nav: Map<string, number>, fy: number, today = new Date().toISOString().slice(0, 10)) {
+export function notionalLotsFor(g: TxGroup, amfi: AmfiNavs, fy: number, today = new Date().toISOString().slice(0, 10)) {
   const { open, realizedLtcgThisFy } = fifoOpenLots(g.rows, fy);
+  const priceOf = priceBook(g.rows, amfi);
   const lots: NotionalLot[] = open.map((lot) => {
     const sk = lot.schemeCode ?? lot.schemeName ?? "unknown";
     const meta = g.cats.get(sk);
-    const price = lot.schemeCode != null ? nav.get(String(lot.schemeCode)) : undefined;
+    const found = priceOf(lot);
+    const price = found?.nav;
     const priced = price != null && Number.isFinite(price) && price > 0;
     const cost = lot.nav * lot.units;
     return {
@@ -181,16 +184,16 @@ export function notionalLotsFor(g: TxGroup, nav: Map<string, number>, fy: number
       value: priced ? price! * lot.units : null,
       gain: priced ? (price! - lot.nav) * lot.units : null,
       term: holdingDays(lot.date, today) > 365 ? "lt" : "st",
-      equity: isEquityTaxed(meta?.category, meta?.name ?? lot.schemeName),
+      equity: isEquityTaxed(`${meta?.category ?? ""} ${found?.category ?? ""}`, meta?.name ?? lot.schemeName),
     };
   });
   return { lots, realizedLtcgThisFy: Math.max(0, realizedLtcgThisFy) };
 }
 
-export function notionalByClient(groups: Map<string, TxGroup>, nav: Map<string, number>, fy: number): NotionalClientRow[] {
+export function notionalByClient(groups: Map<string, TxGroup>, amfi: AmfiNavs, fy: number): NotionalClientRow[] {
   const out: NotionalClientRow[] = [];
   for (const g of groups.values()) {
-    const { lots, realizedLtcgThisFy } = notionalLotsFor(g, nav, fy);
+    const { lots, realizedLtcgThisFy } = notionalLotsFor(g, amfi, fy);
     if (lots.length === 0) continue;
     let invested = 0, current = 0, lt = 0, st = 0, unpriced = 0, eqLt = 0;
     for (const l of lots) {
