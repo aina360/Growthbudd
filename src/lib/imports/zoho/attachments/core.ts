@@ -26,6 +26,8 @@ export const CANDIDATE_MODULES = [
   "Office_Inventory", "EUIN_Tracker", "AMC_Empanelments", "Scheme_List",
   "Portfolio_Sync_Control", "Products", "Vendors", "Quotes", "Sales_Orders",
   "Purchase_Orders", "Invoices", "Campaigns", "Solutions",
+  // FinFreedom33 (2026-12-23): its own modules — their files hang on the client through the record's lookup.
+  "Client_Reviews", "RTA_Folios", "Feedbacks",
 ] as const;
 
 /** Zoho modules whose records Aina imported as tasks (meta.zohoId). */
@@ -50,6 +52,9 @@ export const MODULE_LABELS: Record<string, string> = {
   Risk_Profiles: "Risk profile",
   NSE_Order: "NSE order",
   Deals: "Deal",
+  Client_Reviews: "Client review",
+  RTA_Folios: "Folio",
+  Feedbacks: "Feedback",
 };
 
 export function moduleLabel(module: string): string {

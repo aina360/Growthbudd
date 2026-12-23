@@ -1,4 +1,4 @@
-import { bigint, date, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 
@@ -54,3 +54,54 @@ export const zohoAttachmentJobs = pgTable("zoho_attachment_jobs", {
   startedBy: uuid("started_by"),
   ...timestamps,
 });
+
+/**
+ * A faithful, read-only copy of Zoho records pulled through the API (migration 0399,
+ * FinFreedom33 2026-12-23). The preview and the load read from here; what Aina has no
+ * screen for stays on file, linked to its client. Logic: lib/imports/zoho/ff33/.
+ */
+export const zohoRecords = pgTable(
+  "zoho_records",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    module: text("module").notNull(),
+    zohoId: text("zoho_id").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    clientZohoId: text("client_zoho_id"),
+    leadZohoId: text("lead_zoho_id"),
+    zohoModifiedAt: timestamp("zoho_modified_at", { withTimezone: true }),
+    pulledAt: timestamp("pulled_at", { withTimezone: true }).defaultNow().notNull(),
+    loadedAt: timestamp("loaded_at", { withTimezone: true }),
+    loadNote: text("load_note"),
+    ...timestamps,
+  },
+  (t) => ({
+    unique: uniqueIndex("zoho_records_unique").on(t.tenantId, t.module, t.zohoId),
+    clientIdx: index("zoho_records_client_idx").on(t.tenantId, t.clientZohoId),
+    leadIdx: index("zoho_records_lead_idx").on(t.tenantId, t.leadZohoId),
+    loadIdx: index("zoho_records_load_idx").on(t.tenantId, t.module, t.loadedAt),
+  })
+);
+
+/** One per (firm, module): where the API pull stopped, so it resumes (migration 0399). */
+export const zohoPullJobs = pgTable(
+  "zoho_pull_jobs",
+  {
+    tenantId: uuid("tenant_id").notNull().references(() => tenants.id),
+    module: text("module").notNull(),
+    /** idle · running · paused · done */
+    state: text("state").notNull().default("idle"),
+    fieldGroup: integer("field_group").notNull().default(0),
+    pageToken: text("page_token"),
+    pageNo: integer("page_no").notNull().default(0),
+    pulled: integer("pulled").notNull().default(0),
+    calls: integer("calls").notNull().default(0),
+    lastFullPullAt: timestamp("last_full_pull_at", { withTimezone: true }),
+    currentStartedAt: timestamp("current_started_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.tenantId, t.module] }) })
+);
