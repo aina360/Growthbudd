@@ -1193,7 +1193,7 @@ the task page. The same switch gives a Business Entry's SIP line the box (`busin
 else the business date as before. RTA matching still waits from the business date; Zoho write-back does not read it.
 **Edit requests on a saved task** (2026-12-22, every firm; it replaced one firm's `taskRequestEdit` switch, which could only correct the
 rows it had): the task page's **Edit requests** (`TaskRequestEditor`) opens the same table, so rows are added, changed, copied and removed
-(never the last one — cancel the task). Who: assignee, creator or `task.edit.all`, on any status. The rows are one PATCH
+(never the last one — cancel the task). Who: assignee, collaborator (since 2026-12-23), creator or `task.edit.all`, on any status. The rows are one PATCH
 (`requestEdit: { lines, mark }`; `mark` refuses a save over somebody else's change, 409); type, total, mode and a title nobody retyped
 follow. Older shapes (`rows`, flat fields) are read by `storedLines` (`lib/tasks/request-edit.ts`) and saved back as `lines`. The form's rows ↔
 stored rows is one place (`lib/tasks/line-values.ts`), as are the row's API shape (`request-line-input.ts`) and who a row may be for

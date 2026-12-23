@@ -170,4 +170,18 @@ describe.skipIf(!TEST_DB)("editing a task's requests — database", () => {
     }
     expect((await task(id)).meta.boValue).toBe(2005);
   });
+
+  it("lets a collaborator edit the rows, and only while they are one", async () => {
+    const id = await create([row("Fund A", 1000)]);
+    await q(sql`UPDATE tasks SET collaborator_ids = ${JSON.stringify([outsider])}::jsonb WHERE id = ${id}::uuid`);
+    Object.assign(session, { userId: outsider, roles: ["rm"] });
+    try {
+      expect((await edit(id, [row("Fund A", 1000), row("Fund B", 200)])).status).toBe(200);
+      await q(sql`UPDATE tasks SET collaborator_ids = '[]'::jsonb WHERE id = ${id}::uuid`);
+      expect([403, 404]).toContain((await edit(id, [row("Fund A", 1)])).status);
+    } finally {
+      Object.assign(session, { userId: owner, roles: ["owner"] });
+    }
+    expect((await task(id)).meta.boValue).toBe(1200);
+  });
 });

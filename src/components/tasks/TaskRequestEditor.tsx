@@ -2,8 +2,8 @@
 
 /**
  * "Edit requests" on a saved task — add a scheme, change one, copy one, remove
- * one — on the table the New task form uses (every firm). Who: the assignee, the
- * creator or a manager. The task's type, total and mode follow the rows, and so
+ * one — on the table the New task form uses (every firm). Who: the assignee, a
+ * collaborator, the creator or a manager. The task's type, total and mode follow the rows, and so
  * does its draft Business entry (lib/tasks/book-business rebookBusinessFromLines).
  */
 

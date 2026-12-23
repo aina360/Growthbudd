@@ -262,14 +262,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (checklist !== undefined) {
         patch.meta = { ...((before.meta as Record<string, unknown>) ?? {}), checklist };
       }
-      // The requests: rows added, changed or removed by the assignee, the creator
-      // or a manager. Type, total and mode follow the rows; so does the draft
+      // The requests: rows added, changed or removed by the assignee, a
+      // collaborator, the creator or a manager. Type, total and mode follow the rows; so does the draft
       // Business entry of a task still being worked.
       let requestNote: string | undefined;
       let requestWarn = false; // the person has something to check
       let requestBefore: unknown;
       if (requestEdit) {
-        if (!canEditAll && !ownsTask(before, session.userId)) return { forbidden: true as const };
+        if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
         const clientId = requestClientId(before);
         if (!clientId) throw Object.assign(new Error("Link the client under Related first."), { status: 400 });
         if (requestMark(before.type, before.meta) !== requestEdit.mark) {
