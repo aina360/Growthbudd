@@ -107,6 +107,7 @@ export async function POST(req: NextRequest) {
           tenantId: session.tenantId,
           familyId: survivorId,
           onlyInvestorIds: survivorHead ? moving : undefined,
+          joinedInvestorIds: moving,
           actorUserId: session.userId,
           reason: survivorHead ? "families_merged" : "head_changed",
           clientMeta: meta,

@@ -446,7 +446,7 @@ export async function POST(req: NextRequest) {
           ? await ensureFamilyReviewFrequency(tx, session.tenantId, body.familyId)
           : false;
         await applyFamilySharedDetails(tx, {
-          tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: adopted ? undefined : [id],
+          tenantId: session.tenantId, familyId: body.familyId, onlyInvestorIds: adopted ? undefined : [id], joinedInvestorIds: [id],
           actorUserId: session.userId, reason: "mapped_to_family", clientMeta,
         });
       }

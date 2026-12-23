@@ -24,18 +24,22 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { FAMILY_REVIEW_FREQUENCIES, nextFamilyReview } from "@/lib/families/cadence";
 import { FamilyAddressFields } from "@/components/families/FamilyAddressFields";
 import { toAddressForm } from "@/lib/families/address";
+import { RESIDENCY_OPTIONS } from "@/lib/families/residency";
 
 export function FamilyEditPanel({
   family,
   members,
   rms,
   withAddress = false,
+  withResidency = false,
 }: {
   family: any;
   members: Array<{ id: string; name: string; pan: string }>;
   rms: Array<{ id: string; name: string }>;
   /** The firm switch familyAddressAndCode. */
   withAddress?: boolean;
+  /** The firm switch familyDetailsToMembers. */
+  withResidency?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -54,6 +58,7 @@ export function FamilyEditPanel({
     notes: family.notes ?? "",
     familyCode: family.familyCode ?? "",
     familyCategory: (family.familyCategory as string | null) ?? "",
+    residencyStatus: (family.residencyStatus as string | null) ?? "",
   });
 
   const [form, setForm] = useState(initial);
@@ -96,6 +101,7 @@ export function FamilyEditPanel({
         familyCode: form.familyCode.trim() || null,
         familyCategory: form.familyCategory || null,
       };
+      if (withResidency) payload.residencyStatus = form.residencyStatus || null;
       // Only when changed: it is copied to every member.
       if (withAddress && JSON.stringify(address) !== JSON.stringify(toAddressForm(family.address))) payload.address = address;
       if (form.lastReviewAt) payload.lastReviewAt = new Date(form.lastReviewAt).toISOString();
@@ -203,6 +209,21 @@ export function FamilyEditPanel({
             ))}
           </SelectField>
         </Field>
+        {withResidency && (
+          <Field label="Residential status">
+            <SelectField
+              value={form.residencyStatus}
+              onChange={(e) => set("residencyStatus", e.target.value)}
+              className="w-full"
+              aria-label="Residential status"
+            >
+              <option value="">— Not set —</option>
+              {RESIDENCY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </SelectField>
+          </Field>
+        )}
         <Field label="Family RM">
           <SelectField
             value={form.rmId}
@@ -250,6 +271,11 @@ export function FamilyEditPanel({
       {form.reviewFrequency && !nextTouched && (
         <p className="text-2xs text-muted-foreground">
           Next review follows the frequency — from the first meeting date, else the last review. Pick a date to set it yourself.
+        </p>
+      )}
+      {withResidency && (
+        <p className="text-2xs text-muted-foreground">
+          What you change here is also written to every member's profile.
         </p>
       )}
       {withAddress && <FamilyAddressFields value={address} onChange={setAddress} />}

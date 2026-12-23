@@ -28,6 +28,9 @@ import { applyFamilySharedDetails } from "@/lib/families/shared-details";
 import { setFamilyRm } from "@/lib/families/head-rm";
 import { cleanFamilyAddress } from "@/lib/families/address";
 import { FamilyAddressBody, assertFamilyCodeFree, familyAddressEnabled } from "@/lib/families/address-server";
+import { applyFamilyChangesToMembers, familyChanges, familyDetailsEnabled } from "@/lib/families/member-details";
+import { RESIDENCY_STATUSES } from "@/lib/families/residency";
+import { recomputeFamilyHealth } from "@/lib/families/health-persist";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +48,7 @@ const Patch = z.object({
   reviewFrequency: z.enum(["monthly", "quarterly", "half_yearly", "annual"]).nullable().optional(),
   firstMeetingDate: z.string().nullable().optional(),
   address: FamilyAddressBody.nullable().optional(), // firms with familyAddressAndCode only
+  residencyStatus: z.enum(RESIDENCY_STATUSES).nullable().optional(), // firms with familyDetailsToMembers only
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -75,6 +79,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
     const clientMeta = clientMetaFromHeaders(req.headers);
     const ownAddressFirm = await familyAddressEnabled(session);
+    const detailsToMembers = await familyDetailsEnabled(session);
 
     const result = await withTenant(session.tenantId, async (tx) => {
       await assertFamilyEditable(tx, session, id);
@@ -113,6 +118,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // is not a function") → the 500 the user saw when saving with a review
       // date present. Unparseable → null.
       const patch: any = { ...parse.data };
+      if (!detailsToMembers) delete patch.residencyStatus;
       if (patch.address !== undefined) {
         if (ownAddressFirm) patch.address = cleanFamilyAddress(patch.address);
         else delete patch.address;
@@ -216,6 +222,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           actorUserId: session.userId,
           clientMeta,
         });
+      }
+      // The rest of what changed, on every member's profile too. After the
+      // shared details above, so the family's own next review is what stays.
+      if (detailsToMembers) {
+        const copied = await applyFamilyChangesToMembers(tx, {
+          tenantId: session.tenantId,
+          familyId: id,
+          changes: familyChanges(before, after[0]),
+          actorUserId: session.userId,
+          clientMeta,
+        });
+        if (copied) await recomputeFamilyHealth(tx, id);
       }
       await recordAudit(tx, {
         tenantId: session.tenantId,

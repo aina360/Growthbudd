@@ -3,7 +3,7 @@
  * "Family (lookup)" is shown at the top of Client details → Identity, and picking
  * a family in it puts the client into that family: the address, review
  * frequency and RM follow it (link-members), and the residential status is the
- * head's when the client has none. SERVER-ONLY.
+ * family's own, else the head's when the client has none. SERVER-ONLY.
  */
 
 import { sql } from "drizzle-orm";
@@ -74,8 +74,9 @@ export async function mapClientByGroupCode(
     });
   }
 
-  // Residential status is a person's own (an NRI son of a resident head), so
-  // the head's only fills a blank one.
+  // A family with a residential status of its own has just given it above. Else
+  // it is a person's own (an NRI son of a resident head), so the head's only
+  // fills a blank one.
   const filled = (await tx.execute(sql`
     UPDATE investors m SET residency_status = h.residency_status, updated_at = now()
       FROM families f

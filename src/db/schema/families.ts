@@ -55,6 +55,12 @@ export const families = pgTable("families", {
   healthBand: text("health_band", { enum: ["green", "amber", "red"] }).notNull().default("green"),
   healthScoredAt: timestamp("health_scored_at", { withTimezone: true }),
 
+  /** Residential status of the household (switch familyDetailsToMembers);
+   *  members take it (lib/families/member-details). Migration 0400. */
+  residencyStatus: text("residency_status", {
+    enum: ["indian_resident", "nri", "oci", "pio", "foreign_national"],
+  }),
+
   /** The household's address, typed by firms with the familyAddressAndCode
    *  switch. Members take it (lib/families/shared-details). */
   address: jsonb("address").$type<{ line1?: string; city?: string; state?: string; pincode?: string; country?: string }>(),

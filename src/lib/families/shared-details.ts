@@ -11,6 +11,10 @@
  * onboarding, else today) on the family's cadence. A family with no review
  * frequency, or a head with no address, leaves that part alone. The client
  * master shows both as "from the family" for a member, not as fields to fill.
+ *
+ * A family with a residential status of its own (switch familyDetailsToMembers)
+ * also gives it to a client who JOINS; a later change on the family reaches the
+ * members through member-details.
  */
 import { sql } from "drizzle-orm";
 import { recordAudit } from "@/lib/audit";
@@ -36,20 +40,22 @@ export async function familySharedDetails(tx: any, familyId: string): Promise<{
   /** The address is the family's own, so it is the head's too. */
   ownAddress: boolean;
   reviewFrequency: ReviewFrequency | null;
+  residencyStatus: string | null;
 }> {
   const r = (await tx.execute(sql`
-    SELECT f.primary_investor_id AS head_id, f.review_frequency, f.address AS family_address, h.address
+    SELECT f.primary_investor_id AS head_id, f.review_frequency, f.address AS family_address, f.residency_status, h.address
       FROM families f
       LEFT JOIN investors h ON h.id = f.primary_investor_id AND h.tenant_id = f.tenant_id
                            AND h.deleted_at IS NULL AND h.merged_into_id IS NULL
      WHERE f.id = ${familyId}::uuid
-     LIMIT 1`)).rows[0] as { head_id: string | null; review_frequency: ReviewFrequency | null; address: any; family_address: any } | undefined;
+     LIMIT 1`)).rows[0] as { head_id: string | null; review_frequency: ReviewFrequency | null; address: any; family_address: any; residency_status: string | null } | undefined;
   const own = filled(r?.family_address);
   return {
     headId: r?.head_id ?? null,
     address: own ?? filled(r?.address),
     ownAddress: !!own,
     reviewFrequency: r?.review_frequency ?? null,
+    residencyStatus: r?.residency_status ?? null,
   };
 }
 
@@ -64,6 +70,8 @@ export async function applyFamilySharedDetails(
     tenantId: string;
     familyId: string;
     onlyInvestorIds?: string[];
+    /** The clients joining now, when `onlyInvestorIds` does not say so. */
+    joinedInvestorIds?: string[];
     actorUserId: string | null;
     reason: SharedDetailsReason;
     clientMeta?: Record<string, unknown>;
@@ -80,19 +88,22 @@ export async function applyFamilySharedDetails(
          AND f.address IS NOT NULL AND h.address IS NOT NULL`);
   }
   const shared = await familySharedDetails(tx, args.familyId);
-  if (!shared.address && !shared.reviewFrequency) return 0;
+  const joined = new Set(args.joinedInvestorIds ?? (args.reason === "mapped_to_family" ? args.onlyInvestorIds ?? [] : []));
+  const residency = joined.size ? shared.residencyStatus : null;
+  if (!shared.address && !shared.reviewFrequency && !residency) return 0;
 
   const only = args.onlyInvestorIds
     ? sql` AND m.id = ANY(ARRAY[${sql.join(args.onlyInvestorIds.map((id) => sql`${id}`), sql`, `)}]::uuid[])`
     : sql``;
   const members = (await tx.execute(sql`
-    SELECT m.id, m.address, m.review_frequency, m.review_frequency_days, m.last_review_at, m.onboarded_at, m.next_review_at
+    SELECT m.id, m.address, m.review_frequency, m.review_frequency_days, m.last_review_at, m.onboarded_at, m.next_review_at, m.residency_status
       FROM investors m
      WHERE m.tenant_id = ${args.tenantId}::uuid
        AND m.family_id = ${args.familyId}::uuid
        AND m.deleted_at IS NULL AND m.merged_into_id IS NULL${only}`)).rows as Array<{
     id: string; address: any; review_frequency: string | null; review_frequency_days: number | null;
     last_review_at: string | null; onboarded_at: string | null; next_review_at: string | null;
+    residency_status: string | null;
   }>;
 
   let changed = 0;
@@ -106,6 +117,7 @@ export async function applyFamilySharedDetails(
       const base = m.last_review_at ? new Date(m.last_review_at) : m.onboarded_at ? new Date(m.onboarded_at) : new Date();
       set.nextReviewAt = computeNextReview(base, shared.reviewFrequency, null);
     }
+    if (residency && joined.has(m.id) && m.residency_status !== residency) set.residencyStatus = residency;
     if (!Object.keys(set).length) continue;
     await tx.execute(sql`
       UPDATE investors SET
@@ -114,6 +126,7 @@ export async function applyFamilySharedDetails(
           ? sql`review_frequency = ${set.reviewFrequency as string}, review_frequency_days = NULL,
                 next_review_at = ${set.nextReviewAt ? (set.nextReviewAt as Date).toISOString() : null}::timestamptz,`
           : sql``}
+        ${set.residencyStatus !== undefined ? sql`residency_status = ${set.residencyStatus as string},` : sql``}
         updated_at = now()
        WHERE id = ${m.id}::uuid AND tenant_id = ${args.tenantId}::uuid`);
     await recordAudit(tx, {
@@ -122,7 +135,7 @@ export async function applyFamilySharedDetails(
       action: "investor.details_from_family",
       entityType: "investor",
       entityId: m.id,
-      before: { address: m.address, reviewFrequency: m.review_frequency, reviewFrequencyDays: m.review_frequency_days, nextReviewAt: m.next_review_at },
+      before: { address: m.address, reviewFrequency: m.review_frequency, reviewFrequencyDays: m.review_frequency_days, nextReviewAt: m.next_review_at, residencyStatus: m.residency_status },
       after: { ...set, familyId: args.familyId, reason: args.reason },
       ...(args.clientMeta ?? {}),
     } as any);

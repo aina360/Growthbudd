@@ -24,6 +24,7 @@ import { clientMetaFromHeaders } from "@/lib/audit";
 import { familyScopeSql, requireFamilyEdit } from "@/lib/families/access";
 import { applyFamilyBulkField, FamilyBulkError } from "@/lib/families/bulk-update";
 import { FAMILY_BULK_MAX } from "@/lib/families/bulk-fields";
+import { familyDetailsEnabled } from "@/lib/families/member-details";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,7 @@ export async function POST(req: NextRequest) {
     if (!field) return NextResponse.json({ error: "field required" }, { status: 400 });
     if (action === "review" && !value) return NextResponse.json({ error: "value (date) required" }, { status: 400 });
     const meta = clientMetaFromHeaders(req.headers);
+    const toMembers = await familyDetailsEnabled(session);
 
     try {
       const result = await withTenant(session.tenantId, async (tx) => {
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
           ids: visible.map((v) => String(v.id)),
           field,
           value,
+          toMembers,
           clientMeta: meta,
         });
         return { ...r, notVisible: new Set(ids).size - visible.length };

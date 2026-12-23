@@ -8,6 +8,8 @@
  *     (nextFamilyReview) and a new frequency reaches the members
  *     (applyFamilySharedDetails).
  *   · Anything that moves the RM or a review date re-scores the family's health.
+ *   · For a firm with familyDetailsToMembers, a new category or next review
+ *     reaches the members (member-details).
  *
  * Only families whose value actually changes are written, and each gets its own
  * audit row with the previous value — one row per family, because a single row
@@ -23,6 +25,7 @@ import { nextFamilyReview } from "./cadence";
 import { setFamilyRm } from "./head-rm";
 import { applyFamilySharedDetails } from "./shared-details";
 import { recomputeFamilyHealth } from "./health-persist";
+import { applyFamilyChangesToMembers, type FamilyChanges } from "./member-details";
 import { FAMILY_BULK_FIELD_BY_KEY, FAMILY_BULK_TAG_MAX, type FamilyBulkField } from "./bulk-fields";
 
 export class FamilyBulkError extends Error {
@@ -125,6 +128,8 @@ export async function applyFamilyBulkField(
     ids: string[];
     field: string;
     value: unknown;
+    /** The firm switch familyDetailsToMembers. */
+    toMembers?: boolean;
     clientMeta?: Record<string, unknown>;
   }
 ): Promise<{ updated: number; unchanged: number; value: string | null }> {
@@ -152,6 +157,13 @@ export async function applyFamilyBulkField(
   const todoIds = sql.join(todo.map((r) => sql`${r.id}::uuid`), sql`, `);
   const scope = sql`tenant_id = ${args.tenantId}::uuid AND id IN (${todoIds})`;
 
+  const copy = async (familyId: string, changes: FamilyChanges) => {
+    if (!args.toMembers) return;
+    await applyFamilyChangesToMembers(tx, {
+      tenantId: args.tenantId, familyId, changes, actorUserId: args.actorUserId, clientMeta: args.clientMeta,
+    });
+  };
+
   switch (f.key) {
     // ── set-based ───────────────────────────────────────────────────────
     case "branch":
@@ -159,9 +171,11 @@ export async function applyFamilyBulkField(
       break;
     case "category":
       await tx.execute(sql`UPDATE families SET family_category = ${value}, updated_at = now() WHERE ${scope}`);
+      if (value) for (const r of todo) await copy(r.id, { category: value });
       break;
     case "nextReview":
       await tx.execute(sql`UPDATE families SET next_review_at = ${value}::date::timestamptz, updated_at = now() WHERE ${scope}`);
+      if (value) for (const r of todo) await copy(r.id, { nextReviewAt: new Date(`${value}T00:00:00Z`) });
       break;
     case "notes":
       await tx.execute(sql`UPDATE families SET notes = ${value}, updated_at = now() WHERE ${scope}`);
@@ -214,6 +228,7 @@ export async function applyFamilyBulkField(
             clientMeta: args.clientMeta,
           });
         }
+        if (next) await copy(r.id, { nextReviewAt: next });
       }
       break;
     default:

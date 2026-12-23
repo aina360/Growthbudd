@@ -2024,6 +2024,17 @@ takes the head's only when the client has none (it is a person's own). `lib/fami
 - Values saved before the switch, and Excel imports, map nobody: pick the family again. Web only.
 - `PATCH /api/custom-fields/values` takes `only: [keys]` to save some fields and keep the rest; a card that does not show every field must send it.
 
+## Family details copied to members — a per-firm switch (2026-12-23)
+
+Ahpal Financial Services. Firm switch `familyDetailsToMembers` (group Families; on for ARN-320014 by migration 0400, which also adds
+`families.residency_status`). A family's Details gain a **Residential status** dropdown, and a save copies what CHANGED to every live member
+(`lib/families/member-details.ts`): residential status, category → the client's Segment, last / next review (a last review never moves back),
+and the Group Code (Family lookup field) when the family code or name changes — only where it is blank or held the old one. The Families list's
+bulk category / next review / frequency copy too. A blank clears nothing; family notes, first meeting and name / head are not copied (the client
+page reads name and head live). Address, review frequency and RM already followed the family (`shared-details`, `head-rm`). A client who JOINS
+takes the family's residential status with the address (`joinedInvestorIds`). A new family detail that a client record also holds must be added
+to `familyChanges` / `memberUpdate`. Web only.
+
 ## A service request for a family — a per-firm switch (2026-12-21)
 
 Ahpal Financial Services. Firm switch `serviceRequestForFamily` (group Service requests; on for ARN-320014 by migration 0390). New service

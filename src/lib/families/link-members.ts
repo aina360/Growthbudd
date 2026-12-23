@@ -126,6 +126,7 @@ export async function linkClientsToFamily(
     tenantId: session.tenantId,
     familyId,
     onlyInvestorIds: headChanged || adopted ? undefined : linked,
+    joinedInvestorIds: linked,
     actorUserId: session.userId,
     reason: headChanged ? "head_changed" : "mapped_to_family",
     clientMeta,
