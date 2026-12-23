@@ -533,7 +533,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             <TaskRequestEditor
               key={task.id}
               task={task}
-              mayEdit={mayChangeWorkers}
+              mayEdit={mayChangeWorkers || isAssignee}
               onEditing={(open) => {
                 setRequestsOpen(open);
                 setErr(null);
