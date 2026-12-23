@@ -1,4 +1,5 @@
-import { bigint, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 
@@ -104,4 +105,32 @@ export const zohoPullJobs = pgTable(
     ...timestamps,
   },
   (t) => ({ pk: primaryKey({ columns: [t.tenantId, t.module] }) })
+);
+
+/** A Zoho preview / load run by the worker, with its progress and result (migration 0400). */
+export const zohoLoadJobs = pgTable(
+  "zoho_load_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id").notNull().references(() => tenants.id),
+    module: text("module").notNull(),
+    dryRun: boolean("dry_run").notNull(),
+    unmatchedToMe: boolean("unmatched_to_me").notNull().default(false),
+    /** queued · running · done · failed */
+    state: text("state").notNull().default("queued"),
+    stage: text("stage"),
+    requestedBy: uuid("requested_by"),
+    actorBranchId: uuid("actor_branch_id"),
+    actorRoles: text("actor_roles").array().notNull().default(sql`'{}'`),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    error: text("error"),
+    queuedAt: timestamp("queued_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => ({
+    latestIdx: index("zoho_load_jobs_latest_idx").on(t.tenantId, t.module, t.dryRun, t.createdAt),
+  })
 );

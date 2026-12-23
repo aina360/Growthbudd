@@ -62,9 +62,15 @@ export type Ff33Result = {
   notes: string[];
   /** Zoho owners no Aina user matches (their rows go to the person loading, if they chose that). */
   unmatchedOwners: Array<{ owner: string; rows: number }>;
-  /** The shared importer's own full answer, for the preview screen. */
+  /** The shared importer's own full answer (not stored with a job: it can be huge). */
   detail?: unknown;
+  /** Rows left out, one by one, with why (the list is cut at 1,000; the counts above are exact). */
+  skippedRows?: Ff33Row[];
+  /** Rows brought in but worth a look (a value that could not be read, a client Zoho calls deceased). */
+  warningRows?: Ff33Row[];
 };
+
+export type Ff33Row = { ref: string; name: string; reason: string };
 
 class Rollback extends Error {
   constructor(public result: Ff33Result) {
@@ -72,7 +78,7 @@ class Rollback extends Error {
   }
 }
 
-export type LoadOpts = { dryRun: boolean; unmatchedToMe: boolean; now?: Date };
+export type LoadOpts = { dryRun: boolean; unmatchedToMe: boolean; now?: Date; /** Tells the job screen what is being done. */ onStage?: (stage: string) => void | Promise<void> };
 
 const rowsOf = <T>(r: unknown): T[] => ((r as { rows?: T[] }).rows ?? []) as T[];
 const DAY = 864e5;
@@ -116,6 +122,14 @@ async function clientIndex(tenantId: string, modules: string[]): Promise<Map<str
 export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts: LoadOpts): Promise<Ff33Result> {
   const now = opts.now ?? new Date();
   const tenantId = actor.tenantId;
+  const stage = async (s: string) => {
+    try {
+      await opts.onStage?.(s);
+    } catch {
+      // progress text is a courtesy; never let it stop the work
+    }
+  };
+  await stage("Reading the Zoho copy");
   const ctx = await context(tenantId);
   const raw = await readModule(tenantId, module);
   const base = (): Ff33Result => ({
@@ -134,6 +148,7 @@ export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts:
 
   const importerOpts = { dryRun: opts.dryRun, unmatchedToMe: opts.unmatchedToMe, now };
   let detail: unknown;
+  await stage(`${opts.dryRun ? "Previewing" : "Loading"} ${n_(raw.length)} ${res.label} records`);
   switch (module) {
     case "Contacts": {
       const r = await importZohoContacts(actor, [], records.map(ff33ContactRow), {
@@ -143,6 +158,8 @@ export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts:
       res.created = r.created;
       res.updated = r.updated;
       res.skippedByReason = tally(r.skipped.map((s) => s.reason));
+      res.skippedRows = r.skipped.map((s) => ({ ref: `row ${s.row}`, name: s.name, reason: s.reason }));
+      res.warningRows = r.warnings.map((w) => ({ ref: `row ${w.row}`, name: w.name, reason: w.message }));
       res.breakdown = [
         { label: "Custom fields created", count: r.customFieldsCreated.length },
         { label: "Families created", count: r.families.created },
@@ -186,6 +203,7 @@ export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts:
       res.created = r.created;
       res.updated = r.updated;
       res.skippedByReason = r.skippedByReason;
+      res.skippedRows = r.skipped.map((s) => ({ ref: `row ${s.row}`, name: s.name, reason: s.reason }));
       res.breakdown = [
         ...r.statuses.map((s) => ({ label: `Status ${s.value || "(blank)"} → ${s.to}`, count: s.count })),
         { label: "Linked to a lead", count: r.withLead },
@@ -199,6 +217,10 @@ export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts:
       detail = { ...r, stages: plan.stages, unmatchedTypes: plan.unmatchedTypes };
       res.created = r.created;
       res.skippedByReason = r.skippedByReason;
+      res.skippedRows = [
+        ...plan.skipped.map((s) => ({ ref: s.mft, name: "", reason: s.reason })),
+        ...r.unlinked.map((u) => ({ ref: u.mft, name: u.client, reason: `Kept without a client: ${u.reason}` })),
+      ];
       res.breakdown = [
         ...plan.stages.map((s) => ({ label: `Stage ${s.value}`, count: s.count })),
         ...r.byProduct.map((p) => ({ label: `Product ${p.value}`, count: p.count })),
@@ -247,6 +269,7 @@ export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts:
       break;
   }
   if (detail !== undefined) res.detail = detail;
+  await stage(opts.dryRun ? "Finishing the preview" : "Marking the records as loaded");
 
   if (!opts.dryRun) {
     await withTenant(tenantId, async (tx) => {
@@ -263,6 +286,8 @@ export async function loadFf33(actor: ImportActor, module: Ff33LoadModule, opts:
   }
   return res;
 }
+
+const n_ = (v: number) => v.toLocaleString("en-IN");
 
 function tally(reasons: string[]): Array<{ reason: string; count: number }> {
   const m = new Map<string, number>();
