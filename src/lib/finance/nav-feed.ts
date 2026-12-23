@@ -164,7 +164,26 @@ export function parseNavAll(body: string): NavRecord[] {
       navDate,
     });
   }
-  return out;
+  return relabelMislabelledIdcw(out);
+}
+
+const GROWTH_ENDING = / - growth( option)?$/i;
+const hasReinvestIsin = (r: NavRecord) => /^INF/i.test((r.isinReinvest ?? "").trim());
+
+/**
+ * AMFI's own file sometimes calls an IDCW option "Growth": "HSBC Multi Cap Fund -
+ * Regular Plan - Growth" came twice, one of them paying out every January
+ * (2026-12-23). Such a row has a dividend-reinvestment ISIN AND a namesake
+ * without one, which is the real Growth option. A reinvestment ISIN alone proves
+ * nothing: AMFI puts one on some genuine Growth options too (ABSL Gilt, Taurus
+ * ELSS), and those have no namesake.
+ */
+export function relabelMislabelledIdcw(records: NavRecord[]): NavRecord[] {
+  const key = (r: NavRecord) => r.schemeName.toLowerCase();
+  const growth = new Set(records.filter((r) => GROWTH_ENDING.test(r.schemeName) && !hasReinvestIsin(r)).map(key));
+  return records.map((r) =>
+    hasReinvestIsin(r) && growth.has(key(r)) ? { ...r, schemeName: r.schemeName.replace(GROWTH_ENDING, " - IDCW") } : r,
+  );
 }
 
 /** Download the live AMFI feed. Throws on non-200 or network failure. */

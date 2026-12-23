@@ -2224,6 +2224,14 @@ matching are not filtered. A new reader of `scheme_master` must apply it. Becaus
 go (IDCW and ETFs stay). Both rules are applied through `schemeRules(session)` + `schemeRulesMasterSql` / `schemeRulesNameSql` /
 `schemeRulesRefusal`; a new reader of `scheme_master` uses those, not the Regular-Growth functions alone.
 
+## An IDCW option AMFI calls "Growth" (2026-12-23)
+
+AMFI's NAV file labels some IDCW options "Growth" ("HSBC Multi Cap Fund - Regular Plan - Growth" came twice). `parseNavAll`
+renames a "Growth" row to "IDCW" when it has a reinvestment ISIN AND a namesake without one (`relabelMislabelledIdcw`,
+`lib/finance/nav-feed.ts`). Never on the reinvestment ISIN alone: AMFI puts one on some real Growth options too. Migration
+0398 renamed the rows already in `scheme_nav` and every firm's Scheme Master. Names already written on tasks, entries or
+folios are not rewritten.
+
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
 Akshar Invest. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0385). AMFI keeps SIF (Specialised Investment Fund) NAVs in
