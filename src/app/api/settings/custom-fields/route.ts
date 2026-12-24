@@ -14,6 +14,7 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { customFieldDefs } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
+import { showWhenProblem } from "@/lib/custom-fields/visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,8 @@ const CreateBody = z.object({
   section: z.string().trim().max(60).nullable().optional(),
   showInHeader: z.boolean().optional(),
   allowGlobalSearch: z.boolean().optional(),
+  // Show only while another field of the same entity holds one of these answers; null = always.
+  showWhen: z.object({ field: z.string().max(80), in: z.array(z.string().max(80)).max(50) }).nullable().optional(),
 });
 
 /** Stable snake_case key from a label, prefixed to avoid clashing with real columns. */
@@ -74,8 +77,12 @@ export async function POST(req: NextRequest) {
     try {
       const row = await withTenant(session.tenantId, async (tx) => {
         // Next sort order + unique key (append -2, -3… on collision).
-        const existing = await tx.select({ key: customFieldDefs.key }).from(customFieldDefs)
+        const existing = await tx.select({
+          key: customFieldDefs.key, type: customFieldDefs.type, options: customFieldDefs.options, showWhen: customFieldDefs.showWhen,
+        }).from(customFieldDefs)
           .where(and(eq(customFieldDefs.tenantId, session.tenantId), eq(customFieldDefs.entity, d.entity)));
+        const problem = d.showWhen ? showWhenProblem(d.showWhen, null, existing) : null;
+        if (problem) throw Object.assign(new Error(problem), { status: 400 });
         const taken = new Set(existing.map((r) => r.key));
         let key = keyFromLabel(d.label);
         let n = 2;
@@ -89,6 +96,7 @@ export async function POST(req: NextRequest) {
           // Only a client field can be shown in the client's header.
           showInHeader: d.entity === "investor" && !!d.showInHeader,
           allowGlobalSearch: !!d.allowGlobalSearch,
+          showWhen: d.showWhen ?? null,
           sortOrder: existing.length, createdBy: session.userId,
         } as any).returning();
         return r;

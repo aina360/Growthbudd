@@ -7,11 +7,14 @@
  */
 export const LEADS_VIEW_COOKIE = "leads_view";
 
-export type LeadsView = "kanban" | "table" | "sheet";
+export type LeadsView = "kanban" | "table" | "sheet" | "chart";
 
 export function parseLeadsView(v: string | null | undefined): LeadsView | null {
-  return v === "table" || v === "kanban" || v === "sheet" ? v : null;
+  return v === "table" || v === "kanban" || v === "sheet" || v === "chart" ? v : null;
 }
+
+/** The chart is a look at the list, not a way to work it: never the view the page opens on. */
+export const isRememberedView = (v: LeadsView) => v !== "chart";
 
 /** With no explicit or saved choice: a list once the board would be crowded. */
 export const LEADS_LIST_THRESHOLD = 30;

@@ -4,6 +4,8 @@
  *   against the firm's field definitions (unknown keys dropped, coerced by type)
  *   and stored in the record's `custom_fields` jsonb. Respects the same edit
  *   permission as the record itself.
+ *   A field hidden by its "Show only when" rule and left out of the request
+ *   keeps its saved value.
  *   `only` saves just those keys and keeps the rest. For a firm with
  *   groupCodeFamily, a client's Family (lookup) field also puts the client into
  *   that family (lib/families/group-code).
@@ -19,6 +21,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { leads, investors } from "@/db/schema";
 import { loadEditableLead } from "@/lib/leads/access";
 import { loadCustomFieldDefs, sanitizeCustomFields, patchCustomFields } from "@/lib/custom-fields/values";
+import { keepHidden } from "@/lib/custom-fields/visibility";
 import { groupCodeFamilyEnabled, mapClientByGroupCode } from "@/lib/families/group-code";
 import { familyAddressEnabled } from "@/lib/families/address-server";
 import { clientMetaFromHeaders } from "@/lib/audit";
@@ -61,10 +64,10 @@ export async function PATCH(req: NextRequest) {
       if (entity === "lead") {
         // Enforces the caller can edit THIS lead (branch / ownership scoping).
         await loadEditableLead(tx, session, recordId);
-        if (only) {
-          const [lead] = await tx.select({ customFields: leads.customFields }).from(leads).where(eq(leads.id, recordId)).limit(1);
-          clean = patchCustomFields(lead?.customFields as Record<string, unknown> | null, sent, only);
-        }
+        const [lead] = await tx.select({ customFields: leads.customFields }).from(leads).where(eq(leads.id, recordId)).limit(1);
+        const before = (lead?.customFields ?? {}) as Record<string, unknown>;
+        if (only) clean = patchCustomFields(before, sent, only);
+        clean = keepHidden(defs, clean, values, before);
         await tx.update(leads).set({ customFields: clean, updatedAt: new Date() } as any).where(eq(leads.id, recordId));
       } else {
         const [inv] = await tx
@@ -86,6 +89,7 @@ export async function PATCH(req: NextRequest) {
         }
         const before = (inv.customFields ?? {}) as Record<string, unknown>;
         if (only) clean = patchCustomFields(before, sent, only);
+        clean = keepHidden(defs, clean, values, before);
         await tx.update(investors).set({ customFields: clean, updatedAt: new Date() } as any).where(eq(investors.id, recordId));
 
         // A family picked (or changed) here: the client joins it.

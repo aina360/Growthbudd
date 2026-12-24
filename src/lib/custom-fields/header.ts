@@ -7,6 +7,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { customFieldDefs } from "@/db/schema";
+import { shownFields } from "@/lib/custom-fields/visibility";
 
 export type HeaderField = { label: string; value: string };
 
@@ -42,7 +43,7 @@ export function headerValueText(def: Def, raw: unknown): string {
 
 /**
  * The client's header fields, in the firm's field order: those ticked "Show in
- * header" that hold a value for this client.
+ * header" that hold a value for this client and are not hidden by "Show only when".
  */
 export async function loadClientHeaderFields(
   tx: Tx,
@@ -56,18 +57,20 @@ export async function loadClientHeaderFields(
       label: customFieldDefs.label,
       type: customFieldDefs.type,
       options: customFieldDefs.options,
+      showInHeader: customFieldDefs.showInHeader,
+      showWhen: customFieldDefs.showWhen,
     })
     .from(customFieldDefs)
     .where(
       and(
         eq(customFieldDefs.tenantId, tenantId),
-        eq(customFieldDefs.entity, "investor"),
-        eq(customFieldDefs.showInHeader, true)
+        eq(customFieldDefs.entity, "investor")
       )
     )
     .orderBy(asc(customFieldDefs.sortOrder), asc(customFieldDefs.createdAt));
   const out: HeaderField[] = [];
-  for (const d of defs) {
+  for (const d of shownFields(defs, customFields)) {
+    if (!d.showInHeader) continue;
     const value = headerValueText(d, customFields[d.key]);
     if (value) out.push({ label: d.label, value });
   }

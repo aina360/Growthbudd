@@ -14,7 +14,7 @@
  */
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { LEADS_VIEW_COOKIE, parseLeadsView } from "@/lib/leads/view-pref";
+import { isRememberedView, LEADS_VIEW_COOKIE, parseLeadsView } from "@/lib/leads/view-pref";
 
 const LEGACY_KEY = "leads:view";
 const ONE_YEAR = 60 * 60 * 24 * 365;
@@ -28,7 +28,7 @@ export function LeadsViewPersist({ explicitView }: { explicitView: string | null
   useEffect(() => {
     const explicit = parseLeadsView(explicitView);
     if (explicit) {
-      saveCookie(explicit);
+      if (isRememberedView(explicit)) saveCookie(explicit);
       return;
     }
     const hasCookie = document.cookie.split("; ").some((c) => c.startsWith(`${LEADS_VIEW_COOKIE}=`));

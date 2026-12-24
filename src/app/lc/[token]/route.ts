@@ -16,6 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withSystem } from "@/db/client";
+import { notifySignal } from "@/lib/comms/signals";
 import { verifyClickToken } from "@/lib/comms/click-tracking";
 
 export const dynamic = "force-dynamic";
@@ -35,9 +36,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
         UPDATE communications
         SET clicked_at = now()
         WHERE id = ${payload.c}::uuid AND clicked_at IS NULL
-        RETURNING campaign_id
+        RETURNING id::text AS id, campaign_id
       `);
-      const row = res.rows?.[0] as { campaign_id?: string } | undefined;
+      const row = res.rows?.[0] as { id: string; campaign_id?: string } | undefined;
+      if (row) await notifySignal(tx, row.id, "clicked");
       if (row?.campaign_id) {
         await tx.execute(sql`
           UPDATE campaigns

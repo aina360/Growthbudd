@@ -19,6 +19,11 @@ import { requireLeadView, leadScopeSql } from "@/lib/leads/access";
 
 import { LeadsKanban } from "@/components/leads/LeadsKanban";
 import { LeadsTable } from "@/components/leads/LeadsTable";
+import { ListChart } from "@/components/common/ListChart";
+import { leadChart } from "@/lib/list-charts/server";
+import { ChartBar } from "lucide-react";
+import { ListNavMemory } from "@/components/common/ListNavMemory";
+import { LIST_NAV_WINDOW, listHref, navWindowStart } from "@/lib/list-nav/core";
 import { LeadsViewPersist } from "@/components/leads/LeadsViewPersist";
 import { LeadQuickFilters } from "@/components/leads/LeadQuickFilters";
 import { MoreMenu } from "@/components/common/MoreMenu";
@@ -328,12 +333,14 @@ export default async function LeadsPage({
     // Default ordering: hottest (highest persisted score) first, recency as
     // tiebreaker. Index-backed via leads_score_idx (tenant_id, lead_score DESC).
     const dirSql = sql.raw(dir === "asc" ? "ASC" : "DESC");
+    // The id last, so equal leads keep one order across pages and Next / Previous.
     const orderBy =
       sortKey === "recent"
-        ? sql`leads.updated_at ${dirSql}`
-        : sql`leads.lead_score ${dirSql}, leads.updated_at DESC`;
+        ? sql`leads.updated_at ${dirSql}, leads.id`
+        : sql`leads.lead_score ${dirSql}, leads.updated_at DESC, leads.id`;
     const isTable = view === "table";
     const isSheet = view === "sheet";
+    const isChart = view === "chart";
     const pageSize = isSheet ? SHEET_PAGE_SIZE : PAGE_SIZE;
     // Total matching count (for the table pager) — same predicate + join.
     const totalRes = await tx
@@ -345,8 +352,17 @@ export default async function LeadsPage({
     const rows = await baseQuery
       .where(whereClause as any)
       .orderBy(orderBy as any)
-      .limit(isTable || isSheet ? pageSize : KANBAN_CAP)
+      .limit(isTable || isSheet ? pageSize : isChart ? 1 : KANBAN_CAP)
       .offset(isTable || isSheet ? (page - 1) * pageSize : 0);
+    // The order Next / Previous on the lead page follows: this list, or the
+    // board read column by column.
+    const navStart = isTable || isSheet ? navWindowStart((page - 1) * pageSize) : 0;
+    const navIds = isChart ? [] : isTable || isSheet
+      ? (await tx.select({ id: leads.id }).from(leads).leftJoin(users, eq(users.id, leads.ownerId))
+          .where(whereClause).orderBy(orderBy).limit(LIST_NAV_WINDOW).offset(navStart)).map((r) => r.id)
+      : stages.flatMap((s) => rows.filter((r) => ((wcfw ? wcfwColumn(r.lead.stage) : leadPipelineColumn(r.lead.stage))?.key ?? "new") === s.key).map((r) => r.lead.id));
+    const nav = { ids: navIds, start: navStart, total: isTable || isSheet ? total : navIds.length };
+    const chart = isChart ? await leadChart(tx, { where: whereClause, sp, stages, ownStages: wcfw }) : null;
     const sheet = isSheet
       ? await leadSheet(tx, session, rows.map((r) => r.lead), {
           stages,
@@ -389,7 +405,7 @@ export default async function LeadsPage({
       );
     }
     const advancedOptions = await loadAdvancedFilterOptions(tx, "lead", "leads", sql.join([bookConds[0], bookConds[2]], sql` AND `));
-    return { sheet, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
+    return { sheet, chart, nav, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -397,7 +413,7 @@ export default async function LeadsPage({
   // The view toggle keeps every other filter; only the page resets.
   const viewHref = (v: LeadsView) => {
     const p = new URLSearchParams();
-    for (const [k, val] of Object.entries(sp)) if (val && k !== "view" && k !== "page") p.set(k, val);
+    for (const [k, val] of Object.entries(sp)) if (val && !["view", "page", "by", "measure"].includes(k)) p.set(k, val);
     p.set("view", v);
     return `/dashboard/leads?${p.toString()}`;
   };
@@ -457,6 +473,7 @@ export default async function LeadsPage({
     <div className="space-y-6">
       {/* Restores the last-used view (kanban/list) when arriving with no ?view param. */}
       <LeadsViewPersist explicitView={sp.view ?? null} />
+      <ListNavMemory module="lead" nav={data.chart ? null : { ...data.nav, back: listHref("/dashboard/leads", sp) }} />
       {/* Header */}
       <PageHeaderCard title={<><UserPlus className="size-6 text-muted-foreground" /> Leads</>} actions={<><div className="flex gap-2 items-center flex-wrap">
           {/* One primary action, one secondary, the rest behind ⋯. The old
@@ -534,6 +551,16 @@ export default async function LeadsPage({
                   <Sheet className="size-3.5" /> Sheet
                 </Link>
               )}
+              <Link
+                href={viewHref("chart")}
+                aria-current={view === "chart" ? "true" : undefined}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${view === "chart"
+                  ? "bg-card shadow-sm text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
+              >
+                <ChartBar className="size-3.5" /> Chart
+              </Link>
             </div>
             {view === "table" && (
               <ColumnManager
@@ -584,6 +611,8 @@ export default async function LeadsPage({
           primary={{ href: "/dashboard/leads/new", label: "+ Add first lead" }}
           secondary={{ href: "/dashboard/leads/import", label: "Import from Excel" }}
         />
+      ) : data.chart ? (
+        <ListChart data={data.chart} sp={{ ...sp, view: "chart" }} noun="lead" />
       ) : data.sheet ? (
         // Shown even when a filter finds nothing: it holds unsaved changes from other pages.
         <div>

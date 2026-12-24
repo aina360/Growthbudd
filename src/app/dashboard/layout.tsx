@@ -86,6 +86,7 @@ import { loadModuleControls } from "@/lib/platform/module-controls";
 import { QuickCreateFab } from "@/components/layout/QuickCreateFab";
 import { ContentWatchdog } from "@/components/layout/ContentWatchdog";
 import { CommandPalette } from "@/components/layout/CommandPalette";
+import { KeyboardShortcuts } from "@/components/layout/KeyboardShortcuts";
 import { ActivityLauncher } from "@/components/activities/ActivityLauncher";
 import { SessionEndedGuard } from "@/components/common/SessionEndedGuard";
 import { WhatsAppChatHost } from "@/components/comms/WhatsAppChatHost";
@@ -179,6 +180,9 @@ const NAV: NavSection[] = [
     title: "Work",
     items: [
       { href: "/dashboard/tasks", label: "Tasks", icon: ListChecks, module: "tasks" },
+      // Everyone: it lists only what this person may decide. No count badge — that
+      // would add nine lookups to every page.
+      { href: "/dashboard/approvals", label: "Approvals", icon: Stamp },
       // Every WhatsApp conversation, the chat open beside it (lib/comms/whatsapp-inbox).
       { href: "/dashboard/whatsapp", label: "WhatsApp Chats", icon: MessageCircle, module: "broadcasts",
         caps: ["communication.send", "compliance.view", "investor.view.all", "reports.business"] },
@@ -924,6 +928,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {/* Ctrl/⌘-K command palette — jump to any module, quick-create, or search
           records. Gets the same role/license-filtered nav as the sidebar. */}
       {!license.isRestricted && <CommandPalette navItems={paletteNavItems} />}
+      {!license.isRestricted && <KeyboardShortcuts pages={paletteNavItems.map((i) => i.href)} adds={quickAddItems.map((i) => i.href)} />}
       {/* "How did the call go?" after any Call / WhatsApp launcher, and the
           global Log a call drawer (Ctrl/⌘-K, + Add, the floating button). */}
       {!license.isRestricted && <ActivityLauncher />}

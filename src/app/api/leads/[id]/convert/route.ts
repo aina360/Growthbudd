@@ -1,3 +1,5 @@
+import { readTags } from "@/lib/tags/core";
+import { tagUnionSql } from "@/lib/tags/server";
 import { handleApiError, isUniqueViolation } from "@/lib/api/error-handler";
 /**
  * POST /api/leads/[id]/convert
@@ -128,6 +130,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             email = COALESCE(email, ${lead.email ?? null}),
             phone = COALESCE(phone, ${lead.phone ?? null}),
             whatsapp_phone = COALESCE(whatsapp_phone, ${lead.phone ?? null}),
+            tags = ${tagUnionSql(sql`investors.tags`, sql`${JSON.stringify(readTags(lead.tags))}::jsonb`)},
             updated_at = now()
           WHERE id = ${linkTo}::uuid AND tenant_id = ${session.tenantId}::uuid`);
       }
@@ -162,6 +165,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           // the new client reads "No contact recorded" the day they were met.
           lastContactAt: lead.lastContactAt ?? null,
           notes: body.notes ?? lead.notes ?? null,
+          tags: readTags(lead.tags),
           kycStatus: "pending",
         } as any)
         .returning();

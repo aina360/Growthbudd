@@ -133,6 +133,9 @@ const PUBLIC_PATH_PREFIXES = [
   // signature. Same contract as /complaint/: the per-firm random token is the
   // only credential; /api/public/feedback/web/ is rate-limited and honeypotted.
   "/feedback/",
+  // /book/* — a team member's meeting booking page. The random per-person token is
+  // the only credential; /api/public/booking/ is rate-limited and honeypotted.
+  "/book/",
   "/portal/",
   "/knowledge-base/",
   "/solutions/",

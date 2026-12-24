@@ -58,6 +58,10 @@ import {
 } from "@/components/common/RelatedLists";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
 import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
+import { RecordPager } from "@/components/common/RecordPager";
+import { TagsEditor } from "@/components/tags/TagsEditor";
+import { readTags } from "@/lib/tags/core";
+import { mayTagRecord } from "@/lib/tags/server";
 
 /**
  * Related-list sections on the Lead detail page. Order = default page
@@ -219,6 +223,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 leadPan={l.pan ?? null}
                 convertOnlyAtWon={wcfw}
               />
+              <RecordPager module="lead" id={l.id} />
               <SendTemplateButtons type="lead" id={l.id} name={l.name} email={l.email} phone={l.phone} />
               <RecordMenu>
                 <CheckInButton subject={{ type: "lead", id: l.id, name: l.name, phone: l.phone }} triggerClassName={MENU_ITEM} />
@@ -281,6 +286,9 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
               )}
             </div>
           )}
+          <div className="mt-3 empty:hidden">
+            <TagsEditor subject="lead" id={l.id} tags={readTags(l.tags)} canEdit={mayTagRecord(session, "lead", { personId: l.ownerId, branchId: l.branchId })} />
+          </div>
         </PageHeaderCard>
 
         {/* HOW IT IS GOING. Four facts a salesperson scans: when to act, how

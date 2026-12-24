@@ -9,10 +9,14 @@
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Pencil, Plus, Trash2, SlidersHorizontal, X } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Field } from "@/components/ui/Field";
+import { MultiSelectField } from "@/components/ui/MultiSelectField";
 import { SelectField } from "@/components/ui/SelectField";
 import { FIELD_TYPES, CHOICE_TYPES, CURRENCIES, DEFAULT_SECTION, groupBySection } from "@/components/common/CustomFieldInputs";
+import { activeRule, controllerAnswers, controllerChoices, ruleText, showWhenProblem, type ShowWhen } from "@/lib/custom-fields/visibility";
 
-type Def = { id: string; key: string; label: string; type: string; options: string[] | null; required: boolean; section: string | null; showInHeader?: boolean; allowGlobalSearch?: boolean };
+type Def = { id: string; key: string; label: string; type: string; options: string[] | null; required: boolean; section: string | null; showInHeader?: boolean; allowGlobalSearch?: boolean; showWhen?: ShowWhen | null };
 const typeLabel = (t: string) => FIELD_TYPES.find((x) => x.value === t)?.label ?? t;
 
 const NEW_SECTION = "__new__";
@@ -44,6 +48,40 @@ function SectionPicker({
   );
 }
 
+/** "Show only when": another field with a fixed list of answers, then the answers. Null = always shown. */
+function ShowWhenPicker({
+  defs, selfKey, value, onChange,
+}: { defs: Def[]; selfKey: string | null; value: ShowWhen | null; onChange: (v: ShowWhen | null) => void }) {
+  const choices = controllerChoices(defs, selfKey);
+  const controller = choices.find((d) => d.key === value?.field);
+  if (choices.length === 0) return null;
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:col-span-2">
+      <Field label="Show only when">
+        {(id) => (
+          <SelectField id={id} value={value?.field ?? ""} onChange={(e) => onChange(e.target.value ? { field: e.target.value, in: [] } : null)} className="w-full">
+            <option value="">Always</option>
+            {choices.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+          </SelectField>
+        )}
+      </Field>
+      {value && controller && (
+        <Field label="Is">
+          {(id) => (
+            <MultiSelectField
+              id={id}
+              values={value.in}
+              onChange={(next) => onChange({ field: value.field, in: next })}
+              options={controllerAnswers(controller)}
+              searchable={controllerAnswers(controller).length > 8}
+            />
+          )}
+        </Field>
+      )}
+    </div>
+  );
+}
+
 export function CustomFieldsManager() {
   const canDelete = useCanDelete();
   const [entity, setEntity] = useState<"lead" | "investor">("lead");
@@ -56,6 +94,7 @@ export function CustomFieldsManager() {
   const [section, setSection] = useState("");
   const [showInHeader, setShowInHeader] = useState(false);
   const [allowSearch, setAllowSearch] = useState(false);
+  const [showWhen, setShowWhen] = useState<ShowWhen | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -68,6 +107,7 @@ export function CustomFieldsManager() {
   const [eShowInHeader, setEShowInHeader] = useState(false);
   const [eAllowSearch, setEAllowSearch] = useState(false);
   const [eSection, setESection] = useState("");
+  const [eShowWhen, setEShowWhen] = useState<ShowWhen | null>(null);
   const [eType, setEType] = useState("text");
   const [eErr, setEErr] = useState<string | null>(null);
 
@@ -80,7 +120,7 @@ export function CustomFieldsManager() {
     const j = await fetch(`/api/settings/custom-fields?entity=${entity}`).then((r) => r.json()).catch(() => ({}));
     setDefs(Array.isArray(j.fields) ? j.fields : []);
   }
-  useEffect(() => { setEditing(null); setRenaming(null); load(); }, [entity]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setShowWhen(null); setEditing(null); setRenaming(null); load(); }, [entity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sections = useMemo(
     () => Array.from(new Set((defs ?? []).map((d) => d.section?.trim()).filter((s): s is string => !!s))),
@@ -88,15 +128,17 @@ export function CustomFieldsManager() {
   );
 
   async function add() {
+    const problem = showWhen && showWhenProblem(showWhen, null, defs ?? []);
+    if (problem) { setErr(problem); return; }
     setBusy(true); setErr(null);
     try {
-      const body: any = { entity, label, type, required, section: section.trim() || null, showInHeader: entity === "investor" && showInHeader, allowGlobalSearch: allowSearch };
+      const body: any = { entity, label, type, required, section: section.trim() || null, showInHeader: entity === "investor" && showInHeader, allowGlobalSearch: allowSearch, showWhen };
       if (CHOICE_TYPES.includes(type)) body.options = options.split(",").map((s) => s.trim()).filter(Boolean);
       if (type === "currency") body.options = [currency];
       const res = await fetch("/api/settings/custom-fields", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(j.error ?? "Couldn't add."); return; }
-      setLabel(""); setOptions(""); setType("text"); setCurrency("INR"); setRequired(false); setShowInHeader(false); setAllowSearch(false);
+      setLabel(""); setOptions(""); setType("text"); setCurrency("INR"); setRequired(false); setShowInHeader(false); setAllowSearch(false); setShowWhen(null);
       await load();
     } finally { setBusy(false); }
   }
@@ -115,12 +157,17 @@ export function CustomFieldsManager() {
     setEShowInHeader(!!d.showInHeader);
     setEAllowSearch(!!d.allowGlobalSearch);
     setESection(d.section ?? "");
+    // A rule whose field or answers are gone no longer applies: the editor opens on Always.
+    const rule = activeRule(d, defs ?? []);
+    setEShowWhen(rule && { field: rule.controller.key, in: rule.in });
   }
 
   async function saveEdit(d: Def) {
+    const problem = eShowWhen && showWhenProblem(eShowWhen, d.key, defs ?? []);
+    if (problem) { setEErr(problem); return; }
     setBusy(true); setEErr(null);
     try {
-      const body: any = { label: eLabel.trim(), required: eRequired, section: eSection.trim() || null, allowGlobalSearch: eAllowSearch };
+      const body: any = { label: eLabel.trim(), required: eRequired, section: eSection.trim() || null, allowGlobalSearch: eAllowSearch, showWhen: eShowWhen };
       if (entity === "investor") body.showInHeader = eShowInHeader;
       if (CHOICE_TYPES.includes(d.type)) {
         body.options = eOptions.split(",").map((s) => s.trim()).filter(Boolean);
@@ -221,6 +268,7 @@ export function CustomFieldsManager() {
                         </SelectField>
                       )}
                       <div className="sm:col-span-2"><SectionPicker sections={sections} value={eSection} onChange={setESection} /></div>
+                      <ShowWhenPicker defs={defs} selfKey={d.key} value={eShowWhen} onChange={setEShowWhen} />
                       <label className="flex items-center gap-2 text-sm">
                         <input type="checkbox" checked={eRequired} onChange={(e) => setERequired(e.target.checked)} className="size-4 rounded" /> Required
                       </label>
@@ -252,6 +300,7 @@ export function CustomFieldsManager() {
                         {d.showInHeader && " · Shown in header"}
                         {d.allowGlobalSearch && " · In global search"}
                       </div>
+                      {ruleText(d, defs) && <Badge raw className="mt-1 whitespace-normal">{ruleText(d, defs)}</Badge>}
                     </div>
                     <button onClick={() => startEdit(d)} className="text-muted-foreground hover:text-foreground p-1" title="Edit field"><Pencil className="size-4" /></button>
                     {canDelete && <button onClick={() => remove(d.id)} className="text-muted-foreground hover:text-rose-600 p-1" title="Delete field"><Trash2 className="size-4" /></button>}
@@ -284,6 +333,7 @@ export function CustomFieldsManager() {
             <div className="mb-1 text-xs text-muted-foreground">Section on the {entity === "lead" ? "lead" : "client"}'s page</div>
             <SectionPicker sections={sections} value={section} onChange={setSection} />
           </div>
+          {defs && <ShowWhenPicker defs={defs} selfKey={null} value={showWhen} onChange={setShowWhen} />}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} className="size-4 rounded" /> Required
           </label>

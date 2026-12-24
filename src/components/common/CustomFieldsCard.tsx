@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save, SlidersHorizontal } from "lucide-react";
 import { CustomFieldInputs, groupBySection, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
+import { settleHidden, shownFields } from "@/lib/custom-fields/visibility";
 
 type Def = CustomFieldDef;
 
@@ -27,6 +28,7 @@ export function CustomFieldsCard({
   const router = useRouter();
   const [defs, setDefs] = useState<Def[] | null>(null);
   const [values, setValues] = useState<Record<string, any>>(initialValues ?? {});
+  const [stored, setStored] = useState<Record<string, any>>(initialValues ?? {});
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -51,11 +53,12 @@ export function CustomFieldsCard({
       const res = await fetch("/api/custom-fields/values", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ entity, recordId, values, only: hideKeys?.length ? shown.map((d) => d.key) : undefined }),
+        body: JSON.stringify({ entity, recordId, values: settleHidden(shown, values, stored), only: hideKeys?.length ? shown.map((d) => d.key) : undefined }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(j.error ?? "Couldn't save."); return; }
       setValues(j.customFields ?? values);
+      setStored(j.customFields ?? values);
       setSaved(true);
       router.refresh();
     } finally { setBusy(false); }
@@ -65,7 +68,7 @@ export function CustomFieldsCard({
   // keeps everything on the page (a field changed in another section is not lost).
   return (
     <div className="space-y-4">
-      {groupBySection(shown).map((g, i) => (
+      {groupBySection(shownFields(shown, values)).map((g, i) => (
         <div key={g.title} className="border rounded-lg bg-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="font-semibold text-sm flex items-center gap-2"><SlidersHorizontal className="size-4 text-brand-cyan" /> {g.title}</div>

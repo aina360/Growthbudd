@@ -23,6 +23,7 @@ export const SIDEBAR_REGISTRY: SidebarEntry[] = [
   { group: "Home", href: "/dashboard/team/scorecard", label: "Team Scorecard" },
   // Work
   { group: "Work", href: "/dashboard/tasks", label: "Tasks" },
+  { group: "Work", href: "/dashboard/approvals", label: "Approvals" },
   { group: "Work", href: "/dashboard/whatsapp", label: "WhatsApp Chats" },
   { group: "Work", href: "/dashboard/review-meetings", label: "Meetings" },
   { group: "Work", href: "/dashboard/calendar", label: "Calendar" },

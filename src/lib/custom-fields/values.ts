@@ -8,8 +8,9 @@
 import { and, eq } from "drizzle-orm";
 import { customFieldDefs } from "@/db/schema";
 import type { Tx } from "@/db/client";
+import type { ShowWhen } from "@/lib/custom-fields/visibility";
 
-export type CustomFieldDefRow = { key: string; type: string; options: string[] | null };
+export type CustomFieldDefRow = { key: string; type: string; options: string[] | null; showWhen?: ShowWhen | null };
 
 /** Coerce a raw input to the field's type; returns undefined to drop it. */
 export function coerceCustomField(type: string, raw: any, options?: string[] | null): any {
@@ -68,7 +69,7 @@ export function patchCustomFields(
 /** Load a firm's custom-field definitions for an entity (inside an open tx). */
 export async function loadCustomFieldDefs(tx: Tx, tenantId: string, entity: "lead" | "investor"): Promise<CustomFieldDefRow[]> {
   const rows = await tx
-    .select({ key: customFieldDefs.key, type: customFieldDefs.type, options: customFieldDefs.options })
+    .select({ key: customFieldDefs.key, type: customFieldDefs.type, options: customFieldDefs.options, showWhen: customFieldDefs.showWhen })
     .from(customFieldDefs)
     .where(and(eq(customFieldDefs.tenantId, tenantId), eq(customFieldDefs.entity, entity)));
   return rows as CustomFieldDefRow[];

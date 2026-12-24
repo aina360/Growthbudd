@@ -29,6 +29,8 @@ export const customFieldDefs = pgTable(
     showInHeader: boolean("show_in_header").notNull().default(false),
     // The global (Ctrl+K) search also matches this field's value (migration 0340).
     allowGlobalSearch: boolean("allow_global_search").notNull().default(false),
+    // Shown only while another custom field of the entity holds one of these answers (migration 0405). Null = always.
+    showWhen: jsonb("show_when").$type<{ field: string; in: string[] }>(),
     sortOrder: integer("sort_order").notNull().default(0),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

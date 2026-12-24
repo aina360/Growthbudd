@@ -67,7 +67,7 @@ const INTERESTS = new Map((MASTER_SEEDS.interest_product ?? []).map((r) => [r.ke
  * (older and imported leads carry only that). Text that is not a plain number
  * once commas and ₹ are dropped never matches — it is never cast blindly.
  */
-const AMOUNT_SQL = sql`COALESCE(leads.expected_business_amount,
+export const LEAD_AMOUNT_SQL = sql`COALESCE(leads.expected_business_amount,
   CASE WHEN regexp_replace(COALESCE(leads.intended_amount, ''), '[^0-9.]', '', 'g') ~ '^[0-9]+(\\.[0-9]+)?$'
        THEN regexp_replace(leads.intended_amount, '[^0-9.]', '', 'g')::numeric END)`;
 
@@ -261,7 +261,7 @@ export function leadFieldFilterConds(sp: Params, customDefs: LeadCustomFieldDef[
     if (v) out.push(build(like(v)));
   };
 
-  out.push(inAmount(AMOUNT_SQL, sp.amount_min, sp.amount_max));
+  out.push(inAmount(LEAD_AMOUNT_SQL, sp.amount_min, sp.amount_max));
   out.push(inDates(sql`leads.stage_changed_at`, sp.in_stage_from, sp.in_stage_to));
   many("band", (v) => sql`leads.score_band IN (${textList(v)})`);
 

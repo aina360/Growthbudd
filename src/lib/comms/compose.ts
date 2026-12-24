@@ -223,6 +223,8 @@ async function performEmailSend(
       // Stable per-row key → Resend dedupes a re-fired send (retry / scheduled
       // race) provider-side instead of delivering a duplicate.
       idempotencyKey: args.commId,
+      // Its first click tells the sender (lib/comms/signals).
+      trackingId: args.commId,
       attachments: args.attachments?.length ? args.attachments : undefined,
     });
     });

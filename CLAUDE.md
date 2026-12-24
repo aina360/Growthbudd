@@ -661,6 +661,45 @@ client's page draws the whole address (lines, city, state, pincode, country; `pr
 reads "City, State". Only that line changes; the Details card, edit, export and the licence's address hiding (`showAddress`) are as before. The page reads
 the switch from `license.featureFlags`. Never a tenant id.
 
+## Working faster on a list — the Zoho-style tools
+
+Ten things taken from Zoho CRM (2026-12-24). Each has one home; extend that,
+never copy it into a page.
+
+- **Quick view** (`components/common/QuickViewPanel.tsx`, data from
+  `GET /api/quick-view/[lead|investor]/[id]` → `lib/quick-view/load.ts`): the
+  side panel of a Leads or Clients row — Overview, Notes, Tasks, tags and ‹ ›
+  through the list. Its two icons sit beside the NAME (`RowPeekButtons`); in
+  the Actions column they were off the screen.
+- **Previous / next on a record** (`lib/list-nav/core.ts`, `ListNavMemory`,
+  `RecordPager`): the list writes its ordered ids to this browser tab, the
+  record page walks them. A list's ORDER BY must end in `id`, or the pager and
+  the pages disagree.
+- **Tags** (`lib/tags/`, `/api/tags`, `components/tags/`): the existing
+  `tags` columns on leads and investors. "NRI" and "nri" are one tag. They
+  follow a lead into its client and both records of a merge (undo included),
+  and are a field of the advanced filter.
+- **Chart view** (`?view=chart&by=&measure=`, `lib/list-charts/`,
+  `ListChart.tsx`): a chart of the SAME filtered list. A bar opens the rows it
+  counts, so a new grouping needs a filter that selects exactly them; a group
+  with no such filter gets no link. Never remembered as the person's view.
+- **Keyboard shortcuts** (`lib/shortcuts/core.ts`): one table, read by the
+  keys and by the `?` list. Only pages the person can open are offered.
+- **Signals** (`lib/comms/signals.ts`): an email opened or its link clicked
+  tells the person who sent it, once per email and kind. Opens are only known
+  for mail sent through Resend.
+- **Booking link** (`/book/<token>`, `booking_pages`, `lib/booking/`): each
+  person's own page, switched on in Settings → Profile. A booking goes through
+  `createMeeting` (`lib/review-meetings/create.ts`), the same path as the
+  meeting form. It is linked to a client or lead only when the page's owner
+  may open that record.
+- **Approvals** (`/dashboard/approvals`, `lib/approvals/load.ts`): everything
+  waiting for the viewer. It decides nothing itself — each button calls the
+  module's own route — and shows only kinds the viewer may approve.
+- **Conditional custom fields** (`custom_field_definitions.show_when`,
+  `lib/custom-fields/visibility.ts`): "Show only when". A hidden field keeps
+  its saved value and is never required.
+
 ## Custom fields — edit, and sections (2026-12-09)
 
 Settings → Custom fields: a field can be **edited** (label, options / currency, required, section — its type and key stay,

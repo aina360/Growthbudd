@@ -1,16 +1,18 @@
 "use client";
 
 /**
- * The top bar's "?" — a small menu with two items: the Knowledge Base (this is
- * its ONLY door; the public site no longer links to it) and the product tour.
+ * The top bar's "?" — a small menu: the Knowledge Base (this is its ONLY
+ * door; the public site no longer links to it), the product tour and the
+ * keyboard shortcuts.
  * Help & glossary and What's new were removed from here at the firm's request
  * (2026-10-30); their pages still exist at /dashboard/help and /dashboard/whats-new.
  */
 
 import { useEffect, useRef, useState } from "react";
-import { HelpCircle, Compass, BookOpen } from "lucide-react";
+import { HelpCircle, Compass, BookOpen, Keyboard } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { restartProductTour } from "@/components/layout/ProductTour";
+import { openShortcutsHelp } from "@/components/layout/KeyboardShortcuts";
 
 export function HelpMenu() {
   const [open, setOpen] = useState(false);
@@ -66,6 +68,14 @@ export function HelpMenu() {
           >
             <Compass className="size-4 text-muted-foreground" />
             Take a tour
+          </button>
+          <button
+            type="button"
+            onClick={() => { setOpen(false); openShortcutsHelp(); }}
+            className={`${item} hidden w-full text-left md:flex`}
+          >
+            <Keyboard className="size-4 text-muted-foreground" />
+            Keyboard shortcuts
           </button>
         </div>
       )}

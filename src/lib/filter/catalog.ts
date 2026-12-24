@@ -124,6 +124,16 @@ const familyRoleDef = (a: string): FieldDef => ({
   enumValues: ["head", "member", "individual"],
 });
 
+/** Tags as one readable text: "HNI, Diwali 2026". Matched by what it contains — a joined list is no pick-list.
+ *  Never null, so "does not contain" finds the records with no tag at all too. */
+const tagsField = (a: string): FieldDef => ({
+  key: "tags",
+  label: "Tags",
+  type: "string",
+  sql: `(SELECT COALESCE(string_agg(tg.t, ', '), '') FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${a}.tags) = 'array' THEN ${a}.tags ELSE '[]'::jsonb END) AS tg(t))`,
+  ops: ["contains", "not_contains", "is_empty", "is_not_empty"],
+});
+
 export const investorCatalog: SubjectCatalog = {
   subject: "investor",
   table: "investors",
@@ -136,6 +146,7 @@ export const investorCatalog: SubjectCatalog = {
     { key: "city", label: "City", type: "string", sql: "(inv.address->>'city')", ops: COMMON_STRING_OPS },
     { key: "state", label: "State", type: "string", sql: "(inv.address->>'state')", ops: COMMON_STRING_OPS },
     { key: "pincode", label: "Pincode", type: "string", sql: "(inv.address->>'pincode')", ops: COMMON_STRING_OPS },
+    tagsField("inv"),
 
     {
       key: "investor_category",
@@ -364,6 +375,7 @@ export const leadCatalog: SubjectCatalog = {
     { key: "name", label: "Name", type: "string", sql: "ld.name", ops: COMMON_STRING_OPS, writable: true },
     { key: "email", label: "Email", type: "string", sql: "ld.email", ops: COMMON_STRING_OPS, writable: true },
     { key: "phone", label: "Phone", type: "string", sql: "ld.phone", ops: COMMON_STRING_OPS, writable: true },
+    tagsField("ld"),
     {
       key: "stage",
       label: "Stage",

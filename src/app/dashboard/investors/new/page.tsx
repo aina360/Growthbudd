@@ -37,6 +37,7 @@ import { notify } from "@/components/ui/Toast";
 import { UccCodesField } from "@/components/investors/UccCodesField";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { CustomFieldsSection, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
+import { settleHidden } from "@/lib/custom-fields/visibility";
 import { FormActions } from "@/components/ui/FormActions";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { usePincodeAutofill } from "@/components/investors/usePincodeAutofill";
@@ -217,6 +218,7 @@ function NewInvestorPageInner() {
     try {
       const missCf = missingRequired(cfDefs, customFields);
       if (missCf) { setErr(`${missCf.label} is required.`); return; }
+      const cf = settleHidden(cfDefs, customFields);
       if (kind === "minor") {
         const turns18 = majorityDate(form.dob);
         if (!turns18) { setErr("A minor needs a date of birth."); return; }
@@ -311,7 +313,7 @@ function NewInvestorPageInner() {
           nextReviewAt: u(form.nextReviewAt),
           reviewFrequency: reviewFromFamily ? undefined : form.reviewFrequency || undefined,
           notes: u(form.notes),
-          customFields: Object.keys(customFields).length ? customFields : undefined,
+          customFields: Object.keys(cf).length ? cf : undefined,
         }),
       });
       if (!res.ok) {

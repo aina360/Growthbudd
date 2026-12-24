@@ -39,10 +39,16 @@ const editKey = (edit: NonNullable<Note["edit"]>) => edit.activityId ?? `block:$
 export function RecordNotes({
   subject,
   internalNote,
+  bare = false,
+  focus = false,
 }: {
   subject: { type: "lead" | "investor"; id: string };
   /** The record's single "Internal notes" field, shown under the log when set. */
   internalNote?: string | null;
+  /** Without the card around it — inside the lists' side panel. */
+  bare?: boolean;
+  /** Start in the box, ready to type. */
+  focus?: boolean;
 }) {
   const router = useRouter();
   const base = subject.type === "lead" ? `/api/leads/${subject.id}` : `/api/investors/${subject.id}`;
@@ -176,6 +182,7 @@ export function RecordNotes({
         <label htmlFor={`note-${subject.id}`} className="sr-only">Add a note</label>
         <textarea
           id={`note-${subject.id}`}
+          autoFocus={focus}
           value={draft}
           onChange={(e) => setDraft(e.target.value.slice(0, MAX))}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void add(); }}
@@ -285,6 +292,7 @@ export function RecordNotes({
     </div>
   );
 
+  if (bare) return body;
   return (
     <Card>
       <CardHeader title="Notes" icon={<StickyNote className="size-4" />} />

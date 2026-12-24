@@ -12,6 +12,7 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { customFieldDefs } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
+import { showWhenProblem } from "@/lib/custom-fields/visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,8 @@ const PatchBody = z.object({
   section: z.string().trim().max(60).nullable().optional(),
   showInHeader: z.boolean().optional(),
   allowGlobalSearch: z.boolean().optional(),
+  // Show only while another field of the same entity holds one of these answers; null = always.
+  showWhen: z.object({ field: z.string().max(80), in: z.array(z.string().max(80)).max(50) }).nullable().optional(),
   sortOrder: z.number().int().min(0).optional(),
   // The one type change allowed: a plain Text field becomes a Family lookup (or back). Both keep a
   // string, so stored values stay as they are.
@@ -56,6 +59,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           throw Object.assign(new Error("Only a Text field can become a Family lookup."), { status: 400 });
         }
         patch.type = parse.data.type;
+      }
+      const rule = parse.data.showWhen;
+      if (rule === null) patch.showWhen = null;
+      else if (rule) {
+        const all = await tx.select({
+          id: customFieldDefs.id, entity: customFieldDefs.entity, key: customFieldDefs.key,
+          type: customFieldDefs.type, options: customFieldDefs.options, showWhen: customFieldDefs.showWhen,
+        }).from(customFieldDefs).where(eq(customFieldDefs.tenantId, session.tenantId));
+        const self = all.find((d) => d.id === id);
+        if (!self) throw Object.assign(new Error("field not found"), { status: 404 });
+        const problem = showWhenProblem(rule, self.key, all.filter((d) => d.entity === self.entity));
+        if (problem) throw Object.assign(new Error(problem), { status: 400 });
+        patch.showWhen = rule;
       }
       await tx.update(customFieldDefs).set(patch)
         .where(and(eq(customFieldDefs.id, id), eq(customFieldDefs.tenantId, session.tenantId)));

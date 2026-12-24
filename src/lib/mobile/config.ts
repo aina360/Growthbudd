@@ -47,6 +47,8 @@ export type MobileConfig = {
   customFields: Record<"investor" | "lead", Array<{
     key: string; label: string; type: string; options: string[] | null; required: boolean;
     section: string | null; showInHeader: boolean; sortOrder: number;
+    /** Shown only while another field holds one of these answers (lib/custom-fields/visibility); null = always. */
+    showWhen: { field: string; in: string[] } | null;
   }>>;
   requestTypes: Record<"financial" | "non_financial" | "insurance", RequestType[]>;
 };
@@ -100,6 +102,7 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
     customFields[d.entity].push({
       key: d.key, label: d.label, type: d.type, options: d.options ?? null, required: d.required,
       section: d.section ?? null, showInHeader: d.showInHeader, sortOrder: d.sortOrder,
+      showWhen: d.showWhen ?? null,
     });
   }
 
