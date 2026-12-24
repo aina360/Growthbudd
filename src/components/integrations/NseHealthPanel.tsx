@@ -27,6 +27,7 @@ const ICON = {
 export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | null; last: HealthSummary | null; onDone: () => Promise<void> | void }) {
   const toast = useToast();
   const [running, setRunning] = useState(false);
+  const [all, setAll] = useState(false);
   const [code, setCode] = useState("");
   const [scheme, setScheme] = useState("");
 
@@ -41,13 +42,16 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
       const j = await res.json().catch(() => ({}));
       if (!res.ok) toast.error(j.error ?? "The health check could not run");
       else if (j.healthy) toast.success("Everything NSE answered is working");
-      else toast.info("Done — see the steps marked for attention");
+      else toast.info("Some checks need attention");
       await onDone();
     } finally {
       setRunning(false);
     }
   }
 
+  // What needs attention; the passed ones are a count until asked for.
+  const attention = last?.steps.filter((s) => s.status === "warn" || s.status === "fail") ?? [];
+  const listed = all ? last?.steps ?? [] : attention;
   const counts = last ? last.steps.reduce((m, s) => ({ ...m, [s.status]: (m[s.status] ?? 0) + 1 }), {} as Record<string, number>) : null;
 
   return (
@@ -74,9 +78,9 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
         </div>
       )}
 
-      {last && (
-        <ul className="divide-y rounded-md border">
-          {last.steps.map((s) => (
+      {listed.length > 0 && (
+        <ul className="divide-y rounded-md bg-secondary/60">
+          {listed.map((s) => (
             <li key={s.key} className="flex items-start gap-2 px-3 py-2">
               <span className="mt-0.5 shrink-0">{ICON[s.status]}</span>
               <div className="min-w-0">
@@ -88,9 +92,16 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
         </ul>
       )}
 
-      <Button loading={running} icon={<Activity className="size-3.5" aria-hidden />} onClick={run}>
-        {last ? "Run again" : "Run health check"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" loading={running} icon={<Activity className="size-3.5" aria-hidden />} onClick={run}>
+          {last ? "Run again" : "Run health check"}
+        </Button>
+        {last && last.steps.length > attention.length && (
+          <Button size="sm" variant="ghost" onClick={() => setAll((x) => !x)}>
+            {all ? "Show only what needs attention" : `Show all ${last.steps.length} checks`}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

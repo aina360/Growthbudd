@@ -1,275 +1,157 @@
 /**
- * NSE Orders — every order, XSIP and mandate the firm has sent to NSE MF
- * Invest from client pages, newest first, for the clients the viewer can see.
- * "Waiting" is what still needs the client (authorise / pay) or NSE's answer.
- * "SIP instalments" is running SIPs by next instalment, with those NSE
- * reports nothing paid for a while first (tracked from NSE's reports, 0363).
- * Opened from Settings → Integrations → NSE MF Invest and from a client's panel.
+ * NSE Orders — the firm's work list for everything it has on NSE MF Invest,
+ * for the clients the viewer can see. "In progress" is grouped by who has to
+ * act; the other tabs are running plans (those behind on instalments first),
+ * rejections, mandates and the full history. The rows, their buttons and the
+ * reading of an order are the client page's own (components/nse/NseRows).
  */
 
 import Link from "next/link";
-import { sql } from "drizzle-orm";
+import { and, count, desc, eq, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { withTenant } from "@/db/client";
+import { investors } from "@/db/schema/investors";
+import { nseMandates, nseOrders } from "@/db/schema/nse";
+import { users } from "@/db/schema/users";
 import { requireSession } from "@/lib/auth/session";
 import { investorScopeSql, requireInvestorView } from "@/lib/investors/access";
+import { getNseState } from "@/lib/kyc/credentials";
+import { mayEditClient, mayTransactOnNse } from "@/lib/nse/access";
+import { MANDATE_COLUMNS, ORDER_COLUMNS } from "@/lib/nse/order-columns";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
-import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/common/EmptyState";
-import { formatDate, formatMoney } from "@/lib/format";
+import { Pager } from "@/components/common/Pager";
 import { buttonClass } from "@/components/ui/button-class";
-import { sipLooksBehind } from "@/lib/nse/payloads";
+import { NseOrdersBoard, type BoardMandate, type BoardOrder } from "@/components/nse/NseOrdersBoard";
 
 export const dynamic = "force-dynamic";
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-const VIEWS: Array<[string, string]> = [["waiting", "Waiting"], ["sips", "SIP instalments"], ["problems", "Rejected / invalid"], ["mandates", "Mandates"], ["all", "All orders"]];
+const VIEWS = ["waiting", "sips", "problems", "mandates", "all"] as const;
+type View = (typeof VIEWS)[number];
+const KINDS = ["purchase", "xsip", "redemption", "switch", "stp", "swp"];
+const PAGE = 50;
+/** "In progress" is read whole, so its groups are complete. */
+const OPEN_LIMIT = 300;
 
-const TODAY = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-const behind = (o: OrderRow) =>
-  sipLooksBehind(
-    { kind: o.kind, status: o.status, startDate: o.start_date, frequency: o.frequency, lastPaidDate: o.last_paid_date, pausedFrom: o.paused_from, trackedAt: o.tracked_at },
-    TODAY()
-  );
-
-/** What NSE reported after the order, in one line. */
-function progress(o: OrderRow): { text: string; warn?: boolean } | null {
-  if (o.kind === "xsip" && o.status === "accepted") {
-    if (behind(o)) return { text: `No instalment reported since ${formatDate(o.last_paid_date ?? o.start_date)}`, warn: true };
-    if (o.paused_from) return { text: `Paused from ${formatDate(o.paused_from)}` };
-    const bits = [o.next_due_date ? `Next ${formatDate(o.next_due_date)}` : null, o.instalments_paid != null ? `${o.instalments_paid} paid${o.amount_paid ? ` (${formatMoney(o.amount_paid)})` : ""}` : null].filter(Boolean);
-    return bits.length ? { text: bits.join(" · ") } : null;
-  }
-  if (o.kind === "purchase" && o.allotted_units) return { text: `${Number(o.allotted_units).toLocaleString("en-IN", { maximumFractionDigits: 4 })} units allotted${o.allotted_on ? ` on ${formatDate(o.allotted_on)}` : ""}` };
-  if (o.kind === "redemption" && o.payout_on) return { text: `${o.payout_amount ? formatMoney(o.payout_amount) : "Money"} paid out on ${formatDate(o.payout_on)}` };
-  return null;
-}
-
-const KIND: Record<string, string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP", switch: "Switch", stp: "STP", swp: "SWP" };
-
-function statusBadge(kind: string, status: string) {
-  const sip = kind === "xsip" || kind === "stp" || kind === "swp";
-  if (status === "placed") return <Badge tone="warning">{sip ? "Client to authorise" : kind === "purchase" ? "Client to authorise & pay" : "Client to authorise"}</Badge>;
-  if (status === "accepted") return <Badge tone="success">{sip ? "Active" : "Valid"}</Badge>;
-  if (status === "approved") return <Badge tone="success">Approved</Badge>;
-  if (status === "pending") return <Badge tone="warning">Awaiting approval</Badge>;
-  if (status === "rejected" || status === "invalid" || status === "failed") return <Badge tone="danger">{status === "failed" ? "Not registered" : status === "invalid" ? "Invalid" : "Rejected"}</Badge>;
-  if (status === "cancelled") return <Badge tone="neutral">Cancelled</Badge>;
-  return <Badge tone="info">Checking with NSE</Badge>;
-}
-
-type OrderRow = {
-  id: string;
-  investor_id: string | null;
-  client_name: string | null;
-  client_code: string;
-  kind: string;
-  to_scheme_name: string | null;
-  payment_status: string | null;
-  scheme_name: string | null;
-  amount: string | null;
-  units: string | null;
-  all_units: boolean;
-  exchange_ref: string | null;
-  status: string;
-  note: string | null;
-  at: string;
-  placed_by: string | null;
-  start_date: string | null;
-  frequency: string | null;
-  next_due_date: string | null;
-  instalments_paid: number | null;
-  amount_paid: string | null;
-  last_paid_date: string | null;
-  paused_from: string | null;
-  tracked_at: string | null;
-  allotted_units: string | null;
-  allotted_on: string | null;
-  payout_amount: string | null;
-  payout_on: string | null;
-};
-
-type MandateRow = {
-  id: string;
-  investor_id: string | null;
-  client_name: string | null;
-  client_code: string;
-  mandate_id: string | null;
-  mandate_type: string;
-  amount: string;
-  account_masked: string | null;
-  bank_name: string | null;
-  status: string;
-  remark: string | null;
-  at: string;
+const WHERE: Record<Exclude<View, "mandates">, SQL> = {
+  // Accepted is not the end of a purchase or a redemption: the money and the units still have to move.
+  waiting: sql`(${nseOrders.status} IN ('submitting', 'unknown', 'placed')
+    OR (${nseOrders.status} = 'accepted' AND ${nseOrders.createdAt} > now() - interval '15 days'
+        AND ((${nseOrders.kind} = 'purchase' AND ${nseOrders.allottedUnits} IS NULL) OR (${nseOrders.kind} = 'redemption' AND ${nseOrders.payoutOn} IS NULL))))`,
+  sips: sql`(${nseOrders.kind} IN ('xsip', 'stp', 'swp') AND ${nseOrders.status} = 'accepted')`,
+  problems: sql`(${nseOrders.status} IN ('rejected', 'invalid') AND ${nseOrders.createdAt} > now() - interval '30 days')`,
+  all: sql`TRUE`,
 };
 
 export default async function NseOrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
   requireInvestorView(session);
   const sp = await searchParams;
-  const view = VIEWS.some(([k]) => k === one(sp.view)) ? one(sp.view) : "waiting";
+  const view: View = (VIEWS as readonly string[]).includes(one(sp.view)) ? (one(sp.view) as View) : "waiting";
+  const q = one(sp.q).trim().slice(0, 80);
+  const kind = KINDS.includes(one(sp.kind)) ? one(sp.kind) : "";
+  const page = Math.max(1, Math.floor(Number(one(sp.page))) || 1);
+  const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 
-  const { orders, mandates } = await withTenant(session.tenantId, async (tx) => {
+  const i = alias(investors, "i");
+  const data = await withTenant(session.tenantId, async (tx) => {
     const scope = await investorScopeSql(tx, session, "i");
+    const state = await getNseState(tx, session.tenantId);
+    const ofOrder = and(eq(nseOrders.tenantId, session.tenantId), scope);
+    const ofMandate = and(eq(nseMandates.tenantId, session.tenantId), scope);
+    const join = and(eq(i.id, nseOrders.investorId), eq(i.tenantId, nseOrders.tenantId));
+    const joinM = and(eq(i.id, nseMandates.investorId), eq(i.tenantId, nseMandates.tenantId));
+    const searchOrder = and(
+      q ? sql`(${i.name} ILIKE ${like} OR ${nseOrders.clientCode} ILIKE ${like} OR ${nseOrders.schemeName} ILIKE ${like} OR ${nseOrders.exchangeRef} ILIKE ${like})` : undefined,
+      kind ? eq(nseOrders.kind, kind as "purchase") : undefined
+    );
+    const searchMandate = q ? sql`(${i.name} ILIKE ${like} OR ${nseMandates.clientCode} ILIKE ${like} OR ${nseMandates.mandateId} ILIKE ${like})` : undefined;
+
+    // Tab counts follow the search, so an empty tab says so before it is opened.
+    const [c] = await tx
+      .select({
+        waiting: sql<number>`count(*) FILTER (WHERE ${WHERE.waiting})::int`,
+        sips: sql<number>`count(*) FILTER (WHERE ${WHERE.sips})::int`,
+        problems: sql<number>`count(*) FILTER (WHERE ${WHERE.problems})::int`,
+        all: sql<number>`count(*)::int`,
+      })
+      .from(nseOrders)
+      .innerJoin(i, join)
+      .where(and(ofOrder, searchOrder));
+    const [m] = await tx.select({ n: count() }).from(nseMandates).innerJoin(i, joinM).where(and(ofMandate, searchMandate));
+    const counts = { waiting: c?.waiting ?? 0, sips: c?.sips ?? 0, problems: c?.problems ?? 0, all: c?.all ?? 0, mandates: Number(m?.n ?? 0) };
+
+    const canTransact = state.connected && state.transactions && mayTransactOnNse(session);
+    const act = (r: { rmId: string | null; branchId: string | null }) => canTransact && mayEditClient(session, r);
+    const client = { clientId: i.id, clientName: i.name, rmId: i.rmId, branchId: i.branchId };
+    const offset = view === "waiting" ? 0 : (page - 1) * PAGE;
+
     if (view === "mandates") {
-      const r = await tx.execute(sql`
-        SELECT m.id, m.investor_id, i.name AS client_name, m.client_code, m.mandate_id, m.mandate_type, m.amount::text AS amount,
-               m.account_masked, m.bank_name, m.status, m.remark, m.created_at AS at
-          FROM nse_mandates m
-          JOIN investors i ON i.id = m.investor_id AND i.tenant_id = m.tenant_id
-         WHERE m.tenant_id = ${session.tenantId}::uuid AND ${scope}
-         ORDER BY m.created_at DESC
-         LIMIT 300`);
-      return { orders: [] as OrderRow[], mandates: r.rows as MandateRow[] };
+      const rows = await tx
+        .select({ ...MANDATE_COLUMNS, ...client })
+        .from(nseMandates)
+        .innerJoin(i, joinM)
+        .where(and(ofMandate, searchMandate))
+        .orderBy(sql`(${nseMandates.status} IN ('pending', 'submitting', 'unknown')) DESC`, desc(nseMandates.createdAt))
+        .limit(PAGE)
+        .offset(offset);
+      return { state, counts, orders: [], mandates: rows.map(({ rmId, branchId, ...r }) => ({ ...r, canAct: act({ rmId, branchId }) })) };
     }
-    const filter =
-      view === "waiting"
-        ? sql`o.status IN ('submitting', 'unknown', 'placed')`
-        : view === "problems"
-          ? sql`o.status IN ('rejected', 'invalid') AND o.created_at > now() - interval '30 days'`
-          : view === "sips"
-            ? sql`o.kind = 'xsip' AND o.status = 'accepted'`
-            : sql`TRUE`;
-    const order = view === "sips" ? sql`o.next_due_date ASC NULLS LAST, o.created_at DESC` : sql`o.created_at DESC`;
-    const r = await tx.execute(sql`
-      SELECT o.id, o.investor_id, i.name AS client_name, o.client_code, o.kind, o.scheme_name, o.to_scheme_name, o.payment_status, o.amount::text AS amount,
-             o.units::text AS units, o.all_units, o.exchange_ref, o.status,
-             COALESCE(o.error, o.exchange_remark) AS note,
-             COALESCE(o.placed_at, o.created_at) AS at,
-             COALESCE(u.name, CASE WHEN o.placed_via = 'client_login' THEN 'The client' END) AS placed_by,
-             o.start_date::text AS start_date, o.frequency, o.next_due_date::text AS next_due_date, o.instalments_paid,
-             o.amount_paid::text AS amount_paid, o.last_paid_date::text AS last_paid_date, o.paused_from::text AS paused_from,
-             o.tracked_at, o.allotted_units::text AS allotted_units, o.allotted_on::text AS allotted_on,
-             o.payout_amount::text AS payout_amount, o.payout_on::text AS payout_on
-        FROM nse_orders o
-        JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id
-        LEFT JOIN users u ON u.id = o.placed_by
-       WHERE o.tenant_id = ${session.tenantId}::uuid AND ${scope} AND ${filter}
-       ORDER BY ${order}
-       LIMIT 300`);
-    const rows = r.rows as OrderRow[];
-    // Behind first: the instalments to chase.
-    if (view === "sips") rows.sort((a, b) => Number(behind(b)) - Number(behind(a)));
-    return { orders: rows, mandates: [] as MandateRow[] };
+    // Plans NSE has not reported a paid instalment on for the longest come first.
+    const order = view === "sips" ? [sql`(${nseOrders.pausedFrom} IS NULL) DESC`, sql`COALESCE(${nseOrders.lastPaidDate}, ${nseOrders.startDate}) ASC NULLS LAST`] : [desc(nseOrders.createdAt)];
+    const rows = await tx
+      .select({ ...ORDER_COLUMNS, ...client })
+      .from(nseOrders)
+      .innerJoin(i, join)
+      .leftJoin(users, eq(users.id, nseOrders.placedBy))
+      .where(and(ofOrder, searchOrder, WHERE[view]))
+      .orderBy(...order)
+      .limit(view === "waiting" ? OPEN_LIMIT : PAGE)
+      .offset(offset);
+    return { state, counts, orders: rows.map(({ rmId, branchId, ...r }) => ({ ...r, canAct: act({ rmId, branchId }) })), mandates: [] };
   });
+
+  const owner = session.roles.includes("owner");
+  const on = data.state.connected && data.state.transactions;
+  const total = data.counts[view];
+  const anything = Object.values(data.counts).some((n) => n > 0) || !!q || !!kind;
 
   return (
     <div className="space-y-4">
       <PageHeaderCard
         title="NSE Orders"
         actions={
-          session.roles.includes("owner") ? (
+          owner && on ? (
             <Link href="/dashboard/nse-orders/link-clients" className={buttonClass("secondary")}>
               Link client codes
             </Link>
           ) : undefined
         }
       />
-      <nav className="dash-seg w-fit" aria-label="View">
-        {VIEWS.map(([k, label]) => (
-          <Link key={k} href={`/dashboard/nse-orders?view=${k}`} aria-current={view === k ? "page" : undefined} className="dash-seg-item">
-            {label}
-          </Link>
-        ))}
-      </nav>
-
-      <div className="card-surface overflow-x-auto p-0">
-        {view === "mandates" ? (
-          mandates.length === 0 ? (
-            <EmptyState title="No mandates registered on NSE yet" description="Register one from a client's NSE section." />
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="text-left">Date</th>
-                  <th className="text-left">Client</th>
-                  <th className="text-left">Mandate</th>
-                  <th className="text-left">Bank</th>
-                  <th className="text-right">Limit</th>
-                  <th className="text-left">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mandates.map((m) => (
-                  <tr key={m.id}>
-                    <td className="whitespace-nowrap">{formatDate(m.at)}</td>
-                    <td>
-                      {m.investor_id ? <Link href={`/dashboard/investors/${m.investor_id}#nse`} className="link">{m.client_name}</Link> : m.client_name}
-                      <div className="font-mono text-xs text-muted-foreground">{m.client_code}</div>
-                    </td>
-                    <td>
-                      <span className="font-mono">{m.mandate_id ?? "—"}</span>
-                      <div className="text-xs text-muted-foreground">{m.mandate_type === "E" ? "eNACH" : "Physical / scan"}</div>
-                    </td>
-                    <td>
-                      {m.bank_name ?? "—"}
-                      <div className="font-mono text-xs text-muted-foreground">{m.account_masked}</div>
-                    </td>
-                    <td className="text-right tabular-nums">{formatMoney(m.amount)}</td>
-                    <td>
-                      {statusBadge("mandate", m.status)}
-                      {m.remark && m.status !== "approved" && <div className="mt-1 text-xs text-muted-foreground">{m.remark}</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        ) : orders.length === 0 ? (
+      {!anything ? (
           <EmptyState
-            title={view === "waiting" ? "Nothing waiting on NSE" : "No orders here"}
-            description="Orders are placed from a client's NSE section."
+            title={on ? "No NSE orders yet" : "NSE orders are not switched on"}
+            description={on ? "Open a client and use New order in their NSE section." : owner ? "Connect the firm's NSE account and switch on Orders." : "The firm owner connects NSE in Settings."}
+            primary={on ? { href: "/dashboard/investors", label: "Open clients" } : owner ? { href: "/dashboard/settings/integrations", label: "Set up NSE" } : undefined}
           />
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className="text-left">Date</th>
-                <th className="text-left">Client</th>
-                <th className="text-left">Order</th>
-                <th className="text-right">Amount</th>
-                <th className="text-left">Status</th>
-                <th className="text-left">Placed by</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((o) => (
-                <tr key={o.id}>
-                  <td className="whitespace-nowrap">{formatDate(o.at)}</td>
-                  <td>
-                    {o.investor_id ? <Link href={`/dashboard/investors/${o.investor_id}#nse`} className="link">{o.client_name}</Link> : o.client_name}
-                    <div className="font-mono text-xs text-muted-foreground">{o.client_code}</div>
-                  </td>
-                  <td>
-                    <span className="font-medium">{KIND[o.kind] ?? o.kind}</span> · {o.scheme_name}
-                    {o.to_scheme_name ? <> → {o.to_scheme_name}</> : null}
-                    {o.exchange_ref && <div className="font-mono text-xs text-muted-foreground">#{o.exchange_ref}</div>}
-                  </td>
-                  <td className="text-right tabular-nums whitespace-nowrap">
-                    {o.all_units ? "All units" : o.units ? `${Number(o.units).toLocaleString("en-IN")} units` : formatMoney(o.amount)}
-                  </td>
-                  <td>
-                    <div className="flex flex-wrap gap-1">
-                      {statusBadge(o.kind, o.status)}
-                      {o.payment_status === "paid" && <Badge tone="success">Paid</Badge>}
-                      {o.payment_status === "failed" && <Badge tone="danger">Payment failed</Badge>}
-                      {(o.payment_status === "requested" || o.payment_status === "pending") && <Badge tone="warning">Payment pending</Badge>}
-                    </div>
-                    {o.note && o.status !== "accepted" && <div className="mt-1 text-xs text-muted-foreground">{o.note}</div>}
-                    {(() => {
-                      const p = progress(o);
-                      return p ? <div className={`mt-1 text-xs ${p.warn ? "text-warning" : "text-muted-foreground"}`}>{p.text}</div> : null;
-                    })()}
-                  </td>
-                  <td>{o.placed_by ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      ) : (
+        <>
+          <NseOrdersBoard
+            view={view}
+            q={q}
+            kind={kind}
+            counts={data.counts}
+            // Dates cross to the browser as text, as they do from the API the client page reads.
+            orders={JSON.parse(JSON.stringify(data.orders)) as BoardOrder[]}
+            mandates={JSON.parse(JSON.stringify(data.mandates)) as BoardMandate[]}
+            cut={view === "waiting" && total > OPEN_LIMIT ? OPEN_LIMIT : null}
+          />
+          {view !== "waiting" && <Pager page={page} totalPages={Math.ceil(total / PAGE)} total={total} pageSize={PAGE} />}
+        </>
+      )}
     </div>
   );
 }

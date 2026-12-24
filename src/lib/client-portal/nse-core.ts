@@ -8,6 +8,8 @@
  * what amount. NSE then has the client approve on NSE's own page (OTP), so
  * nothing is invested on the CRM's word alone.
  */
+import { authState, orderJourney, type JourneyOrder, type JourneyStep, type NseLifecycle } from "@/lib/nse/journey";
+import { earliestSipStart, nextSipDate, rulesFor, type SipRule } from "@/lib/nse/sip-rules";
 
 export const CLIENT_NSE_KINDS = ["purchase", "xsip", "redemption"] as const;
 export type ClientNseKind = (typeof CLIENT_NSE_KINDS)[number];
@@ -79,7 +81,10 @@ export function clientOrderView(o: {
   paymentStatus: string | null;
   paymentLink: string | null;
   exchangeRef: string | null;
+  lifecycle?: NseLifecycle | null;
 }): ClientOrderView {
+  // NSE has already recorded the approval, though the order itself has not moved on yet.
+  const approved = authState(o.lifecycle).state === "done";
   const sip = o.kind === "xsip" || o.kind === "stp" || o.kind === "swp";
   switch (o.status) {
     case "submitting":
@@ -102,22 +107,35 @@ export function clientOrderView(o: {
       if (o.kind === "purchase") {
         if (o.paymentStatus === "failed") return { label: "Payment failed", tone: "danger", action: "pay" };
         if (o.paymentStatus === "paid") return { label: "Paid — NSE is confirming", tone: "info", action: null };
-        if (o.paymentStatus === "requested" || o.paymentStatus === "pending") return { label: "Waiting for your approval and payment", tone: "warning", action: "approve" };
+        if (o.paymentStatus === "requested" || o.paymentStatus === "pending") return { label: approved ? "Waiting for your payment" : "Waiting for your approval and payment", tone: "warning", action: "approve" };
         return { label: "Choose how to pay", tone: "warning", action: o.exchangeRef ? "pay" : null };
       }
+      if (approved) return { label: sip ? "Approved. NSE is setting it up" : "Approved. The fund house is working on it", tone: "info", action: null };
       return { label: "Waiting for your approval", tone: "warning", action: o.exchangeRef ? "approve" : null };
   }
 }
 
-/** The SIP's first date: the given day of the month, at least `leadDays` away. */
-export function firstSipDate(todayIso: string, day: number, leadDays = 8): string {
-  const [y, m, d] = todayIso.split("-").map(Number);
-  const earliest = Date.UTC(y, m - 1, d) + leadDays * 86400_000;
-  for (let k = 0; k < 3; k++) {
-    const cand = Date.UTC(y, m - 1 + k, Math.min(day, 28));
-    if (cand >= earliest) return new Date(cand).toISOString().slice(0, 10);
-  }
-  return new Date(Date.UTC(y, m + 2, Math.min(day, 28))).toISOString().slice(0, 10);
+const CLIENT_STEP: Record<JourneyStep["key"], string> = { sent: "Sent to NSE", authorise: "You approve", pay: "You pay", process: "Fund house processes", finish: "Done" };
+
+/** The order's steps in the client's words; none for one that is over. */
+export function clientOrderSteps(o: JourneyOrder): JourneyStep[] {
+  const j = orderJourney(o);
+  if (j.closed || j.tone === "success") return [];
+  return j.steps.map((s) => ({ ...s, label: s.key === "finish" ? s.label : CLIENT_STEP[s.key], note: null }));
 }
 
+/** Days offered when NSE's list does not say which ones the fund runs on. */
 export const SIP_DAYS = [1, 5, 7, 10, 15, 20, 25, 28] as const;
+
+/** The days of the month this fund takes a monthly SIP on, and its smallest instalment. */
+export function clientSipDays(rules: SipRule[] | null | undefined, physical: boolean): { days: number[]; min: number | null } {
+  const mine = rulesFor(rules, physical).filter((r) => r.frequency === "MONTHLY");
+  const days = [...new Set(mine.flatMap((r) => r.dates))].filter((d) => d <= 28).sort((a, b) => a - b);
+  const mins = mine.map((r) => r.minAmount).filter((n): n is number => n != null);
+  return { days: days.length ? days : [...SIP_DAYS], min: mins.length ? Math.min(...mins) : null };
+}
+
+/** The first debit on that day of the month which NSE still takes. */
+export function firstSipDate(todayIso: string, day: number): string {
+  return nextSipDate(earliestSipStart(todayIso, { status: "approved", type: null }, false), [day]);
+}

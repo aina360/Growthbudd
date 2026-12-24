@@ -37,7 +37,8 @@ const Person = z.object({
   emailDecl: str(2),
   mobileDecl: str(2),
 });
-const Address = z.object({ line1: str(40), line2: str(40), line3: str(40), city: str(35), state: str(35), pincode: str(10), country: str(35) });
+// NSE: 120 characters a line for an Indian address, 40 for an overseas one.
+const address = (max: number) => z.object({ line1: str(max), line2: str(max), line3: str(max), city: str(35), state: str(35), pincode: str(10), country: str(35) });
 const Form = z.object({
   clientCode: str(10),
   taxStatus: str(2),
@@ -54,16 +55,17 @@ const Form = z.object({
   dpClientId: str(16),
   bank: z.object({ accountType: str(2), accountNo: str(40), ifsc: str(11), micr: str(9) }),
   chequeName: str(35),
-  address: Address,
-  foreign: Address.nullable(),
+  address: address(120),
+  foreign: address(40).nullable(),
   communication: z.enum(["E", "P", "M"]),
   paperless: z.enum(["Z", "P"]),
   nominationOpt: z.boolean(),
-  nominationAuth: z.enum(["O", "V", "W", "E"]),
+  nominationAsk: z.boolean().optional(),
+  nominationAuth: z.enum(["O", "W"]),
   nominees: z
     .array(
       z.object({
-        name: str(40),
+        name: str(70),
         relation: str(2),
         sharePct: z.coerce.number().min(0).max(100),
         dob: date,

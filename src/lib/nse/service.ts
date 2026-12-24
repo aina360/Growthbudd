@@ -55,6 +55,8 @@ import {
   validateMandate,
   validateOrder,
   validateXsip,
+  LIFECYCLE_TYPES,
+  paymentRefOf,
   xsipCancelPayload,
   xsipPayload,
   xsipStatusFromReport,
@@ -82,6 +84,11 @@ import {
   type NseUccMatch,
   type XsipFrequency,
 } from "./payloads";
+import { readLifecycle } from "./journey";
+import { earliestSipStart, parseSipMaster, sipRuleErrors } from "./sip-rules";
+
+/** NSE's same-day purchase codes: …-L0 (liquid) and …-L1 (₹2 lakh and more). */
+const LARGE_CODE = /-L[01]$/i;
 
 const SYS = { roles: ["system"] };
 
@@ -193,7 +200,38 @@ export async function syncSchemes(tenantId: string): Promise<{ ok: true; count: 
     }
     await noteNseState(tx, tenantId, { lastSchemeSyncAt: now, lastSchemeCount: rows.length, lastSchemeError: null });
   }, SYS);
+  await syncSipRules(tenantId, creds);
   return { ok: true, count: rows.length };
+}
+
+/** Each scheme's SIP dates, minimum and instalments (NSE's SIP master). A miss keeps the last good ones. */
+async function syncSipRules(tenantId: string, creds: NseCredentials): Promise<number> {
+  const r = await nsePost(creds, NSE_PATHS.masterDownload, { file_type: "SIP" }, 180_000);
+  if (!r.ok || (r.body && typeof r.body === "object")) {
+    console.warn(`[nse-schemes] tenant ${tenantId}: no SIP master`, r.ok ? "" : r.message);
+    return 0;
+  }
+  let rules: ReturnType<typeof parseSipMaster>;
+  try {
+    rules = parseSipMaster(r.text);
+  } catch (e) {
+    console.warn(`[nse-schemes] tenant ${tenantId}:`, (e as Error).message);
+    return 0;
+  }
+  const rows = [...rules].map(([code, list]) => ({ code, rules: list }));
+  await withTenant(
+    tenantId,
+    async (tx) => {
+      for (const batch of chunks(rows, 500)) {
+        await tx.execute(sql`
+          UPDATE nse_schemes s SET sip_rules = x.rules
+            FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS x(code text, rules jsonb)
+           WHERE s.tenant_id = ${tenantId}::uuid AND s.scheme_code = x.code AND s.sip_rules IS DISTINCT FROM x.rules`);
+      }
+    },
+    SYS
+  );
+  return rows.length;
 }
 
 // ─── orders ─────────────────────────────────────────────────────────────────
@@ -330,7 +368,10 @@ export async function placeOrder(
     let scheme = await findScheme(o.schemeCode);
     const missing = { ok: false as const, error: "That scheme is not in NSE's scheme list for the firm. Refresh the list in Settings → Integrations.", status: 400 };
     if (!scheme) return missing;
-    const toScheme = o.kind === "switch" || o.kind === "stp" ? await findScheme(o.toSchemeCode) : null;
+    // -L0 / -L1 are NSE's codes for same-day purchases only; everything else uses the fund's plain code.
+    const plain = async (row: typeof nseSchemes.$inferSelect | null) => (row && LARGE_CODE.test(row.schemeCode) ? (await findScheme(row.schemeCode.replace(LARGE_CODE, ""))) ?? row : row);
+    if (o.kind !== "purchase") scheme = (await plain(scheme))!;
+    const toScheme = o.kind === "switch" || o.kind === "stp" ? await plain(await findScheme(o.toSchemeCode)) : null;
     if ((o.kind === "switch" || o.kind === "stp") && !toScheme) return missing;
     if (o.kind === "purchase" && !scheme.purchaseAllowed) return { ok: false as const, error: "NSE does not allow purchases in this scheme.", status: 400 };
     if (o.kind === "purchase" && o.amount > 0) {
@@ -346,16 +387,26 @@ export async function placeOrder(
     }
     if ((o.kind === "redemption" || o.kind === "swp") && !scheme.redemptionAllowed) return { ok: false as const, error: "NSE does not allow redemptions in this scheme.", status: 400 };
     if (o.kind === "xsip" && !scheme.sipAllowed) return { ok: false as const, error: "NSE does not allow SIPs in this scheme.", status: 400 };
+    if ((o.kind === "switch" || o.kind === "stp") && toScheme && scheme.amcCode && toScheme.amcCode && scheme.amcCode !== toScheme.amcCode)
+      return { ok: false as const, error: "Money can move only within the same fund house.", status: 400 };
     if ((o.kind === "switch" || o.kind === "stp") && toScheme && !toScheme.purchaseAllowed) return { ok: false as const, error: "NSE does not allow money into the target scheme.", status: 400 };
     let mandateLimit: number | null = null;
     if (o.kind === "xsip") {
+      const ruleErrors = sipRuleErrors(scheme.sipRules, { frequency: o.frequency, startDate: o.startDate, amount: o.amount, installments: o.installments, physical: settings.dematPhysical === "P" });
+      if (ruleErrors.length) return { ok: false as const, error: ruleErrors.join(" "), status: 400 };
       const [m] = await tx
-        .select({ status: nseMandates.status, amount: nseMandates.amount })
+        .select({ status: nseMandates.status, amount: nseMandates.amount, type: nseMandates.mandateType })
         .from(nseMandates)
         .where(and(eq(nseMandates.tenantId, tenantId), eq(nseMandates.mandateId, o.mandateId), eq(nseMandates.clientCode, client.nseUccCode)))
         .limit(1);
       // A mandate registered outside the CRM is NSE's to judge; one we know must be approved.
-      if (m && m.status !== "approved") return { ok: false as const, error: "That mandate is not approved yet.", status: 400 };
+      // NSE takes a SIP on a mandate still with the bank when it starts late enough: 5 days for an e-mandate, 20 for paper.
+      if (m && m.status !== "approved") {
+        if (m.status !== "pending") return { ok: false as const, error: "That mandate is not usable. Pick another or register a new one.", status: 400 };
+        const from = earliestSipStart(today, { status: m.status, type: m.type }, false);
+        if (o.firstOrderToday || o.startDate < from)
+          return { ok: false as const, error: `That mandate is still with the bank, so this SIP can start from ${dmyDash(from)} at the earliest, with no instalment today.`, status: 400 };
+      }
       mandateLimit = m?.amount != null ? Number(m.amount) : null;
     }
 
@@ -479,6 +530,20 @@ export async function placeOrder(
     const byUnits = "units" in o && !!o.units && !("allUnits" in o && o.allUnits);
     const allUnits = "allUnits" in o ? !!o.allUnits : false;
     const plan = o.kind === "xsip" || o.kind === "stp" || o.kind === "swp";
+    const amountText = allUnits || byUnits ? null : o.amount != null && o.amount > 0 ? String(o.amount) : null;
+    const unitsText = byUnits && "units" in o ? String(o.units) : null;
+    // The same order twice in a few minutes is a double click or a resend after
+    // a dropped connection, and NSE would execute both. One at a time per client.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`nse-order:${client.id}`}))`);
+    const twin = await tx.execute(sql`
+      SELECT 1 FROM nse_orders
+       WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${client.id}::uuid AND kind = ${o.kind}
+         AND scheme_code = ${scheme.schemeCode} AND to_scheme_code IS NOT DISTINCT FROM ${toScheme?.schemeCode ?? null}::text
+         AND amount IS NOT DISTINCT FROM ${amountText}::numeric AND units IS NOT DISTINCT FROM ${unitsText}::numeric
+         AND all_units = ${allUnits} AND folio_no IS NOT DISTINCT FROM ${o.folioNo || null}::text
+         AND status IN ('submitting', 'unknown', 'placed', 'accepted') AND created_at > now() - interval '3 minutes'
+       LIMIT 1`);
+    if (twin.rows.length) return { ok: false as const, error: "The same order was sent less than 3 minutes ago. Check it in the order list; to place it once more, wait and try again.", status: 409 };
     const [row] = await tx
       .insert(nseOrders)
       .values({
@@ -492,8 +557,8 @@ export async function placeOrder(
         toSchemeCode: toScheme?.schemeCode ?? null,
         toSchemeName: toScheme?.schemeName ?? null,
         buySellType: "buySellType" in o ? o.buySellType : null,
-        amount: allUnits || byUnits ? null : o.amount != null && o.amount > 0 ? String(o.amount) : null,
-        units: byUnits && "units" in o ? String(o.units) : null,
+        amount: amountText,
+        units: unitsText,
         allUnits,
         folioNo: o.folioNo || null,
         dematPhysical: settings.dematPhysical,
@@ -588,11 +653,34 @@ export async function placeOrder(
   return { ok: true, order };
 }
 
-async function fetchAuthLink(creds: NseCredentials, kind: NseOrderKind | "mandate" | "ucc", ref: string): Promise<string | null> {
+/** NSE's links for a product: one per holder, and NSE's own reason when it gives none. */
+export type AuthLinks = { links: Array<{ holder: string; link: string }>; error: string | null };
+
+export async function fetchAuthLinks(creds: NseCredentials, kind: NseOrderKind | "mandate" | "ucc", ref: string): Promise<AuthLinks> {
   const r = await nsePost(creds, NSE_PATHS.getLink, { productType: linkProductType(kind), productRefId: ref });
-  if (!r.ok || !r.body || typeof r.body !== "object") return null;
-  const link = String((r.body as Record<string, unknown>).firstHolderLink ?? "").trim();
-  return link || null;
+  if (!r.ok) return { links: [], error: callError(r) };
+  if (!r.body || typeof r.body !== "object") return { links: [], error: null };
+  const b = r.body as Record<string, unknown>;
+  const links = (
+    [
+      ["First holder", b.firstHolderLink],
+      ["Second holder", b.secondHolderLink],
+      ["Third holder", b.thirdHolderLink],
+    ] as const
+  )
+    .map(([holder, v]) => ({ holder, link: String(v ?? "").trim() }))
+    .filter((x) => /^https?:\/\//i.test(x.link));
+  const said = String(b.errorMessage ?? b.error_remark ?? b.message ?? "").trim();
+  const error = links.length
+    ? null
+    : /already.{0,20}open/i.test(said)
+      ? "The client already has NSE's page open. They should close it and use the link again."
+      : said || null;
+  return { links, error };
+}
+
+async function fetchAuthLink(creds: NseCredentials, kind: NseOrderKind | "mandate" | "ucc", ref: string): Promise<string | null> {
+  return (await fetchAuthLinks(creds, kind, ref)).links[0]?.link ?? null;
 }
 
 async function loadOrder(tx: Tx, tenantId: string, orderId: string) {
@@ -601,20 +689,21 @@ async function loadOrder(tx: Tx, tenantId: string, orderId: string) {
 }
 
 /** The client's authorisation / payment link for an order, fetched again. */
-export async function orderLink(tenantId: string, orderId: string): Promise<{ ok: true; link: string } | Fail> {
+export async function orderLink(tenantId: string, orderId: string): Promise<{ ok: true; link: string; others: AuthLinks["links"] } | Fail> {
   const pre = await withTenant(tenantId, async (tx) => ({ creds: await getNseOrderSettings(tx, tenantId), order: await loadOrder(tx, tenantId, orderId) }));
   if (!pre.creds) return notEnabled;
   if (!pre.order?.exchangeRef) return { ok: false, error: "NSE has not given this order a number yet.", status: 400 };
   // With the payment set, NSE's payment link carries the method and bank; hand that one out.
-  if (pre.order.paymentLink && (pre.order.paymentStatus === "requested" || pre.order.paymentStatus === "pending")) return { ok: true, link: pre.order.paymentLink };
-  const link = await fetchAuthLink(pre.creds, pre.order.kind, pre.order.exchangeRef);
-  if (!link) return { ok: false, error: "NSE has no link for this order (it may already be authorised)." };
+  if (pre.order.paymentLink && (pre.order.paymentStatus === "requested" || pre.order.paymentStatus === "pending")) return { ok: true, link: pre.order.paymentLink, others: [] };
+  const got = await fetchAuthLinks(pre.creds, pre.order.kind, pre.order.exchangeRef);
+  const link = got.links[0]?.link;
+  if (!link) return { ok: false, error: got.error || "NSE has no link for this order (it may already be authorised)." };
   await withTenant(tenantId, (tx) => tx.update(nseOrders).set({ authLink: link, updatedAt: new Date() }).where(eq(nseOrders.id, orderId)));
-  return { ok: true, link };
+  return { ok: true, link, others: got.links.slice(1) };
 }
 
 /** Ask NSE to send its authorisation email / SMS to the client again. */
-export async function resendAuthorisation(tenantId: string, kind: NseOrderKind | "mandate", ref: string): Promise<{ ok: true } | Fail> {
+export async function resendAuthorisation(tenantId: string, kind: NseOrderKind | "mandate" | "ucc", ref: string): Promise<{ ok: true } | Fail> {
   const creds = await withTenant(tenantId, (tx) => getNseOrderSettings(tx, tenantId));
   if (!creds) return notEnabled;
   const r = await nsePost(creds, NSE_PATHS.resendComm, { productType: linkProductType(kind), productRefId: ref });
@@ -643,6 +732,7 @@ export async function cancelOrder(
   if (!o) return { ok: false, error: "Order not found", status: 404 };
   if (!o.exchangeRef) return { ok: false, error: "NSE has not given this order a number, so there is nothing to cancel there.", status: 400 };
   if (o.status === "cancelled" || o.status === "rejected" || o.status === "invalid") return { ok: false, error: "This order is already closed.", status: 400 };
+  if (o.kind === "purchase" && o.paymentStatus === "paid") return { ok: false, error: "The client has paid for this order, so NSE will not cancel it.", status: 400 };
 
   // A switch is cancelled like an order, by its switch-out number.
   const [payload, path] =
@@ -835,7 +925,9 @@ async function openOrders(tx: Tx, tenantId: string, onlyInvestor?: string): Prom
     .where(
       and(
         eq(nseOrders.tenantId, tenantId),
-        sql`(${nseOrders.status} IN ('submitting', 'unknown', 'placed') OR (${nseOrders.kind} = 'purchase' AND ${nseOrders.status} = 'accepted' AND ${nseOrders.paymentStatus} IN ('requested', 'pending')))`,
+        sql`(${nseOrders.status} IN ('submitting', 'unknown', 'placed') OR (${nseOrders.kind} = 'purchase' AND ${nseOrders.status} = 'accepted' AND ${nseOrders.paymentStatus} IN ('requested', 'pending'))
+          OR (${nseOrders.kind} IN ('purchase', 'redemption') AND ${nseOrders.status} = 'accepted' AND ${nseOrders.createdAt} > now() - interval '12 days'
+              AND ${nseOrders.allottedUnits} IS NULL AND ${nseOrders.payoutOn} IS NULL))`,
         sql`${nseOrders.createdAt} > now() - interval '30 days'`,
         sql`(${nseOrders.status} <> 'submitting' OR ${nseOrders.createdAt} < now() - interval '5 minutes')`,
         onlyInvestor ? eq(nseOrders.investorId, onlyInvestor) : undefined
@@ -985,10 +1077,12 @@ export async function syncOrders(tenantId: string, onlyInvestor?: string): Promi
     }
   }
 
-  // Payment for purchases waiting on it: NSE's order lifecycle report.
-  const unpaid = pre.open.filter((o) => o.kind === "purchase" && o.exchangeRef && o.paymentStatus !== "paid" && o.paymentStatus !== "failed");
-  for (const batch of chunks(unpaid, 50)) {
-    const r = await nsePost(creds, NSE_PATHS.orderLifecycle, lifecyclePayload(batch.map((o) => o.exchangeRef!), today));
+  // Who has authorised, and the payment: NSE's order lifecycle report, one kind at a time.
+  const numbered = pre.open.filter((o) => o.exchangeRef);
+  const groups = Object.keys(LIFECYCLE_TYPES).flatMap((kind) => chunks(numbered.filter((o) => o.kind === kind), 50).map((batch) => ({ kind, batch })));
+  const readAt = new Date().toISOString();
+  for (const { kind, batch } of groups) {
+    const r = await nsePost(creds, NSE_PATHS.orderLifecycle, lifecyclePayload(batch.map((o) => o.exchangeRef!), today, kind));
     if (!r.ok) {
       lastError = callError(r);
       if (r.kind === "auth") break;
@@ -999,14 +1093,15 @@ export async function syncOrders(tenantId: string, onlyInvestor?: string): Promi
     for (const o of batch) {
       const row = rep.rows.find((x) => String(x.product_id ?? "").trim() === o.exchangeRef);
       if (!row) continue;
-      const pay = paymentStatusFrom(row.payment_status);
+      changes.push({ order: o, patch: { lifecycle: readLifecycle(row, readAt) } });
+      const pay = kind === "purchase" && o.paymentStatus !== "paid" && o.paymentStatus !== "failed" ? paymentStatusFrom(row.payment_status) : null;
       if (pay && pay !== o.paymentStatus) {
         changes.push({
           order: o,
           patch: {
             paymentStatus: pay,
             paymentMode: String(row.mode_of_payment ?? "").trim() || o.paymentMode,
-            paymentRef: String(row.payment_reference_number ?? "").trim() || o.paymentRef,
+            paymentRef: paymentRefOf(row) || o.paymentRef,
             paidAt: pay === "paid" ? o.paidAt ?? new Date() : o.paidAt,
           },
         });
@@ -1271,6 +1366,8 @@ export async function runNseStatusSync(): Promise<{ tenants: number; orders: num
       const a = await syncOrders(tenantId);
       const b = await syncMandates(tenantId);
       await emitNseReminders(tenantId);
+      const { refreshWaitingClients } = await import("./readiness");
+      await refreshWaitingClients(tenantId).catch((err) => console.error(`[nse-clients] tenant ${tenantId} failed:`, (err as Error)?.message));
       // Instalments, allotments and pay-outs (each order at most every 3 hours).
       await trackOrders(tenantId).catch((err) => console.error(`[nse-track] tenant ${tenantId} failed:`, (err as Error)?.message));
       if (a.ok) {
@@ -1506,7 +1603,7 @@ export async function checkPayment(tenantId: string, orderId: string): Promise<{
     if (row) {
       next = paymentStatusFrom(row.payment_status);
       mode = String(row.mode_of_payment ?? "").trim() || mode;
-      ref = String(row.payment_reference_number ?? "").trim() || ref;
+      ref = paymentRefOf(row) || ref;
     }
   }
   if (!next || (next === o.paymentStatus && mode === o.paymentMode && ref === o.paymentRef)) return { ok: true, order: o };

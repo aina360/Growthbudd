@@ -7,6 +7,7 @@
  *        → NSE payment; alsoOrderIds pays the client's other purchases with it (the cart)
  *   { action: "pause" | "resume", effectiveDate, remarks? } → XSIP_PAUSE
  *   { action: "topup", amount, startDate, endDate } → SIP_TOPUP (annual)
+ *   { action: "change_amount", amount } → XSIP_MOD (after three instalments)
  *   { action: "check_payment" } → where the payment stands
  *   { action: "send", channel } → the link to the client by email / WhatsApp (dispatch())
  * nse.transact + edit rights on the order's client.
@@ -22,13 +23,13 @@ import { nseOrders } from "@/db/schema/nse";
 import { loadNseClient } from "@/lib/nse/access";
 import { cancelOrder, checkPayment, orderLink, payForOrder, resendOrderAuthorisation } from "@/lib/nse/service";
 import { sendNseLink } from "@/lib/nse/send-link";
-import { pauseSip, topUpSip } from "@/lib/nse/sip-changes";
+import { changeSipAmount, pauseSip, topUpSip } from "@/lib/nse/sip-changes";
 import { PAYMENT_MODES } from "@/lib/nse/payloads";
 
 export const dynamic = "force-dynamic";
 
 const Body = z.object({
-  action: z.enum(["link", "resend", "cancel", "pay", "check_payment", "send", "pause", "resume", "topup"]),
+  action: z.enum(["link", "resend", "cancel", "pay", "check_payment", "send", "pause", "resume", "topup", "change_amount"]),
   alsoOrderIds: z.array(z.string().uuid()).max(49).optional(),
   effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   remarks: z.string().trim().max(200).nullable().optional(),
@@ -85,6 +86,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const r = await pauseSip(session.tenantId, session.userId, id, { pause: b.action === "pause", effectiveDate: b.effectiveDate!, remarks: b.remarks });
       if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status ?? 502 });
       return NextResponse.json(r);
+    }
+    if (b.action === "change_amount") {
+      if (!b.amount) return NextResponse.json({ error: "Enter the new amount." }, { status: 400 });
+      const r = await changeSipAmount(session.tenantId, session.userId, id, b.amount);
+      return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error }, { status: r.status ?? 502 });
     }
     if (b.action === "topup") {
       const r = await topUpSip(session.tenantId, session.userId, id, { amount: b.amount!, startDate: b.startDate!, endDate: b.endDate! });

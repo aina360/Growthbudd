@@ -9,8 +9,9 @@
  */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { BadgeCheck, Copy, RefreshCw } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { BadgeCheck, Check, Copy, Link2, PlugZap, RefreshCw, Unplug } from "lucide-react";
 import { Card, CardHeader, CardBody } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -19,9 +20,13 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { buttonClass } from "@/components/ui/button-class";
+import { MENU_ICON } from "@/components/ui/menu-item-class";
+import { ActionMenu, copyText } from "@/components/nse/nse-ui";
 import { formatRelative } from "@/lib/utils";
 import { NseHealthPanel, type HealthSummary } from "./NseHealthPanel";
 import { NseAutomationsPanel } from "./NseAutomationsPanel";
+
+const NSE_SUPPORT = "support@nseinvest.com";
 
 type DP = "P" | "C" | "N";
 
@@ -80,8 +85,10 @@ function KV({ label, children, mono }: { label: string; children: React.ReactNod
 
 export function NseMfCard() {
   const toast = useToast();
+  const router = useRouter();
   const [state, setState] = useState<State | null>(null);
   const [denied, setDenied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -89,12 +96,17 @@ export function NseMfCard() {
   const [form, setForm] = useState(EMPTY);
 
   async function load() {
-    const res = await fetch("/api/integrations/nse-mf", { cache: "no-store" });
-    if (res.status === 403) {
+    setFailed(false);
+    const res = await fetch("/api/integrations/nse-mf", { cache: "no-store" }).catch(() => null);
+    if (res?.status === 403) {
       setDenied(true);
       return;
     }
-    const j = (await res.json()) as State;
+    const j = res?.ok ? ((await res.json().catch(() => null)) as State | null) : null;
+    if (!j) {
+      setFailed(true);
+      return;
+    }
     setState(j);
     setForm({
       loginUserId: j.loginUserId ?? "",
@@ -116,7 +128,25 @@ export function NseMfCard() {
     void load();
   }, []);
 
-  if (denied || !state) return null;
+  if (denied) return null;
+  if (!state)
+    return (
+      <Card>
+        <CardHeader title="NSE MF Invest (NMF II)" icon={<BadgeCheck className="size-4" />} />
+        <CardBody>
+          {failed ? (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-destructive">NSE settings did not load.</span>
+              <Button size="sm" onClick={() => void load()}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className="h-16 animate-pulse rounded-md bg-secondary/60" aria-label="Loading" />
+          )}
+        </CardBody>
+      </Card>
+    );
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -153,7 +183,9 @@ export function NseMfCard() {
       const j = await res.json().catch(() => ({}));
       if (j.ok) {
         const k = j.kyc as { ok: boolean; remark?: string; kra?: string; error?: string } | null;
-        toast.success(k ? (k.ok ? `Connected — KYC check answered: ${k.remark ?? "OK"}${k.kra ? ` (${k.kra})` : ""}` : `Connected. The KYC check failed: ${k.error}`) : "Connected — NSE accepted the login");
+        if (!k) toast.success("Connected. NSE accepted the login.");
+        else if (k.ok) toast.success(`Connected. NSE's KYC report answered${k.remark ? `: ${k.remark}` : ""}${k.kra ? ` (${k.kra})` : ""}`);
+        else toast.info(`Connected. NSE's KYC report did not answer: ${k.error}`);
       } else toast.error(j.hint ? `${j.error} — ${j.hint}` : j.error ?? "Test failed");
       await load();
     } finally {
@@ -193,75 +225,141 @@ export function NseMfCard() {
     ) : state.lastTestOk ? (
       <Badge tone="success">Connected</Badge>
     ) : (
-      <Badge tone="info">Saved — test it</Badge>
+      <Badge tone="info">Not tested yet</Badge>
     )
   ) : (
     <Badge tone="neutral">Not connected</Badge>
   );
 
+  const who = [form.memberCode ? `Member code: ${form.memberCode}` : "Member code: ", form.loginUserId ? `Login user ID: ${form.loginUserId}` : "Login user ID: "].join("\n");
+  const request = `Please enable API access for our NSE MF Invest user and send the API Secret and the API Member License Key.\n\n${who}\nEnvironment: ${form.env === "uat" ? "UAT (test)" : "Live"}\nServer IP, if you restrict by IP: ${state.egressIp}\nAccess needed: client registration, orders, SIP, mandates, uploads and reports.\n\nThank you.`;
+  const copy = async (text: string, said: string) => ((await copyText(text)) ? toast.success(said) : toast.error("Could not copy. Select the text and copy it."));
+
+  const schemesIn = (state.lastSchemeCount ?? 0) > 0;
+  const steps: Array<{ label: string; done: boolean; body: ReactNode }> = [
+    {
+      label: "Get the API keys from NSE",
+      done: state.connected,
+      body: (
+        <div className="space-y-2">
+          <p className="text-muted-foreground">
+            Email <span className="text-foreground">{NSE_SUPPORT}</span> from the firm&apos;s registered email. NSE replies with an API Secret and a License Key. Helpline: 1800 210 0940.
+          </p>
+          <pre className="whitespace-pre-wrap rounded-md bg-secondary/70 px-3 py-2 font-sans">{request}</pre>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={<Copy className="size-4" aria-hidden />} onClick={() => void copy(request, "Request copied")}>
+              Copy the request
+            </Button>
+            <a className={buttonClass("ghost", "sm")} href={`mailto:${NSE_SUPPORT}?subject=${encodeURIComponent("API access for NSE MF Invest")}&body=${encodeURIComponent(request)}`}>
+              Open in email
+            </a>
+          </div>
+        </div>
+      ),
+    },
+    { label: "Enter the keys", done: state.connected, body: null },
+    {
+      label: "Test the connection",
+      done: state.lastTestOk === true,
+      body: (
+        <Button size="sm" variant="primary" loading={testing} onClick={test}>
+          Test connection
+        </Button>
+      ),
+    },
+    {
+      label: "Switch on orders",
+      done: state.transactions,
+      body: (
+        <Button size="sm" variant="primary" onClick={() => setEditing(true)}>
+          Open the settings
+        </Button>
+      ),
+    },
+    {
+      label: "Load NSE's scheme list",
+      done: schemesIn,
+      body: (
+        <Button size="sm" variant="primary" loading={syncing} onClick={refreshSchemes}>
+          Load schemes
+        </Button>
+      ),
+    },
+    {
+      label: "Link the clients already on NSE",
+      done: !!state.uccScanDoneAt,
+      body: (
+        <Link href="/dashboard/nse-orders/link-clients" className={buttonClass("primary", "sm")}>
+          Link client codes
+        </Link>
+      ),
+    },
+  ];
+  const at = steps.findIndex((x) => !x.done);
+
   return (
     <Card>
       <CardHeader title="NSE MF Invest (NMF II)" icon={<BadgeCheck className="size-4" />} action={status} />
       <CardBody>
-        <div className="space-y-4 text-sm">
-          <details className="rounded-md bg-secondary/70 px-3 py-2" open={!state.connected}>
-            <summary className="cursor-pointer font-medium">What to get from NSE first</summary>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-              <li>Ask NSE MF Invest to enable <strong>API access</strong> for your Member Desk login user. NSE gives you the <strong>API Secret</strong> and the <strong>API Member License Key</strong>.</li>
-              <li>
-                Ask NSE to <strong>whitelist this server&apos;s IP</strong> against that user: <span className="font-mono text-foreground">{state.egressIp}</span>{" "}
-                <button
-                  type="button"
-                  className="btn-icon inline-flex align-middle"
-                  aria-label="Copy the IP"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(state.egressIp);
-                    toast.info("Copied");
-                  }}
-                >
-                  <Copy className="size-3.5" aria-hidden />
-                </button>
-              </li>
-              <li>Make sure that user&apos;s Member Desk role allows Client Registration, Order Entry, SIP, Mandate and Reports — NSE checks each API against it.</li>
-              <li>Enter the details below, save, and press <strong>Test connection</strong>. Try UAT first if NSE gave you UAT keys.</li>
-              <li>Run the <strong>Health check</strong>, switch on <strong>Orders</strong>, load the scheme list, and <strong>link existing client codes</strong>.</li>
+        <div className="space-y-5 text-sm">
+          {at >= 0 && (
+            <ol className="space-y-3" aria-label="Setting up NSE">
+              {steps.map((x, i) => (
+                <li key={x.label} className="flex gap-3">
+                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${x.done ? "bg-success text-white" : i === at ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`} aria-hidden>
+                    {x.done ? <Check className="size-3.5" /> : i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <div className={i === at ? "font-medium" : x.done ? "text-muted-foreground" : ""}>
+                      {x.label}
+                      {x.done && <span className="sr-only"> (done)</span>}
+                    </div>
+                    {i === at && x.body && <div className="mt-2">{x.body}</div>}
+                  </div>
+                </li>
+              ))}
             </ol>
-          </details>
+          )}
 
-          {state.connected && !editing && (
-            <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
-              <KV label="Login User ID" mono>{state.loginUserId}</KV>
-              <KV label="Member code" mono>{state.memberCode}</KV>
-              <KV label="Environment">{state.env === "uat" ? "UAT (test)" : "Live"}</KV>
-              <KV label="Last test">{state.lastTestAt ? `${state.lastTestOk ? "Passed" : "Failed"} · ${formatRelative(state.lastTestAt)}` : "Not tested"}</KV>
-              <KV label="KYC daily refresh">{state.autoRefresh ? "On" : "Off"}</KV>
-              <KV label="Last KYC run">
-                {state.lastRunAt ? `${state.lastRunChecked ?? 0} checked, ${state.lastRunChanged ?? 0} updated · ${formatRelative(state.lastRunAt)}` : "Not run yet"}
-              </KV>
-              <KV label="Orders on NSE">{state.transactions ? "On" : "Off"}</KV>
-              <KV label="Holding mode">{DP_LABEL[state.dematPhysical]}</KV>
-              <KV label="Default EUIN" mono>{state.defaultEuin ?? "Client's RM"}</KV>
-              {(state.subBrokerArn || state.subBrokerCode) && (
-                <KV label="Sub-broker" mono>{[state.subBrokerArn, state.subBrokerCode].filter(Boolean).join(" · ")}</KV>
-              )}
-              {state.transactions && (
-                <>
-                  <KV label="Scheme list">
-                    {state.lastSchemeCount != null && state.lastSchemeSyncAt
-                      ? `${state.lastSchemeCount.toLocaleString("en-IN")} schemes · ${formatRelative(state.lastSchemeSyncAt)}`
-                      : "Not loaded yet"}
-                  </KV>
-                  <KV label="Order status check">{state.lastOrderSyncAt ? formatRelative(state.lastOrderSyncAt) : "Every 30 min, 8:30 am–9:30 pm"}</KV>
-                </>
-              )}
-              {state.lastSchemeError && <div className="text-destructive sm:col-span-3">Scheme list: {state.lastSchemeError}</div>}
+          {(state.lastError || state.lastSchemeError) && !editing && (
+            <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2" role="alert">
               {state.lastError && (
-                <div className="text-destructive sm:col-span-3">
+                <p>
                   {state.lastError}
                   {state.lastErrorAt && <span className="text-muted-foreground"> · {formatRelative(state.lastErrorAt)}</span>}
-                </div>
+                </p>
               )}
+              {state.lastSchemeError && <p>Scheme list: {state.lastSchemeError}</p>}
             </div>
+          )}
+
+          {state.connected && !editing && (
+            <>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+                <KV label="Member code" mono>{state.memberCode}</KV>
+                <KV label="Login user" mono>{state.loginUserId}</KV>
+                <KV label="Environment">{state.env === "uat" ? "UAT (test)" : "Live"}</KV>
+                <KV label="Orders">{state.transactions ? "On" : "Off"}</KV>
+              </div>
+              <details>
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">All settings and last runs</summary>
+                <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+                  <KV label="Last test">{state.lastTestAt ? `${state.lastTestOk ? "Passed" : "Failed"} · ${formatRelative(state.lastTestAt)}` : "Not tested"}</KV>
+                  <KV label="Daily KYC refresh">{state.autoRefresh ? "On" : "Off"}</KV>
+                  <KV label="Last KYC run">{state.lastRunAt ? `${state.lastRunChecked ?? 0} checked, ${state.lastRunChanged ?? 0} updated · ${formatRelative(state.lastRunAt)}` : "Not run yet"}</KV>
+                  <KV label="Units held">{DP_LABEL[state.dematPhysical]}</KV>
+                  <KV label="Default EUIN" mono>{state.defaultEuin ?? "Client's RM"}</KV>
+                  {(state.subBrokerArn || state.subBrokerCode) && <KV label="Sub-broker" mono>{[state.subBrokerArn, state.subBrokerCode].filter(Boolean).join(" · ")}</KV>}
+                  {state.transactions && (
+                    <>
+                      <KV label="Scheme list">{schemesIn && state.lastSchemeSyncAt ? `${state.lastSchemeCount!.toLocaleString("en-IN")} schemes · ${formatRelative(state.lastSchemeSyncAt)}` : "Not loaded yet"}</KV>
+                      <KV label="Order status check">{state.lastOrderSyncAt ? formatRelative(state.lastOrderSyncAt) : "Every 30 min, 8:30 am–9:30 pm"}</KV>
+                    </>
+                  )}
+                  <KV label="Server IP" mono>{state.egressIp}</KV>
+                </div>
+              </details>
+            </>
           )}
 
           {state.connected && !editing && <NseHealthPanel env={state.env} last={state.lastHealth} onDone={load} />}
@@ -270,7 +368,7 @@ export function NseMfCard() {
           {editing && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Login User ID" required hint="The Member Desk user NSE enabled for API">
+                <Field label="Login User ID" required hint="Exactly as on NSE, capitals included">
                   {(id, d) => <input id={id} aria-describedby={d} className="input-base w-full" value={form.loginUserId} onChange={(e) => set("loginUserId", e.target.value)} autoComplete="off" />}
                 </Field>
                 <Field label="Member code" required>
@@ -299,11 +397,11 @@ export function NseMfCard() {
               <div className="border-t pt-4">
                 <label className="flex items-center gap-2 font-medium">
                   <input type="checkbox" checked={form.transactions} onChange={(e) => set("transactions", e.target.checked)} />
-                  Orders — place purchases, redemptions, SIPs and mandates on NSE from client pages
+                  Place orders on NSE from client pages
                 </label>
                 {form.transactions && (
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field label="Holding mode" hint="How the firm's clients hold units">
+                    <Field label="Units held" hint="How the firm's clients hold units">
                       {(id, d) => (
                         <select id={id} aria-describedby={d} className="input-base w-full" value={form.dematPhysical} onChange={(e) => set("dematPhysical", e.target.value as DP)}>
                           {(Object.keys(DP_LABEL) as DP[]).map((k) => (
@@ -329,7 +427,7 @@ export function NseMfCard() {
             </div>
           )}
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2 border-t pt-4">
             {editing ? (
               <>
                 <Button variant="primary" loading={saving} onClick={save}>
@@ -343,26 +441,25 @@ export function NseMfCard() {
               </>
             ) : (
               <>
-                <Button variant="primary" loading={testing} onClick={test}>
-                  Test connection
-                </Button>
-                <Button onClick={() => setEditing(true)}>Edit</Button>
                 {state.transactions && (
-                  <>
-                    <Button loading={syncing} icon={<RefreshCw className="size-3.5" aria-hidden />} onClick={refreshSchemes}>
-                      Load scheme list
-                    </Button>
-                    <Link href="/dashboard/nse-orders/link-clients" className={buttonClass("secondary")}>
-                      Link existing client codes
-                    </Link>
-                    <Link href="/dashboard/nse-orders" className={buttonClass("ghost")}>
-                      NSE orders
-                    </Link>
-                  </>
+                  <Link href="/dashboard/nse-orders" className={buttonClass("secondary")}>
+                    Open NSE Orders
+                  </Link>
                 )}
-                <Button variant="ghost" onClick={disconnect}>
-                  Disconnect
-                </Button>
+                <Button onClick={() => setEditing(true)}>Edit settings</Button>
+                <ActionMenu
+                  label="More NSE settings"
+                  items={[
+                    { label: testing ? "Testing…" : "Test connection", icon: <PlugZap className={MENU_ICON} aria-hidden />, onClick: () => void test() },
+                    ...(state.transactions
+                      ? [
+                          { label: "Reload the scheme list", icon: <RefreshCw className={MENU_ICON} aria-hidden />, onClick: () => void refreshSchemes() },
+                          { label: "Link client codes", icon: <Link2 className={MENU_ICON} aria-hidden />, onClick: () => router.push("/dashboard/nse-orders/link-clients") },
+                        ]
+                      : []),
+                    { label: "Disconnect NSE", icon: <Unplug className="size-4 shrink-0" aria-hidden />, onClick: () => void disconnect(), danger: true },
+                  ]}
+                />
               </>
             )}
           </div>

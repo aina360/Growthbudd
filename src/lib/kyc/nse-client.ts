@@ -1,13 +1,14 @@
 /**
  * NSE MF Invest (NMF II) — the KYC status check by PAN.
  *
- *   POST {host}/nsemfdesk/api/v2/utility/KYC_CHECK   { "pan_no": "ABCDE1234F" }
+ *   POST {host}/nsemfdesk/api/v2/reports/CLIENT_KYC_REPORT   { "pan_no": "PAN1,PAN2…" }
+ *   (v1.9.8; it replaced utility/KYC_CHECK, which NSE withdrew)
  *
  * Every call carries the firm's OWN credentials (lib/kyc/credentials.ts) and
  * must leave from an IP the firm has had NSE whitelist against its user — a
  * 403 means the header is wrong or the IP is not mapped. NSE's network (Akamai)
  * also drops requests without browser-like headers, so those are sent too
- * (NSE FAQ 1.4, "connection level" headers). KYC_CHECK answers only in Live.
+ * (NSE FAQ 1.4, "connection level" headers).
  *
  * No database here: a call is made OUTSIDE any transaction, and the caller
  * records the answer (lib/kyc/refresh.ts).
@@ -35,7 +36,7 @@ export type NseKycAnswer = {
 export type NseCallResult =
   | { ok: true; answer: NseKycAnswer }
   /** auth: 401/403 — wrong credentials or IP not whitelisted; stop calling for this firm. */
-  | { ok: false; kind: "auth" | "http" | "network" | "bad_response"; status?: number; message: string };
+  | { ok: false; kind: "auth" | "http" | "network" | "bad_response" | "not_found"; status?: number; message: string };
 
 const TIMEOUT_MS = 20_000;
 
@@ -77,41 +78,72 @@ export function parseKycAnswer(body: unknown): NseKycAnswer | null {
   };
 }
 
+/** NSE's limit for one CLIENT_KYC_REPORT call. */
+export const KYC_BATCH = 50;
+
+/**
+ * KYC status by PAN, up to 50 in one call (CLIENT_KYC_REPORT). It answers for
+ * clients registered under the firm's member code; a PAN NSE has no row for is
+ * "not_found" — no answer, never a status. One result per PAN asked.
+ */
+export async function nseKycCheckMany(creds: NseCredentials, pans: string[]): Promise<Map<string, NseCallResult>> {
+  const asked = [...new Set(pans.map((p) => p.trim().toUpperCase()))].slice(0, KYC_BATCH);
+  const out = new Map<string, NseCallResult>();
+  if (!asked.length) return out;
+  const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).format(d).replace(/\//g, "-");
+  const now = new Date();
+  const r = await nsePost(creds, "/nsemfdesk/api/v2/reports/CLIENT_KYC_REPORT", {
+    pan_no: asked.join(","),
+    client_code: "",
+    from_date: day(new Date(now.getTime() - 6 * 86400_000)),
+    to_date: day(now),
+  });
+  if (!r.ok) {
+    for (const p of asked) out.set(p, r);
+    return out;
+  }
+  const o = r.body && typeof r.body === "object" ? (r.body as Record<string, unknown>) : null;
+  const rows = o ? o.report_data ?? o["report _data"] : null;
+  const failed = String(o?.response_status ?? "").trim().toUpperCase() !== "S";
+  const err = str(o?.error_remark) ?? str(o?.message) ?? "NSE's answer had no KYC status";
+  if (!o || (failed && !/no\s*record|not\s*found|no\s*data/i.test(err))) {
+    for (const p of asked) out.set(p, { ok: false, kind: "bad_response", status: r.status, message: err });
+    return out;
+  }
+  // A joint holder's row can carry the first holder's PAN: read the first holder's row first.
+  const joint = (x: unknown) => (/^(2|3|SEC|THI|GUA|JOINT)/i.test(String(field(x, "holding_type") ?? "").trim()) ? 1 : 0);
+  for (const row of (Array.isArray(rows) ? [...rows] : []).sort((a, b) => joint(a) - joint(b))) {
+    const a = parseKycAnswer(row);
+    if (a?.pan && asked.includes(a.pan) && !out.has(a.pan)) out.set(a.pan, { ok: true, answer: a });
+  }
+  for (const p of asked) if (!out.has(p)) out.set(p, { ok: false, kind: "not_found", message: "NSE has no client with this PAN under the firm's member code, so it has no KYC answer. Register the client on NSE first." });
+  return out;
+}
+
 export async function nseKycCheck(creds: NseCredentials, pan: string): Promise<NseCallResult> {
-  const url = `${NSE_HOSTS[creds.env]}/nsemfdesk/api/v2/utility/KYC_CHECK`;
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: "POST",
-      headers: nseHeaders(creds),
-      body: JSON.stringify({ pan_no: pan }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
-  } catch (e) {
-    return { ok: false, kind: "network", message: (e as Error)?.message ?? "NSE did not answer" };
+  return (await nseKycCheckMany(creds, [pan])).get(pan.trim().toUpperCase())!;
+}
+
+/** What an HTTP error from NSE means, when NSE itself says nothing useful. */
+export function httpHint(status: number): string {
+  switch (status) {
+    case 400:
+      return "NSE could not read the request (HTTP 400). Check the client's and scheme's details.";
+    case 404:
+    case 405:
+    case 415:
+      return `NSE did not accept this call (HTTP ${status}). Check the UAT / Live choice in the NSE settings.`;
+    case 422:
+      return "NSE found a detail it does not accept (HTTP 422).";
+    case 429:
+      return "NSE is getting too many requests. Try again in a minute.";
+    case 502:
+    case 503:
+    case 504:
+      return "NSE is not responding right now. Check the status before sending it again.";
+    default:
+      return `NSE answered HTTP ${status}`;
   }
-  const text = await res.text().catch(() => "");
-  let body: unknown = null;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
-  }
-  if (res.status === 401 || res.status === 403) {
-    const msg = str(field(body, "message")) ?? "Invalid authorization header or IP address not mapped with user.";
-    return { ok: false, kind: "auth", status: res.status, message: msg };
-  }
-  if (!res.ok) {
-    const msg = str(field(body, "message")) ?? `NSE answered HTTP ${res.status}`;
-    return { ok: false, kind: "http", status: res.status, message: msg };
-  }
-  const answer = parseKycAnswer(body);
-  if (!answer) {
-    const msg = str(field(body, "message")) ?? str(field(body, "error")) ?? "NSE's answer had no KYC status";
-    return { ok: false, kind: "bad_response", status: res.status, message: msg };
-  }
-  return { ok: true, answer };
 }
 
 /** Any NSE MF Invest call's outcome, before the endpoint's own reading of it. */
@@ -151,7 +183,7 @@ export async function nsePost(creds: NseCredentials, path: string, payload: unkn
     return { ok: false, kind: "auth", status: res.status, message: msg };
   }
   if (!res.ok) {
-    const msg = str(field(body, "message")) ?? str(field(body, "error_remark")) ?? `NSE answered HTTP ${res.status}`;
+    const msg = str(field(body, "message")) ?? str(field(body, "error_remark")) ?? httpHint(res.status);
     return { ok: false, kind: "http", status: res.status, message: msg };
   }
   return { ok: true, status: res.status, body, text };

@@ -112,7 +112,7 @@ describe("UCC draft from the client master", () => {
 
   it("splits names, addresses, states and relations", () => {
     expect(splitName("madhu")).toEqual({ firstName: "MADHU", middleName: "", lastName: "" });
-    const [a, b] = addressLines(base.address!.line1);
+    const [a, b] = addressLines(base.address!.line1, 40);
     expect(a.length).toBeLessThanOrEqual(40);
     expect(`${a} ${b}`).toContain("VASTRAPUR");
     expect(stateCode("New Delhi")).toBe("ND");
@@ -139,6 +139,15 @@ describe("UCC checks", () => {
   it("refuses an adult as a minor", () => {
     const f = ready({ ...base, investorCategory: "minor", guardian: { name: "A B", pan: "ABCDE1234F", dob: "1980-01-01", mobile: "9999999999", email: "a@b.co" } });
     expect(validateUcc(f, TODAY)).toContain("A minor's date of birth must be under 18 years ago.");
+  });
+
+  it("asks about nomination when nothing is on record, and never assumes an opt-out", () => {
+    const ask = "Pick whether the client nominates or opts out.";
+    const none = { ...draftFromClient({ ...base, nominees: [] }), bank: ready().bank };
+    expect(none.nominationAsk).toBe(true);
+    expect(validateUcc(none, TODAY)).toContain(ask);
+    expect(validateUcc({ ...none, nominationAsk: false }, TODAY)).not.toContain(ask);
+    expect(draftFromClient({ ...base, nominees: [], nominationOptOut: true }).nominationAsk).toBe(false);
   });
 });
 

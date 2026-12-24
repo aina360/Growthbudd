@@ -86,7 +86,7 @@ export function NseAutomationsPanel() {
   return (
     <div className="space-y-3 border-t pt-4">
       <div className="font-medium">Automations</div>
-      <ul className="divide-y rounded-md border">
+      <ul className="divide-y rounded-md bg-secondary/60">
         {recipes.map((r) => (
           <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <div className="min-w-0 flex-1">

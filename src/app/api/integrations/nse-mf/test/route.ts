@@ -3,8 +3,8 @@
  *
  * 1. The login: a harmless report call (today's orders) — answers in UAT and
  *    Live, so it proves the keys, the member code and the whitelisted IP.
- * 2. In Live only, the KYC check too (KYC_CHECK has no UAT), with the typed
- *    PAN or a client's: its answer is shown, and it never changes a client.
+ * 2. In Live only, the KYC report too, with the typed PAN or that of a client
+ *    registered on NSE: its answer is shown, and it never changes a client.
  *
  * The result is noted on the connection so the Settings card can show it.
  * Owner only.
@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
       const r = await tx.execute(sql`
         SELECT upper(btrim(pan)) AS pan FROM investors
          WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL
+           AND nse_ucc_code IS NOT NULL
            AND upper(btrim(pan)) ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'
          ORDER BY updated_at DESC LIMIT 1`);
       pan = String((r.rows[0] as { pan?: string } | undefined)?.pan ?? "");

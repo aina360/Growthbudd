@@ -1,12 +1,12 @@
 /**
- * What NSE's KYC_CHECK answer means for the client's KYC status — pure.
+ * What NSE's KYC answer (CLIENT_KYC_REPORT) means for the client's KYC status — pure.
  *
  * NSE returns a flag (S / F) and the KRA's own remark (protocol v1.9.6,
  * p. 192). The remark is the meaning; the flag only says whether the client
  * can transact. Each remark maps onto the CRM's existing kyc_status values,
  * so every report, filter and badge keeps working:
  *
- *   KYC Validated                                → verified
+ *   KYC Validated / VERIFIED                     → verified
  *   KYC REGISTERED                               → registered
  *   UNDER_PROCESS                                → pending
  *   ON HOLD                                      → hold
@@ -31,20 +31,21 @@ export type KycVerdict =
 const norm = (s: string | null | undefined) => String(s ?? "").toUpperCase().replace(/[_\s]+/g, " ").trim();
 
 export function kycVerdict(flag: string | null | undefined, remark: string | null | undefined): KycVerdict {
-  const r = norm(remark);
+  // The report can leave the remark blank and put the words in the status.
+  const r = norm(remark) || (norm(flag).length > 2 ? norm(flag) : "");
   if (!r) return { kind: "unknown" };
   if (r.includes("SERVICE DOWN")) return { kind: "service_down" };
   // Before REGISTERED / UNDER PROCESS / ON HOLD: the incomplete variants carry those words too.
   if (r.includes("INCOMPLETE")) return { kind: "status", status: "re_kyc_required" };
   if (r.includes("CVL MF KYC")) return { kind: "status", status: "re_kyc_required" };
   if (r.includes("DEACTIVAT")) return { kind: "status", status: "re_kyc_required" };
-  if (r.includes("VALIDATED")) return { kind: "status", status: "verified" };
+  if (/NOT (VALIDATED|VERIFIED)/.test(r)) return { kind: "unknown" };
+  if (r.includes("VALIDATED") || r === "VERIFIED" || r === "KYC VERIFIED") return { kind: "status", status: "verified" };
   if (r.includes("REJECT")) return { kind: "status", status: "rejected" };
   if (r.includes("HOLD")) return { kind: "status", status: "hold" };
   if (r.includes("UNDER PROCESS")) return { kind: "status", status: "pending" };
   if (r.includes("NOT AVAILABLE")) return { kind: "status", status: "pending" };
   if (r.includes("REGISTERED")) return { kind: "status", status: "registered" };
-  void flag;
   return { kind: "unknown" };
 }
 
