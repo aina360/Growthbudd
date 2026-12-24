@@ -10,6 +10,9 @@ import type { Tx } from "@/db/client";
 import { withTenant } from "@/db/client";
 import { createNotification } from "@/lib/notifications/create";
 import { getNseOrderSettings } from "@/lib/kyc/credentials";
+import { loadNseHoldings } from "@/lib/nse/holdings";
+import type { JourneyStep, NseLifecycle } from "@/lib/nse/journey";
+import type { SipRule } from "@/lib/nse/sip-rules";
 import { orderLink, payForOrders, placeOrder, type NewOrder, type OrderRow } from "@/lib/nse/service";
 import { rowsOf, firstOf } from "./rows";
 import {
@@ -17,6 +20,7 @@ import {
   CLIENT_NSE_KIND_LABEL,
   DEFAULT_CLIENT_NSE,
   checkClientOrder,
+  clientOrderSteps,
   clientOrderView,
   isDirectPlan,
   type ClientNseKind,
@@ -61,6 +65,7 @@ export type ClientNseOrder = {
   placedAt: string | null;
   byClient: boolean;
   view: ClientOrderView;
+  steps: JourneyStep[];
 };
 
 export type ClientMandate = { mandateId: string; amount: number; bank: string | null };
@@ -72,6 +77,8 @@ export type ClientNse = {
   settings: ClientNseSettings;
   hasUcc: boolean;
   mayAct: boolean;
+  /** Units held in folios, not demat. */
+  physical: boolean;
   firmName: string;
   orders: ClientNseOrder[];
   mandates: ClientMandate[];
@@ -91,12 +98,12 @@ export async function loadClientNse(tx: Tx, tenantId: string, investorId: string
     id: string; kind: string; scheme_name: string | null; amount: Num; units: Num; all_units: boolean; frequency: string | null;
     start_date: string | null; next_due_date: string | null; instalments_paid: number | null; allotted_units: Num; payout_amount: Num;
     payout_on: string | null; exchange_ref: string | null; placed_at: string | null; placed_via: string | null; status: string;
-    payment_status: string | null; payment_link: string | null;
+    payment_status: string | null; payment_link: string | null; lifecycle: NseLifecycle | null; allotted_on: string | null; paused_from: string | null;
   }>(
     await tx.execute(sql`
       SELECT id, kind, scheme_name, amount, units, all_units, frequency, start_date::text, next_due_date::text, instalments_paid,
              allotted_units, payout_amount, payout_on::text, exchange_ref, COALESCE(placed_at, created_at)::text AS placed_at,
-             placed_via, status, payment_status, payment_link
+             placed_via, status, payment_status, payment_link, lifecycle, allotted_on::text, paused_from::text
         FROM nse_orders
        WHERE investor_id = ${investorId}::uuid
        ORDER BY created_at DESC
@@ -111,44 +118,14 @@ export async function loadClientNse(tx: Tx, tenantId: string, investorId: string
            ORDER BY amount DESC`)
       ).map((m) => ({ mandateId: m.mandate_id, amount: Number(m.amount ?? 0), bank: [m.bank_name, m.account_masked].filter(Boolean).join(" · ") || null }))
     : [];
-  // Holdings the client could withdraw from: each folio's schemes, matched to NSE's list by ISIN.
-  const folioRows = rowsOf<{ folio_number: string; schemes: Array<{ schemeName?: string; isin?: string; units?: number; value?: number }> | null }>(
-    await tx.execute(sql`SELECT folio_number, schemes FROM folios WHERE investor_id = ${investorId}::uuid AND closed_at IS NULL`)
-  );
-  const isins = new Set<string>();
-  for (const f of folioRows) for (const s of f.schemes ?? []) if (s?.isin) isins.add(s.isin);
-  const codeByIsin = new Map<string, string>();
-  if (isins.size) {
-    const list = [...isins];
-    for (const r of rowsOf<{ isin: string; scheme_code: string }>(
-      await tx.execute(sql`
-        SELECT DISTINCT ON (isin) isin, scheme_code FROM nse_schemes
-         WHERE tenant_id = ${tenantId}::uuid AND redemption_allowed AND isin IN (${sql.join(list.map((i) => sql`${i}`), sql`, `)})
-         ORDER BY isin, min_purchase NULLS LAST, scheme_code`)
-    ))
-      codeByIsin.set(r.isin, r.scheme_code);
-  }
-  const holdings: ClientHolding[] = [];
-  for (const f of folioRows)
-    for (const s of f.schemes ?? []) {
-      const units = s?.units != null ? Number(s.units) : null;
-      if (!s || !(units ?? Number(s.value ?? 0))) continue;
-      holdings.push({
-        key: `${f.folio_number}|${s.isin ?? s.schemeName}`,
-        folioNo: f.folio_number,
-        schemeName: s.schemeName ?? "Scheme",
-        units,
-        value: s.value != null ? Number(s.value) : null,
-        nseSchemeCode: s.isin ? codeByIsin.get(s.isin) ?? null : null,
-      });
-    }
-  holdings.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+  const holdings: ClientHolding[] = await loadNseHoldings(tx, tenantId, investorId);
 
   return {
     open: !!nse && settings.enabled && settings.kinds.length > 0,
     settings,
     hasUcc: !!ucc,
     mayAct,
+    physical: nse?.dematPhysical !== "C" && nse?.dematPhysical !== "N",
     firmName,
     orders: orders.map((o) => ({
       id: o.id,
@@ -167,7 +144,23 @@ export async function loadClientNse(tx: Tx, tenantId: string, investorId: string
       exchangeRef: o.exchange_ref,
       placedAt: o.placed_at,
       byClient: o.placed_via === "client_login",
-      view: clientOrderView({ kind: o.kind, status: o.status, paymentStatus: o.payment_status, paymentLink: o.payment_link, exchangeRef: o.exchange_ref }),
+      view: clientOrderView({ kind: o.kind, status: o.status, paymentStatus: o.payment_status, paymentLink: o.payment_link, exchangeRef: o.exchange_ref, lifecycle: o.lifecycle }),
+      steps: clientOrderSteps({
+        kind: o.kind,
+        status: o.status,
+        exchangeRef: o.exchange_ref,
+        paymentStatus: o.payment_status,
+        paymentLink: o.payment_link,
+        allottedUnits: o.allotted_units,
+        allottedOn: o.allotted_on,
+        payoutOn: o.payout_on,
+        payoutAmount: o.payout_amount,
+        instalmentsPaid: o.instalments_paid,
+        nextDueDate: o.next_due_date,
+        pausedFrom: o.paused_from,
+        placedAt: o.placed_at,
+        lifecycle: o.lifecycle,
+      }),
     })),
     mandates,
     holdings,
@@ -179,19 +172,19 @@ export async function loadClientNse(tx: Tx, tenantId: string, investorId: string
 export async function searchClientSchemes(tx: Tx, tenantId: string, q: string, purpose: "purchase" | "sip") {
   const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`).replace(/\s+/g, "%")}%`;
   const allowed = purpose === "sip" ? sql`s.sip_allowed` : sql`s.purchase_allowed`;
-  const rows = rowsOf<{ scheme_code: string; scheme_name: string; isin: string | null; min_purchase: Num; max_purchase: Num; category: string | null }>(
+  const rows = rowsOf<{ scheme_code: string; scheme_name: string; isin: string | null; min_purchase: Num; max_purchase: Num; sip_rules: SipRule[] | null; category: string | null }>(
     await tx.execute(sql`
-      SELECT DISTINCT ON (COALESCE(s.isin, s.scheme_name)) s.scheme_code, s.scheme_name, s.isin, s.min_purchase, s.max_purchase,
+      SELECT DISTINCT ON (COALESCE(s.isin, s.scheme_name)) s.scheme_code, s.scheme_name, s.isin, s.min_purchase, s.max_purchase, s.sip_rules,
              (SELECT m.scheme_category FROM mf_schemes m WHERE m.isin = s.isin LIMIT 1) AS category
         FROM nse_schemes s
        WHERE s.tenant_id = ${tenantId}::uuid AND ${allowed} AND s.scheme_name ILIKE ${like}
-       ORDER BY COALESCE(s.isin, s.scheme_name), s.min_purchase NULLS LAST, s.scheme_code
+       ORDER BY COALESCE(s.isin, s.scheme_name), (s.scheme_code ~* '-L[01]$'), s.min_purchase NULLS LAST, s.scheme_code
        LIMIT 60`)
   );
   return rows
     .filter((r) => !isDirectPlan(r.scheme_name))
     .slice(0, 25)
-    .map((r) => ({ schemeCode: r.scheme_code, schemeName: r.scheme_name, category: r.category, minPurchase: r.min_purchase != null ? Number(r.min_purchase) : null }));
+    .map((r) => ({ schemeCode: r.scheme_code, schemeName: r.scheme_name, category: r.category, minPurchase: r.min_purchase != null ? Number(r.min_purchase) : null, sipRules: purpose === "sip" ? r.sip_rules ?? null : null }));
 }
 
 export type ClientOrderRequest =
@@ -306,7 +299,8 @@ export async function clientOrderLink(tenantId: string, investorId: string, orde
   if (!mine) return { ok: false, error: "Order not found.", status: 404 };
   const r = await orderLink(tenantId, orderId);
   if (!r.ok) return { ok: false, error: r.error, status: r.status ?? 502 };
-  return r;
+  // A joint holder's own link stays with the firm.
+  return { ok: true, link: r.link };
 }
 
 async function notifyRm(tenantId: string, investorId: string, row: OrderRow) {

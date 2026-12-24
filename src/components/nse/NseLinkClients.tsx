@@ -19,6 +19,7 @@ import { InlineEmpty } from "@/components/common/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { formatRelative } from "@/lib/utils";
+import { formatDate } from "@/lib/format";
 
 type Kind = "exact" | "ambiguous" | "other_code" | "none" | "linked";
 type Group = Kind | "dismissed";
@@ -62,15 +63,18 @@ export function NseLinkClients() {
   const [from, setFrom] = useState(defaultFrom());
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const stop = useRef(false);
 
   const load = useCallback(async (g: Group) => {
-    const res = await fetch(`/api/nse/ucc-candidates?show=${g}`, { cache: "no-store" });
-    const j = await res.json().catch(() => null);
-    if (res.ok && j) setData(j as Data);
-    else toast.error(j?.error ?? "Could not load the list");
-  }, [toast]);
+    const res = await fetch(`/api/nse/ucc-candidates?show=${g}`, { cache: "no-store" }).catch(() => null);
+    const j = await res?.json().catch(() => null);
+    if (res?.ok && j) {
+      setData(j as Data);
+      setFailed(null);
+    } else setFailed(j?.error ?? "Could not load the list");
+  }, []);
 
   useEffect(() => {
     void load(show);
@@ -161,7 +165,20 @@ export function NseLinkClients() {
     if (yes) await act(r.id, { action: "link", candidateId: r.id, investorId }, "Linked");
   }
 
-  if (!data) return null;
+  if (failed)
+    return (
+      <Card>
+        <CardBody>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" role="alert">
+            <span>{failed}</span>
+            <Button size="sm" onClick={() => void load(show)}>
+              Try again
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+    );
+  if (!data) return <div className="h-32 animate-pulse rounded-xl bg-secondary/60" aria-label="Loading" />;
   const p = data.progress;
   const clientLink = (id: string, name: string) => (
     <Link href={`/dashboard/investors/${id}#nse`} className="link">
@@ -235,19 +252,22 @@ export function NseLinkClients() {
         <CardBody>
           <div className="space-y-3 text-sm">
             {!p.from ? (
+              <>
               <div className="flex flex-wrap items-end gap-3">
-                <Field label="Read clients registered since" hint="NSE serves its list a week at a time — about a minute per year">
+                <Field label="Read clients registered since">
                   {(id) => <DateField id={id} aria-label="Start date" value={from} max={new Date().toISOString().slice(0, 10)} min="2010-01-01" onChange={(e) => setFrom(e.target.value)} size="sm" />}
                 </Field>
                 <Button variant="primary" icon={<Play className="size-3.5" aria-hidden />} onClick={start}>
                   Read from NSE
                 </Button>
               </div>
+              <p className="text-xs text-muted-foreground">NSE serves its list a week at a time — about a minute per year</p>
+              </>
             ) : p.running || scanning ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    Reading registrations from {p.from} — up to {p.next ?? "today"} · {data.total.toLocaleString("en-IN")} code{data.total === 1 ? "" : "s"} so far
+                    Reading registrations from {formatDate(p.from)} — up to {p.next ? formatDate(p.next) : "today"} · {data.total.toLocaleString("en-IN")} code{data.total === 1 ? "" : "s"} so far
                   </span>
                   {scanning ? (
                     <Button size="sm" variant="ghost" icon={<Pause className="size-3.5" aria-hidden />} onClick={() => (stop.current = true)}>
@@ -266,7 +286,7 @@ export function NseLinkClients() {
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  {data.total.toLocaleString("en-IN")} code{data.total === 1 ? "" : "s"} read from {p.from}
+                  {data.total.toLocaleString("en-IN")} code{data.total === 1 ? "" : "s"} read, registered since {formatDate(p.from)}
                   {p.doneAt ? ` · finished ${formatRelative(p.doneAt)}` : ""}
                 </span>
                 <Button size="sm" icon={<RefreshCw className="size-3.5" aria-hidden />} onClick={rescan}>
@@ -283,11 +303,11 @@ export function NseLinkClients() {
           <CardBody>
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
-                  {GROUPS.map(([g, label]) => (
-                    <Button key={g} size="sm" variant={show === g ? "primary" : "ghost"} aria-pressed={show === g} onClick={() => setShow(g)}>
-                      {label} · {(data.counts[g] ?? 0).toLocaleString("en-IN")}
-                    </Button>
+                <div className="dash-seg max-w-full overflow-x-auto" role="group" aria-label="Show">
+                  {GROUPS.filter(([g]) => g === show || (data.counts[g] ?? 0) > 0).map(([g, label]) => (
+                    <button key={g} type="button" aria-pressed={show === g} onClick={() => setShow(g)}>
+                      {label} <span className="tabular-nums text-muted-foreground">{(data.counts[g] ?? 0).toLocaleString("en-IN")}</span>
+                    </button>
                   ))}
                 </div>
                 {show === "exact" && data.counts.exact > 0 && (

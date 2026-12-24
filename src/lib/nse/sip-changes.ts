@@ -1,6 +1,8 @@
 /**
  * Changing a SIP that is already running on NSE (migration 0363):
  *   pause / resume  XSIP_PAUSE — a pause skips the next two instalments
+ *   new amount      XSIP_MOD — once three instalments have gone through; the
+ *                   client authorises it on NSE's mail
  *   top-up          SIP_TOPUP — an annual increase; the client authorises it
  *                   on NSE's link (GET_LINK SIP_TOPUP)
  * A step-up can only be set when the SIP is registered (placeOrder). NSE calls
@@ -9,12 +11,13 @@
 import { and, eq } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
 import { investors } from "@/db/schema/investors";
-import { nseOrders, type NseSipChanges } from "@/db/schema/nse";
+import { nseMandates, nseOrders, nseSchemes, type NseSipChanges } from "@/db/schema/nse";
 import { recordAudit } from "@/lib/audit";
 import { getNseOrderSettings } from "@/lib/kyc/credentials";
 import { nsePost } from "@/lib/kyc/nse-client";
-import { NSE_PATHS, indiaTodayIso, pausePayload, readPauseAnswer, readRegAnswer, topUpPayload, validatePause, validateTopUp } from "./payloads";
+import { NSE_PATHS, indiaTodayIso, pausePayload, readModifyAnswer, readPauseAnswer, xsipModifyPayload, readRegAnswer, topUpPayload, validatePause, validateTopUp } from "./payloads";
 import { callError, notEnabled, type Fail, type OrderRow } from "./service";
+import { sipRuleErrors } from "./sip-rules";
 
 async function loadSip(tx: Tx, tenantId: string, orderId: string) {
   const [o] = await tx.select().from(nseOrders).where(and(eq(nseOrders.id, orderId), eq(nseOrders.tenantId, tenantId))).limit(1);
@@ -142,4 +145,66 @@ export async function topUpSip(
   if (status === "failed") return { ok: false, error: remark || "NSE did not register the top-up." };
   if (status === "unknown") return { ok: false, error: "NSE's answer did not arrive. Check the SIP on NSE before trying again — do not send it twice." };
   return { ok: true, order, link };
+}
+
+/** NSE changes a SIP's amount only after three instalments have reached the fund house. */
+export const MIN_PAID_FOR_AMOUNT = 3;
+
+/** A new instalment amount from the next instalment on. The client authorises it on NSE. */
+export async function changeSipAmount(tenantId: string, userId: string, orderId: string, amount: number): Promise<{ ok: true; order: OrderRow } | Fail> {
+  const pre = await withTenant(tenantId, async (tx) => {
+    const order = await loadSip(tx, tenantId, orderId);
+    const [client] = order?.investorId
+      ? await tx.select({ phone: investors.phone, email: investors.email }).from(investors).where(eq(investors.id, order.investorId)).limit(1)
+      : [];
+    const [scheme] = order?.schemeCode
+      ? await tx.select({ rules: nseSchemes.sipRules }).from(nseSchemes).where(and(eq(nseSchemes.tenantId, tenantId), eq(nseSchemes.schemeCode, order.schemeCode))).limit(1)
+      : [];
+    const [mandate] = order?.mandateId
+      ? await tx.select({ amount: nseMandates.amount }).from(nseMandates).where(and(eq(nseMandates.tenantId, tenantId), eq(nseMandates.mandateId, order.mandateId))).limit(1)
+      : [];
+    return { creds: await getNseOrderSettings(tx, tenantId), order, client: client ?? null, rules: scheme?.rules ?? null, limit: mandate?.amount != null ? Number(mandate.amount) : null };
+  });
+  if (!pre.creds) return notEnabled;
+  const bad = liveSipError(pre.order);
+  if (bad) return bad;
+  const o = pre.order!;
+  const errors: string[] = [];
+  if (!(amount > 0) || !Number.isInteger(amount)) errors.push("Enter the new amount in whole rupees.");
+  if (amount === Number(o.amount)) errors.push("That is already the SIP's amount.");
+  if (o.instalmentsPaid != null && o.instalmentsPaid < MIN_PAID_FOR_AMOUNT) errors.push(`NSE changes the amount only after ${MIN_PAID_FOR_AMOUNT} instalments; ${o.instalmentsPaid} have gone through.`);
+  if (pre.limit != null && amount > pre.limit) errors.push(`The mandate covers ₹${pre.limit.toLocaleString("en-IN")} a debit. Register a bigger one first.`);
+  errors.push(...sipRuleErrors(pre.rules, { frequency: o.frequency!, startDate: o.startDate!, amount, installments: o.installments!, physical: o.dematPhysical === "P" }));
+  if (errors.length) return { ok: false, error: errors.join(" "), status: 400 };
+
+  const digits = (pre.client?.phone ?? "").replace(/\D/g, "");
+  const call = await nsePost(
+    pre.creds,
+    NSE_PATHS.xsipModify,
+    xsipModifyPayload({ regNo: o.exchangeRef!, amount, mobile: digits.length >= 10 ? digits.slice(-10) : null, email: pre.client?.email?.trim() || null, remarks: "Amount changed at the client's request" })
+  );
+  if (!call.ok) return { ok: false, error: callError(call) };
+  const ans = readModifyAnswer(call.body);
+  if (!ans) return { ok: false, error: "NSE's answer could not be read. Check the SIP on NSE before trying again." };
+  if (!ans.success) return { ok: false, error: ans.remark || "NSE did not take the new amount." };
+
+  const order = await withTenant(tenantId, async (tx) => {
+    const from = o.amount != null ? Number(o.amount) : null;
+    const [row] = await tx
+      .update(nseOrders)
+      .set({ amount: String(amount), sipChanges: { ...(o.sipChanges ?? {}), amount: { from, to: amount, at: new Date().toISOString(), remark: ans.remark } }, updatedAt: new Date() })
+      .where(and(eq(nseOrders.id, o.id), eq(nseOrders.tenantId, tenantId)))
+      .returning();
+    await recordAudit(tx, {
+      tenantId,
+      actorUserId: userId,
+      action: "nse.sip.amount_changed",
+      entityType: "investor",
+      entityId: row.investorId,
+      before: { amount: from },
+      after: { orderId: row.id, regNo: row.exchangeRef, amount, remark: ans.remark },
+    });
+    return row;
+  });
+  return { ok: true, order };
 }

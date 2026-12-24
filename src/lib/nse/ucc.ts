@@ -3,14 +3,11 @@
  * (registration/CLIENTCOMMON183) and the FATCA declaration
  * (registration/FATCA). Pure: no I/O, tested in tests/nse-ucc.test.ts.
  *
- * The protocol (v1.9.6) prints field sizes of 1–2 characters for tax status,
- * occupation, state, holding, relations and declarations, i.e. CODES, and its
- * FATCA sample uses them ("tax_status": "01", "occ_code": "44"). The code
- * lists below are the exchanges' common UCC masters as we know them; NSE's
- * PDF does not print them. The nominee relation list is confirmed by the
- * PDF's own guardian codes (06 father, 13 mother, 23 court-appointed). The
- * STATE codes are the least certain — every coded field is a visible
- * dropdown in the form, so a wrong default is corrected before it is sent.
+ * The code lists are NSE's own masters, from its "Web file structure"
+ * document (tax status, occupation, state, country, relation, income, wealth
+ * source). Two traps in them: the state list is NOT the usual one (Gujarat is
+ * GU, Uttarakhand is UL) and the UCC's foreign country is a three-digit code
+ * (230 = USA) while FATCA's is the ISO letters (US).
  */
 
 /** ISO → NSE's DD/MM/YYYY. (Kept here, not imported, so the form can use this module in the browser.) */
@@ -52,8 +49,8 @@ export function taxStatusKind(code: string): "person" | "minor" | "nri" | "huf" 
 export const UCC_OCCUPATIONS: readonly (readonly [string, string, "B" | "S" | "O" | "X"])[] = [
   ["01", "Business", "B"],
   ["02", "Services", "S"],
-  ["03", "Professional", "O"],
-  ["04", "Agriculture", "B"],
+  ["03", "Professional", "S"],
+  ["04", "Agriculture", "S"],
   ["05", "Retired", "O"],
   ["06", "Housewife", "O"],
   ["07", "Student", "O"],
@@ -62,13 +59,13 @@ export const UCC_OCCUPATIONS: readonly (readonly [string, string, "B" | "S" | "O
 
 export const UCC_STATES: readonly Opt[] = [
   ["AN", "Andaman & Nicobar"], ["AP", "Andhra Pradesh"], ["AR", "Arunachal Pradesh"], ["AS", "Assam"],
-  ["BH", "Bihar"], ["CH", "Chandigarh"], ["CG", "Chhattisgarh"], ["DN", "Dadra & Nagar Haveli and Daman & Diu"],
+  ["BH", "Bihar"], ["CH", "Chandigarh"], ["CG", "Chhattisgarh"], ["DN", "Dadra & Nagar Haveli"], ["DD", "Daman & Diu"],
   ["GO", "Goa"], ["GU", "Gujarat"], ["HA", "Haryana"], ["HP", "Himachal Pradesh"], ["JM", "Jammu & Kashmir"],
-  ["JK", "Jharkhand"], ["KA", "Karnataka"], ["KE", "Kerala"], ["LA", "Ladakh"], ["LD", "Lakshadweep"],
+  ["JK", "Jharkhand"], ["KA", "Karnataka"], ["KE", "Kerala"], ["LD", "Lakshadweep"],
   ["MP", "Madhya Pradesh"], ["MA", "Maharashtra"], ["MN", "Manipur"], ["ME", "Meghalaya"], ["MI", "Mizoram"],
   ["NA", "Nagaland"], ["ND", "Delhi"], ["OR", "Odisha"], ["PO", "Puducherry"], ["PU", "Punjab"],
   ["RA", "Rajasthan"], ["SI", "Sikkim"], ["TN", "Tamil Nadu"], ["TG", "Telangana"], ["TR", "Tripura"],
-  ["UP", "Uttar Pradesh"], ["UC", "Uttarakhand"], ["WB", "West Bengal"], ["OH", "Others"],
+  ["UP", "Uttar Pradesh"], ["UL", "Uttarakhand"], ["WB", "West Bengal"], ["OH", "Others"],
 ];
 
 export const UCC_RELATIONS: readonly Opt[] = [
@@ -100,6 +97,13 @@ export const COUNTRIES: readonly Opt[] = [
   ["IE", "Ireland"], ["HK", "Hong Kong"], ["MY", "Malaysia"], ["JP", "Japan"], ["ZA", "South Africa"], ["KE", "Kenya"],
   ["TZ", "Tanzania"], ["UG", "Uganda"], ["NG", "Nigeria"], ["SE", "Sweden"], ["IT", "Italy"],
 ];
+
+/** NSE's three-digit country master: the UCC's foreign address uses it, FATCA does not. */
+const UCC_COUNTRY: Record<string, string> = {
+  IN: "101", US: "230", GB: "229", AE: "228", SG: "196", CA: "039", AU: "014", NZ: "157", SA: "191", QA: "178", KW: "118",
+  OM: "165", BH: "018", DE: "081", FR: "074", NL: "154", CH: "210", IE: "105", HK: "098", MY: "133", JP: "110", ZA: "201", KE: "114",
+  TZ: "214", UG: "226", NG: "160", SE: "209", IT: "108",
+};
 
 export const FATCA_INCOME_SLABS: readonly Opt[] = [
   ["31", "Below ₹1 lakh"], ["32", "₹1 – 5 lakh"], ["33", "₹5 – 10 lakh"], ["34", "₹10 – 25 lakh"],
@@ -169,7 +173,11 @@ export type UccForm = {
   communication: "E" | "P" | "M";
   paperless: "Z" | "P";
   nominationOpt: boolean;
-  nominationAuth: "O" | "V" | "W" | "E";
+  /** Nothing on record says whether the client nominates or opts out: it is
+   *  asked, never assumed. */
+  nominationAsk?: boolean;
+  /** NSE takes OTP or a wet signature (v1.9.8). */
+  nominationAuth: "O" | "W";
   nominees: UccNominee[];
   nomineeSoa: boolean;
   fatca: {
@@ -244,8 +252,9 @@ export function stateCode(name: string | null | undefined): string {
   const hit = UCC_STATES.find(([c, label]) => c.toLowerCase() === n || label.toLowerCase().replace(/&/g, "and") === n);
   if (hit) return hit[0];
   const loose: Record<string, string> = {
-    "new delhi": "ND", "nct of delhi": "ND", orissa: "OR", pondicherry: "PO", uttaranchal: "UC",
-    "jammu and kashmir": "JM", "dadra and nagar haveli": "DN", "daman and diu": "DN", "andaman and nicobar islands": "AN",
+    "new delhi": "ND", "nct of delhi": "ND", orissa: "OR", pondicherry: "PO", uttaranchal: "UL",
+    "jammu and kashmir": "JM", ladakh: "JM", "daman and diu": "DD",
+    "dadra and nagar haveli and daman and diu": "DN", "andaman and nicobar islands": "AN",
   };
   return loose[n] ?? "";
 }
@@ -319,19 +328,19 @@ function incomeSlabFor(range: string | null | undefined): string {
   return "";
 }
 
-/** Split a typed address into NSE's 40-character lines. */
-export function addressLines(text: string | null | undefined): [string, string, string] {
+/** Split a typed address into three lines (NSE: 120 characters each; 40 for an overseas address). */
+export function addressLines(text: string | null | undefined, max = 120): [string, string, string] {
   const words = up(text).replace(/\s+/g, " ").split(" ").filter(Boolean);
   const lines: string[] = ["", "", ""];
   let i = 0;
   for (const w of words) {
     if (i > 2) {
-      lines[2] = `${lines[2]} ${w}`.trim().slice(0, 40);
+      lines[2] = `${lines[2]} ${w}`.trim().slice(0, max);
       continue;
     }
-    if (`${lines[i]} ${w}`.trim().length > 40) i++;
+    if (`${lines[i]} ${w}`.trim().length > max) i++;
     if (i > 2) continue;
-    lines[i] = `${lines[i]} ${w}`.trim().slice(0, 40);
+    lines[i] = `${lines[i]} ${w}`.trim().slice(0, max);
   }
   return [lines[0], lines[1], lines[2]];
 }
@@ -376,14 +385,14 @@ export function draftFromClient(c: ClientForUcc): UccForm {
   const country = countryCode(c.address?.country) || "IN";
   const resident = kind !== "nri";
   const foreignCountry = countryCode(c.nri?.countryOfResidence);
-  const [f1, f2, f3] = addressLines(c.nri?.overseasAddress);
+  const [f1, f2, f3] = addressLines(c.nri?.overseasAddress, 40);
   const canNominate = kind === "person" || kind === "nri";
   const nominees: UccNominee[] = canNominate
     ? (c.nominees ?? []).slice(0, 3).map((n, i, all) => {
         const minor = !!n.dob && ageOn(n.dob, new Date()) < 18;
         const idIsPan = /^[A-Z]{5}\d{4}[A-Z]$/.test(up(n.pan));
         return {
-          name: up(n.name).slice(0, 40),
+          name: up(n.name).slice(0, 70),
           relation: relationCode(n.relation),
           sharePct: n.sharePct ?? (all.length === 1 ? 100 : Math.floor(100 / all.length) + (i === 0 ? 100 % all.length : 0)),
           dob: n.dob ?? "",
@@ -424,6 +433,7 @@ export function draftFromClient(c: ClientForUcc): UccForm {
     communication: "E",
     paperless: "Z",
     nominationOpt: canNominate && nominees.length > 0 && !c.nominationOptOut,
+    nominationAsk: canNominate && !nominees.length && !c.nominationOptOut,
     nominationAuth: "O",
     nominees,
     nomineeSoa: true,
@@ -501,12 +511,14 @@ export function validateUcc(f: UccForm, todayIso: string): string[] {
   if (kind === "nri") {
     if (!f.foreign?.line1.trim() || !f.foreign.city.trim() || !f.foreign.country) e.push("An NRI needs the overseas address (line, city, country).");
     if (f.foreign && !f.foreign.pincode.trim()) e.push("Enter the overseas postal code.");
+    if (f.foreign && !f.foreign.state.trim()) e.push("Enter the overseas state or province.");
   } else {
     if (!f.address.line1.trim()) e.push("Enter the address.");
     if (!f.address.city.trim()) e.push("Enter the city.");
     if (!UCC_STATES.some(([c]) => c === f.address.state)) e.push("Pick the state.");
     if (!/^\d{6}$/.test(f.address.pincode)) e.push("Enter the 6-digit pincode.");
   }
+  if (f.nominationAsk && (kind === "person" || kind === "nri")) e.push("Pick whether the client nominates or opts out.");
   if (f.nominationOpt) {
     if (kind !== "person" && kind !== "nri") e.push("Only an individual can nominate.");
     if (!f.nominees.length) e.push("Add a nominee, or record that the client opts out.");
@@ -539,6 +551,15 @@ export function validateUcc(f: UccForm, todayIso: string): string[] {
   return e;
 }
 
+/** Which step of the registration form an error belongs to. */
+export type UccStep = "client" | "bank" | "nominee" | "fatca";
+export function uccStepOf(error: string): UccStep {
+  if (/nominee|nominate/i.test(error)) return "nominee";
+  if (/^FATCA/.test(error)) return "fatca";
+  if (/bank|IFSC|address|\bcity\b|\bstate\b|pincode|postal/i.test(error) && !/holder|guardian|entity:/i.test(error)) return "bank";
+  return "client";
+}
+
 // ─── NSE's bodies ───────────────────────────────────────────────────────────
 
 const d = (iso: string) => (ISO.test(iso) ? dmy(iso) : "");
@@ -562,7 +583,7 @@ function nomineeBlock(i: 1 | 2 | 3, n: UccNominee | undefined, f: UccForm) {
   }
   const own = f.foreign && taxStatusKind(f.taxStatus) === "nri" ? f.foreign : f.address;
   return {
-    [k("name")]: up(n.name).slice(0, 40),
+    [k("name")]: up(n.name).slice(0, 70),
     [k("relationship")]: n.relation,
     [k("applicable")]: String(Number(n.sharePct) || 0),
     [k("minor_flag")]: n.minor ? "Y" : "N",
@@ -647,9 +668,9 @@ export function uccPayload(f: UccForm) {
   Object.assign(rec, {
     cheque_name: up(f.chequeName).slice(0, 35),
     div_pay_mode: "02",
-    address_1: nri ? "" : up(f.address.line1).slice(0, 40),
-    address_2: nri ? "" : up(f.address.line2).slice(0, 40),
-    address_3: nri ? "" : up(f.address.line3).slice(0, 40),
+    address_1: nri ? "" : up(f.address.line1).slice(0, 120),
+    address_2: nri ? "" : up(f.address.line2).slice(0, 120),
+    address_3: nri ? "" : up(f.address.line3).slice(0, 120),
     city: nri ? "" : up(f.address.city).slice(0, 35),
     state: nri ? "" : f.address.state,
     pincode: nri ? "" : f.address.pincode,
@@ -665,8 +686,8 @@ export function uccPayload(f: UccForm) {
     foreign_address_3: nri ? up(f.foreign!.line3).slice(0, 40) : "",
     foreign_address_city: nri ? up(f.foreign!.city).slice(0, 35) : "",
     foreign_address_pincode: nri ? f.foreign!.pincode.trim().slice(0, 10) : "",
-    foreign_address_state: nri ? up(f.foreign!.state).slice(0, 35) : "",
-    foreign_address_country: nri ? f.foreign!.country : "",
+    foreign_address_state: nri ? up(f.foreign!.state).slice(0, 50) : "",
+    foreign_address_country: nri ? UCC_COUNTRY[f.foreign!.country] ?? f.foreign!.country : "",
     foreign_address_resi_phone: "",
     foreign_address_fax: "",
     foreign_address_off_phone: "",
@@ -701,7 +722,7 @@ export function uccPayload(f: UccForm) {
     third_holder_mobile_declaration: f.holding !== "SI" && f.third ? f.third.mobileDecl : "",
     guardian_relation: g ? g.relation : "",
     nomination_opt: f.nominationOpt ? "Y" : "N",
-    nomination_authentication: f.nominationAuth,
+    nomination_authentication: f.nominationOpt ? (f.nominationAuth === "W" ? "W" : "O") : "",
     ...nomineeBlock(1, noms[0], f),
     ...nomineeBlock(2, noms[1], f),
     ...nomineeBlock(3, noms[2], f),
@@ -754,8 +775,8 @@ export function fatcaPayload(f: UccForm, logName: string) {
         co_bir_inc: f.fatca.countryOfBirth,
         tax_res1: f.fatca.taxResidency,
         tpin1: up(f.fatca.tin).slice(0, 20),
-        // C = PAN card; anything else is the foreign tax number ("O" others).
-        id1_type: f.fatca.taxResidency === "IN" ? "C" : "O",
+        // C = PAN card; T = the tax number of the foreign country.
+        id1_type: f.fatca.taxResidency === "IN" ? "C" : "T",
         tax_res2: "", tpin2: "", id2_type: "",
         tax_res3: "", tpin3: "", id3_type: "",
         tax_res4: "", tpin4: "", id4_type: "",

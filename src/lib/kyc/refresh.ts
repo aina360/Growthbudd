@@ -12,8 +12,8 @@
  *
  * Nightly (runKycRefresh, workers/index.ts): every firm with a connection and
  * auto-refresh on, oldest check first — a client not yet verified is asked again
- * after 3 days, a verified one after 30 — up to NIGHTLY_CAP per firm, one call
- * at a time. A firm whose keys or IP are refused is stopped for the night after
+ * after 3 days, a verified one after 30 — up to NIGHTLY_CAP per firm, 50
+ * PANs to a call. NSE answers only for clients with a UCC under the firm. A firm whose keys or IP are refused is stopped for the night after
  * the first refusal.
  */
 
@@ -24,15 +24,15 @@ import { kycChecks } from "@/db/schema/kyc_checks";
 import { eventsOutbox } from "@/db/schema/outbox";
 import { recordAudit } from "@/lib/audit";
 import { getNseCredentials, noteNseState } from "./credentials";
-import { nseKycCheck, type NseCallResult, type NseCredentials } from "./nse-client";
+import { nseKycCheck, nseKycCheckMany, KYC_BATCH, type NseCallResult, type NseCredentials } from "./nse-client";
 import { kraLabel, kycVerdict, nseDate, PAN_RE, type CrmKycStatus } from "./nse-status";
 
-export const NIGHTLY_CAP = 400;
+export const NIGHTLY_CAP = 2000;
 const RECHECK_UNVERIFIED_DAYS = 3;
 const RECHECK_VERIFIED_DAYS = 30;
 const GAP_MS = 300;
-/** Consecutive "service down" / network answers before a firm's run stops for the night. */
-const MAX_OUTAGE_STREAK = 5;
+/** Consecutive failed calls before a firm's run stops for the night. */
+const MAX_OUTAGE_STREAK = 3;
 
 export type KycCheckOutcome = {
   outcome: "ok" | "service_down" | "error";
@@ -179,18 +179,21 @@ export async function checkInvestorKyc(tenantId: string, investorId: string, byU
 export async function testNseConnection(tenantId: string, creds: NseCredentials, pan: string) {
   const call = await nseKycCheck(creds, pan);
   const now = new Date().toISOString();
+  // "No client with this PAN" is still an answer: the KYC report works.
+  const answered = call.ok || call.kind === "not_found";
   await withTenant(tenantId, (tx) =>
-    noteNseState(tx, tenantId, call.ok
+    noteNseState(tx, tenantId, answered
       ? { lastTestAt: now, lastTestOk: true, lastError: null, lastErrorAt: null }
-      : { lastTestAt: now, lastTestOk: false, lastError: call.message, lastErrorAt: now })
+      : { lastTestAt: now, lastTestOk: false, lastError: call.ok ? null : call.message, lastErrorAt: now })
   );
+  if (!call.ok && call.kind === "not_found") return { ok: true as const, remark: null, kra: null };
   if (!call.ok) return { ok: false as const, kind: call.kind, message: call.message };
   return { ok: true as const, remark: call.answer.remark, kra: kraLabel(call.answer.kraName) };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The clients due a check, oldest check first. */
+/** The clients due a check, oldest check first. NSE answers only for clients registered with it. */
 async function dueSubjects(tx: Tx, tenantId: string, limit: number): Promise<Subject[]> {
   const r = await tx.execute(sql`
     SELECT id, upper(btrim(pan)) AS pan, kyc_status, kyc_validated_at::text AS kyc_validated_at
@@ -198,6 +201,7 @@ async function dueSubjects(tx: Tx, tenantId: string, limit: number): Promise<Sub
      WHERE tenant_id = ${tenantId}::uuid
        AND deleted_at IS NULL AND merged_into_id IS NULL
        AND COALESCE(status, 'active') NOT IN ('closed', 'exited')
+       AND nse_ucc_code IS NOT NULL
        AND upper(btrim(pan)) ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'
        AND (kyc_checked_at IS NULL
             OR kyc_checked_at < now() - CASE WHEN kyc_status IN ('verified','validated')
@@ -243,14 +247,34 @@ export async function runKycRefresh(): Promise<KycRefreshResult> {
       let firmChanged = 0;
       let outage = 0;
       let stopReason: string | null = null;
-      for (const s of subjects) {
-        const call = await nseKycCheck(creds, s.pan);
-        const r = await withTenant(tenantId, (tx) => recordKycAnswer(tx, { tenantId, subject: s, result: call, trigger: "nightly", byUserId: null }), { roles: ["system"] });
-        firmChecked++;
-        if (r.changed) firmChanged++;
-        if (r.authFailed) { stopReason = r.error; break; }
-        outage = r.outcome === "service_down" || (!call.ok && call.kind === "network") ? outage + 1 : 0;
-        if (outage >= MAX_OUTAGE_STREAK) { stopReason = "NSE / the KRA did not answer — stopped for tonight"; break; }
+      for (let i = 0; i < subjects.length && !stopReason; i += KYC_BATCH) {
+        const batch = subjects.slice(i, i + KYC_BATCH);
+        const answers = await nseKycCheckMany(creds, batch.map((s) => s.pan));
+        const whole = answers.get(batch[0].pan);
+        // The call itself failed: one line in the history says so, not fifty.
+        if (whole && !whole.ok && whole.kind !== "not_found") {
+          const r = await withTenant(tenantId, (tx) => recordKycAnswer(tx, { tenantId, subject: batch[0], result: whole, trigger: "nightly", byUserId: null }), { roles: ["system"] });
+          outage++;
+          if (r.authFailed) stopReason = r.error;
+          else if (outage >= MAX_OUTAGE_STREAK) stopReason = "NSE did not answer — stopped for tonight";
+          await sleep(GAP_MS);
+          continue;
+        }
+        outage = 0;
+        const got = [...answers.values()].filter((a) => a.ok);
+        if (got.length && got.every((a) => a.ok && kycVerdict(a.answer.flag, a.answer.remark).kind === "service_down")) {
+          stopReason = "The KRA's service is down — stopped for tonight";
+          continue;
+        }
+        await withTenant(tenantId, async (tx) => {
+          for (const s of batch) {
+            const a = answers.get(s.pan);
+            if (!a?.ok) continue; // no row for this PAN: nothing learnt, nothing written
+            const r = await recordKycAnswer(tx, { tenantId, subject: s, result: a, trigger: "nightly", byUserId: null });
+            firmChecked++;
+            if (r.changed) firmChanged++;
+          }
+        }, { roles: ["system"] });
         await sleep(GAP_MS);
       }
       checked += firmChecked;

@@ -158,7 +158,7 @@ describe("signed forms", () => {
     const aof = { kind: "aof" as const, clientCode: "C1", ext: "pdf", base64: "x" };
     expect(validateUpload(aof, 1000)).toEqual([]);
     expect(validateUpload({ ...aof, ext: "docx" }, 1000).join(" ")).toMatch(/JPG/);
-    expect(validateUpload(aof, 6 * 1024 * 1024).join(" ")).toMatch(/5 MB/);
+    expect(validateUpload(aof, 6 * 1024 * 1024).join(" ")).toMatch(/2 MB/);
     expect(validateUpload({ kind: "fatca", clientCode: "C1", pan: "ABCPE1234F", ext: "pdf", base64: "x" }, 10).join(" ")).toMatch(/non-individual/);
     expect(validateUpload({ kind: "fatca", clientCode: "C1", pan: "ABCHE1234F", ext: "pdf", base64: "x" }, 10)).toEqual([]);
     expect(validateUpload({ kind: "mandate", clientCode: "C1", mandateId: "", ext: "jpg", base64: "x" }, 10).join(" ")).toMatch(/mandate/);
@@ -177,10 +177,12 @@ describe("cart", () => {
   it("pays several purchases of one client together", () => {
     expect(validateBasket([o(), o({ exchangeRef: "2" })], "NETBANKING", null)).toEqual([]);
   });
-  it("refuses mixed clients, non-purchases and a mandate below the total", () => {
+  it("refuses mixed clients, non-purchases and a mandate below the largest order", () => {
     expect(validateBasket([o(), o({ clientCode: "C2" })], "NETBANKING", null).join(" ")).toMatch(/same client/);
     expect(validateBasket([o({ kind: "xsip" })], "NETBANKING", null).join(" ")).toMatch(/purchases/);
-    expect(validateBasket([o(), o()], "MANDATE", 8000).join(" ")).toMatch(/limit/);
+    // NSE compares the limit with each order, not with the basket.
+    expect(validateBasket([o(), o()], "MANDATE", 8000)).toEqual([]);
+    expect(validateBasket([o(), o()], "MANDATE", 4000).join(" ")).toMatch(/limit/);
     expect(validateBasket([], "UPI", null)).toEqual(["Pick at least one order."]);
   });
 });

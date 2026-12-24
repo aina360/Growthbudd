@@ -10,6 +10,7 @@
  *   nse_ucc_candidates     client codes read from NSE's client list, to link
  *                          to CRM clients in one pass (0357)
  *   nse_documents          signed forms sent to NSE — never the file (0363)
+ *   nse_client_status      whether a client code can transact (0403)
  */
 
 import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -17,6 +18,9 @@ import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { investors } from "./investors";
 import { users } from "./users";
+import type { SipRule } from "@/lib/nse/sip-rules";
+import type { NseLifecycle } from "@/lib/nse/journey";
+import type { ClientFacts } from "@/lib/nse/readiness-core";
 
 export const nseSchemes = pgTable(
   "nse_schemes",
@@ -35,6 +39,8 @@ export const nseSchemes = pgTable(
     maxPurchase: numeric("max_purchase", { precision: 18, scale: 2 }),
     purchaseMultiple: numeric("purchase_multiple", { precision: 18, scale: 2 }),
     raw: jsonb("raw").$type<Record<string, string>>().notNull().default({}),
+    /** NSE's SIP rules for the scheme (0403) — dates, minimum, multiple, instalments. */
+    sipRules: jsonb("sip_rules").$type<SipRule[] | null>(),
     ...timestamps,
   },
   (t) => ({
@@ -78,6 +84,8 @@ export const nseMandates = pgTable(
 );
 
 export type NseSipChanges = {
+  /** A new instalment amount (XSIP_MOD); the client authorises it on NSE. */
+  amount?: { from: number | null; to: number; at: string; remark: string | null };
   stepUp?: { amount: number; frequency: "semi-annual" | "annual"; startDate: string; endDate: string | null };
   topUp?: {
     amount: number;
@@ -151,6 +159,8 @@ export const nseOrders = pgTable(
     pausedFrom: date("paused_from"),
     /** SIP step-up (set at registration) and annual top-up, as sent and answered. */
     sipChanges: jsonb("sip_changes").$type<NseSipChanges>(),
+    /** Who has authorised, the payment and any refund, from ORDER_LIFECYCLE (0403). */
+    lifecycle: jsonb("lifecycle").$type<NseLifecycle | null>(),
     /** SIP instalments, as NSE's instalment-due report gives them. */
     nextDueDate: date("next_due_date"),
     instalmentsPaid: integer("instalments_paid"),
@@ -261,5 +271,23 @@ export const nseDocuments = pgTable(
   },
   (t) => ({
     investorIdx: index("nse_documents_investor_idx").on(t.tenantId, t.investorId, t.createdAt),
+  })
+);
+/** Whether a client code can transact on NSE (0403) — account numbers masked. */
+export const nseClientStatus = pgTable(
+  "nse_client_status",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    clientCode: text("client_code").notNull(),
+    investorId: uuid("investor_id").references(() => investors.id, { onDelete: "set null" }),
+    uccStatus: text("ucc_status"),
+    facts: jsonb("facts").$type<ClientFacts>().notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => ({
+    codeUq: uniqueIndex("nse_client_status_code_uq").on(t.tenantId, t.clientCode),
+    investorIdx: index("nse_client_status_investor_idx").on(t.tenantId, t.investorId),
   })
 );

@@ -33,6 +33,13 @@ export function normalizeMobile(raw: string): string | null {
   return /^[6-9]\d{9}$/.test(ten) ? ten : null;
 }
 
+/** The mobile field as it is typed or pasted: ten digits at most, without a +91 or a leading 0. */
+export function typedMobile(raw: string): string {
+  const d = String(raw ?? "").replace(/\D/g, "");
+  if (d.length > 10 && d.startsWith("91")) return d.slice(2, 12);
+  return d.replace(/^0+/, "").slice(0, 10);
+}
+
 export function normalizeEmail(raw: string): string | null {
   const e = String(raw ?? "").trim().toLowerCase();
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && e.length <= 254 ? e : null;

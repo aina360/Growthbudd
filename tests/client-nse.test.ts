@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CLIENT_NSE,
   checkClientOrder,
+  clientOrderSteps,
   clientOrderView,
+  clientSipDays,
   executionOnlyText,
   firstSipDate,
   isDirectPlan,
@@ -56,11 +58,18 @@ describe("plans and dates", () => {
     expect(isDirectPlan("HDFC Flexi Cap Fund - Direct Plan - Growth")).toBe(true);
     expect(isDirectPlan("HDFC Flexi Cap Fund - Regular Plan - Growth")).toBe(false);
   });
-  it("puts the first SIP on the chosen day, at least eight days out", () => {
+  it("puts the first SIP on the chosen day, once NSE can still take it", () => {
     expect(firstSipDate("2026-12-17", 10)).toBe("2027-01-10");
     expect(firstSipDate("2026-12-01", 15)).toBe("2026-12-15");
-    expect(firstSipDate("2026-12-10", 15)).toBe("2027-01-15");
-    expect(firstSipDate("2026-12-17", 31)).toBe("2026-12-28");
+    // Thursday 10 Dec: the weekend is in between, so the 15th is the first day NSE takes.
+    expect(firstSipDate("2026-12-10", 15)).toBe("2026-12-15");
+    expect(firstSipDate("2026-12-10", 14)).toBe("2027-01-14");
+  });
+  it("offers the days the fund runs on, else the usual ones", () => {
+    const r = { mode: "P", frequency: "MONTHLY", dates: [1, 7, 15, 30], minGap: null, maxGap: null, minAmount: 500, maxAmount: null, multiple: null, minInstalments: null, maxInstalments: null, pause: null };
+    expect(clientSipDays([r], true)).toEqual({ days: [1, 7, 15], min: 500 });
+    expect(clientSipDays([r], false).days).toContain(10);
+    expect(clientSipDays(null, true).min).toBeNull();
   });
 });
 
@@ -77,5 +86,15 @@ describe("an order in the client's words", () => {
     expect(clientOrderView({ ...o, kind: "xsip", status: "accepted" })).toMatchObject({ label: "Active" });
     expect(clientOrderView({ ...o, kind: "redemption", status: "rejected" })).toMatchObject({ tone: "danger", action: null });
     expect(clientOrderView({ ...o, status: "unknown" })).toMatchObject({ label: "Being sent to NSE", action: null });
+  });
+  it("stops asking for an approval NSE already has", () => {
+    const lifecycle = { holders: [{ name: "A", status: "SUCCESS", at: "" }], payment: { status: null, mode: null, at: null }, reconciled: { status: null, at: null }, refund: null, orderStatus: null, remark: null, readAt: "" };
+    expect(clientOrderView({ ...o, kind: "redemption", lifecycle })).toMatchObject({ tone: "info", action: null });
+    expect(clientOrderView({ ...o, paymentStatus: "requested", lifecycle })).toMatchObject({ label: "Waiting for your payment", action: "approve" });
+  });
+  it("shows the steps in the client's words, and none once it is over", () => {
+    expect(clientOrderSteps(o).map((s) => s.label)).toEqual(["Sent to NSE", "You approve", "You pay", "Fund house processes", "Units allotted"]);
+    expect(clientOrderSteps({ ...o, status: "rejected" })).toEqual([]);
+    expect(clientOrderSteps({ ...o, kind: "xsip", status: "accepted" })).toEqual([]);
   });
 });

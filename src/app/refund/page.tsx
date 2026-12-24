@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 /** This page's own revision date — bump it whenever the policy text changes. */
-const REFUND_POLICY_UPDATED = "9 December 2026";
+const REFUND_POLICY_UPDATED = "24 December 2026";
 
 export default function RefundPage() {
   return (
@@ -29,7 +29,7 @@ export default function RefundPage() {
           "a one-time setup fee, quoted for your firm before you join, for setting up your RTA mailback imports, email and WhatsApp automations, and training your team.",
         ]}
       />
-      <P>GST is added at the prevailing rate. Every payment receives a GST tax invoice by email.</P>
+      <P>GST is added at the prevailing rate. Every payment gets a GST tax invoice, which you can download from Billing in the CRM.</P>
 
       <H2>2. Cancellation</H2>
       <UL

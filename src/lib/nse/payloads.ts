@@ -1,13 +1,15 @@
 /**
  * NSE MF Invest (NMF II) request bodies and answers — pure, no I/O, tested.
  * Field names, formats and endpoint paths are NSE's "Protocol for Non-NEAT
- * Front End", Mutual Fund Service System v1.9.6 (Nov 2025).
+ * Front End", Mutual Fund Service System v1.9.6 (Nov 2025), checked again
+ * against v1.9.8 (Aug 2026) and NSE's detailed FAQ of 9 Jul 2026.
  *
  * Every body carries our member_unique_id / member_mandate_no so an order
  * whose answer was lost can be found again in NSE's reports by it.
  */
 
 import crypto from "crypto";
+import { UPLOAD_RULES } from "./upload-rules";
 
 export const NSE_PATHS = {
   order: "/nsemfdesk/api/v2/transaction/NORMAL",
@@ -20,7 +22,11 @@ export const NSE_PATHS = {
   swpReport: "/nsemfdesk/api/v2/reports/SWP_REG_REPORT",
   payment: "/nsemfdesk/api/v2/payments/purchase_payment",
   upiStatus: "/nsemfdesk/api/v2/payments/upi_status_check",
-  orderLifecycle: "/nsemfdesk/api/v2/reports/order_lifecycle",
+  orderLifecycle: "/nsemfdesk/api/v2/reports/ORDER_LIFECYCLE",
+  /** v1.9.8: replaced utility/KYC_CHECK. Clients of the firm's member code only. */
+  clientKyc: "/nsemfdesk/api/v2/reports/CLIENT_KYC_REPORT",
+  clientDetail: "/nsemfdesk/api/v2/reports/CLIENT_DETAIL_REPORT",
+  xsipModify: "/nsemfdesk/api/v2/modification/product/XSIP_MOD",
   uccRegister: "/nsemfdesk/api/v2/registration/CLIENTCOMMON183",
   fatca: "/nsemfdesk/api/v2/registration/FATCA",
   xsip: "/nsemfdesk/api/v2/registration/product/XSIP",
@@ -173,8 +179,8 @@ export function orderPayload(o: OrderInput) {
         sub_broker_code: o.subBrokerCode ?? "",
         euin_number: o.euin ?? "",
         euin_declaration: o.euin ? "Y" : "N",
-        // NSE: "Y" for a redemption below 50 units, "N" otherwise.
-        min_redemption_flag: units != null && units < 50 ? "Y" : "N",
+        // NSE: "Y" for a demat redemption below 50 units; always "N" for folio holdings.
+        min_redemption_flag: o.dematPhysical !== "P" && units != null && units < 50 ? "Y" : "N",
         dpc_flag: "Y",
         all_units: !purchase && o.allUnits ? "Y" : "N",
         redemption_units: units != null ? String(units) : "",
@@ -674,13 +680,17 @@ export function paymentStatusFrom(v: unknown): "paid" | "failed" | "pending" | n
   return null;
 }
 
-/** order_lifecycle by order numbers (purchase orders). */
-export function lifecyclePayload(orderIds: string[], todayIso: string) {
+/** ORDER_LIFECYCLE product types, by our order kinds. */
+export const LIFECYCLE_TYPES: Record<string, string> = { purchase: "PUR", redemption: "RED", switch: "SWITCH", xsip: "SIP", stp: "STP", swp: "SWP" };
+
+/** ORDER_LIFECYCLE by order / registration numbers of one kind (50 at most). */
+export function lifecyclePayload(orderIds: string[], todayIso: string, kind = "purchase") {
+  const type = LIFECYCLE_TYPES[kind] ?? "PUR";
   return {
     from_date: dmyDash(addDaysIso(todayIso, -6)),
     to_date: dmyDash(todayIso),
-    Product_type: "PUR",
-    product_type: "PUR",
+    Product_type: type,
+    product_type: type,
     product_id: orderIds.join(","),
     client_code: "",
   };
@@ -692,7 +702,7 @@ export function lifecyclePayload(orderIds: string[], todayIso: string) {
 export function firstRecord(body: unknown): Record<string, unknown> | null {
   if (!body || typeof body !== "object") return null;
   const o = body as Record<string, unknown>;
-  for (const k of ["transaction_details", "reg_data", "can_data", "reg_details", "data"]) {
+  for (const k of ["transaction_details", "reg_data", "can_data", "mod_data", "reg_details", "data"]) {
     const v = o[k];
     if (Array.isArray(v) && v[0] && typeof v[0] === "object") return v[0] as Record<string, unknown>;
   }
@@ -773,11 +783,23 @@ export function addDaysIso(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** CLIENT_DETAIL_REPORT for up to 50 client codes (the dates are asked for but ignored then). */
+export function clientDetailPayload(codes: string[], todayIso: string) {
+  return { from_date: dmyDash(addDaysIso(todayIso, -6)), to_date: dmyDash(todayIso), client_code: codes.join(","), auth_status: "", date_type: "" };
+}
+
+/** NSE spells the payment reference two ways (v1.9.6 / v1.9.8). */
+export function paymentRefOf(row: Record<string, unknown>): string | null {
+  return s(row.payment_reference_number) || s(row.payment_reference_no) || null;
+}
+
 /** MANDATE_STATUS status → our mandate status. */
 export function mandateStatusFromReport(status: unknown): "approved" | "rejected" | "cancelled" | "pending" | null {
   const v = s(status).toUpperCase();
   if (!v) return null;
   if (v.startsWith("APPROVED") || v === "ACTIVE") return "approved";
+  // A paper mandate whose scan failed verification is uploaded again, not dead.
+  if (/VERIFICATION FAIL/.test(v)) return "pending";
   if (/REJECT|FAIL/.test(v)) return "rejected";
   if (/CANCEL/.test(v)) return "cancelled";
   return "pending";
@@ -1180,6 +1202,39 @@ export function validatePause(effectiveIso: string, todayIso: string, nextDueIso
   return e;
 }
 
+/** v1.9.8 XSIP_MOD: a new amount on a running SIP; NSE asks the client to authorise it. */
+export function xsipModifyPayload(m: { regNo: string; amount: number; mobile: string | null; email: string | null; remarks: string }) {
+  return {
+    mod_data: [
+      {
+        sys_reg_no: m.regNo,
+        primary_holder_email: m.email ?? "",
+        primary_holder_mobile: m.mobile ?? "",
+        sub_broker_code: "",
+        sub_broker_arn: "",
+        euin_number: "",
+        folio_no: "",
+        trans_mode: "",
+        amount: amt(m.amount),
+        units: "",
+        remarks: m.remarks.slice(0, 100),
+        send_2fa: "Y",
+        send_comm: "Y",
+        filler_1: "",
+        filler_2: "",
+        member_unique_id: "",
+      },
+    ],
+  };
+}
+
+export function readModifyAnswer(body: unknown): { success: boolean; remark: string | null } | null {
+  const r = firstRecord(body);
+  const st = s(r?.status).toUpperCase();
+  if (!r || !st) return null;
+  return { success: /SUCCESS/.test(st), remark: s(r.status_remarks) || null };
+}
+
 export function readPauseAnswer(body: unknown): { success: boolean; remark: string | null } | null {
   if (!body || typeof body !== "object") return null;
   const list = (body as Record<string, unknown>).pause_data;
@@ -1274,8 +1329,7 @@ export function windows30(fromIso: string, toIso: string): Array<[string, string
 
 // ─── part 4: signed forms ───────────────────────────────────────────────────
 
-export const UPLOAD_EXTENSIONS = ["jpg", "jpeg", "png", "pdf"] as const;
-export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+export { UPLOAD_MAX_BYTES, UPLOAD_RULES } from "./upload-rules";
 
 export type UploadInput =
   | { kind: "mandate"; clientCode: string; mandateId: string; ext: string; base64: string }
@@ -1291,9 +1345,10 @@ export function uploadFileName(kind: UploadInput["kind"], clientCode: string, ex
 
 export function validateUpload(u: UploadInput, bytes: number): string[] {
   const e: string[] = [];
-  if (!UPLOAD_EXTENSIONS.includes(u.ext.toLowerCase() as (typeof UPLOAD_EXTENSIONS)[number])) e.push("Send a JPG, PNG or PDF.");
+  const rule = UPLOAD_RULES[u.kind];
+  if (!rule.ext.includes(u.ext.toLowerCase())) e.push(`NSE takes this form as ${rule.text}.`);
   if (bytes <= 0) e.push("The file is empty.");
-  if (bytes > UPLOAD_MAX_BYTES) e.push("The file is larger than 5 MB.");
+  if (bytes > rule.maxMb * 1024 * 1024) e.push(`The file is larger than ${rule.maxMb} MB.`);
   if (!u.clientCode) e.push("The client has no NSE UCC.");
   if (u.kind === "mandate" && !/^\d{1,15}$/.test(u.mandateId)) e.push("Pick the mandate the scan is for.");
   if (u.kind === "fatca") {
@@ -1339,8 +1394,9 @@ export function validateBasket(orders: Array<{ clientCode: string; kind: string;
   if (new Set(orders.map((o) => o.clientCode)).size > 1) e.push("Orders paid together must be for the same client code.");
   if (orders.some((o) => o.kind !== "purchase")) e.push("Only purchases are paid this way.");
   if (orders.some((o) => !o.exchangeRef)) e.push("An order has no NSE number yet.");
-  const total = orders.reduce((a, o) => a + (o.amount ?? 0), 0);
-  if (mode === "MANDATE" && mandateLimit != null && mandateLimit < total) e.push("The mandate's limit is below the total of these orders.");
+  // Each order is its own debit, so the limit covers the largest, not the sum.
+  const largest = orders.reduce((a, o) => Math.max(a, o.amount ?? 0), 0);
+  if (mode === "MANDATE" && mandateLimit != null && mandateLimit < largest) e.push("The mandate's limit is below the amount of an order.");
   return e;
 }
 

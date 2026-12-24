@@ -24,7 +24,23 @@ export function FirmMark({ firm }: { firm: Pick<ClientFirm, "name" | "logoUrl"> 
   );
 }
 
-export function RegulatoryFooter({ firm }: { firm: Pick<ClientFirm, "id" | "name" | "legalName" | "arn"> }) {
+/** The firm's disclosures, read signed in (/client/disclosures) or before signing in (/client/login/disclosures). */
+export function DisclosureText({ firm }: { firm: Pick<ClientFirm, "name" | "legalName" | "arn" | "euin"> }) {
+  const arn = firm.arn ? (firm.arn.toUpperCase().startsWith("ARN") ? firm.arn : `ARN-${firm.arn}`) : null;
+  return (
+    <>
+      <p><strong>{firm.legalName ?? firm.name}</strong> is an AMFI-registered Mutual Fund Distributor{arn ? ` (${arn}${firm.euin ? `, EUIN ${firm.euin}` : ""})` : ""}. We are not a SEBI-registered investment adviser.</p>
+      <p>Your mutual fund investments through us are in Regular Plans. The fund houses pay us a commission on them, which is included in each scheme's expense ratio. Ask your relationship manager for the commission rates we receive on any scheme, including competing schemes.</p>
+      <p>We distribute only the schemes of the fund houses we are empanelled with. Other products may suit you too, and you are free to consider them.</p>
+      <p>Insurance, fixed deposits and other products shown here are not mutual funds. They are offered under their own registrations and are not covered by AMFI or SEBI's mutual fund rules.</p>
+      <p>Values on this site come from the statements the registrars (CAMS and KFintech) send us and the NAVs published by AMFI. The fund house's own account statement is the record of your holdings.</p>
+      <p>Mutual fund investments are subject to market risks. Read all scheme related documents carefully. Past performance is not a guarantee of future returns. Goal figures are illustrations based on the assumptions shown, not promises.</p>
+      <p>To raise a complaint, use Requests. If it is not resolved, you may approach the fund house, SEBI SCORES (scores.sebi.gov.in) or SEBI's SMART ODR (smartodr.in).</p>
+    </>
+  );
+}
+
+export function RegulatoryFooter({ firm, disclosuresHref = "/client/disclosures" }: { firm: Pick<ClientFirm, "id" | "name" | "legalName" | "arn">; disclosuresHref?: string }) {
   return (
     <footer className="border-t bg-card">
       <div className="mx-auto max-w-5xl px-4 py-5 space-y-2 text-2xs text-muted-foreground">
@@ -33,7 +49,7 @@ export function RegulatoryFooter({ firm }: { firm: Pick<ClientFirm, "id" | "name
         </p>
         <p>Mutual fund investments are subject to market risks. Read all scheme related documents carefully. Past performance is not a guarantee of future returns.</p>
         <p className="flex flex-wrap gap-x-4 gap-y-1">
-          <Link href="/client/disclosures" className="hover:underline">Disclosures</Link>
+          <Link href={disclosuresHref} className="hover:underline">Disclosures</Link>
           <Link href={privacyNoticePath(firm.id)} className="hover:underline">Privacy notice</Link>
           <a href="https://scores.sebi.gov.in/" target="_blank" rel="noreferrer" className="hover:underline">SEBI SCORES</a>
           <a href="https://smartodr.in/" target="_blank" rel="noreferrer" className="hover:underline">SMART ODR</a>

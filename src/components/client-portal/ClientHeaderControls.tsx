@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowRightLeft, FileText, Home, LifeBuoy, PieChart, Target, User, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CLIENT_NAV_ITEMS } from "./nav-items";
@@ -85,10 +85,27 @@ export function MemberSwitcher({ members, viewingId }: { members: Array<{ id: st
 export function LogoutButton() {
   return (
     <button
-      type="button" className="text-sm text-muted-foreground hover:text-foreground"
+      type="button" className="shrink-0 whitespace-nowrap text-sm text-muted-foreground hover:text-foreground"
       onClick={async () => { await fetch("/api/client/auth/logout", { method: "POST" }); window.location.href = "/client/login"; }}
     >
       Sign out
+    </button>
+  );
+}
+
+/** A family member's name that opens their own Home. */
+export function OpenMember({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button" className={cn("text-left", className)} disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        const res = await fetch("/api/client/view", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ investorId: id }) }).catch(() => null);
+        if (res?.ok) window.location.href = "/client"; else setBusy(false);
+      }}
+    >
+      {children}
     </button>
   );
 }

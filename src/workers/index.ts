@@ -41,12 +41,13 @@ import { runMarketScan } from "./market-scanner";
 import { runFeedIngest } from "./feed-ingest";
 import { runStatementScheduler } from "./statement-scheduler";
 import { refreshNav } from "@/lib/finance/nav-feed";
+import { refreshMonthEndNavs } from "@/lib/finance/nav-month-ends";
 import { refreshNfos } from "@/lib/mf/nfo-feed";
 import { syncMfSchemeCatalog, enrichMfSchemes } from "@/lib/finance/mfapi";
 import { describeRun, getLastRun, recordRun } from "./scheduler-state";
 import { recordDailySnapshots } from "./firm-snapshot-recorder";
 import { runDscReminder } from "./dsc-reminder";
-import { runBillingDaily, runBillingEmailRetries, runOnboardingNudges } from "@/lib/billing/jobs";
+import { runBillingDaily, runBillingEmailRetries } from "@/lib/billing/jobs";
 import { captureError } from "@/lib/observability/capture";
 
 const groups = (process.env.WORKER_GROUPS ?? "outbox,wf,seg,sched,wa_sync,mail,ops,monthly,nav,recon,market,feed,statements,zoho,rta,briefing")
@@ -274,13 +275,11 @@ scheduleDaily("ops", "dsc-reminder", 7, 0, runDscReminder, "DSC_REMINDER_ON_BOOT
  * AUM-priced billing (lib/billing/jobs.ts). Daily at 03:20: the renewal review
  * re-prices every renewal falling within the next 7 days from the firm's AUM in
  * the CRM — once per firm per renewal date, so a re-run or a catch-up changes
- * nothing. Hourly: retry tax-invoice and welcome emails that did not go, and
- * send the one follow-up to a day-old quote that never became a firm.
- * Daily at 04:40 (10:10 IST): the one "need a hand importing your clients?"
- * email to a firm that paid 3+ days ago and has no clients (lib/onboarding).
+ * nothing. Hourly: retry welcome emails that did not go. Tax-invoice, quote
+ * follow-up and "need a hand importing your clients?" emails are off
+ * (2026-12-24) — see lib/billing/jobs.ts.
  */
 scheduleDaily("ops", "billing-renewal-review", 3, 20, () => runBillingDaily(), "BILLING_REVIEW_ON_BOOT");
-scheduleDaily("ops", "onboarding-stalled-nudge", 4, 40, () => runOnboardingNudges(), "ONBOARDING_NUDGE_ON_BOOT");
 if (groups.includes("ops")) {
   const tick = async () => {
     try {
@@ -406,6 +405,17 @@ for (const [name, hour, minute] of [
 ] as const) {
   scheduleDaily("nav", name, hour, minute, () => refreshNavAndAum(name, true));
 }
+
+/**
+ * Month-end NAVs for the client login's 12-month chart — 09:30. Queued behind
+ * the NAV passes, so the two never write NAVs at once. Usually nothing to do:
+ * one download at the start of a month (lib/finance/nav-month-ends.ts).
+ */
+scheduleDaily("nav", "nav-month-ends", 9, 30, () => {
+  const run = navChain.then(() => refreshMonthEndNavs());
+  navChain = run.catch(() => undefined);
+  return run;
+});
 
 /**
  * Daily MF scheme catalog sync — pulls the full scheme list from mfapi.in at

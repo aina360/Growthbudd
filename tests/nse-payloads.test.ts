@@ -88,9 +88,9 @@ describe("purchase / redemption", () => {
   it("no EUIN declares N", () => {
     expect(orderPayload({ ...base, euin: null }).transaction_details[0].euin_declaration).toBe("N");
   });
-  it("redemption by units below 50 sets the min-redemption flag, and sends no amount", () => {
+  it("a folio redemption by units leaves the demat-only minimum flag off, and sends no amount", () => {
     const d = orderPayload({ ...base, kind: "redemption", amount: null, units: 12.5, folioNo: "123/45" }).transaction_details[0];
-    expect(d).toMatchObject({ trxn_type: "R", buy_sell_type: "", order_amount: "", redemption_units: "12.5", min_redemption_flag: "Y", folio_no: "123/45" });
+    expect(d).toMatchObject({ trxn_type: "R", buy_sell_type: "", order_amount: "", redemption_units: "12.5", min_redemption_flag: "N", folio_no: "123/45" });
   });
   it("all units sends neither amount nor units", () => {
     const d = orderPayload({ ...base, kind: "redemption", amount: 500, units: 3, allUnits: true, folioNo: "1" }).transaction_details[0];

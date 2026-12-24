@@ -1,11 +1,13 @@
 /**
  * The client's NSE MF Invest panel.
  *
- *   GET  → { enabled, connected, ucc, canAct, mandates, orders }
+ *   GET  → { enabled, connected, ucc, canAct, readiness, holdings, mandates, orders, documents }
  *   POST { action: "refresh" } → read NSE's reports for this client's open
  *        orders and mandates now (with SIP instalments, allotments, pay-outs), and bring in every mandate NSE holds for
  *        the client's UCC (nse.transact + edit rights on the client).
  *   POST { action: "import_mandates" } → only the latter.
+ *   POST { action: "check_client" } → what NSE says about the client's UCC (authorised, KYC, FATCA, bank).
+ *   POST { action: "resend_ucc" } → NSE mails / texts the client to authorise the UCC again.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
@@ -13,11 +15,14 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { withTenant } from "@/db/client";
-import { nseDocuments, nseMandates, nseOrders } from "@/db/schema/nse";
+import { nseClientStatus, nseDocuments, nseMandates, nseOrders } from "@/db/schema/nse";
 import { users } from "@/db/schema/users";
 import { getNseState } from "@/lib/kyc/credentials";
 import { loadNseClient } from "@/lib/nse/access";
-import { importClientMandates, syncMandates, syncOrders } from "@/lib/nse/service";
+import { importClientMandates, resendAuthorisation, syncMandates, syncOrders } from "@/lib/nse/service";
+import { MANDATE_COLUMNS, ORDER_COLUMNS } from "@/lib/nse/order-columns";
+import { loadNseHoldings } from "@/lib/nse/holdings";
+import { refreshClientStatuses } from "@/lib/nse/readiness";
 import { trackOrders } from "@/lib/nse/tracking";
 
 export const dynamic = "force-dynamic";
@@ -31,77 +36,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       if (!a.ok) return a;
       const state = await getNseState(tx, session.tenantId);
       const mandates = await tx
-        .select({
-          id: nseMandates.id,
-          mandateId: nseMandates.mandateId,
-          mandateType: nseMandates.mandateType,
-          amount: nseMandates.amount,
-          accountMasked: nseMandates.accountMasked,
-          bankName: nseMandates.bankName,
-          ifsc: nseMandates.ifsc,
-          startDate: nseMandates.startDate,
-          endDate: nseMandates.endDate,
-          status: nseMandates.status,
-          exchangeStatus: nseMandates.exchangeStatus,
-          umrn: nseMandates.umrn,
-          remark: nseMandates.remark,
-          createdAt: nseMandates.createdAt,
-        })
+        .select(MANDATE_COLUMNS)
         .from(nseMandates)
         .where(and(eq(nseMandates.tenantId, session.tenantId), eq(nseMandates.investorId, id)))
         .orderBy(desc(nseMandates.createdAt))
         .limit(50);
       const orders = await tx
-        .select({
-          id: nseOrders.id,
-          kind: nseOrders.kind,
-          schemeCode: nseOrders.schemeCode,
-          schemeName: nseOrders.schemeName,
-          toSchemeName: nseOrders.toSchemeName,
-          paymentMode: nseOrders.paymentMode,
-          paymentStatus: nseOrders.paymentStatus,
-          paymentRemark: nseOrders.paymentRemark,
-          paymentLink: nseOrders.paymentLink,
-          linkSentAt: nseOrders.linkSentAt,
-          businessEntryId: nseOrders.businessEntryId,
-          buySellType: nseOrders.buySellType,
-          amount: nseOrders.amount,
-          units: nseOrders.units,
-          allUnits: nseOrders.allUnits,
-          folioNo: nseOrders.folioNo,
-          frequency: nseOrders.frequency,
-          startDate: nseOrders.startDate,
-          installments: nseOrders.installments,
-          mandateId: nseOrders.mandateId,
-          exchangeRef: nseOrders.exchangeRef,
-          status: nseOrders.status,
-          exchangeStatus: nseOrders.exchangeStatus,
-          exchangeRemark: nseOrders.exchangeRemark,
-          error: nseOrders.error,
-          authLink: nseOrders.authLink,
-          placedAt: nseOrders.placedAt,
-          createdAt: nseOrders.createdAt,
-          lastSyncedAt: nseOrders.lastSyncedAt,
-          basketRef: nseOrders.basketRef,
-          pausedFrom: nseOrders.pausedFrom,
-          sipChanges: nseOrders.sipChanges,
-          nextDueDate: nseOrders.nextDueDate,
-          instalmentsPaid: nseOrders.instalmentsPaid,
-          amountPaid: nseOrders.amountPaid,
-          lastPaidDate: nseOrders.lastPaidDate,
-          allottedUnits: nseOrders.allottedUnits,
-          allottedNav: nseOrders.allottedNav,
-          allottedAmount: nseOrders.allottedAmount,
-          allottedOn: nseOrders.allottedOn,
-          allottedFolio: nseOrders.allottedFolio,
-          payoutAmount: nseOrders.payoutAmount,
-          payoutOn: nseOrders.payoutOn,
-          payoutStatus: nseOrders.payoutStatus,
-          payoutMode: nseOrders.payoutMode,
-          trackedAt: nseOrders.trackedAt,
-          placedByName: users.name,
-          placedVia: nseOrders.placedVia,
-        })
+        .select(ORDER_COLUMNS)
         .from(nseOrders)
         .leftJoin(users, eq(users.id, nseOrders.placedBy))
         .where(and(eq(nseOrders.tenantId, session.tenantId), eq(nseOrders.investorId, id)))
@@ -121,9 +62,21 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .where(and(eq(nseDocuments.tenantId, session.tenantId), eq(nseDocuments.investorId, id)))
         .orderBy(desc(nseDocuments.createdAt))
         .limit(30);
+      const ucc = a.client.nseUccCode ?? null;
+      const [status] = ucc
+        ? await tx
+            .select({ facts: nseClientStatus.facts, checkedAt: nseClientStatus.checkedAt })
+            .from(nseClientStatus)
+            .where(and(eq(nseClientStatus.tenantId, session.tenantId), eq(nseClientStatus.clientCode, ucc)))
+            .limit(1)
+        : [];
+      const holdings = ucc && a.canAct ? await loadNseHoldings(tx, session.tenantId, id) : [];
       return {
         ok: true as const,
         body: {
+          readiness: status ?? null,
+          physical: state.dematPhysical === "P",
+          holdings,
           connected: state.connected,
           enabled: state.connected && state.transactions,
           env: state.env,
@@ -149,9 +102,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const session = await requireSession();
     requireCap(session.roles, "nse.transact", session.permissions);
     const body = await req.json().catch(() => ({}));
-    if (body?.action !== "refresh" && body?.action !== "import_mandates") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+    if (!["refresh", "import_mandates", "check_client", "resend_ucc"].includes(body?.action)) return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     const a = await withTenant(session.tenantId, (tx) => loadNseClient(tx, session, id, "act"));
     if (!a.ok) return NextResponse.json({ error: a.error }, { status: a.status });
+    const ucc = a.client.nseUccCode;
+    if (body.action === "check_client" || body.action === "resend_ucc") {
+      if (!ucc) return NextResponse.json({ error: "The client has no NSE UCC." }, { status: 400 });
+      if (body.action === "resend_ucc") {
+        const r = await resendAuthorisation(session.tenantId, "ucc", ucc);
+        return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error }, { status: r.status ?? 502 });
+      }
+      const r = await refreshClientStatuses(session.tenantId, [ucc]);
+      return r.ok ? NextResponse.json(r) : NextResponse.json({ error: r.error }, { status: r.status ?? 502 });
+    }
     const imported = a.client.nseUccCode ? await importClientMandates(session.tenantId, session.userId, id) : null;
     if (body.action === "import_mandates") {
       if (!imported) return NextResponse.json({ error: "The client has no NSE UCC." }, { status: 400 });
@@ -162,6 +125,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!o.ok) return NextResponse.json({ error: o.error }, { status: o.status ?? 502 });
     // Instalments, allotments and pay-outs, read now rather than on the next sync.
     await trackOrders(session.tenantId, { onlyInvestor: id, force: true }).catch(() => null);
+    if (ucc) await refreshClientStatuses(session.tenantId, [ucc]).catch(() => null);
     return NextResponse.json({ ok: true, orders: o, mandates: m.ok ? m : null, imported: imported?.ok ? imported : null, importError: imported && !imported.ok ? imported.error : null });
   } catch (e) {
     return handleApiError(e);

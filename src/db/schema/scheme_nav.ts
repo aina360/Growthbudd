@@ -1,4 +1,4 @@
-import { date, index, numeric, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { date, index, numeric, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * Latest NAV per mutual-fund scheme — PLATFORM-SHARED market data, NOT
@@ -35,11 +35,33 @@ export const schemeNav = pgTable(
     nav: numeric("nav", { precision: 14, scale: 4 }).notNull(),
     /** Date the NAV was published by the AMC/AMFI. */
     navDate: date("nav_date").notNull(),
+    /** The NAV before the latest one, for a holding's 1-day change. */
+    prevNav: numeric("prev_nav", { precision: 14, scale: 4 }),
+    prevNavDate: date("prev_nav_date"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => ({
     isinIdx: index("scheme_nav_isin_idx").on(t.isin),
     nameIdx: index("scheme_nav_name_idx").on(t.schemeName),
+  })
+);
+
+/**
+ * Each scheme's last NAV of a finished month (platform-shared, no tenant_id),
+ * from AMFI's NAV history: src/lib/finance/nav-month-ends.ts.
+ */
+export const schemeNavMonthly = pgTable(
+  "scheme_nav_monthly",
+  {
+    schemeCode: text("scheme_code").notNull(),
+    /** First day of the month the NAV closes. */
+    month: date("month").notNull(),
+    nav: numeric("nav", { precision: 14, scale: 4 }).notNull(),
+    navDate: date("nav_date").notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.schemeCode, t.month] }),
+    monthIdx: index("scheme_nav_monthly_month_idx").on(t.month),
   })
 );
 

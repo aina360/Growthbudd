@@ -9,11 +9,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
-import { DateField } from "@/components/ui/DateField";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { post, rupees } from "@/components/nse/nse-ui";
+import { sipRuleErrors, type SipRule } from "@/lib/nse/sip-rules";
 import {
   CLIENT_NSE_KIND_LABEL,
-  SIP_DAYS,
+  clientSipDays,
   executionOnlyText,
   firstSipDate,
   suitabilityWarning,
@@ -22,12 +23,6 @@ import {
 import type { ClientHolding, ClientMandate } from "@/lib/client-portal/nse";
 
 type PayMode = "NETBANKING" | "UPI" | "MANDATE";
-
-async function post(url: string, body: unknown) {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const j = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, j };
-}
 
 /** Go to NSE's page in this tab: a pop-up after a network call is blocked on most phones. */
 function goToNse(link: string) {
@@ -58,7 +53,7 @@ function PayChoice({ mandates, amount, value, onChange }: { mandates: ClientMand
             <select id={id} className="input-base w-full" value={value.mandateId} onChange={(e) => onChange({ ...value, mandateId: e.target.value })}>
               {covering.map((m) => (
                 <option key={m.mandateId} value={m.mandateId}>
-                  {m.bank ?? m.mandateId} · up to {formatMoney(m.amount)}
+                  {m.bank ?? m.mandateId} · up to {rupees(m.amount)}
                 </option>
               ))}
             </select>
@@ -92,6 +87,7 @@ export function OrderAction({ orderId, action, amount, mandates }: { orderId: st
     setBusy(false);
     if (!ok) return setErr(j.error ?? "NSE did not take the payment.");
     if (j.link) return goToNse(j.link);
+    setPaying(false);
     router.refresh();
   }
 
@@ -120,7 +116,7 @@ export function OrderAction({ orderId, action, amount, mandates }: { orderId: st
   );
 }
 
-type Scheme = { schemeCode: string; schemeName: string; category: string | null; minPurchase: number | null };
+type Scheme = { schemeCode: string; schemeName: string; category: string | null; minPurchase: number | null; sipRules: SipRule[] | null };
 
 function SchemeSearch({ purpose, value, onPick }: { purpose: "purchase" | "sip"; value: Scheme | null; onPick: (s: Scheme | null) => void }) {
   const [q, setQ] = useState("");
@@ -163,7 +159,7 @@ function SchemeSearch({ purpose, value, onPick }: { purpose: "purchase" | "sip";
             <li key={s.schemeCode}>
               <button type="button" className="w-full px-3 py-2 text-left hover:bg-secondary" onClick={() => onPick(s)}>
                 <div>{s.schemeName}</div>
-                <div className="text-xs text-muted-foreground">{[s.category, s.minPurchase ? `from ${formatMoney(s.minPurchase)}` : null].filter(Boolean).join(" · ")}</div>
+                <div className="text-xs text-muted-foreground">{[s.category, s.minPurchase ? `from ${rupees(s.minPurchase)}` : null].filter(Boolean).join(" · ")}</div>
               </button>
             </li>
           ))}
@@ -182,6 +178,7 @@ export function ClientOrderForm({
   risk,
   firmName,
   maxAmount,
+  physical,
   today,
 }: {
   kinds: ClientNseKind[];
@@ -191,6 +188,7 @@ export function ClientOrderForm({
   risk: { profile: string | null; provisional: boolean };
   firmName: string;
   maxAmount: number;
+  physical: boolean;
   today: string;
 }) {
   const [kind, setKind] = useState<ClientNseKind>(kinds.includes(startKind) ? startKind : kinds[0]);
@@ -198,7 +196,6 @@ export function ClientOrderForm({
   const [amount, setAmount] = useState("");
   const [pay, setPay] = useState({ mode: "NETBANKING" as PayMode, vpa: "", mandateId: mandates[0]?.mandateId ?? "" });
   const [sipDay, setSipDay] = useState<number>(10);
-  const [startDate, setStartDate] = useState(firstSipDate(today, 10));
   const [years, setYears] = useState("10");
   const [mandateId, setMandateId] = useState(mandates[0]?.mandateId ?? "");
   const withdrawable = holdings.filter((h) => h.nseSchemeCode);
@@ -212,6 +209,10 @@ export function ClientOrderForm({
   const [result, setResult] = useState<{ status: string; link: string | null; error: string | null } | null>(null);
 
   const amt = Number(amount);
+  const sip = clientSipDays(scheme?.sipRules, physical);
+  // The fund may not run on the day picked before it was chosen.
+  const day = sip.days.includes(sipDay) ? sipDay : sip.days.find((d) => d > sipDay) ?? sip.days[0];
+  const startDate = firstSipDate(today, day);
   const holding = withdrawable.find((h) => h.key === holdingKey) ?? null;
   const warning = kind !== "redemption" && scheme ? suitabilityWarning(risk.profile, risk.provisional, scheme.category) : null;
   const sipMandates = mandates.filter((m) => !(amt > 0) || m.amount >= amt);
@@ -221,18 +222,24 @@ export function ClientOrderForm({
       if (!holding) return "Pick a holding.";
       if (!allUnits && !(amt > 0)) return "Enter the amount.";
       const v = allUnits ? holding.value ?? 0 : amt;
-      if (v > maxAmount) return `Withdrawals above ${formatMoney(maxAmount)} go through your relationship manager.`;
+      if (v > maxAmount) return `Withdrawals above ${rupees(maxAmount)} go through your relationship manager.`;
       if (!allUnits && holding.value != null && amt > holding.value) return "That is more than this holding is worth.";
       return null;
     }
     if (!scheme) return "Pick a fund.";
     if (!(amt > 0)) return "Enter the amount.";
-    if (amt > maxAmount) return `Orders above ${formatMoney(maxAmount)} go through your relationship manager.`;
-    if (scheme.minPurchase && kind === "purchase" && amt < scheme.minPurchase) return `The minimum for this fund is ${formatMoney(scheme.minPurchase)}.`;
-    if (kind === "xsip" && !mandateId) return "Pick a bank mandate.";
+    if (amt > maxAmount) return `Orders above ${rupees(maxAmount)} go through your relationship manager.`;
+    if (scheme.minPurchase && kind === "purchase" && amt < scheme.minPurchase) return `The minimum for this fund is ${rupees(scheme.minPurchase)}.`;
+    if (kind === "xsip") {
+      const m = mandates.find((x) => x.mandateId === mandateId);
+      if (!m) return "Pick a bank mandate.";
+      if (m.amount < amt) return `This mandate allows ${rupees(m.amount)} at most.`;
+      const rule = sipRuleErrors(scheme.sipRules, { frequency: "MONTHLY", startDate, amount: amt, installments: Number(years) * 12, physical })[0];
+      if (rule) return rule;
+    }
     if (kind === "purchase" && pay.mode === "UPI" && !pay.vpa) return "Enter your UPI ID.";
     return null;
-  }, [kind, holding, allUnits, amt, maxAmount, scheme, mandateId, pay]);
+  }, [kind, holding, allUnits, amt, maxAmount, scheme, mandateId, mandates, pay, startDate, years, physical]);
 
   async function submit() {
     setBusy(true);
@@ -284,19 +291,19 @@ export function ClientOrderForm({
       kind === "redemption"
         ? [
             ["Withdraw from", `${holding?.schemeName} · folio ${holding?.folioNo}`],
-            ["Amount", allUnits ? `All units${holding?.value ? ` (about ${formatMoney(holding.value)})` : ""}` : formatMoney(amt)],
+            ["Amount", allUnits ? `All units${holding?.value ? ` (about ${rupees(holding.value)})` : ""}` : rupees(amt)],
             ["Paid into", "Your bank account registered with NSE"],
           ]
         : kind === "xsip"
           ? [
               ["Fund", scheme!.schemeName],
-              ["Every month", formatMoney(amt)],
+              ["Every month", rupees(amt)],
               ["From", `${formatDate(startDate)} for ${years} years`],
               ["Debited by", mandates.find((m) => m.mandateId === mandateId)?.bank ?? mandateId],
             ]
           : [
               ["Fund", scheme!.schemeName],
-              ["Amount", formatMoney(amt)],
+              ["Amount", rupees(amt)],
               ["Pay by", pay.mode === "NETBANKING" ? "Net banking" : pay.mode === "UPI" ? `UPI (${pay.vpa})` : "Bank mandate"],
             ];
     return (
@@ -338,14 +345,13 @@ export function ClientOrderForm({
   return (
     <div className="space-y-4 text-sm">
       {kinds.length > 1 && (
-        <div className="flex gap-1 overflow-x-auto rounded-lg bg-secondary p-1" role="tablist" aria-label="Order type">
+        <div className="dash-seg max-w-full overflow-x-auto" role="group" aria-label="Order type">
           {kinds.map((k) => (
             <button
               key={k}
               type="button"
-              role="tab"
-              aria-selected={kind === k}
-              className={`whitespace-nowrap rounded-md px-3 py-1.5 ${kind === k ? "bg-card font-medium shadow-sm" : "text-muted-foreground"}`}
+              aria-pressed={kind === k}
+              className="whitespace-nowrap"
               onClick={() => {
                 setKind(k);
                 setScheme(null);
@@ -369,7 +375,7 @@ export function ClientOrderForm({
                   {withdrawable.map((h) => (
                     <option key={h.key} value={h.key}>
                       {h.schemeName} · folio {h.folioNo}
-                      {h.value != null ? ` · ${formatMoney(h.value)}` : ""}
+                      {h.value != null ? ` · ${rupees(h.value)}` : ""}
                     </option>
                   ))}
                 </select>
@@ -392,33 +398,21 @@ export function ClientOrderForm({
             {() => <SchemeSearch purpose={kind === "xsip" ? "sip" : "purchase"} value={scheme} onPick={setScheme} />}
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={kind === "xsip" ? "Every month (₹)" : "Amount (₹)"} required>
-              {(id) => <input id={id} inputMode="decimal" className="input-base w-full" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />}
+            <Field label={kind === "xsip" ? "Every month (₹)" : "Amount (₹)"} required hint={kind === "xsip" ? (sip.min ? `From ${rupees(sip.min)}` : undefined) : scheme?.minPurchase ? `From ${rupees(scheme.minPurchase)}` : undefined}>
+              {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />}
             </Field>
             {kind === "xsip" && (
               <>
-                <Field label="Day of the month">
-                  {(id) => (
-                    <select
-                      id={id}
-                      className="input-base w-full"
-                      value={sipDay}
-                      onChange={(e) => {
-                        const d = Number(e.target.value);
-                        setSipDay(d);
-                        setStartDate(firstSipDate(today, d));
-                      }}
-                    >
-                      {SIP_DAYS.map((d) => (
+                <Field label="Day of the month" hint={`First debit ${formatDate(startDate)}`}>
+                  {(id, desc) => (
+                    <select id={id} aria-describedby={desc} className="input-base w-full" value={day} onChange={(e) => setSipDay(Number(e.target.value))}>
+                      {sip.days.map((d) => (
                         <option key={d} value={d}>
                           {d}
                         </option>
                       ))}
                     </select>
                   )}
-                </Field>
-                <Field label="First instalment" hint="NSE checks the fund allows this date">
-                  {(id, d) => <DateField id={id} aria-describedby={d} className="input-base w-full" value={startDate} min={firstSipDate(today, 1)} onChange={(e) => setStartDate(e.target.value)} />}
                 </Field>
                 <Field label="For (years)">
                   {(id) => (
@@ -436,7 +430,7 @@ export function ClientOrderForm({
                     <select id={id} aria-describedby={d} className="input-base w-full" value={mandateId} onChange={(e) => setMandateId(e.target.value)} disabled={!mandates.length}>
                       {sipMandates.map((m) => (
                         <option key={m.mandateId} value={m.mandateId}>
-                          {m.bank ?? m.mandateId} · up to {formatMoney(m.amount)}
+                          {m.bank ?? m.mandateId} · up to {rupees(m.amount)}
                         </option>
                       ))}
                     </select>

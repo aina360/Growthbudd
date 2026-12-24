@@ -9,15 +9,14 @@
  * activation link can be copied or sent to the client.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
-import { Copy, Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Copy, Mail, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Field } from "@/components/ui/Field";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
-import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import {
   COUNTRIES,
   FATCA_INCOME_SLABS,
@@ -33,22 +32,16 @@ import {
   UCC_TAX_STATUSES,
   emptyPerson,
   taxStatusKind,
+  uccStepOf,
   validateUcc,
   type UccForm,
   type UccNominee,
   type UccPerson,
+  type UccStep,
 } from "@/lib/nse/ucc";
+import { copyText, post, todayIso } from "./nse-ui";
 
 type Reg = { id: string; clientCode: string; status: string; remark: string | null; fatcaStatus: string; fatcaRemark: string | null; authLink: string | null };
-
-async function post(url: string, body: unknown) {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return { ok: res.ok, j: await res.json().catch(() => ({})) };
-}
-
-function todayIso() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-}
 
 function Select({ id, value, onChange, options, blank }: { id: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string, ...unknown[]])[]; blank?: string }) {
   return (
@@ -147,12 +140,20 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
   const [last, setLast] = useState<Reg | null>(null);
   const [done, setDone] = useState<Reg | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<UccStep>("client");
+  // A step's mistakes are listed once it has been tried, not while it is first filled.
+  const [tried, setTried] = useState<UccStep[]>([]);
+  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    body.current?.scrollTo({ top: 0 });
+  }, [step]);
+  useEffect(() => {
     void (async () => {
-      const res = await fetch(`/api/investors/${investorId}/nse/ucc/register`, { cache: "no-store" });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) return setLoadError(j.error ?? "Could not prepare the form");
+      const res = await fetch(`/api/investors/${investorId}/nse/ucc/register`, { cache: "no-store" }).catch(() => null);
+      const j = await res?.json().catch(() => ({}));
+      if (!res?.ok) return setLoadError(j?.error ?? "Could not prepare the form. Close it and try again.");
       setForm(j.form);
       setLast(j.last);
     })();
@@ -203,9 +204,9 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
                 </p>
                 {done.authLink ? (
                   <div className="space-y-2">
-                    <p className="text-muted-foreground">The client confirms their details on NSE&apos;s link before the first order.</p>
+                    <p>The client approves the account on NSE&apos;s link. It works for 10 working days, and orders go through only after it.</p>
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" icon={<Copy className="size-4" aria-hidden />} onClick={async () => { await navigator.clipboard?.writeText(done.authLink!); toast.success("Link copied"); }}>
+                      <Button size="sm" icon={<Copy className="size-4" aria-hidden />} onClick={async () => ((await copyText(done.authLink!)) ? toast.success("Link copied") : toast.error("Could not copy the link."))}>
                         Copy link
                       </Button>
                       <Button size="sm" icon={<Mail className="size-4" aria-hidden />} onClick={() => send("email")}>
@@ -217,7 +218,7 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
                     </div>
                   </div>
                 ) : (
-                  <p className="text-muted-foreground">NSE emails / texts the client to confirm their details.</p>
+                  <p>NSE emails and texts the client a link to approve the account. Orders go through only after it.</p>
                 )}
               </>
             )}
@@ -235,7 +236,7 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
   if (!form) {
     return (
       <Dialog open onOpenChange={(o) => !o && onClose()}>
-        <DialogContent>
+        <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>Register on NSE</DialogTitle>
           </DialogHeader>
@@ -252,20 +253,35 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
   const canNominate = kind === "person" || kind === "nri";
   const joint = f.holding !== "SI";
   const errors = validateUcc(f, todayIso());
+  const steps: Array<[UccStep, string]> = [["client", kind === "entity" || kind === "huf" ? "Investor" : "Client"], ["bank", "Bank & address"], ...(canNominate ? ([["nominee", "Nominee"]] as Array<[UccStep, string]>) : []), ["fatca", "FATCA & send"]];
+  // Changing the tax status can take the nominee step away.
+  const at = Math.max(0, steps.findIndex(([k]) => k === step));
+  const here = steps[at][0];
+  const onLast = at === steps.length - 1;
+  const errorsOf = (k: UccStep) => errors.filter((e) => uccStepOf(e) === k || (k === "client" && !steps.some(([s]) => s === uccStepOf(e))));
+  const shown = tried.includes(here) ? (onLast ? errors : errorsOf(here)) : [];
+  const goTo = (k: UccStep) => {
+    setTried((t) => (t.includes(here) ? t : [...t, here]));
+    setStep(k);
+  };
+  function next() {
+    setTried((t) => (t.includes(here) ? t : [...t, here]));
+    if (!errorsOf(here).length) setStep(steps[at + 1][0]);
+    else body.current?.scrollTo({ top: 0 });
+  }
   const setNominee = (i: number, n: UccNominee) => set({ nominees: f.nominees.map((x, j) => (j === i ? n : x)) });
 
   async function submit() {
-    if (errors.length) return toast.error(errors[0]);
-    const yes = await confirmDialog({
-      title: "Register this client on NSE?",
-      message: `NSE code ${f.clientCode.toUpperCase()} under the firm's member code. The bank account number is sent once and kept masked.`,
-      confirmLabel: "Register on NSE",
-    });
-    if (!yes) return;
+    setTried(steps.map(([k]) => k));
+    if (errors.length) return body.current?.scrollTo({ top: 0 });
     setSaving(true);
+    setError(null);
     try {
       const { ok, j } = await post(`/api/investors/${investorId}/nse/ucc/register`, { form: f });
-      if (!ok) return toast.error(j.error ?? "Could not register");
+      if (!ok) {
+        body.current?.scrollTo({ top: 0 });
+        return setError(j.error ?? "Could not register");
+      }
       setDone(j.reg);
       if (j.reg.status === "registered") await onSaved();
     } finally {
@@ -274,17 +290,47 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-3xl">
+    <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
+      <DialogContent className="flex max-w-3xl flex-col overflow-hidden" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Register on NSE</DialogTitle>
         </DialogHeader>
+        <nav className="dash-seg mt-3 shrink-0 max-w-full overflow-x-auto" aria-label="Steps">
+          {steps.map(([k, label], i) => {
+            const left = tried.includes(k) ? errorsOf(k).length : 0;
+            return (
+              <button key={k} type="button" aria-current={here === k ? "step" : undefined} className="whitespace-nowrap" onClick={() => goTo(k)}>
+                {tried.includes(k) && !left ? <Check className="mr-1 inline size-3.5 text-success" aria-label="Complete" /> : `${i + 1}. `}
+                {label}
+                {left > 0 && <span className="ml-1 text-destructive">{left} to fix</span>}
+              </button>
+            );
+          })}
+        </nav>
         {last && last.status !== "registered" && (
           <p className="mt-2 rounded-md bg-warning/10 px-3 py-2 text-sm">
             Last attempt ({last.clientCode}): {last.status === "unknown" ? "NSE's answer did not arrive — check the code on NSE first." : last.remark ?? "not registered"}
           </p>
         )}
-        <div className="mt-3 max-h-[70vh] space-y-5 overflow-y-auto pr-1 text-sm">
+        <div ref={body} className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1 text-sm">
+          {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2" role="alert">{error}</p>}
+          {shown.length > 0 && (
+            <ul className="space-y-1 rounded-md border border-warning/50 bg-warning/5 px-3 py-2" role="alert">
+              {shown.map((e) => (
+                <li key={e}>
+                  {onLast && uccStepOf(e) !== here ? (
+                    <button type="button" className="link text-left" onClick={() => setStep(steps.some(([s]) => s === uccStepOf(e)) ? uccStepOf(e) : "client")}>
+                      {e}
+                    </button>
+                  ) : (
+                    e
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {here === "client" && (
+          <>
           <Section title="Account">
             <Field label="Client code" required hint="Up to 10 letters or digits; the PAN by default">
               {(id, d) => <input id={id} aria-describedby={d} className="input-base w-full font-mono" value={f.clientCode} onChange={(e) => set({ clientCode: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) })} />}
@@ -358,7 +404,12 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
             </Section>
           )}
 
-          <Section title="Bank (pay-outs and redemptions)">
+          </>
+          )}
+
+          {here === "bank" && (
+          <>
+          <Section title="Bank for pay-outs">
             <Field label="Account number" required hint="Typed once; the CRM keeps only the last 4 digits">
               {(id, d) => <input id={id} aria-describedby={d} className="input-base w-full font-mono" value={f.bank.accountNo} autoComplete="off" onChange={(e) => set({ bank: { ...f.bank, accountNo: e.target.value.replace(/\s+/g, "") } })} />}
             </Field>
@@ -376,13 +427,13 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
           {!nri ? (
             <Section title="Address">
               <Field label="Line 1" required className="sm:col-span-2">
-                {(id) => <Text id={id} value={f.address.line1} onChange={(v) => set({ address: { ...f.address, line1: v.slice(0, 40) } })} upper />}
+                {(id) => <Text id={id} value={f.address.line1} onChange={(v) => set({ address: { ...f.address, line1: v.slice(0, 120) } })} upper />}
               </Field>
               <Field label="Line 2" optional>
-                {(id) => <Text id={id} value={f.address.line2} onChange={(v) => set({ address: { ...f.address, line2: v.slice(0, 40) } })} upper />}
+                {(id) => <Text id={id} value={f.address.line2} onChange={(v) => set({ address: { ...f.address, line2: v.slice(0, 120) } })} upper />}
               </Field>
               <Field label="Line 3" optional>
-                {(id) => <Text id={id} value={f.address.line3} onChange={(v) => set({ address: { ...f.address, line3: v.slice(0, 40) } })} upper />}
+                {(id) => <Text id={id} value={f.address.line3} onChange={(v) => set({ address: { ...f.address, line3: v.slice(0, 120) } })} upper />}
               </Field>
               <Field label="City" required>
                 {(id) => <Text id={id} value={f.address.city} onChange={(v) => set({ address: { ...f.address, city: v } })} upper />}
@@ -406,7 +457,7 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
                 <Field label="City" required>
                   {(id) => <Text id={id} value={f.foreign!.city} onChange={(v) => set({ foreign: { ...f.foreign!, city: v } })} upper />}
                 </Field>
-                <Field label="State / province" optional>
+                <Field label="State / province" required>
                   {(id) => <Text id={id} value={f.foreign!.state} onChange={(v) => set({ foreign: { ...f.foreign!, state: v } })} upper />}
                 </Field>
                 <Field label="Postal code" required>
@@ -419,7 +470,10 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
             )
           )}
 
-          {canNominate && (
+          </>
+          )}
+
+          {here === "nominee" && canNominate && (
             <Section
               title="Nomination"
               aside={
@@ -430,19 +484,30 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
                 ) : null
               }
             >
-              <Field label="Nomination" className="sm:col-span-2">
+              <Field label="Nomination" required className="sm:col-span-2">
                 {(id) => (
                   <select
                     id={id}
                     className="input-base w-full"
-                    value={f.nominationOpt ? "Y" : "N"}
-                    onChange={(e) => set({ nominationOpt: e.target.value === "Y", nominees: e.target.value === "Y" && !f.nominees.length ? [newNominee()] : f.nominees })}
+                    value={f.nominationAsk ? "" : f.nominationOpt ? "Y" : "N"}
+                    onChange={(e) => set({ nominationAsk: !e.target.value, nominationOpt: e.target.value === "Y", nominees: e.target.value === "Y" && !f.nominees.length ? [newNominee()] : f.nominees })}
                   >
+                    {f.nominationAsk && <option value="">Pick…</option>}
                     <option value="Y">The client nominates</option>
                     <option value="N">The client opts out of nomination</option>
                   </select>
                 )}
               </Field>
+              {f.nominationOpt && (
+                <Field label="How the client signs it" className="sm:col-span-2" hint={f.nominationAuth === "W" ? "Upload the signed form after registering" : undefined}>
+                  {(id, d) => (
+                    <select id={id} aria-describedby={d} className="input-base w-full" value={f.nominationAuth} onChange={(e) => set({ nominationAuth: e.target.value as "O" | "W" })}>
+                      <option value="O">OTP on NSE&apos;s link</option>
+                      <option value="W">Signature on paper</option>
+                    </select>
+                  )}
+                </Field>
+              )}
               {f.nominationOpt &&
                 f.nominees.map((n, i) => (
                   <div key={i} className="grid grid-cols-1 gap-3 rounded-md bg-secondary/50 p-3 sm:col-span-2 sm:grid-cols-2">
@@ -470,10 +535,10 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
                     <Field label={n.idType === "2" ? "Aadhaar — last 4 digits" : "Number"} required>
                       {(id) => <Text id={id} value={n.idNumber} onChange={(v) => setNominee(i, { ...n, idNumber: v })} upper mono />}
                     </Field>
-                    <Field label="Mobile" optional>
+                    <Field label="Mobile" hint="Mobile or email is needed">
                       {(id) => <Text id={id} value={n.mobile} onChange={(v) => setNominee(i, { ...n, mobile: v.replace(/\D/g, "").slice(-10) })} mono inputMode="tel" />}
                     </Field>
-                    <Field label="Email" optional>
+                    <Field label="Email">
                       {(id) => <Text id={id} value={n.email} onChange={(v) => setNominee(i, { ...n, email: v })} inputMode="email" />}
                     </Field>
                     <label className="flex items-center gap-2">
@@ -512,7 +577,7 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
             </Section>
           )}
 
-          {kind !== "entity" ? (
+          {here === "fatca" && (kind !== "entity" ? (
             <Section title="FATCA declaration">
               <label className="flex items-center gap-2 sm:col-span-2">
                 <input type="checkbox" checked={f.fatca.file} onChange={(e) => set({ fatca: { ...f.fatca, file: e.target.checked } })} />
@@ -546,16 +611,48 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
             </Section>
           ) : (
             <p className="rounded-md bg-secondary/60 px-3 py-2 text-muted-foreground">An entity&apos;s FATCA needs its owners and classification — file it on NSE after registering.</p>
+          ))}
+
+          {here === "fatca" && (
+            <Section title="What goes to NSE">
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-md bg-secondary/60 p-3 sm:col-span-2 sm:grid-cols-2">
+                {(
+                  [
+                    ["Client code", f.clientCode],
+                    ["Name", [f.primary.firstName, f.primary.middleName, f.primary.lastName].filter(Boolean).join(" ")],
+                    ["PAN", f.primary.pan],
+                    ["Link goes to", [f.guardian?.mobile || f.primary.mobile, f.guardian?.email || f.primary.email].filter(Boolean).join(" · ")],
+                    ["Bank", [f.bank.ifsc, f.bank.accountNo ? `••${f.bank.accountNo.slice(-4)}` : ""].filter(Boolean).join(" · ")],
+                    ...(canNominate ? [["Nomination", f.nominationAsk ? "—" : f.nominationOpt ? f.nominees.map((n) => `${n.name} ${n.sharePct}%`).join(", ") : "Opted out"]] : []),
+                  ] as Array<[string, string]>
+                ).map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-xs text-muted-foreground">{k}</dt>
+                    <dd className="break-words">{v || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
           )}
         </div>
-        <DialogFooter className="items-center">
-          {errors.length > 0 && <span className="mr-auto text-xs text-muted-foreground">{errors.length === 1 ? errors[0] : `${errors.length} things to fix — first: ${errors[0]}`}</span>}
-          <Button variant="ghost" onClick={onClose}>
+        <DialogFooter>
+          <Button variant="ghost" className="sm:mr-auto" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={saving} disabled={errors.length > 0} onClick={submit}>
-            Register on NSE
-          </Button>
+          {at > 0 && (
+            <Button disabled={saving} onClick={() => goTo(steps[at - 1][0])}>
+              Back
+            </Button>
+          )}
+          {onLast ? (
+            <Button variant="primary" loading={saving} onClick={submit}>
+              Register on NSE
+            </Button>
+          ) : (
+            <Button variant="primary" onClick={next}>
+              Next
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

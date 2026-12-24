@@ -413,7 +413,7 @@ function Item({ label, value }: { label: string; value: string }) {
 function Invoices({ rows, canDownload }: { rows: BillingInvoiceRow[]; canDownload: boolean }) {
   return (
     <Card>
-      <CardHeader title="Tax invoices" subtitle="One GST tax invoice for every payment, emailed to the owner." icon={<FileText className="size-4" />} />
+      <CardHeader title="Tax invoices" subtitle="One GST tax invoice for every payment. Download them here." icon={<FileText className="size-4" />} />
       <CardBody>
         {rows.length === 0 ? (
           <InlineEmpty message="No invoices yet." />

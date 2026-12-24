@@ -445,8 +445,9 @@ columns only) added the pieces below. Shared words and links live in
 - **GSTIN → state**: `stateFromGstin` fills the state; `gstinStateMismatch`
   is the ONE rule for the field error and the sign-up API's refusal (on
   `state`). Both in `lib/legal/gst.ts`.
-- **Follow-up** (`lib/onboarding/quote-followup.ts`, the hourly billing tick):
-  a quote ≥ 24 h and < 7 days old, never converted, whose email is not a
+- **Follow-up — OFF since 2026-12-24** (the owner's request; do not
+  reschedule it). `lib/onboarding/quote-followup.ts` is kept but nothing calls
+  `runQuoteFollowups`. It was built so that: a quote ≥ 24 h and < 7 days old, never converted, whose email is not a
   sign-in, gets ONE email (packages, resume link, WhatsApp, "you asked for a
   price" footer). One per person — the newest quote; `followup_sent_at` is
   stamped in the send's transaction, so a failed send retries and a sent one
@@ -472,10 +473,11 @@ columns only) added the pieces below. Shared words and links live in
 - **"Get set up"** (`SetupChecklist`): four core steps with a progress bar;
   positions and the operations manual under a collapsed "Later". Same data
   checks; it disappears when all six are done.
-- **Stalled firms** (`lib/onboarding/stalled.ts`, daily 04:40 UTC): first
-  tax invoice ≥ 3 days old and no clients → one email to the owner,
-  `tenants.onboarding_nudged_at` stamped with the send. Aina Admin → Pricing →
-  Stalled onboarding lists them (owner email / mobile, nudge date).
+- **Stalled firms** (`lib/onboarding/stalled.ts`): first tax invoice ≥ 3 days
+  old and no clients. Aina Admin → Pricing → Stalled onboarding lists them
+  (owner email / mobile) for a call. The automatic "Need a hand importing your
+  clients?" email is OFF since 2026-12-24 (the owner's request); nothing calls
+  `runStalledNudges`.
 - Every new email path logs and returns when SMTP is missing — never a 500,
   never a stamp for an email that did not go.
 
@@ -841,15 +843,40 @@ Settings → Integrations → NSE MF Invest (`NseMfCard`): Login User ID, member
 code, API secret, license key, UAT / live, then whitelist our egress IP with
 NSE and tick "Orders". The same keys serve the KYC check
 (`lib/kyc/credentials.ts`, `getNseOrderSettings` is null unless connected AND
-orders on). Protocol: NSE's v1.9.6 PDF. Code: `lib/nse/payloads.ts` (pure,
+orders on). Protocol: NSE's v1.9.8 PDF (see "The v1.9.8 pass" below). Code: `lib/nse/payloads.ts` (pure,
 tested in `tests/nse-payloads.test.ts`), `lib/nse/service.ts` (every NSE call),
 tables `nse_schemes` / `nse_mandates` / `nse_orders` (migration 0354), the
 client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
 (sidebar Business → NSE Orders, `nse.transact`).
 
+- **The v1.9.8 pass** (2026-12-24, migration 0403). Pure rules live apart from
+  the calls, so the staff screens, the client login and the server agree:
+  - `lib/nse/sip-rules.ts` — NSE's SIP scheme master (`nse_schemes.sip_rules`:
+    days, minimum, multiple, instalments, pause). A SIP the scheme does not
+    allow is stopped before it is sent, and `earliestSipStart` gives the first
+    date NSE takes for that mandate. No rules on file never blocks.
+  - `lib/nse/journey.ts` — `orderJourney`: one order → its steps, one plain
+    status, who it waits on (firm / client / NSE) and the ONE next action. Every
+    screen's button comes from it; never decide a next step from `status` in a
+    component. It reads `nse_orders.lifecycle` (ORDER_LIFECYCLE: each holder's
+    authorisation, payment, refund; no account number is kept).
+  - `lib/nse/readiness-core.ts` + table `nse_client_status` — why a client
+    cannot transact yet (authorisation, KYC, FATCA, bank), from
+    CLIENT_DETAIL_REPORT.
+  - KYC is read through CLIENT_KYC_REPORT (utility/KYC_CHECK is gone in v1.9.8).
+    It answers only for clients under the firm's member code: a PAN it has no
+    row for is "not found", never a KYC status.
+  - `placeOrder` refuses the same order for a client twice within 3 minutes
+    (double click, resend after a dropped connection), under an advisory lock.
+- **Screens**: `NseRows` (order and mandate rows), `NseDialogs` (UCC, mandate,
+  payment) and `NseOrderDialog` are shared by the client page and
+  `/dashboard/nse-orders`. A dialog that sends something to NSE stays busy until
+  it closes; clearing `saving` before the reload lets a second click send twice.
 - **The client's NSE UCC is `investors.nse_ucc_code`**, linked by finding it
   on NSE's client master by PAN (the PAN must match). `nse_can_code` is the MFU
   CAN — a different thing.
+- **An opt-out of nomination is never assumed.** With no nominee and no recorded
+  opt-out the registration form asks (`nominationAsk`), and the API refuses it unanswered.
 - **Registering a new client on NSE** ("Register on NSE", `UccRegisterDialog`,
   `lib/nse/ucc.ts`, table `nse_ucc_registrations`, migration 0356): the form
   opens filled from the client master and every coded field is a dropdown.
@@ -925,7 +952,8 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   schemes ("Add another scheme"); each is placed as its own NSE order, then
   ONE "How will the client pay?" covers them all (`payForOrders`, one
   purchase_payment with every order id — max 50, same client code, purchases
-  only, a mandate's limit ≥ the total; `validateBasket`). Every row gets the
+  only, a mandate's limit ≥ the LARGEST order, since each order is its own
+  debit; `validateBasket`). Every row gets the
   same payment link and token, and `basket_ref` = NSE's basket id. Pay on any
   unpaid order offers the client's other unpaid purchases as "Also pay".
 - **SIP changes** (`lib/nse/sip-changes.ts`, actions on a running SIP):
@@ -944,11 +972,12 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   re-read at most every 3 hours, purchases / redemptions for 45 days.
   `sipLooksBehind`: nothing reported paid a week past the expected
   instalment — shown in amber, a fact about NSE's record, not a verdict.
-  NSE Orders has a "SIP instalments" view, behind first.
+  NSE Orders' "Running plans" tab lists these, behind first.
 - **Signed forms** (`lib/nse/uploads.ts`, client card → Forms): a physical
   mandate's scan, the account opening form, a cancelled cheque (the bank is
   picked from the client's NSE record and re-read on the server) and a
-  non-individual's FATCA form, JPG / PNG / PDF up to 5 MB. The file goes to
+  non-individual's FATCA form. Types and sizes per form are NSE's
+  (`upload-rules.ts`: mandate 5 MB, FATCA 3, account form and cheque 2). The file goes to
   NSE and is NOT kept; `nse_documents` records what was sent (mandate id,
   masked account, PAN last 4) and NSE's answer.
 - **An NSE call never runs inside a DB transaction.** The row is written
@@ -1691,7 +1720,34 @@ the DPDP Act allow a distributor to show.
   status equals `computeGoal()`'s (tested). The what-if's only action is a
   service REQUEST to the RM ("Ask … to set this up"); nothing changes a SIP
   from the client login. SVG ink is hex from `components/client-portal/gps/look.ts`.
-- **Reports** reuse the staff renderers: valuation
+- **The portfolio pages** (2026-12-24, from a review of another platform's
+  investor login): arithmetic in `portfolio-core.ts` (pure, tested over the
+  CRM's own valuation), market data in `portfolio.ts`, cards in
+  `components/client-portal/PortfolioParts.tsx`.
+  - **1-day change** needs the NAV before the latest: `upsertNavs` keeps it in
+    `scheme_nav.prev_nav` (migration 0402). Blank unless 90% of the money has
+    both NAVs; says "in 1 day", never "today" (NAVs come out at night).
+  - **The 12-month chart** values each month's own units at that month's last
+    NAV (`scheme_nav_monthly`, platform-shared, filled from AMFI's NAV history
+    by the `nav-month-ends` job, 09:30). Only a holding whose history is
+    complete has a past; the rest is left out and counted under the chart, and
+    past half the money there is no chart.
+  - **Tags**: a fund's running SIP (matched by scheme name and folio, and by
+    neither when two could fit) and its goals. "No goal linked" only to a
+    client who has a goal.
+  - **Whole family** (`/client?who=family`): for the head, over
+    `session.members` only, so an adult who has not shared is never read.
+  - A fund held under a year shows its gain "so far", never a yearly rate.
+  - **Invested, gain and XIRR** (`portfolioTotals`) cover the funds whose whole
+    history is on record; one line under the tiles says how many. With every
+    history complete they equal the CRM's own figures (tested).
+- **Reports** also has a table-report renderer of its own (`report-pdf.ts`,
+  `serveTableReport`): SIP / STP / SWP, dividends, tax-saving (ELSS) and the
+  portfolio on a past date. Each is offered only to a client who has something
+  in it. STP and SWP have no register, only instalments, so they say when they
+  last ran, never that they are running. The past-date NAVs come over the
+  network, between two transactions.
+- The other **reports** reuse the staff renderers: valuation
   (`renderValuationStatementPdf`), capital gains by FY
   (`renderTaxPackagePdf`), goal (`renderGoalPdf`), and the transaction
   statement page (`loadAccountStatement`). Every download is audited
@@ -3389,8 +3445,10 @@ parallel system. Migrations 0265 (billing), 0266 (onboarding + legal), 0267
   cycle end, or the owner re-authorises).
 - **Tax invoices** (`lib/billing/invoice*.ts`): one immutable row per payment,
   `AINA/<FY>/<seq>` gap-free under the counter's row lock, CGST + SGST in
-  Gujarat else IGST, PDF emailed through the platform mail and retried hourly.
-  The billing receipt page IS the tax invoice. Supplier details in
+  Gujarat else IGST. **Not emailed** since 2026-12-24 (the owner's request):
+  nothing calls `deliverInvoiceEmail` / `retryInvoiceEmails`, and unsent rows
+  stay `pending` (switching it back on would send that backlog). The billing
+  receipt page IS the tax invoice. Supplier details in
   `lib/legal/company.ts` (GST REG-06); the LLPIN is still to be supplied.
 - **Onboarding**: a firm that bought online (`tenants.onboarding_required`) is
   sent to `/onboarding/setup` until it finishes — firm details, logo, Terms,

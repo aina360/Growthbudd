@@ -34,6 +34,7 @@ export default async function NewClientOrder({ searchParams }: { searchParams: P
             risk={d.risk}
             firmName={d.firmName}
             maxAmount={d.settings.maxAmount}
+            physical={d.physical}
             today={indiaTodayIso()}
           />
         </CardBody>

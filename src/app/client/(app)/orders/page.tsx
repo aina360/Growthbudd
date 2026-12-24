@@ -3,13 +3,16 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { buttonClass } from "@/components/ui/button-class";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { forViewed } from "@/lib/client-portal/context";
 import { mayEditFor } from "@/lib/client-portal/core";
 import { loadClientNse, type ClientNseOrder } from "@/lib/client-portal/nse";
 import { CLIENT_NSE_KIND_LABEL, type ClientNseKind } from "@/lib/client-portal/nse-core";
 import { PageTitle } from "@/components/client-portal/bits";
 import { OrderAction } from "@/components/client-portal/ClientNseOrders";
+import { JourneyBar } from "@/components/nse/nse-ui";
+
+const rupees = (v: number) => `₹${v.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +21,14 @@ const KIND: Record<string, string> = { purchase: "Invest", redemption: "Withdraw
 function what(o: ClientNseOrder): string {
   if (o.allUnits) return "All units";
   if (o.units) return `${o.units.toLocaleString("en-IN")} units`;
-  return o.amount != null ? `${formatMoney(o.amount)}${o.kind === "xsip" ? " a month" : ""}` : "—";
+  return o.amount != null ? `${rupees(o.amount)}${o.kind === "xsip" ? " a month" : ""}` : "—";
 }
 
 function after(o: ClientNseOrder): string | null {
   if (o.kind === "xsip" && o.view.tone === "success")
     return [o.nextDueDate ? `Next ${formatDate(o.nextDueDate)}` : null, o.instalmentsPaid != null ? `${o.instalmentsPaid} paid` : null].filter(Boolean).join(" · ") || null;
   if (o.kind === "purchase" && o.allottedUnits) return `${o.allottedUnits.toLocaleString("en-IN", { maximumFractionDigits: 3 })} units allotted`;
-  if (o.kind === "redemption" && o.payoutOn) return `${o.payoutAmount ? formatMoney(o.payoutAmount) : "Money"} paid to your bank on ${formatDate(o.payoutOn)}`;
+  if (o.kind === "redemption" && o.payoutOn) return `${o.payoutAmount ? rupees(o.payoutAmount) : "Money"} paid to your bank on ${formatDate(o.payoutOn)}`;
   return null;
 }
 
@@ -66,6 +69,7 @@ export default async function ClientOrders() {
                   <div className="min-w-0">
                     <div className="font-medium">{KIND[o.kind] ?? o.kind} · {o.schemeName}</div>
                     <div className="text-2xs text-muted-foreground">{[what(o), o.view.label].join(" · ")}</div>
+                    {o.steps.length > 0 && <div className="mt-2"><JourneyBar steps={o.steps} /></div>}
                   </div>
                   {d.mayAct && <OrderAction orderId={o.id} action={o.view.action!} amount={o.amount ?? 0} mandates={d.mandates} />}
                 </li>
@@ -83,12 +87,13 @@ export default async function ClientOrders() {
           ) : (
             <ul className="divide-y">
               {rest.map((o) => (
-                <li key={o.id} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                <li key={o.id} className="flex items-start justify-between gap-3 px-5 py-3 text-sm">
                   <div className="min-w-0">
-                    <div className="truncate font-medium">{KIND[o.kind] ?? o.kind} · {o.schemeName}</div>
+                    <div className="font-medium">{KIND[o.kind] ?? o.kind} · {o.schemeName}</div>
                     <div className="text-2xs text-muted-foreground">
                       {[what(o), o.placedAt ? formatDate(o.placedAt) : null, o.byClient ? "placed by you" : null, after(o)].filter(Boolean).join(" · ")}
                     </div>
+                    {o.steps.length > 0 && <div className="mt-2"><JourneyBar steps={o.steps} /></div>}
                   </div>
                   <Badge tone={o.view.tone}>{o.view.label}</Badge>
                 </li>

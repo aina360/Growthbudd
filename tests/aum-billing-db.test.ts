@@ -227,7 +227,7 @@ describe.skipIf(!TEST_DB)("buying online, renewing, grace and late payment", () 
     expect(s.status).toBe("pending");
   });
 
-  it("activates once, issues one invoice and one email — however often it is repeated", async () => {
+  it("activates once and issues one invoice, not emailed — however often it is repeated", async () => {
     const { POST } = await import("@/app/api/billing/verify/route");
     const pay = `pay_first_${randomUUID().slice(0, 8)}`;
     const body = { razorpay_payment_id: pay, razorpay_subscription_id: currentSub, razorpay_signature: sign(pay, currentSub) };
@@ -251,15 +251,14 @@ describe.skipIf(!TEST_DB)("buying online, renewing, grace and late payment", () 
 
     const inv = await q(sql`SELECT invoice_no, kind, total_paise, taxable_paise, igst_paise, cgst_paise, place_of_supply, email_status, lines FROM billing_invoices WHERE tenant_id = ${session.tenantId}::uuid`);
     expect(inv).toHaveLength(1);
-    expect(inv[0]).toMatchObject({ kind: "first", total_paise: 18_585_000, taxable_paise: 15_750_000, igst_paise: 2_835_000, cgst_paise: 0, email_status: "sent" });
+    expect(inv[0]).toMatchObject({ kind: "first", total_paise: 18_585_000, taxable_paise: 15_750_000, igst_paise: 2_835_000, cgst_paise: 0, email_status: "pending" });
     const lines = inv[0].lines as Array<{ key: string; description: string }>;
     expect(lines.map((l) => l.key)).toEqual(["maintenance", "users"]);
     expect(lines[0].description).toMatch(/^CRM subscription — 6-month commitment/);
     expect(inv[0].invoice_no).toMatch(/^AINA\/\d{4}-\d{2}\/\d{6}$/);
     expect(inv[0].place_of_supply).toMatch(/Maharashtra/);
     const sent = mails.filter((m) => m.subject.includes(inv[0].invoice_no));
-    expect(sent).toHaveLength(1);
-    expect(sent[0].attachments).toHaveLength(1);
+    expect(sent).toHaveLength(0); // invoice emails are off (2026-12-24)
 
     // Seats bought are the user limit.
     const { loadTenantLicense } = await import("@/lib/auth/license");
