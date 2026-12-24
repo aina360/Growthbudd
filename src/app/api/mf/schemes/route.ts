@@ -22,6 +22,7 @@ import { indiaToday, type NfoInfo } from "@/lib/mf/nfo-core";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { latestNavDateSql, latestNavSql } from "@/lib/finance/latest-nav";
 import { requireSession } from "@/lib/auth/session";
 import { deriveSchemeRisk, storedSchemeRisk } from "@/lib/mf/scheme-risk";
 import { schemePlan } from "@/lib/mf/scheme-plan";
@@ -97,7 +98,7 @@ export async function GET(req: NextRequest) {
         const r = await tx.execute(sql`
           SELECT sn.scheme_code AS code, sn.scheme_name AS name,
                  COALESCE(m.fund_house, sn.amc_name) AS amc, m.scheme_category AS category,
-                 COALESCE(m.nav, sn.nav)::numeric AS nav, COALESCE(m.nav_date, sn.nav_date) AS nav_date
+                 ${latestNavSql}::numeric AS nav, ${latestNavDateSql} AS nav_date
             FROM scheme_nav sn
             LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
            WHERE ${match}${regularOnly ? sql` AND sn.scheme_name !~* ${DIRECT_IN_NAME}` : sql``}
@@ -121,7 +122,7 @@ export async function GET(req: NextRequest) {
         SELECT s.scheme_code AS code, s.scheme_name AS name,
                COALESCE(a.name, s.amc_code) AS amc,
                COALESCE(s.category, m.scheme_category) AS category,
-               COALESCE(m.nav, sn.nav)::numeric AS nav, COALESCE(m.nav_date, sn.nav_date) AS nav_date,
+               ${latestNavSql}::numeric AS nav, ${latestNavDateSql} AS nav_date,
                s.plan, s.risk_category,
                s.evaluation->>'verdict' AS verdict, s.is_shortlisted AS shortlisted
           FROM scheme_master s

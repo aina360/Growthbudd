@@ -2363,6 +2363,12 @@ renames a "Growth" row to "IDCW" when it has a reinvestment ISIN AND a namesake 
 0398 renamed the rows already in `scheme_nav` and every firm's Scheme Master. Names already written on tasks, entries or
 folios are not rewritten.
 
+## Which NAV a scheme search shows (2026-12-24)
+
+A NAV is held twice: `scheme_nav` (AMFI, daily) and `mf_schemes.nav` (mfapi, re-read in batches, weeks behind).
+Read it through `latestNavSql` / `latestNavDateSql` (`lib/finance/latest-nav.ts`: the later date wins, AMFI on a tie),
+never `COALESCE(m.nav, sn.nav)` — the pickers showed two-month-old prices that way.
+
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
 Akshar Invest. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0385). AMFI keeps SIF (Specialised Investment Fund) NAVs in

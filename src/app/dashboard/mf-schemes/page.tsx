@@ -2,6 +2,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { sql } from "drizzle-orm";
 import { BookOpen } from "lucide-react";
 import { withTenant } from "@/db/client";
+import { latestNavDateSql, latestNavSql } from "@/lib/finance/latest-nav";
 import { requireSession } from "@/lib/auth/session";
 import { MfSchemeSearch } from "./MfSchemeSearch";
 import { formatDate } from "@/lib/format";
@@ -44,8 +45,8 @@ export default async function MfSchemeCatalogPage({
         SELECT sn.scheme_code AS code, sn.scheme_name AS name,
                COALESCE(m.fund_house, sn.amc_name) AS amc,
                m.scheme_category AS category,
-               COALESCE(m.nav, sn.nav)::numeric AS nav,
-               COALESCE(m.nav_date, sn.nav_date) AS nav_date
+               ${latestNavSql}::numeric AS nav,
+               ${latestNavDateSql} AS nav_date
         FROM scheme_nav sn
         LEFT JOIN mf_schemes m ON m.scheme_code = sn.scheme_code
         WHERE (sn.scheme_name ILIKE ${pat} OR sn.amc_name ILIKE ${pat}) AND ${keep}
