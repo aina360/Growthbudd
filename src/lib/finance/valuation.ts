@@ -32,6 +32,16 @@ export type SchemeHolding = {
   realisedGain: number | null; dividend: number | null; hasTxns: boolean;
   historyCoverage: "ledger" | "snapshot_only" | "incomplete";
   snapshotDate: string | null;
+  /** The AMFI scheme the price came from; schemeCode may be the registrar's own code. */
+  amfiCode: string | null;
+  /** Every dated movement, oldest first. Only when asked for (ValuationOptions.moves). */
+  moves?: HoldingMove[];
+};
+/** One ledger row of a holding: units and amount are + when bought, - when sold or paid out. */
+export type HoldingMove = { date: string; type: string; units: number; amount: number };
+export type ValuationOptions = {
+  /** Keep each holding's movements, to value it on an earlier date. */
+  moves?: boolean;
 };
 export type InvestorValuation = {
   currentValue: number;
@@ -324,13 +334,13 @@ export async function priceByName(tx: Tx, transactions: ValuationTransaction[], 
     if (h) { r.latest_nav = h.nav; r.latest_nav_date = h.navDate; r.amfi_code = h.code; }
   }
 }
-export async function valueInvestor(tx: Tx, investorId: string): Promise<InvestorValuation> {
+export async function valueInvestor(tx: Tx, investorId: string, options: ValuationOptions = {}): Promise<InvestorValuation> {
   const rows = await loadValuationRows(tx, [investorId]);
-  return computeInvestorValuation(rows.transactions, rows.snapshots);
+  return computeInvestorValuation(rows.transactions, rows.snapshots, new Date(), options);
 }
 
 /** Pure accounting engine; rows from the loader are in stable chronological order. */
-export function computeInvestorValuation(rows: ValuationTransaction[], snapshots: ValuationSnapshot[], now = new Date()): InvestorValuation {
+export function computeInvestorValuation(rows: ValuationTransaction[], snapshots: ValuationSnapshot[], now = new Date(), options: ValuationOptions = {}): InvestorValuation {
   type Ledger = { holding: SchemeHolding; flows: CashFlow[]; rows: ValuationTransaction[];
     bought: number; net: number; cost: number; costUnits: number; missing: number; sip: boolean; lump: boolean };
   const positions = new Map<string, Ledger>();
@@ -420,7 +430,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     folioNumber: r.folio_number ?? null, folioNumbers: r.folio_number ? [r.folio_number] : [], folioId: r.folio_id ?? null,
     netUnits: 0, investedNet: null, investedEstimate: null, latestNav: null, navDate: null, currentValue: null,
     gain: null, xirr: null, cashFlows: null, kind: null, priced: false, startDate: null, avgDays: null,
-    realisedGain: null, dividend: null, hasTxns: false, historyCoverage: "snapshot_only", snapshotDate: null,
+    realisedGain: null, dividend: null, hasTxns: false, historyCoverage: "snapshot_only", snapshotDate: null, amfiCode: null,
   });
   for (const r of rows) {
     const key = canonFor(r);
@@ -438,6 +448,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     const date = dateOnly(r.order_date);
     if (date && amount > 0) p.flows.push({ date: new Date(date), amount: buy ? -amount : amount });
     p.net += buy ? amount : -amount;
+    if (options.moves && date) (h.moves ??= []).push({ date, type: r.type ?? "", units: dividend ? 0 : buy ? units : -units, amount: buy ? amount : -amount });
     if (dividend) h.dividend = (h.dividend ?? 0) + amount;
     else if (buy) {
       p.bought += amount; p.cost += amount; p.costUnits += units; h.netUnits += units;
@@ -451,7 +462,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
       p.missing += units - matched;
       if (units - matched > DUST) h.historyCoverage = "incomplete";
     }
-    if (positive(r.latest_nav) != null) { h.latestNav = positive(r.latest_nav); h.navDate = dateOnly(r.latest_nav_date); }
+    if (positive(r.latest_nav) != null) { h.latestNav = positive(r.latest_nav); h.navDate = dateOnly(r.latest_nav_date); h.amfiCode = r.amfi_code ?? h.amfiCode; }
     h.kind = p.sip && p.lump ? "mixed" : p.sip ? "sip" : p.lump ? "lumpsum" : null;
   }
   // Sum ARN legs within their own folio and scheme. Another folio never suppresses them.
@@ -524,6 +535,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     s.units += units; s.value += value ?? 0; s.hasValue &&= value != null;
     s.holding.latestNav = nav;
     s.navFromMaster = positive(r.latest_nav) != null;
+    s.holding.amfiCode = r.amfi_code ?? null;
     s.holding.navDate = s.navFromMaster ? dateOnly(r.latest_nav_date) : dateOnly(sc.navDate ?? sc.asOf);
     s.holding.snapshotDate = dateOnly(r.snapshot_date ?? sc.snapshotDate);
   }
@@ -573,7 +585,7 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     }
     const snapshotWins = !!s && (!p || Math.abs(h.netUnits - snapshotUnits) > DUST);
     const ledgerUnits = h.netUnits;
-    if (s) h.snapshotDate = s.holding.snapshotDate;
+    if (s) { h.snapshotDate = s.holding.snapshotDate; h.amfiCode = s.holding.amfiCode ?? h.amfiCode; }
     // The statement says 0 units for a holding the history still shows open:
     // its redemptions never reached the feed. It is closed, cost unknown.
     const statementZero = !s && !!p && h.netUnits > DUST
@@ -646,15 +658,25 @@ export function computeInvestorValuation(rows: ValuationTransaction[], snapshots
     xirrPartial: complete || flows.length === 0 ? null : xirr([...flows, ...(knownValue > 0 ? [{ date: now, amount: knownValue }] : [])]),
     asOf: latest, holdings: holdings.sort((a, b) => (b.currentValue ?? 0) - (a.currentValue ?? 0)), unpricedSchemes, dataQuality: quality };
 }
-const valuationCache = new Map<string, { at: number; data: InvestorValuation }>();
+type ValuationCache = Map<string, { at: number; data: InvestorValuation }>;
+const valuationCache: ValuationCache = new Map();
+/** The same valuations with every holding's movements: bigger, so fewer are kept. */
+const movesCache: ValuationCache = new Map();
 const VALUATION_TTL = Number(process.env.VALUATION_CACHE_TTL_MS ?? 600_000);
-export function invalidateInvestorValuation(investorId: string) { valuationCache.delete(investorId); }
-export async function valueInvestorCached(tx: Tx, investorId: string, now = Date.now()): Promise<InvestorValuation> {
-  if (VALUATION_TTL <= 0) return valueInvestor(tx, investorId);
-  const hit = valuationCache.get(investorId);
+export function invalidateInvestorValuation(investorId: string) { valuationCache.delete(investorId); movesCache.delete(investorId); }
+async function valueCached(cache: ValuationCache, max: number, tx: Tx, investorId: string, now: number, options: ValuationOptions): Promise<InvestorValuation> {
+  if (VALUATION_TTL <= 0) return valueInvestor(tx, investorId, options);
+  const hit = cache.get(investorId);
   if (hit && now - hit.at < VALUATION_TTL) return hit.data;
-  const data = await valueInvestor(tx, investorId);
-  valuationCache.set(investorId, { at: now, data });
-  if (valuationCache.size > 5000) { const oldest = valuationCache.keys().next().value; if (oldest) valuationCache.delete(oldest); }
+  const data = await valueInvestor(tx, investorId, options);
+  cache.set(investorId, { at: now, data });
+  if (cache.size > max) { const oldest = cache.keys().next().value; if (oldest) cache.delete(oldest); }
   return data;
+}
+export function valueInvestorCached(tx: Tx, investorId: string, now = Date.now()): Promise<InvestorValuation> {
+  return valueCached(valuationCache, 5000, tx, investorId, now, {});
+}
+/** For the client login, which also draws the past: value on an earlier date, tax-saving purchases. */
+export function valueInvestorWithMoves(tx: Tx, investorId: string, now = Date.now()): Promise<InvestorValuation> {
+  return valueCached(movesCache, 500, tx, investorId, now, { moves: true });
 }

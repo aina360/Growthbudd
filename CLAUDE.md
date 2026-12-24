@@ -1691,7 +1691,34 @@ the DPDP Act allow a distributor to show.
   status equals `computeGoal()`'s (tested). The what-if's only action is a
   service REQUEST to the RM ("Ask … to set this up"); nothing changes a SIP
   from the client login. SVG ink is hex from `components/client-portal/gps/look.ts`.
-- **Reports** reuse the staff renderers: valuation
+- **The portfolio pages** (2026-12-24, from a review of another platform's
+  investor login): arithmetic in `portfolio-core.ts` (pure, tested over the
+  CRM's own valuation), market data in `portfolio.ts`, cards in
+  `components/client-portal/PortfolioParts.tsx`.
+  - **1-day change** needs the NAV before the latest: `upsertNavs` keeps it in
+    `scheme_nav.prev_nav` (migration 0402). Blank unless 90% of the money has
+    both NAVs; says "in 1 day", never "today" (NAVs come out at night).
+  - **The 12-month chart** values each month's own units at that month's last
+    NAV (`scheme_nav_monthly`, platform-shared, filled from AMFI's NAV history
+    by the `nav-month-ends` job, 09:30). Only a holding whose history is
+    complete has a past; the rest is left out and counted under the chart, and
+    past half the money there is no chart.
+  - **Tags**: a fund's running SIP (matched by scheme name and folio, and by
+    neither when two could fit) and its goals. "No goal linked" only to a
+    client who has a goal.
+  - **Whole family** (`/client?who=family`): for the head, over
+    `session.members` only, so an adult who has not shared is never read.
+  - A fund held under a year shows its gain "so far", never a yearly rate.
+  - **Invested, gain and XIRR** (`portfolioTotals`) cover the funds whose whole
+    history is on record; one line under the tiles says how many. With every
+    history complete they equal the CRM's own figures (tested).
+- **Reports** also has a table-report renderer of its own (`report-pdf.ts`,
+  `serveTableReport`): SIP / STP / SWP, dividends, tax-saving (ELSS) and the
+  portfolio on a past date. Each is offered only to a client who has something
+  in it. STP and SWP have no register, only instalments, so they say when they
+  last ran, never that they are running. The past-date NAVs come over the
+  network, between two transactions.
+- The other **reports** reuse the staff renderers: valuation
   (`renderValuationStatementPdf`), capital gains by FY
   (`renderTaxPackagePdf`), goal (`renderGoalPdf`), and the transaction
   statement page (`loadAccountStatement`). Every download is audited

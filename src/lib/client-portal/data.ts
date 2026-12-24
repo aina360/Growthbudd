@@ -9,7 +9,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { firstOf, rowsOf, type Num, type When } from "./rows";
-import { valueInvestorCached } from "@/lib/finance/valuation";
+import { valueInvestorWithMoves } from "@/lib/finance/valuation";
 import { monthlySipAmount } from "@/lib/metrics/sip";
 import { canNominate } from "@/lib/investors/client-types";
 import { isKycDone } from "@/lib/kyc/status";
@@ -65,7 +65,8 @@ export function maskPan(pan: string | null): string | null {
   return `${pan.slice(0, 2)}${"X".repeat(Math.max(0, pan.length - 5))}${pan.slice(-3)}`;
 }
 
-export const loadValuation = (tx: Tx, investorId: string) => valueInvestorCached(tx, investorId);
+/** The CRM's valuation, with the dated movements the year's chart and the past-date statement are drawn from. */
+export const loadValuation = (tx: Tx, investorId: string) => valueInvestorWithMoves(tx, investorId);
 
 export type ClientSip = {
   id: string; schemeName: string; folioNumber: string | null; amount: number; monthly: number;

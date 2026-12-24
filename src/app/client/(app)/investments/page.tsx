@@ -5,27 +5,50 @@ import { InlineEmpty } from "@/components/common/EmptyState";
 import { formatDate, humanise } from "@/lib/format";
 import { forViewed } from "@/lib/client-portal/context";
 import { asOnLabel } from "@/lib/client-portal/core";
+import type { SchemeHolding } from "@/lib/finance/valuation";
 import { loadFds, loadPolicies, loadSips, loadValuation } from "@/lib/client-portal/data";
+import { allocation, fundReturn, fundTags, isOpen } from "@/lib/client-portal/portfolio-core";
+import { istToday } from "@/lib/finance/month-end-dates";
+import { loadNavFacts } from "@/lib/client-portal/portfolio";
+import { loadGoalGps } from "@/lib/client-portal/goal-gps-data";
 import { PageTitle, money, pct } from "@/components/client-portal/bits";
+import { FundChips, ShareCard } from "@/components/client-portal/PortfolioParts";
 
 export const dynamic = "force-dynamic";
 
 const units = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 export default async function ClientInvestments() {
-  const { v, sips, policies, fds } = await forViewed(async (tx, id) => {
+  const { v, sips, policies, fds, goals, facts } = await forViewed(async (tx, id) => {
     const v = await loadValuation(tx, id);
     const sips = await loadSips(tx, id);
     const policies = await loadPolicies(tx, id);
     const fds = await loadFds(tx, id);
-    return { v, sips, policies, fds };
+    const goals = (await loadGoalGps(tx, id)).goals;
+    const facts = await loadNavFacts(tx, v.holdings);
+    return { v, sips, policies, fds, goals, facts };
   });
-  const holdings = v.holdings.filter((h) => h.netUnits > 0.0005).sort((a, b) => (b.currentValue ?? 0) - (a.currentValue ?? 0));
+  const holdings = v.holdings.filter(isOpen);
+  const tags = fundTags(holdings, sips, goals);
+  const { categories } = allocation(holdings, facts);
   const byAmc = new Map<string, number>();
   for (const h of holdings) byAmc.set(h.amcName ?? "Other", (byAmc.get(h.amcName ?? "Other") ?? 0) + (h.currentValue ?? 0));
-  const amcs = [...byAmc.entries()].sort((a, b) => b[1] - a[1]);
   const total = holdings.reduce((s, h) => s + (h.currentValue ?? 0), 0);
+  const amcs = [...byAmc.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value, pct: total > 0 ? (value / total) * 100 : 0 }));
   const asOn = asOnLabel(v.asOf);
+  const today = istToday();
+  const about = (h: SchemeHolding) => [h.amcName, h.folioNumbers.length ? `Folio ${h.folioNumbers.join(", ")}` : null, h.historyCoverage === "ledger" && h.startDate ? `Since ${formatDate(h.startDate, "monthYear")}` : null].filter(Boolean).join(" · ");
+  const gain = (h: SchemeHolding) => {
+    const ret = fundReturn(h, today);
+    return (
+      <>
+        <span className={h.gain == null ? "" : h.gain >= 0 ? "text-success" : "text-destructive"}>{money(h.gain)}</span>
+        {ret && <div className="text-2xs text-muted-foreground">{pct(ret.fraction)}{ret.yearly ? " a year" : " so far"}</div>}
+        {!!h.realisedGain && Math.abs(h.realisedGain) >= 1 && <div className="text-2xs text-muted-foreground">Booked {money(h.realisedGain)}</div>}
+        {!!h.dividend && h.dividend >= 1 && <div className="text-2xs text-muted-foreground">Dividend {money(h.dividend)}</div>}
+      </>
+    );
+  };
 
   return (
     <>
@@ -35,7 +58,26 @@ export default async function ClientInvestments() {
         <CardHeader title="Mutual funds" subtitle={holdings.some((h) => h.currentValue != null) ? `${money(total)}${asOn ? ` · as on ${asOn}` : ""}` : undefined} />
         <CardBody padded={false}>
           {holdings.length === 0 ? <InlineEmpty message="No mutual fund holdings on record." /> : (
-            <div className="overflow-x-auto">
+            <>
+            {/* Phones: the value and the gain without scrolling sideways. */}
+            <ul className="divide-y md:hidden">
+              {holdings.map((h, i) => (
+                <li key={i} className="flex items-start justify-between gap-3 px-5 py-3 text-sm">
+                  <div className="min-w-0">
+                    <div className="font-medium">{h.schemeName ?? "Scheme"}</div>
+                    <div className="text-2xs text-muted-foreground">{about(h)}</div>
+                    <div className="text-2xs text-muted-foreground">{units(h.netUnits)} units{h.latestNav != null ? ` at ₹${h.latestNav.toFixed(4)}` : ""}</div>
+                    <FundChips tags={tags[i]} hasGoals={goals.length > 0} />
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="font-medium">{money(h.currentValue)}</div>
+                    {(h.investedNet ?? h.investedEstimate) != null && <div className="text-2xs text-muted-foreground">of {money(h.investedNet ?? h.investedEstimate)}{h.investedNet == null ? " est." : ""}</div>}
+                    {gain(h)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-2xs text-muted-foreground">
@@ -44,7 +86,7 @@ export default async function ClientInvestments() {
                     <th className="px-3 py-2 font-medium text-right">NAV</th>
                     <th className="px-3 py-2 font-medium text-right">Invested</th>
                     <th className="px-3 py-2 font-medium text-right">Value</th>
-                    <th className="px-5 py-2 font-medium text-right">Gain · XIRR</th>
+                    <th className="px-5 py-2 font-medium text-right">Gain</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -54,41 +96,33 @@ export default async function ClientInvestments() {
                       <tr key={`${h.folioId ?? h.folioNumber}:${h.schemeCode ?? h.schemeName}:${i}`} className="border-t align-top">
                         <td className="px-5 py-2.5 min-w-[14rem]">
                           <div className="font-medium">{h.schemeName ?? "Scheme"}</div>
-                          <div className="text-2xs text-muted-foreground">{[h.amcName, h.folioNumbers.length ? `Folio ${h.folioNumbers.join(", ")}` : null].filter(Boolean).join(" · ")}</div>
+                          <div className="text-2xs text-muted-foreground">{about(h)}</div>
+                          <FundChips tags={tags[i]} hasGoals={goals.length > 0} />
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{units(h.netUnits)}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{units(h.netUnits)}</td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                           {h.latestNav != null ? h.latestNav.toFixed(4) : "—"}
                           {h.navDate && <div className="text-2xs text-muted-foreground">{formatDate(h.navDate, "dayMonth")}</div>}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{money(invested)}{h.investedNet == null && h.investedEstimate != null && <div className="text-2xs text-muted-foreground">est.</div>}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums font-medium">{money(h.currentValue)}</td>
-                        <td className="px-5 py-2.5 text-right tabular-nums">
-                          <span className={h.gain == null ? "" : h.gain >= 0 ? "text-success" : "text-destructive"}>{money(h.gain)}</span>
-                          <div className="text-2xs text-muted-foreground">{pct(h.xirr)}</div>
-                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(invested)}{h.investedNet == null && h.investedEstimate != null && <div className="text-2xs text-muted-foreground">est.</div>}</td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums font-medium">{money(h.currentValue)}</td>
+                        <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums">{gain(h)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </CardBody>
       </Card>
 
-      {amcs.length > 1 && (
-        <Card>
-          <CardHeader title="By fund house" />
-          <CardBody className="space-y-2">
-            {amcs.map(([amc, val]) => (
-              <div key={amc} className="space-y-1">
-                <div className="flex justify-between text-sm"><span className="truncate">{amc}</span><span className="tabular-nums">{money(val)} · {total > 0 ? ((val / total) * 100).toFixed(1) : "0"}%</span></div>
-                <div className="h-1.5 rounded-full bg-secondary overflow-hidden"><div className="h-full bg-primary" style={{ width: `${total > 0 ? (val / total) * 100 : 0}%` }} /></div>
-              </div>
-            ))}
-          </CardBody>
-        </Card>
+      {(categories.length > 1 || amcs.length > 1) && (
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          {categories.length > 1 && <ShareCard title="By category" rows={categories} />}
+          {amcs.length > 1 && <ShareCard title="By fund house" rows={amcs} />}
+        </div>
       )}
 
       <Card>

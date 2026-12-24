@@ -41,6 +41,7 @@ import { runMarketScan } from "./market-scanner";
 import { runFeedIngest } from "./feed-ingest";
 import { runStatementScheduler } from "./statement-scheduler";
 import { refreshNav } from "@/lib/finance/nav-feed";
+import { refreshMonthEndNavs } from "@/lib/finance/nav-month-ends";
 import { refreshNfos } from "@/lib/mf/nfo-feed";
 import { syncMfSchemeCatalog, enrichMfSchemes } from "@/lib/finance/mfapi";
 import { describeRun, getLastRun, recordRun } from "./scheduler-state";
@@ -406,6 +407,17 @@ for (const [name, hour, minute] of [
 ] as const) {
   scheduleDaily("nav", name, hour, minute, () => refreshNavAndAum(name, true));
 }
+
+/**
+ * Month-end NAVs for the client login's 12-month chart — 09:30. Queued behind
+ * the NAV passes, so the two never write NAVs at once. Usually nothing to do:
+ * one download at the start of a month (lib/finance/nav-month-ends.ts).
+ */
+scheduleDaily("nav", "nav-month-ends", 9, 30, () => {
+  const run = navChain.then(() => refreshMonthEndNavs());
+  navChain = run.catch(() => undefined);
+  return run;
+});
 
 /**
  * Daily MF scheme catalog sync — pulls the full scheme list from mfapi.in at

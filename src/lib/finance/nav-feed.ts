@@ -228,6 +228,8 @@ export async function upsertNavs(records: NavRecord[]): Promise<number> {
           amc_name = EXCLUDED.amc_name,
           scheme_type = COALESCE(EXCLUDED.scheme_type, scheme_nav.scheme_type),
           scheme_category = COALESCE(EXCLUDED.scheme_category, scheme_nav.scheme_category),
+          prev_nav = CASE WHEN EXCLUDED.nav_date > scheme_nav.nav_date THEN scheme_nav.nav ELSE scheme_nav.prev_nav END,
+          prev_nav_date = CASE WHEN EXCLUDED.nav_date > scheme_nav.nav_date THEN scheme_nav.nav_date ELSE scheme_nav.prev_nav_date END,
           nav = EXCLUDED.nav,
           nav_date = EXCLUDED.nav_date,
           updated_at = now()

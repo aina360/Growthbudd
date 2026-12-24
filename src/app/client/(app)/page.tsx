@@ -4,18 +4,29 @@ import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { formatDate, formatMoney } from "@/lib/format";
-import { forViewed } from "@/lib/client-portal/context";
-import { asOnLabel } from "@/lib/client-portal/core";
-import { loadFds, loadPolicies, loadProfile, loadRequests, loadSips, loadValuation } from "@/lib/client-portal/data";
-import { PageTitle, ProgressBar, Tile, TileRow, money, pct } from "@/components/client-portal/bits";
+import { forViewed, portalContext } from "@/lib/client-portal/context";
+import { loadFds, loadPolicies, loadProfile, loadRequests, loadSips, loadValuation, type ClientSip } from "@/lib/client-portal/data";
+import { coverTotals, fundReturn, fundTags, isOpen, portfolioTotals, type FundTags } from "@/lib/client-portal/portfolio-core";
+import { loadPortfolio } from "@/lib/client-portal/portfolio";
+import { istToday } from "@/lib/finance/month-end-dates";
+import type { SchemeHolding } from "@/lib/finance/valuation";
+import { PageTitle, ProgressBar, money, pct } from "@/components/client-portal/bits";
+import { AllocationCard, CardFlow, FundChips, TotalsTiles, ValueHistoryCard } from "@/components/client-portal/PortfolioParts";
+import { FamilyHome, WhoseSwitch } from "@/components/client-portal/FamilyHome";
 import { loadGoalGps } from "@/lib/client-portal/goal-gps-data";
 import { STATE, stateBadge } from "@/components/client-portal/gps/look";
 
 export const dynamic = "force-dynamic";
 
 const OPEN = new Set(["open", "in_progress", "waiting_customer", "escalated", "new"]);
+const FUNDS_SHOWN = 6;
 
-export default async function ClientHome() {
+export default async function ClientHome({ searchParams }: { searchParams: Promise<{ who?: string }> }) {
+  // The whole family: for the head, over the members they may open one by one.
+  const { session } = await portalContext();
+  const family = session.members.length > 1 && session.viewing.id === session.investorId;
+  if (family && (await searchParams).who === "family") return <FamilyHome />;
+
   const d = await forViewed(async (tx, id, ctx) => {
     // One transaction runs one query at a time: sequential, never Promise.all.
     const profile = await loadProfile(tx, id);
@@ -25,13 +36,15 @@ export default async function ClientHome() {
     const policies = await loadPolicies(tx, id);
     const fds = await loadFds(tx, id);
     const requests = await loadRequests(tx, id);
-    return { profile, v, sips, goals, policies, fds, requests, self: ctx.session.viewing.id === ctx.session.investorId };
+    const portfolio = await loadPortfolio(tx, [v]);
+    return { profile, v, sips, goals, policies, fds, requests, portfolio, self: ctx.session.viewing.id === ctx.session.investorId };
   });
-  const { profile, v, sips, goals, policies, fds, requests } = d;
-  const asOn = asOnLabel(v.asOf);
-  // A null is not a zero: with nothing on record the value is unknown, not ₹0.
-  const held = v.dataQuality.openHoldings > 0;
-  const priced = v.dataQuality.pricedHoldings > 0;
+  const { profile, v, sips, goals, policies, fds, requests, portfolio } = d;
+  const funds = v.holdings.filter(isOpen);
+  const tags = fundTags(funds, sips, goals);
+  const deposits = fds.filter((f) => f.status === "active").reduce((s, f) => s + f.principal, 0);
+  const others = [...(deposits > 0 ? [{ label: "Fixed deposits", amount: deposits }] : []), ...coverTotals(policies)];
+  const split = portfolio.split;
   const activeSips = sips.filter((s) => s.status === "active");
   const sipMonthly = activeSips.reduce((s, x) => s + x.monthly, 0);
   const soon = (iso: string | null, days: number) => !!iso && Date.parse(iso) - Date.now() < days * 86_400_000 && Date.parse(iso) >= Date.now() - 86_400_000;
@@ -44,21 +57,20 @@ export default async function ClientHome() {
 
   return (
     <>
-      <PageTitle>{d.self ? `Hello, ${firstName}` : profile?.name}</PageTitle>
+      <PageTitle action={family ? <WhoseSwitch who="me" /> : undefined}>{d.self ? `Hello, ${firstName}` : profile?.name}</PageTitle>
 
-      <section className="space-y-2">
-        <TileRow>
-          <Tile label="Current value" value={priced ? money(v.currentValue) : "—"} sub={!held ? "No holdings on record yet" : !priced ? "Prices not available yet" : asOn ? `As on ${asOn}` : undefined} />
-          <Tile label="Invested" value={held ? money(v.investedNet ?? v.investedEstimate) : "—"} sub={v.investedNet == null && v.investedEstimate != null ? "Estimated" : undefined} />
-          <Tile label="Gain" value={priced ? money(v.gain) : "—"} sub={priced ? pct(v.absoluteReturn) : undefined} tone={!priced || v.gain == null ? undefined : v.gain >= 0 ? "up" : "down"} />
-          <Tile label="XIRR (yearly return)" value={priced ? pct(v.xirr ?? v.xirrPartial) : "—"} sub={v.xirr == null && v.xirrPartial != null ? "On holdings with full history" : undefined} />
-        </TileRow>
+      <TotalsTiles t={portfolioTotals([v])} day={portfolio.day} asOf={v.asOf} estimate={v.investedEstimate}>
         <p className="text-2xs text-muted-foreground">
           Mutual funds valued at the latest AMFI NAV on the units in your registrar (CAMS / KFintech) statements. A purchase made in the last few days may not show yet.
         </p>
-      </section>
+      </TotalsTiles>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      {portfolio.history && <ValueHistoryCard history={portfolio.history} />}
+
+      <CardFlow>
+        {(split.classes.length > 0 || others.length > 0) && <AllocationCard split={split} rows={others} />}
+        {funds.length > 0 && <FundsCard funds={funds} tags={tags} hasGoals={goals.length > 0} />}
+
         <Card>
           <CardHeader title="SIPs" action={<Link href="/client/investments#sips" className="text-sm text-primary hover:underline">All</Link>} />
           <CardBody>
@@ -148,7 +160,36 @@ export default async function ClientHome() {
             )}
           </CardBody>
         </Card>
-      </div>
+      </CardFlow>
     </>
+  );
+}
+
+/** The largest funds, each with its SIP and its goal. */
+function FundsCard({ funds, tags, hasGoals }: { funds: SchemeHolding[]; tags: Array<FundTags<ClientSip>>; hasGoals: boolean }) {
+  const today = istToday();
+  return (
+    <Card>
+      <CardHeader title="Your funds" action={<Link href="/client/investments" className="text-sm text-primary hover:underline">{funds.length > FUNDS_SHOWN ? `All ${funds.length}` : "Details"}</Link>} />
+      <CardBody>
+        <ul className="divide-y">
+          {funds.slice(0, FUNDS_SHOWN).map((h, i) => {
+            const ret = fundReturn(h, today);
+            return (
+              <li key={i} className="flex items-start justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <div className="font-medium">{h.schemeName ?? "Scheme"}</div>
+                  <FundChips tags={tags[i]} hasGoals={hasGoals} />
+                </div>
+                <div className="shrink-0 text-right tabular-nums">
+                  {money(h.currentValue)}
+                  {ret && <div className="text-2xs text-muted-foreground">{pct(ret.fraction)}{ret.yearly ? " a year" : " so far"}</div>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </CardBody>
+    </Card>
   );
 }

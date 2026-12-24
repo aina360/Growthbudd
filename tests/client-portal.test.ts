@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CODE_MAX_SENDS_PER_HOUR, SESSION_IDLE_MS, allocationLeft, asOnLabel, canSendCode, maskDestination, mayEditFor,
-  normalizeMobile, parseClientCookie, readContact, sessionAlive, viewableMembers, type FamilyMember,
+  normalizeMobile, parseClientCookie, readContact, sessionAlive, typedMobile, viewableMembers, type FamilyMember,
 } from "@/lib/client-portal/core";
 
 const m = (id: string, x: Partial<FamilyMember> = {}): FamilyMember => ({ id, name: id, relation: null, isHead: false, isMinor: false, sharedWithHead: false, ...x });
@@ -12,6 +12,13 @@ describe("contact", () => {
     expect(normalizeMobile("09876543210")).toBe("9876543210");
     expect(normalizeMobile("12345")).toBeNull();
     expect(normalizeMobile("5876543210")).toBeNull();
+  });
+  it("keeps the mobile field to ten digits however it is typed or pasted", () => {
+    expect(typedMobile("98765 43210")).toBe("9876543210");
+    expect(typedMobile("+91 98765-43210")).toBe("9876543210");
+    expect(typedMobile("098765 43210")).toBe("9876543210");
+    expect(typedMobile("98765432101")).toBe("9876543210"); // an eleventh digit is ignored, not shifted in
+    expect(typedMobile("9198765")).toBe("9198765"); // a number that itself starts with 91, half typed
   });
   it("picks the channel from what was typed", () => {
     expect(readContact(" Ravi@Example.COM ")).toEqual({ channel: "email", destination: "ravi@example.com" });
