@@ -534,11 +534,15 @@ export function mapKycFieldsToInvestorUpdate(
   // stored nominees (a submission is authoritative for nomination).
   const count = parseInt(v("nominee_count") || "0", 10);
   const built: { name: string; relation?: string; dob?: string; sharePct?: number }[] = [];
+  // The form asks name, relation, DOB and share; a nominee already on file keeps
+  // the rest (PAN, mobile, documents).
+  const onFile = (name: string) =>
+    existing?.nominees?.find((n) => n.name.trim().toLowerCase() === name.toLowerCase());
   const maxBlocks = count > 0 ? count : 3;
   for (let i = 1; i <= maxBlocks; i++) {
     const nm = v(`nominee_${i}_name`);
     if (!nm) continue;
-    const e: { name: string; relation?: string; dob?: string; sharePct?: number } = { name: nm };
+    const e: { name: string; relation?: string; dob?: string; sharePct?: number } = { ...onFile(nm), name: nm };
     const rel = v(`nominee_${i}_relation`);
     const dob = v(`nominee_${i}_dob`);
     const alloc = v(`nominee_${i}_allocation`);
@@ -554,7 +558,7 @@ export function mapKycFieldsToInvestorUpdate(
   if (built.length === 0) {
     const nomName = v("nominee_name");
     if (nomName) {
-      const e: { name: string; relation?: string; dob?: string } = { name: nomName };
+      const e: { name: string; relation?: string; dob?: string } = { ...onFile(nomName), name: nomName };
       const rel = v("nominee_relation");
       const dob = v("nominee_dob");
       if (rel) e.relation = rel;

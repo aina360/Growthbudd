@@ -21,7 +21,9 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
-import { assertActiveLicense } from "@/lib/auth/license";
+import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
+import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { kycValuesFromClient, mergeKycPrefill, matchSelectOptions } from "@/lib/onboarding/client-prefill";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { loadEditableLead } from "@/lib/leads/access";
@@ -44,28 +46,23 @@ function toClientType(leadType?: string | null, investorCategory?: string | null
 /** Seed the form with whatever is already on file so the MFD only fills gaps. */
 function prefill(
   lead: any,
-  inv: any | null
+  inv: any | null,
+  show: { bank?: boolean; nominee?: boolean }
 ): Record<string, string> {
-  const base: Record<string, string> = {
+  const captured: Record<string, string> = {
     ...((lead?.kycData as Record<string, string>) ?? {}),
     ...((inv?.kycData as Record<string, string>) ?? {}),
   };
+  const base = mergeKycPrefill(captured, kycValuesFromClient(inv, show));
   const seed = (k: string, val: any) => {
     if (val != null && String(val).trim() && !base[k]) base[k] = String(val);
   };
-  seed("name_as_per_pan", inv?.nameAsPerPan ?? inv?.name ?? lead?.name);
-  seed("pan", inv?.pan ?? lead?.pan);
-  seed("email", inv?.email ?? lead?.email);
-  seed("mobile", inv?.phone ?? lead?.phone);
-  seed("dob", inv?.dob);
-  const addr = inv?.address ?? null;
-  if (addr) {
-    seed("address_line1", addr.line1);
-    seed("address_city", addr.city);
-    seed("address_state", addr.state);
-    seed("address_pincode", addr.pincode);
-    seed("address_country", addr.country);
-  } else {
+  // What neither holds comes from the lead (and a name from the client's display name).
+  seed("name_as_per_pan", inv?.name ?? lead?.name);
+  seed("pan", lead?.pan);
+  seed("email", lead?.email);
+  seed("mobile", lead?.phone);
+  if (!inv?.address) {
     seed("address_city", lead?.city);
     seed("address_pincode", lead?.pincode);
   }
@@ -77,6 +74,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const session = await requireSession();
     requireAny(session.roles, ["lead.edit.all", "lead.edit.assigned"], session.permissions);
     const { id } = await params;
+    const license = await loadTenantLicense(session.tenantId, session.roles);
+    const allowed = (f: string) => isFieldAllowed(license, "investor", f);
+    const show = {
+      bank: allowed("bank_account_number_masked") || allowed("bank"),
+      nominee: allowed("nominee_name") || allowed("nominee"),
+    };
     const out = await withTenant(session.tenantId, async (tx) => {
       const lead = await loadEditableLead(tx, session, id);
       let inv: any = null;
@@ -91,10 +94,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           sql`SELECT required_overrides FROM onboarding_field_settings WHERE tenant_id = ${session.tenantId}::uuid LIMIT 1`
         )
       ).rows[0] as { required_overrides?: Record<string, boolean> } | undefined;
+      const fields = applyRequiredOverrides(getAllFields(clientType), ovRow?.required_overrides);
       return {
         clientType,
-        fields: applyRequiredOverrides(getAllFields(clientType), ovRow?.required_overrides),
-        values: prefill(lead, inv),
+        fields,
+        values: matchSelectOptions(prefill(lead, inv, show), fields),
         // The client's saved bank accounts — used to pick the mandate bank.
         bankAccounts: (inv?.bankAccounts as any[]) ?? [],
       };

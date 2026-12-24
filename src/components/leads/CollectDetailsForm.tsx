@@ -22,6 +22,7 @@ import { FormActions } from "@/components/ui/FormActions";
 import { DateField } from "@/components/ui/DateField";
 import { notify } from "@/components/ui/Toast";
 import { isFieldVisible, validateNomineeAllocations, type KycField } from "@/lib/onboarding/kyc-fields";
+import { withCurrent } from "@/lib/investors/client-types";
 
 export function CollectDetailsForm({ leadId, backHref, mode = "documents" }: { leadId: string; backHref: string; mode?: "documents" | "update" }) {
   const router = useRouter();
@@ -174,7 +175,7 @@ function CollectField({ field, value, onChange }: { field: KycField; value: stri
       {field.type === "select" ? (
         <select value={value} onChange={(e) => onChange(e.target.value)} className={cls}>
           <option value="">— select —</option>
-          {field.options?.map((o) => (
+          {withCurrent(field.options ?? [], value).map((o) => (
             <option key={o} value={o}>{o}</option>
           ))}
         </select>
