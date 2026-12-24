@@ -37,6 +37,11 @@ type Details = {
   folios: Folio[];
 };
 
+/** Nothing on record is a dash with its reason, never ₹0 — as on the client page. */
+function NoFigure({ why }: { why: string }) {
+  return <span className="font-normal text-muted-foreground" title={why}>—<span className="sr-only"> {why}</span></span>;
+}
+
 export function InvestorSidePeek({ investor, startTab, steps, onClose, showAum = true, showSip = true }: {
   investor: SidePeekInvestor | null;
   startTab?: QuickViewTab;
@@ -89,8 +94,8 @@ export function InvestorSidePeek({ investor, startTab, steps, onClose, showAum =
       }
       figures={
         <div className="flex divide-x divide-border border-b border-border">
-          {showAum && <Figure label="AUM">{formatINR(investor.aum ?? 0)}</Figure>}
-          {showSip && <Figure label="SIP / month">{formatINR(investor.sip ?? 0)}</Figure>}
+          {showAum && <Figure label="AUM">{(investor.aum ?? 0) > 0 ? formatINR(investor.aum ?? 0) : <NoFigure why="No valuation yet" />}</Figure>}
+          {showSip && <Figure label="SIP / month">{(investor.sip ?? 0) > 0 ? formatINR(investor.sip ?? 0) : <NoFigure why="No active SIP" />}</Figure>}
           <Figure label="Health">{score == null ? "—" : `${score}/100${band ? ` · ${healthBandClasses(band).label}` : ""}`}</Figure>
         </div>
       }

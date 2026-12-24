@@ -210,6 +210,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
         <PageHeaderCard
           breadcrumb={[{ label: "Leads", href: "/dashboard/leads" }, { label: l.name }]}
           title={<>{l.name}</>}
+          aside={<RecordPager module="lead" id={l.id} />}
           actions={
             <>
               <LeadActions
@@ -223,7 +224,6 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 leadPan={l.pan ?? null}
                 convertOnlyAtWon={wcfw}
               />
-              <RecordPager module="lead" id={l.id} />
               <SendTemplateButtons type="lead" id={l.id} name={l.name} email={l.email} phone={l.phone} />
               <RecordMenu>
                 <CheckInButton subject={{ type: "lead", id: l.id, name: l.name, phone: l.phone }} triggerClassName={MENU_ITEM} />

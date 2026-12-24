@@ -532,6 +532,8 @@ export function CustomizableNav({
                 }
               }}
               placeholder="Search modules…"
+              name="module-search"
+              autoComplete="off"
               className="h-[34px] w-full rounded-lg bg-secondary pl-8 pr-2 text-xs outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/40"
             />
           </label>

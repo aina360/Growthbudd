@@ -28,6 +28,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { Loader2, CalendarClock, PhoneCall, ShieldCheck } from "lucide-react";
+import { boardColumnKey, countByColumn } from "@/lib/leads/board-counts";
 import { RowActions } from "@/components/common/RowActions";
 import { leadTemperature, stageAgingDays } from "@/lib/leads/scoring";
 import { LEAD_STAGE_TAG, leadPipelineColumn, leadStageSlaDays, type StageTone } from "@/lib/leads/stages";
@@ -121,10 +122,16 @@ function initialsOf(name: string) {
 export function LeadsKanban({
   stages,
   initialRows,
+  totals,
+  moreHref,
   flow = "standard",
 }: {
   stages: ReadonlyArray<Stage>;
   initialRows: LeadRow[];
+  /** Every lead per column, when the board holds only the top ones. */
+  totals?: Record<string, number>;
+  /** The list view of this filter; a column adds its own stage to it. */
+  moreHref?: string;
   /** We Care's journey: its own step names on the cards (lib/blueprints/wcfw-flow). */
   flow?: LeadFlow;
 }) {
@@ -160,12 +167,20 @@ export function LeadsKanban({
     const out: Record<string, LeadRow[]> = {};
     for (const s of stages) out[s.key] = [];
     for (const r of rows) {
-      const raw = r.lead.stage;
-      const col = stages.find((s) => s.key === raw || s.aliases.includes(raw))?.key ?? "new";
-      out[col].push(r);
+      out[boardColumnKey(stages, r.lead.stage)].push(r);
     }
     return out;
   }, [rows, stages]);
+
+  // Leads each column has beyond the cards loaded. Taken from the loaded rows,
+  // not the moved ones, so dragging a card still changes both columns by one.
+  const notLoaded = useMemo(() => {
+    const out: Record<string, number> = {};
+    if (!totals) return out;
+    const loaded = countByColumn(stages, initialRows.map((r) => ({ stage: r.lead.stage, n: 1 })));
+    for (const s of stages) out[s.key] = Math.max(0, (totals[s.key] ?? 0) - (loaded[s.key] ?? 0));
+    return out;
+  }, [totals, initialRows, stages]);
 
   const activeRow = activeId ? rows.find((r) => r.lead.id === activeId) ?? null : null;
 
@@ -399,9 +414,10 @@ export function LeadsKanban({
             const tone = TONE_STYLES[s.tone as StageTone] ?? TONE_STYLES.slate;
             const items = byStage[s.key] ?? [];
             const visibleCount = getVisibleCount(s.key);
+            const more = notLoaded[s.key] ?? 0;
             return (
-              <DroppableColumn key={s.key} stage={s} tone={tone} count={items.length}>
-                {items.length === 0 ? (
+              <DroppableColumn key={s.key} stage={s} tone={tone} count={items.length + more}>
+                {items.length === 0 && more === 0 ? (
                   <div className="flex items-center justify-center h-24 text-2xs text-muted-foreground">
                     No leads here
                   </div>
@@ -420,6 +436,14 @@ export function LeadsKanban({
                       ))}
                     {items.length > visibleCount && (
                       <Sentinel onVisible={() => loadMore(s.key)} />
+                    )}
+                    {items.length <= visibleCount && more > 0 && moreHref && (
+                      <Link
+                        href={`${moreHref}&stage=${s.key}`}
+                        className="block rounded-lg px-2 py-1.5 text-center text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      >
+                        {more.toLocaleString("en-IN")} more in the list
+                      </Link>
                     )}
                   </>
                 )}
@@ -517,7 +541,7 @@ function DroppableColumn({
         <span
           className={`chip text-2xs ${tone.chip} font-bold tabular-nums flex-shrink-0`}
         >
-          {count}
+          {count.toLocaleString("en-IN")}
         </span>
       </div>
       <div className={`h-0.5 ${tone.strip} mx-3 rounded-full opacity-60`} />

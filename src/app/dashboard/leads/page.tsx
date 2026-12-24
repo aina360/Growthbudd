@@ -30,6 +30,7 @@ import { MoreMenu } from "@/components/common/MoreMenu";
 import { ExportButton } from "@/components/export/ExportButton";
 import { buttonClass } from "@/components/ui/button-class";
 import { cookies } from "next/headers";
+import { countByColumn } from "@/lib/leads/board-counts";
 import { LEAD_PIPELINE, LEAD_PIPELINE_STAGE_VALUES, leadPipelineColumn, leadStageDisplay } from "@/lib/leads/stages";
 import { WCFW_LEAD_FLOW_FLAG, WCFW_PIPELINE, WCFW_PIPELINE_STAGE_VALUES, wcfwColumn, wcfwStageDisplay } from "@/lib/blueprints/wcfw-flow";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -362,6 +363,15 @@ export default async function LeadsPage({
           .where(whereClause).orderBy(orderBy).limit(LIST_NAV_WINDOW).offset(navStart)).map((r) => r.id)
       : stages.flatMap((s) => rows.filter((r) => ((wcfw ? wcfwColumn(r.lead.stage) : leadPipelineColumn(r.lead.stage))?.key ?? "new") === s.key).map((r) => r.lead.id));
     const nav = { ids: navIds, start: navStart, total: isTable || isSheet ? total : navIds.length };
+    // The board holds the top cards only; its column figures count every lead.
+    const boardTotals = view === "kanban" && total > rows.length
+      ? countByColumn(stages, (await tx
+          .select({ stage: leads.stage, n: sql<number>`count(*)::int` })
+          .from(leads)
+          .leftJoin(users, eq(users.id, leads.ownerId))
+          .where(whereClause)
+          .groupBy(leads.stage)))
+      : undefined;
     const chart = isChart ? await leadChart(tx, { where: whereClause, sp, stages, ownStages: wcfw }) : null;
     const sheet = isSheet
       ? await leadSheet(tx, session, rows.map((r) => r.lead), {
@@ -405,15 +415,15 @@ export default async function LeadsPage({
       );
     }
     const advancedOptions = await loadAdvancedFilterOptions(tx, "lead", "leads", sql.join([bookConds[0], bookConds[2]], sql` AND `));
-    return { sheet, chart, nav, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
+    return { sheet, chart, boardTotals, nav, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
   const view = data.view;
   // The view toggle keeps every other filter; only the page resets.
-  const viewHref = (v: LeadsView) => {
+  const viewHref = (v: LeadsView, drop: string[] = []) => {
     const p = new URLSearchParams();
-    for (const [k, val] of Object.entries(sp)) if (val && !["view", "page", "by", "measure"].includes(k)) p.set(k, val);
+    for (const [k, val] of Object.entries(sp)) if (val && !["view", "page", "by", "measure", ...drop].includes(k)) p.set(k, val);
     p.set("view", v);
     return `/dashboard/leads?${p.toString()}`;
   };
@@ -627,7 +637,7 @@ export default async function LeadsPage({
               <span className="font-medium">Pipeline view</span>
               <span>·</span>
               <span>
-                {data.total} total leads{data.total > data.rows.length ? ` · showing top ${data.rows.length}` : ""}
+                {data.total.toLocaleString("en-IN")} total leads{data.total > data.rows.length ? ` · showing top ${data.rows.length}` : ""}
               </span>
             </div>
             <span className="text-2xs text-muted-foreground">
@@ -637,6 +647,8 @@ export default async function LeadsPage({
           <LeadsKanban
             stages={stages.map((s) => ({ ...s, aliases: [...s.aliases] }))}
             flow={wcfw ? "wcfw" : "standard"}
+            totals={data.boardTotals}
+            moreHref={viewHref("table", ["stage"])}
             initialRows={data.rows.map((r) => ({
               lead: {
                 id: r.lead.id,

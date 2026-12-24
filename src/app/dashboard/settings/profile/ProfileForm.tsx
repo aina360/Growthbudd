@@ -479,14 +479,20 @@ export default function ProfileForm({
             </div>
           </div>
 
-          {/* Change password */}
-          <div className="border rounded-lg bg-card p-5 space-y-3">
+          {/* Change password. A form with the username in it: without one, a browser
+              filling the saved password puts the email in the nearest text box,
+              which is the sidebar's search. */}
+          <form
+            onSubmit={(e) => { e.preventDefault(); if (!savingPw && curPw && newPw) void changePassword(); }}
+            className="border rounded-lg bg-card p-5 space-y-3"
+          >
+            <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
             <div className="flex items-center justify-between gap-3">
               <h3 className="font-semibold text-sm flex items-center gap-2">
                 <KeyRound className="size-4 text-muted-foreground" /> Change password
               </h3>
               <button
-                onClick={changePassword}
+                type="submit"
                 disabled={savingPw || !curPw || !newPw}
                 className="text-xs px-3 py-1.5 rounded-md border hover:bg-accent disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
               >
@@ -524,7 +530,7 @@ export default function ProfileForm({
               <label htmlFor={`${uid}-confirm-new-password`} className={label}>Confirm new password</label>
               <PasswordInput id={`${uid}-confirm-new-password`} autoComplete="new-password" className={field} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
             </div>
-          </div>
+          </form>
         </div>
 
         {/* Right column — your devices, matches the combined left-column height
