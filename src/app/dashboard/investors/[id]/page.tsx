@@ -1,3 +1,7 @@
+import { RecordPager } from "@/components/common/RecordPager";
+import { TagsEditor } from "@/components/tags/TagsEditor";
+import { readTags } from "@/lib/tags/core";
+import { mayTagRecord } from "@/lib/tags/server";
 import { isKycDone } from "@/lib/kyc/status";
 import { MapClientActions } from "@/components/families/MapClientActions";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
@@ -564,7 +568,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const headerFields = await withTenant(session.tenantId, (tx) => loadClientHeaderFields(tx, session.tenantId, inv.customFields ?? null));
   // Group Code (firm switch): the Family (lookup) field and the family's head, at the top of Identity.
   const groupCode = license.featureFlags?.[GROUP_CODE_FAMILY_FLAG] === true
-    ? await withTenant(session.tenantId, (tx) => loadGroupCodeDetails(tx, session.tenantId, inv.familyId ?? null))
+    ? await withTenant(session.tenantId, (tx) => loadGroupCodeDetails(tx, session.tenantId, inv.familyId ?? null, inv.customFields ?? null))
     : null;
   const isRiskProfileMissing = !inv.riskProfile;
   const isRiskProfileExpired = riskProfileLapsed(inv);
@@ -659,6 +663,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         <Link href="/dashboard/investors" className="text-muted-foreground hover:text-foreground">Clients</Link>
         <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground/60" />
         <span aria-current="page" className="truncate font-semibold text-foreground">{inv.name}</span>
+        <span className="ml-auto"><RecordPager module="investor" id={inv.id} /></span>
       </nav>
 
       {/* The everyday actions, kept in view once the profile scrolls away. */}
@@ -772,6 +777,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
               )}
             </ul>
           )}
+          <div className="mt-4 border-t border-border pt-4 empty:hidden">
+            <TagsEditor subject="investor" id={inv.id} tags={readTags(inv.tags)} canEdit={mayTagRecord(session, "investor", { personId: inv.rmId, branchId: inv.branchId })} />
+          </div>
         </Card>
 
         {/* The relationship: who looks after them and how they are classed.

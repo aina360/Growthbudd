@@ -10,6 +10,8 @@ import { getEntitlement, currentFyStart, LEAVE_TYPE_LABELS } from "@/lib/leave/p
 import { formatRelative } from "@/lib/utils";
 import ProfileForm from "./ProfileForm";
 import { loginLabel } from "@/lib/auth/username-login";
+import { BookingPageCard } from "@/components/booking/BookingPageCard";
+import { canHaveBookingPage, loadMyBookingPage } from "@/lib/booking/page";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +56,9 @@ export default async function ProfilePage() {
       ORDER BY at DESC LIMIT 12
     `);
 
-    return { u: u ?? null, leaveUsed: leaveUsed.rows as Array<{ leave_type: string; used: string }>, activity: activity.rows as Array<{ action: string; at: string; entity_type: string }> };
+    const booking = canHaveBookingPage(session) ? await loadMyBookingPage(tx, session.tenantId, session.userId) : null;
+
+    return { booking, u: u ?? null, leaveUsed: leaveUsed.rows as Array<{ leave_type: string; used: string }>, activity: activity.rows as Array<{ action: string; at: string; entity_type: string }> };
   });
   const me = data.u;
 
@@ -109,6 +113,8 @@ export default async function ProfilePage() {
         initialAvatarUrl={me?.avatarUrl ?? ""}
         initialSignatureUrl={me?.signatureUrl ?? ""}
       />
+
+      {data.booking && <BookingPageCard initial={data.booking} />}
 
       {/* Targets */}
       <div className="border rounded-lg bg-card p-5">

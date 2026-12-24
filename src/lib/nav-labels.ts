@@ -13,6 +13,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/ai-assistant": "Aina Copilot",
   "/dashboard/amc-empanelments": "AMC Empanelments",
   "/dashboard/announcements": "Announcements",
+  "/dashboard/approvals": "Approvals",
   "/dashboard/attendance": "Attendance",
   "/dashboard/audit-log": "Audit Log",
   "/dashboard/privacy-requests": "Privacy requests",

@@ -34,7 +34,7 @@ describe("wiring", () => {
   });
 
   it("the API takes exactly one of client, lead or name, and raises no client event for Other", () => {
-    const route = read("src/app/api/review-meetings/route.ts");
+    const route = read("src/lib/review-meetings/create.ts");
     expect(route).toContain("[b.investorId, b.leadId, b.withName].filter(Boolean).length === 1");
     expect(route).toContain("if (!recordOnly && subjectId) await tx.insert(eventsOutbox)");
   });

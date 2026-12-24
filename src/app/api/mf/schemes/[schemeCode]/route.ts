@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { getMfNavHistory } from "@/lib/finance/mfapi";
+import { latestNavDateSql, latestNavSql } from "@/lib/finance/latest-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +28,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ sch
         SELECT m.scheme_code AS code, m.scheme_name AS name,
                COALESCE(m.fund_house, sn.amc_name) AS amc,
                m.scheme_type AS type, m.scheme_category AS category, m.isin AS isin,
-               COALESCE(m.nav, sn.nav)::numeric AS nav,
-               COALESCE(m.nav_date, sn.nav_date) AS nav_date
+               ${latestNavSql}::numeric AS nav,
+               ${latestNavDateSql} AS nav_date
         FROM mf_schemes m
         LEFT JOIN scheme_nav sn ON sn.scheme_code = m.scheme_code
         WHERE m.scheme_code = ${code}

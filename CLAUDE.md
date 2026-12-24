@@ -661,6 +661,45 @@ client's page draws the whole address (lines, city, state, pincode, country; `pr
 reads "City, State". Only that line changes; the Details card, edit, export and the licence's address hiding (`showAddress`) are as before. The page reads
 the switch from `license.featureFlags`. Never a tenant id.
 
+## Working faster on a list — the Zoho-style tools
+
+Ten things taken from Zoho CRM (2026-12-24). Each has one home; extend that,
+never copy it into a page.
+
+- **Quick view** (`components/common/QuickViewPanel.tsx`, data from
+  `GET /api/quick-view/[lead|investor]/[id]` → `lib/quick-view/load.ts`): the
+  side panel of a Leads or Clients row — Overview, Notes, Tasks, tags and ‹ ›
+  through the list. Its two icons sit beside the NAME (`RowPeekButtons`); in
+  the Actions column they were off the screen.
+- **Previous / next on a record** (`lib/list-nav/core.ts`, `ListNavMemory`,
+  `RecordPager`): the list writes its ordered ids to this browser tab, the
+  record page walks them. A list's ORDER BY must end in `id`, or the pager and
+  the pages disagree.
+- **Tags** (`lib/tags/`, `/api/tags`, `components/tags/`): the existing
+  `tags` columns on leads and investors. "NRI" and "nri" are one tag. They
+  follow a lead into its client and both records of a merge (undo included),
+  and are a field of the advanced filter.
+- **Chart view** (`?view=chart&by=&measure=`, `lib/list-charts/`,
+  `ListChart.tsx`): a chart of the SAME filtered list. A bar opens the rows it
+  counts, so a new grouping needs a filter that selects exactly them; a group
+  with no such filter gets no link. Never remembered as the person's view.
+- **Keyboard shortcuts** (`lib/shortcuts/core.ts`): one table, read by the
+  keys and by the `?` list. Only pages the person can open are offered.
+- **Signals** (`lib/comms/signals.ts`): an email opened or its link clicked
+  tells the person who sent it, once per email and kind. Opens are only known
+  for mail sent through Resend.
+- **Booking link** (`/book/<token>`, `booking_pages`, `lib/booking/`): each
+  person's own page, switched on in Settings → Profile. A booking goes through
+  `createMeeting` (`lib/review-meetings/create.ts`), the same path as the
+  meeting form. It is linked to a client or lead only when the page's owner
+  may open that record.
+- **Approvals** (`/dashboard/approvals`, `lib/approvals/load.ts`): everything
+  waiting for the viewer. It decides nothing itself — each button calls the
+  module's own route — and shows only kinds the viewer may approve.
+- **Conditional custom fields** (`custom_field_definitions.show_when`,
+  `lib/custom-fields/visibility.ts`): "Show only when". A hidden field keeps
+  its saved value and is never required.
+
 ## Custom fields — edit, and sections (2026-12-09)
 
 Settings → Custom fields: a field can be **edited** (label, options / currency, required, section — its type and key stay,
@@ -1602,6 +1641,31 @@ imports, macros, and buttons or pop-ups where the person picks who / when.
 Code that stores a created task's id (`reminderTaskId`, privacy
 `taskId`) must cope with none.
 
+## Sheet view — editing many leads or clients at once
+
+A third view on Leads and Clients (`?view=sheet`, 2026-12-24): type, paste from
+Excel, fill down, then one Save with a review. Code: `src/lib/sheet/`,
+`src/components/sheet/`.
+
+- **There is no bulk write.** Each changed row goes through the SAME route as
+  the form (`PATCH /api/leads/[id]`, `/api/investors/[id]`) and a stage through
+  `blueprint/advance`, so every access rule, audit row, task and message is the
+  usual one. Never add a sheet-only save endpoint.
+- **Nothing is overwritten silently.** The sheet sends `expected` (what the cell
+  showed) and `expectedStage`; the route answers 409 `conflict` when the record
+  says otherwise, and the person picks "Use theirs" or "Keep mine". Callers that
+  send no `expected` are unaffected.
+- **Who**: capability `data.sheet` (owner, branch head by default; tick it for
+  others) AND the edit right of that list. A branch head has no client edit by
+  default, so they get the Leads sheet only.
+- **Locked cells say why**: PAN (masked), figures the CRM works out, a family
+  member's city and review frequency (the head's / family's), a minor's risk
+  category. Meeting Scheduled and Won cannot be chosen: each needs its own step.
+- **Client rows save one at a time when an RM changes** — a family moves
+  together, and the next row must see it.
+- Unsaved edits survive paging, search and filters; leaving asks first (the
+  sidebar's rows are `role="link"` with `data-href`, not anchors).
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
@@ -2311,6 +2375,12 @@ renames a "Growth" row to "IDCW" when it has a reinvestment ISIN AND a namesake 
 `lib/finance/nav-feed.ts`). Never on the reinvestment ISIN alone: AMFI puts one on some real Growth options too. Migration
 0398 renamed the rows already in `scheme_nav` and every firm's Scheme Master. Names already written on tasks, entries or
 folios are not rewritten.
+
+## Which NAV a scheme search shows (2026-12-24)
+
+A NAV is held twice: `scheme_nav` (AMFI, daily) and `mf_schemes.nav` (mfapi, re-read in batches, weeks behind).
+Read it through `latestNavSql` / `latestNavDateSql` (`lib/finance/latest-nav.ts`: the later date wins, AMFI on a tie),
+never `COALESCE(m.nav, sn.nav)` — the pickers showed two-month-old prices that way.
 
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 

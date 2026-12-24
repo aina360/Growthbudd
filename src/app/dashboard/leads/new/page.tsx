@@ -13,6 +13,7 @@ import { SubDistributorLookup } from "@/components/common/SubDistributorLookup";
 import { SelectField } from "@/components/ui/SelectField";
 import { ThemeDate } from "@/components/ui/ThemeDate";
 import { CustomFieldsSection, missingRequired, type CustomFieldDef } from "@/components/common/CustomFieldInputs";
+import { settleHidden } from "@/lib/custom-fields/visibility";
 import { fromLeadProduct } from "@/lib/opportunities/products";
 import { panProblem } from "@/lib/leads/pan-field";
 
@@ -208,7 +209,8 @@ export default function NewLeadPage() {
       }
       if (form.ownerId) payload.ownerId = form.ownerId;
       if (form.subDistributorId) payload.subDistributorId = form.subDistributorId;
-      if (Object.keys(customFields).length) payload.customFields = customFields;
+      const cf = settleHidden(cfDefs, customFields);
+      if (Object.keys(cf).length) payload.customFields = cf;
       const res = await fetch("/api/leads", {
         method: "POST",
         headers: { "content-type": "application/json" },

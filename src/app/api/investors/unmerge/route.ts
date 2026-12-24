@@ -100,7 +100,8 @@ export async function POST(req: NextRequest) {
         // (MERGEABLE_FIELDS); restore exactly the keys that were recorded.
         // jsonb_populate_record casts each value to its column's type.
         const before = (row.survivor_before ?? null) as Record<string, unknown> | null;
-        const restore = before ? MERGEABLE_FIELDS.filter((f) => f in before) : [];
+        // The kept record also took the other's tags.
+        const restore: string[] = before ? [...MERGEABLE_FIELDS, "tags"].filter((f) => f in before) : [];
         if (before && restore.length) {
           const sets = restore.map((f) => {
             const col = sql.raw(`"${f}"`);

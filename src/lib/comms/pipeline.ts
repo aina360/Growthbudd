@@ -650,6 +650,8 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
       rendered,
       variables: rendered.tokens,
       meta: input.meta,
+      // Who pressed Send: they hear when it is opened or clicked (lib/comms/signals).
+      ...(input.actorUserId && !input.workflowRunId && !input.campaignId ? { sentBy: input.actorUserId } : {}),
     } as any,
     workflowRunId: input.workflowRunId,
     workflowRunStepId: input.workflowRunStepId,
@@ -749,8 +751,9 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
         replyTo: sender.replyTo,
         // Stable across step retries → Resend dedupes a re-fired send.
         idempotencyKey: input.idempotencyKey ?? input.workflowRunStepId ?? communicationId,
-        // Campaign emails get link-level click tracking keyed by this comm row.
-        trackingId: input.campaignId ? communicationId : undefined,
+        // Link-level click tracking keyed by this comm row: campaigns, and an
+        // email a person sent (its first click tells them — lib/comms/signals).
+        trackingId: input.campaignId || (input.actorUserId && !input.workflowRunId) ? communicationId : undefined,
       });
     } else {
       const integration = await getTenantIntegration(tx, input.tenantId, "msg91");

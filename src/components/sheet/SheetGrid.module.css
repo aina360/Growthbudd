@@ -1,0 +1,96 @@
+/* Sheet view (Leads, Clients). Colours are the CRM's own tokens, so a firm's
+   brand colour carries through. Cells carry their state in data-attributes:
+   React draws the value and what is wrong with it, the grid marks the selection
+   directly so dragging over a thousand cells stays smooth. */
+.sheet {
+  --line: hsl(var(--border));
+  --head: hsl(var(--secondary));
+  --tint: hsl(var(--primary) / 0.09);
+  --edit: 46 100% 60%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+}
+.scroll { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
+.scroll:focus-visible { box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.5); }
+
+.grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; user-select: none; font-size: 0.84375rem; }
+.grid th {
+  position: sticky; top: 0; z-index: 4; height: 38px; padding: 0 9px; cursor: pointer;
+  overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; color: hsl(var(--secondary-foreground));
+  background: var(--head); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.grid td {
+  position: relative; height: 33px; padding: 0; cursor: cell; --bg: transparent;
+  background: linear-gradient(var(--bg), var(--bg)), hsl(var(--card));
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.text { display: block; height: 32px; padding: 0 9px; overflow: hidden; line-height: 32px; text-overflow: ellipsis; white-space: nowrap; }
+.num .text, .grid th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* The row number and the name stay put. */
+.grid .rownum { position: sticky; left: 0; z-index: 3; cursor: pointer; text-align: center; font-size: 0.75rem; color: hsl(var(--muted-foreground)); background: var(--head); }
+.grid .rownum .text { padding: 0; }
+.grid .name { position: sticky; left: 46px; z-index: 3; font-weight: 550; box-shadow: 1px 0 0 hsl(var(--border)); }
+.grid th.rownum, .grid th.name { z-index: 6; }
+.rownum[data-row="changed"] { box-shadow: inset 4px 0 0 hsl(var(--warning)); }
+.rownum[data-row="wrong"] { box-shadow: inset 4px 0 0 hsl(var(--destructive)); }
+
+.grid :where(tr:hover) td { --bg: hsl(var(--primary) / 0.025); }
+.grid td[data-lock] { --bg: hsl(var(--secondary) / 0.75); color: hsl(var(--muted-foreground)); }
+.grid td[data-dirty] { --bg: hsl(var(--edit) / 0.3); }
+.grid td[data-in] { --bg: var(--tint); }
+.grid td[data-dirty][data-in] { --bg: hsl(var(--edit) / 0.45); }
+.grid td[data-wrong] { --bg: hsl(var(--destructive) / 0.1); color: hsl(var(--destructive)); outline: 1px solid hsl(var(--destructive)); outline-offset: -1px; }
+.grid td[data-clash] { --bg: hsl(28 100% 55% / 0.22); outline: 1px solid hsl(28 85% 48%); outline-offset: -1px; }
+.grid td[data-done] { animation: saved 3s; }
+@keyframes saved { 0%, 60% { background: linear-gradient(hsl(var(--success) / 0.2), hsl(var(--success) / 0.2)), hsl(var(--card)); } }
+.grid td[data-fill] { --bg: var(--tint); outline: 1px dashed hsl(var(--primary)); outline-offset: -1px; }
+.grid td[data-act] { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; z-index: 2; }
+.grid td.name[data-act] { z-index: 4; }
+.grid th[data-on], .grid .rownum[data-on] { color: hsl(var(--primary-deep)); background: linear-gradient(hsl(var(--primary) / 0.14), hsl(var(--primary) / 0.14)), hsl(var(--card)); }
+
+.pick:hover .text, .pick[data-act] .text { padding-right: 24px; }
+.arrow { position: absolute; top: 0; right: 0; bottom: 0; display: none; width: 24px; place-items: center; color: hsl(var(--muted-foreground)); }
+.pick:hover .arrow, .pick[data-act] .arrow { display: grid; }
+.handle { position: absolute; right: -4px; bottom: -4px; z-index: 5; width: 10px; height: 10px; cursor: crosshair; background: hsl(var(--primary)); border: 1.5px solid hsl(var(--card)); }
+
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 999px; vertical-align: 1px; }
+.person { display: inline-block; width: 22px; height: 22px; margin-right: 7px; border-radius: 999px; vertical-align: 1px; text-align: center; font-size: 0.625rem; font-weight: 600; line-height: 22px; color: hsl(var(--primary-deep)); background: hsl(var(--primary) / 0.14); }
+.late { font-weight: 550; color: hsl(var(--destructive)); }
+
+.headText { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.headMenu { position: absolute; top: 7px; right: 7px; display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: hsl(var(--card)); opacity: 0; }
+.grid th:hover .headMenu, .headMenu:focus-visible { opacity: 1; }
+.resize { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.resize:hover { background: hsl(var(--primary)); }
+
+.editor { position: absolute; inset: 0; z-index: 7; width: 100%; height: 100%; padding: 0 7px; font-size: 0.84375rem; color: hsl(var(--foreground)); background: hsl(var(--card)); border: 2px solid hsl(var(--primary)); outline: none; user-select: text; }
+textarea.editor { right: auto; bottom: auto; width: max(100%, 20rem); height: 8rem; padding: 6px 7px; line-height: 1.4; resize: none; box-shadow: 0 10px 26px hsl(222 40% 15% / 0.2); }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 50px; padding: 7px 12px; font-size: 0.875rem; border-top: 1px solid var(--line); }
+.foot[data-on] { background: hsl(var(--edit) / 0.13); }
+.stats { display: flex; gap: 14px; margin-left: auto; color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+.stats b { font-weight: 600; color: hsl(var(--foreground)); }
+
+/* Popups: the choice list, the calendar, the menus, the note on a wrong cell. */
+.float { position: fixed; z-index: 80; overflow: auto; max-height: 312px; padding: 5px; font-size: 0.875rem; color: hsl(var(--popover-foreground)); background: hsl(var(--popover)); border: 1px solid hsl(var(--border)); border-radius: 9px; box-shadow: 0 12px 32px hsl(222 40% 15% / 0.2); }
+.calendar { width: 18.5rem; max-height: none; padding: 10px; }
+.note { width: 17rem; padding: 11px 13px; }
+.note[data-wrong] { pointer-events: none; color: hsl(var(--destructive)); border-color: hsl(var(--destructive)); }
+.note[data-clash] { border-color: hsl(28 85% 48%); }
+.option { display: flex; align-items: center; padding: 7px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.option[data-hot] { color: hsl(var(--primary-deep)); background: var(--hot, hsl(var(--primary) / 0.1)); }
+.option[data-blocked] { color: hsl(var(--muted-foreground)); }
+.menu { min-width: 13rem; }
+.menu button { display: flex; width: 100%; justify-content: space-between; gap: 22px; padding: 8px 10px; border-radius: 6px; text-align: left; }
+.menu button:hover:not(:disabled), .menu button:focus-visible, .menu button:focus { outline: none; background: hsl(var(--primary) / 0.1); }
+.menu button:disabled { opacity: 0.5; }
+.menu kbd { font: inherit; font-size: 0.8125rem; color: hsl(var(--muted-foreground)); }
+.menu hr { margin: 5px 0; border-color: hsl(var(--border)); }
+
+@media (prefers-reduced-motion: reduce) { .grid td[data-done] { animation: none; } }

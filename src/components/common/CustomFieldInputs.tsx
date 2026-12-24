@@ -11,6 +11,9 @@ import { useEffect, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { DateField } from "@/components/ui/DateField";
 import { FamilyFieldPicker } from "@/components/common/FamilyFieldPicker";
+import { shownFields, type ShowWhen } from "@/lib/custom-fields/visibility";
+
+export { missingRequired } from "@/lib/custom-fields/visibility";
 
 export type CustomFieldDef = {
   id: string;
@@ -21,6 +24,8 @@ export type CustomFieldDef = {
   required: boolean;
   /** The heading the field sits under; blank = the default "Custom fields". */
   section?: string | null;
+  /** Shown only while another field holds one of these answers; blank = always. */
+  showWhen?: ShowWhen | null;
 };
 
 /** The heading used for fields the firm has not put in a section of its own. */
@@ -74,15 +79,6 @@ export const FIELD_TYPES: Array<{ value: string; label: string }> = [
   { value: "url", label: "URL" },
   { value: "family", label: "Family (lookup)" },
 ];
-
-function isEmptyValue(v: any): boolean {
-  return v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && v.length === 0);
-}
-
-/** First required field with no value — for pre-save validation. Returns null if all good. */
-export function missingRequired(defs: CustomFieldDef[], values: Record<string, any>): CustomFieldDef | null {
-  return defs.find((d) => d.required && isEmptyValue(values[d.key])) ?? null;
-}
 
 /** A single custom-field input, dispatched by type. */
 function Field({ d, value, onChange }: { d: CustomFieldDef; value: any; onChange: (v: any) => void }) {
@@ -156,7 +152,7 @@ function Field({ d, value, onChange }: { d: CustomFieldDef; value: any; onChange
   }
 }
 
-/** A responsive grid of every custom field, bound to a `values` object. */
+/** A responsive grid of the custom fields given (pass them through shownFields first), bound to a `values` object. */
 export function CustomFieldInputs({
   defs,
   values,
@@ -223,7 +219,7 @@ export function CustomFieldsSection({
 
   return (
     <>
-      {groupBySection(defs).map((g) => (
+      {groupBySection(shownFields(defs, values)).map((g) => (
         <div key={g.title} className="border rounded-lg bg-card p-4 space-y-3">
           <div className="font-semibold text-sm flex items-center gap-2">
             <SlidersHorizontal className="size-4 text-brand-cyan" /> {g.title}

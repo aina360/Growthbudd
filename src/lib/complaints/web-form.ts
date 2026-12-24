@@ -127,7 +127,7 @@ export async function complaintHandler(tx: Tx, tenantId: string): Promise<{ id: 
 }
 
 /** The ONE live client whose email or mobile is the one typed — none, or more than one, is no match. */
-async function matchClient(
+export async function matchClient(
   tx: Tx,
   tenantId: string,
   s: Pick<ComplaintSubmission, "email" | "phoneLast10">,

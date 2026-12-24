@@ -1,7 +1,11 @@
+import { ListChart } from "@/components/common/ListChart";
+import { clientChart } from "@/lib/list-charts/server";
+import { ListNavMemory } from "@/components/common/ListNavMemory";
+import { LIST_NAV_WINDOW, listHref, navWindowStart } from "@/lib/list-nav/core";
 import { redirect } from "next/navigation";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import Link from "next/link";
-import { Plus, LayoutGrid, List, FileUp, CopyPlus, ArrowRight } from "lucide-react";
+import { ChartBar, Plus, LayoutGrid, List, Sheet, FileUp, CopyPlus, ArrowRight } from "lucide-react";
 import { and, asc, desc, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { loadCategoryRows } from "@/lib/investors/client-categories-server";
@@ -44,6 +48,9 @@ import { MENU_ICON, MENU_ITEM } from "@/components/ui/menu-item-class";
 import { formatMoney } from "@/lib/format";
 import type { MassUpdateOptions } from "@/components/investors/MassUpdateDialog";
 import { ensureHealthFresh } from "@/lib/metrics/health";
+import { SheetGrid } from "@/components/sheet/SheetGrid";
+import { indiaToday } from "@/lib/sheet/core";
+import { SHEET_PAGE_SIZE, canUseSheet, clientSheet, sheetPageKey } from "@/lib/sheet/page-data";
 
 /** AUM bands for the filter: lower bound inclusive, upper exclusive. */
 const AUM_PRESETS = [
@@ -135,8 +142,10 @@ export default async function InvestorsPage({
   // Any narrowing param at all (a dashboard drill-down such as review=overdue
   // or needs_data=1 included) — an empty result then reads "no matches", never
   // "no clients yet".
-  const filtering = Object.entries(sp).some(([k, v]) => !!v && !["view", "sort", "dir", "page"].includes(k));
-  const view = sp.view === "kanban" ? "kanban" : "table";
+  const filtering = Object.entries(sp).some(([k, v]) => !!v && !["view", "sort", "dir", "page", "by", "measure"].includes(k));
+  // The Excel-like sheet needs its own permission; without it, the table.
+  const canSheet = canUseSheet(session, "clients");
+  const view = sp.view === "kanban" || sp.view === "chart" ? sp.view : sp.view === "sheet" && canSheet ? "sheet" : "table";
   // Clients who left are kept out unless asked for (shared with the exports).
   const hideExited = hidesExitedClients(sp);
   const userId = session.userId;
@@ -174,12 +183,12 @@ export default async function InvestorsPage({
   const dir: "asc" | "desc" =
     sp.dir === "asc" || sp.dir === "desc" ? sp.dir : DEFAULT_DIR[sortKey] ?? "desc";
 
-  // Table pagination — 50/page. Kanban shows a larger single window (it's a
+  // Table pagination — 50/page (the sheet, 100). Kanban shows a larger single window (it's a
   // pipeline board, not a paged list). `page` is 1-based.
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = view === "sheet" ? SHEET_PAGE_SIZE : 50;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
-  const { rows, total, kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues } = await withTenant(session.tenantId, async (tx) => {
+  const { sheet, chart, rows, total, kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues } = await withTenant(session.tenantId, async (tx) => {
     // The Health column reads the stored score. Re-score anyone not scored
     // since this morning first (days-since-contact moves with the calendar),
     // so the list shows what the client page and the drawer show. A no-op
@@ -199,6 +208,19 @@ export default async function InvestorsPage({
       .select({ c: sql<number>`count(*)::int` })
       .from(investors)
       .where(scope ? and(exitedWhere as any, scope) : exitedWhere))[0]?.c ?? 0);
+
+    const orderBy =
+        sortKey === "name"
+          ? (dir === "asc" ? asc(investors.name) : desc(investors.name))
+          : sortKey === "sip"
+            ? (dir === "asc" ? asc(investors.activeSipAmount) : desc(investors.activeSipAmount))
+            : sortKey === "review"
+              ? sql`${investors.nextReviewAt} ${sql.raw(dir)} nulls last`
+              : sortKey === "health"
+                ? (dir === "asc" ? asc(investors.healthScore) : desc(investors.healthScore))
+                : sortKey === "created"
+                  ? (dir === "asc" ? asc(investors.createdAt) : desc(investors.createdAt))
+                  : (dir === "asc" ? asc(investors.aum) : desc(investors.aum));
 
     // Project only the columns the table + kanban actually read — the table
     // never needs the heavy/sensitive jsonb (kycData, nominees, crossSell,
@@ -234,23 +256,17 @@ export default async function InvestorsPage({
         nomineeName: investors.nomineeName,
         bankName: investors.bankName,
         address: investors.address,
+        // Sheet view only.
+        branchId: investors.branchId,
+        familyId: investors.familyId,
+        reviewFrequency: investors.reviewFrequency,
+        reviewFrequencyDays: investors.reviewFrequencyDays,
+        nextReviewAt: investors.nextReviewAt,
       })
       .from(investors)
       .where(where as any)
-      .orderBy(
-        sortKey === "name"
-          ? (dir === "asc" ? asc(investors.name) : desc(investors.name))
-          : sortKey === "sip"
-            ? (dir === "asc" ? asc(investors.activeSipAmount) : desc(investors.activeSipAmount))
-            : sortKey === "review"
-              ? sql`${investors.nextReviewAt} ${sql.raw(dir)} nulls last`
-              : sortKey === "health"
-                ? (dir === "asc" ? asc(investors.healthScore) : desc(investors.healthScore))
-                : sortKey === "created"
-                  ? (dir === "asc" ? asc(investors.createdAt) : desc(investors.createdAt))
-                  : (dir === "asc" ? asc(investors.aum) : desc(investors.aum))
-      )
-      .limit(view === "kanban" ? 300 : PAGE_SIZE)
+      .orderBy(orderBy, investors.id)
+      .limit(view === "kanban" ? 300 : view === "chart" ? 1 : PAGE_SIZE)
       .offset(view === "kanban" ? 0 : (page - 1) * PAGE_SIZE);
 
     const c = await tx
@@ -258,12 +274,13 @@ export default async function InvestorsPage({
       .from(investors)
       .where(where as any);
 
-    // Every matching id (not just this page) — powers "Select all N clients"
+    // Every matching id (not just this page), in the list's order — powers Next / Previous and "Select all N clients"
     // for bulk actions across the whole filtered book. Capped for safety.
     const allIdRows = await tx
       .select({ id: investors.id })
       .from(investors)
       .where(where as any)
+      .orderBy(orderBy, investors.id)
       .limit(20000);
     const allIds = allIdRows.map((x) => x.id);
 
@@ -392,9 +409,14 @@ export default async function InvestorsPage({
     // only the ones this firm offers, only for the rows on this page.
     const extraOptions = investorExtraOptions((f) => isFieldAllowed(license, "investor", f), customDefs);
     const extraKeys = colPrefs.extra.filter((k) => allowedExtraKeys(extraOptions).has(k));
-    const extraValues = view === "kanban" ? {} : await loadInvestorExtra(tx, r.map((x) => x.id), extraKeys, allowedExtraKeys(extraOptions));
+    const extraValues = view !== "table" ? {} : await loadInvestorExtra(tx, r.map((x) => x.id), extraKeys, allowedExtraKeys(extraOptions));
 
-    return { rows: r, total: Number(c[0]?.c ?? 0), kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues };
+    const sheet = view === "sheet" ? await clientSheet(tx, session, r, license) : null;
+    const chart = view === "chart"
+      ? await clientChart(tx, { where, sp, allowed: (f) => isFieldAllowed(license, "investor", f), showAum, showSip, aumBands: AUM_PRESETS })
+      : null;
+
+    return { sheet, chart, rows: r, total: Number(c[0]?.c ?? 0), kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues };
   }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
 
   // The filter lists every category the firm has, even one it switched off (clients may
@@ -414,11 +436,11 @@ export default async function InvestorsPage({
   };
 
   // Switching Table ⇄ Kanban keeps the filters; it used to drop them all.
-  const viewHref = (v: "table" | "kanban") => {
+  const viewHref = (v: "table" | "kanban" | "sheet" | "chart") => {
     const q = new URLSearchParams(
-      Object.entries(sp).filter(([k, val]) => !!val && k !== "view" && k !== "page") as [string, string][],
+      Object.entries(sp).filter(([k, val]) => !!val && !["view", "page", "by", "measure"].includes(k)) as [string, string][],
     );
-    if (v === "kanban") q.set("view", "kanban");
+    if (v !== "table") q.set("view", v);
     const qs = q.toString();
     return `/dashboard/investors${qs ? `?${qs}` : ""}`;
   };
@@ -457,8 +479,14 @@ export default async function InvestorsPage({
   );
   const extraCols = extraKeys.map((k) => ({ key: k, label: extraOptions.find((o) => o.key === k)?.label ?? k }));
 
+  // Next / Previous on the client page follows this list (the board has no single order).
+  const navStart = navWindowStart((page - 1) * PAGE_SIZE);
+  const nav = view === "kanban" || view === "chart" ? null
+    : { ids: allIds.slice(navStart, navStart + LIST_NAV_WINDOW), start: navStart, total, back: listHref("/dashboard/investors", sp) };
+
   return (
-    <div className="space-y-6 max-w-7xl">
+    <div className={`space-y-6 ${view === "sheet" ? "" : "max-w-7xl"}`}>
+      <ListNavMemory module="investor" nav={nav} />
       {/* One primary action, the one import path, and everything occasional
           (export, re-grading tiers, the duplicates tool) under More. */}
       <PageHeaderCard
@@ -613,6 +641,30 @@ export default async function InvestorsPage({
                 <LayoutGrid className="size-4" aria-hidden />
                 <span className="sr-only">Kanban</span>
               </Link>
+              {canSheet && (
+                <Link
+                  href={viewHref("sheet")}
+                  aria-current={view === "sheet" ? "page" : undefined}
+                  title="Sheet"
+                  className={`hidden size-7 items-center justify-center rounded-md transition-colors md:inline-flex ${
+                    view === "sheet" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Sheet className="size-4" aria-hidden />
+                  <span className="sr-only">Sheet</span>
+                </Link>
+              )}
+              <Link
+                href={viewHref("chart")}
+                aria-current={view === "chart" ? "page" : undefined}
+                title="Chart"
+                className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
+                  view === "chart" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ChartBar className="size-4" aria-hidden />
+                <span className="sr-only">Chart</span>
+              </Link>
             </div>
             {view === "table" && <InvestorSortSelect sort={sortKey} dir={dir} />}
             {/* Phones show cards, not the table — row spacing and columns
@@ -649,7 +701,14 @@ export default async function InvestorsPage({
         </div>
       )}
 
-      {view === "kanban" ? (
+      {chart && (total > 0 || filtering) ? (
+        <ListChart data={chart} sp={{ ...sp, view: "chart" }} noun="client" />
+      ) : sheet && (total > 0 || filtering) ? (
+        <div>
+          <SheetGrid module="clients" {...sheet} pageKey={sheetPageKey(sp)} today={indiaToday()} viewer={session.userId} below={total > SHEET_PAGE_SIZE ? 56 : 0} />
+          <Pager page={page} totalPages={Math.ceil(total / SHEET_PAGE_SIZE)} total={total} pageSize={SHEET_PAGE_SIZE} />
+        </div>
+      ) : view === "kanban" ? (
         <div className="card-surface p-3">
           <div className="flex items-center justify-between mb-3 px-1">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">

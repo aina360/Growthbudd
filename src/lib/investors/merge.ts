@@ -25,6 +25,7 @@
  * would be impossible to un-merge with the same code.
  */
 
+import { tagUnionSql } from "@/lib/tags/server";
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
@@ -350,7 +351,7 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   const survivorBefore = (
     (
       await tx.execute(sql`
-        SELECT (SELECT jsonb_object_agg(k, v) FROM jsonb_each(to_jsonb(i)) AS e(k, v) WHERE k IN (${keyList})) AS before
+        SELECT (SELECT jsonb_object_agg(k, v) FROM jsonb_each(to_jsonb(i)) AS e(k, v) WHERE k IN (${keyList}, 'tags')) AS before
           FROM investors i WHERE i.id = ${survivorId}::uuid
       `)
     ).rows[0] as { before: Record<string, unknown> | null } | undefined
@@ -402,7 +403,7 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   // later of each, and the next review goes with the later review. Without
   // this a client whose latest meeting sat on the merged record read
   // "review due" / "no contact" after the merge. (The meetings and
-  // activities themselves moved above.)
+  // activities themselves moved above.) Tags: the kept record has both lists.
   await tx.execute(sql`
     UPDATE investors s
        SET last_contact_at = GREATEST(s.last_contact_at, l.last_contact_at),
@@ -411,7 +412,8 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
                THEN COALESCE(l.next_review_at, s.next_review_at)
              ELSE COALESCE(s.next_review_at, l.next_review_at)
            END,
-           last_review_at = GREATEST(s.last_review_at, l.last_review_at)
+           last_review_at = GREATEST(s.last_review_at, l.last_review_at),
+           tags = ${tagUnionSql(sql`s.tags`, sql`l.tags`)}
       FROM investors l
      WHERE s.id = ${survivorId}::uuid AND l.id = ${loserId}::uuid`);
 

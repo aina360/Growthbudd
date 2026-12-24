@@ -51,6 +51,7 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
     title: "Work",
     items: [
       { href: "/dashboard/tasks", label: "Tasks" },
+      { href: "/dashboard/approvals", label: "Approvals" },
       { href: "/dashboard/review-meetings", label: "Meetings" },
       { href: "/dashboard/service-requests", label: "Service Requests" },
       { href: "/dashboard/visitors", label: "Visitor Register" },
@@ -153,7 +154,7 @@ export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
     "/dashboard/attendance",
   ],
   branch_head: [
-    "/dashboard/tasks", "/dashboard/review-meetings", "/dashboard/leads", "/dashboard/investors",
+    "/dashboard/tasks", "/dashboard/approvals", "/dashboard/review-meetings", "/dashboard/leads", "/dashboard/investors",
     "/dashboard/opportunities", "/dashboard/sips", "/dashboard/business-entries", "/dashboard/reports",
     TEAM_USAGE_HREF, "/dashboard/attendance",
   ],

@@ -15,7 +15,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [
           "/dashboard/", "/super-admin/", "/api/", "/portal/", "/onboarding/", "/preview",
           "/login", "/signup", "/forgot-password", "/reset-password", "/accept-invite",
-          "/r/", "/rp/", "/f/", "/d/", "/p/", "/lc/", "/lf/", "/fd/", "/feedback/", "/complaint/", "/service-request/", "/induction/",
+          "/r/", "/rp/", "/f/", "/d/", "/p/", "/lc/", "/lf/", "/fd/", "/feedback/", "/complaint/", "/service-request/", "/book/", "/induction/",
         ],
       },
     ],

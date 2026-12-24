@@ -9,6 +9,7 @@ import { withSystem } from "@/db/client";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { applyMonotonicStatus } from "@/lib/comms/webhook-status";
 import { communications, emailSuppressions } from "@/db/schema";
+import { notifySignal } from "@/lib/comms/signals";
 import { captureError } from "@/lib/observability/capture";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,8 @@ export async function POST(req: NextRequest) {
   // Monotonic apply — an out-of-order "delivered" after "read" won't regress,
   // and a late "sent" can't resurrect a terminal "bounced"/"failed".
   await withSystem(async (tx) => {
-    await applyMonotonicStatus(tx, { externalId: emailId, channel: "email", newStatus });
+    const moved = await applyMonotonicStatus(tx, { externalId: emailId, channel: "email", newStatus });
+    if (type === "email.opened") for (const m of moved) if (m.advanced) await notifySignal(tx, m.id, "opened");
 
     // A click is the strongest signal an email worked, and the column for it
     // already existed — but nothing wrote it, so every click collapsed into the
@@ -61,11 +63,13 @@ export async function POST(req: NextRequest) {
     // click wins) so the follow-through view can separate "opened it" from
     // "actually tapped the button".
     if (type === "email.clicked") {
-      await tx.execute(sql`
+      const first = await tx.execute(sql`
         UPDATE communications
-           SET clicked_at = COALESCE(clicked_at, now()), updated_at = now()
-         WHERE external_id = ${emailId} AND channel = 'email'
+           SET clicked_at = now(), updated_at = now()
+         WHERE external_id = ${emailId} AND channel = 'email' AND clicked_at IS NULL
+        RETURNING id::text AS id
       `);
+      for (const r of first.rows as { id: string }[]) await notifySignal(tx, r.id, "clicked");
     }
 
     // Hard bounce / spam complaint → suppress the address so the pipeline

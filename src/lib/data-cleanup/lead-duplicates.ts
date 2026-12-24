@@ -26,6 +26,7 @@
  * PAN belongs to a live client — a lead that should be an opportunity on the
  * client's record (see CLAUDE.md "Opportunities"), not a new person.
  */
+import { readTags, withTag } from "@/lib/tags/core";
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { aliveClient } from "@/lib/metrics/scope";
@@ -235,6 +236,13 @@ export async function mergeLeads(
     await tx.execute(sql`UPDATE leads SET ${sql.join(parts, sql`, `)}, updated_at = now() WHERE id = ${opts.keepId}::uuid AND tenant_id = ${opts.tenantId}`);
   }
 
+  // The kept lead has every lead's tags.
+  const tags = ids.reduce((t, id) => readTags(rows.get(id)!.tags).reduce(withTag, t), readTags(keep.tags));
+  if (tags.length > readTags(keep.tags).length) {
+    keptBefore.tags = JSON.stringify(readTags(keep.tags));
+    await tx.execute(sql`UPDATE leads SET tags = ${JSON.stringify(tags)}::jsonb, updated_at = now() WHERE id = ${opts.keepId}::uuid AND tenant_id = ${opts.tenantId}`);
+  }
+
   // 2. Move everything that points at a merged lead.
   const idArr = `{${ids.join(",")}}`;
   let moved = 0;
@@ -406,6 +414,7 @@ export async function undoLeadMerge(
   if (kept) {
     const parts: SQL[] = [];
     for (const [c, before] of Object.entries(row.kept_before ?? {})) {
+      if (c === "tags" && before) parts.push(sql`tags = ${before}::jsonb`);
       if (!(FILL_COLUMNS as readonly string[]).includes(c) && c !== "alt_phone" && c !== "alt_email") continue;
       parts.push(sql`${sql.raw(`"${c}"`)} = ${before}`);
       if (c === "phone") parts.push(sql`phone_normalized = ${before ? phoneKey(before) : null}`);

@@ -16,6 +16,8 @@ import { ColumnManager } from "@/components/common/ColumnManager";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { AddMeetingButton } from "@/components/review-meetings/AddMeetingButton";
+import { MyBookingLinkButton } from "@/components/booking/MyBookingLinkButton";
+import { canHaveBookingPage, loadMyBookingPage } from "@/lib/booking/page";
 import { MeetingsBulkTable } from "@/components/review-meetings/MeetingsBulkTable";
 import { MeetingsKanban } from "@/components/review-meetings/MeetingsKanban";
 import { LayoutList, KanbanSquare } from "lucide-react";
@@ -269,7 +271,9 @@ export default async function ReviewMeetingsPage({
       tx, "review_meeting", "m",
       sql`m.tenant_id = ${session.tenantId}::uuid AND ${scope}`,
     );
+    const booking = canHaveBookingPage(session) ? await loadMyBookingPage(tx, session.tenantId, session.userId) : null;
     return {
+      booking,
       advancedOptions,
       kanban: kanbanRows as unknown as MeetingRow[],
       upcoming: upcomingRows as unknown as MeetingRow[],
@@ -320,6 +324,7 @@ export default async function ReviewMeetingsPage({
               <FileUp className="size-4" /> Import
             </Link>
           )}
+          {data.booking && <MyBookingLinkButton token={data.booking.isActive ? data.booking.token : null} />}
           <AddMeetingButton />
         </div></>} />
 

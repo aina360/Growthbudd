@@ -25,7 +25,10 @@ import { Avatar } from "@/components/ui/Avatar";
 import { useTableDensity } from "@/components/common/TableDensityToggle";
 import { Badge } from "@/components/ui/Badge";
 import { FloatingBulkBar } from "@/components/common/FloatingBulkBar";
-import { InvestorSidePeek, type SidePeekInvestor } from "@/components/investors/InvestorSidePeek";
+import { InvestorSidePeek } from "@/components/investors/InvestorSidePeek";
+import { RowPeekButtons } from "@/components/common/RowPeekButtons";
+import { BulkTagButton } from "@/components/tags/BulkTagButton";
+import type { QuickViewTab } from "@/components/common/QuickViewPanel";
 import { MassUpdateDialog, type MassUpdateOptions } from "@/components/investors/MassUpdateDialog";
 import { notify } from "@/components/ui/Toast";
 import { FolioTransferDialog } from "@/components/investors/FolioTransferDialog";
@@ -105,7 +108,8 @@ export function InvestorsTable({
 
   const { isCompact } = useTableDensity("cozy");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [sidePeekInvestor, setSidePeekInvestor] = useState<SidePeekInvestor | null>(null);
+  const [peek, setPeek] = useState<{ id: string; tab: QuickViewTab } | null>(null);
+  const peekAt = peek ? rows.findIndex((r) => r.id === peek.id) : -1;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [massOpen, setMassOpen] = useState(false);
@@ -299,6 +303,7 @@ export function InvestorsTable({
             <div className="flex items-center gap-2">
               <Avatar src={i.avatarUrl ? `/api/investors/${i.id}/avatar` : null} name={i.name} size={isCompact ? 22 : 28} />
               <Link href={`/dashboard/investors/${i.id}`} className="hover:text-primary hover:underline">{i.name}</Link>
+              <RowPeekButtons name={i.name} onOpen={(tab) => setPeek({ id: i.id, tab })} />
             </div>
           </td>
         );
@@ -423,7 +428,7 @@ export function InvestorsTable({
           <li key={i.id}>
             <button
               type="button"
-              onClick={() => setSidePeekInvestor(i)}
+              onClick={() => setPeek({ id: i.id, tab: "overview" })}
               className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-secondary/60"
             >
               <div className="size-9 shrink-0 rounded-full bg-secondary grid place-items-center text-2xs font-bold text-muted-foreground">
@@ -471,7 +476,7 @@ export function InvestorsTable({
                   key={i.id}
                   onClick={(e) => {
                     if ((e.target as HTMLElement).closest("a, button, input, select, [role='menu'], [data-no-row-nav]")) return;
-                    setSidePeekInvestor(i);
+                    setPeek({ id: i.id, tab: "overview" });
                   }}
                   className={`border-b last:border-0 hover:bg-accent/40 cursor-pointer transition-colors ${
                     isSel ? "bg-accent" : ""
@@ -509,6 +514,7 @@ export function InvestorsTable({
         error={err}
         customActions={
           <>
+            <BulkTagButton subject="investor" ids={[...selected]} onDone={() => { setSelected(new Set()); router.refresh(); }} />
             {massUpdate && (
               <button
                 type="button"
@@ -554,8 +560,20 @@ export function InvestorsTable({
         />
       )}
 
-      {/* Split-Screen Side-Peek Drawer */}
-      <InvestorSidePeek investor={sidePeekInvestor} onClose={() => setSidePeekInvestor(null)} />
+      {/* The side panel; ‹ › walks the rows on this page. */}
+      <InvestorSidePeek
+        investor={rows[peekAt] ?? null}
+        showAum={flags.showAum}
+        showSip={flags.showSip}
+        startTab={peek?.tab}
+        steps={{
+          position: peekAt + 1,
+          count: rows.length,
+          onPrev: peekAt > 0 ? () => setPeek((p) => p && { ...p, id: rows[peekAt - 1].id }) : undefined,
+          onNext: peekAt < rows.length - 1 ? () => setPeek((p) => p && { ...p, id: rows[peekAt + 1].id }) : undefined,
+        }}
+        onClose={() => setPeek(null)}
+      />
     </div>
   );
 }

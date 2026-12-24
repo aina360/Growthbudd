@@ -11,7 +11,6 @@ import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   ArrowUpDown,
-  Eye,
 } from "lucide-react";
 import { RowActions } from "@/components/common/RowActions";
 import { formatINR, formatDate } from "@/lib/utils";
@@ -19,7 +18,10 @@ import { leadScoreBand } from "@/lib/leads/scoring";
 import { Avatar } from "@/components/ui/Avatar";
 import { TableDensityToggle, useTableDensity } from "@/components/common/TableDensityToggle";
 import { FloatingBulkBar } from "@/components/common/FloatingBulkBar";
-import { LeadSidePeek, type SidePeekLead } from "@/components/leads/LeadSidePeek";
+import { LeadSidePeek } from "@/components/leads/LeadSidePeek";
+import { RowPeekButtons } from "@/components/common/RowPeekButtons";
+import { BulkTagButton } from "@/components/tags/BulkTagButton";
+import type { QuickViewTab } from "@/components/common/QuickViewPanel";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import type { LeadExtraColumn } from "@/lib/leads/table-columns";
 
@@ -95,7 +97,8 @@ export function LeadsTable({
 
   const { density, toggleDensity, isCompact } = useTableDensity("cozy");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [sidePeekLead, setSidePeekLead] = useState<SidePeekLead | null>(null);
+  const [peek, setPeek] = useState<{ id: string; tab: QuickViewTab } | null>(null);
+  const peekAt = peek ? rows.findIndex((r) => r.id === peek.id) : -1;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -229,6 +232,7 @@ export function LeadsTable({
                   </div>
                 )}
               </div>
+              <RowPeekButtons name={l.name} onOpen={(tab) => setPeek({ id: l.id, tab })} />
             </div>
           </td>
         );
@@ -274,14 +278,6 @@ export function LeadsTable({
         return (
           <td data-col="actions" className={`px-4 ${py} text-right`}>
             <div className="flex items-center justify-end gap-1" data-no-row-nav>
-              <button
-                type="button"
-                onClick={() => setSidePeekLead(l)}
-                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted"
-                title="Side-Peek Snapshot"
-              >
-                <Eye className="size-3.5" />
-              </button>
               <RowActions inline editHref={`/dashboard/leads/${l.id}`} deleteUrl={`/api/leads/${l.id}`} itemLabel="lead" itemName={l.name} verb="Delete" />
             </div>
           </td>
@@ -376,10 +372,21 @@ export function LeadsTable({
         showTier={false}
         showSegment={false}
         showCategory={false}
+        customActions={<BulkTagButton subject="lead" ids={[...selected]} onDone={() => { setSelected(new Set()); router.refresh(); }} />}
       />
 
-      {/* Split-Screen Side-Peek Drawer */}
-      <LeadSidePeek lead={sidePeekLead} onClose={() => setSidePeekLead(null)} />
+      {/* The side panel; ‹ › walks the rows on this page. */}
+      <LeadSidePeek
+        lead={rows[peekAt] ?? null}
+        startTab={peek?.tab}
+        steps={{
+          position: peekAt + 1,
+          count: rows.length,
+          onPrev: peekAt > 0 ? () => setPeek((p) => p && { ...p, id: rows[peekAt - 1].id }) : undefined,
+          onNext: peekAt < rows.length - 1 ? () => setPeek((p) => p && { ...p, id: rows[peekAt + 1].id }) : undefined,
+        }}
+        onClose={() => setPeek(null)}
+      />
     </div>
   );
 }

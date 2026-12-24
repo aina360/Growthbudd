@@ -1,3 +1,5 @@
+import { clientCells } from "@/lib/sheet/cells";
+import { clashBody, findSheetClash, type SheetClash } from "@/lib/sheet/conflict-server";
 import { assertInvestorAccess, investorScopeCondition } from "@/lib/investors/access";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
@@ -226,6 +228,8 @@ const Patch = z.object({
   kraName: z.string().max(120).nullable().optional(),
   fatcaStatus: z.enum(["pending", "verified", "expired"]).nullable().optional(),
   fatcaExpiryAt: z.string().nullable().optional(),
+  /** Sheet view: what these fields showed when it was opened (lib/sheet/conflict-server.ts). */
+  expected: z.record(z.string(), z.string()).optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -337,6 +341,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const identityNominees = parse.data.nominees
       ? (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[NOMINEE_IDENTITY_FLAG] === true
       : false;
+    const expected = parse.data.expected;
+    delete parse.data.expected;
     const result = await withIdempotentMutation(session, req, parse.data, async (tx) => {
       // Data scope: a client outside the viewer's book reads as not found.
       const scope = await investorScopeCondition(tx, session);
@@ -370,6 +376,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           throw Object.assign(new Error("forbidden: client is not assigned to you"), { status: 403 });
         }
       }
+
+      const clash = await findSheetClash(tx, { tenantId: session.tenantId, entityType: "investor", entityId: id, now: clientCells(before), expected });
+      if (clash) return { clash } as const;
 
       // Reassigning the RM must stay inside the firm: a uuid from another tenant
       // is a valid uuid but would orphan the client under an RM who can't see
@@ -717,6 +726,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result && typeof result === "object" && "badDemise" in result) {
       return NextResponse.json({ error: (result as { badDemise: string }).badDemise, field: "dateOfDemise" }, { status: 400 });
     }
+    if (result && typeof result === "object" && "clash" in result) return NextResponse.json(clashBody((result as { clash: SheetClash }).clash), { status: 409 });
     if (result === "bad_rm") return NextResponse.json({ error: "selected RM is not a user in this firm" }, { status: 400 });
     if (result === "bad_pan") return NextResponse.json({ error: "PAN should look like ABCDE1234F.", field: "pan" }, { status: 400 });
     if (result === "pan_locked")

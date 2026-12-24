@@ -138,3 +138,4 @@ export * from "./academy";
 export * from "./systematic_recon";
 export * from "./insurance_agencies";
 export * from "./nse";
+export * from "./booking_pages";
