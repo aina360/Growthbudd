@@ -153,9 +153,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "deploy_artifacts"
 }
 
 # Releases are disposable: kept 14 days. Verified artifacts (CI-built images, verified/<sha>/<run>/)
-# are kept 30 days: a recovery window well past the 14-day age limit artifact-verify.sh enforces by
-# default (an older one needs ARTIFACT_MAX_AGE_DAYS set deliberately). Rollback itself uses the
-# mfd-app:prev-* image tags on the box, not S3.
+# are kept 7 days (30 until 2026-12-24, when the bucket had grown to 64 GB; the owner chose 7 to
+# cut cost). Rollback itself uses the mfd-app:prev-* image tags on the box, not S3; an older build
+# is re-made by CI from its commit. The rule id still says 30d on purpose: renaming it would
+# replace the rule rather than edit it.
 resource "aws_s3_bucket_lifecycle_configuration" "deploy_artifacts" {
   bucket = aws_s3_bucket.deploy_artifacts.id
   rule {
@@ -178,7 +179,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "deploy_artifacts" {
       prefix = "verified/"
     }
     expiration {
-      days = 30
+      days = 7
     }
     abort_incomplete_multipart_upload {
       days_after_initiation = 1
