@@ -49,20 +49,60 @@ export function cleanPolicyNumber(v: unknown): string | null {
   return t;
 }
 
-/** Parse a money string ("₹1,25,000.00", "Rs. 1,25,000.00") to a number, or null. */
+/**
+ * Parse a money string ("₹1,25,000.00", "Rs. 5,00,000/-", "10 Lakh", "1.5 Crore")
+ * to rupees, or null. Only the FIRST figure is read: joining every digit in the
+ * string turned "5,00,000 / 10 years" into fifty lakh and "5 Lakh" into 5.
+ */
 export function toMoney(v: unknown): number | null {
   if (v == null) return null;
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  let s = String(v).replace(/[^\d.]/g, ""); // keep digits + dots
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  const s = String(v).replace(/(\d)\s*,\s*(?=\d)/g, "$1,");
+  const m = s.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:\/-)?\s*(lakhs?|lacs?|crores?|cr\b)?/i);
+  if (!m) return null;
+  const n = parseFloat(m[1].replace(/,/g, ""));
+  if (!Number.isFinite(n) || n < 0) return null;
+  const unit = (m[2] ?? "").toLowerCase();
+  return /^la[kc]/.test(unit) ? Math.round(n * 1_00_000) : /^cr/.test(unit) ? Math.round(n * 1_00_00_000) : n;
+}
+
+/** "N/A", "-", "Not Applicable" are how a document says nothing — never a value. */
+export function isBlankValue(v: unknown): boolean {
+  return /^\s*(?:n\.?\s*\/?\s*a\.?|nil|none|null|not (?:applicable|available|mentioned|found)|[-–—.*]+)?\s*$/i.test(String(v ?? ""));
+}
+
+/** A term in whole years: "30", "30 Years", "12 months". "Whole life" or "up to age 75" is not a number of years. */
+export function toYears(v: unknown): number | null {
+  if (v == null) return null;
+  const s = String(v).trim().toLowerCase();
+  if (/\bage\b|whole/.test(s)) return null;
+  const m = s.match(/\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const n = /month/.test(s) && !/year|yr/.test(s) ? Number(m[0]) / 12 : Number(m[0]);
+  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
+}
+
+/** An insurer's own mailbox is never the customer's (or the agent's) email. */
+export const isServiceEmail = (v: string) =>
+  /^(?:support|care|customer[._-]?(?:care|service|support|first)|customerservice|info|no[._-]?reply|donotreply|grievance|help(?:desk)?|service|services|contact(?:us)?|complaints?|claims?|feedback|wecare)\b[^@]*@/i.test(v.trim());
+
+/** 1800 / 1860 numbers are a company's helpline. */
+export const isTollFree = (v: string) => /^1[89](?:00|60)/.test(v.replace(/[^\d]/g, ""));
+
+/**
+ * Map the printed premium mode onto our enum. "Half-yearly" and "Semi-annual"
+ * are semi_annual — they both CONTAIN "yearly" / "annual", which used to send
+ * them to annual (and a half-yearly premium was then read as a whole year's).
+ */
+export function toFreq(s: string | null): "single" | "annual" | "semi_annual" | "quarterly" | "monthly" | null {
   if (!s) return null;
-  // Collapse all-but-the-last dot (the "Rs." dot / Indian grouping shouldn't
-  // become a decimal point) so "Rs. 1,25,000.00" → "125000.00", not 0.125.
-  const parts = s.split(".");
-  if (parts.length > 2) s = parts.slice(0, -1).join("") + "." + parts[parts.length - 1];
-  s = s.replace(/^\.+/, "");
-  if (!s || s === ".") return null;
-  const n = parseFloat(s);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  const n = s.toLowerCase().replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+  if (/single|one ?time|lump ?sum|\bsp\b/.test(n)) return "single";
+  if (/half|semi|6 ?month|six ?month|bi ?annual|\bhy\b/.test(n)) return "semi_annual";
+  if (/quarter|3 ?month|three ?month|\bqtr?\b/.test(n)) return "quarterly";
+  if (/month|\bmly\b/.test(n)) return "monthly";
+  if (/annual|year|12 ?month|per annum|\bp ?a\b|yly/.test(n)) return "annual";
+  return null;
 }
 
 /** Best-effort normalise a date to ISO yyyy-mm-dd (handles dd/mm/yyyy + dd Mon yyyy). */

@@ -461,6 +461,8 @@ function NewInsuranceForm() {
   // what the previous pick filled — are written, so nothing typed or read off
   // the policy document is overwritten.
   const prefilled = useRef<Record<string, string>>({});
+  /** The nominee rows the form last filled by itself; a policy document may replace them. */
+  const seededNominees = useRef("");
   async function fillFromClient(id: string) {
     try {
       const res = await fetch(`/api/investors/${id}`, { cache: "no-store" });
@@ -503,6 +505,7 @@ function NewInsuranceForm() {
             dob: n.dob ? String(n.dob).slice(0, 10) : "",
             email: "",
           }));
+          seededNominees.current = JSON.stringify(next.nominees);
         }
         prefilled.current = filled;
         return next;
@@ -567,20 +570,33 @@ function NewInsuranceForm() {
       nomineeName: x.nomineeName ?? s.nomineeName,
       nomineeRelation: x.nomineeRelation ?? s.nomineeRelation,
     }));
-    const read = (x.details ?? {}) as { insuredMembers?: Record<string, unknown>[] };
-    setDetails((prev) => ({
-      ...prev,
-      ...(x.details && typeof x.details === "object" ? x.details : {}),
-      ...(Array.isArray(read.insuredMembers) ? { insuredMembers: keepLinks(prev.insuredMembers, read.insuredMembers) } : {}),
-      ...(x.businessType ? { businessType: x.businessType } : {}),
-      ...(x.proposerName ? { proposerName: x.proposerName } : {}),
-      ...(x.proposerPan ? { proposerPan: x.proposerPan } : {}),
-      // Seed the nominees table from the extracted primary nominee (if the doc
-      // didn't already yield a nominees array).
-      ...(x.nomineeName && !(x.details as any)?.nominees && !(prev as any).nominees
-        ? { nominees: [{ name: x.nomineeName, relation: x.nomineeRelation ?? "", share: "100", dob: "", email: "" }] }
-        : {}),
-    }));
+    const { nominees: readRows, ...read } = (x.details && typeof x.details === "object" ? x.details : {}) as {
+      nominees?: Record<string, any>[];
+      insuredMembers?: Record<string, unknown>[];
+      [k: string]: unknown;
+    };
+    const nominees = readRows?.length
+      ? readRows
+      : x.nomineeName
+        ? [{ name: x.nomineeName, relation: x.nomineeRelation ?? "", share: "100", dob: "", email: "" }]
+        : null;
+    setDetails((prev) => {
+      // The policy's own nominees replace rows the form filled by itself (the
+      // client record, an earlier upload) — never rows someone typed. The first
+      // row is what gets saved, so keeping them ignored the document.
+      const current = Array.isArray(prev.nominees) ? prev.nominees : [];
+      const replace = nominees && (!current.some(hasName) || JSON.stringify(current) === seededNominees.current);
+      if (nominees && replace) seededNominees.current = JSON.stringify(nominees);
+      return {
+        ...prev,
+        ...read,
+        ...(Array.isArray(read.insuredMembers) ? { insuredMembers: keepLinks(prev.insuredMembers, read.insuredMembers) } : {}),
+        ...(x.businessType ? { businessType: x.businessType } : {}),
+        ...(x.proposerName ? { proposerName: x.proposerName } : {}),
+        ...(x.proposerPan ? { proposerPan: x.proposerPan } : {}),
+        ...(replace ? { nominees } : {}),
+      };
+    });
   }
 
   function onFile(file: File) {
@@ -646,7 +662,12 @@ function NewInsuranceForm() {
       const lowConf = Object.entries(x.fieldConfidence || {})
         .filter(([, v]) => typeof v === "number" && v < 0.6)
         .map(([k]) => (k === "maturityDate" && sideRef.current === "life" ? "Maturity date" : FIELD_LABELS[k] ?? k));
-      setExtractMsg({ filled, warnings: x.warnings || [], lowConf });
+      // A new policy's start date opens as today — say so when the document gave none.
+      const warnings = [
+        ...(x.warnings || []),
+        ...(!x.policyStartDate && !editId && filled > 0 ? ["The policy start date was not found on the document — set it (the box still shows the earlier date)."] : []),
+      ];
+      setExtractMsg({ filled, warnings, lowConf });
       if (filled === 0 && (x.warnings?.length ?? 0) === 0) {
         setErr("Couldn't read policy fields from that file — try a clearer scan or enter manually.");
       }

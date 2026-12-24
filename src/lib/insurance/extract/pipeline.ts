@@ -11,7 +11,7 @@ import { NF } from "./types";
 import { extractDoc, stripBoilerplate } from "./text";
 import { extractCandidates } from "./candidates";
 import { classifyDocument } from "./classify";
-import { isEmail, isPhone, isPan, isGstin, isPin, isCleanRef, cleanPolicyNumber, toMoney, toIso } from "./validate";
+import { isEmail, isPhone, isPan, isGstin, isPin, isCleanRef, cleanPolicyNumber, toMoney, toIso, toYears, isBlankValue, isServiceEmail, isTollFree } from "./validate";
 
 const MIN_CONF = 0.7; // below this → drop (never guess)
 
@@ -26,7 +26,7 @@ function field(raw: any, opts: { validate?: Validator; transform?: Transform; ma
   const source = raw.source ? String(raw.source).slice(0, 80) : null;
   const page = Number.isFinite(Number(raw.page)) ? Number(raw.page) : null;
 
-  if (value == null || value === "") return { value: null, confidence: 0, source, page };
+  if (value == null || (typeof value === "string" && isBlankValue(value))) return { value: null, confidence: 0, source, page };
   if (opts.transform) value = opts.transform(value);
   if (value == null) return { value: null, confidence: 0, source, page };
 
@@ -45,7 +45,11 @@ const upper = (v: any) => (v == null ? null : String(v).trim().toUpperCase());
 function sanitize(x: StructuredExtraction): StructuredExtraction {
   const moneyF = (r: any) => field(r, { transform: toMoney });
   const dateF = (r: any) => field(r, { transform: toIso, validate: () => true });
-  const numF = (r: any) => field(r, { transform: (v) => (Number.isFinite(Number(String(v).replace(/[^\d.]/g, ""))) ? Number(String(v).replace(/[^\d.]/g, "")) : null) });
+  const yearsF = (r: any) => field(r, { transform: toYears });
+  const shareF = (r: any) => field(r, { transform: (v) => { const n = Number(String(v).match(/\d+(?:\.\d+)?/)?.[0]); return n > 0 && n <= 100 ? n : null; } });
+  // A person's own contact — never the insurer's mailbox or helpline.
+  const emailF = (r: any) => field(r, { validate: (v) => isEmail(v) && !isServiceEmail(v), transform: (v) => String(v).trim().toLowerCase() });
+  const phoneF = (r: any) => field(r, { validate: (v) => isPhone(v) && !isTollFree(v) });
 
   return {
     documentKind: x.documentKind ?? "unknown",
@@ -61,8 +65,9 @@ function sanitize(x: StructuredExtraction): StructuredExtraction {
       premiumFrequency: txtField(x.policy?.premiumFrequency, 20),
       commission: moneyF(x.policy?.commission),
       policyStartDate: dateF(x.policy?.policyStartDate),
-      policyTermYears: numF(x.policy?.policyTermYears),
-      premiumPayingTermYears: numF(x.policy?.premiumPayingTermYears),
+      policyTermYears: yearsF(x.policy?.policyTermYears),
+      premiumPayingTermYears: yearsF(x.policy?.premiumPayingTermYears),
+      issueDate: dateF(x.policy?.issueDate),
       maturityDate: dateF(x.policy?.maturityDate),
       renewalDate: dateF(x.policy?.renewalDate),
     },
@@ -70,8 +75,8 @@ function sanitize(x: StructuredExtraction): StructuredExtraction {
       name: txtField(x.policyholder?.name, 120),
       customerId: txtField(x.policyholder?.customerId, 40),
       uin: txtField(x.policyholder?.uin, 40),
-      email: field(x.policyholder?.email, { validate: isEmail, transform: (v) => String(v).trim().toLowerCase() }),
-      mobile: field(x.policyholder?.mobile, { validate: isPhone }),
+      email: emailF(x.policyholder?.email),
+      mobile: phoneF(x.policyholder?.mobile),
       address: txtField(x.policyholder?.address, 300),
       city: txtField(x.policyholder?.city, 80),
       state: txtField(x.policyholder?.state, 80),
@@ -83,8 +88,8 @@ function sanitize(x: StructuredExtraction): StructuredExtraction {
       pan: field(x.proposer?.pan, { validate: isPan, transform: upper }),
       status: txtField(x.proposer?.status, 40),
       customerId: txtField(x.proposer?.customerId, 40),
-      phone: field(x.proposer?.phone, { validate: isPhone }),
-      email: field(x.proposer?.email, { validate: isEmail, transform: (v) => String(v).trim().toLowerCase() }),
+      phone: phoneF(x.proposer?.phone),
+      email: emailF(x.proposer?.email),
       address: txtField(x.proposer?.address, 300),
       city: txtField(x.proposer?.city, 80),
       state: txtField(x.proposer?.state, 80),
@@ -95,13 +100,13 @@ function sanitize(x: StructuredExtraction): StructuredExtraction {
     nominee: {
       name: txtField(x.nominee?.name, 120),
       relation: txtField(x.nominee?.relation, 40),
-      sharePercent: numF(x.nominee?.sharePercent),
+      sharePercent: shareF(x.nominee?.sharePercent),
     },
     agency: {
       agencyCode: txtField(x.agency?.agencyCode, 40),
       agencyName: txtField(x.agency?.agencyName, 120),
       agentName: txtField(x.agency?.agentName, 120),
-      agentEmail: field(x.agency?.agentEmail, { validate: isEmail, transform: (v) => String(v).trim().toLowerCase() }),
+      agentEmail: emailF(x.agency?.agentEmail),
       agentPhone: field(x.agency?.agentPhone, { validate: isPhone }),
     },
     receipt: {
@@ -119,6 +124,13 @@ function sanitize(x: StructuredExtraction): StructuredExtraction {
       financialYear: txtField(x.premiumSummary?.financialYear, 20),
       eightyDAmount: moneyF(x.premiumSummary?.eightyDAmount),
     },
+    cover: Object.fromEntries(
+      Object.entries(x.cover && typeof x.cover === "object" ? x.cover : {})
+        .map(([k, v]) => [k, txtField(v, 300)] as const)
+        .filter(([, f]) => f.value != null),
+    ),
+    nominees: cleanRows(x.nominees),
+    riders: cleanRows(x.riders),
     insuredMembers: cleanRows(x.insuredMembers),
     sumInsured: cleanRows(x.sumInsured),
     optionalCovers: cleanRows(x.optionalCovers),
@@ -135,11 +147,26 @@ function cleanRows(rows: any): Record<string, string | null>[] {
     .filter((r) => r && typeof r === "object")
     .map((r) => {
       const out: Record<string, string | null> = {};
-      for (const [k, v] of Object.entries(r)) out[k] = cellToString(v);
+      for (const [k, v] of Object.entries(r)) out[k] = tidyCell(k, cellToString(v));
       return out;
     })
     .filter((r) => Object.values(r).some((v) => v && v.trim()))
     .slice(0, 50);
+}
+
+/**
+ * A cell in the shape the form reads: dates as yyyy-mm-dd (the age is worked
+ * out from it), money as digits (totals are added from it), M / F spelt out.
+ * Anything else stays as printed.
+ */
+function tidyCell(key: string, v: string | null): string | null {
+  if (v == null || isBlankValue(v)) return null;
+  if (/date|^dob$/i.test(key)) return toIso(v) ?? v;
+  if (/^(sumInsured|sumAssured|amount|premium|cbAmount)$/.test(key) && /^\s*(?:₹|rs\.?|inr)?\s*\d[\d,]*(?:\.\d+)?\s*(?:\/-)?\s*(?:lakhs?|lacs?|crores?|cr)?\s*$/i.test(v)) {
+    return String(toMoney(v.replace(/^\s*(?:₹|rs\.?|inr)/i, "")) ?? v);
+  }
+  if (key === "gender") return /^m(ale)?$/i.test(v.trim()) ? "Male" : /^f(emale)?$/i.test(v.trim()) ? "Female" : v;
+  return v;
 }
 
 /**

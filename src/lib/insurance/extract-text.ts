@@ -20,11 +20,13 @@ export type ExtractedText = {
 
 export async function extractDocumentText(
   buffer: Buffer,
-  mediaType: "application/pdf" | "image/jpeg" | "image/png"
+  mediaType: "application/pdf" | "image/jpeg" | "image/png",
+  /** Keep the PDF's line breaks (merging pages inside unpdf turns every one into a space). */
+  opts: { keepLines?: boolean } = {},
 ): Promise<ExtractedText> {
   if (mediaType === "application/pdf") {
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    const { text, totalPages } = await extractText(pdf, { mergePages: true });
+    const { text, totalPages } = await extractText(pdf, { mergePages: !opts.keepLines });
     const merged = Array.isArray(text) ? text.join("\n") : text ?? "";
     return { text: merged, method: "pdf-text", pages: totalPages ?? 1 };
   }

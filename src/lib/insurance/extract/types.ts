@@ -61,6 +61,7 @@ export type StructuredExtraction = {
     policyStartDate: Field; // ISO yyyy-mm-dd
     policyTermYears: Field<number>;
     premiumPayingTermYears: Field<number>;
+    issueDate?: Field;
     maturityDate: Field;
     renewalDate: Field;
   };
@@ -120,7 +121,12 @@ export type StructuredExtraction = {
     eightyDAmount: Field<number>;
   };
 
+  /** What only one kind of policy carries (vehicle, trip, property, health cover), keyed as the form names it. */
+  cover?: Record<string, Field>;
+
   // Dynamic tables — arrays of rows, never merged across entities.
+  nominees?: TableRow[];
+  riders?: TableRow[];
   insuredMembers: TableRow[];
   sumInsured: TableRow[];
   optionalCovers: TableRow[];

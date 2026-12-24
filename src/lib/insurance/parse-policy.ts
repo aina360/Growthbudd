@@ -1,18 +1,20 @@
 /**
  * Rule-based insurance-policy parser — NO AI.
  *
- * Takes the raw text pulled from a policy document (PDF text layer or OCR) and
- * extracts the fields the New-Policy form needs, into the exact same
- * `InsuranceExtraction` shape the old AI helper returned — so the form's
- * applyDraft() + confidence highlighting keep working unchanged.
+ * Fills the New-Policy form when the AI reader is off or cannot read the file,
+ * in the same `InsuranceExtraction` shape, so the form's applyDraft() and
+ * confidence highlighting keep working unchanged.
  *
- * It is deliberately best-effort: it locates a labelled field and reads the
- * value near it. Digital PDFs + common insurer layouts fill most fields;
- * unusual layouts leave some blank for the RM to type. Confidence is modest by
- * design (heuristics, not certainty) and lower still for OCR'd images.
+ * One rule above all: a blank box is better than a wrong one. A value is taken
+ * only when it sits right after its label (or on the next line when the label
+ * stands alone) and has the shape of that field. Nothing is picked up from
+ * "somewhere near" a word, and one field's value never fills another — this
+ * used to put the client's mobile under the agent, a financial year in 80-D and
+ * "LIC" (found inside the word "policy") as the insurer.
  */
 
 import { INSURERS } from "./insurers";
+import { cleanPolicyNumber, isServiceEmail, isTollFree, toFreq, toIso, toMoney, toYears } from "./extract/validate";
 import type { InsuranceExtraction, InsuranceCategory } from "@/lib/ai/assistant";
 import { POLICY_TYPES, PREMIUM_FREQUENCIES } from "@/db/schema/insurance";
 
@@ -28,250 +30,289 @@ const CATEGORY_BY_POLICY_TYPE: Record<PolicyType, InsuranceCategory> = {
   motor: "motor",
 };
 
-// Well-known Indian insurers — longest match wins so "ICICI Lombard" beats "ICICI".
-// (lib/insurance/insurers.ts, shared with the proposal builder.)
+// ── Reading a value after its label ──────────────────────────────────────────
 
-const MONTHS: Record<string, string> = {
-  jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
-  jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12",
-};
-
-/** Locate any of `labels`, then read the first match of `valRe` in the ~80 chars after it. */
-function grabNear(text: string, labels: string[], valRe: RegExp): string | null {
+/**
+ * The text right after each place a label appears, in label order then page
+ * order: what follows it on the line (past a "(₹)", ":" or "-"), or the next
+ * line when the label ends its own.
+ */
+function after(lines: string[], labels: string[], skip?: RegExp): string[] {
+  const out: string[] = [];
   for (const label of labels) {
-    const lre = new RegExp(label, "i");
-    const m = lre.exec(text);
-    if (m) {
-      const start = m.index + m[0].length;
-      const window = text.slice(start, start + 90);
-      const vm = window.match(valRe);
-      if (vm) return (vm[1] ?? vm[0]).trim();
+    const re = new RegExp(`(?<![A-Za-z])(?:${label})(?![A-Za-z])`, "i");
+    for (let i = 0; i < lines.length; i++) {
+      const m = re.exec(lines[i]);
+      if (!m || (skip && skip.test(lines[i]))) continue;
+      let rest = lines[i].slice(m.index + m[0].length);
+      rest = rest.replace(/^\s*\.?\s*(?:\([^)]{0,30}\))?\s*(?:(?:is|as on)\b)?[\s:\-–=|]*/i, "");
+      if (!rest) rest = (lines[i + 1] ?? "").replace(/^[\s:\-–=|]+/, "");
+      if (rest) out.push(rest.trim());
     }
   }
-  return null;
+  return out;
 }
 
-const DATE_RE = /(\d{1,2}[\s./-][A-Za-z]{3,9}[\s./-]\d{2,4}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2})/;
-const AMOUNT_RE = /((?:rs\.?|inr|₹)?\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?)/i;
-const NUM_RE = /([0-9]{1,3})/;
-const PAN_RE = /\b([A-Z]{5}[0-9]{4}[A-Z])\b/;
-
-function toIso(s: string | null): string | null {
-  if (!s) return null;
-  const t = s.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
-  let m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
-  if (m) {
-    const [, d, mo] = m;
-    let y = m[3];
-    if (y.length === 2) y = (Number(y) > 50 ? "19" : "20") + y;
-    return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
-  }
-  m = t.match(/^(\d{1,2})[\s./-]([A-Za-z]{3,9})[\s./-](\d{2,4})$/);
-  if (m) {
-    const [, d, mon] = m;
-    let y = m[3];
-    const mm = MONTHS[mon.slice(0, 3).toLowerCase()];
-    if (!mm) return null;
-    if (y.length === 2) y = (Number(y) > 50 ? "19" : "20") + y;
-    return `${y}-${mm}-${d.padStart(2, "0")}`;
+/** The first of those places whose text reads as the field. */
+function read<T>(lines: string[], labels: string[], as: (rest: string) => T | null, skip?: RegExp): T | null {
+  for (const rest of after(lines, labels, skip)) {
+    const value = as(rest);
+    if (value !== null && value !== "") return value;
   }
   return null;
 }
 
-function toAmount(s: string | null): number | null {
-  if (!s) return null;
-  // Strip the currency token (and its trailing dot, e.g. "Rs.") BEFORE parsing,
-  // so "Rs. 1,00,00,000" doesn't collapse into the decimal ".10000000".
-  const cleaned = s.replace(/(?:rs|inr|₹)\s*\.?/gi, "").replace(/,/g, "").trim();
-  const n = parseFloat(cleaned);
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
-}
+const DATE_SHAPE = String.raw`\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?[\s\-/.]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s\-/.,]*\d{2,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?[\s,]+\d{4}`;
 
-function toInt(s: string | null): number | null {
-  if (!s) return null;
-  const n = Number(s.replace(/[^0-9]/g, ""));
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
+/** A date that opens the text ("from 00:00 hrs of …" aside). */
+const asDate = (s: string) => {
+  const m = s.match(new RegExp(String.raw`^(?:(?:from|on)\s+)?(?:\d{1,2}:\d{2}\s*(?:hrs?\.?|hours|am|pm)?\s*(?:of|on)?\s*)?(${DATE_SHAPE})`, "i"));
+  return m ? toIso(m[1].trim()) : null;
+};
 
-// Once line breaks are flattened, a name value over-runs into the next label —
-// cut at the first field-label keyword and tidy trailing punctuation.
-const NAME_STOP = /\b(relationship|relation|nominee|date|pan|proposer|address|dob|age|policy|premium|sum|plan|insurer|gender|mobile|email|phone|nationality)\b/i;
-function cleanName(s: string | null): string | null {
-  if (!s) return null;
-  let v = s.trim();
-  const stop = v.search(NAME_STOP);
-  if (stop > 0) v = v.slice(0, stop);
-  v = v.replace(/\s{2,}/g, " ").replace(/[^A-Za-z]+$/, "").trim();
-  return v.length >= 2 ? v : null;
-}
+/** Rupees that open the text — never the day of a date, a percentage or a count of years. */
+const asMoney = (s: string) => {
+  const m = s.match(/^(?:rs\.?|inr|₹|`)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/-)?\s*(lakhs?|lacs?|crores?|cr\b)?/i);
+  if (!m) return null;
+  if (/^\s*(?:[/\-.]\s*\d|%|years?\b|yrs?\b|months?\b|days?\b)/i.test(s.slice(m[0].length))) return null;
+  const n = toMoney(`${m[1]} ${m[2] ?? ""}`);
+  return n != null && n >= 100 ? Math.round(n) : null;
+};
 
+const asYears = (s: string) => {
+  const m = s.match(/^(\d{1,3})(?![\d/.\-:,])\s*(years?|yrs?|months?)?/i);
+  return m ? toYears(m[0]) : null;
+};
+
+/** A policy number: one token, or the groups of digits some insurers space out. */
+const asRef = (s: string) => {
+  const m = s.match(/^[A-Za-z0-9][A-Za-z0-9/\-._]{2,}(?:\s\d{2,}[A-Za-z0-9/\-]*)*/);
+  return m ? cleanPolicyNumber(m[0].replace(/[.\-_/]+$/, "")) : null;
+};
+
+/** Words that are the next column's heading, not somebody's name. */
+const NOT_A_NAME = /^(?:name|relation(?:ship)?|details|age|share|date|dob|address|of|the|and|for|is|as|to|no|number|nominee|appointee|with|percentage|gender|proposer|insured|policy|holder|life|assured)$/i;
+const NAME_STOP = /\s(?:relationship|relation|nominee|date|pan|proposer|address|dob|age|policy|premium|sum|plan|insurer|gender|mobile|email|phone|nationality|customer|client|uin)\b.*$/i;
+const asName = (s: string) => {
+  const m = s.match(/^(?:(?:mr|mrs|ms|miss|dr|shri|smt)\.?\s+)?[A-Za-z][A-Za-z .']{1,60}/i);
+  if (!m) return null;
+  const v = m[0].replace(NAME_STOP, "").replace(/[^A-Za-z]+$/, "").replace(/\s{2,}/g, " ").trim();
+  if (v.length < 3 || NOT_A_NAME.test(v.split(" ")[0])) return null;
+  return v;
+};
+
+// ── Insurer, type, frequency ─────────────────────────────────────────────────
+
+/** Names that are also ordinary words need their company word beside them. */
+const AMBIGUOUS = new Set(["Reliance", "Digit", "Shriram", "United India", "National Insurance"]);
+
+/** The insurer named first on the document — a whole word, never part of one. */
 function findInsurer(text: string): string | null {
-  const lower = text.toLowerCase();
-  let best: string | null = null;
+  let best: { name: string; at: number } | null = null;
   for (const name of INSURERS) {
-    if (lower.includes(name.toLowerCase()) && (!best || name.length > best.length)) best = name;
+    const tail = AMBIGUOUS.has(name) && name !== "National Insurance" ? String.raw`\s+(?:general|life|nippon|insurance|health|assurance)` : "";
+    const m = new RegExp(String.raw`(?<![A-Za-z])${name.replace(/\s+/g, String.raw`\s+`)}${tail}(?![A-Za-z])`, name === "LIC" || name === "Digit" || name === "Acko" ? "" : "i").exec(text);
+    if (m && (!best || m.index < best.at || (m.index === best.at && name.length > best.name.length))) best = { name, at: m.index };
   }
-  return best;
+  return best?.name ?? null;
 }
 
-function findPolicyType(text: string): PolicyType | null {
+/**
+ * What is insured decides first (a vehicle, a trip, a person's life); words
+ * every policy mentions somewhere — "health", "home", "term" — only count when
+ * they name the product.
+ */
+function findPolicyType(text: string, title: string): PolicyType | null {
   const t = text.toLowerCase();
-  if (/\bunit[\s-]*linked\b|\bulip\b/.test(t)) return "ulip";
-  if (/\bmoney[\s-]*back\b/.test(t)) return "money_back";
-  if (/\bendowment\b/.test(t)) return "endowment";
-  if (/\bcritical illness\b/.test(t)) return "critical_illness";
-  if (/\bpersonal accident\b|\bpa cover\b/.test(t)) return "personal_accident";
-  if (/\btravel\b/.test(t)) return "travel";
-  if (/\b(motor|private car|two wheeler|vehicle|idv|insured declared value)\b/.test(t)) return "motor";
-  if (/\b(health|mediclaim|hospitali|family floater|room rent)\b/.test(t)) return "health";
-  if (/\b(home|householder|property|fire|burglary)\b/.test(t)) return "home";
-  if (/\b(term|protect|raksha|life cover)\b/.test(t)) return "term";
-  if (/\b(life insurance|assurance|policyholder.*life)\b/.test(t)) return "life_other";
+  const head = title.toLowerCase();
+  const isLife = /\blife assured\b|\bsum assured\b|\bdeath benefit\b|\bmaturity benefit\b/.test(t);
+  if (/\bchassis\b|\bown damage\b|insured['’]?s? declared value|\bidv\b|\btwo wheeler\b|\bprivate car\b|\bmotor (?:insurance|policy)\b/.test(t)) return "motor";
+  if (/\btravel (?:insurance|policy)\b|\boverseas travel\b|\btravel\b/.test(head)) return "travel";
+  if (isLife) {
+    if (/unit[\s-]*linked|\bulip\b/.test(t)) return "ulip";
+    if (/money[\s-]*back/.test(head)) return "money_back";
+    if (/endowment/.test(head)) return "endowment";
+    if (/\bterm\b|pure (?:risk|protection)|protect|raksha/.test(head)) return "term";
+    return "life_other";
+  }
+  if (/griha|householder|home (?:insurance|shield|protect)/.test(t)) return "home";
+  if (/standard fire|special perils|sookshma udyam|laghu udyam/.test(t)) return "fire";
+  if (/burglary (?:insurance|policy)/.test(t)) return "burglary";
+  if (/marine (?:insurance|cargo|policy)/.test(t)) return "marine";
+  if (/workm[ae]n['’]?s? compensation|employee['’]?s? compensation/.test(t)) return "workmen_comp";
+  if (/group (?:health|mediclaim)/.test(head)) return "group_health";
+  if (/group (?:personal )?accident/.test(head)) return "group_personal_accident";
+  if (/critical illness/.test(head)) return "critical_illness";
+  if (/personal accident/.test(head)) return "personal_accident";
+  if (/\bhealth insurance\b|\bmediclaim\b|\bhealth (?:policy|plan)\b|\bfamily floater\b|\bpre[\s-]*existing\b|\broom rent\b/.test(t)) return "health";
+  if (/\blife insurance\b/.test(t)) return "life_other";
   return null;
 }
 
-function findFrequency(text: string): PremiumFrequency | null {
-  const t = text.toLowerCase();
-  if (/\bsingle\s*premium\b/.test(t)) return "single";
-  if (/\b(half[\s-]*yearly|semi[\s-]*annual)\b/.test(t)) return "semi_annual";
-  if (/\bquarterly\b/.test(t)) return "quarterly";
-  if (/\bmonthly\b/.test(t)) return "monthly";
-  if (/\b(yearly|annual|annually|per annum|p\.a\.)\b/.test(t)) return "annual";
-  return null;
+/** Only a frequency the document labels — the word "annual" is on every policy. */
+function findFrequency(lines: string[]): PremiumFrequency | null {
+  const labelled = read(
+    lines,
+    [String.raw`premium\s*(?:payment\s*|paying\s*)?(?:mode|frequency)`, String.raw`mode\s*of\s*(?:premium\s*)?payment`, String.raw`(?:payment|billing)\s*(?:mode|frequency)`, "frequency", "mode"],
+    (s) => toFreq(s.split(/[,|;(]/)[0].slice(0, 25)),
+  );
+  if (labelled) return labelled;
+  const printed = lines.find((l) => /(?<![A-Za-z])single premium (?:policy|plan)(?![A-Za-z])/i.test(l));
+  return printed ? "single" : null;
 }
+
+// ── The whole document ───────────────────────────────────────────────────────
+
+const AGENT_LINE = /agent|advisor|adviser|intermediary|broker|agency|posp/i;
+const INSURER_LINE = /registered office|corporate office|head office|branch office|grievance|helpline|toll[\s-]*free|customer (?:care|service)|call ?cent(?:re|er)|ombudsman|website/i;
+const RELATION = /(?<![A-Za-z])(self|spouse|wife|husband|son|daughter|father|mother|brother|sister|grand ?(?:son|daughter|father|mother)|nephew|niece|uncle|aunt)(?![A-Za-z])/i;
 
 export function parseInsurancePolicy(rawText: string, opts: { ocr?: boolean } = {}): InsuranceExtraction {
-  const text = (rawText || "").replace(/\r/g, "").replace(/[ \t]+/g, " ");
+  const lines = (rawText || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/[ \t ]+/g, " ").trim()).filter(Boolean);
+  const text = lines.join("\n");
   const conf: Record<string, number> = {};
   const base = opts.ocr ? 0.45 : 0.65; // OCR text is noisier → lower confidence
-  const mark = (key: string, value: unknown, c = base) => {
+  const mark = <T>(key: string, value: T, c = base): T => {
     if (value !== null && value !== undefined && value !== "") conf[key] = c;
-    return value as any;
+    return value;
   };
 
+  const planName = mark("planName", read(lines, [String.raw`plan\s*name`, String.raw`product\s*name`, String.raw`name\s*of\s*(?:the\s*)?(?:plan|product)`, String.raw`plan\s*/\s*product(?:\s*name)?`], (s) => {
+    const v = s.split(/\s{2,}|\||;|(?=\b(?:uin|policy|plan type|premium|sum)\b)/i)[0].replace(/[\s:\-–,]+$/, "").trim();
+    return v.length >= 3 && v.length <= 60 && /^[A-Za-z]/.test(v) && !/^(details|name|type|code|no\b)/i.test(v) ? v : null;
+  }));
+
   const insurer = mark("insurer", findInsurer(text));
-  const policyType = findPolicyType(text);
+  const policyType = findPolicyType(text, `${planName ?? ""}\n${lines.slice(0, 12).join("\n")}`);
   if (policyType) conf.policyType = base - 0.1;
   const category: InsuranceCategory | null = policyType ? CATEGORY_BY_POLICY_TYPE[policyType] : null;
 
-  const policyNumber = mark(
-    "policyNumber",
-    grabNear(text, ["policy\\s*(?:/\\s*certificate\\s*)?(?:no|number|#)", "certificate\\s*(?:no|number)"], /([A-Z0-9][A-Z0-9/\-]{4,23})/)
-  );
+  const policyNumber = mark("policyNumber", read(
+    lines,
+    [String.raw`policy\s*(?:/\s*certificate\s*)?(?:no|number|#)`, String.raw`certificate\s*(?:/\s*policy\s*)?(?:no|number)`],
+    asRef,
+    /previous|expiring|master policy/i,
+  ));
 
-  const planName = mark(
-    "planName",
-    grabNear(text, ["plan\\s*name", "product\\s*name", "plan\\s*/?\\s*product", "name of (?:the )?plan"], /([A-Za-z0-9][A-Za-z0-9 .&'\-]{3,48})/)
-  );
-
-  const sumAssured = mark(
-    "sumAssured",
-    toAmount(grabNear(text, ["sum\\s*assured", "sum\\s*insured", "basic\\s*sum\\s*assured", "insured\\s*declared\\s*value", "\\bidv\\b", "total\\s*sum\\s*insured"], AMOUNT_RE))
-  );
+  const sumAssured = mark("sumAssured", read(
+    lines,
+    [String.raw`basic\s*sum\s*assured`, String.raw`sum\s*assured(?:\s*on\s*death)?`, String.raw`total\s*sum\s*insured`, String.raw`(?:base\s*)?sum\s*insured`, String.raw`(?:total\s*)?(?:insured['’]?s?\s*declared\s*value|idv)`],
+    asMoney,
+    /rider/i,
+  ));
 
   // "Annual premium" is a year's premium; every other label ("instalment",
   // "modal", "premium payable", "total premium"…) is the amount for ONE payment
   // at the policy's mode. They are kept apart: the form shows what is paid each
   // time, and dividing an instalment as if it were annual under-stated it.
-  const annualPremium = mark(
-    "annualPremium",
-    toAmount(grabNear(text, ["annual\\s*premium", "yearly\\s*premium", "premium\\s*per\\s*annum"], AMOUNT_RE))
-  );
+  const annualPremium = mark("annualPremium", read(lines, [String.raw`annuali[sz]ed\s*premium`, String.raw`annual\s*premium`, String.raw`yearly\s*premium`], asMoney));
   const installmentPremium = annualPremium == null
-    ? mark(
-        "annualPremium",
-        toAmount(grabNear(text, ["instal?ment\\s*premium", "modal\\s*premium", "premium\\s*payable", "total\\s*premium", "premium\\s*amount", "gross\\s*premium", "premium\\s*\\(.*?\\)"], AMOUNT_RE))
-      )
+    ? mark("annualPremium", read(lines, [String.raw`instal?l?ment\s*premium`, String.raw`modal\s*premium`, String.raw`(?:total\s*)?premium\s*payable`, String.raw`total\s*premium(?:\s*amount)?`, String.raw`premium\s*amount`, String.raw`gross\s*premium`], asMoney, /rider|previous/i))
     : null;
 
-  const premiumFrequency = findFrequency(text);
+  const premiumFrequency = findFrequency(lines);
   if (premiumFrequency) conf.premiumFrequency = base - 0.05;
 
-  const premiumPayingTermYears = mark(
-    "premiumPayingTermYears",
-    toInt(grabNear(text, ["premium\\s*paying\\s*term", "premium\\s*payment\\s*term", "\\bppt\\b"], NUM_RE))
-  );
-  const policyTermYears = mark(
-    "policyTermYears",
-    toInt(grabNear(text, ["policy\\s*term", "term\\s*\\(\\s*years\\s*\\)", "\\bpt\\b"], NUM_RE))
-  );
+  const premiumPayingTermYears = category === "life"
+    ? mark("premiumPayingTermYears", read(lines, [String.raw`premium\s*pay(?:ing|ment)\s*term`, "ppt"], asYears))
+    : null;
+  const policyTermYears = mark("policyTermYears", read(lines, [String.raw`policy\s*term`, String.raw`term\s*of\s*(?:the\s*)?policy`], asYears));
 
-  const policyStartDate = mark(
-    "policyStartDate",
-    toIso(grabNear(text, ["date\\s*of\\s*commencement", "commencement\\s*date", "risk\\s*commencement\\s*date", "policy\\s*(?:start|issue)\\s*date", "date\\s*of\\s*issue", "period\\s*of\\s*insurance.*?from"], DATE_RE))
-  );
-  const maturityDate = mark(
-    "maturityDate",
-    toIso(grabNear(text, ["date\\s*of\\s*maturity", "maturity\\s*date"], DATE_RE))
-  );
-  const nextPremiumDueDate = mark(
-    "nextPremiumDueDate",
-    toIso(grabNear(text, ["next\\s*premium\\s*due\\s*date", "premium\\s*due\\s*date", "next\\s*due\\s*date", "due\\s*date\\s*of\\s*premium"], DATE_RE))
-  );
+  // "Period of insurance: From 05/03/2024 To 04/03/2025" states both ends.
+  const periodAt = lines.findIndex((l) => /period of (?:insurance|cover)|policy period/i.test(l));
+  const period = periodAt < 0 ? [] : [...`${lines[periodAt]} ${lines[periodAt + 1] ?? ""}`.matchAll(new RegExp(DATE_SHAPE, "gi"))].map((m) => toIso(m[0].trim())).filter(Boolean) as string[];
 
-  const nomineeName = mark(
-    "nomineeName",
-    cleanName(grabNear(text, ["name\\s*of\\s*(?:the\\s*)?nominee", "nominee\\s*name", "nominee\\s*details", "\\bnominee\\b"], /([A-Za-z][A-Za-z .]{2,40})/))
-  );
-  const nomineeRelation = mark(
-    "nomineeRelation",
-    grabNear(text, ["relationship\\s*with\\s*(?:life\\s*assured|proposer|insured)?", "nominee.*?relation", "\\brelation(?:ship)?\\b"], /([A-Za-z]{3,18})/)
-  );
+  const policyStartDate = mark("policyStartDate", read(
+    lines,
+    [String.raw`(?:risk\s*)?commencement\s*date`, String.raw`date\s*of\s*commencement(?:\s*of\s*(?:risk|policy))?`, String.raw`risk\s*commencement`, String.raw`(?:policy|risk)\s*(?:start|inception)\s*date`],
+    asDate,
+    /previous|first policy/i,
+  ) ?? period[0] ?? null);
+  const issueDate = read(lines, [String.raw`policy\s*issu(?:e|ance)\s*date`, String.raw`date\s*of\s*issu(?:e|ance)`], asDate);
+  let maturityDate = read(
+    lines,
+    [String.raw`date\s*of\s*maturity`, String.raw`maturity\s*date`, String.raw`(?:policy\s*)?(?:expiry|end)\s*date`, String.raw`date\s*of\s*expiry`],
+    asDate,
+    /previous/i,
+  ) ?? (category === "life" ? null : period[1] ?? null);
+  if (maturityDate && policyStartDate && maturityDate <= policyStartDate) maturityDate = null;
+  mark("maturityDate", maturityDate);
+  const nextPremiumDueDate = mark("nextPremiumDueDate", read(
+    lines,
+    [String.raw`next\s*premium\s*due(?:\s*date)?`, String.raw`premium\s*due\s*date`, String.raw`next\s*due\s*date`, String.raw`due\s*date\s*of\s*(?:next\s*)?premium`, String.raw`renewal\s*(?:due\s*)?date`],
+    asDate,
+  ));
 
-  const proposerName = cleanName(grabNear(text, ["proposer\\s*name", "name\\s*of\\s*(?:the\\s*)?proposer"], /([A-Za-z][A-Za-z .]{2,40})/));
-  const panMatch = text.match(PAN_RE);
-  const proposerPan = panMatch ? panMatch[1] : null;
+  const nomineeName = mark("nomineeName", read(lines, [String.raw`name\s*of\s*(?:the\s*)?nominee`, String.raw`nominee['’]?s?\s*name`, "nominee"], asName));
+  // Only a real relation word, and only beside the nominee.
+  const nomineeRelation = mark("nomineeRelation", nomineeName
+    ? read(lines, [String.raw`nominee['’]?s?\s*relation(?:ship)?`, String.raw`relation(?:ship)?\s*(?:of|with)\s*(?:the\s*)?nominee`, String.raw`relation(?:ship)?(?:\s*(?:to|with)\s*(?:the\s*)?(?:life\s*assured|proposer|policy\s*holder|insured))?`, "nominee"], (s) => s.slice(0, 80).match(RELATION)?.[1] ?? null)
+    : null);
 
-  // ── Extended fields → details JSONB (auto-fill the new policyholder / agency /
-  // receipt / 80-D sections on the form). Best-effort, modest confidence.
-  const emailMatch = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
-  const mobileVal =
-    grabNear(text, ["mobile\\s*(?:number|no)", "phone\\s*no", "contact\\s*no"], /(\b[6-9]\d{9}\b)/) ||
-    (text.match(/\b[6-9]\d{9}\b/)?.[0] ?? null);
-  const uinVal = text.match(/\bUIN\s*:?\s*([A-Z0-9]{10,})/i)?.[1] ?? null;
-  const customerId = grabNear(text, ["customer\\s*id", "premium\\s*payer\\s*id"], /([0-9A-Z]{5,15})/);
-  const holderName = cleanName(grabNear(text, ["insured\\s*name", "name\\s*:", "proposer\\s*name"], /([A-Za-z][A-Za-z .]{2,40})/));
-  const addrLine1 = grabNear(text, ["line1", "address-1", "proposer\\s*address", "insured\\s*address", "\\baddress\\b"], /([A-Za-z0-9][A-Za-z0-9 ,.'/\-]{6,80})/);
-  const city = grabNear(text, ["\\bcity\\b"], /([A-Za-z][A-Za-z .]{2,30})/);
-  const stateVal = grabNear(text, ["\\bstate\\b"], /([0-9]{0,3}\s*-?\s*[A-Za-z][A-Za-z .]{2,30})/);
-  const postcode = grabNear(text, ["post\\s*code", "pin\\s*code", "pincode"], /(\d{6})/);
-  const agencyCode = grabNear(text, ["agency\\s*code"], /([0-9A-Z]{4,15})/);
-  const agencyName = cleanName(grabNear(text, ["agency\\s*name"], /([A-Za-z][A-Za-z .]{2,40})/));
-  const receiptNo = grabNear(text, ["receipt\\s*(?:number|no)"], /([0-9][0-9A-Z\-]{5,25})/);
-  const receiptDate = toIso(grabNear(text, ["receipt\\s*date", "receipt\\s*number.*?date"], DATE_RE));
-  const businessChannel = grabNear(text, ["business\\s*channel"], /([A-Za-z][A-Za-z0-9 ()\-]{3,40})/);
-  const grossPremium = toAmount(grabNear(text, ["gross\\s*premium", "total\\s*amount", "total\\s*invoice\\s*value"], AMOUNT_RE));
-  const financialYear = text.match(/financial\s*year[\s\S]{0,40}?(\d{4}\s*[-/]\s*\d{2,4})/i)?.[1]?.replace(/\s/g, "") ?? null;
-  const eightyDAmount = toAmount(grabNear(text, ["80[\\s-]?d", "financial\\s*year"], /([0-9][0-9,]*\.?[0-9]{0,2})/));
+  const proposerName = read(lines, [String.raw`proposer['’]?s?\s*name`, String.raw`name\s*of\s*(?:the\s*)?proposer`], asName);
+  const proposerPan = read(lines, [String.raw`(?:proposer['’]?s?\s*)?pan(?:\s*(?:no|number|card))?`], (s) => s.match(/^([A-Z]{5}[0-9]{4}[A-Z])(?![A-Z0-9])/)?.[1] ?? null, /insurer|company|gstin|agent/i);
 
-  const extraDetails: Record<string, unknown> = {};
+  // ── Extended fields → details JSONB (policyholder, agency, receipt, 80-D, vehicle) ──
+  const extra: Record<string, unknown> = {};
   const put = (k: string, v: unknown) => {
     if (v !== null && v !== undefined && v !== "") {
-      extraDetails[k] = v;
+      extra[k] = v;
       conf[k] = base - 0.15;
     }
   };
-  put("holderName", holderName);
-  put("customerId", customerId);
-  put("uin", uinVal);
-  put("email", emailMatch ? emailMatch[0] : null);
-  put("mobile", mobileVal);
-  put("addressLine1", addrLine1);
-  put("city", city);
-  put("state", stateVal ? stateVal.replace(/^\d+\s*-?\s*/, "").trim() : null);
-  put("postalCode", postcode);
-  put("country", addrLine1 || city ? "India" : null);
-  put("agencyCode", agencyCode);
-  put("agencyName", agencyName);
-  put("agencyContact", mobileVal);
-  put("agencyEmail", emailMatch ? emailMatch[0] : null);
-  put("receiptNo", receiptNo);
-  put("receiptDate", receiptDate);
-  put("businessChannel", businessChannel);
-  put("grossPremium", grossPremium);
-  put("financialYear", financialYear);
-  put("eightyDAmount", eightyDAmount);
+
+  put("holderName", read(lines, [String.raw`policy\s*holder['’]?s?\s*name`, String.raw`name\s*of\s*(?:the\s*)?(?:policy\s*holder|proposer|insured|life\s*assured)`, String.raw`(?:insured|life\s*assured)['’]?s?\s*name`, String.raw`proposer['’]?s?\s*name`], asName));
+
+  // The customer's contacts and the agent's are told apart by the line they are
+  // on; the insurer's helpline and mailbox belong to neither.
+  const own = lines.filter((l) => !AGENT_LINE.test(l) && !INSURER_LINE.test(l));
+  const theirs = lines.filter((l) => AGENT_LINE.test(l) && !INSURER_LINE.test(l));
+  const asEmail = (s: string) => {
+    const e = s.match(/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/)?.[0];
+    return e && !isServiceEmail(e) ? e.toLowerCase() : null;
+  };
+  const asMobile = (s: string) => {
+    const m = s.match(/^(?:\+?91[\s-]?|0)?([6-9]\d{9})(?!\d)/);
+    return m && !isTollFree(m[1]) ? m[1] : null;
+  };
+  const EMAIL_LABEL = [String.raw`e-?mail(?:\s*(?:id|address))?`];
+  const PHONE_LABEL = [String.raw`mobile(?:\s*(?:number|no))?`, String.raw`(?:phone|contact|telephone)(?:\s*(?:number|no))?`];
+  put("email", read(own, EMAIL_LABEL, asEmail));
+  put("mobile", read(own, PHONE_LABEL, asMobile));
+  put("agencyEmail", read(theirs, EMAIL_LABEL, asEmail));
+  put("agencyContact", read(theirs, PHONE_LABEL, asMobile));
+  put("agencyCode", read(lines, [String.raw`(?:agent|agency|advisor|intermediary|broker)['’]?s?\s*code`], (s) => s.match(/^[A-Za-z0-9/\-]*\d[A-Za-z0-9/\-]*/)?.[0] ?? null));
+  put("agencyName", read(lines, [String.raw`(?:agent|agency|advisor|intermediary|broker)['’]?s?\s*name`, String.raw`name\s*of\s*(?:the\s*)?(?:agent|advisor|intermediary|broker)`], asName));
+
+  put("customerId", read(lines, [String.raw`(?:customer|client)\s*(?:id|no|number|code)`, String.raw`premium\s*payer\s*id`], (s) => s.match(/^[A-Z0-9\-]*\d[A-Z0-9\-]{3,}/i)?.[0] ?? null));
+  put("uin", read(lines, ["uin"], (s) => s.match(/^[A-Z0-9]{10,}/i)?.[0] ?? null));
+
+  const address = read(own, [String.raw`(?:communication|correspondence|mailing|residential|permanent)\s*address`, String.raw`(?:proposer|insured|policy\s*holder)['’]?s?\s*address`, "address"], (s) =>
+    s.length >= 8 && /[A-Za-z]{3}/.test(s) && !/@|^(?:of|and|for|the)\b/i.test(s) ? s.slice(0, 200) : null,
+    /e-?mail|office|branch/i);
+  put("addressLine1", address);
+  const place = (s: string) => s.match(/^[A-Za-z][A-Za-z .]{2,30}/)?.[0].replace(NAME_STOP, "").replace(/\s*\b(?:state|pin|pincode|country|code)\b.*$/i, "").trim() || null;
+  put("city", read(own, ["city"], place));
+  put("state", read(own, ["state"], place, /statement|state of/i));
+  put("postalCode", read(own, [String.raw`pin\s*code`, "pincode", String.raw`post(?:al)?\s*code`, "pin"], (s) => s.match(/^([1-9]\d{5})(?!\d)/)?.[1] ?? null));
+  if (address) put("country", "India");
+
+  put("policyIssueDate", issueDate);
+  put("receiptNo", read(lines, [String.raw`receipt\s*(?:number|no)`], (s) => s.match(/^[A-Z0-9/\-]*\d[A-Z0-9/\-]{3,}/i)?.[0] ?? null));
+  put("receiptDate", read(lines, [String.raw`receipt\s*date`], asDate));
+  put("grossPremium", read(lines, [String.raw`gross\s*premium`, String.raw`total\s*(?:premium\s*)?(?:payable|including\s*(?:gst|tax(?:es)?))`, String.raw`total\s*invoice\s*value`], asMoney));
+  put("financialYear", text.match(/financial\s*year\s*[:\-]?\s*(20\d{2}\s*[-/]\s*\d{2,4})/i)?.[1]?.replace(/\s/g, "") ?? null);
+  // 80-D: an amount written as money beside "80D" — never the year printed near it.
+  put("eightyDAmount", toMoney(text.match(/80[\s-]?d(?![a-z0-9])[^\n]{0,60}?(?:rs\.?|₹|inr)\s*(\d[\d,]*)/i)?.[1] ?? null));
+
+  if (category === "motor") {
+    put("vehicleRegNo", read(lines, [String.raw`(?:vehicle\s*)?reg(?:istration|n)?\.?\s*(?:no|number|mark)`, String.raw`vehicle\s*(?:no|number)`], (s) =>
+      s.match(/^[A-Z]{2}[\s-]?\d{1,2}[\s-]?[A-Z]{0,3}[\s-]?\d{4}(?!\d)/i)?.[0].replace(/[\s-]/g, "").toUpperCase() ?? null));
+    const vehicleRef = (s: string) => s.match(/^[A-Z0-9\-]*\d[A-Z0-9\-]{3,}/i)?.[0] ?? null;
+    put("engineNo", read(lines, [String.raw`engine\s*(?:no|number)`], vehicleRef));
+    put("chassisNo", read(lines, [String.raw`chassis\s*(?:no|number)`], vehicleRef));
+    put("ncbPercent", read(lines, ["ncb", String.raw`no\s*claim\s*bonus`], (s) => s.match(/^(\d{1,2})\s*%/)?.[1] ?? null));
+  }
 
   // Best-effort insured-members table → details.insuredMembers[]. Conservative:
   // only emits a row when it sees Name + Customer-ID + Gender + Relation in
@@ -279,19 +320,19 @@ export function parseInsurancePolicy(rawText: string, opts: { ocr?: boolean } = 
   // layer, so they're left for the RM to confirm in the form's editable table.
   const members: Array<Record<string, string>> = [];
   const seen = new Set<string>();
-  const flat = text.replace(/\n/g, " ");
+  const flat = lines.join(" ");
   const memberRe =
     /([A-Z][A-Za-z][A-Za-z .]{2,38}?)\s+((?:PI\d{6,9}|\d{7,8}))\b[\s\S]{0,60}?\b(Male|Female)\b[\s\S]{0,60}?\b(Self|Spouse|Son|Daughter|Father|Mother|Wife|Husband|Brother|Sister)\b/gi;
   let mm: RegExpExecArray | null;
   while ((mm = memberRe.exec(flat)) && members.length < 20) {
-    const name = cleanName(mm[1]);
+    const name = asName(mm[1]);
     const cid = mm[2];
     if (!name || seen.has(cid)) continue;
     seen.add(cid);
     members.push({ name, customerId: cid, gender: mm[3], relation: mm[4] });
   }
   if (members.length) {
-    extraDetails.insuredMembers = members;
+    extra.insuredMembers = members;
     conf.insuredMembers = base - 0.2;
   }
 
@@ -324,9 +365,9 @@ export function parseInsurancePolicy(rawText: string, opts: { ocr?: boolean } = 
     nomineeName,
     nomineeRelation,
     businessType: null,
-    proposerName: proposerName || null,
+    proposerName,
     proposerPan,
-    details: extraDetails,
+    details: extra,
     fieldConfidence: conf,
     overallConfidence,
     warnings,

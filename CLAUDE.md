@@ -1920,6 +1920,19 @@ practice and now pinned by `tests/insurance-extract.test.ts`:
   included.
 - When the model reader fails the route falls back to the basic reader AND says so
   in the draft's warnings — a quiet fallback looked like "the upload fills wrong".
+- **A blank box is better than a wrong one** (2026-12-24, "data lands in the wrong
+  fields"). The basic reader takes a value only right after its label (lines kept:
+  `keepLines`), tells the client's contacts from the agent's by the line, and never
+  uses an insurer's mailbox or helpline. Never add a "first one anywhere" fallback.
+- **The type follows what is insured**, not a word in the name (`TYPE_RULES` order in
+  `to-draft.ts`: "long term" motor and "Griha Raksha" home were filed as Term Life),
+  and never leaves the document's own kind.
+- The AI reader is also asked for the expiry of general policies, the vehicle / trip /
+  property / health boxes (`cover`), nominees and riders. An EMPTY table is never put
+  in the draft (it wiped the "Self" row). A new form box it should fill goes in the
+  prompt's COVER list and in `COVER_KEYS`.
+- The policy's nominees replace rows the form filled itself (client record, earlier
+  upload), never typed ones — the first row is what gets saved.
 
 ## Agency Master (2026-12-16)
 

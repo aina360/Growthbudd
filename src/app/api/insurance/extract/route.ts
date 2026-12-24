@@ -170,7 +170,7 @@ export async function POST(req: NextRequest) {
 
     let extracted;
     try {
-      extracted = await extractDocumentText(buffer, mediaType);
+      extracted = await extractDocumentText(buffer, mediaType, { keepLines: true });
     } catch (e: any) {
       return NextResponse.json(
         { error: `Couldn't read the document: ${e?.message ?? "unknown error"}` },

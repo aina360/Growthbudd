@@ -415,16 +415,27 @@ async function geminiCreate(
 }
 
 // ── OpenAI (ChatGPT) via the Chat Completions API — no SDK dependency ─────────
+/** A document or image has to go as one: written out as JSON text the model never sees the page. */
+export function toOpenAiParts(content: AiContentBlock[]): unknown[] {
+  return content.map((b) => {
+    if (b.type === "text") return { type: "text", text: b.text };
+    const data = `data:${b.source.media_type};base64,${b.source.data}`;
+    return b.source.media_type === "application/pdf"
+      ? { type: "file", file: { filename: "document.pdf", file_data: data } }
+      : { type: "image_url", image_url: { url: data } };
+  });
+}
+
 async function openaiCreate(
   apiKey: string,
   model: string,
   params: CreateParams,
   opts: { retries?: number } = {}
 ): Promise<AiResponse> {
-  const messages: Array<{ role: string; content: string }> = [];
+  const messages: Array<{ role: string; content: string | unknown[] }> = [];
   if (params.system) messages.push({ role: "system", content: params.system });
   for (const m of params.messages) {
-    messages.push({ role: m.role, content: typeof m.content === "string" ? m.content : JSON.stringify(m.content) });
+    messages.push({ role: m.role, content: typeof m.content === "string" ? m.content : toOpenAiParts(m.content) });
   }
   const body: any = { model, messages, max_tokens: params.max_tokens };
   // JSON mode for structured callers (the prompts already say "JSON").
