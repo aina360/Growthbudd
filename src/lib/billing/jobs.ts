@@ -2,17 +2,17 @@
  * The billing jobs the worker runs (src/workers/index.ts, `ops` group):
  *  - daily: the renewal review — re-price each renewal from the CRM's AUM
  *    7 days before it (lib/billing/renewal-review.ts);
- *  - hourly: retry the emails that did not go — tax invoices and onboarding
- *    welcome emails. Neither ever blocks a payment or an onboarding, and each
- *    runs even when the other fails.
+ *  - hourly: retry the onboarding welcome emails that did not go. It never
+ *    blocks an onboarding.
  *
- * Two automatic emails are OFF at the owner's request (2026-12-24): the quote
- * price follow-up (lib/onboarding/quote-followup.ts) and "Need a hand
- * importing your clients?" (lib/onboarding/stalled.ts). Nothing here or in the
- * worker may send them; tests/onboarding-emails-off.test.ts pins it.
+ * Three automatic emails are OFF at the owner's request (2026-12-24): tax
+ * invoices (lib/billing/invoice-email.ts), the quote price follow-up
+ * (lib/onboarding/quote-followup.ts) and "Need a hand importing your clients?"
+ * (lib/onboarding/stalled.ts). Nothing may send them;
+ * tests/onboarding-emails-off.test.ts pins it. Unsent invoices stay "pending",
+ * so turning invoice emails back on would email that whole backlog.
  */
 import { runRenewalReviews } from "./renewal-review";
-import { retryInvoiceEmails } from "./invoice-email";
 import { retryWelcomeEmails } from "@/lib/onboarding/welcome";
 
 export async function runBillingDaily(now = new Date()) {
@@ -29,7 +29,6 @@ const settle = async <T>(label: string, fn: () => Promise<T>): Promise<T | { err
 };
 
 export async function runBillingEmailRetries() {
-  const invoices = await settle("invoice emails", () => retryInvoiceEmails());
   const welcome = await settle("welcome emails", () => retryWelcomeEmails());
-  return { invoices, welcome };
+  return { welcome };
 }

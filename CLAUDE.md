@@ -3445,8 +3445,10 @@ parallel system. Migrations 0265 (billing), 0266 (onboarding + legal), 0267
   cycle end, or the owner re-authorises).
 - **Tax invoices** (`lib/billing/invoice*.ts`): one immutable row per payment,
   `AINA/<FY>/<seq>` gap-free under the counter's row lock, CGST + SGST in
-  Gujarat else IGST, PDF emailed through the platform mail and retried hourly.
-  The billing receipt page IS the tax invoice. Supplier details in
+  Gujarat else IGST. **Not emailed** since 2026-12-24 (the owner's request):
+  nothing calls `deliverInvoiceEmail` / `retryInvoiceEmails`, and unsent rows
+  stay `pending` (switching it back on would send that backlog). The billing
+  receipt page IS the tax invoice. Supplier details in
   `lib/legal/company.ts` (GST REG-06); the LLPIN is still to be supplied.
 - **Onboarding**: a firm that bought online (`tenants.onboarding_required`) is
   sent to `/onboarding/setup` until it finishes — firm details, logo, Terms,

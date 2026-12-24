@@ -275,9 +275,9 @@ scheduleDaily("ops", "dsc-reminder", 7, 0, runDscReminder, "DSC_REMINDER_ON_BOOT
  * AUM-priced billing (lib/billing/jobs.ts). Daily at 03:20: the renewal review
  * re-prices every renewal falling within the next 7 days from the firm's AUM in
  * the CRM — once per firm per renewal date, so a re-run or a catch-up changes
- * nothing. Hourly: retry tax-invoice and welcome emails that did not go.
- * The quote follow-up and "need a hand importing your clients?" emails are
- * off (2026-12-24) — see lib/billing/jobs.ts.
+ * nothing. Hourly: retry welcome emails that did not go. Tax-invoice, quote
+ * follow-up and "need a hand importing your clients?" emails are off
+ * (2026-12-24) — see lib/billing/jobs.ts.
  */
 scheduleDaily("ops", "billing-renewal-review", 3, 20, () => runBillingDaily(), "BILLING_REVIEW_ON_BOOT");
 if (groups.includes("ops")) {

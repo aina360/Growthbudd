@@ -39,7 +39,7 @@ function points(q: CycleQuote): string[] {
   if (q.discountBp > 0) out.push(`${pct(q.discountBp)} off the whole bill`);
   out.push(`${q.users} CRM user${q.users === 1 ? "" : "s"} included`);
   out.push("Auto-debit renewal — change it any time from Billing");
-  out.push("GST tax invoice emailed with every payment");
+  out.push("GST tax invoice for every payment");
   return out;
 }
 

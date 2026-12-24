@@ -773,7 +773,7 @@ const HOW = [
 
 const TRUST = [
   { icon: ShieldCheck, t: "Secure payment and auto-debit by Razorpay" },
-  { icon: ReceiptText, t: "GST tax invoice emailed with every payment" },
+  { icon: ReceiptText, t: "GST tax invoice for every payment" },
   { icon: FileText, t: "Terms and NDA signed online during setup" },
   { icon: BadgeCheck, t: "Built for Indian mutual fund distributors" },
 ];
