@@ -27,6 +27,8 @@ import {
 } from "@/lib/leads/normalize";
 import { LEAD_TYPE_KEYS } from "@/lib/leads/conversion";
 import { panInput } from "@/lib/leads/pan-field";
+import { leadCells } from "@/lib/sheet/cells";
+import { clashBody, findSheetClash } from "@/lib/sheet/conflict-server";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +49,8 @@ const Patch = z.object({
   nextFollowUpAt: z.string().optional(),
   lostReason: z.string().optional(),
   notes: z.string().optional(),
+  /** Sheet view: what these fields showed when it was opened (lib/sheet/conflict-server.ts). */
+  expected: z.record(z.string(), z.string()).optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -73,7 +77,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     const result = await withTenant(session.tenantId, async (tx) => {
       const before = await loadEditableLead(tx, session, id);
-      const patch: Record<string, any> = { ...parse.data };
+      const { expected, ...fields } = parse.data;
+      const clash = await findSheetClash(tx, { tenantId: session.tenantId, entityType: "lead", entityId: id, now: leadCells(before), expected });
+      if (clash) return { clash };
+      const patch: Record<string, any> = { ...fields };
       if (!canEditAllLeads(session) && !(session.mobile && session.roles.includes("rm"))) delete patch.ownerId;
       // Reassigning the owner must stay inside the firm — a uuid from another
       // tenant would orphan the lead under someone who can't see it.
@@ -166,7 +173,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "lead.update",
         entityType: "lead",
         entityId: id,
-        before: { name: before.name, stage: before.stage } as any,
+        // The old value of every field that was sent, so the trail says what it was.
+        before: { ...Object.fromEntries(Object.keys(patch).map((k) => [k, (before as Record<string, unknown>)[k] ?? null])), name: before.name, stage: before.stage } as any,
         after: patch as any,
         ...clientMeta,
       });
@@ -174,6 +182,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
     if (result === "bad_owner") return NextResponse.json({ error: "selected owner is not a user in this firm" }, { status: 400 });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if ("clash" in result && result.clash) return NextResponse.json(clashBody(result.clash), { status: 409 });
     return NextResponse.json(result);
   } catch (err: any) {
     return handleApiError(err);

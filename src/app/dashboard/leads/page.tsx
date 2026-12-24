@@ -10,6 +10,7 @@ import {
   Filter,
   LayoutGrid,
   List,
+  Sheet,
 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { branches, customFieldDefs, investors, leads, subDistributors, users } from "@/db/schema";
@@ -28,7 +29,7 @@ import { LEAD_PIPELINE, LEAD_PIPELINE_STAGE_VALUES, leadPipelineColumn, leadStag
 import { WCFW_LEAD_FLOW_FLAG, WCFW_PIPELINE, WCFW_PIPELINE_STAGE_VALUES, wcfwColumn, wcfwStageDisplay } from "@/lib/blueprints/wcfw-flow";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { LEAD_SOURCE_OPTIONS } from "@/lib/leads/sources";
-import { LEADS_VIEW_COOKIE, LEADS_LIST_THRESHOLD, parseLeadsView } from "@/lib/leads/view-pref";
+import { LEADS_VIEW_COOKIE, LEADS_LIST_THRESHOLD, parseLeadsView, type LeadsView } from "@/lib/leads/view-pref";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { Pager } from "@/components/common/Pager";
 import { dateRangeFilter } from "@/lib/filters/date-range";
@@ -49,6 +50,9 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { SheetGrid } from "@/components/sheet/SheetGrid";
+import { indiaToday } from "@/lib/sheet/core";
+import { SHEET_PAGE_SIZE, canUseSheet, leadSheet, sheetPageKey } from "@/lib/sheet/page-data";
 
 /**
  * Kanban columns and stage filter options — the six-step pipeline from
@@ -157,15 +161,18 @@ export default async function LeadsPage({
   // count is known.)
   // A Won drill-down (include_won=1) opens as a list unless the URL asks for
   // the board: converted and onboarding leads have no column to sit in.
-  const requestedView =
+  const askedView =
     parseLeadsView(sp.view) ??
     (includeWon ? "table" : parseLeadsView((await cookies()).get(LEADS_VIEW_COOKIE)?.value));
+  // The Excel-like sheet needs its own permission; without it, the list.
+  const canSheet = canUseSheet(session, "leads");
+  const requestedView = askedView === "sheet" && !canSheet ? "table" : askedView;
   // Table sort: "score" (default — hottest first) or "recent". Both default to
   // descending; an explicit `dir` (set by re-clicking the column header) flips
   // to ascending so the user can see coldest leads / oldest-created first.
   const sortKey = sp.sort === "recent" ? "recent" : "score";
   const dir: "asc" | "desc" = sp.dir === "asc" ? "asc" : "desc";
-  // Pagination (table view). The kanban shows a bounded top-N slice.
+  // Pagination (list and sheet). The kanban shows a bounded top-N slice.
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   const PAGE_SIZE = 50;
   const KANBAN_CAP = 400;
@@ -326,6 +333,8 @@ export default async function LeadsPage({
         ? sql`leads.updated_at ${dirSql}`
         : sql`leads.lead_score ${dirSql}, leads.updated_at DESC`;
     const isTable = view === "table";
+    const isSheet = view === "sheet";
+    const pageSize = isSheet ? SHEET_PAGE_SIZE : PAGE_SIZE;
     // Total matching count (for the table pager) — same predicate + join.
     const totalRes = await tx
       .select({ c: sql<number>`count(*)::int` })
@@ -336,8 +345,15 @@ export default async function LeadsPage({
     const rows = await baseQuery
       .where(whereClause as any)
       .orderBy(orderBy as any)
-      .limit(isTable ? PAGE_SIZE : KANBAN_CAP)
-      .offset(isTable ? (page - 1) * PAGE_SIZE : 0);
+      .limit(isTable || isSheet ? pageSize : KANBAN_CAP)
+      .offset(isTable || isSheet ? (page - 1) * pageSize : 0);
+    const sheet = isSheet
+      ? await leadSheet(tx, session, rows.map((r) => r.lead), {
+          stages,
+          stageName: wcfw ? wcfwStageDisplay : leadStageDisplay,
+          stageTone: (s) => (wcfw ? wcfwColumn(s) : leadPipelineColumn(s))?.tone,
+        })
+      : null;
     // Roster for the "Owner (RM)" filter — so owners/managers can slice the
     // pipeline by the RM who owns each lead.
     const rmRows = await tx.execute(sql`
@@ -373,13 +389,13 @@ export default async function LeadsPage({
       );
     }
     const advancedOptions = await loadAdvancedFilterOptions(tx, "lead", "leads", sql.join([bookConds[0], bookConds[2]], sql` AND `));
-    return { team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
+    return { sheet, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
   const view = data.view;
   // The view toggle keeps every other filter; only the page resets.
-  const viewHref = (v: "kanban" | "table") => {
+  const viewHref = (v: LeadsView) => {
     const p = new URLSearchParams();
     for (const [k, val] of Object.entries(sp)) if (val && k !== "view" && k !== "page") p.set(k, val);
     p.set("view", v);
@@ -506,6 +522,18 @@ export default async function LeadsPage({
               >
                 <List className="size-3.5" /> List
               </Link>
+              {canSheet && (
+                <Link
+                  href={viewHref("sheet")}
+                  aria-current={view === "sheet" ? "true" : undefined}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium hidden md:inline-flex items-center gap-1.5 transition-colors ${view === "sheet"
+                    ? "bg-card shadow-sm text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                    }`}
+                >
+                  <Sheet className="size-3.5" /> Sheet
+                </Link>
+              )}
             </div>
             {view === "table" && (
               <ColumnManager
@@ -556,6 +584,12 @@ export default async function LeadsPage({
           primary={{ href: "/dashboard/leads/new", label: "+ Add first lead" }}
           secondary={{ href: "/dashboard/leads/import", label: "Import from Excel" }}
         />
+      ) : data.sheet ? (
+        // Shown even when a filter finds nothing: it holds unsaved changes from other pages.
+        <div>
+          <SheetGrid module="leads" {...data.sheet} pageKey={sheetPageKey(sp)} today={indiaToday()} viewer={session.userId} keepsView below={data.total > SHEET_PAGE_SIZE ? 56 : 0} />
+          <Pager page={page} totalPages={Math.ceil(data.total / SHEET_PAGE_SIZE)} total={data.total} pageSize={SHEET_PAGE_SIZE} />
+        </div>
       ) : view === "kanban" ? (
         <div className="card-surface p-3">
           <div className="flex items-center justify-between mb-3 px-1">

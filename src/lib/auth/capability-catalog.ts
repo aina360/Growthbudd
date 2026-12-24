@@ -69,6 +69,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "investor.edit.assigned": { group: "Clients & Households", label: "Edit assigned clients only" },
   "investor.bulk_export": { group: "Clients & Households", label: "Bulk export clients", hint: "Exports client PII to Excel" },
   "data.export": { group: "Reports & Dashboards", label: "Export data", hint: "The Export button on every module list (clients also need Bulk export clients)" },
+  "data.sheet": { group: "Reports & Dashboards", label: "Sheet view (edit many records at once)", hint: "Leads and Clients in one Excel-like sheet, only on records they can edit" },
   "investor.delete": { group: "Clients & Households", label: "Delete clients permanently", hint: "Irreversible — erases the client's history" },
   "investor.merge": { group: "Clients & Households", label: "Merge and unmerge clients", hint: "Merge Clients, Find Duplicates, Unmerge on a client, and moving folios between two clients" },
   "investor.note.add": { group: "Clients & Households", label: "Add client notes" },

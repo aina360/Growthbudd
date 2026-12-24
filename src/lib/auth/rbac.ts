@@ -84,6 +84,9 @@ export type Capability =
   /** The Export button on module lists (leads, tasks, SIPs, policies…). Client
    *  lists keep `investor.bulk_export`. Owner + compliance; grantable. */
   | "data.export"
+  /** The Sheet view on Leads and Clients: many records edited in one screen, as
+   *  in Excel. Only on records the person may edit anyway. */
+  | "data.sheet"
   | "investor.delete"
   | "investor.merge"
   | "investor.note.add"
@@ -224,6 +227,8 @@ const MATRIX: Record<Capability, Role[]> = {
   "investor.edit.assigned": ["rm"],
   "investor.bulk_export": ["compliance"],
   "data.export": ["compliance"],
+  // Owner (implicit) and branch heads; anyone else by a tick.
+  "data.sheet": ["branch_head"],
   // Permanent hard-delete of a client + its owned data subgraph (cascades).
   // Deliberately NARROWER than investor.edit.all: editing a phone number must
   // not imply the power to irreversibly erase a client's whole history. Owner

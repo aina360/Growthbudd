@@ -37,6 +37,8 @@ import {
 } from "@/lib/leads/normalize";
 import { stashLeadOnboarding } from "@/lib/leads/onboarding-details";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { leadCells } from "@/lib/sheet/cells";
+import { clashBody, findSheetClash } from "@/lib/sheet/conflict-server";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,8 @@ const Body = z.object({
    */
   force: z.boolean().optional(),
   fields: z.record(z.string(), z.any()).optional(),
+  /** Sheet view: the stage it showed when opened. A lead since moved by someone else is not moved again. */
+  expectedStage: z.string().max(60).optional(),
   /** ISO/local datetime — when moving to "call_back_later", schedules a
    *  reminder task for the lead owner at this time. */
   callBackAt: z.string().optional(),
@@ -237,7 +241,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const clientMeta = clientMetaFromHeaders(req.headers);
 
     const res = await withTenant(session.tenantId, async (tx) => {
-      await loadEditableLead(tx, session, id);
+      const lead = await loadEditableLead(tx, session, id);
+      if (parsed.data.expectedStage !== undefined) {
+        const clash = await findSheetClash(tx, {
+          tenantId: session.tenantId, entityType: "lead", entityId: id,
+          now: leadCells(lead), expected: { stage: parsed.data.expectedStage },
+        });
+        if (clash) return { clash };
+      }
 
       // Update any required fields collected during the transition
       const safeFields = sanitizeLeadFields(fields);
@@ -377,6 +388,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return last;
     });
 
+    if ("clash" in res) return NextResponse.json(clashBody(res.clash), { status: 409 });
     if (!res.ok) {
       return NextResponse.json({ error: res.reason }, { status: 409 });
     }

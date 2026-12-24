@@ -1602,6 +1602,31 @@ imports, macros, and buttons or pop-ups where the person picks who / when.
 Code that stores a created task's id (`reminderTaskId`, privacy
 `taskId`) must cope with none.
 
+## Sheet view — editing many leads or clients at once
+
+A third view on Leads and Clients (`?view=sheet`, 2026-12-24): type, paste from
+Excel, fill down, then one Save with a review. Code: `src/lib/sheet/`,
+`src/components/sheet/`.
+
+- **There is no bulk write.** Each changed row goes through the SAME route as
+  the form (`PATCH /api/leads/[id]`, `/api/investors/[id]`) and a stage through
+  `blueprint/advance`, so every access rule, audit row, task and message is the
+  usual one. Never add a sheet-only save endpoint.
+- **Nothing is overwritten silently.** The sheet sends `expected` (what the cell
+  showed) and `expectedStage`; the route answers 409 `conflict` when the record
+  says otherwise, and the person picks "Use theirs" or "Keep mine". Callers that
+  send no `expected` are unaffected.
+- **Who**: capability `data.sheet` (owner, branch head by default; tick it for
+  others) AND the edit right of that list. A branch head has no client edit by
+  default, so they get the Leads sheet only.
+- **Locked cells say why**: PAN (masked), figures the CRM works out, a family
+  member's city and review frequency (the head's / family's), a minor's risk
+  category. Meeting Scheduled and Won cannot be chosen: each needs its own step.
+- **Client rows save one at a time when an RM changes** — a family moves
+  together, and the next row must see it.
+- Unsaved edits survive paging, search and filters; leaving asks first (the
+  sidebar's rows are `role="link"` with `data-href`, not anchors).
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
