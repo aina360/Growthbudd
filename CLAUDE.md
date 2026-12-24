@@ -445,8 +445,9 @@ columns only) added the pieces below. Shared words and links live in
 - **GSTIN → state**: `stateFromGstin` fills the state; `gstinStateMismatch`
   is the ONE rule for the field error and the sign-up API's refusal (on
   `state`). Both in `lib/legal/gst.ts`.
-- **Follow-up** (`lib/onboarding/quote-followup.ts`, the hourly billing tick):
-  a quote ≥ 24 h and < 7 days old, never converted, whose email is not a
+- **Follow-up — OFF since 2026-12-24** (the owner's request; do not
+  reschedule it). `lib/onboarding/quote-followup.ts` is kept but nothing calls
+  `runQuoteFollowups`. It was built so that: a quote ≥ 24 h and < 7 days old, never converted, whose email is not a
   sign-in, gets ONE email (packages, resume link, WhatsApp, "you asked for a
   price" footer). One per person — the newest quote; `followup_sent_at` is
   stamped in the send's transaction, so a failed send retries and a sent one
@@ -472,10 +473,11 @@ columns only) added the pieces below. Shared words and links live in
 - **"Get set up"** (`SetupChecklist`): four core steps with a progress bar;
   positions and the operations manual under a collapsed "Later". Same data
   checks; it disappears when all six are done.
-- **Stalled firms** (`lib/onboarding/stalled.ts`, daily 04:40 UTC): first
-  tax invoice ≥ 3 days old and no clients → one email to the owner,
-  `tenants.onboarding_nudged_at` stamped with the send. Aina Admin → Pricing →
-  Stalled onboarding lists them (owner email / mobile, nudge date).
+- **Stalled firms** (`lib/onboarding/stalled.ts`): first tax invoice ≥ 3 days
+  old and no clients. Aina Admin → Pricing → Stalled onboarding lists them
+  (owner email / mobile) for a call. The automatic "Need a hand importing your
+  clients?" email is OFF since 2026-12-24 (the owner's request); nothing calls
+  `runStalledNudges`.
 - Every new email path logs and returns when SMTP is missing — never a 500,
   never a stamp for an email that did not go.
 

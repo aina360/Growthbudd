@@ -1,7 +1,8 @@
 /**
  * Aina Admin → Stalled onboarding. Firms that paid at least 3 days ago and
  * still have no clients (lib/onboarding/stalled.ts) — who to call, and whether
- * the one automatic "need a hand importing your clients?" email has gone.
+ * the old automatic "need a hand importing your clients?" email reached them
+ * (that email is off since 2026-12-24).
  */
 import Link from "next/link";
 import { withSystem } from "@/db/client";
@@ -25,8 +26,7 @@ export default async function StalledOnboardingPage() {
       <div>
         <h1 className="page-title">Stalled onboarding</h1>
         <p className="text-muted-foreground text-sm">
-          Firms that paid {STALLED_AFTER_DAYS} or more days ago and have no clients yet. Each owner gets one automatic email offering help;
-          a call does more. Back to <Link className="text-primary underline" href="/super-admin/pricing/quotes">pricing quotes</Link>.
+          Firms that paid {STALLED_AFTER_DAYS} or more days ago and have no clients yet. No automatic email is sent to them, so call them. Back to <Link className="text-primary underline" href="/super-admin/pricing/quotes">pricing quotes</Link>.
         </p>
       </div>
       {firms.length === 0 ? (
