@@ -26,7 +26,10 @@ export async function extractDocumentText(
 ): Promise<ExtractedText> {
   if (mediaType === "application/pdf") {
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    const { text, totalPages } = await extractText(pdf, { mergePages: !opts.keepLines });
+    // Two calls, not a boolean: unpdf types each value of mergePages separately.
+    const { text, totalPages } = opts.keepLines
+      ? await extractText(pdf, { mergePages: false })
+      : await extractText(pdf, { mergePages: true });
     const merged = Array.isArray(text) ? text.join("\n") : text ?? "";
     return { text: merged, method: "pdf-text", pages: totalPages ?? 1 };
   }
