@@ -150,8 +150,9 @@ export interface IngestDeps {
    * Store one message (and its side effects). `externalId` is the id to put in
    * communications.external_id — null when another firm already holds it.
    * `ref` is the message's own id (for threading / ticket routing). Runs inside `savepoint`.
+   * False means the message is deliberately not kept.
    */
-  store(m: SanitizedInbound, externalId: string | null, ref: string): Promise<void>;
+  store(m: SanitizedInbound, externalId: string | null, ref: string): Promise<boolean | void>;
   /** Run fn in a savepoint: a throw rolls back only fn's work. */
   savepoint<T>(fn: () => Promise<T>): Promise<T>;
 }
@@ -168,7 +169,9 @@ export interface IngestResult {
   /** Stored with external_id NULL because another firm already holds the Message-ID. */
   storedWithoutExternalId: number;
   held: HeldMessage[];
-  /** Highest UID that was dealt with (stored, skipped or held). */
+  /** Read and deliberately not stored. */
+  ignored: number;
+  /** Highest UID that was dealt with (stored, skipped, ignored or held). */
   maxUid: number;
 }
 
@@ -177,7 +180,7 @@ export interface IngestResult {
  * high-water mark and retries next poll); every other failure is contained.
  */
 export async function ingestInboundBatch(msgs: InboundEmail[], deps: IngestDeps, opts: IngestOptions): Promise<IngestResult> {
-  const res: IngestResult = { ingested: 0, skippedDuplicates: 0, storedWithoutExternalId: 0, held: [], maxUid: 0 };
+  const res: IngestResult = { ingested: 0, skippedDuplicates: 0, storedWithoutExternalId: 0, ignored: 0, held: [], maxUid: 0 };
   const ordered = [...msgs].sort((a, b) => Number(a.uid) - Number(b.uid));
 
   const hold = (m: SanitizedInbound, ext: string, e: unknown, reason: IngestErrorKind) => {
@@ -207,8 +210,8 @@ export async function ingestInboundBatch(msgs: InboundEmail[], deps: IngestDeps,
       res.skippedDuplicates++;
     } else {
       try {
-        await deps.savepoint(() => deps.store(m, ext, ext));
-        res.ingested++;
+        if ((await deps.savepoint(() => deps.store(m, ext, ext))) === false) res.ignored++;
+        else res.ingested++;
       } catch (e) {
         if (classifyIngestError(e) === "cross_tenant_duplicate") {
           try {

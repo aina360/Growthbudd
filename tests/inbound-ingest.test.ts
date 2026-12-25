@@ -176,3 +176,13 @@ describe("inbound ingest helpers", () => {
     expect(sanitizeInbound(msg(1, { date: new Date(Number.NaN) })).receivedAt).toBeNull();
   });
 });
+
+describe("mail that is not a client's or a lead's", () => {
+  it("is counted as ignored, not ingested, and the mailbox moves past it", async () => {
+    const { deps } = fakeDeps();
+    deps.store = async (m) => m.uid === 1;
+    const res = await ingestInboundBatch([msg(1), msg(2)], deps, { tenantId: TENANT });
+    expect(res).toMatchObject({ ingested: 1, ignored: 1, maxUid: 2 });
+    expect(res.held).toHaveLength(0);
+  });
+});

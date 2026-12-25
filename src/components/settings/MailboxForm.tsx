@@ -270,6 +270,9 @@ export function MailboxForm({
         test={test.imap}
         testing={test.busy === "imap"}
       />
+      <p className="text-2xs text-muted-foreground">
+        Only emails from your clients and leads, and replies to emails sent from here, are brought into the CRM. Other mail stays in your mailbox.
+      </p>
 
       {/* From identity */}
       <div className="grid sm:grid-cols-3 gap-3">

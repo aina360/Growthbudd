@@ -3,8 +3,8 @@
  *
  * For every tenant that connected a mailbox (Settings → Email → Connect your
  * mailbox) with IMAP credentials, polls the INBOX for new messages and ingests
- * them into the unified `communications` log as inbound email — matched to an
- * investor or lead by the sender's address when possible.
+ * those that belong to a client or a lead into the unified `communications` log
+ * as inbound email (lib/comms/inbound-match.ts). Other mail is not stored.
  *
  * State: a per-tenant high-water UID is stored in the (encrypted) integration
  * config (`imap.lastUid`) so each cycle only fetches genuinely-new mail. IMAP
@@ -18,11 +18,11 @@ import { withSystem, withTenant, type Tx } from "@/db/client";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { imapFetchSince, type InboundEmail, type ImapConfig } from "@/lib/comms/imap";
 import { ingestInboundBatch, pgErrorOf, type IngestResult, type SanitizedInbound } from "@/lib/comms/inbound-ingest";
+import { matchInbound } from "@/lib/comms/inbound-match";
 import { describeMailError } from "@/lib/comms/connection-error";
 import { tenantIntegrations } from "@/db/schema/tenant_integrations";
-import { communications, investors, leads } from "@/db/schema";
+import { communications } from "@/db/schema";
 import { refreshAccessToken, getProviderDef, type OAuthProvider } from "@/lib/comms/oauth";
-import { sql } from "drizzle-orm";
 import { captureError } from "@/lib/observability/capture";
 
 /** Whole-batch failures at one UID before a still-failing message is held. */
@@ -78,47 +78,17 @@ async function storeMessage(
   m: SanitizedInbound,
   externalId: string | null,
   ref: string
-): Promise<void> {
-  // Best-effort match the sender to an existing investor, else a lead.
-  const fromEmail = m.from?.toLowerCase().trim() || null;
-  let investorId: string | null = null;
-  let leadId: string | null = null;
-  if (fromEmail) {
-    const [inv] = await tx
-      .select({ id: investors.id })
-      .from(investors)
-      .where(and(eq(investors.tenantId, tenantId), sql`lower(${investors.email}) = ${fromEmail}`))
-      .limit(1);
-    if (inv) investorId = inv.id;
-    else {
-      const [ld] = await tx
-        .select({ id: leads.id })
-        .from(leads)
-        .where(and(eq(leads.tenantId, tenantId), sql`lower(${leads.email}) = ${fromEmail}`))
-        .limit(1);
-      if (ld) leadId = ld.id;
-    }
-  }
+): Promise<boolean> {
+  // Not a client's or a lead's: it stays in the mailbox and nowhere else.
+  const match = await matchInbound(tx, tenantId, m);
+  if (!match) return false;
+  const { investorId, leadId, parent } = match;
 
   // ── Threading + reply detection ───────────────────────────────────
-  // (a) Header match: link to the outbound whose Message-ID this reply
-  //     references (works when we sent via SMTP, where messageId is real).
-  const refIds = [m.inReplyTo, ...(m.references?.split(/\s+/) ?? [])]
-    .map((r) => r?.trim())
-    .filter(Boolean) as string[];
-  let threadId: string | null = null;
-  let replyToOutboundId: string | null = null;
-  if (refIds.length) {
-    const [parent] = await tx
-      .select({ id: communications.id, threadId: communications.threadId })
-      .from(communications)
-      .where(and(eq(communications.tenantId, tenantId), eq(communications.channel, "email"), eq(communications.direction, "outbound"), inArray(communications.messageId, refIds)))
-      .limit(1);
-    if (parent) {
-      threadId = parent.threadId ?? null;
-      replyToOutboundId = parent.id;
-    }
-  }
+  // (a) Header match: the outbound whose Message-ID this reply references
+  //     (works when we sent via SMTP, where messageId is real).
+  let threadId: string | null = parent?.threadId ?? null;
+  let replyToOutboundId: string | null = parent?.id ?? null;
   // (b) Record fallback: thread onto the record's most recent email; if that
   //     latest message was an outbound, it's the one this reply answers.
   if (!threadId && (investorId || leadId)) {
@@ -182,6 +152,7 @@ async function storeMessage(
   // reminder mail turned into hundreds of "Bank update" tickets (Nimesh C Shah
   // Financial Services, Oct 2026). Clients ask for a service on purpose through
   // the firm's service request form — lib/service-requests/web-form.ts.
+  return true;
 }
 
 type MailboxRow = { id: string; tenantId: string; userId: string | null; encryptedConfig: string };
@@ -290,11 +261,12 @@ async function pollMailbox(row: MailboxRow): Promise<void> {
     console.error(`[imap] ${who}: HELD message uid ${h.uid} ref ${h.ref} (${h.reason}${h.code ? ` pg ${h.code}` : ""}${h.constraint ? ` ${h.constraint}` : ""}) — not stored; mailbox continues`);
     captureError("[imap] inbound message held", new Error(`${h.reason} ${h.code ?? ""}`.trim()), { tenantId: row.tenantId, mailbox: row.id, uid: h.uid, ref: h.ref });
   }
-  if (result?.ingested || result?.skippedDuplicates) {
+  if (result?.ingested || result?.skippedDuplicates || result?.ignored) {
     console.log(
       `[imap] ${who}: ingested ${result.ingested}` +
         (result.storedWithoutExternalId ? ` (${result.storedWithoutExternalId} already held by another firm: stored without external_id)` : "") +
         (result.skippedDuplicates ? `, ${result.skippedDuplicates} already stored` : "") +
+        (result.ignored ? `, ${result.ignored} not from a client or lead` : "") +
         `, uid→${maxUid}`
     );
   }
