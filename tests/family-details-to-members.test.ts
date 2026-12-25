@@ -1,6 +1,7 @@
 /** Family details copied to members: what counts as a change, and what one member takes. */
 import { describe, expect, it } from "vitest";
 import { familyChanges, memberUpdate, type MemberValues } from "@/lib/families/member-details";
+import { differsFromFamilyCadence } from "@/lib/investors/review-cadence";
 
 const family = {
   residencyStatus: null,
@@ -50,5 +51,26 @@ describe("memberUpdate", () => {
     expect(memberUpdate(changes, member, ["group_code"]).customFields).toEqual({ group_code: "D010" });
     expect(memberUpdate(changes, { ...member, custom_fields: { group_code: "d002" } }, ["group_code"]).customFields).toEqual({ group_code: "D010" });
     expect(memberUpdate(changes, { ...member, custom_fields: { group_code: "old 12" } }, ["group_code"])).toEqual({});
+  });
+});
+
+describe("a member's own review frequency", () => {
+  it("is their own only when it differs from the family's", () => {
+    expect(differsFromFamilyCadence("annual", "quarterly", null)).toBe(true);
+    expect(differsFromFamilyCadence("annual", null, 100)).toBe(true);
+    expect(differsFromFamilyCadence("annual", null, null)).toBe(true);
+    expect(differsFromFamilyCadence("annual", "annual", null)).toBe(false);
+    // No family cadence: nothing to differ from.
+    expect(differsFromFamilyCadence(null, "quarterly", null)).toBe(false);
+  });
+
+  it("keeps their next review, worked out from a newer last review", () => {
+    const next = new Date("2027-12-01T00:00:00Z");
+    expect(memberUpdate({ nextReviewAt: next }, member, [], true)).toEqual({});
+    const set = memberUpdate(
+      { lastReviewAt: new Date("2026-10-01T00:00:00Z"), nextReviewAt: next },
+      { ...member, review_frequency: "quarterly" }, [], true,
+    );
+    expect(set.nextReviewAt?.toISOString().slice(0, 7)).toBe("2027-01");
   });
 });

@@ -199,9 +199,8 @@ export function ClientDetailsForm({
   const [guardianLink, setGuardianLink] = useState<GuardianLink>({
     id: guardian?.id ?? null, name: guardian?.name ?? null, riskProfile: guardian?.riskProfile ?? null,
   });
-  // What the family owns: a member's address (the head's) and the cadence.
+  // What the family owns: a member's address (the head's).
   const addressFromFamily = !!family && !family.isHead && family.headHasAddress;
-  const reviewFromFamily = !!family?.reviewFrequency;
 
   function set<K extends keyof typeof f>(k: K, v: (typeof f)[K]) {
     setF((s) => ({ ...s, [k]: v }));
@@ -351,13 +350,10 @@ export function ClientDetailsForm({
       ...(categoryAuto ? {} : { clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null }),
       // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
       // the two is set, so the API's computeNextReview picks the right basis.
-      // A family's cadence is the family's — not sent from here.
-      ...(reviewFromFamily ? {} : {
-        reviewFrequency: /^days_\d+$/.test(f.reviewFrequency)
-          ? null
-          : inSet(f.reviewFrequency, ["monthly", "quarterly", "half_yearly", "annual"]) ?? null,
-        reviewFrequencyDays: /^days_\d+$/.test(f.reviewFrequency) ? Number(f.reviewFrequency.slice(5)) : null,
-      }),
+      reviewFrequency: /^days_\d+$/.test(f.reviewFrequency)
+        ? null
+        : inSet(f.reviewFrequency, ["monthly", "quarterly", "half_yearly", "annual"]) ?? null,
+      reviewFrequencyDays: /^days_\d+$/.test(f.reviewFrequency) ? Number(f.reviewFrequency.slice(5)) : null,
       rmId: f.rmId || undefined,
       kycStatus: inSet(f.kycStatus, KYC_STATUSES),
       // A minor's risk profile is the guardian's; the minor links the guardian.
@@ -737,23 +733,24 @@ export function ClientDetailsForm({
       )}
 
       <FieldSection title="Review & lifecycle">
-        {reviewFromFamily ? (
-          <Field label="Review frequency" hint={<>From the family — change it on <Link href={`/dashboard/families/${family!.id}`} className="underline">{family!.name}</Link>.</>}>
-            {(id, d) => (
-              <div id={id} aria-describedby={d} className="input-base flex w-full items-center bg-secondary/60 text-muted-foreground">
-                {REVIEW_LABEL[family!.reviewFrequency!] ?? humanise(family!.reviewFrequency!)}
-              </div>
-            )}
-          </Field>
-        ) : (
-        <Field label="Review frequency">
-          {(id) => (
-            <SelectField id={id} value={f.reviewFrequency} onChange={(e) => set("reviewFrequency", e.target.value)} className="w-full" placeholder="Auto">
-              <option value="">Auto</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="days_100">Every 100 days</option><option value="half_yearly">Half-yearly</option><option value="annual">Yearly</option>
+        <Field
+          label="Review frequency"
+          hint={family?.reviewFrequency ? (
+            <>
+              {f.reviewFrequency === family.reviewFrequency
+                ? <>Same as <Link href={`/dashboard/families/${family.id}`} className="underline">{family.name}</Link>. A change here is for this client only.</>
+                : <>For this client only. <Link href={`/dashboard/families/${family.id}`} className="underline">{family.name}</Link> is {REVIEW_LABEL[family.reviewFrequency] ?? humanise(family.reviewFrequency)} — choose that to follow the family again.</>}
+            </>
+          ) : undefined}
+        >
+          {(id, d) => (
+            <SelectField id={id} aria-describedby={d} value={f.reviewFrequency} onChange={(e) => set("reviewFrequency", e.target.value)} className="w-full" placeholder="Auto">
+              {/* "Auto" is no cadence: not offered beside a family's, unless already so. */}
+              {(!family?.reviewFrequency || !f.reviewFrequency) && <option value="">Auto</option>}<option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="days_100">Every 100 days</option><option value="half_yearly">Half-yearly</option><option value="annual">Yearly</option>
+              {/^days_(?!100$)\d+$/.test(f.reviewFrequency) && <option value={f.reviewFrequency}>Every {f.reviewFrequency.slice(5)} days</option>}
             </SelectField>
           )}
         </Field>
-        )}
         {flags.showStatus && (
           <Field label="Client status">
             {(id) => (

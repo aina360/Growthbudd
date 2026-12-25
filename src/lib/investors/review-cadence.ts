@@ -13,6 +13,19 @@
 
 export type ReviewFrequency = "monthly" | "quarterly" | "half_yearly" | "annual";
 
+/**
+ * A family member's choice: true when it is not the family's frequency, so the
+ * client keeps it (investors.own_review_family_id). Choosing the family's value
+ * again makes them follow the family.
+ */
+export function differsFromFamilyCadence(
+  family: ReviewFrequency | null | undefined,
+  frequency: ReviewFrequency | null | undefined,
+  days: number | null | undefined,
+): boolean {
+  return !!family && (!!days || (frequency ?? null) !== family);
+}
+
 export const PRESET_MONTHS: Record<ReviewFrequency, number> = {
   monthly: 1,
   quarterly: 3,

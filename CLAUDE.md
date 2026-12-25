@@ -2535,6 +2535,15 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
   household that is not theirs is not found. Starting a new household stays `family.map.create`.
 - **Members take the head's address and the family's review frequency** the
   same way (`lib/families/shared-details.ts`, 2026-10-13; see "Client types").
+- **A member may have their own review frequency** (2026-12-25, the owner's
+  choice: this client only, not the family). The client's edit form and the
+  Review cadence card accept it; a value that differs from the family's is
+  marked `investors.own_review_family_id` (migration 0408) = the family it
+  overrides, so it stops applying if they move, and choosing the family's value
+  follows the family again. Every copy of the family's cadence or next review
+  must skip such a member (`shared-details`, `member-details`; a family merge
+  moves the mark). Add client, the sheet view, bulk update, imports and the
+  mobile app still treat the family's as the only one.
 - Do not put Category, Relationship Manager, Review frequency or First
   meeting date back on the create form.
 - **Address and a typed code — a per-firm switch** (2026-12-16, Ahpal; `familyAddressAndCode`, migration 0367 adds
@@ -2625,8 +2634,8 @@ the imports and every label; never copy the enum again.
   family's. Applied with the head's RM (mapping, head change, merge) and when
   the head's address or the family's cadence changes; audited as
   `investor.details_from_family`. The investor PATCH ignores a member's
-  address (head has one) and review frequency (family has one); the forms show
-  both as "from the family".
+  address (head has one), shown as "from the family"; a member's review
+  frequency may be changed for themselves (see "Creating a family").
 
 ## Financial Health Check — filled from the CRM
 

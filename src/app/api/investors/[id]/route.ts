@@ -32,7 +32,7 @@ import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, sin
 import { applyFamilySharedDetails, familyHeadedBy, familySharedDetails } from "@/lib/families/shared-details";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { healthFields } from "@/lib/investors/health";
-import { computeNextReview } from "@/lib/investors/review-cadence";
+import { computeNextReview, differsFromFamilyCadence, type ReviewFrequency } from "@/lib/investors/review-cadence";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
 import { moveReferrerOnSourceLeads, referredByEdit, syncReferralLinks } from "@/lib/investors/referred-by";
@@ -514,18 +514,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (gid !== undefined) typePatch.guardianInvestorId = gid;
       }
 
-      // What the family owns is not the member's to edit: the head's address
-      // (for a member) and the family's review frequency (for everyone in it).
-      // lib/families/shared-details.ts keeps them in step.
+      // What the family owns is not the member's to edit: the head's address.
+      // Its review frequency they may change for themselves (noted below, so
+      // lib/families/shared-details.ts leaves it alone).
+      let familyCadence: ReviewFrequency | null = null;
       if ((before as any).familyId) {
         const shared = await familySharedDetails(tx, (before as any).familyId);
         if (shared.address && shared.headId !== id) delete (fields as any).address;
-        if (shared.reviewFrequency) {
-          for (const k of ["reviewFrequency", "reviewFrequencyDays"] as const) {
-            delete (fields as any)[k];
-            delete (parse.data as any)[k];
-          }
-        }
+        familyCadence = shared.reviewFrequency;
       }
 
       delete (fields as { referredByInvestorId?: unknown }).referredByInvestorId;
@@ -563,6 +559,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
                 ? new Date((before as any).onboardedAt)
                 : new Date();
         reviewPatch.nextReviewAt = computeNextReview(base, rf, rfd);
+        if (parse.data.reviewFrequency !== undefined || parse.data.reviewFrequencyDays !== undefined) {
+          reviewPatch.ownReviewFamilyId = differsFromFamilyCadence(familyCadence, rf as ReviewFrequency | null, rfd)
+            ? before.familyId
+            : null;
+        }
       }
       // An explicitly-set next review ALWAYS wins over the derived value above —
       // assigned last so it overwrites whatever the cadence computed.

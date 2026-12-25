@@ -37,7 +37,8 @@ export function ReviewCadenceEditor({
   lastReviewAt,
   nextReviewAt,
   canEdit = true,
-  fromFamily = false,
+  familyFrequency = null,
+  ownFrequency = false,
   quiet = false,
 }: {
   /** The client page (Design B): no explanation line under the title. */
@@ -48,9 +49,11 @@ export function ReviewCadenceEditor({
   lastReviewAt: string | Date | null;
   nextReviewAt: string | Date | null;
   canEdit?: boolean;
-  /** The client's family sets the cadence (lib/families/shared-details.ts) —
-   *  changed on the family, not here. */
-  fromFamily?: boolean;
+  /** The client's family's cadence, when they are in one that has it
+   *  (lib/families/shared-details.ts). */
+  familyFrequency?: ReviewFrequency | null;
+  /** The client has their own frequency instead of the family's. */
+  ownFrequency?: boolean;
 }) {
   const uid = useId();
   const router = useRouter();
@@ -110,12 +113,14 @@ export function ReviewCadenceEditor({
           <CalendarClock className="size-4 text-muted-foreground" />
           <div>
             <h3 className="text-sm font-semibold leading-tight">Review cadence</h3>
-            {(fromFamily || !quiet) && (
-              <p className="text-2xs text-muted-foreground">{fromFamily ? "From the family" : "How often to review this client"}</p>
+            {(familyFrequency || !quiet) && (
+              <p className="text-2xs text-muted-foreground">
+                {!familyFrequency ? "How often to review this client" : ownFrequency ? "This client's own, not the family's" : "From the family"}
+              </p>
             )}
           </div>
         </div>
-        {canEdit && !fromFamily && !editing && (
+        {canEdit && !editing && (
           <button onClick={() => setEditing(true)} className="btn-ghost text-xs inline-flex items-center gap-1">
             <Pencil className="size-3" /> Edit
           </button>
@@ -189,6 +194,12 @@ export function ReviewCadenceEditor({
               />
               <span className="text-xs text-muted-foreground">days (e.g. 50, 100)</span>
             </div>
+          )}
+
+          {familyFrequency && (
+            <p className="text-2xs text-muted-foreground">
+              This changes this client only. The family is {PRESET_LABEL[familyFrequency]} — choose that to follow the family again.
+            </p>
           )}
 
           <p className="text-2xs text-muted-foreground">

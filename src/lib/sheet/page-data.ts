@@ -94,7 +94,7 @@ export async function clientSheet(tx: Tx, session: SessionUser, clients: ClientR
     }
     const f = c.familyId ? families.get(c.familyId) : undefined;
     if (f?.address && f.head !== c.id) locks.city = "Comes from the family. Change it on the family head";
-    if (f?.review) locks.reviewFrequency = "Comes from the family. Change it on the family";
+    if (f?.review) locks.reviewFrequency = "Comes from the family. Change it on the family, or on the client's own page";
     if (isMinorKey(c.pan) && !ownPan(c.pan)) locks.pan = "Filed under the guardian's PAN. Change it on the client";
     return { id: c.id, href: `/dashboard/investors/${c.id}`, cells: clientCells(c), ...(Object.keys(locks).length ? { locks } : {}) };
   });

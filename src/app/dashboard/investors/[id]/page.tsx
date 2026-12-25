@@ -939,7 +939,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           reviewFrequencyDays={(inv as any).reviewFrequencyDays ?? null}
           lastReviewAt={inv.lastReviewAt ? new Date(inv.lastReviewAt).toISOString() : null}
           nextReviewAt={inv.nextReviewAt ? new Date(inv.nextReviewAt).toISOString() : null}
-          fromFamily={!!data.family?.reviewFrequency}
+          familyFrequency={data.family?.reviewFrequency ?? null}
+          ownFrequency={!!inv.familyId && inv.ownReviewFamilyId === inv.familyId}
           quiet
         />
       </RelatedListSection>

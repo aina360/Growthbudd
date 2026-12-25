@@ -89,6 +89,10 @@ export async function POST(req: NextRequest) {
           UPDATE families s SET primary_investor_id = COALESCE(s.primary_investor_id, l.primary_investor_id), updated_at = now()
           FROM families l WHERE s.id = ${survivorId}::uuid AND l.id = ${loserId}::uuid AND s.tenant_id = ${session.tenantId}::uuid
         `);
+        // A member's own review frequency stays theirs in the merged family.
+        await tx.execute(sql`
+          UPDATE investors SET own_review_family_id = ${survivorId}::uuid
+           WHERE tenant_id = ${session.tenantId}::uuid AND own_review_family_id = ${loserId}::uuid`);
         await tx.execute(sql`DELETE FROM families WHERE id = ${loserId}::uuid AND tenant_id = ${session.tenantId}::uuid`);
 
         // RM follows the head: the members who moved take the survivor head's

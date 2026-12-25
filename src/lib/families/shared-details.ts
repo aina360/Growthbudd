@@ -8,7 +8,9 @@
  * head's address changes and when the family's review frequency changes.
  *
  * Members' next review is re-derived from their own last review (else
- * onboarding, else today) on the family's cadence. A family with no review
+ * onboarding, else today) on the family's cadence. A member whose frequency was
+ * set on their own record, different from the family's, keeps it
+ * (`own_review_family_id`, the firm's rule of 2026-12-25). A family with no review
  * frequency, or a head with no address, leaves that part alone. The client
  * master shows both as "from the family" for a member, not as fields to fill.
  *
@@ -96,14 +98,14 @@ export async function applyFamilySharedDetails(
     ? sql` AND m.id = ANY(ARRAY[${sql.join(args.onlyInvestorIds.map((id) => sql`${id}`), sql`, `)}]::uuid[])`
     : sql``;
   const members = (await tx.execute(sql`
-    SELECT m.id, m.address, m.review_frequency, m.review_frequency_days, m.last_review_at, m.onboarded_at, m.next_review_at, m.residency_status
+    SELECT m.id, m.address, m.review_frequency, m.review_frequency_days, m.last_review_at, m.onboarded_at, m.next_review_at, m.residency_status, m.own_review_family_id
       FROM investors m
      WHERE m.tenant_id = ${args.tenantId}::uuid
        AND m.family_id = ${args.familyId}::uuid
        AND m.deleted_at IS NULL AND m.merged_into_id IS NULL${only}`)).rows as Array<{
     id: string; address: any; review_frequency: string | null; review_frequency_days: number | null;
     last_review_at: string | null; onboarded_at: string | null; next_review_at: string | null;
-    residency_status: string | null;
+    residency_status: string | null; own_review_family_id: string | null;
   }>;
 
   let changed = 0;
@@ -111,7 +113,8 @@ export async function applyFamilySharedDetails(
     const set: Record<string, unknown> = {};
     const isHead = m.id === shared.headId;
     if ((!isHead || shared.ownAddress) && shared.address && JSON.stringify(m.address ?? null) !== JSON.stringify(shared.address)) set.address = shared.address;
-    if (shared.reviewFrequency && (m.review_frequency !== shared.reviewFrequency || m.review_frequency_days)) {
+    const ownCadence = m.own_review_family_id === args.familyId;
+    if (shared.reviewFrequency && !ownCadence && (m.review_frequency !== shared.reviewFrequency || m.review_frequency_days)) {
       set.reviewFrequency = shared.reviewFrequency;
       set.reviewFrequencyDays = null;
       const base = m.last_review_at ? new Date(m.last_review_at) : m.onboarded_at ? new Date(m.onboarded_at) : new Date();

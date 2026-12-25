@@ -7,11 +7,13 @@
  *
  * Only what CHANGED is copied, so a member corrected by hand stays corrected
  * until that same family detail is changed again. A blank clears nothing. Family
- * notes stay the family's own. SERVER-ONLY. Run inside withTenant.
+ * notes stay the family's own. A member with their own review frequency keeps
+ * their own next review date. SERVER-ONLY. Run inside withTenant.
  */
 import { sql } from "drizzle-orm";
 import { recordAudit } from "@/lib/audit";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { computeNextReview, type ReviewFrequency } from "@/lib/investors/review-cadence";
 
 export const FAMILY_DETAILS_FLAG = "familyDetailsToMembers";
 
@@ -69,6 +71,10 @@ export type MemberValues = {
   last_review_at: Date | string | null;
   next_review_at: Date | string | null;
   custom_fields: Record<string, unknown> | null;
+  /** Their own review frequency, not the family's. */
+  own_review_family_id?: string | null;
+  review_frequency?: ReviewFrequency | null;
+  review_frequency_days?: number | null;
 };
 
 export type MemberUpdate = {
@@ -80,13 +86,18 @@ export type MemberUpdate = {
 };
 
 /** What one member takes from the change. `groupCodeKeys`: the client Family (lookup) fields. */
-export function memberUpdate(changes: FamilyChanges, m: MemberValues, groupCodeKeys: string[]): MemberUpdate {
+export function memberUpdate(changes: FamilyChanges, m: MemberValues, groupCodeKeys: string[], ownCadence = false): MemberUpdate {
   const set: MemberUpdate = {};
   if (changes.residencyStatus && changes.residencyStatus !== m.residency_status) set.residencyStatus = changes.residencyStatus;
   if (changes.category && changes.category !== m.segment_tag) set.segmentTag = changes.category;
   // A review date never moves back: the member may have been reviewed since.
   if (changes.lastReviewAt && (!m.last_review_at || day(changes.lastReviewAt) > day(m.last_review_at))) set.lastReviewAt = changes.lastReviewAt;
-  if (changes.nextReviewAt && day(changes.nextReviewAt) !== day(m.next_review_at)) set.nextReviewAt = changes.nextReviewAt;
+  if (!ownCadence) {
+    if (changes.nextReviewAt && day(changes.nextReviewAt) !== day(m.next_review_at)) set.nextReviewAt = changes.nextReviewAt;
+  } else if (set.lastReviewAt) {
+    const next = computeNextReview(set.lastReviewAt, m.review_frequency ?? null, m.review_frequency_days ?? null);
+    if (next) set.nextReviewAt = next;
+  }
   if (changes.groupCode) {
     const was = changes.groupCode.was.map((v) => v.toLowerCase());
     for (const key of groupCodeKeys) {
@@ -118,14 +129,15 @@ export async function applyFamilyChangesToMembers(
          WHERE tenant_id = ${args.tenantId}::uuid AND entity = 'investor' AND type = 'family'`)).rows as Array<{ key: string }>).map((r) => r.key)
     : [];
   const members = (await tx.execute(sql`
-    SELECT id, residency_status, segment_tag, last_review_at, next_review_at, custom_fields
+    SELECT id, residency_status, segment_tag, last_review_at, next_review_at, custom_fields,
+           own_review_family_id, review_frequency, review_frequency_days
       FROM investors
      WHERE tenant_id = ${args.tenantId}::uuid AND family_id = ${args.familyId}::uuid
        AND deleted_at IS NULL AND merged_into_id IS NULL`)).rows as Array<MemberValues & { id: string }>;
 
   let changed = 0;
   for (const m of members) {
-    const set = memberUpdate(changes, m, groupCodeKeys);
+    const set = memberUpdate(changes, m, groupCodeKeys, m.own_review_family_id === args.familyId);
     if (!Object.keys(set).length) continue;
     await tx.execute(sql`
       UPDATE investors SET

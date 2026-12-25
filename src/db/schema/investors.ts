@@ -287,6 +287,9 @@ export const investors = pgTable(
     /** Custom review cadence in DAYS (e.g. 50, 100). When set, overrides the
      *  reviewFrequency preset above. Drives nextReviewAt. */
     reviewFrequencyDays: integer("review_frequency_days"),
+    /** The family whose review frequency this client overrides with their own
+     *  (set from the client's own edit; applies only while in that family). */
+    ownReviewFamilyId: uuid("own_review_family_id"),
 
     /** Lifecycle */
     isMinor: boolean("is_minor").default(false),

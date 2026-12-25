@@ -99,4 +99,22 @@ describe.skipIf(!TEST_DB)("members take the family's address and review frequenc
     const r = await rows();
     expect([r.head.review_frequency, r.child.review_frequency]).toEqual(["half_yearly", "half_yearly"]);
   });
+
+  it("leaves a member who has their own review frequency", async () => {
+    await withSystem(async (tx) => {
+      await tx.execute(sql`UPDATE families SET review_frequency = 'annual' WHERE id = ${family}::uuid`);
+      await tx.execute(sql`UPDATE investors SET review_frequency = 'monthly', own_review_family_id = ${family}::uuid WHERE id = ${child}::uuid`);
+      await apply(tx, { tenantId: tenant, familyId: family, actorUserId: null, reason: "family_review_changed" });
+    });
+    let r = await rows();
+    expect([r.head.review_frequency, r.child.review_frequency]).toEqual(["annual", "monthly"]);
+
+    // One set in another family does not count in this one.
+    await withSystem(async (tx) => {
+      await tx.execute(sql`UPDATE investors SET own_review_family_id = ${randomUUID()}::uuid WHERE id = ${child}::uuid`);
+      await apply(tx, { tenantId: tenant, familyId: family, actorUserId: null, reason: "family_review_changed" });
+    });
+    r = await rows();
+    expect(r.child.review_frequency).toBe("annual");
+  });
 });
