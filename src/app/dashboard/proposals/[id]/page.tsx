@@ -344,6 +344,7 @@ export default async function ProposalDetailPage({
       {/* Suitability & Compliance Panel */}
       <ProposalSuitabilityPanel
         proposalId={p.id}
+        optional={!!uploaded}
         initialSuitabilityNote={(p as any).suitabilityNote}
         initialOverrideReason={(p as any).suitabilityOverrideReason}
         suggestedNote={suggestedNote}

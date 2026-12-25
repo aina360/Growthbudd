@@ -635,8 +635,9 @@ Shah Financial Services. Firm switch `proposalPdfUpload` (group Business; on for
 8 MB) makes a draft proposal for a CLIENT whose document is the uploaded file (`lib/proposals/uploaded-pdf-core.ts`), and files a second
 copy on the client's Documents. It is an ordinary proposal (statuses, send, client approval page); the staff PDF route, the public PDF
 route and the email attachment all return the uploaded bytes — **a new way of serving a proposal PDF must call `uploadedPdfBytes`
-first**. No builder: Edit / Revise are off (a changed PDF is a new proposal). The suitability note is still required to send; the
-risk-profile gate cannot apply, since the CRM does not read the file, and the compliance gate scans only the email text.
+first**. No builder: Edit / Revise are off (a changed PDF is a new proposal). The suitability note is OPTIONAL for an uploaded PDF (the firm's
+choice, 2026-12-25; built proposals still require it), the risk-profile gate cannot apply, since the CRM does not read the file, and
+the compliance gate scans only the email text.
 
 ## A lead's PAN (2026-12-10)
 

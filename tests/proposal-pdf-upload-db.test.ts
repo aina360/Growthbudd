@@ -37,7 +37,6 @@ describe.skipIf(!TEST_DB)("uploaded proposal PDF — database", () => {
     form.set("investorId", client);
     form.set("title", "Retirement plan");
     form.set("totalInvestment", "");
-    form.set("suitabilityNote", "Matches the client's ten-year horizon.");
     const { POST } = await import("@/app/api/proposals/upload/route");
     const res = await POST(new NextRequest("http://t.in/api/proposals/upload", { method: "POST", body: form }));
     return { status: res.status, body: (await res.json()) as Row };
@@ -75,7 +74,7 @@ describe.skipIf(!TEST_DB)("uploaded proposal PDF — database", () => {
     expect(r.status).toBe(400);
   });
 
-  it("attaches the PDF to the client and emails those very bytes", async () => {
+  it("attaches the PDF to the client and emails those very bytes, with no suitability note", async () => {
     flags.proposalPdfUpload = true;
     // Uploaded while the client had no email; it is added to the profile afterwards.
     await q(sql`UPDATE investors SET email = NULL WHERE id = ${client}::uuid`);

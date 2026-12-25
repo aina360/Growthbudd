@@ -14,6 +14,7 @@ export function ProposalSuitabilityPanel({
   suggestedNote = "",
   clientRiskProfile,
   schemes,
+  optional = false,
 }: {
   proposalId: string;
   initialSuitabilityNote: string | null;
@@ -22,6 +23,8 @@ export function ProposalSuitabilityPanel({
   suggestedNote?: string;
   clientRiskProfile: ClientProfile;
   schemes: SchemeLine[];
+  /** An uploaded PDF: the note is not needed to send, so there is nothing to override. */
+  optional?: boolean;
 }) {
   const router = useRouter();
   const prefilled = !initialSuitabilityNote?.trim() && !!suggestedNote;
@@ -46,7 +49,7 @@ export function ProposalSuitabilityPanel({
         toast.error(j.error ?? `Save failed (${res.status})`, "Couldn't save");
         return;
       }
-      toast.success("Compliance details saved — you can now send the proposal.");
+      toast.success(optional ? "Suitability note saved." : "Compliance details saved — you can now send the proposal.");
       router.refresh();
     } catch (e: any) {
       toast.error(e?.message ?? "An error occurred.", "Couldn't save");
@@ -74,11 +77,11 @@ export function ProposalSuitabilityPanel({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+      <div className={`grid grid-cols-1 gap-4 pt-2 ${optional ? "" : "md:grid-cols-2"}`}>
         <label className="block space-y-1">
           <div className="text-xs font-semibold flex items-center gap-1">
             <FileText className="size-3.5 text-muted-foreground" />
-            Suitability Note (Required to Send)
+            Suitability Note ({optional ? "Optional" : "Required to Send"})
           </div>
           <textarea
             rows={3}
@@ -90,11 +93,13 @@ export function ProposalSuitabilityPanel({
           <div className="text-2xs text-muted-foreground leading-normal">
             {prefilled
               ? "Drafted from this proposal — read it, add anything specific to this client, then save."
-              : "Must detail the recommendations' alignment with client goals (e.g. tax planning, wealth creation)."}
+              : optional
+                ? "Why this proposal suits the client. Kept on its record if you add one."
+                : "Must detail the recommendations' alignment with client goals (e.g. tax planning, wealth creation)."}
           </div>
         </label>
 
-        <label className="block space-y-1">
+        {!optional && <label className="block space-y-1">
           <div className="text-xs font-semibold flex items-center gap-1 text-amber-700">
             <AlertCircle className="size-3.5" />
             Owner Override Reason (Optional)
@@ -109,7 +114,7 @@ export function ProposalSuitabilityPanel({
           <div className="text-2xs text-amber-600 leading-normal">
             Required only if suitability note is missing and you have owner rights to override compliance warning.
           </div>
-        </label>
+        </label>}
       </div>
 
       <div className="flex justify-end pt-2">
@@ -119,7 +124,7 @@ export function ProposalSuitabilityPanel({
           className="btn-primary text-xs"
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-          Save Compliance Details
+          {optional ? "Save note" : "Save Compliance Details"}
         </button>
       </div>
     </div>

@@ -392,8 +392,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
 
       // ── Suitability note gate — every send needs a documented rationale
-      //    (or an owner override). Kept on top of the hard block above.
-      if (!hasNote && !hasOverride) {
+      //    (or an owner override). Kept on top of the hard block above. Not
+      //    for an uploaded PDF, where the note is optional (Shah Financial's
+      //    choice, 2026-12-25).
+      if (!uploadedPdfOf(p) && !hasNote && !hasOverride) {
         return NextResponse.json(
           {
             error:

@@ -150,8 +150,8 @@ export function UploadProposalButton() {
               <DateField value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
             </div>
             <label className="block">
-              <span className="mb-1 block text-xs font-semibold">Why does this proposal suit the client?</span>
-              <textarea className="input-base" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Needed before it can be sent. You can also add it then." />
+              <span className="mb-1 block text-xs font-semibold">Why does this proposal suit the client? (optional)</span>
+              <textarea className="input-base" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Kept on the proposal's record." />
             </label>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
