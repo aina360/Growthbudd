@@ -379,6 +379,11 @@ export default function NewTaskPage() {
       setErr("Enter a name for the custom task type.");
       return;
     }
+    // "For lead" with nothing picked would save a task that names nobody.
+    if (forKind === "lead" && !form.relatedLeadId) {
+      setErr("Pick the lead from the search list, or switch to Client.");
+      return;
+    }
     const table = reqMode
       ? tableLinesOf(
           lines,
@@ -1045,13 +1050,18 @@ function RelatedSearch({
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Array<{ id: string; label: string; sub?: string }>>([]);
+  /** The words the results are for — so "No lead found" never shows mid-typing. */
+  const [searched, setSearched] = useState("");
 
   useEffect(() => {
     if (pickedId || q.trim().length < 2) {
       setResults([]);
       return;
     }
-    const t = setTimeout(async () => setResults(await searchFn(q)), 220);
+    const t = setTimeout(async () => {
+      setResults(await searchFn(q));
+      setSearched(q);
+    }, 220);
     return () => clearTimeout(t);
   }, [q, pickedId, searchFn]);
 
@@ -1108,6 +1118,9 @@ function RelatedSearch({
           </div>
         )}
       </div>
+      {q.trim().length >= 2 && searched === q && results.length === 0 && (
+        <p role="status" className="mt-1 text-xs text-muted-foreground">No lead found. If they are already a client, switch to Client; otherwise add them under Leads first.</p>
+      )}
     </div>
   );
 }
