@@ -1,11 +1,10 @@
 /**
  * Emails yesterday's task report each morning (8 am India time) to the firms that have it
  * (lib/tasks/daily-report/morning.ts). A 15-minute tick, so a send that fails is tried again
- * until noon; a day is never sent twice.
+ * until noon; a day is never sent twice. A one-time send that was asked for goes at any hour.
  */
 
-import { firmsWithDailyReport, sendMorningReport } from "@/lib/tasks/daily-report/morning";
-import { indiaHour } from "@/lib/tasks/daily-report/core";
+import { firmsWithDailyReport, sendMorningReport, sendRequestedReport } from "@/lib/tasks/daily-report/morning";
 import { captureError } from "@/lib/observability/capture";
 
 export function startDailyTaskReportWorker(): () => void {
@@ -15,10 +14,10 @@ export function startDailyTaskReportWorker(): () => void {
     if (running) return;
     running = true;
     try {
-      const hour = indiaHour();
-      if (hour < 8 || hour >= 12) return;
       for (const tenantId of await firmsWithDailyReport()) {
         try {
+          const once = await sendRequestedReport(tenantId);
+          if (once !== "none" && once !== "off") console.log(`[daily-task-report] one-time send ${once} ${tenantId}`);
           const outcome = await sendMorningReport(tenantId);
           if (outcome === "sent" || outcome === "failed") console.log(`[daily-task-report] ${outcome} ${tenantId}`);
         } catch (err) {

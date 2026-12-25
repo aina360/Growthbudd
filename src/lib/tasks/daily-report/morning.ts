@@ -58,44 +58,96 @@ export async function sendMorningReport(tenantId: string, now: Date = new Date()
     );
 
   try {
-    const { pdf, report, firmName } = await buildDailyReportPdf(tenantId, date, now);
-    const completed = report.sections.reduce((n, s) => n + s.completed, 0);
-    const lines = [
-      `Daily task report of ${showDay(date)} — ${firmName}`,
-      "",
-      `Tasks of the day: ${report.totalTasks} (${completed} completed, ${report.totalTasks - completed} pending)`,
-      `All tasks still pending: ${report.pendingTotal.pending} (${report.pendingTotal.overdue} overdue)`,
-      "",
-      "The full report is attached. It can also be downloaded for any date from the Tasks page.",
-    ];
-    const result = await sendSystemEmail({
-      tenantId,
-      to: claim.to,
-      subject: `Daily task report — ${showDay(date)}`,
-      text: lines.join("\n"),
-      idempotencyKey: `daily-task-report:${tenantId}:${date}`,
-      attachments: [{ filename: dailyReportFileName(date), content: pdf }],
-    });
-    if (!result.sent) {
-      await giveBack();
-      console.error(`[daily-task-report] not sent for ${tenantId}: ${result.reason} ${result.detail ?? ""}`);
-      return "failed";
-    }
-    await withTenant(tenantId, (tx) =>
-      recordAudit(tx, {
-        tenantId,
-        actorType: "system",
-        action: "task.daily_report_emailed",
-        entityType: "tenant",
-        entityId: tenantId,
-        meta: { date, to: claim.to, tasks: report.totalTasks },
-      }),
-    );
-    return "sent";
+    const outcome = await mailReport(tenantId, date, claim.to, `daily-task-report:${tenantId}:${date}`, now);
+    if (outcome === "failed") await giveBack();
+    return outcome;
   } catch (e) {
     await giveBack();
     throw e;
   }
+}
+
+/**
+ * One extra send someone asked for: `dailyTaskReport.sendOnce = { to, date }` mails that day's report
+ * to that address alone, at any hour, and the request is then gone. The morning mail and its
+ * addresses are untouched. A send that fails is tried again on the next tick; a request older than
+ * yesterday's report is dropped, so it can never fire days later.
+ */
+export async function sendRequestedReport(tenantId: string, now: Date = new Date()): Promise<"sent" | "none" | "off" | "expired" | "failed"> {
+  const license = await loadTenantLicense(tenantId);
+  if (license.featureFlags?.[DAILY_TASK_REPORT_FLAG] !== true || license.isRestricted) return "off";
+
+  // Claimed by taking it off the row, so two workers can never both send it.
+  const request = await withTenant(tenantId, async (tx) => {
+    const row = await tx.execute(sql`
+      SELECT settings -> ${KEY}::text -> 'sendOnce' AS v FROM dashboard_settings WHERE tenant_id = ${tenantId}::uuid FOR UPDATE
+    `);
+    const v = (row.rows[0] as { v?: { to?: unknown; date?: unknown } | null } | undefined)?.v;
+    if (!v) return null;
+    await tx.execute(sql`
+      UPDATE dashboard_settings SET settings = settings #- ${`{${KEY},sendOnce}`}::text[] WHERE tenant_id = ${tenantId}::uuid
+    `);
+    return v;
+  });
+  if (!request) return "none";
+  const to = typeof request.to === "string" ? request.to.trim() : "";
+  const date = typeof request.date === "string" ? request.date : "";
+  if (!to || date < previousDay(indiaDay(now))) return "expired";
+
+  const giveBack = () =>
+    withTenant(tenantId, (tx) =>
+      tx.execute(sql`
+        UPDATE dashboard_settings
+           SET settings = jsonb_set(settings, ${`{${KEY},sendOnce}`}::text[], ${JSON.stringify({ to, date })}::jsonb)
+         WHERE tenant_id = ${tenantId}::uuid
+      `),
+    );
+
+  try {
+    const outcome = await mailReport(tenantId, date, to, `daily-task-report:${tenantId}:${date}:once:${to}`, now);
+    if (outcome === "failed") await giveBack();
+    return outcome;
+  } catch (e) {
+    await giveBack();
+    throw e;
+  }
+}
+
+/** Build one day's report, mail it and note it in the audit log. */
+async function mailReport(tenantId: string, date: string, to: string, idempotencyKey: string, now: Date): Promise<"sent" | "failed"> {
+  const { pdf, report, firmName } = await buildDailyReportPdf(tenantId, date, now);
+  const completed = report.sections.reduce((n, s) => n + s.completed, 0);
+  const lines = [
+    `Daily task report of ${showDay(date)} — ${firmName}`,
+    "",
+    `Tasks of the day: ${report.totalTasks} (${completed} completed, ${report.totalTasks - completed} pending)`,
+    `All tasks still pending: ${report.pendingTotal.pending} (${report.pendingTotal.overdue} overdue)`,
+    "",
+    "The full report is attached. It can also be downloaded for any date from the Tasks page.",
+  ];
+  const result = await sendSystemEmail({
+    tenantId,
+    to,
+    subject: `Daily task report — ${showDay(date)}`,
+    text: lines.join("\n"),
+    idempotencyKey,
+    attachments: [{ filename: dailyReportFileName(date), content: pdf }],
+  });
+  if (!result.sent) {
+    console.error(`[daily-task-report] not sent for ${tenantId}: ${result.reason} ${result.detail ?? ""}`);
+    return "failed";
+  }
+  await withTenant(tenantId, (tx) =>
+    recordAudit(tx, {
+      tenantId,
+      actorType: "system",
+      action: "task.daily_report_emailed",
+      entityType: "tenant",
+      entityId: tenantId,
+      meta: { date, to, tasks: report.totalTasks },
+    }),
+  );
+  return "sent";
 }
 
 /** Firms with the switch on. The licence is checked again per firm before anything is read. */

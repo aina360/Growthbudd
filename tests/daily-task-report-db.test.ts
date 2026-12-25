@@ -84,4 +84,19 @@ describe.skipIf(!TEST_DB)("daily task report — database", () => {
     expect(mails.map((m) => m.to)).toEqual(["a@t.in"]);
     expect(Array.isArray(await firmsWithDailyReport())).toBe(true);
   });
+
+  it("sends a one-time request to that address alone, once, at any hour", async () => {
+    const { sendRequestedReport } = await import("@/lib/tasks/daily-report/morning");
+    const evening = new Date("2026-12-17T12:00:00Z");
+    const ask = (date: string) =>
+      q(sql`UPDATE dashboard_settings SET settings = jsonb_set(settings, '{dailyTaskReport,sendOnce}', ${JSON.stringify({ to: "b@t.in", date })}::jsonb) WHERE tenant_id = ${tenant}::uuid`);
+    mails.length = 0;
+    expect(await sendRequestedReport(tenant, evening)).toBe("none");
+    await ask(DAY);
+    expect(await sendRequestedReport(tenant, evening)).toBe("sent");
+    expect(await sendRequestedReport(tenant, evening)).toBe("none");
+    await ask("2026-12-10");
+    expect(await sendRequestedReport(tenant, evening)).toBe("expired");
+    expect(mails.map((m) => m.to)).toEqual(["b@t.in"]);
+  });
 });
