@@ -1,6 +1,6 @@
 "use client";
 
-/** Add or edit a company. Checked here with the same rules the API applies. */
+/** Add or edit a company. A new one can be saved with its employees. Checked here with the same rules the API applies. */
 
 import { useState } from "react";
 import Link from "next/link";
@@ -11,7 +11,8 @@ import { Field, FieldSection } from "@/components/ui/Field";
 import { FormActions } from "@/components/ui/FormActions";
 import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
-import { COMPANY_STATUSES, COMPANY_TYPES, CompanyBody, LIMITS } from "@/lib/company-master/entry";
+import { PeopleRows, blankPerson, filledPeople, shownNumbers } from "@/components/company-master/PeopleRows";
+import { COMPANY_STATUSES, COMPANY_TYPES, CompanyWithPeopleBody, LIMITS, firstProblem } from "@/lib/company-master/entry";
 
 export type CompanyFormValues = {
   companyType: string; name: string; status: string; ourCode: string; associatedSince: string;
@@ -26,6 +27,7 @@ export function CompanyForm({ id, initial, cancelHref }: { id?: string; initial:
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Partial<Record<Name, string>>>({});
   const [saving, setSaving] = useState(false);
+  const [people, setPeople] = useState(() => [blankPerson()]);
 
   const set = (field: Name, value: string) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -34,12 +36,13 @@ export function CompanyForm({ id, initial, cancelHref }: { id?: string; initial:
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    const parsed = CompanyBody.safeParse(values);
+    const payload = id ? values : { ...values, people: filledPeople(people) };
+    const parsed = CompanyWithPeopleBody.safeParse(payload);
     if (!parsed.success) {
       const found: Partial<Record<Name, string>> = {};
       for (const issue of parsed.error.issues) found[issue.path[0] as Name] ??= issue.message;
       setErrors(found);
-      toast.error(parsed.error.issues[0]?.message ?? "Check the form.");
+      toast.error(firstProblem(parsed.error, shownNumbers(people)));
       return;
     }
     setSaving(true);
@@ -47,7 +50,7 @@ export function CompanyForm({ id, initial, cancelHref }: { id?: string; initial:
       const res = await fetch(id ? `/api/companies/${id}` : "/api/companies", {
         method: id ? "PATCH" : "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Could not save the company.");
@@ -130,6 +133,14 @@ export function CompanyForm({ id, initial, cancelHref }: { id?: string; initial:
         {area("address", "Address")}
         {area("remarks", "Remarks")}
       </FieldSection>
+
+      {!id && (
+        <FieldSection title="Employees" description="The people who work there. Add as many as you like; you can add more later from the company's page.">
+          <div className="sm:col-span-2">
+            <PeopleRows rows={people} onChange={setPeople} />
+          </div>
+        </FieldSection>
+      )}
 
       <FormActions>
         <Link href={cancelHref} className={buttonClass("ghost")}>Cancel</Link>

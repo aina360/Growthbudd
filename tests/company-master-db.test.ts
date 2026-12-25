@@ -79,6 +79,19 @@ describe.skipIf(!TEST_DB)("company master against the database", () => {
     expect((await run((tx) => svc.companyPeople(tx, tenant, hdfc))).map((p) => p.name)).toEqual(["Meera Desai", "Raj Shah"]);
   });
 
+  it("saves a company with several employees, or nothing", async () => {
+    const save = (name: string, people: Array<Record<string, unknown>>) => {
+      const { people: list, ...details } = entry.CompanyWithPeopleBody.parse({ companyType: "other", name, people });
+      return run((tx) => svc.createCompanyWithPeople(tx, actor, details, list));
+    };
+    const made = await save("Courier Partner", [{ name: "Anil Mehta" }, { name: "Sana Khan", department: "Service" }]);
+    expect((await run((tx) => svc.companyPeople(tx, tenant, made.id))).map((p) => p.name)).toEqual(["Anil Mehta", "Sana Khan"]);
+    // Raj Shah is already at HDFC: the whole save is refused, company included.
+    await expect(save("Second Partner", [{ name: "New Person" }, { name: "Raj Shah", mobile: "9876543210" }])).rejects.toMatchObject({ status: 409 });
+    const found = await run((tx) => svc.listCompanies(tx, tenant, { type: null, q: "Second Partner" }));
+    expect(found.rows).toEqual([]);
+  });
+
   it("keeps the old company as history when someone changes company", async () => {
     const move = (input: Record<string, unknown>) => run((tx) => svc.movePerson(tx, actor, raj, entry.MoveBody.parse(input)));
     await expect(move({ companyId: hdfc, movedOn: "2026-12-01" })).rejects.toMatchObject({ status: 400 });

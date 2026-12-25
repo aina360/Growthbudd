@@ -8,7 +8,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { RowActions } from "@/components/common/RowActions";
 import { Details } from "@/components/company-master/Details";
-import { AddPersonButton } from "@/components/company-master/PersonDialogs";
+import { AddPeopleButton } from "@/components/company-master/PersonDialogs";
 import { LeaversTable, PeopleTable } from "@/components/company-master/tables";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { buttonClass } from "@/components/ui/button-class";
@@ -46,7 +46,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
             <Link href={`/dashboard/companies/${company.id}/edit`} className={buttonClass("secondary")}>
               <Pencil className="size-4" aria-hidden /> Edit
             </Link>
-            <AddPersonButton companyId={company.id} companyName={company.name} />
+            <AddPeopleButton companyId={company.id} companyName={company.name} />
           </>
         )}
       />

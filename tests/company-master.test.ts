@@ -1,6 +1,6 @@
 /** Company Master's rules that need no database. */
 import { describe, expect, it } from "vitest";
-import { CompanyBody, MoveBody, NoteBody, PersonBody, mobileKey, personLabel, webAddress } from "@/lib/company-master/entry";
+import { CompanyBody, CompanyWithPeopleBody, PeopleBody, firstProblem, MoveBody, NoteBody, PersonBody, mobileKey, personLabel, webAddress } from "@/lib/company-master/entry";
 import { MeetingCreateBody } from "@/lib/review-meetings/create";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
@@ -27,6 +27,18 @@ describe("company master entry", () => {
     expect(MoveBody.safeParse({ companyId: uuid, movedOn: "" }).success).toBe(false);
     expect(MoveBody.parse({ companyId: uuid, movedOn: "2026-12-01", branch: "  Ahmedabad " })).toMatchObject({ branch: "Ahmedabad", designation: null });
     expect(NoteBody.safeParse({ body: "  " }).success).toBe(false);
+  });
+
+  it("takes several employees at once and says which one is wrong", () => {
+    const company = { companyType: "bank", name: "Axis Bank" };
+    expect(CompanyWithPeopleBody.parse(company).people).toEqual([]);
+    const two = [{ name: "Raj Shah", mobile: "9876543210" }, { name: "Meera Desai" }];
+    expect(CompanyWithPeopleBody.parse({ ...company, people: two }).people).toHaveLength(2);
+    const bad = CompanyWithPeopleBody.safeParse({ ...company, people: [two[0], { name: "", designation: "RM" }] });
+    expect(bad.success ? "" : firstProblem(bad.error)).toBe("Employee 2: Employee name is required.");
+    // A blank block above is not sent, so the message still names the block on screen.
+    expect(bad.success ? "" : firstProblem(bad.error, [1, 3])).toBe("Employee 3: Employee name is required.");
+    expect(PeopleBody.safeParse({ companyId: uuid, people: [] }).success).toBe(false);
   });
 
   it("names a person and compares mobiles however written", () => {

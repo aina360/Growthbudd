@@ -114,6 +114,29 @@ export const PersonBody = z.object({
 export const PersonEditBody = z.object(personShape);
 
 export type PersonInput = z.output<typeof PersonBody>;
+
+/** How many employees one save may add. */
+export const MAX_PEOPLE_AT_ONCE = 50;
+
+const peopleList = z.array(PersonEditBody).max(MAX_PEOPLE_AT_ONCE, `Add at most ${MAX_PEOPLE_AT_ONCE} employees at a time.`);
+
+/** Several employees of one company, saved together. */
+export const PeopleBody = z.object({
+  companyId: z.string().uuid("Choose the company."),
+  people: peopleList.min(1, "Enter at least one employee."),
+});
+
+/** A new company with the people who work there. */
+export const CompanyWithPeopleBody = CompanyBody.extend({ people: peopleList.default([]) });
+
+/** The first thing wrong, naming the employee's block when it is one of several. */
+export function firstProblem(error: { issues: Array<{ path: PropertyKey[]; message: string }> }, shown?: number[]): string {
+  const issue = error.issues[0];
+  if (!issue) return "Check the form.";
+  return issue.path[0] === "people" && typeof issue.path[1] === "number"
+    ? `Employee ${shown?.[issue.path[1]] ?? issue.path[1] + 1}: ${issue.message}`
+    : issue.message;
+}
 export type PersonEdit = z.output<typeof PersonEditBody>;
 
 export const MoveBody = z.object({

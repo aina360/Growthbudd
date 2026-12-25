@@ -135,6 +135,13 @@ export async function updateCompany(tx: Tx, actor: Actor, id: string, input: Com
   return (await getCompany(tx, actor.tenantId, id))!;
 }
 
+/** A company and its people in one transaction: if one of them is refused, nothing is saved. */
+export async function createCompanyWithPeople(tx: Tx, actor: Actor, input: CompanyInput, people: PersonEdit[]): Promise<CompanyRow> {
+  const company = await createCompany(tx, actor, input);
+  await createPeople(tx, actor, company.id, people);
+  return { ...company, people: people.length };
+}
+
 /** Soft delete, and only once nobody works there: a person is never left without a company. */
 export async function deleteCompany(tx: Tx, actor: Actor, id: string): Promise<void> {
   const company = await getCompany(tx, actor.tenantId, id);
@@ -295,6 +302,11 @@ export async function createPerson(tx: Tx, actor: Actor, input: PersonInput): Pr
     .returning({ id: companyContacts.id });
   await audit(tx, actor, "company_contact.create", "company_contact", made.id, { name: input.name, company: company.name });
   return (await getPerson(tx, actor.tenantId, made.id))!;
+}
+
+export async function createPeople(tx: Tx, actor: Actor, companyId: string, people: PersonEdit[]): Promise<number> {
+  for (const p of people) await createPerson(tx, actor, { ...p, companyId });
+  return people.length;
 }
 
 export async function updatePerson(tx: Tx, actor: Actor, id: string, input: PersonEdit): Promise<PersonRow> {

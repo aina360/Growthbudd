@@ -1,6 +1,6 @@
 "use client";
 
-/** Add an employee, edit their details, or record that they have changed company. */
+/** Add employees, edit one's details, or record that they have changed company. */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/ui/Field";
 import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
-import { DEPARTMENT_SUGGESTIONS, LIMITS, MoveBody, PersonBody, companyTypeLabel } from "@/lib/company-master/entry";
+import { PeopleRows, blankPerson, filledPeople, shownNumbers } from "@/components/company-master/PeopleRows";
+import { DEPARTMENT_SUGGESTIONS, LIMITS, MoveBody, PeopleBody, companyTypeLabel, firstProblem } from "@/lib/company-master/entry";
 
 type Values = Record<string, string>;
 
@@ -142,28 +143,56 @@ const day = (v: Values, set: (k: string, value: string) => void, key: string, la
 const firstIssue = (r: { success: boolean; error?: { issues: Array<{ message: string }> } }) =>
   r.success ? null : r.error?.issues[0]?.message ?? "Check the form.";
 
-const BLANK: Values = { name: "", designation: "", mobile: "", email: "", branch: "", department: "", joinedOn: "" };
+export function AddPeopleButton({ companyId, companyName }: { companyId: string; companyName: string }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(() => [blankPerson()]);
+  const [saving, setSaving] = useState(false);
 
-export function AddPersonButton({ companyId, companyName }: { companyId: string; companyName: string }) {
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const payload = { companyId, people: filledPeople(rows) };
+    const parsed = PeopleBody.safeParse(payload);
+    if (!parsed.success) {
+      toast.error(firstProblem(parsed.error, shownNumbers(rows)));
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/company-contacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Could not save.");
+      toast.success(payload.people.length === 1 ? "Employee added." : `${payload.people.length} employees added.`);
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <FormDialog
-      trigger={(open) => <Button variant="primary" icon={<Plus className="size-4" aria-hidden />} onClick={open}>Add employee</Button>}
-      title={`Add an employee of ${companyName}`}
-      initial={{ ...BLANK, companyId }}
-      submitLabel="Add employee"
-      check={(v) => firstIssue(PersonBody.safeParse(v))}
-      url="/api/company-contacts"
-      method="POST"
-      done="Employee added."
-    >
-      {(v, set) => (
-        <>
-          {input(v, set, "name", "Employee name", { required: true })}
-          {jobFields(v, set)}
-          {day(v, set, "joinedOn", "At this company since")}
-        </>
-      )}
-    </FormDialog>
+    <>
+      <Button variant="primary" icon={<Plus className="size-4" aria-hidden />} onClick={() => { setRows([blankPerson()]); setOpen(true); }}>
+        Add employees
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>Add employees of {companyName}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={save} noValidate className="mt-4">
+            <PeopleRows rows={rows} onChange={setRows} />
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" loading={saving}>Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
