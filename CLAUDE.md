@@ -1453,7 +1453,8 @@ pending. Code `lib/tasks/daily-report/` (`core.ts` pure rules and figures), `GET
   `task.report.download` in their permission list can be unticked (hidden from other firms' permission editor).
 - **Morning email**: the `daily-task-report` worker, 8 am India time (retries until noon, once per day), to
   `dashboard_settings.settings.dailyTaskReport.to` — set by 0374, never a constant in code, so another firm given the
-  switch sends nothing until an address is set for it.
+  switch sends nothing until an address is set for it. `to` may hold several addresses separated by commas,
+  all on one mail (0407 added a second for Investment Options).
 
 ---
 
