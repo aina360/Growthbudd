@@ -11,6 +11,9 @@ import { AttendanceToolbar } from "@/components/attendance/AttendanceToolbar";
 import { ATTENDANCE_STATUS_LABELS, computeAttendanceFlags } from "@/lib/attendance/policy";
 import { loadAttendancePolicy } from "@/lib/attendance/settings";
 import { ExportButton } from "@/components/export/ExportButton";
+import { DailyReportButton } from "@/components/tasks/DailyReportButton";
+import { canDownloadAttendanceReport } from "@/lib/attendance/daily-report/access";
+import { indiaDay, previousDay } from "@/lib/tasks/daily-report/core";
 
 const PAGE_SIZE = 50;
 
@@ -34,6 +37,7 @@ export default async function AttendancePage({
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const todayOnly = sp.today === "1";
   const canManage = session.roles.some((r) => ["owner", "branch_head"].includes(r));
+  const showDailyReport = await canDownloadAttendanceReport(session);
   const page = Math.max(1, Number(sp.page) || 1);
   const offset = (page - 1) * PAGE_SIZE;
 
@@ -166,6 +170,15 @@ export default async function AttendancePage({
             <Link href="/dashboard/attendance/grid" className="btn-secondary text-xs">
               <Grid3x3 className="size-3.5" /> Monthly grid
             </Link>
+          )}
+          {showDailyReport && (
+            <DailyReportButton
+              today={indiaDay()}
+              yesterday={previousDay(indiaDay())}
+              endpoint="/api/attendance/daily-report"
+              title="Daily attendance report"
+              filePrefix="daily-attendance-report"
+            />
           )}
           <ExportButton module="attendance" />
         </div></>} />

@@ -1499,6 +1499,18 @@ pending. Code `lib/tasks/daily-report/` (`core.ts` pure rules and figures), `GET
 
 ---
 
+## Attendance — the daily report PDF (one firm only)
+
+2026-12-25, Investment Options. Attendance → **Daily report**: pick a day, download a PDF with every team member's entry and exit
+time, status, time worked, all clock-ins / outs when there was more than one pair, and late / early remarks
+(`lib/attendance/daily-report/`, `GET /api/attendance/daily-report`). Firm switch `dailyAttendanceReport` (group Office; migration
+0415). **Download**: Owner / Admin only, and `attendance.report.download` can be unticked (hidden from other firms' editor).
+An owner who is not tracked (Attendance settings) is listed only for a day they clocked in. **Email**: no mail of its own; a firm
+with the daily task report switch too gets it attached to that 8 am mail (and a one-time send), to the same addresses
+(`dailyTaskReport.to`; `lib/tasks/daily-report/mail.ts`).
+
+---
+
 ## Personal targets — Settings → Targets & quota (2026-11-24)
 
 Each team member's FY targets are set in **Settings → Targets & quota** and are exactly the seven cards of the

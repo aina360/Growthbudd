@@ -134,6 +134,7 @@ export type Capability =
   | "task.view.all"
   | "task.view.assigned"
   | "task.report.download"
+  | "attendance.report.download"
   | "task.edit.all"
   | "task.edit.assigned"
   // Documents
@@ -288,6 +289,8 @@ const MATRIX: Record<Capability, Role[]> = {
   // Daily task report (one firm, lib/tasks/daily-report): no role has it — Owner / Admin only,
   // and an owner's own permission list can take it away (mayDownloadDailyReport).
   "task.report.download": [],
+  // Daily attendance report (one firm, lib/attendance/daily-report): the same rule.
+  "attendance.report.download": [],
   "task.edit.all": ["back_office", "ops", "marketing"],
   "task.edit.assigned": ["rm", "team_member", "compliance", "branch_head", "insurance_team", "service_team"],
 

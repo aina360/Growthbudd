@@ -1,5 +1,6 @@
 /**
- * The morning email of yesterday's task report (Investment Options, 2026-12-17).
+ * The morning email of yesterday's task report (Investment Options, 2026-12-17). A firm that also has the
+ * daily attendance report gets that day's attendance PDF on the same mail, to the same addresses.
  *
  * Who receives it is the firm's own setting, `dashboard_settings.settings.dailyTaskReport.to`
  * (written by migration 0374) — never a constant here: a firm that is given the switch without an
@@ -10,11 +11,14 @@
 
 import { sql } from "drizzle-orm";
 import { withSystem, withTenant } from "@/db/client";
+import { buildAttendanceReportPdf } from "@/lib/attendance/daily-report/build";
+import { attendanceReportFileName, DAILY_ATTENDANCE_REPORT_FLAG } from "@/lib/attendance/daily-report/core";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { recordAudit } from "@/lib/audit";
 import { sendSystemEmail } from "@/lib/comms/system-email";
 import { buildDailyReportPdf } from "./build";
 import { DAILY_TASK_REPORT_FLAG, dailyReportFileName, indiaDay, indiaHour, previousDay, showDay } from "./core";
+import { dailyReportMail } from "./mail";
 
 export const SEND_FROM_HOUR = 8;
 export const SEND_UNTIL_HOUR = 12;
@@ -58,7 +62,7 @@ export async function sendMorningReport(tenantId: string, now: Date = new Date()
     );
 
   try {
-    const outcome = await mailReport(tenantId, date, claim.to, `daily-task-report:${tenantId}:${date}`, now);
+    const outcome = await mailReport(tenantId, date, claim.to, `daily-task-report:${tenantId}:${date}`, now, attendanceOn(license));
     if (outcome === "failed") await giveBack();
     return outcome;
   } catch (e) {
@@ -104,7 +108,7 @@ export async function sendRequestedReport(tenantId: string, now: Date = new Date
     );
 
   try {
-    const outcome = await mailReport(tenantId, date, to, `daily-task-report:${tenantId}:${date}:once:${to}`, now);
+    const outcome = await mailReport(tenantId, date, to, `daily-task-report:${tenantId}:${date}:once:${to}`, now, attendanceOn(license));
     if (outcome === "failed") await giveBack();
     return outcome;
   } catch (e) {
@@ -113,25 +117,34 @@ export async function sendRequestedReport(tenantId: string, now: Date = new Date
   }
 }
 
-/** Build one day's report, mail it and note it in the audit log. */
-async function mailReport(tenantId: string, date: string, to: string, idempotencyKey: string, now: Date): Promise<"sent" | "failed"> {
+const attendanceOn = (license: { featureFlags?: Record<string, unknown> | null }) =>
+  license.featureFlags?.[DAILY_ATTENDANCE_REPORT_FLAG] === true;
+
+/** Build one day's report (and attendance, where the firm has it), mail it and note it in the audit log. */
+async function mailReport(
+  tenantId: string,
+  date: string,
+  to: string,
+  idempotencyKey: string,
+  now: Date,
+  withAttendance: boolean,
+): Promise<"sent" | "failed"> {
   const { pdf, report, firmName } = await buildDailyReportPdf(tenantId, date, now);
-  const completed = report.sections.reduce((n, s) => n + s.completed, 0);
-  const lines = [
-    `Daily task report of ${showDay(date)} — ${firmName}`,
-    "",
-    `Tasks of the day: ${report.totalTasks} (${completed} completed, ${report.totalTasks - completed} pending)`,
-    `All tasks still pending: ${report.pendingTotal.pending} (${report.pendingTotal.overdue} overdue)`,
-    "",
-    "The full report is attached. It can also be downloaded for any date from the Tasks page.",
-  ];
+  const attendance = withAttendance ? await buildAttendanceReportPdf(tenantId, date, now) : null;
   const result = await sendSystemEmail({
     tenantId,
     to,
-    subject: `Daily task report — ${showDay(date)}`,
-    text: lines.join("\n"),
     idempotencyKey,
-    attachments: [{ filename: dailyReportFileName(date), content: pdf }],
+    ...dailyReportMail({
+      date,
+      firmName,
+      report,
+      taskFile: { filename: dailyReportFileName(date), content: pdf },
+      attendance: attendance && {
+        report: attendance.report,
+        file: { filename: attendanceReportFileName(date), content: attendance.pdf },
+      },
+    }),
   });
   if (!result.sent) {
     console.error(`[daily-task-report] not sent for ${tenantId}: ${result.reason} ${result.detail ?? ""}`);
@@ -144,7 +157,7 @@ async function mailReport(tenantId: string, date: string, to: string, idempotenc
       action: "task.daily_report_emailed",
       entityType: "tenant",
       entityId: tenantId,
-      meta: { date, to, tasks: report.totalTasks },
+      meta: { date, to, tasks: report.totalTasks, attendance: withAttendance },
     }),
   );
   return "sent";

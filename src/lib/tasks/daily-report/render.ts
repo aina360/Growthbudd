@@ -52,7 +52,7 @@ const PENDING_COLUMNS: Column[] = [
 ];
 
 /** Lines of at most `width` points; a word longer than that is cut where it has to be. */
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {

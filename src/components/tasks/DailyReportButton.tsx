@@ -1,6 +1,6 @@
 "use client";
 
-/** Tasks page → "Daily report": pick a date, download that day's task report as a PDF. */
+/** "Daily report" on the Tasks and Attendance pages: pick a date, download that day's report as a PDF. */
 
 import { useState } from "react";
 import { Download } from "lucide-react";
@@ -8,7 +8,19 @@ import { Button } from "@/components/ui/Button";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 
-export function DailyReportButton({ today, yesterday }: { today: string; yesterday: string }) {
+export function DailyReportButton({
+  today,
+  yesterday,
+  endpoint = "/api/tasks/daily-report",
+  title = "Daily task report",
+  filePrefix = "daily-task-report",
+}: {
+  today: string;
+  yesterday: string;
+  endpoint?: string;
+  title?: string;
+  filePrefix?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(yesterday);
   const [busy, setBusy] = useState(false);
@@ -18,7 +30,7 @@ export function DailyReportButton({ today, yesterday }: { today: string; yesterd
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/tasks/daily-report?date=${date}`, { cache: "no-store" });
+      const res = await fetch(`${endpoint}?date=${date}`, { cache: "no-store" });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.error ?? "The report could not be made. Try again.");
@@ -26,7 +38,7 @@ export function DailyReportButton({ today, yesterday }: { today: string; yesterd
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `daily-task-report-${date}.pdf`;
+      a.download = `${filePrefix}-${date}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -55,7 +67,7 @@ export function DailyReportButton({ today, yesterday }: { today: string; yesterd
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Daily task report</DialogTitle>
+            <DialogTitle>{title}</DialogTitle>
             <DialogDescription>Choose the day. The report downloads as a PDF.</DialogDescription>
           </DialogHeader>
           <label className="mt-4 block space-y-1">

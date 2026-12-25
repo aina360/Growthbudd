@@ -153,6 +153,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   // ── Reports & Dashboards ────────────────────────────────────────────────
   "reports.business": { group: "Reports & Dashboards", label: "Business reports" },
   "reports.team": { group: "Reports & Dashboards", label: "Team performance reports" },
+  "attendance.report.download": { group: "Reports & Dashboards", label: "Download daily attendance report", hint: "Owner / Admin logins only" },
   "reports.commission": { group: "Reports & Dashboards", label: "Commission reports" },
   "reports.manage": { group: "Reports & Dashboards", label: "Build & manage reports" },
   "finances.view": { group: "Reports & Dashboards", label: "View firm finances" },

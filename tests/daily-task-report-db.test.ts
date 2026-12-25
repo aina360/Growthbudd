@@ -7,9 +7,10 @@ import { randomUUID } from "node:crypto";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
-const mails: Array<{ to: string }> = [];
+const mails: Array<{ to: string; attachments?: Array<{ filename: string }> }> = [];
+const flags = vi.hoisted(() => ({ dailyTaskReport: true, dailyAttendanceReport: false }));
 vi.mock("@/lib/auth/license", () => ({
-  loadTenantLicense: async () => ({ featureFlags: { dailyTaskReport: true }, isRestricted: false }),
+  loadTenantLicense: async () => ({ featureFlags: { ...flags }, isRestricted: false }),
 }));
 vi.mock("@/lib/comms/system-email", () => ({
   sendSystemEmail: async (m: { to: string }) => {
@@ -98,5 +99,17 @@ describe.skipIf(!TEST_DB)("daily task report — database", () => {
     await ask("2026-12-10");
     expect(await sendRequestedReport(tenant, evening)).toBe("expired");
     expect(mails.map((m) => m.to)).toEqual(["b@t.in"]);
+    expect(mails[0].attachments?.map((a) => a.filename)).toEqual([`daily-task-report-${DAY}.pdf`]);
+
+    // A firm with the attendance report too gets it on the same mail.
+    flags.dailyAttendanceReport = true;
+    mails.length = 0;
+    await ask(DAY);
+    expect(await sendRequestedReport(tenant, evening)).toBe("sent");
+    expect(mails[0].attachments?.map((a) => a.filename)).toEqual([
+      `daily-task-report-${DAY}.pdf`,
+      `daily-attendance-report-${DAY}.pdf`,
+    ]);
+    flags.dailyAttendanceReport = false;
   });
 });
