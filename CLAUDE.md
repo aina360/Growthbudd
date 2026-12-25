@@ -621,6 +621,13 @@ change-request or "declined" task, on this version or one it replaced) and comme
 hides it). Called by the client link, the CRM status change and the workflow rule; **a new way of accepting a proposal must
 call it**. Proposals accepted before this were not rewritten.
 
+## Where a proposal is sent (2026-12-25)
+
+A proposal copies the recipient's email and mobile at creation, but while it can still be sent the client's / lead's record
+decides (`withCurrentContact`, `lib/proposals/contact.ts`: proposal page, staff PDF, send — which stores what it went to,
+so the acceptance code and lists follow). Once answered or superseded the stored values stay. A new path that shows or
+sends to an open proposal's contact uses it too.
+
 ## Uploading a proposal PDF — a per-firm switch (2026-12-23)
 
 Shah Financial Services. Firm switch `proposalPdfUpload` (group Business; on for ARN-173086 by migration 0410, which also adds

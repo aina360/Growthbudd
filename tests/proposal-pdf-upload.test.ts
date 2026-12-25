@@ -9,6 +9,7 @@ import { FEATURE_FLAGS } from "@/config/feature-flags";
 import {
   MAX_PROPOSAL_PDF_BYTES, PROPOSAL_PDF_UPLOAD_FLAG, attachmentName, pdfProblem, uploadedPdfOf,
 } from "@/lib/proposals/uploaded-pdf-core";
+import { applyCurrentContact } from "@/lib/proposals/contact";
 
 describe("uploaded proposal PDF", () => {
   it("takes a PDF by its bytes, not its name", () => {
@@ -37,5 +38,19 @@ describe("uploaded proposal PDF", () => {
     const sql = readFileSync("drizzle/migrations/0410_shah_proposal_pdf_upload.sql", "utf8");
     expect(sql).toContain("= '173086'");
     expect(sql).toContain(`{"${PROPOSAL_PDF_UPLOAD_FLAG}": true}`);
+  });
+});
+
+describe("where a proposal is sent", () => {
+  const p = { status: "draft", recipientEmail: null as string | null, recipientPhone: "9000000001" };
+
+  it("uses the record's contact as it is now, while the proposal can still be sent", () => {
+    expect(applyCurrentContact(p, { email: " new@x.in ", phone: null })).toMatchObject({ recipientEmail: "new@x.in", recipientPhone: null });
+  });
+
+  it("keeps what is stored once the client has answered, or with no record to read", () => {
+    const done = { ...p, status: "accepted" };
+    expect(applyCurrentContact(done, { email: "new@x.in", phone: null })).toBe(done);
+    expect(applyCurrentContact(p, null)).toBe(p);
   });
 });

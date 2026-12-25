@@ -58,6 +58,7 @@ import { formatDate, formatINR } from "@/lib/utils";
 import { nfoClosed } from "@/lib/mf/nfo-core";
 import { uploadedPdfBytes } from "@/lib/proposals/uploaded-pdf";
 import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
+import { withCurrentContact } from "@/lib/proposals/contact";
 
 export const dynamic = "force-dynamic";
 
@@ -288,8 +289,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!preview) await refreshProposalPerformance(session.tenantId, id);
 
     return await withTenant(session.tenantId, async (tx) => {
-      const p = (await tx.select().from(proposals).where(and(eq(proposals.id, id), eq(proposals.tenantId, session.tenantId))).limit(1))[0];
-      if (!p) return NextResponse.json({ error: "not found" }, { status: 404 });
+      const stored = (await tx.select().from(proposals).where(and(eq(proposals.id, id), eq(proposals.tenantId, session.tenantId))).limit(1))[0];
+      if (!stored) return NextResponse.json({ error: "not found" }, { status: 404 });
+      // Sent to the contact on the client's / lead's record now.
+      const p = await withCurrentContact(tx, stored);
       // The recipient (client / lead / family) must be in the caller's scope.
       if (!(await loadViewableProposal(tx, session, id))) {
         if (!seesAll && p.preparedByUserId !== session.userId) {
@@ -594,6 +597,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .set({
           status: "sent",
           sentAt: p.sentAt ?? new Date(),
+          // Kept: the acceptance code, the PDF and the lists use what it went to.
+          recipientEmail: p.recipientEmail,
+          recipientPhone: p.recipientPhone,
           updatedAt: new Date(),
         } as any)
         .where(and(eq(proposals.id, id), eq(proposals.tenantId, session.tenantId)));

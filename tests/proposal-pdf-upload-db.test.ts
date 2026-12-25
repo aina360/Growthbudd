@@ -77,12 +77,15 @@ describe.skipIf(!TEST_DB)("uploaded proposal PDF — database", () => {
 
   it("attaches the PDF to the client and emails those very bytes", async () => {
     flags.proposalPdfUpload = true;
+    // Uploaded while the client had no email; it is added to the profile afterwards.
+    await q(sql`UPDATE investors SET email = NULL WHERE id = ${client}::uuid`);
     const r = await upload();
     expect(r.status).toBe(201);
     const id = r.body.id as string;
 
     const [p] = await q(sql`SELECT status, investor_id, recipient_email, total_investment, uploaded_pdf FROM proposals WHERE id = ${id}::uuid`);
-    expect(p).toMatchObject({ status: "draft", investor_id: client, recipient_email: "asha@example.com", total_investment: null });
+    expect(p).toMatchObject({ status: "draft", investor_id: client, recipient_email: null, total_investment: null });
+    await q(sql`UPDATE investors SET email = 'asha@example.com' WHERE id = ${client}::uuid`);
     expect(p.uploaded_pdf).toMatchObject({ name: "Retirement plan.pdf", size: bytes.length });
     const docs = await q(sql`SELECT storage_key FROM compliance_documents WHERE related_entity_id = ${client}::uuid`);
     expect(docs).toHaveLength(1);
@@ -99,7 +102,8 @@ describe.skipIf(!TEST_DB)("uploaded proposal PDF — database", () => {
     expect(sent[0].attachments?.[0].filename).toBe("Retirement plan.pdf");
     expect(Buffer.from(sent[0].attachments![0].content).equals(bytes)).toBe(true);
     expect(sent[0].inlineHtml).toContain("attached as a PDF.");
-    expect((await q(sql`SELECT status FROM proposals WHERE id = ${id}::uuid`))[0].status).toBe("sent");
+    expect((await q(sql`SELECT status, recipient_email FROM proposals WHERE id = ${id}::uuid`))[0])
+      .toMatchObject({ status: "sent", recipient_email: "asha@example.com" });
 
     // The download is the same file, and it cannot be revised in the builder.
     const pdf = await (await import("@/app/api/proposals/[id]/pdf/route")).GET(

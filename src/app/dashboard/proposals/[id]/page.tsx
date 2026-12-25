@@ -38,6 +38,7 @@ import { factsText, taxText } from "@/lib/proposals/tax-text";
 import { nfoText } from "@/lib/mf/nfo-core";
 import { AllocationBars } from "@/components/proposals/AllocationBars";
 import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
+import { withCurrentContact } from "@/lib/proposals/contact";
 
 const TYPE_LABEL: Record<string, string> = {
   comprehensive: "Comprehensive",
@@ -87,8 +88,10 @@ export default async function ProposalDetailPage({
   // in scope — 404 otherwise, never a thrown 403.
   if (!can(session.roles, "proposal.view", session.permissions) && (await dataWallAppliesFor(session))) notFound();
   const data = await withTenant(session.tenantId, async (tx) => {
-    const p = await loadViewableProposal(tx, session, id);
-    if (!p) return null;
+    const stored = await loadViewableProposal(tx, session, id);
+    if (!stored) return null;
+    // Email and mobile as the client's record has them now.
+    const p = await withCurrentContact(tx, stored);
     const inv = p.investorId
       ? (await tx.select().from(investors).where(eq(investors.id, p.investorId)).limit(1))[0]
       : null;

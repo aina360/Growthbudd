@@ -17,6 +17,7 @@ import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { dataWallAppliesFor } from "@/lib/investors/access";
 import { loadViewableProposal } from "@/lib/proposals/access";
+import { withCurrentContact } from "@/lib/proposals/contact";
 import { formatDate, formatINR } from "@/lib/utils";
 import { ProposalPrintHelper } from "@/components/proposals/ProposalPrintHelper";
 import { fvLumpAnnual } from "@/lib/proposals/projections";
@@ -60,8 +61,9 @@ export default async function ProposalPrintPage({
   // in scope — 404 otherwise, never a thrown 403.
   if (!can(session.roles, "proposal.view", session.permissions) && (await dataWallAppliesFor(session))) notFound();
   const data = await withTenant(session.tenantId, async (tx) => {
-    const p = await loadViewableProposal(tx, session, id);
-    if (!p) return null;
+    const stored = await loadViewableProposal(tx, session, id);
+    if (!stored) return null;
+    const p = await withCurrentContact(tx, stored);
     const tenant = (
       await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1)
     )[0];
