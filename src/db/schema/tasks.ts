@@ -175,6 +175,8 @@ export type TaskChecklistItem = {
   assigneeId?: string | null;
   /** Denormalised name for display (resolved when assigned). */
   assigneeName?: string | null;
+  /** The task this sub-task became when its task was completed (lib/tasks/carry-sub-tasks). */
+  movedToTaskId?: string;
 };
 
 /** Effective status of a sub-task — falls back to the legacy `done` flag. */

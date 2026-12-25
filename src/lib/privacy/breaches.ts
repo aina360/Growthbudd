@@ -13,6 +13,7 @@ import { dataBreaches, tasks } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { breachReference, reportDueFor } from "./breaches-core";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 type Actor = { tenantId: string; userId: string };
 
@@ -102,7 +103,7 @@ export async function markBreachStep(tx: Tx, actor: Actor, id: string, step: Bre
     .set({ ...set, updatedAt: now })
     .where(and(eq(dataBreaches.tenantId, actor.tenantId), eq(dataBreaches.id, id)));
   if (step === "board_report" || step === "close") {
-    await tx
+    const ended = await tx
       .update(tasks)
       .set({ status: "completed", updatedAt: now } as Partial<typeof tasks.$inferInsert>)
       .where(
@@ -113,7 +114,9 @@ export async function markBreachStep(tx: Tx, actor: Actor, id: string, step: Bre
           eq(tasks.type, "data_breach"),
           inArray(tasks.status, ["open", "in_progress", "blocked"])
         )
-      );
+      )
+      .returning({ id: tasks.id });
+    await openSubTasksAsTasks(tx, { tenantId: actor.tenantId, taskIds: ended.map((t) => t.id), actorUserId: actor.userId });
   }
   await recordAudit(tx, {
     tenantId: actor.tenantId, actorUserId: actor.userId, action: `privacy.breach_${step}`,

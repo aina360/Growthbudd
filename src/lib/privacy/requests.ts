@@ -35,6 +35,7 @@ import {
   type RetentionVerdict,
 } from "./requests-core";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 export type Subject = { type: "lead" | "investor"; id: string };
 type Actor = { tenantId: string; userId: string };
@@ -143,6 +144,7 @@ export async function closePrivacyRequest(
       .update(tasks)
       .set({ status: status === "completed" ? "completed" : "cancelled", updatedAt: new Date() } as Partial<typeof tasks.$inferInsert>)
       .where(and(eq(tasks.tenantId, actor.tenantId), eq(tasks.id, r.taskId), inArray(tasks.status, ["open", "in_progress", "blocked"])));
+    await openSubTasksAsTasks(tx, { tenantId: actor.tenantId, taskIds: [r.taskId], actorUserId: actor.userId });
   }
   await recordAudit(tx, {
     tenantId: actor.tenantId, actorUserId: actor.userId, action: `privacy.request_${status}`,

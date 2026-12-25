@@ -27,6 +27,7 @@ import type { Tx } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications/create";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 export const QA_KEY = "qaSampling";
 export const QA_REVIEW_TYPE = "qa_review";
@@ -220,6 +221,7 @@ export async function recordQaResult(
            meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('qa', ${JSON.stringify(verdict)}::jsonb)
      WHERE id = ${review.id}::uuid AND tenant_id = ${actor.tenantId}::uuid
   `);
+  await openSubTasksAsTasks(tx, { tenantId: actor.tenantId, taskIds: [review.id], actorUserId: actor.userId });
   await tx.execute(sql`
     UPDATE tasks SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('qaResult', ${JSON.stringify({ ...verdict, reviewTaskId: review.id })}::jsonb)
      WHERE id = ${original.id}::uuid AND tenant_id = ${actor.tenantId}::uuid

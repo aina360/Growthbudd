@@ -948,6 +948,11 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                         aria-label="Remark"
                       />
                     </div>
+                    {c.movedToTaskId && (
+                      <a href={`/dashboard/tasks/${c.movedToTaskId}`} className="inline-block text-2xs font-semibold text-primary hover:underline">
+                        Opened as its own task →
+                      </a>
+                    )}
                     {/* Delegate this sub-task to a teammate — they're notified and
                         can open + edit this task. */}
                     <div className="flex items-center gap-2">

@@ -22,6 +22,7 @@ import { assertMobileAssignee, assertMobileSubjects } from "@/lib/mobile/record-
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 import { notifyWatchers } from "@/lib/tasks/watchers";
 import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
@@ -119,6 +120,8 @@ const Patch = z.object({
         /** Delegate this sub-task to a team member (tenant user id). */
         assigneeId: z.string().uuid().nullable().optional(),
         assigneeName: z.string().max(200).nullable().optional(),
+        /** Set by the server; accepted so a save does not strip it. */
+        movedToTaskId: z.string().uuid().optional(),
       })
     )
     .max(100)
@@ -609,6 +612,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         finalStatus === "completed" && before.status !== "completed"
           ? await spawnNextOccurrence(tx, before, session.userId, clientMeta)
           : null;
+
+      // Open sub-tasks with a person live on as their own tasks (per-firm), when
+      // the task is completed or a completed task's sub-tasks are changed.
+      if (finalStatus === "completed" && (before.status !== "completed" || checklist !== undefined)) {
+        await openSubTasksAsTasks(tx, { tenantId: session.tenantId, taskIds: [id], actorUserId: session.userId, clientMeta });
+      }
 
       return { ...after[0], spawnedNextId: spawnedId, ...(requestNote ? { requestNote, requestWarn } : {}) } as any;
     });

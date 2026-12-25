@@ -31,6 +31,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, shareTokens, tasks } from "@/db/schema";
 import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         );
 
       // A change request this version answers is done.
-      await tx
+      const answered = await tx
         .update(tasks)
         .set({ status: "completed" as any, completedAt: now, updatedAt: now } as any)
         .where(
@@ -142,7 +143,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             sql`${tasks.meta}->>'proposalEvent' = 'change_requested'`,
             sql`${tasks.status} NOT IN ('completed', 'cancelled')`
           )
-        );
+        )
+        .returning({ id: tasks.id });
+      await openSubTasksAsTasks(tx, { tenantId: session.tenantId, taskIds: answered.map((t) => t.id), actorUserId: session.userId });
 
       await recordAudit(tx, {
         tenantId: session.tenantId,

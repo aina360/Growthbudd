@@ -4,6 +4,7 @@ import { getCatalog, getField } from "@/lib/filter/catalog";
 import { resolveExpression } from "../context";
 import type { ActionHandler } from "./index";
 import { moveLeadStageForRule } from "@/lib/workflow-rules/after-update";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 /**
  * Update fields on the subject record. Only fields declared `writable: true`
@@ -56,6 +57,7 @@ export const updateFieldHandler: ActionHandler<any> = {
         break;
       case "task":
         await tx.update(tasks).set(updates as any).where(eq(tasks.id, ctx.subjectId));
+        if (updates.status === "completed") await openSubTasksAsTasks(tx, { tenantId: ctx.tenantId, taskIds: [ctx.subjectId], actorUserId: null });
         break;
       default:
         throw new Error(`update_field: unsupported subject '${ctx.subjectType}'`);

@@ -17,6 +17,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { ownPan } from "@/lib/investors/pan-display";
 import { actAs } from "@/lib/tasks/history";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 import { PROPOSAL_SHARED_TASK_TYPE } from "./shared-task";
 import { acceptedComment, type AcceptedBy } from "./accepted-comment";
 
@@ -111,6 +112,7 @@ export async function closeProposalTasksOnAcceptance(
           body,
         });
       }
+      await openSubTasksAsTasks(sp, { tenantId: p.tenantId, taskIds: due.map((t) => t.id), actorUserId: userId });
     });
   } catch (e) {
     console.warn("[proposals] acceptance task update skipped:", (e as Error)?.message);

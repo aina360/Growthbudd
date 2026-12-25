@@ -57,6 +57,7 @@ import { transitionPoly } from "@/lib/blueprints/poly-engine";
 import { createRefundTask, recordJourneyPolicy } from "./insurance-steps";
 import { parkOpportunity } from "./later";
 import { POST_ISSUE_CHECKS, POST_ISSUE_REQUIRED, VERIFY_CHECKS } from "./insurance-journey-data";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 export const STEP_ACTIONS = [
   "log_call", "schedule_meeting", "reschedule_meeting", "meeting_done", "quote_shared", "record_acceptance",
@@ -188,12 +189,14 @@ async function remember(tx: Tx, opp: ClientOpportunity, stage: string, details: 
 }
 
 /** The step's hand-off tasks end when the step is done. */
-async function closeStepTasks(tx: Tx, opp: ClientOpportunity, stage: string) {
-  await tx.execute(sql`
+async function closeStepTasks(tx: Tx, opp: ClientOpportunity, stage: string, actorUserId: string) {
+  const ended = (await tx.execute(sql`
     UPDATE tasks SET status = 'completed', completed_at = now(), updated_at = now()
      WHERE tenant_id = ${opp.tenantId}::uuid AND meta ->> 'opportunityStepOf' = ${opp.id}
        AND meta ->> 'opportunityStep' = ${stage} AND status IN ('open', 'in_progress', 'blocked')
-  `);
+    RETURNING id::text AS id
+  `)).rows as { id: string }[];
+  await openSubTasksAsTasks(tx, { tenantId: opp.tenantId, taskIds: ended.map((t) => t.id), actorUserId });
 }
 
 export async function runStepAction(tx: Tx, actor: Actor, id: string, input: StepInput): Promise<StepResult> {
@@ -226,7 +229,7 @@ export async function runStepAction(tx: Tx, actor: Actor, id: string, input: Ste
     await remember(tx, opp, stage, { action: input.action, on, ...details }, actor);
     const r = await advanceOpportunity(tx, actor, opp.id, { remarks });
     if (!r.ok) return r;
-    await closeStepTasks(tx, opp, stage);
+    await closeStepTasks(tx, opp, stage, actor.userId);
     if (followUpOn && r.stage !== "won" && r.stage !== "lost") {
       const fresh = await loadOpp(tx, actor.tenantId, opp.id);
       if (fresh && fresh.status === "open") await setFollowUp(tx, actor, fresh, followUpOn);

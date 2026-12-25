@@ -30,6 +30,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { actAs } from "@/lib/tasks/history";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 import { createNotification } from "@/lib/notifications/create";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { notifyWatchers } from "@/lib/tasks/watchers";
@@ -198,6 +199,10 @@ export async function POST(req: NextRequest) {
 
       for (const t of toChain) {
         await spawnNextOccurrence(tx, t as any, session.userId, meta);
+      }
+
+      if (patch.status === "completed") {
+        await openSubTasksAsTasks(tx, { tenantId: session.tenantId, taskIds: updated.map((u) => u.id), actorUserId: session.userId, clientMeta: meta });
       }
 
       // A task that booked a Business entry keeps it in step, as on the single

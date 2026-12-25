@@ -1401,6 +1401,18 @@ Firm switch `taskTeamStrip` (group Tasks; on for ARN-110756 by migration 0310) A
 
 ---
 
+## Tasks — open sub-tasks become tasks (2026-12-25, one firm only)
+
+Shah Financial Services. Firm switch `subTasksBecomeTasks` (group Tasks; on for ARN-173086 by migration 0414): when a task is
+completed, each sub-task (`meta.checklist`) still open and assigned to someone becomes that person's own task, with the same
+client, priority and department; due on its action date, else the main task's due date, never a past one
+(`lib/tasks/carry-sub-tasks.ts`). The sub-task keeps `movedToTaskId` ("Opened as its own task"). The new task's id comes from
+(task, sub-task), so reopening or re-saving never makes a second one. **A new way of completing a task must call
+`openSubTasksAsTasks`** after its update, in the same transaction (today: task PATCH, bulk, opportunity close and step hand-offs,
+proposal accepted / revised, QA verdict, privacy request and breach, workflow update field). It is the person's own work carried
+on, so it does not ask Automatic tasks. Also when a sub-task is changed on a task already completed; tasks completed earlier are
+otherwise untouched. Imports are records and carry nothing. Never a tenant id.
+
 ## Tasks — Client / Lead column first (2026-12-18, one firm only)
 
 Shah Financial Services. Firm switch `taskClientColumnFirst` (group Tasks; on for ARN-173086 by migration 0386): on the Tasks LIST the

@@ -80,6 +80,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { resumeOpportunity } from "./later";
 import { INFLOW_SOURCE_LABELS, type InflowSourceType } from "@/db/schema";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
 
 export type Actor = { tenantId: string; userId: string };
 
@@ -744,12 +745,14 @@ async function closeOpportunity(
 
   // The opportunity's open tasks end with it — its follow-ups and the steps'
   // hand-offs to operations (steps.ts).
-  await tx.execute(sql`
+  const ended = (await tx.execute(sql`
     UPDATE tasks SET status = 'completed', completed_at = now(), updated_at = now()
      WHERE tenant_id = ${opp.tenantId}::uuid
        AND (meta ->> 'opportunityId' = ${opp.id} OR meta ->> 'opportunityStepOf' = ${opp.id})
        AND status IN ('open', 'in_progress', 'blocked')
-  `);
+    RETURNING id::text AS id
+  `)).rows as { id: string }[];
+  await openSubTasksAsTasks(tx, { tenantId: opp.tenantId, taskIds: ended.map((t) => t.id), actorUserId: actor.userId });
 
   // Lost: the money it waited for is no longer expected (a won opportunity
   // keeps it — the money may still arrive and be invested).
