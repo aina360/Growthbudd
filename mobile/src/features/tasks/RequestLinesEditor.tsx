@@ -16,18 +16,20 @@ import { SelectField } from "../../components/ui/SelectField";
 import { inr } from "../../lib/format";
 import { palette, radius, spacing } from "../../theme/tokens";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type TaskCategory } from "./request-types";
-import { lineColumnLabel, lineColumns, modeOptions } from "./request-lines";
+import { lineColumnLabel, lineColumns, modeOptions, type ModeChoices } from "./request-lines";
 import { MAX_LINES, changeLineRequest, copyLine, emptyLine, lineNum, type FamilyMember, type LineValues } from "./line-values";
 import { Pick, SchemePicker } from "./pickers";
 
 const SIP_DAYS = Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
 
-export function RequestLinesEditor({ lines, members, category, onChange }: {
+export function RequestLinesEditor({ lines, members, category, onChange, transactionModes }: {
   lines: LineValues[];
   /** The client and their family; more than one asks who each request is for. */
   members: FamilyMember[];
   category: Exclude<TaskCategory, "general">;
   onChange: (lines: LineValues[]) => void;
+  /** The firm's Transaction Mode switch. */
+  transactionModes?: boolean;
 }) {
   const family = members.length > 1;
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
@@ -46,7 +48,8 @@ export function RequestLinesEditor({ lines, members, category, onChange }: {
       {lines.map((l, i) => (
         <LineCard key={l.key} index={i} line={l} members={members} family={family} defaultMember={defaultMember} options={options}
           onChange={(p) => setLine(i, p)}
-          onRequest={(k) => onChange(lines.map((x, j) => (j === i ? changeLineRequest(x, k) : x)))}
+          transactionModes={transactionModes}
+          onRequest={(k) => onChange(lines.map((x, j) => (j === i ? changeLineRequest(x, k, { transactionModes }) : x)))}
           onCopy={lines.length < MAX_LINES ? () => onChange([...lines.slice(0, i + 1), copyLine(l), ...lines.slice(i + 1)]) : undefined}
           onRemove={lines.length > 1 ? () => onChange(lines.filter((_, j) => j !== i)) : undefined} />
       ))}
@@ -59,11 +62,13 @@ export function RequestLinesEditor({ lines, members, category, onChange }: {
   );
 }
 
-function LineCard({ index, line: l, members, family, defaultMember, options, onChange, onRequest, onCopy, onRemove }: {
+function LineCard({ index, line: l, members, family, defaultMember, options, onChange, onRequest, onCopy, onRemove, transactionModes }: {
   index: number; line: LineValues; members: FamilyMember[]; family: boolean; defaultMember: string;
   options: Array<{ value: string; label: string }>;
   onChange: (p: Partial<LineValues>) => void; onRequest: (key: string) => void; onCopy?: () => void; onRemove?: () => void;
+  transactionModes?: boolean;
 }) {
+  const modes: ModeChoices = { transactionModes };
   const [picking, setPicking] = useState<null | "scheme" | "fromScheme">(null);
   const req = REQUEST_TYPE_BY_KEY[l.requestKey];
   const cols = lineColumns(req);
@@ -105,8 +110,8 @@ function LineCard({ index, line: l, members, family, defaultMember, options, onC
       ) : null}
       {cols.has("folio") ? <TextField label={lineColumnLabel("folio", req)} value={l.folio} onChangeText={(v) => onChange({ folio: v.slice(0, 60) })} autoCapitalize="characters" /> : null}
       {cols.has("mode") ? (
-        <SelectField label={lineColumnLabel("mode", req)} required={req?.key === "kyc_renewal"} value={l.mode || null} placeholder={req?.key === "kyc_renewal" ? "Which KYC?" : "Not set"}
-          options={[...(l.mode && req?.key !== "kyc_renewal" ? [{ value: "", label: "Not set" }] : []), ...modeOptions(l.requestKey).map(([value, label]) => ({ value, label }))]}
+        <SelectField label={lineColumnLabel("mode", req, modes)} required={req?.key === "kyc_renewal"} value={l.mode || null} placeholder={req?.key === "kyc_renewal" ? "Which KYC?" : "Not set"}
+          options={[...(l.mode && req?.key !== "kyc_renewal" ? [{ value: "", label: "Not set" }] : []), ...modeOptions(l.requestKey, modes).map(([value, label]) => ({ value, label }))]}
           onChange={(v) => onChange({ mode: v as LineValues["mode"] })} />
       ) : null}
       <TextField label="Note" value={l.note} placeholder="Optional" onChangeText={(v) => onChange({ note: v.slice(0, 300) })} />

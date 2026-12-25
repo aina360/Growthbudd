@@ -26,7 +26,7 @@ export const RequestLineInput = z.object({
   folio: z.string().max(60).optional(),
   sipDay: z.string().regex(/^([1-9]|[12]\d|2[0-8])$/).optional(),
   frequency: z.enum(["weekly", "monthly", "quarterly", "half_yearly", "yearly"]).optional(),
-  mode: z.enum(["online", "offline", "physical"]).optional(),
+  mode: z.enum(["online", "offline", "physical", "nse", "cams"]).optional(),
   note: z.string().max(300).optional(),
   /** Bank / address change: what is on record and what it becomes. */
   oldDetails: z.string().max(500).optional(),

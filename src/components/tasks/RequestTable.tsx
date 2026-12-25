@@ -25,7 +25,7 @@ import { clearedHeld, heldColumnOf, heldKindOf } from "@/lib/tasks/held-schemes"
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
-import { lineColumnLabel, lineColumns, modeOptions } from "@/lib/tasks/request-lines";
+import { lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
 import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
@@ -49,6 +49,7 @@ export function RequestTable({
   sipStartDate = false,
   bankChoice = false,
   ownList = false,
+  transactionModes = false,
 }: {
   /** The firm's moreServiceTypes flag. */
   more?: boolean;
@@ -66,7 +67,10 @@ export function RequestTable({
   bankChoice?: boolean;
   /** The firm's `ownServiceList` flag: its own non-financial list, searchable. */
   ownList?: boolean;
+  /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
+  transactionModes?: boolean;
 }) {
+  const modes: ModeChoices = { transactionModes };
   const family = members.length > 1;
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -102,7 +106,7 @@ export function RequestTable({
   };
   /** One request's own label when every row using the column agrees, else the general one. */
   const head = (c: LineColumn, general: string) => {
-    const labels = new Set(picked.filter((r) => lineColumns(r).has(c)).map((r) => lineColumnLabel(c, r)));
+    const labels = new Set(picked.filter((r) => lineColumns(r).has(c)).map((r) => lineColumnLabel(c, r, modes)));
     return labels.size === 1 ? [...labels][0] : general;
   };
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
@@ -135,7 +139,7 @@ export function RequestTable({
       ...(cols.has("amount") ? {} : { amount: "" }),
       ...(cols.has("folio") ? {} : { folio: "" }),
       // Online/Offline and Online/Physical KYC are different choices.
-      mode: cols.has("mode") && modeOptions(key).some(([m]) => m === l.mode) ? l.mode : "",
+      mode: cols.has("mode") && modeOptions(key, modes).some(([m]) => m === l.mode) ? l.mode : "",
       // A PMS / AIF name is typed, a mutual fund is picked: never carry one into the other.
       ...(req && REQUEST_TYPE_BY_KEY[l.requestKey] && (req.catalog === false) !== (REQUEST_TYPE_BY_KEY[l.requestKey].catalog === false)
         ? { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }
@@ -378,9 +382,13 @@ export function RequestTable({
                   </td>}
                   {show.mode && <td className="px-2 py-1.5">
                     {cols.has("mode") ? (
-                      <ThemeSelect value={l.mode} onChange={(v) => setLine(i, { mode: v as LineValues["mode"] })} className={CELL} aria-label={`Row ${i + 1} ${lineColumnLabel("mode", req)}`}>
+                      <ThemeSelect value={l.mode} onChange={(v) => setLine(i, { mode: v as LineValues["mode"] })} className={CELL} aria-label={`Row ${i + 1} ${lineColumnLabel("mode", req, modes)}`}>
                         <option value="">{req?.key === "kyc_renewal" ? "Which KYC?" : redemptionRoute && req?.key === "redemption" ? "Choose…" : "Not set"}</option>
-                        {modeOptions(l.requestKey).map(([k, label]) => (
+                        {/* A choice the row already holds stays on offer, even one this firm no longer lists. */}
+                        {[
+                          ...modeOptions(l.requestKey, modes),
+                          ...(l.mode && !modeOptions(l.requestKey, modes).some(([k]) => k === l.mode) ? [[l.mode, modeLabel(l.requestKey, l.mode)] as const] : []),
+                        ].map(([k, label]) => (
                           <option key={k} value={k}>
                             {label}
                           </option>

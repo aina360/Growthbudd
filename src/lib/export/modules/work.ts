@@ -190,7 +190,7 @@ export const tasksExport: ExportModule = {
     { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
-    { key: "req_mode", label: "Mode", group: "Request details", sql: human(sql`tasks.meta->>'boChannel'`) },
+    { key: "req_mode", label: "Mode", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT ${labelled(sql`r->>'mode'`, { nse: "NSE", cams: "CAMS" })}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'mode', '') <> ''), ${human(sql`tasks.meta->>'boChannel'`)})` },
     { key: "req_folio", label: "Folio", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT r->>'folio', ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'folio', '') <> ''), tasks.meta->'request'->>'folio')` },
     { key: "req_sip_day", label: "SIP day", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT r->>'sipDay', ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'sipDay', '') <> ''), tasks.meta->'request'->>'sipDate')` },
 

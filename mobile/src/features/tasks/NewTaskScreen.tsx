@@ -62,7 +62,7 @@ import {
   requestTypesFor, rowFieldLabel, fieldLabel, categoryOfType,
   type TaskCategory, type RequestType,
 } from "./request-types";
-import { TASK_REQUEST_TABLE_FLAG, channelOfLines, checklistForLines, taskTypeForLines, titleForLines, totalOfLines } from "./request-lines";
+import { TASK_REQUEST_TABLE_FLAG, TRANSACTION_MODE_FLAG, channelOfLines, checklistForLines, taskTypeForLines, titleForLines, totalOfLines } from "./request-lines";
 import { emptyLine, keepLinesForCategory, reassignToMembers, tableLines, type FamilyMember, type LineValues } from "./line-values";
 import { RequestLinesEditor } from "./RequestLinesEditor";
 import { Pick, SchemePicker } from "./pickers";
@@ -143,6 +143,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const tableOn = me?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
   const filesOn = me?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true;
+  const transactionModes = me?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true;
 
   const [templateId, setTemplateId] = useState("");
   // Opened from a client's / lead's page with its name (?name=): picked at once, no lookup.
@@ -498,7 +499,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
           <View style={{ height: spacing.md }} />
 
           {tableMode ? (
-            <RequestLinesEditor lines={lines} members={members} category={category as Exclude<TaskCategory, "general">} onChange={(ls) => { typeTouched.current = true; setLines(ls); }} />
+            <RequestLinesEditor transactionModes={transactionModes} lines={lines} members={members} category={category as Exclude<TaskCategory, "general">} onChange={(ls) => { typeTouched.current = true; setLines(ls); }} />
           ) : category !== "general" ? (
             <>
               <SelectField label={`${CATEGORY_LABEL[category]} request`} required value={requestKey || null} placeholder="Pick the request" options={requestTypesFor(category).map((r) => ({ value: r.key, label: r.label }))}

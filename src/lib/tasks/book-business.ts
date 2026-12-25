@@ -19,7 +19,7 @@ import { entryEventSnapshot, insertBusinessEntry, replaceEntryLines } from "@/li
 import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { istToday } from "@/lib/dashboard/ops/params";
 import { REQUEST_TYPE_BY_KEY, type RequestRow } from "./request-types";
-import type { RequestLine } from "./request-lines";
+import { modeLabel, type RequestLine } from "./request-lines";
 import type { TableLine } from "./request-table-rules";
 
 /** Roles that may book business (the Business entries API's own rule). */
@@ -120,7 +120,7 @@ export function entryDraftsOf(
     const inv = clients.get(lines[0].investorId);
     if (!inv) continue;
     const { productType } = REQUEST_TYPE_BY_KEY[lines[0].requestKey].business!;
-    const modes = [...new Set(lines.map((l) => l.mode).filter((m) => m === "online" || m === "offline"))];
+    const modes = [...new Set(lines.flatMap((l) => (l.mode ? [modeLabel(l.requestKey, l.mode)] : [])))];
     out.set(k, EntryInput.parse({
       investorId: inv.id,
       clientName: inv.name,
@@ -130,7 +130,7 @@ export function entryDraftsOf(
       rmId: inv.rmId ?? by.userId,
       amcName: lines.find((r) => r.amcName)?.amcName ?? null,
       folioNo: lines.find((r) => r.folio)?.folio ?? null,
-      notes: [`Booked from task: ${t.title}`, modes.length === 1 ? `Mode: ${modes[0] === "online" ? "Online" : "Offline"}` : null]
+      notes: [`Booked from task: ${t.title}`, modes.length === 1 ? `Mode: ${modes[0]}` : null]
         .filter(Boolean)
         .join(" · "),
       lines: lines.map((r) => {

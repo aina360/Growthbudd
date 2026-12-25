@@ -6,6 +6,9 @@ import {
   checklistForLines,
   lineColumns,
   lineProblem,
+  lineColumnLabel,
+  modeLabel,
+  modeOptions,
   taskTypeForLines,
   titleForLines,
   totalOfLines,
@@ -82,5 +85,24 @@ describe("request table — columns and checks", () => {
     expect(lineProblem(line({ requestKey: "kyc_renewal" }), 0)).toMatch(/Online KYC or Physical KYC/);
     expect(lineProblem(line({ requestKey: "nominee_update" }), 0)).toBeNull();
     expect(lineProblem(line({ schemeName: "HDFC Flexi Cap" }), 0)).toBeNull();
+  });
+});
+
+describe("request table — Transaction Mode (firm switch)", () => {
+  const on = { transactionModes: true };
+  const names = (key: string, o = {}) => modeOptions(key, o).map(([, label]) => label);
+  it("offers NSE, CAMS and Physical on a Financial row only", () => {
+    expect(names("redemption", on)).toEqual(["NSE", "CAMS", "Physical"]);
+    expect(names("redemption")).toEqual(["Online", "Offline"]);
+    expect(names("ins_renewal", on)).toEqual(["Online", "Offline"]);
+    expect(names("kyc_renewal", on)).toEqual(["Online KYC", "Physical KYC"]);
+    expect(lineColumnLabel("mode", REQUEST_TYPE_BY_KEY.switch, on)).toBe("Transaction Mode");
+    expect(lineColumnLabel("mode", REQUEST_TYPE_BY_KEY.switch)).toBe("Mode");
+  });
+  it("reads any stored mode, and leaves the online / offline channel alone", () => {
+    expect(modeLabel("redemption", "nse")).toBe("NSE");
+    expect(modeLabel("redemption", "offline")).toBe("Offline");
+    expect(modeLabel("kyc_renewal", "physical")).toBe("Physical KYC");
+    expect(channelOfLines([line({ mode: "cams" }), line({ mode: "nse" })])).toBeNull();
   });
 });

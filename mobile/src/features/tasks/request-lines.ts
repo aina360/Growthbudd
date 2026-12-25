@@ -38,7 +38,15 @@ export const TASK_REQUEST_TABLE_FLAG = "taskRequestTable";
 
 export { MULTI_FINANCIAL, MULTI_SERVICE };
 
-export type LineMode = "online" | "offline" | "physical";
+export type LineMode = "online" | "offline" | "physical" | "nse" | "cams";
+
+/** The per-firm flag: a Financial row asks its Transaction Mode — NSE, CAMS or
+ *  Physical — instead of Online / Offline (Investment Options, 2026-12-25). */
+export const TRANSACTION_MODE_FLAG = "taskTransactionMode";
+export type ModeChoices = { transactionModes?: boolean };
+const asksTransactionMode = (requestKey: string, o: ModeChoices) => !!o.transactionModes && REQUEST_TYPE_BY_KEY[requestKey]?.category === "financial";
+
+const MODE_WORDS: Record<LineMode, string> = { online: "Online", offline: "Offline", physical: "Physical", nse: "NSE", cams: "CAMS" };
 
 /** One row as stored on the task (meta.request.lines). */
 export type RequestLine = {
@@ -59,7 +67,7 @@ export type RequestLine = {
   folio?: string;
   sipDay?: string;
   frequency?: string;
-  /** Online / offline; KYC: online / physical. */
+  /** Online / offline; KYC: online / physical; Transaction Mode: nse / cams / physical. */
   mode?: LineMode;
   note?: string;
 };
@@ -80,16 +88,22 @@ export function lineColumns(req: RequestType | undefined): Set<LineColumn> {
 }
 
 /** The mode choices a request offers ("Online / Physical" for a KYC). */
-export function modeOptions(requestKey: string): Array<[LineMode, string]> {
-  return requestKey === "kyc_renewal"
-    ? [["online", "Online KYC"], ["physical", "Physical KYC"]]
-    : [["online", "Online"], ["offline", "Offline"]];
+export function modeOptions(requestKey: string, o: ModeChoices = {}): Array<[LineMode, string]> {
+  if (requestKey === "kyc_renewal") return [["online", "Online KYC"], ["physical", "Physical KYC"]];
+  const keys: LineMode[] = asksTransactionMode(requestKey, o) ? ["nse", "cams", "physical"] : ["online", "offline"];
+  return keys.map((k): [LineMode, string] => [k, MODE_WORDS[k]]);
+}
+
+/** A stored mode in words, whichever choices the row was made with. */
+export function modeLabel(requestKey: string, mode: LineMode): string {
+  if (requestKey === "kyc_renewal") return modeOptions(requestKey).find(([k]) => k === mode)?.[1] ?? MODE_WORDS[mode];
+  return MODE_WORDS[mode] ?? mode;
 }
 
 /** Placeholder / header text for a column on a given request's row. */
-export function lineColumnLabel(c: LineColumn, req: RequestType | undefined): string {
+export function lineColumnLabel(c: LineColumn, req: RequestType | undefined, o: ModeChoices = {}): string {
   if (!req) return "";
-  if (c === "mode") return req.key === "kyc_renewal" ? "KYC" : "Mode";
+  if (c === "mode") return req.key === "kyc_renewal" ? "KYC" : asksTransactionMode(req.key, o) ? "Transaction Mode" : "Mode";
   if (c === "folio") return req.category === "insurance" ? fieldLabel("folio", req) : "Folio";
   if (c === "amount") return req.rowFields.includes("amount") ? "Amount" : fieldLabel("amount", req).replace(/\s*\(₹\)$/, "");
   return rowFieldLabel(c, req);

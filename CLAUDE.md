@@ -1300,6 +1300,15 @@ request type must be added to `KIND_OF_REQUEST` there, or its row only searches.
 Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
 the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
 
+## Task requests — Transaction Mode (one firm only)
+
+2026-12-25, Investment Options. Firm switch `taskTransactionMode` (group Tasks; on by migration 0412): the Mode column of a
+**Financial** row (New task and Edit requests, web and the mobile table) is **Transaction Mode** — NSE / CAMS / Physical — in place of
+Online / Offline; insurance and KYC rows are unchanged. It is kept on the row (`meta.request.lines[].mode`), optional, shown on the
+task, exported under Mode, and noted on the Business Entry the task books. It is NOT `meta.boChannel` (still online / offline only),
+so the Operations Dashboard's Mode filter counts these tasks as Not recorded. A row saved earlier keeps its Online / Offline.
+Rules: `modeOptions` / `modeLabel` (`lib/tasks/request-lines.ts`, copied to the app).
+
 ## Redemption task — Online / Offline (one firm only)
 
 2026-11-02, Nimesh C Shah. Tenant feature flag `redemptionOnlineOffline`

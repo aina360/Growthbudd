@@ -24,7 +24,7 @@ import {
   type RequestDetails,
   type RequestRow,
 } from "@/lib/tasks/request-types";
-import { modeOptions } from "@/lib/tasks/request-lines";
+import { modeLabel } from "@/lib/tasks/request-lines";
 import type { TableLine } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
 
@@ -162,7 +162,7 @@ function LinesSummary({
   const hasMode = has((l) => l.mode);
   const hasOldNew = has((l) => l.oldDetails || l.newDetails);
   const hasNote = has((l) => l.note);
-  const modeLabel = (l: TableLine) => modeOptions(l.requestKey).find(([k]) => k === l.mode)?.[1] ?? "—";
+  const transactionMode = lines.some((l) => l.mode === "nse" || l.mode === "cams" || (l.mode === "physical" && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial"));
 
   return (
     <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-3">
@@ -198,7 +198,7 @@ function LinesSummary({
               {hasStart && <th className="py-1 pr-3 text-left font-medium">SIP Start Date</th>}
               {hasBank && <th className="py-1 pr-3 text-left font-medium">Preferred bank</th>}
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
-              {hasMode && <th className="py-1 pr-3 text-left font-medium">Mode</th>}
+              {hasMode && <th className="py-1 pr-3 text-left font-medium">{transactionMode ? "Transaction Mode" : "Mode"}</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">New details</th>}
               {hasNote && <th className="py-1 text-left font-medium">Note</th>}
@@ -228,7 +228,7 @@ function LinesSummary({
                 {hasStart && <td className="whitespace-nowrap py-1.5 pr-3">{l.startDate ? formatDate(l.startDate) : "—"}</td>}
                 {hasBank && <td className="py-1.5 pr-3">{l.preferredBank ?? "—"}</td>}
                 {hasFolio && <td className="py-1.5 pr-3">{l.folio ?? "—"}</td>}
-                {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l) : "—"}</td>}
+                {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l.requestKey, l.mode) : "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.oldDetails ?? "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.newDetails ?? "—"}</td>}
                 {hasNote && <td className="max-w-56 py-1.5 text-muted-foreground">{l.note ?? ""}</td>}

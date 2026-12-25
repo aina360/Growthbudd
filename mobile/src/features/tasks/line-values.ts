@@ -7,7 +7,7 @@
  */
 
 import { REQUEST_TYPE_BY_KEY, type TaskCategory } from "./request-types";
-import { lineColumns, lineProblem, modeOptions, type LineMode, type RequestLine } from "./request-lines";
+import { lineColumns, lineProblem, modeOptions, type LineMode, type ModeChoices, type RequestLine } from "./request-lines";
 
 /** A row as edited (strings, so a half-typed number survives). */
 export type LineValues = {
@@ -69,7 +69,7 @@ export const lineNum = (s: string): number | null => {
 };
 
 /** A new request keeps the row's member and drops what the request does not use (web changeRequest). */
-export function changeLineRequest(l: LineValues, key: string): LineValues {
+export function changeLineRequest(l: LineValues, key: string, modes: ModeChoices = {}): LineValues {
   const req = REQUEST_TYPE_BY_KEY[key];
   const cols = lineColumns(req);
   const prev = REQUEST_TYPE_BY_KEY[l.requestKey];
@@ -85,7 +85,7 @@ export function changeLineRequest(l: LineValues, key: string): LineValues {
     ...(cols.has("amount") ? {} : { amount: "" }),
     ...(cols.has("folio") ? {} : { folio: "" }),
     // Online/Offline and Online/Physical KYC are different choices.
-    mode: cols.has("mode") && modeOptions(key).some(([m]) => m === l.mode) ? l.mode : "",
+    mode: cols.has("mode") && modeOptions(key, modes).some(([m]) => m === l.mode) ? l.mode : "",
     // A PMS / AIF name is typed, a mutual fund is picked: never carry one into the other.
     ...(req && prev && (req.catalog === false) !== (prev.catalog === false) ? clearScheme : {}),
   };

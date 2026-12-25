@@ -51,6 +51,7 @@ import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attac
 import { RequestTable } from "@/components/tasks/RequestTable";
 import { emptyLine, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import {
+  TRANSACTION_MODE_FLAG,
   channelOfLines,
   checklistForLines,
   taskTypeForLines,
@@ -129,6 +130,8 @@ export default function NewTaskPage() {
   const [bankChoice, setBankChoice] = useState(false);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
   const [ownList, setOwnList] = useState(false);
+  /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
+  const [transactionModes, setTransactionModes] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
@@ -156,6 +159,7 @@ export default function NewTaskPage() {
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
         setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
         setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
+        setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
@@ -652,6 +656,7 @@ export default function NewTaskPage() {
               sipStartDate={sipStartDate}
               bankChoice={bankChoice}
               ownList={ownList}
+              transactionModes={transactionModes}
             />
           )}
         </div>
