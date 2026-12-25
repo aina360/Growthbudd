@@ -94,6 +94,8 @@ export const reviewMeetings = pgTable(
     leadId: uuid("lead_id"),
     /** "Other": who the meeting is with, typed — not a client, lead or family. */
     withName: text("with_name"),
+    /** Set when `withName` is a person from the Company Master (migration 0411). */
+    companyContactId: uuid("company_contact_id"),
     /** Family-level review (when set, investorId points at the primary). */
     familyId: uuid("family_id"),
     rmId: uuid("rm_id"),

@@ -26,6 +26,7 @@ import { MAX_COLLABORATORS, cleanCollaborators } from "@/lib/tasks/collaborators
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
 import { taskSearchSql } from "@/lib/tasks/search";
+import { assertPerson } from "@/lib/company-master/link";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,8 @@ const Body = z.object({
   relatedLeadId: z.string().uuid().optional(),
   relatedServiceRequestId: z.string().uuid().optional(),
   relatedMeetingId: z.string().uuid().optional(),
+  /** A person at an outside company (Company Master, lib/company-master). */
+  companyContactId: z.string().uuid().optional(),
   department: z.enum(DEPARTMENTS).optional(),
   remarks: z.string().max(1000).optional(),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
@@ -318,6 +321,7 @@ export async function POST(req: NextRequest) {
       await assertMobileAssignee(tx, session, assigneeId);
       if (!canEditAll && !session.mobile && assigneeId !== session.userId) await assertAssigneeInBranch(tx, session, assigneeId);
       await assertMobileSubjects(tx, session, body);
+      if (body.companyContactId) await assertPerson(tx, session, body.companyContactId);
       // Assignee must be a user in THIS tenant (the FK allows any tenant's user).
       const [u] = await tx
         .select({ id: users.id, department: users.department })
@@ -396,6 +400,7 @@ export async function POST(req: NextRequest) {
         relatedLeadId: body.relatedLeadId ?? null,
         relatedServiceRequestId: body.relatedServiceRequestId ?? null,
         relatedMeetingId: body.relatedMeetingId ?? null,
+        companyContactId: body.companyContactId ?? null,
         // The form no longer asks: a task belongs to its assignee's department.
         department: body.department ?? u.department ?? null,
         type: body.type,

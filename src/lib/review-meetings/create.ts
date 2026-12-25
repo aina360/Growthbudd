@@ -38,6 +38,8 @@ import { findRmConflicts, type MeetingConflict } from "./conflicts";
 import { applyMeetingCompleted } from "./complete";
 import { isRecordOnlyStatus } from "./status-choices";
 import { meetingTaskSubject } from "./subject";
+import { assertPerson } from "@/lib/company-master/link";
+import { personLabel } from "@/lib/company-master/entry";
 
 export const MeetingCreateBody = z
   .object({
@@ -46,6 +48,8 @@ export const MeetingCreateBody = z
     leadId: z.string().uuid().optional(),
     /** "Other": someone who is not a client, lead or family, typed. */
     withName: z.string().trim().min(1).max(200).optional(),
+    /** "Other" who is in the Company Master (lib/company-master): the name is then taken from the record. */
+    companyContactId: z.string().uuid().optional(),
     familyId: z.string().uuid().optional(),
     rmId: z.string().uuid().optional(),
     /** Colleagues on a joint meeting, besides the RM. Saved as attendees
@@ -71,6 +75,10 @@ export const MeetingCreateBody = z
   .refine((b) => [b.investorId, b.leadId, b.withName].filter(Boolean).length === 1, {
     message: "Provide exactly one of investorId, leadId or withName",
     path: ["investorId"],
+  })
+  .refine((b) => !b.companyContactId || !!b.withName, {
+    message: "A meeting with a company employee is not with a client or lead",
+    path: ["companyContactId"],
   })
   .refine((b) => !(b.withName && b.familyId), {
     message: "A meeting with someone else has no family",
@@ -107,8 +115,11 @@ export async function createMeeting(
   let subjectName = "";
   let subjectRmId: string | null = null;
   const { subjectType, subjectId } = meetingTaskSubject(body);
-  if (body.withName) {
-    subjectName = body.withName;
+  // A company employee is named from the record, never from the browser.
+  const person = body.companyContactId ? await assertPerson(tx, session, body.companyContactId) : null;
+  const withName = person ? personLabel(person.name, person.companyName) : body.withName;
+  if (withName) {
+    subjectName = withName;
   } else if (body.investorId) {
     const inv = (await tx.select().from(investors).where(and(eq(investors.id, body.investorId), eq(investors.tenantId, session.tenantId))).limit(1))[0];
     if (!inv) throw Object.assign(new Error("investor not found"), { status: 404 });
@@ -173,6 +184,7 @@ export async function createMeeting(
       assigneeId: rmId,
       subjectType,
       subjectId,
+      companyContactId: person?.id ?? null,
       type: "review_meeting_reminder",
       title: `Reminder: ${labelForType(body.meetingType)} with ${subjectName} tomorrow`,
       description: `Mode: ${labelForMode(body.meetingMode)}${body.locationOrLink ? " · " + body.locationOrLink : ""}.${body.discussionPoints ? " Agenda: " + body.discussionPoints : ""}`,
@@ -188,7 +200,8 @@ export async function createMeeting(
     investorId: body.investorId ?? null,
     leadId: body.leadId ?? null,
     familyId: body.familyId ?? null,
-    withName: body.withName ?? null,
+    withName: withName ?? null,
+    companyContactId: person?.id ?? null,
     rmId,
     category: body.category,
     parentMeetingId: body.parentMeetingId ?? null,
@@ -250,7 +263,8 @@ export async function createMeeting(
     after: {
       investorId: body.investorId ?? null,
       leadId: body.leadId ?? null,
-      ...(body.withName ? { withName: body.withName } : {}),
+      ...(withName ? { withName } : {}),
+      ...(person ? { companyContactId: person.id } : {}),
       meetingType: body.meetingType,
       mode: body.meetingMode,
       coAttendees: coAttendees.map((a) => a.refId),

@@ -197,6 +197,8 @@ const NAV: NavSection[] = [
       { href: "/dashboard/couriers", label: "Couriers", icon: Truck, flag: "courierRegister" },
       // Likewise Daily Activities (Khushi Wealth, 2026-12-17; lib/daily-activities/access.ts).
       { href: "/dashboard/daily-activities", label: "Daily Activities", icon: ClipboardList, flag: "dailyActivities" },
+      // Likewise Company Master (Akshar Invest, 2026-12-25; lib/company-master/access.ts).
+      { href: "/dashboard/companies", label: "Company Master", icon: Building2, flag: "companyMaster" },
       // No "Operations" item: the Operations Dashboard lives in the Dashboard
       // dropdown like every role dashboard (removed from WORK 2026-10-01).
       // /dashboard/operations still redirects there for old links.

@@ -5,6 +5,9 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { and, eq, isNull } from "drizzle-orm";
 import { openInfoRequest } from "@/lib/tasks/info-request";
 import { withTenant } from "@/db/client";
+import { PersonChip } from "@/components/company-master/PersonChip";
+import { COMPANY_MASTER_FLAG } from "@/lib/company-master/access";
+import { findPerson } from "@/lib/company-master/link";
 import { investors, leads, taskChecklist, tasks, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
@@ -92,6 +95,11 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   // The client / lead the task is about, named at the top (flag taskHeaderSubject).
   const lic = await loadTenantLicense(session.tenantId, session.roles);
   const showSubject = lic.featureFlags?.[TASK_HEADER_SUBJECT_FLAG] === true && (!!data.investorName || !!data.leadName);
+  // The company employee it is about (Company Master).
+  const personId = data.task.companyContactId;
+  const person = personId && lic.featureFlags?.[COMPANY_MASTER_FLAG] === true
+    ? await withTenant(session.tenantId, (tx) => findPerson(tx, session.tenantId, personId))
+    : null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -100,6 +108,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         title={<>{data.task.title}</>}
         subtitle={<>Task {data.task.id.slice(0, 8)}</>}
       >
+        {person && <div className="flex"><PersonChip person={person} /></div>}
         {showSubject && (
           <div className="flex flex-wrap items-center gap-2">
             {data.investorName && data.investorId && (

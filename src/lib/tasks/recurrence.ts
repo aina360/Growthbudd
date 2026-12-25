@@ -63,6 +63,7 @@ export async function spawnNextOccurrence(
     relatedLeadId: before.relatedLeadId,
     relatedServiceRequestId: before.relatedServiceRequestId,
     relatedMeetingId: before.relatedMeetingId,
+    companyContactId: before.companyContactId,
     department: before.department,
     type: before.type,
     title: before.title,

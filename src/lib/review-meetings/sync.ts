@@ -91,7 +91,7 @@ export async function notifyAddedTeam(tx: Tx, args: {
 export async function syncActionItemTasks(tx: Tx, args: {
   tenantId: string;
   actorId: string;
-  meeting: { id: string; rmId: string | null; investorId: string | null; leadId: string | null; actionItems: unknown };
+  meeting: { id: string; rmId: string | null; investorId: string | null; leadId: string | null; companyContactId?: string | null; actionItems: unknown };
   items: ActionItemIn[];
   meetingLabel: string;
 }): Promise<ActionItemIn[]> {
@@ -163,6 +163,7 @@ export async function syncActionItemTasks(tx: Tx, args: {
       relatedInvestorId: meeting.investorId ?? null,
       relatedLeadId: meeting.leadId ?? null,
       relatedMeetingId: meeting.id,
+      companyContactId: meeting.companyContactId ?? null,
       type: "review_action_item",
       title,
       description: `Action item from ${args.meetingLabel}.`,

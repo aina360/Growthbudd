@@ -25,6 +25,8 @@ export const tasks = pgTable(
     relatedLeadId: uuid("related_lead_id"),
     relatedServiceRequestId: uuid("related_service_request_id"),
     relatedMeetingId: uuid("related_meeting_id"),
+    /** A person at an outside company (lib/company-master, migration 0411). */
+    companyContactId: uuid("company_contact_id"),
 
     /** Owning department — surfaces in reports + auto-routing. */
     department: text("department", {

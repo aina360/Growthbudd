@@ -4,6 +4,9 @@ import { notFound } from "next/navigation";
 import { eq, and, sql } from "drizzle-orm";
 import { ChevronLeft, Calendar, Wallet, CalendarClock, LifeBuoy, Repeat, Target } from "lucide-react";
 import { withTenant } from "@/db/client";
+import { PersonChip } from "@/components/company-master/PersonChip";
+import { companyMasterEnabled } from "@/lib/company-master/access";
+import { findPerson } from "@/lib/company-master/link";
 import { reviewMeetings, investors, leads, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { formatINR, formatRelative } from "@/lib/utils";
@@ -68,7 +71,11 @@ export default async function ReviewMeetingDetailPage({
          AND NOT ('platform_admin' = ANY(roles))
        ORDER BY name
     `)).rows as Array<{ id: string; name: string }>;
-    return { meeting: m, investor: inv, lead: ld, rm, prep, team };
+    // The company employee it is with (Company Master).
+    const person = m.companyContactId && (await companyMasterEnabled(session))
+      ? await findPerson(tx, session.tenantId, m.companyContactId)
+      : null;
+    return { meeting: m, investor: inv, lead: ld, rm, prep, team, person };
   });
   if (!data) notFound();
   // "Other": neither a client nor a lead, so nothing to prepare from or open.
@@ -101,6 +108,7 @@ export default async function ReviewMeetingDetailPage({
           <span className="inline-block mt-1 text-2xs uppercase tracking-wider px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
             {subjectKind}
           </span>
+          {data.person && <div className="mt-2"><PersonChip person={data.person} /></div>}
           <div className="text-sm text-muted-foreground mt-1 flex items-center gap-3 flex-wrap">
             <span>{formatIst(data.meeting.meetingDate, "weekday") + ", " + formatIst(data.meeting.meetingDate, "time")}</span>
             <span>·</span>
