@@ -6,48 +6,58 @@
  * on-demand (can take several seconds), so clicks feel dead ("nothing happens").
  *
  * This thin bar starts the instant an internal link is clicked and completes
- * when the new pathname renders. Dependency-free: it listens for same-origin
- * anchor clicks to start and the pathname change to finish. Works in dev and
- * production (in prod the compile lag is gone, so it just flashes).
+ * when the address changes, which the router does as the new page renders. The
+ * whole address counts, not only the path: a filter, a page number or
+ * Kanban / List / Sheet changes just the part after "?". It reads the address
+ * itself because useSearchParams would need a Suspense boundary in the root
+ * layout. Dependency-free; works in dev and production (in prod the compile lag
+ * is gone, so it just flashes).
  */
 
 import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+
+/** A click that never changes the address (cancelled, or sent back to the same page) stops here. */
+const GIVE_UP_MS = 15_000;
+const address = () => window.location.pathname + window.location.search;
 
 export function NavProgress() {
-  const pathname = usePathname();
-  const [visible, setVisible] = useState(false);
+  /** The page the click was made on; null when nothing is loading. */
+  const [from, setFrom] = useState<{ url: string } | null>(null);
   const [width, setWidth] = useState(0);
+  const visible = from !== null;
 
-  // New route rendered → snap to 100% then fade out.
+  // The address moved on → snap to 100%, then fade out.
   useEffect(() => {
-    if (!visible) return;
-    setWidth(100);
-    const t = setTimeout(() => {
-      setVisible(false);
-      setWidth(0);
-    }, 250);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
+    if (!from) return;
+    const started = Date.now();
+    let fade: ReturnType<typeof setTimeout> | undefined;
+    const watch = setInterval(() => {
+      if (address() === from.url && Date.now() - started < GIVE_UP_MS) return;
+      clearInterval(watch);
+      setWidth(100);
+      fade = setTimeout(() => { setFrom(null); setWidth(0); }, 250);
+    }, 100);
+    return () => { clearInterval(watch); clearTimeout(fade); };
+  }, [from]);
 
-  // Start on any same-origin link click that changes the route.
+  // Start on any same-origin link click that changes the page.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as HTMLElement)?.closest?.("a");
       if (!a) return;
       const href = a.getAttribute("href");
-      const target = a.getAttribute("target");
-      if (!href || !href.startsWith("/") || target === "_blank") return;
-      if (href === pathname) return; // same page
-      setVisible(true);
+      if (!href || !href.startsWith("/") || a.getAttribute("target") === "_blank" || a.hasAttribute("download")) return;
+      const to = new URL(href, window.location.href);
+      if (to.origin !== window.location.origin || to.pathname + to.search === address()) return; // same page
+      setFrom({ url: address() });
+      setWidth(0);
       // Creep toward 90% with a long ease so it keeps moving during a slow compile.
       requestAnimationFrame(() => setWidth(90));
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, [pathname]);
+  }, []);
 
   if (!visible) return null;
 
