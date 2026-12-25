@@ -57,6 +57,7 @@ import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-as
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { SheetGrid } from "@/components/sheet/SheetGrid";
+import { SheetExtra, SheetFill, SheetPage } from "@/components/sheet/SheetPage";
 import { indiaToday } from "@/lib/sheet/core";
 import { SHEET_PAGE_SIZE, canUseSheet, leadSheet, sheetPageKey } from "@/lib/sheet/page-data";
 
@@ -500,6 +501,7 @@ export default async function LeadsPage({
           </Link>
         </div></>} />
 
+      <SheetPage sheet={!!data.sheet && (data.rows.length > 0 || anyFiltering)}>
       <div className="card-surface p-2.5 space-y-2.5 relative z-30">
       <CompactFilterBar
         bare
@@ -606,7 +608,7 @@ export default async function LeadsPage({
 
       {/* Not on a brand-new firm's "add your first lead" screen. */}
       {showTeam && (data.rows.length > 0 || anyFiltering) && (
-        <TeamStrip label="Leads by team member" chips={data.team} selected={ownerFilter} hrefFor={(id) => leadChipHref(sp, id)} />
+        <SheetExtra><TeamStrip label="Leads by team member" chips={data.team} selected={ownerFilter} hrefFor={(id) => leadChipHref(sp, id)} /></SheetExtra>
       )}
 
       {/* Kanban — drag-and-drop enabled. Show a friendly empty-state when
@@ -625,10 +627,10 @@ export default async function LeadsPage({
         <ListChart data={data.chart} sp={{ ...sp, view: "chart" }} noun="lead" />
       ) : data.sheet ? (
         // Shown even when a filter finds nothing: it holds unsaved changes from other pages.
-        <div>
+        <SheetFill>
           <SheetGrid module="leads" {...data.sheet} pageKey={sheetPageKey(sp)} today={indiaToday()} viewer={session.userId} keepsView below={data.total > SHEET_PAGE_SIZE ? 56 : 0} />
           <Pager page={page} totalPages={Math.ceil(data.total / SHEET_PAGE_SIZE)} total={data.total} pageSize={SHEET_PAGE_SIZE} />
-        </div>
+        </SheetFill>
       ) : view === "kanban" ? (
         <div className="card-surface p-3">
           <div className="flex items-center justify-between mb-3 px-1">
@@ -708,6 +710,7 @@ export default async function LeadsPage({
           <Pager page={page} totalPages={Math.ceil(data.total / PAGE_SIZE)} total={data.total} pageSize={PAGE_SIZE} />
         </div>
       )}
+      </SheetPage>
 
     </div>
   );

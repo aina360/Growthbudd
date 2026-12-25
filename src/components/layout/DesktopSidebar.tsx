@@ -10,18 +10,8 @@ export function DesktopSidebar({ children }: { children: React.ReactNode }) {
   const [expanded, setExpanded] = useState(true);
 
   useEffect(() => {
-    const restore = () => {
-      try { setExpanded(localStorage.getItem(STORAGE_KEY) !== "closed"); }
-      catch { setExpanded(true); }
-    };
-    const collapse = () => setExpanded(false);
-    restore();
-    window.addEventListener("aina:sidebar-collapse", collapse);
-    window.addEventListener("aina:sidebar-restore", restore);
-    return () => {
-      window.removeEventListener("aina:sidebar-collapse", collapse);
-      window.removeEventListener("aina:sidebar-restore", restore);
-    };
+    try { setExpanded(localStorage.getItem(STORAGE_KEY) !== "closed"); }
+    catch { setExpanded(true); }
   }, []);
 
   function toggle() {

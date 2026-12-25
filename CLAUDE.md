@@ -1678,6 +1678,10 @@ Excel, fill down, then one Save with a review. Code: `src/lib/sheet/`,
   together, and the next row must see it.
 - Unsaved edits survive paging, search and filters; leaving asks first (the
   sidebar's rows are `role="link"` with `data-href`, not anchors).
+- **It opens on the full page** (the firm's request, 2026-12-25): `SheetPage`
+  (`components/sheet/SheetPage.tsx`) wraps the filters, sheet and pager on both
+  list pages and covers the menu, top bar and header. "Exit full page" lasts
+  until the sheet is left; a phone is never covered.
 
 ## Meetings — attendees and action items
 

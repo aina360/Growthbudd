@@ -21,6 +21,7 @@ import { notify } from "@/components/ui/Toast";
 import { LOST_STAGE, showMoney, showValue, type SheetColumn, type SheetModule, type SheetOption, type SheetRow } from "@/lib/sheet/core";
 import { SheetModel, type Row } from "@/lib/sheet/model";
 import { saveRows } from "@/lib/sheet/save";
+import { useFullPage } from "./SheetPage";
 import { DateList, Float, OptionList, OptionMark, SheetMenu, type MenuItem } from "./SheetPopups";
 import css from "./SheetGrid.module.css";
 
@@ -99,7 +100,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
   const [reviewing, setReviewing] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [wide, setWide] = useState(false);
+  const { full, setFull } = useFullPage();
   const [saving, setSaving] = useState<{ done: number; of: number } | null>(null);
   const [height, setHeight] = useState(520);
 
@@ -147,7 +148,9 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     try { localStorage.setItem(store, JSON.stringify({ hidden: [...model.hidden], widths: w })); } catch { /* Kept for this visit only. */ }
   };
 
+  // On the full page the sheet fills what the filters and pager leave (CSS).
   useLayoutEffect(() => {
+    if (full) return;
     const fit = () => {
       const top = box.current?.getBoundingClientRect().top ?? 200;
       if (top > 0) setHeight(Math.max(360, window.innerHeight - top - 16 - below));
@@ -155,13 +158,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [below]);
-
-  useEffect(() => {
-    if (!wide) return;
-    window.dispatchEvent(new Event("aina:sidebar-collapse"));
-    return () => { window.dispatchEvent(new Event("aina:sidebar-restore")); };
-  }, [wide]);
+  }, [below, full]);
 
   // ── Marking the selection ─────────────────────────────────────────────
   useLayoutEffect(() => {
@@ -593,18 +590,19 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
   return (
     <>
       <p className="card-surface p-4 text-sm md:hidden">Sheet view opens on a computer. On a phone, use List.</p>
-      <div className="hidden space-y-2 md:block">
+      <div className={`hidden space-y-2 md:block ${css.area}`}>
         <div className="flex items-center justify-end gap-1.5">
+          {full && <h2 className="mr-auto text-base font-semibold">{module === "leads" ? "Leads" : "Clients"}</h2>}
           <Button size="sm" onClick={() => step(true)} disabled={!model.canUndo || !!saving}><Undo2 className="size-3.5" /> Undo</Button>
           <Button size="sm" onClick={() => step(false)} disabled={!model.canRedo || !!saving}><Redo2 className="size-3.5" /> Redo</Button>
           <ColumnPicker open={picking} setOpen={setPicking} columns={model.columns.slice(1)} hidden={model.hidden} onToggle={hide} />
-          <Button size="sm" className="hidden lg:inline-flex" aria-pressed={wide} onClick={() => setWide((w) => !w)}>
-            {wide ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />} {wide ? "Show menu" : "Full width"}
+          <Button size="sm" onClick={() => setFull(!full)}>
+            {full ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />} {full ? "Exit full page" : "Full page"}
           </Button>
           <Button size="sm" aria-label="Shortcuts" title="Shortcuts" onClick={() => setShortcuts(true)}><Keyboard className="size-3.5" /></Button>
         </div>
 
-        <div ref={box} className={css.sheet} style={{ height }} aria-busy={!!saving}>
+        <div ref={box} className={css.sheet} style={full ? undefined : { height }} aria-busy={!!saving}>
           <div ref={pane} data-sheet-scroll="" className={css.scroll} tabIndex={0} role="grid"
             aria-label={`${module === "leads" ? "Leads" : "Clients"} sheet`} aria-rowcount={model.rows.length + 1} aria-colcount={cols.length + 1}
             aria-activedescendant={active && activeCol ? cellId(active, activeCol) : undefined}

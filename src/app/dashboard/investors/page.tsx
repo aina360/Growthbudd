@@ -49,6 +49,7 @@ import { formatMoney } from "@/lib/format";
 import type { MassUpdateOptions } from "@/components/investors/MassUpdateDialog";
 import { ensureHealthFresh } from "@/lib/metrics/health";
 import { SheetGrid } from "@/components/sheet/SheetGrid";
+import { SheetFill, SheetPage } from "@/components/sheet/SheetPage";
 import { indiaToday } from "@/lib/sheet/core";
 import { SHEET_PAGE_SIZE, canUseSheet, clientSheet, sheetPageKey } from "@/lib/sheet/page-data";
 
@@ -544,6 +545,7 @@ export default async function InvestorsPage({
         </Link>
       )}
 
+      <SheetPage sheet={!!sheet && (total > 0 || filtering)}>
       <CompactFilterBar
         totalCount={total}
         searchPlaceholder="Search by name, PAN, phone…"
@@ -704,10 +706,10 @@ export default async function InvestorsPage({
       {chart && (total > 0 || filtering) ? (
         <ListChart data={chart} sp={{ ...sp, view: "chart" }} noun="client" />
       ) : sheet && (total > 0 || filtering) ? (
-        <div>
+        <SheetFill>
           <SheetGrid module="clients" {...sheet} pageKey={sheetPageKey(sp)} today={indiaToday()} viewer={session.userId} below={total > SHEET_PAGE_SIZE ? 56 : 0} />
           <Pager page={page} totalPages={Math.ceil(total / SHEET_PAGE_SIZE)} total={total} pageSize={SHEET_PAGE_SIZE} />
-        </div>
+        </SheetFill>
       ) : view === "kanban" ? (
         <div className="card-surface p-3">
           <div className="flex items-center justify-between mb-3 px-1">
@@ -791,6 +793,7 @@ export default async function InvestorsPage({
           />
         </div>
       )}
+      </SheetPage>
     </div>
   );
 }
