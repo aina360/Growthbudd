@@ -20,6 +20,7 @@ import { loadProposalLink } from "@/lib/proposals/public-link";
 import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
 import { withSystem } from "@/db/client";
+import { uploadedPdfBytes } from "@/lib/proposals/uploaded-pdf";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -34,9 +35,12 @@ export async function GET(req: NextRequest) {
     const download = req.nextUrl.searchParams.get("download") === "1";
 
     const { proposal: p, tenant: t } = await loadProposalLink(tokenId, { allowUsed: true });
-    // The link is token-scoped, like loadProposalLink's own read.
-    const people = await withSystem((tx) => loadProposalPdfPeople(tx, p as any));
-    const pdf = await renderProposalPdf({ proposal: p as any, brand: proposalBrand(t), ...people });
+    let pdf = await uploadedPdfBytes(p);
+    if (!pdf) {
+      // The link is token-scoped, like loadProposalLink's own read.
+      const people = await withSystem((tx) => loadProposalPdfPeople(tx, p as any));
+      pdf = await renderProposalPdf({ proposal: p as any, brand: proposalBrand(t), ...people });
+    }
 
     const safe = String(p.proposalNumber ?? p.id).replace(/[^a-z0-9]+/gi, "_").slice(0, 40);
     return new NextResponse(pdf as any, {

@@ -16,6 +16,7 @@ import { loadViewableProposal } from "@/lib/proposals/access";
 import { proposals, tenants } from "@/db/schema";
 import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
+import { uploadedPdfBytes } from "@/lib/proposals/uploaded-pdf";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -41,9 +42,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (!seesAll && p.preparedByUserId !== session.userId) return null;
       // The recipient (client / lead / family) must be in the caller's scope.
       if (!(await loadViewableProposal(tx, session, id))) return null;
-      const [t] = await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1);
-      const people = await loadProposalPdfPeople(tx, p);
-      const pdf = await renderProposalPdf({ proposal: p as any, brand: proposalBrand(t), ...people });
+      let pdf = await uploadedPdfBytes(p);
+      if (!pdf) {
+        const [t] = await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1);
+        const people = await loadProposalPdfPeople(tx, p);
+        pdf = await renderProposalPdf({ proposal: p as any, brand: proposalBrand(t), ...people });
+      }
       return { pdf, num: p.proposalNumber ?? id };
     });
 

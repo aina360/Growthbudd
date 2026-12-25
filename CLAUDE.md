@@ -621,6 +621,16 @@ change-request or "declined" task, on this version or one it replaced) and comme
 hides it). Called by the client link, the CRM status change and the workflow rule; **a new way of accepting a proposal must
 call it**. Proposals accepted before this were not rewritten.
 
+## Uploading a proposal PDF — a per-firm switch (2026-12-23)
+
+Shah Financial Services. Firm switch `proposalPdfUpload` (group Business; on for ARN-173086 by migration 0410, which also adds
+`proposals.uploaded_pdf`). Proposals → **Upload PDF** (`UploadProposalButton`, `POST /api/proposals/upload`, `proposal.write`, PDF only,
+8 MB) makes a draft proposal for a CLIENT whose document is the uploaded file (`lib/proposals/uploaded-pdf-core.ts`), and files a second
+copy on the client's Documents. It is an ordinary proposal (statuses, send, client approval page); the staff PDF route, the public PDF
+route and the email attachment all return the uploaded bytes — **a new way of serving a proposal PDF must call `uploadedPdfBytes`
+first**. No builder: Edit / Revise are off (a changed PDF is a new proposal). The suitability note is still required to send; the
+risk-profile gate cannot apply, since the CRM does not read the file, and the compliance gate scans only the email text.
+
 ## A lead's PAN (2026-12-10)
 
 `leads.pan` (always existed, indexed) is now typed on New lead (always visible, right after Email — not under "Add full details") and shown / edited as **PAN** under Lead

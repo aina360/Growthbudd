@@ -31,6 +31,8 @@ import { allowedProposalExtraKeys, loadProposalExtra, proposalExtraOptions } fro
 import { Pager } from "@/components/common/Pager";
 import { ProposalsBulkTable } from "@/components/proposals/ProposalsBulkTable";
 import { ProposalsBoard, boardTotals, type BoardRow } from "@/components/proposals/ProposalsBoard";
+import { UploadProposalButton } from "@/components/proposals/UploadProposalButton";
+import { PROPOSAL_PDF_UPLOAD_FLAG } from "@/lib/proposals/uploaded-pdf-core";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -297,6 +299,7 @@ export default async function ProposalsPage({
           <Link href={viewHref("board")} aria-pressed={view === "board"} className={`px-3 py-1.5 text-sm rounded-md ${view === "board" ? "bg-card shadow-sm font-medium" : "text-muted-foreground"}`}>Pipeline</Link>
         </div>
         <ExportButton module="proposals" />
+        {canRenew && license.featureFlags?.[PROPOSAL_PDF_UPLOAD_FLAG] === true && <UploadProposalButton />}
         <Link href="/dashboard/proposals/new" className="btn-primary">
           <Plus className="size-4" /> New proposal
         </Link></>} />

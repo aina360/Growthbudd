@@ -15,18 +15,23 @@ import { insurancePolicies, proposalApprovals, proposals, shareTokens, tasks } f
 import { recordAudit } from "@/lib/audit";
 import { actAs } from "@/lib/tasks/history";
 import type { SessionUser } from "@/lib/auth/session";
+import { uploadedPdfOf } from "./uploaded-pdf-core";
 
 type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 
 const APPROVED = ["accepted", "partially_approved", "executed"];
 
-/** `id` must already be one the caller may see (loadViewableProposal). */
+/**
+ * `id` must already be one the caller may see (loadViewableProposal). Returns
+ * the stored files of uploaded proposals, for the caller to delete AFTER the
+ * commit (a rollback must not have lost them).
+ */
 export async function purgeProposal(
   tx: Tx,
   session: SessionUser,
   id: string,
   clientMeta: { ipAddress?: string | null; userAgent?: string | null },
-): Promise<void> {
+): Promise<string[]> {
   const tenantId = session.tenantId;
   await actAs(tx, session.userId);
 
@@ -42,7 +47,7 @@ export async function purgeProposal(
     SELECT id FROM chain
   `);
   const ids = (chain.rows as Array<{ id: string }>).map((r) => String(r.id));
-  if (!ids.length) return;
+  if (!ids.length) return [];
 
   const versions = await tx.select().from(proposals).where(and(eq(proposals.tenantId, tenantId), inArray(proposals.id, ids)));
   const approved = versions.some((v) => APPROVED.includes(v.status) || v.acceptedAt);
@@ -89,4 +94,5 @@ export async function purgeProposal(
 
   // Scheme rows go with the proposal (ON DELETE CASCADE).
   await tx.delete(proposals).where(and(eq(proposals.tenantId, tenantId), inArray(proposals.id, ids)));
+  return versions.flatMap((v) => uploadedPdfOf(v)?.key ?? []);
 }

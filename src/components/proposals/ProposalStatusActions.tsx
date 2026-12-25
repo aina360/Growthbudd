@@ -28,11 +28,14 @@ export function ProposalStatusActions({
   status,
   version = 1,
   group = "all",
+  uploaded = false,
 }: {
   id: string;
   status: string;
   version?: number;
   group?: "manage" | "decide" | "all";
+  /** The proposal is an uploaded PDF: nothing to edit or revise in the builder. */
+  uploaded?: boolean;
 }) {
   const manage = group !== "decide";
   const decide = group !== "manage";
@@ -64,11 +67,11 @@ export function ProposalStatusActions({
   }
 
   const canSend = status === "draft" || status === "ready";
-  const canEdit = canSend;
+  const canEdit = canSend && !uploaded;
   // A client who asked for changes may still agree by phone — or say no.
   const canAccept = status === "sent" || status === "viewed" || status === "changes_requested";
   const canReject = canAccept;
-  const canRevise = ["sent", "viewed", "changes_requested", "rejected", "expired"].includes(status);
+  const canRevise = !uploaded && ["sent", "viewed", "changes_requested", "rejected", "expired"].includes(status);
   // The client asked for a change: revising is what the RM came here to do.
   const askedForChange = status === "changes_requested";
 

@@ -37,6 +37,7 @@ import { goalEffect } from "@/lib/proposals/goal-effect";
 import { factsText, taxText } from "@/lib/proposals/tax-text";
 import { nfoText } from "@/lib/mf/nfo-core";
 import { AllocationBars } from "@/components/proposals/AllocationBars";
+import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
 
 const TYPE_LABEL: Record<string, string> = {
   comprehensive: "Comprehensive",
@@ -112,12 +113,14 @@ export default async function ProposalDetailPage({
   if (!data) notFound();
   const { p, inv, versions, suggestedNote, ruleProfile, snap } = data;
   const products = (p.products ?? []) as any[];
+  // A proposal made outside the CRM: the PDF is the whole of it.
+  const uploaded = uploadedPdfOf(p);
   // Today's mix vs after this proposal — while it is still a proposal (once
   // acted on, "today" already includes it).
-  const alloc = ["accepted", "partially_approved", "executed", "rejected", "superseded"].includes(String(p.status))
+  const alloc = uploaded || ["accepted", "partially_approved", "executed", "rejected", "superseded"].includes(String(p.status))
     ? null
     : allocationAfter(snap?.holdings?.allocation, products, snap?.holdings?.schemes);
-  const goalLines = (snap?.goals ?? []).map((g) => ({ g, e: goalEffect(g, products) })).filter((x) => x.e);
+  const goalLines = (uploaded ? [] : snap?.goals ?? []).map((g) => ({ g, e: goalEffect(g, products) })).filter((x) => x.e);
   const accepted = Array.isArray(p.acceptedItems) ? new Set(p.acceptedItems as number[]) : null;
   const latest = versions[versions.length - 1];
   const firstName = String(p.recipientName ?? "").split(" ")[0] || "The client";
@@ -188,8 +191,24 @@ export default async function ProposalDetailPage({
         </div>
       )}
 
+      {uploaded && (
+        <div className="card-surface p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <h2 className="section-title">Proposal document</h2>
+            <p className="mt-1 text-sm break-all">{uploaded.name}</p>
+            <p className="text-xs text-muted-foreground">
+              Uploaded PDF · {Math.max(1, Math.round(uploaded.size / 1024)).toLocaleString("en-IN")} KB
+              {p.totalInvestment ? ` · Investment ${formatINR(Number(p.totalInvestment))}` : ""}
+            </p>
+          </div>
+          <a href={`/api/proposals/${p.id}/pdf`} target="_blank" rel="noreferrer" className="btn-secondary text-xs">
+            <FileSignature className="size-3.5" /> View PDF
+          </a>
+        </div>
+      )}
+
       {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {!uploaded && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="kpi-card">
           <div className="flex items-center justify-between">
             <span className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">
@@ -226,7 +245,7 @@ export default async function ProposalDetailPage({
           </div>
           <div className="text-xl font-bold mt-2 tabular-nums">{products.length}</div>
         </div>
-      </div>
+      </div>}
 
       {/* One card: who it goes to and how to reach them, the record (PDF,
           edit / revise), then the next step — send while it is a draft, record
@@ -266,7 +285,7 @@ export default async function ProposalDetailPage({
             >
               <Download className="size-3.5" /> Download PDF
             </DownloadButton>
-            <ProposalStatusActions id={p.id} status={p.status} version={p.version ?? 1} group="manage" />
+            <ProposalStatusActions id={p.id} status={p.status} version={p.version ?? 1} group="manage" uploaded={!!uploaded} />
           </div>
         </div>
         {/* Not once the client has answered or a newer version replaced it: the
@@ -335,7 +354,7 @@ export default async function ProposalDetailPage({
       />
 
       {/* Products */}
-      <div className="card-surface p-5">
+      {!uploaded && <div className="card-surface p-5">
         <h2 className="section-title mb-3">Products ({products.length})</h2>
         {products.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-6">No line items.</p>
@@ -384,7 +403,7 @@ export default async function ProposalDetailPage({
             ))}
           </ul>
         )}
-      </div>
+      </div>}
 
       {(alloc && alloc.beforeTotal > 0) || goalLines.length > 0 ? (
         <div className="card-surface p-5 space-y-4">

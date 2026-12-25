@@ -119,6 +119,9 @@ export const proposals = pgTable(
 
     /** Attachments — uploaded supporting docs (factsheets, brochures). */
     attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().default([]),
+    /** A proposal made outside the CRM (migration 0410): the stored PDF that is
+     *  sent instead of a rendered one. Server-written only. */
+    uploadedPdf: jsonb("uploaded_pdf").$type<{ key: string; name: string; size: number }>(),
 
     /** Suitability & Compliance */
     suitabilityNote: text("suitability_note"),

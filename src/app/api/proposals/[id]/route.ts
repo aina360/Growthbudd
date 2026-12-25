@@ -23,6 +23,7 @@ import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId
 import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
 import { proposalOwnerId } from "@/lib/proposals/public-link";
 import { loadViewableProposal } from "@/lib/proposals/access";
+import { deleteObject } from "@/lib/storage/s3";
 import { purgeProposal } from "@/lib/proposals/purge";
 
 /**
@@ -257,13 +258,14 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     requireCap(session.roles, "proposal.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
+    let files: string[] = [];
     const found = await withTenant(session.tenantId, async (tx) => {
       // Same rule as GET / PATCH: only a proposal the caller may see — their
       // own unless they see all, and its client / lead / family in scope.
       const before = await loadViewableProposal(tx, session, id);
       if (!before) return false;
       if (req.nextUrl.searchParams.get("mode") === "delete") {
-        await purgeProposal(tx, session, id, clientMeta);
+        files = await purgeProposal(tx, session, id, clientMeta);
         return true;
       }
       await tx
@@ -287,6 +289,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       return true;
     });
     if (!found) return NextResponse.json({ error: "not found" }, { status: 404 });
+    for (const key of files) await deleteObject(key).catch((e) => console.warn("[proposals] uploaded PDF not removed:", e?.message ?? e));
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     return handleApiError(err);

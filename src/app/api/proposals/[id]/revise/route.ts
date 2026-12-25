@@ -30,6 +30,7 @@ import { proposalRecipientScopeSql } from "@/lib/proposals/access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, shareTokens, tasks } from "@/db/schema";
+import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       if (old.status === "draft" || old.status === "ready") {
         throw Object.assign(new Error("This proposal hasn't been sent yet — edit it directly."), { status: 409 });
+      }
+      if (uploadedPdfOf(old)) {
+        throw Object.assign(new Error("This proposal is an uploaded PDF. Upload the changed PDF as a new proposal."), { status: 409 });
       }
       if (!REVISABLE.includes(old.status)) {
         throw Object.assign(

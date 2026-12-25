@@ -56,6 +56,8 @@ import { renderProposalPdf } from "@/lib/proposal/proposal-pdf";
 import { loadProposalPdfPeople, proposalBrand } from "@/lib/proposal/pdf-context";
 import { formatDate, formatINR } from "@/lib/utils";
 import { nfoClosed } from "@/lib/mf/nfo-core";
+import { uploadedPdfBytes } from "@/lib/proposals/uploaded-pdf";
+import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +94,11 @@ function actionUrl(publicUrl: string, action: "approve" | "modify"): string {
 
 /** What else the client is told: a revision's reason, and any scheme beyond their risk appetite. */
 type SendContext = { appetite: ProposalAppetite; revisedNote: string | null };
+
+/** An uploaded proposal keeps its own file name; a built one is named by its number. */
+function attachmentFileName(p: { proposalNumber: string | null; uploadedPdf?: unknown }, id: string): string {
+  return uploadedPdfOf(p)?.name ?? `Proposal-${String(p.proposalNumber ?? id).replace(/[^A-Za-z0-9_-]+/g, "_")}.pdf`;
+}
 
 function buildHtmlEmail(args: {
   tenant: any;
@@ -186,7 +193,7 @@ function buildHtmlEmail(args: {
       ${
         proposal.coverLetter
           ? `<p style="margin:0 0 12px;color:#334155;font-size:13px;line-height:1.6;white-space:pre-line">${proposal.coverLetter}</p>`
-          : `<p style="margin:0 0 12px;color:#334155;font-size:13px;line-height:1.6">Please find your proposal attached as a PDF, summarised below.</p>`
+          : `<p style="margin:0 0 12px;color:#334155;font-size:13px;line-height:1.6">Please find your proposal attached as a PDF${uploadedPdfOf(proposal) ? "" : ", summarised below"}.</p>`
       }
       <table style="width:100%;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;margin:12px 0">${totalInv}${corpus}</table>
       ${productLines}
@@ -422,7 +429,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             ok: true, channel, to: p.recipientEmail,
             subject: `${p.title} — ${tenant?.displayName ?? "Investment proposal"} (${p.proposalNumber})`,
             html: buildHtmlEmail({ tenant, proposal: p, publicUrl: link, ...ctx }),
-            attachment: `Proposal-${String(p.proposalNumber ?? id).replace(/[^A-Za-z0-9_-]+/g, "_")}.pdf`,
+            attachment: attachmentFileName(p, id),
           });
         }
         if (channel === "whatsapp") {
@@ -479,11 +486,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         // OWN mailbox (RM → firm SMTP/OAuth → Resend). The old path sent via
         // Resend directly from an unverified "no-reply@…" From, which bounced.
         let pdf: Buffer | null = null;
-        try {
-          const people = await loadProposalPdfPeople(tx, p);
-          pdf = await renderProposalPdf({ proposal: p as any, brand: proposalBrand(tenant), ...people });
-        } catch (e) {
-          console.warn("[proposal.send] PDF generation failed; sending without attachment:", (e as Error)?.message);
+        if (uploadedPdfOf(p)) {
+          // The file IS the proposal: without it nothing is sent.
+          try {
+            pdf = await uploadedPdfBytes(p);
+          } catch (e) {
+            console.warn("[proposal.send] uploaded PDF unreadable:", (e as Error)?.message);
+            return NextResponse.json({ error: "Couldn't read the uploaded PDF, so nothing was sent. Please try again." }, { status: 502 });
+          }
+        } else {
+          try {
+            const people = await loadProposalPdfPeople(tx, p);
+            pdf = await renderProposalPdf({ proposal: p as any, brand: proposalBrand(tenant), ...people });
+          } catch (e) {
+            console.warn("[proposal.send] PDF generation failed; sending without attachment:", (e as Error)?.message);
+          }
         }
         let sender: Awaited<ReturnType<typeof resolveEmailSender>>;
         try {
@@ -516,7 +533,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             fromNameOverride: sender.fromName || tenant?.displayName || tenant?.legalName || undefined,
             replyTo: sender.replyTo || undefined,
             attachments: pdf
-              ? [{ filename: `Proposal-${String(p.proposalNumber ?? id).replace(/[^A-Za-z0-9_-]+/g, "_")}.pdf`, content: pdf }]
+              ? [{ filename: attachmentFileName(p, id), content: pdf }]
               : undefined,
           });
           externalId = res.externalId;
