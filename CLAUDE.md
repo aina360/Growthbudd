@@ -2138,6 +2138,13 @@ A response to the feedback link (`/f/<token>`, website / email signature) is STO
 search and the client page's Service requests list leave it out (`notFeedbackSql`, `lib/service-requests/access.ts`); a by-id link still opens it. A new
 Service Requests reader must add the same condition. The detractor alert opens Client Feedback.
 
+## Feedback email after a call or visit — a per-firm switch (2026-12-25)
+
+Shah Financial Services. Firm switch `visitFeedbackEmail` (group Clients; on for ARN-173086 by migration 0413). `POST /api/activities` (web
+and app) then emails the client the `feedback_nps` template after a call or visit (`lib/activities/visit-feedback.ts`): not for a call
+nobody reached, a note, a message or a lead; one a day per client; through `dispatch()`, so an opt-out blocks it. Sent after the response
+and never fails the log. Editing an entry, imports, macros and cadences send nothing.
+
 ## Service request form — email never opens a ticket
 
 A client asks for a service through the firm's **service request form**

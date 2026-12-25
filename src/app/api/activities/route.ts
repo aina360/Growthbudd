@@ -12,13 +12,15 @@ import { handleApiError } from "@/lib/api/error-handler";
  * own-logged for everyone else, mirroring the other activity surfaces.
  */
 
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
-import { requireSession } from "@/lib/auth/session";
+import { requireSession, type SessionUser } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { asksForFeedback, CONTACT_FAILED, sendVisitFeedbackEmail, VISIT_FEEDBACK_FLAG } from "@/lib/activities/visit-feedback";
 import { can } from "@/lib/auth/rbac";
 import { mobileActivityScope, mobileFirmAccess } from "@/lib/mobile/access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -37,9 +39,6 @@ import { loadViewableLead } from "@/lib/leads/access";
 import { CALL_PURPOSE_KEYS, CALL_RESULT_KEYS } from "@/lib/activities/call-fields";
 
 export const dynamic = "force-dynamic";
-
-/** Outcomes that mean nobody was reached. */
-const CONTACT_FAILED = new Set(["no_answer", "busy", "failed", "left_voicemail", "no_show"]);
 
 const Body = z.object({
   subjectType: z.enum(ACTIVITY_SUBJECT_TYPES),
@@ -64,6 +63,22 @@ const Body = z.object({
   /** The call's owner when someone other than the person logging it — an active team member. */
   ownerUserId: z.string().uuid().optional(),
 });
+
+/** Firms with the switch email the client the feedback form, once the response has gone. */
+async function feedbackEmailAfter(session: SessionUser, investorId: string, activityId: string) {
+  try {
+    const license = await loadTenantLicense(session.tenantId, session.roles);
+    if (license.featureFlags?.[VISIT_FEEDBACK_FLAG] !== true) return;
+    const send = () => sendVisitFeedbackEmail({ tenantId: session.tenantId, investorId, activityId, userId: session.userId });
+    try {
+      after(send);
+    } catch {
+      await send(); // no request to wait behind (a direct call)
+    }
+  } catch (e) {
+    console.warn("[activities] feedback email not sent:", (e as Error)?.message);
+  }
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -264,6 +279,7 @@ export async function POST(req: NextRequest) {
     if ("badOwner" in result) return NextResponse.json({ error: "Pick an active team member as the call owner." }, { status: 400 });
     if (result.notFound) return NextResponse.json({ error: "subject not found" }, { status: 404 });
     if ("forbidden" in result) return NextResponse.json({ error: "forbidden: client or lead not assigned to you" }, { status: 403 });
+    if (asksForFeedback(b)) await feedbackEmailAfter(session, b.subjectId, result.id);
     return NextResponse.json({ id: result.id }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
