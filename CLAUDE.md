@@ -2540,7 +2540,7 @@ head, the name and notes — nothing else (the firm's request, 2026-10-02).
 - **A member may have their own review frequency** (2026-12-25, the owner's
   choice: this client only, not the family). The client's edit form and the
   Review cadence card accept it; a value that differs from the family's is
-  marked `investors.own_review_family_id` (migration 0408) = the family it
+  marked `investors.own_review_family_id` (migration 0409) = the family it
   overrides, so it stops applying if they move, and choosing the family's value
   follows the family again. Every copy of the family's cadence or next review
   must skip such a member (`shared-details`, `member-details`; a family merge
