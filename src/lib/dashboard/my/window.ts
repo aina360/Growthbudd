@@ -38,6 +38,7 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
+import { collaboratorSql } from "@/lib/tasks/collaborators-sql";
 
 /**
  * Client filters — narrow the CLIENT spine, and with it every client fact on
@@ -84,6 +85,12 @@ export type MyWindow = {
    * then shows exactly the rows the count was taken over.
    */
   staff: string[];
+  /**
+   * The viewer's own desk at a firm that counts tasks shared with them as a
+   * collaborator too (flag collaboratorTasksOnDashboard). Never set for a
+   * branch book or for a team member's desk opened by someone else.
+   */
+  sharedTasks?: boolean;
   /** "My" / "Branch" for tile labels ("My AUM", "Branch AUM"); null when a
    *  director is looking at someone else's book and neither word is true. */
   possessive: string | null;
@@ -102,6 +109,9 @@ export type MyWindow = {
   /** Today, local. Action-centre queries are "today", never "the period". */
   today: string;
 };
+
+/** Firm switch: the viewer's own desk counts collaborator tasks (Shah Financial). */
+export const SHARED_DASHBOARD_TASKS_FLAG = "collaboratorTasksOnDashboard";
 
 /** Number, or 0. Postgres hands back numerics as strings. */
 export const num = (v: unknown): number => {
@@ -272,6 +282,26 @@ export function staffMatch(column: string, w: MyWindow, alias?: string): SQL {
   if (w.staff.length === 0) return sql`FALSE`;
   if (w.staff.length === 1) return sql`${c} = ${w.staff[0]}::uuid`;
   return sql`${c} IN (${sql.join(w.staff.map((id) => sql`${id}::uuid`), sql`, `)})`;
+}
+
+/**
+ * A task that counts for the book: assigned to one of its people — and, on a
+ * desk with `sharedTasks`, shared with that person as a collaborator. `alias`
+ * names the tasks table. Every task figure on the personal desk uses this.
+ */
+export function taskStaffMatch(w: MyWindow, alias = "tasks"): SQL {
+  const assigned = staffMatch("assignee_id", w, alias);
+  if (!w.sharedTasks || w.scope.kind !== "rm") return assigned;
+  return sql`(${assigned} OR ${collaboratorSql(w.scope.userId, alias)})`;
+}
+
+/**
+ * The Tasks list showing what those figures count. The `assignee=` filter leaves
+ * collaborators out, so a desk with `sharedTasks` opens "Assigned to me".
+ */
+export function myTasksHref(w: MyWindow, extra = ""): string {
+  const who = w.sharedTasks ? "view=assigned_to_me" : `assignee=${staffParam(w)}`;
+  return `/dashboard/tasks?${who}${extra ? `&${extra}` : ""}`;
 }
 
 /**

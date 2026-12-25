@@ -41,7 +41,7 @@ import type { Tx } from "@/db/client";
  *  field goes through num() / numOrNull() before it is used. */
 type Row = Record<string, unknown>;
 import { pluralDays } from "@/lib/format";
-import {
+import { taskStaffMatch, myTasksHref,
   asInList, clientIds, clientsHref, clientsWhere, FINANCIAL_TASK_TYPES, LEAD_CLOSED_STAGES, leadsHref,
   leadsMatch, MEETING_UPCOMING, num, PROPOSAL_LIVE, SR_OPEN_ON_US, staffMatch, staffParam, TASK_DEAD,
   type MyWindow,
@@ -224,7 +224,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
            COUNT(*) FILTER (WHERE type IS NULL
                               OR type NOT IN (${FINANCIAL_IN}))::int  AS non_financial
       FROM tasks
-     WHERE ${staffMatch("assignee_id", w)}
+     WHERE ${taskStaffMatch(w)}
        AND deleted_at IS NULL
        AND status NOT IN (${DEAD_TASK})
        AND due_at < ${TASK_TODAY_START}
@@ -233,7 +233,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
     SELECT t.id, t.title, t.due_at, t.priority, i.name AS client
       FROM tasks t
       LEFT JOIN investors i ON i.id = ${taskInvestor("t")}
-     WHERE ${staffMatch("assignee_id", w, "t")}
+     WHERE ${taskStaffMatch(w, "t")}
        AND t.deleted_at IS NULL
        AND t.status NOT IN (${DEAD_TASK})
        AND t.due_at < ${TASK_TODAY_START}
@@ -416,7 +416,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
         ? `${num(tasksRow?.financial)} financial · ${num(tasksRow?.non_financial)} other`
         : "Nothing past its due date",
       severity: num(tasksRow?.n) > 0 ? "critical" : "normal",
-      href: `/dashboard/tasks?assignee=${staffParam(w)}&due=overdue`,
+      href: myTasksHref(w, "due=overdue"),
       names: taskNames.map((t) => ({
         id: String(t.id),
         name: String(t.title ?? "—"),

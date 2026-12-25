@@ -17,7 +17,7 @@ import type { Tx } from "@/db/client";
 /** A raw SQL result row. Postgres hands numerics back as strings, so every
  *  field goes through num() / numOrNull() before it is used. */
 type Row = Record<string, unknown>;
-import {
+import { taskStaffMatch,
   asInList, clientIds, clientsWhereOn, FINANCIAL_TASK_TYPES, LEAD_CLOSED_STAGES,
   LEAD_DEAD_STAGES, leadsMatch, num, numOrNull, PROPOSAL_LOST, PROPOSAL_WON,
   REDEMPTION_TYPES, SR_OPEN_ON_US, SR_WAITING_CLIENT, staffMatch, TASK_DEAD, type MyWindow,
@@ -683,7 +683,7 @@ export async function loadMyTasks(tx: Tx, w: MyWindow): Promise<MyTasks> {
       FROM (
         SELECT status, due_at, (type IN (${FIN})) AS fin
           FROM tasks
-         WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+         WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
            AND created_at >= ${w.from}::date AND created_at < (${w.to}::date + 1)
       ) s
      GROUP BY fin
@@ -693,7 +693,7 @@ export async function loadMyTasks(tx: Tx, w: MyWindow): Promise<MyTasks> {
     SELECT t.id, t.title, t.type, t.due_at, t.priority, t.status, i.name AS client, au.name AS assignee
       FROM tasks t LEFT JOIN investors i ON i.id = ${taskInvestor("t")}
       LEFT JOIN users au ON au.id = t.assignee_id
-     WHERE ${staffMatch("assignee_id", w, "t")} AND t.deleted_at IS NULL
+     WHERE ${taskStaffMatch(w, "t")} AND t.deleted_at IS NULL
        AND t.status NOT IN (${DEAD})
        AND t.due_at >= ${w.today}::date AND t.due_at < (${w.today}::date + 1)
      ORDER BY t.due_at ASC LIMIT 10
@@ -704,7 +704,7 @@ export async function loadMyTasks(tx: Tx, w: MyWindow): Promise<MyTasks> {
            EXTRACT(EPOCH FROM (now() - t.due_at))::bigint / 86400 AS days_over
       FROM tasks t LEFT JOIN investors i ON i.id = ${taskInvestor("t")}
       LEFT JOIN users au ON au.id = t.assignee_id
-     WHERE ${staffMatch("assignee_id", w, "t")} AND t.deleted_at IS NULL
+     WHERE ${taskStaffMatch(w, "t")} AND t.deleted_at IS NULL
        AND t.status NOT IN (${DEAD}) AND t.due_at < ${TASK_TODAY_START}
      ORDER BY t.due_at ASC LIMIT 10
   `)).rows as Array<Record<string, unknown>>;
@@ -717,7 +717,7 @@ export async function loadMyTasks(tx: Tx, w: MyWindow): Promise<MyTasks> {
            COUNT(*) FILTER (WHERE status = 'completed'
                               AND completed_at >= ${`${w.today.slice(0, 8)}01`}::date)::int      AS done_mtd
       FROM tasks
-     WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+     WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
      GROUP BY 1
   `)).rows as Array<Record<string, unknown>>;
 
@@ -730,7 +730,7 @@ export async function loadMyTasks(tx: Tx, w: MyWindow): Promise<MyTasks> {
            (t.due_at::date < ${w.today}::date) AS overdue,
            EXTRACT(EPOCH FROM (now() - t.created_at))::bigint / 86400 AS age_days
       FROM tasks t LEFT JOIN investors i ON i.id = ${taskInvestor("t")}
-     WHERE ${staffMatch("assignee_id", w, "t")} AND t.deleted_at IS NULL AND t.status NOT IN (${DEAD})
+     WHERE ${taskStaffMatch(w, "t")} AND t.deleted_at IS NULL AND t.status NOT IN (${DEAD})
      ORDER BY t.due_at ASC NULLS LAST, t.created_at ASC
      LIMIT 15
   `)).rows as Array<Record<string, unknown>>;

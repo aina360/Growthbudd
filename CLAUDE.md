@@ -1381,7 +1381,9 @@ New task and the task page have **Collaborators** beside "Assigned to": teammate
 - **Not theirs to decide**: deleting the task and changing who is on it stay with the assignee, the creator and
   `task.edit.all`.
 - **Counted once**: dashboards, reports, scorecards, escalation, QA sampling and the list's Assignee filter still follow
-  the assignee alone. The mobile app has no collaborator picker yet.
+  the assignee alone — except, at a firm with `collaboratorTasksOnDashboard` (Shah Financial, ARN-173086, migration 0416),
+  the viewer's OWN Relationship Manager Dashboard, which counts tasks shared with them too (`taskStaffMatch` / `myTasksHref`,
+  `lib/dashboard/my/window.ts`; a new task figure on that desk uses them, never `staffMatch("assignee_id", …)`). The mobile app has no collaborator picker yet.
 
 ---
 

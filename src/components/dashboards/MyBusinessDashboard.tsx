@@ -39,6 +39,8 @@ import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { myTasksHref, SHARED_DASHBOARD_TASKS_FLAG } from "@/lib/dashboard/my/window";
 import { can } from "@/lib/auth/rbac";
 import { CardSkeleton } from "./DashboardSkeletons";
 import { DashboardHeaderBar } from "./DashboardHeaderBar";
@@ -157,9 +159,13 @@ export async function MyBusinessDashboard({
   });
   const filter = parseClientFilter(sp, bare.w.fyStart);
   const scope: BookScope = { kind: "rm", userId: whoId, filter };
-  const { w, periodLabel, comparisonLabel } = filter
+  const book = filter
     ? buildBookWindow({ scope, staff: [whoId], possessive, period, customStart, customFrom, customTo, now })
     : bare;
+  const { periodLabel, comparisonLabel } = book;
+  // On your own desk, a firm may count the tasks you collaborate on as well.
+  const sharedTasks = !viewing && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[SHARED_DASHBOARD_TASKS_FLAG] === true;
+  const w = sharedTasks ? { ...book.w, sharedTasks } : book.w;
 
   // Four transactions at a time for this render — see lib/dashboard/run-limit.ts.
   const limit = runLimit(4);
@@ -373,7 +379,7 @@ export async function MyBusinessDashboard({
 
         {/* Row 12 · §24 tasks + §25 queries */}
         <Suspense fallback={<Loading order="tasks" />}>
-          <TasksBand run={run} w={w} periodLabel={periodLabel} staffIds={staffIds} canComplete={perms.complete} />
+          <TasksBand run={run} w={w} periodLabel={periodLabel} canComplete={perms.complete} />
         </Suspense>
 
         {/* Row 13 · §23 insurance + §26 risk; Row 14 · §27 data */}
@@ -573,9 +579,9 @@ async function FlowBand({
 }
 
 async function TasksBand({
-  run, w, periodLabel, staffIds, canComplete,
+  run, w, periodLabel, canComplete,
 }: {
-  run: Run; w: MyWindow; periodLabel: string; staffIds: string; canComplete: boolean;
+  run: Run; w: MyWindow; periodLabel: string; canComplete: boolean;
 }) {
   const [tasks, queries] = await run(async (tx) => [
     await loadMyTasks(tx, w),
@@ -584,7 +590,7 @@ async function TasksBand({
   return (
     <>
       <Cell order="tasks" wide={false} id="tasks">
-        <DeskTasks data={tasks} periodLabel={periodLabel} staffIds={staffIds} canComplete={canComplete} />
+        <DeskTasks data={tasks} periodLabel={periodLabel} allHref={myTasksHref(w)} canComplete={canComplete} />
       </Cell>
       <Cell order="tasks" wide={false}>
         <MyQueryPanel data={queries} periodLabel={periodLabel} />

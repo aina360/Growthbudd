@@ -55,15 +55,15 @@ function Side({ title, hint, backlog, cohort }: {
   );
 }
 
-export function DeskTasks({ data, periodLabel, staffIds, canComplete }: {
-  data: MyTasks; periodLabel: string; staffIds: string; canComplete: boolean;
+export function DeskTasks({ data, periodLabel, allHref, canComplete }: {
+  data: MyTasks; periodLabel: string; allHref: string; canComplete: boolean;
 }) {
   return (
     <Section
       title="My tasks"
       subtitle="Financial and non-financial work — today's backlog, and how much of this period's work closed."
       icon={<ClipboardList className="size-4" />}
-      action={<SectionLink href={`/dashboard/tasks?assignee=${staffIds}`}>All my tasks</SectionLink>}
+      action={<SectionLink href={allHref}>All my tasks</SectionLink>}
       note={`"Assigned" and completion cover tasks raised in ${periodLabel}; due today, pending, overdue and completed MTD are today's backlog, whenever raised. Financial tasks are the ones where money moves.`}
     >
       <div className="grid gap-3 sm:grid-cols-2">

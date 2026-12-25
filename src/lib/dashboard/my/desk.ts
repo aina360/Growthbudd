@@ -36,7 +36,7 @@ import { isDateOnly, momentLabel } from "@/lib/tasks/due-label";
 import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { findAtRiskSips, type AtRiskSip } from "@/lib/finance/sip-defense";
-import {
+import { taskStaffMatch, myTasksHref,
   asInList, bookPerson, clientIds, clientsHref, clientsWhere, clientsWhereOn, clientRecordsWhereOn, FINANCIAL_TASK_TYPES,
   onboardedDateSql,
   GROSS_TYPES, LEAD_CLOSED_STAGES, leadsHref, leadsMatch, MEETING_UPCOMING, num, PROPOSAL_LIVE,
@@ -146,7 +146,7 @@ export async function loadMyDay(
     SELECT COUNT(*)::int AS n,
            COUNT(*) FILTER (WHERE type IN (${FIN}))::int AS fin
       FROM tasks
-     WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL AND status NOT IN (${DEAD_TASK})
+     WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL AND status NOT IN (${DEAD_TASK})
        AND due_at::date = ${day}::date
   `)).rows[0] as Row | undefined;
 
@@ -258,7 +258,7 @@ export async function loadMyDay(
       ],
       detail: null,
       severity: "normal",
-      href: `/dashboard/tasks?assignee=${me}`,
+      href: myTasksHref(w),
     },
     {
       key: "queries", label: "Service requests pending",
@@ -352,11 +352,11 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
           AND upper(COALESCE(client_category,'')) IN ('A','B')
           AND next_review_at::date < (${w.today}::date - ${t.reviewSevereOverdueDays}::int)) AS rev_severe,
 
-      (SELECT COUNT(*)::int FROM tasks WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+      (SELECT COUNT(*)::int FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
           AND status NOT IN (${DEAD_TASK}) AND due_at::date < ${w.today}::date)            AS tsk_n,
-      (SELECT MIN(due_at)::date FROM tasks WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+      (SELECT MIN(due_at)::date FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
           AND status NOT IN (${DEAD_TASK}) AND due_at::date < ${w.today}::date)            AS tsk_min,
-      (SELECT COUNT(*)::int FROM tasks WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+      (SELECT COUNT(*)::int FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
           AND status NOT IN (${DEAD_TASK}) AND sla_due_at IS NOT NULL AND sla_due_at < now()) AS tsk_sla,
 
       (SELECT COUNT(*)::int FROM service_requests WHERE investor_id IN ${MINE} AND status IN (${OPEN_SR})
@@ -424,7 +424,7 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
     {
       key: "tasks", label: "Overdue tasks", count: num(r?.tsk_n),
       oldestDays: age(r?.tsk_min), value: null,
-      severity: num(r?.tsk_sla) > 0 ? "critical" : "attention", href: `/dashboard/tasks?assignee=${me}&due=overdue`,
+      severity: num(r?.tsk_sla) > 0 ? "critical" : "attention", href: myTasksHref(w, "due=overdue"),
       rule: "Due date passed, still open. Critical when past its SLA.",
     },
     {
@@ -593,7 +593,7 @@ export async function loadWorklist(
       FROM tasks tk
       LEFT JOIN investors i ON i.id = ${taskInvestor("tk")}
       LEFT JOIN leads lt    ON lt.id = ${taskLead("tk")}
-     WHERE ${staffMatch("assignee_id", w, "tk")} AND tk.deleted_at IS NULL AND tk.status NOT IN (${DEAD_TASK})
+     WHERE ${taskStaffMatch(w, "tk")} AND tk.deleted_at IS NULL AND tk.status NOT IN (${DEAD_TASK})
        AND tk.due_at IS NOT NULL AND tk.due_at::date <= ${day}::date
      ORDER BY tk.due_at ASC LIMIT ${PER}
   `)).rows as Row[];
@@ -834,7 +834,7 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
       UNION ALL
       SELECT 'task', tk.id::text, tk.due_at, true, tk.title, i.name, i.id::text, tk.remind_at
         FROM tasks tk LEFT JOIN investors i ON i.id = ${taskInvestor("tk")}
-       WHERE ${staffMatch("assignee_id", w, "tk")} AND tk.deleted_at IS NULL AND tk.status NOT IN (${DEAD_TASK})
+       WHERE ${taskStaffMatch(w, "tk")} AND tk.deleted_at IS NULL AND tk.status NOT IN (${DEAD_TASK})
          AND tk.due_at::date BETWEEN ${w.today}::date AND ${end}::date
       UNION ALL
       SELECT 'renewal', p.id::text, p.next_premium_due_date::timestamp, false,
@@ -1322,9 +1322,9 @@ export async function loadTodayProgress(tx: Tx, w: MyWindow): Promise<TodayProgr
       (SELECT COUNT(DISTINCT a.subject_id)::int FROM activities a
         WHERE ${staffMatch("owner_user_id", w, "a")} AND a.subject_type = 'investor'
           AND a.occurred_at >= ${T}::date AND a.occurred_at < (${T}::date + 1))              AS fu_done_clients,
-      (SELECT COUNT(*)::int FROM tasks WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+      (SELECT COUNT(*)::int FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
          AND due_at::date = ${T}::date AND status <> 'cancelled')                           AS t_due,
-      (SELECT COUNT(*)::int FROM tasks WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
+      (SELECT COUNT(*)::int FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
          AND status = 'completed' AND completed_at >= ${T}::date AND completed_at < (${T}::date + 1)) AS t_done,
       (SELECT COUNT(*)::int FROM service_requests WHERE investor_id IN ${MINE}
          AND (updated_at >= ${T}::date OR resolved_at >= ${T}::date))                       AS q_actioned,
