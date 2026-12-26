@@ -1,5 +1,5 @@
 /** Investment Options tasks, 2026-12-26: own sub-task, no automatic sub-tasks, Type of task, Task MIS. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { isStepOnly, mergeOwnSteps, newlyDone, openStepsOf, withStatus } from "@/lib/tasks/own-step";
@@ -13,6 +13,10 @@ import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { decodeAdvancedFilter, encodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { FEATURE_FLAGS } from "@/config/feature-flags";
 import { readFileSync } from "node:fs";
+import { onThreadByStep } from "@/lib/tasks/own-step-server";
+
+const firm = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
+vi.mock("@/lib/auth/license", () => ({ loadTenantLicense: async () => ({ featureFlags: firm.flags }) }));
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const HER = "22222222-2222-4222-8222-222222222222";
@@ -35,6 +39,17 @@ describe("a sub-task given to someone", () => {
     expect(merged.map((c) => [c.id, c.done])).toEqual([["a", true], ["b", false], ["c", true]]);
     expect(newlyDone(now, merged).map((c) => c.id)).toEqual(["a"]);
   });
+});
+
+it("lets the person with a sub-task into the comments, only where the firm has the switch", async () => {
+  const session = { tenantId: "t", userId: ME, roles: ["rm"] };
+  const mine = { checklist: [step("a", ME, { done: true, status: "completed" })] };
+  firm.flags = {};
+  expect(await onThreadByStep(session, mine)).toBe(false);
+  firm.flags = { subTaskOwnStep: true };
+  expect(await onThreadByStep(session, mine)).toBe(true);
+  expect(await onThreadByStep(session, { checklist: [step("b", HER)] })).toBe(false);
+  expect(await onThreadByStep(session, null)).toBe(false);
 });
 
 describe("no automatic sub-tasks", () => {

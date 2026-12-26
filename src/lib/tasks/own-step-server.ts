@@ -4,7 +4,17 @@ import { sql, type SQL } from "drizzle-orm";
 import { subTaskStatus, type TaskChecklistItem } from "@/db/schema";
 import { createNotification } from "@/lib/notifications/create";
 import { subTaskAssignedToSql } from "./scope";
-import { newlyDone } from "./own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { OWN_STEP_FLAG, newlyDone, stepsOf } from "./own-step";
+
+/**
+ * With the firm's flag, someone given a sub-task joins the task's comments:
+ * they can open the task, so they can ask about their part of it there.
+ */
+export async function onThreadByStep(session: { tenantId: string; userId: string; roles: string[] }, meta: unknown): Promise<boolean> {
+  if (!stepsOf(meta, session.userId).length) return false;
+  return (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[OWN_STEP_FLAG] === true;
+}
 
 /** A sub-task of the task is this person's and still to do. */
 export function openStepSql(metaCol: SQL, userId: string): SQL {

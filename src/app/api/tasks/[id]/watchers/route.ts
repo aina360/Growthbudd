@@ -16,6 +16,7 @@ import { can, requireAny } from "@/lib/auth/rbac";
 import { tasks, taskWatchers, users } from "@/db/schema";
 import { createNotification } from "@/lib/notifications/create";
 import { taskInScope } from "@/lib/tasks/scope";
+import { onThreadByStep } from "@/lib/tasks/own-step-server";
 import { worksOnTask } from "@/lib/tasks/collaborators";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ function ownsTask(t: { assigneeId: string | null; collaboratorIds: string[]; cre
 
 async function loadTask(tx: any, tenantId: string, id: string) {
   const [t] = await tx
-    .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds, title: tasks.title })
+    .select({ assigneeId: tasks.assigneeId, createdById: tasks.createdById, collaboratorIds: tasks.collaboratorIds, title: tasks.title, meta: tasks.meta })
     .from(tasks)
     .where(and(eq(tasks.id, id), eq(tasks.tenantId, tenantId)))
     .limit(1);
@@ -42,7 +43,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const out = await withTenant(session.tenantId, async (tx) => {
       const t = await loadTask(tx, session.tenantId, id);
       if (!t) return null;
-      if (!canViewAll && !ownsTask(t, session.userId)) return null;
+      if (!canViewAll && !ownsTask(t, session.userId) && !(await onThreadByStep(session, t.meta))) return null;
       if (!(await taskInScope(tx, session, id))) return null;
       const rows = await tx
         .select({ userId: taskWatchers.userId, name: users.name })
@@ -75,7 +76,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const outcome = await withTenant(session.tenantId, async (tx) => {
       const t = await loadTask(tx, session.tenantId, id);
       if (!t) return "not_found" as const;
-      if (!canViewAll && !ownsTask(t, session.userId)) return "forbidden" as const;
+      // Someone with only a sub-task may follow the task, not add others to it.
+      const mayFollow = target === session.userId && (await onThreadByStep(session, t.meta));
+      if (!canViewAll && !ownsTask(t, session.userId) && !mayFollow) return "forbidden" as const;
       if (!(await taskInScope(tx, session, id))) return "not_found" as const;
       // Target must be a real user in this tenant.
       const [u] = await tx.select({ id: users.id, name: users.name }).from(users).where(and(eq(users.id, target), eq(users.tenantId, session.tenantId))).limit(1);
