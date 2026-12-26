@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NewRoomBody, MAX_BYTES, cleanFileName, directKey, filesProblem, linkParts, mergeMessages, opensInTab, previewText, type ChatMessage, type ChatRoomRow } from "@/lib/chat/rules";
 import { can } from "@/lib/auth/rbac";
@@ -78,7 +78,9 @@ describe("team chat rules", () => {
   });
 
   it("checks that permission in every handler", () => {
-    const files = globSync("src/app/api/chat/**/route.ts");
+    const files = readdirSync("src/app/api/chat", { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith("route.ts"))
+      .map((f) => `src/app/api/chat/${f}`);
     expect(files.length).toBeGreaterThanOrEqual(8);
     for (const f of files) {
       const src = readFileSync(f, "utf8");
