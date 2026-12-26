@@ -160,6 +160,7 @@ function LinesSummary({
   const hasBank = has((l) => l.preferredBank);
   const hasFolio = has((l) => l.folio);
   const hasMode = has((l) => l.mode);
+  const hasPlatform = has((l) => l.platform);
   const hasOldNew = has((l) => l.oldDetails || l.newDetails);
   const hasNote = has((l) => l.note);
   const transactionMode = lines.some((l) => l.mode === "nse" || l.mode === "cams" || (l.mode === "physical" && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial"));
@@ -199,6 +200,7 @@ function LinesSummary({
               {hasBank && <th className="py-1 pr-3 text-left font-medium">Preferred bank</th>}
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
               {hasMode && <th className="py-1 pr-3 text-left font-medium">{transactionMode ? "Transaction Mode" : "Mode"}</th>}
+              {hasPlatform && <th className="py-1 pr-3 text-left font-medium">Platform</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">New details</th>}
               {hasNote && <th className="py-1 text-left font-medium">Note</th>}
@@ -229,6 +231,7 @@ function LinesSummary({
                 {hasBank && <td className="py-1.5 pr-3">{l.preferredBank ?? "—"}</td>}
                 {hasFolio && <td className="py-1.5 pr-3">{l.folio ?? "—"}</td>}
                 {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l.requestKey, l.mode) : "—"}</td>}
+                {hasPlatform && <td className="py-1.5 pr-3">{l.platform ?? "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.oldDetails ?? "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.newDetails ?? "—"}</td>}
                 {hasNote && <td className="max-w-56 py-1.5 text-muted-foreground">{l.note ?? ""}</td>}

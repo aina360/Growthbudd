@@ -172,6 +172,7 @@ export async function loadAdvancedFilterOptions(
 
   const out: FilterFieldOptions = {};
   for (const f of cat.fields) {
+    if (f.firmOnly && exclude.includes(f.key)) continue;
     if (f.type === "enum") {
       // The catalog's list first, then any other value the book holds.
       const list: FilterOption[] = (f.enumValues ?? []).map((v) => ({ value: v, label: optionLabel(v) }));

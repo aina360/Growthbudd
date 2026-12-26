@@ -3,7 +3,9 @@
 /**
  * BusinessEntriesTable — the business-entries list rendered through the generic
  * BulkTable so rows can be selected and bulk-acted (status / reassign RM /
- * delete). Column rendering mirrors the previous server-rendered table.
+ * delete). With showSchemes every transaction is its own row — its scheme, its
+ * amount, its RTA outcome — and the date, client and status sit once beside the
+ * entry's rows: a SIP stopped and a SIP started are never added up.
  */
 
 import Link from "next/link";
@@ -21,6 +23,9 @@ const STATUS_TONE: Record<string, string> = {
   cancelled: "bg-rose-50 text-rose-600",
 };
 
+/** Type, amount, scheme, source scheme; RTA outcome, its note and the day it counts on. */
+type EntryLine = { t: string; a: string; s?: string | null; f?: string | null; r?: string | null; n?: string | null };
+
 type Row = {
   id: string;
   clientName: string;
@@ -32,7 +37,9 @@ type Row = {
   totalAmount: string | number;
   rmName: string | null;
   lineCount: number;
-  lines?: { t: string; a: string; s?: string | null; f?: string | null }[] | null;
+  lines?: EntryLine[] | null;
+  /** The one line this table row shows (showSchemes). */
+  line?: EntryLine;
   /** Lines per RTA outcome (lib/business/rta-match.ts). */
   rta: Record<string, number> | null;
 };
@@ -56,6 +63,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       header: "Date",
       thClass: "text-left py-2 font-medium",
       tdClass: "py-2.5 text-xs tabular-nums whitespace-nowrap",
+      span: true,
       render: (r) => (
         <Link href={`/dashboard/business-entries/${r.id}`} className="no-underline hover:no-underline">
           {formatDate(new Date(r.businessDate))}
@@ -67,6 +75,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       header: "Client",
       thClass: "text-left py-2 font-medium",
       tdClass: "py-2.5 font-medium",
+      span: true,
       render: (r) => (
         <Link href={`/dashboard/business-entries/${r.id}`} className="flex items-center gap-2 hover:underline">
           <Avatar
@@ -78,28 +87,38 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
         </Link>
       ),
     },
-    { key: "product", header: "Product", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs text-muted-foreground", render: (r) => productLabels[r.productType] ?? r.productType },
-    showLines
+    { key: "product", span: true, header: "Product", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs text-muted-foreground", render: (r) => productLabels[r.productType] ?? r.productType },
+    showSchemes
+      ? {
+          key: "schemes", header: "Transaction", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 pr-3 text-xs",
+          render: (r) => (r.line ? (
+            <div className="max-w-sm">
+              <div className="font-medium">{TXN_LABEL[r.line.t] ?? r.line.t}</div>
+              {(r.line.s || r.line.f) && <div className="text-muted-foreground">{r.line.f ? `${r.line.f} → ${r.line.s ?? "—"}` : r.line.s}</div>}
+            </div>
+          ) : <span className="text-muted-foreground">—</span>),
+        }
+      : showLines
       ? {
           // Each line's type and amount, so "SIP ₹5,000 · Lumpsum ₹1,00,000" reads without opening the entry.
           key: "schemes", header: "Transactions", thClass: "text-left py-2 font-medium", tdClass: "py-2.5 text-xs",
           render: (r) => (r.lines?.length ? (
             <div className="space-y-0.5">
               {r.lines.map((l, i) => (
-                <div key={i} className={showSchemes ? "" : "whitespace-nowrap"}>
+                <div key={i} className="whitespace-nowrap">
                   <span className="text-muted-foreground">{TXN_LABEL[l.t] ?? l.t}</span>{" "}
                   <span className="tabular-nums">{formatINR(Number(l.a))}</span>
-                  {showSchemes && (l.s || l.f) && <div className="max-w-xs whitespace-normal">{l.f ? `${l.f} → ${l.s ?? "—"}` : l.s}</div>}
                 </div>
               ))}
             </div>
           ) : <span className="text-muted-foreground">—</span>),
         }
       : { key: "schemes", header: "Schemes", thClass: "text-right py-2 font-medium", tdClass: "py-2.5 text-right text-xs tabular-nums", render: (r) => r.lineCount },
-    { key: "amount", header: "Amount", thClass: "text-right py-2 font-medium", tdClass: "py-2.5 text-right tabular-nums font-medium", render: (r) => formatINR(Number(r.totalAmount)) },
-    ...(hideRm ? [] : [{ key: "rm", header: "RM", thClass: "text-left py-2 font-medium pl-8", tdClass: "py-2.5 text-xs text-muted-foreground pl-8", render: (r: Row) => r.rmName ?? "—" }]),
+    { key: "amount", header: "Amount", thClass: "text-right py-2 font-medium", tdClass: "py-2.5 text-right tabular-nums font-medium", render: (r) => formatINR(Number(r.line ? r.line.a : r.totalAmount)) },
+    ...(hideRm ? [] : [{ key: "rm", span: true, header: "RM", thClass: "text-left py-2 font-medium pl-8", tdClass: "py-2.5 text-xs text-muted-foreground pl-8", render: (r: Row) => r.rmName ?? "—" }]),
     {
       key: "status",
+      span: true,
       header: "Status",
       thClass: "text-left py-2 font-medium pr-4",
       tdClass: "py-2.5 pr-4",
@@ -112,10 +131,11 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       tdClass: "py-2.5 pr-4",
       // Only a counted entry is checked against the RTA; a draft has nothing to say yet.
       render: (r) => {
-        const s = r.status === "confirmed" || r.status === "emailed" ? entryRtaStatus(r.rta) : null;
+        const counted = r.status === "confirmed" || r.status === "emailed";
+        const s = counted ? (r.line ? r.line.r ?? null : entryRtaStatus(r.rta)) : null;
         if (!s) return <span className="text-xs text-muted-foreground">—</span>;
         return (
-          <span title={rtaCountsText(r.rta)}>
+          <span title={r.line ? r.line.n ?? undefined : rtaCountsText(r.rta)}>
             <Badge tone={RTA_STATUS_TONE[s]} raw>{RTA_STATUS_LABEL[s]}</Badge>
           </span>
         );
@@ -138,5 +158,15 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
     },
   ];
 
-  return <BulkTable rows={rows} columns={columns} endpoint="/api/business-entries/bulk" actions={actions} itemLabel="entry" rowHref={(e) => `/dashboard/business-entries/${e.id}`} />;
+  return (
+    <BulkTable
+      rows={rows}
+      columns={columns}
+      endpoint="/api/business-entries/bulk"
+      actions={actions}
+      itemLabel="entry"
+      rowHref={(e) => `/dashboard/business-entries/${e.id}`}
+      expandRow={showSchemes ? (e) => (e.lines?.length ? e.lines.map((line) => ({ ...e, line })) : [e]) : undefined}
+    />
+  );
 }

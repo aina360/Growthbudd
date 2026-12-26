@@ -138,6 +138,8 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const templates = useQuery({ queryKey: ["task-templates"], queryFn: () => api.get<{ templates: Template[] }>("/api/task-templates").then((r) => r?.templates ?? []), select: cleanTemplates, staleTime: 5 * 60_000 });
   const redemptionRoute = me?.license?.featureFlags?.redemptionOnlineOffline === true;
   /** The firm's `insuranceTasks` flag: the Insurance category. */
+  /** A request brings no sub-tasks (the firm's `manualSubTasks` flag). */
+  const manualSubTasks = me?.license?.featureFlags?.manualSubTasks === true;
   const insuranceTasks = me?.license?.featureFlags?.[INSURANCE_TASKS_FLAG] === true;
   /** The firm's `taskRequestTable` flag: requests are rows — several per task, any family member. */
   const tableOn = me?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
@@ -238,12 +240,12 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
 
   // Table mode: the sub-tasks follow the rows' requests — until someone edits the list or a template brings its own.
   useEffect(() => {
-    if (!tableMode || !(checklist.length === 0 || autoList)) return;
+    if (manualSubTasks || !tableMode || !(checklist.length === 0 || autoList)) return;
     const items = checklistForLines(pickedLines, { redemptionRoute });
     setChecklist(items.map((text) => ({ id: newId(), text })));
     setAutoList(items.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineSig, tableMode, redemptionRoute]);
+  }, [lineSig, tableMode, redemptionRoute, manualSubTasks]);
 
   const changeCategory = (c: TaskCategory) => {
     if (c === category) return;
@@ -264,7 +266,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     if (routed) setMode("");
     if (checklist.length === 0 || autoList) {
       const r = REQUEST_TYPE_BY_KEY[key];
-      if (r?.checklist.length && !routed) seedChecklist(r.checklist);
+      if (r?.checklist.length && !routed && !manualSubTasks) seedChecklist(r.checklist);
       else { setChecklist([]); setAutoList(false); }
     }
   };
@@ -272,7 +274,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   /** Mode; for a flagged firm's redemption it is the route, and its sub-tasks replace the auto list. */
   const changeMode = (m: string) => {
     setMode(m);
-    if (routeOn && (m === "online" || m === "offline") && (checklist.length === 0 || autoList)) seedChecklist(REDEMPTION_ROUTE_CHECKLISTS[m]);
+    if (!manualSubTasks && routeOn && (m === "online" || m === "offline") && (checklist.length === 0 || autoList)) seedChecklist(REDEMPTION_ROUTE_CHECKLISTS[m]);
   };
 
   // The last type and priority used (this phone, this account) — once, after

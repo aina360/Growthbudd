@@ -21,7 +21,7 @@ import { classifyAssetClass } from "@/lib/business/asset-class";
 import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
-import { PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investors/bank-choice";
+import { ENTRY_BANK_FLAG, PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investors/bank-choice";
 import { useBankChoices } from "@/components/investors/useBankChoices";
 import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
@@ -154,6 +154,7 @@ type InitialEntry = {
   productType: string;
   platform?: string | null;
   chequeNo?: string | null;
+  clientBank?: string | null;
   chequeDate?: string | null;
   businessDate: string;
   status: string;
@@ -205,6 +206,9 @@ export function BusinessEntryForm({
   const [reminderDateOn, setReminderDateOn] = useState(false);
   // Pick which of the client's banks a purchase, redemption or SIP uses (flag preferredBankChoice).
   const [bankOn, setBankOn] = useState(false);
+  // One bank for the entry, from the client's profile (flag businessEntryBank).
+  const [entryBankOn, setEntryBankOn] = useState(false);
+  const [clientBank, setClientBank] = useState(initial?.clientBank ?? "");
   // The client search shows PAN and CAN under each name (flag clientPickerIds);
   // the PAN only where the firm's licence shows PAN at all.
   const [pickerIds, setPickerIds] = useState<{ on: boolean; pan: boolean }>({ on: false, pan: false });
@@ -216,6 +220,7 @@ export function BusinessEntryForm({
         setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true || entryDates);
         setReminderDateOn(entryDates);
         setBankOn(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
+        setEntryBankOn(j?.license?.featureFlags?.[ENTRY_BANK_FLAG] === true);
         const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
         setPickerIds({ on: idsOn, pan: idsOn && isFieldAllowed(j?.license, "investor", "pan") });
       }).catch(() => {});
@@ -255,11 +260,18 @@ export function BusinessEntryForm({
   const platforms = platformOptions(dropdowns.platforms, initial?.platform);
   const productLabel = (pt: string) => products.find((o) => o.value === pt)?.label ?? pt;
   const multi = productTypes.length > 1;
-  const bankLists = useBankChoices(bankOn && investorId ? [investorId] : []);
+  const bankLists = useBankChoices((bankOn || entryBankOn) && investorId ? [investorId] : []);
+  const clientBanks = bankLists[investorId];
+  const onlyBank = !isEdit && clientBanks?.length === 1 ? clientBanks[0] : "";
+  // A client with one bank: it is that one, still changeable to "Not set".
+  useEffect(() => {
+    if (entryBankOn && onlyBank) setClientBank(onlyBank);
+  }, [entryBankOn, onlyBank, investorId]);
   const banks = (bankOn && bankLists[investorId]) || [];
 
   /** Another client has other banks: the rows forget the one picked. */
   function changeClient(id: string, name: string) {
+    if (id !== investorId) setClientBank("");
     if (id !== investorId) setLinesBy((m) => Object.fromEntries(Object.entries(m).map(([pt, ls]) => [pt, ls.map((l) => ({ ...l, preferredBank: "" }))])));
     setInvestorId(id);
     setClientName(name);
@@ -347,6 +359,7 @@ export function BusinessEntryForm({
         clientName: clientName.trim(),
         productType: first.pt, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
         ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
+        ...(entryBankOn ? { clientBank: clientBank || null } : {}),
         amcName: headerAmc(first.cleaned),
         // One product: the first row's folio stands for the entry. Several products: each row carries its own.
         folioNo: multi ? null : first.cleaned.find((l) => l.folioNo.trim())?.folioNo.trim() || null,
@@ -406,6 +419,17 @@ export function BusinessEntryForm({
             {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
           </SelectField>
         </div>
+        {entryBankOn && (
+          <div>
+            <Label>Bank</Label>
+            <SelectField value={clientBank} onChange={(e) => setClientBank(e.target.value)} disabled={!clientBank && !clientBanks?.length} className="w-full">
+              <option value="">
+                {!investorId ? "Pick the client first" : !clientBanks ? "Loading…" : clientBanks.length ? "Not set" : "No bank on the client's profile"}
+              </option>
+              {[...(clientBanks ?? []), ...(clientBank && !clientBanks?.includes(clientBank) ? [clientBank] : [])].map((b) => <option key={b} value={b}>{b}</option>)}
+            </SelectField>
+          </div>
+        )}
         {isPhysical && (
           <>
             <div>

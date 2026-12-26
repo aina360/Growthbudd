@@ -6,6 +6,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { REPORTS } from "@/lib/reports/catalog";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { loadTenantLicense } from "@/lib/auth/license";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +14,11 @@ export default async function ReportsPage() {
   const session = await requireSession();
   // Custom reports sit in the same hub for whoever may build them.
   const customEnabled = can(session.roles, "reports.manage", session.permissions);
+  const flags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
   const sections = REPORTS.map((g) => ({
     group: g.group,
     frequency: g.frequency,
-    items: g.items.map((i) => ({
+    items: g.items.filter((i) => !i.flag || flags[i.flag] === true).map((i) => ({
       key: i.key,
       label: i.label,
       iconName: i.icon,

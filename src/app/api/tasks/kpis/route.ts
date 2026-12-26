@@ -15,6 +15,9 @@ import { can, requireAny } from "@/lib/auth/rbac";
 import { tasks, users } from "@/db/schema";
 import { taskKpiSelect, taskKpiSelectUnfinished, normalizeTaskKpis } from "@/lib/tasks/kpis";
 import { subTaskAssignedToSql, taskScopeSql } from "@/lib/tasks/scope";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileTaskScope } from "@/lib/mobile/access";
 import { taskSearchSql } from "@/lib/tasks/search";
@@ -49,7 +52,10 @@ export async function GET(req: NextRequest) {
         if (!canViewAll) conds.push(or(worksOnSql(session.userId), eq(tasks.createdById, session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
         // view.all reaches other people's tasks only when their client / lead is in scope.
         else conds.push(await taskScopeSql(tx, session, "tasks"));
-        if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
+        if (view === "to_me") {
+          const ownStep = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+          conds.push(or(worksOnSql(session.userId), stepToMeSql(ownStep, sql`${tasks.meta}`, sql`${tasks.status}`, session.userId))!);
+        }
         else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
         if (q) conds.push(await taskSearchSql(tx, session, q, sql`${users.name}`));
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));

@@ -22,6 +22,10 @@ import { loadViewableProposal } from "@/lib/proposals/access";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { MANUAL_SUB_TASKS_FLAG, withoutRequestSteps } from "@/lib/tasks/manual-sub-tasks";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { MAX_COLLABORATORS, cleanCollaborators } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
@@ -198,7 +202,10 @@ export async function GET(req: NextRequest) {
         // view.all reaches other people's tasks only when their client / lead
         // is in the viewer's scope (lib/tasks/scope.ts).
         else conds.push(await taskScopeSql(tx, session, "tasks"));
-        if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
+        if (view === "to_me") {
+          const ownStep = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+          conds.push(or(worksOnSql(session.userId), stepToMeSql(ownStep, sql`${tasks.meta}`, sql`${tasks.status}`, session.userId))!);
+        }
         else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
         // Kanban shows every status; the list defaults to open when no status
         // filter — UNLESS an approval filter is active (pending-approval tasks
@@ -294,6 +301,11 @@ export async function POST(req: NextRequest) {
     if (!parse.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
     const body = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
+    // A released phone app fills a request's sub-tasks in itself; this firm adds its own.
+    if (session.mobile && body.checklist?.length && body.request?.lines?.length
+      && (await loadTenantLicense(session.tenantId)).featureFlags?.[MANUAL_SUB_TASKS_FLAG] === true) {
+      body.checklist = withoutRequestSteps(body.checklist, body.request.lines);
+    }
 
     // Users without task.edit.all may give a task to themselves or to an active
     // teammate in their branch — on the web as in the mobile app (checked below).

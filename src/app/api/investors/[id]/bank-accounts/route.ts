@@ -16,7 +16,7 @@ import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { handleApiError } from "@/lib/api/error-handler";
 import { loadViewableInvestor } from "@/lib/investors/access";
-import { PREFERRED_BANK_FLAG, bankChoices } from "@/lib/investors/bank-choice";
+import { ENTRY_BANK_FLAG, PREFERRED_BANK_FLAG, bankChoices } from "@/lib/investors/bank-choice";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const { id } = await params;
     if (!UUID_RE.test(id)) return NOT_FOUND();
     const license = await loadTenantLicense(session.tenantId, session.roles);
-    if (license.featureFlags?.[PREFERRED_BANK_FLAG] !== true) return NOT_FOUND();
+    if (license.featureFlags?.[PREFERRED_BANK_FLAG] !== true && license.featureFlags?.[ENTRY_BANK_FLAG] !== true) return NOT_FOUND();
     const mayShow = isFieldAllowed(license, "investor", "bank_account_number_masked") || isFieldAllowed(license, "investor", "bank");
     const banks = await withTenant(
       session.tenantId,

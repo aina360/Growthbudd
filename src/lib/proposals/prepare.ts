@@ -7,7 +7,8 @@
  *     (Evaluate): its verdict, expense ratio and benchmark;
  *  2. on a family proposal, checks each named member belongs to the family
  *     and writes their name; everything below then reads THAT member's record;
- *  3. fills a "Stop SIP" line from the SIP itself (scheme, folio, amount);
+ *  3. fills a "Stop SIP" / "Change SIP" line from the SIP itself (scheme,
+ *     folio, amount, day);
  *  4. estimates the tax a switch / redemption would realise, FIFO over the
  *     client's own purchase lots at the NAV their valuation uses;
  *  5. checks the firm's proposal rules (Settings → Proposals): the cap on an
@@ -23,7 +24,7 @@ import type { Tx } from "@/db/client";
 import type { FirmVerdict, ProposalLineItem, SchemeFacts, TaxEstimate } from "@/db/schema/proposals";
 import { loadProposalSettings } from "./settings";
 import { returnCapErrors, type ProposalSettings } from "./settings-core";
-import { goesInto, isLeaving, isPortfolioChange, recommendationType } from "./items";
+import { aboutSip, goesInto, isLeaving, isPortfolioChange, itemSipRaised, recommendationType } from "./items";
 import { memberIdOf } from "./members-core";
 import { familyPeople } from "./members";
 import { loadFirmTxGroups } from "@/lib/tax/firm-gains";
@@ -90,7 +91,7 @@ export function proposalRuleErrors(settings: ProposalSettings, lines: Line[]): s
     const rt = recommendationType(it as ProposalLineItem);
     const n = `Line ${i + 1}`;
     if (settings.rejectNeedsReason && !String(it.verdictReason ?? "").trim()) {
-      if (it.firmVerdict === "reject" && !isPortfolioChange(rt)) {
+      if (it.firmVerdict === "reject" && (!isPortfolioChange(rt) || itemSipRaised(it))) {
         out.push(`${n}: the firm's review rated ${it.schemeName || "this scheme"} Reject. Give a reason to recommend it, or pick another scheme.`);
       }
       if (it.toFirmVerdict === "reject" && goesInto(rt)) {
@@ -102,8 +103,15 @@ export function proposalRuleErrors(settings: ProposalSettings, lines: Line[]): s
     }
     if (rt === "sip_stop") {
       if (!(Number(it.sipAmount) > 0)) out.push(`${n}: pick the SIP to stop, or enter its amount.`);
-      if (it.sipId && lines.findIndex((o) => o?.sipId === it.sipId) < i) out.push(`${n}: this SIP is already stopped on another line.`);
     }
+    if (rt === "sip_change") {
+      const was = Number(it.sipAmount) || 0, now = Number(it.newSipAmount) || 0;
+      const moves = !!it.sipDay && Number(it.sipDay) !== Number(it.sipDayNow);
+      if (!it.sipId) out.push(`${n}: pick the SIP to change from the client's running SIPs.`);
+      else if (!(now > 0)) out.push(`${n}: enter the new SIP amount.`);
+      else if (now === was && !moves) out.push(`${n}: the SIP stays as it is. Enter a new amount or a new day.`);
+    }
+    if (aboutSip(rt) && it.sipId && lines.findIndex((o) => o?.sipId === it.sipId) < i) out.push(`${n}: this SIP is already on another line.`);
     if (isLeaving(rt)) {
       if (!it.schemeCode) out.push(`${n}: pick the holding to ${rt === "switch" ? "switch out of" : "redeem"} from the client's schemes.`);
       if (!it.allUnits && !(Number(it.amount) > 0)) out.push(`${n}: enter the amount, or tick "All units".`);
@@ -130,23 +138,31 @@ async function stampMembers(tx: Tx, tenantId: string, familyId: string | null, l
   return { lines: out, errors };
 }
 
+/** The day of the month a SIP row says it runs on. */
+const sipDayOf = (v: string | null): number | undefined => {
+  const d = Number(String(v ?? "").trim() || NaN);
+  return Number.isInteger(d) && d >= 1 && d <= 31 ? d : undefined;
+};
+
 const RUNNING = new Set(["active", "pending", "paused"]);
 
-/** "Stop SIP" lines take the scheme, folio and amount from the SIP itself. */
+/** "Stop SIP" and "Change SIP" lines take the scheme, folio, amount and day from the SIP itself. */
 async function stampSips(tx: Tx, tenantId: string, investorId: string, lines: Line[], mine: (it: Line) => boolean): Promise<{ lines: Line[]; errors: string[] }> {
-  const stops = (it: Line) => mine(it) && it?.kind === "mf" && recommendationType(it as ProposalLineItem) === "sip_stop" && it.sipId;
-  if (!lines.some(stops)) return { lines, errors: [] };
+  const onSip = (it: Line) => mine(it) && it?.kind === "mf" && aboutSip(recommendationType(it as ProposalLineItem)) && it.sipId;
+  if (!lines.some(onSip)) return { lines, errors: [] };
   const rows = (await tx.execute(sql`
-    SELECT id, scheme_name AS "schemeName", folio_number AS "folioNumber", amc_name AS "amcName", amount, frequency, status
+    SELECT id, scheme_name AS "schemeName", folio_number AS "folioNumber", amc_name AS "amcName", amount, frequency, status,
+           sip_date AS "day"
       FROM sips WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid
-  `)).rows as Array<{ id: string; schemeName: string | null; folioNumber: string | null; amcName: string | null; amount: string; frequency: string; status: string }>;
+  `)).rows as Array<{ id: string; schemeName: string | null; folioNumber: string | null; amcName: string | null; amount: string; frequency: string; status: string; day: string | null }>;
   const by = new Map(rows.map((r) => [r.id, r]));
   const errors: string[] = [];
   const out = lines.map((it, i) => {
-    if (!stops(it)) return it;
+    if (!onSip(it)) return it;
+    const verb = recommendationType(it as ProposalLineItem) === "sip_stop" ? "stop" : "change";
     const s = by.get(String(it.sipId));
     if (!s) {
-      errors.push(`Line ${i + 1}: pick the SIP to stop from the client's running SIPs.`);
+      errors.push(`Line ${i + 1}: pick the SIP to ${verb} from the client's running SIPs.`);
       return it;
     }
     if (!RUNNING.has(s.status)) errors.push(`Line ${i + 1}: the SIP in ${s.schemeName ?? "this scheme"} is not running any more. Remove the line.`);
@@ -157,6 +173,7 @@ async function stampSips(tx: Tx, tenantId: string, investorId: string, lines: Li
       amcName: s.amcName || it.amcName,
       sipAmount: Number(s.amount) || it.sipAmount,
       sipFrequency: s.frequency,
+      sipDayNow: sipDayOf(s.day),
     };
   });
   return { lines: out, errors };

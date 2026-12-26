@@ -27,6 +27,8 @@ export type ReportItem = {
   icon: string;
   href?: string;
   desc?: string;
+  /** Shown only to a firm with this feature flag. */
+  flag?: string;
   /** Non-rendering search synonyms: incumbent names, RTA codes, plain terms. */
   aliases?: string[];
 };
@@ -100,6 +102,7 @@ export const REPORTS: ReportGroup[] = [
       { key: "rm_reviews", label: "RM-wise Reviews", icon: "Calendar", desc: "Review meetings held by each RM" },
       { key: "rm_pending", label: "RM-wise Pending Work", icon: "AlertTriangle", desc: "Open work sitting with each RM" },
       { key: "employee_tasks", label: "Employee-wise Tasks", icon: "Users", desc: "Task load and completion by teammate" },
+      { key: "task_mis", label: "Task MIS — Financial & Non-financial", icon: "ListChecks", href: "/dashboard/reports/task-mis", flag: "taskMis", desc: "Tasks received, completed, open and overdue by type, request and person", aliases: ["task report", "MIS", "financial", "non financial", "insurance", "overdue", "platform wise"] },
       { key: "branch_business", label: "Branch-wise Business", icon: "Briefcase", desc: "Business by branch", aliases: ["branch wise", "location wise"] },
       { key: "aum_status", label: "AUM Status (branch-wise)", icon: "BarChart3", href: "/dashboard/reports/metric/aum", desc: "AUM totals by branch", aliases: ["AUM", "AUM report", "AUM summary", "branch AUM", "assets under management"] },
       { key: "team_productivity", label: "Team Productivity", icon: "Users", desc: "Activity and output across the team" },

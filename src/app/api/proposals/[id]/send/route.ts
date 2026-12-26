@@ -49,7 +49,7 @@ import { proposals, tenants, communications, investors } from "@/db/schema";
 import { checkAlignment } from "@/lib/proposal/risk-alignment";
 import { loadProposalPeople } from "@/lib/proposals/members";
 import { peopleOnLines, riskRuleFor, snapshotFor } from "@/lib/proposals/members-core";
-import { buysNothing, itemHeadline, recommendationType } from "@/lib/proposals/items";
+import { buysNothing, itemHeadline } from "@/lib/proposals/items";
 import { riskSchemeName } from "@/lib/proposals/fit";
 import { loadProposalAppetite, type ProposalAppetite } from "@/lib/proposals/appetite";
 import { resolveEmailSender } from "@/lib/comms/sender";
@@ -338,7 +338,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // the old check even for a clearly-unsuitable recommendation.
       const mfLines = ((p.products ?? []) as any[])
         // A redemption or a stopped SIP buys nothing — there is no scheme risk to check.
-        .filter((it) => it?.kind === "mf" && !buysNothing(recommendationType(it)));
+        .filter((it) => it?.kind === "mf" && !buysNothing(it));
       // ── Risk profile gate: no mutual fund recommendation without the
       //    client's confirmed profile (signed, not provisional, < 12 months).
       // A MINOR needs none (2026-10-30): the guardian's profile is theirs and a

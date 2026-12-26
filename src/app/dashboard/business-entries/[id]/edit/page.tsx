@@ -61,6 +61,7 @@ export default async function EditBusinessEntryPage({ params }: { params: Promis
           notes: e.notes,
           platform: e.platform,
           chequeNo: e.chequeNo,
+          clientBank: e.clientBank,
           chequeDate: e.chequeDate ? String(e.chequeDate) : null,
         }}
         initialLines={data.lines}

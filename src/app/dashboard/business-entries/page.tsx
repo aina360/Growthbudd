@@ -100,8 +100,9 @@ export default async function BusinessEntriesPage({
         rmName: users.name,
         lineCount: sql<number>`(SELECT count(*)::int FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
         // Each line's type and amount, for the Schemes column (businessEntryPhysical).
-        lines: sql<{ t: string; a: string; s?: string | null; f?: string | null }[] | null>`(SELECT json_agg(json_build_object('t', COALESCE(NULLIF(l.type_label, ''), l.txn_type), 'a', l.amount, 's', l.scheme_name, 'f', l.from_scheme_name) ORDER BY l.sort_order)
-          FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
+        // On the per-transaction list an RTA filter shows only the lines that match it.
+        lines: sql<{ t: string; a: string; s?: string | null; f?: string | null; r?: string | null; n?: string | null }[] | null>`(SELECT json_agg(json_build_object('t', COALESCE(NULLIF(l.type_label, ''), l.txn_type), 'a', l.amount, 's', l.scheme_name, 'f', l.from_scheme_name, 'r', l.rta_status, 'n', l.rta_note) ORDER BY l.sort_order)
+          FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id}${detail && rtaFilter.length ? sql` AND l.rta_status IN (${sql.join(rtaFilter.map((v) => sql`${v}`), sql`, `)})` : sql``})`,
         rta: sql<Record<string, number> | null>`(SELECT json_object_agg(x.s, x.n) FROM (
           SELECT l.rta_status AS s, count(*)::int AS n FROM business_entry_lines l
            WHERE l.entry_id = ${businessEntries.id} GROUP BY l.rta_status) x)`,

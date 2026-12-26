@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 import { requireSession } from "@/lib/auth/session";
 import { can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { isClientVisible } from "@/lib/transactions/client-scope";
@@ -37,6 +38,7 @@ const PatchInput = z.object({
   productType: z.string().trim().min(1).max(80).optional(),
   platform: z.string().max(80).nullish(),
   chequeNo: z.string().trim().max(40).nullish(),
+  clientBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.enum(BUSINESS_ENTRY_STATUSES).optional(),
@@ -110,6 +112,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.productType !== undefined) set.productType = b.productType;
       if (b.platform !== undefined) set.platform = b.platform ?? null;
       if (b.chequeNo !== undefined) set.chequeNo = b.chequeNo || null;
+      if (b.clientBank !== undefined) set.clientBank = b.clientBank || null;
       if (b.chequeDate !== undefined) set.chequeDate = b.chequeDate || null;
       if (b.businessDate !== undefined) set.businessDate = b.businessDate;
       if (b.status !== undefined) set.status = b.status;

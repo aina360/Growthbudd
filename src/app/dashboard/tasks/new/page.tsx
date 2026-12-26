@@ -38,7 +38,9 @@ import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
-import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG } from "@/lib/tasks/request-table-rules";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
@@ -129,6 +131,10 @@ export default function NewTaskPage() {
   const [sipStartDate, setSipStartDate] = useState(false);
   /** The firm's `preferredBankChoice` flag: pick the bank on a purchase, redemption or SIP row. */
   const [bankChoice, setBankChoice] = useState(false);
+  /** The firm's `taskPlatform` flag: a Financial row picks its platform. */
+  const [platformOn, setPlatformOn] = useState(false);
+  /** The firm's `manualSubTasks` flag: a request brings no sub-tasks. */
+  const manualSubTasks = useFirmFlag(MANUAL_SUB_TASKS_FLAG);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
   const [ownList, setOwnList] = useState(false);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
@@ -160,6 +166,7 @@ export default function NewTaskPage() {
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
         setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
         setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
+        setPlatformOn(j?.license?.featureFlags?.[TASK_PLATFORM_FLAG] === true);
         setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
@@ -407,7 +414,7 @@ export default function NewTaskPage() {
       return { ...s, title };
     });
     if (checklist.length === 0 || autoChecklistKey) {
-      const items = checklistForLines(picked, { redemptionRoute });
+      const items = manualSubTasks ? [] : checklistForLines(picked, { redemptionRoute });
       setChecklist(items.map((text) => ({ id: crypto.randomUUID(), text, done: false })));
       setAutoChecklistKey(items.length ? "table" : null);
     }
@@ -434,7 +441,7 @@ export default function NewTaskPage() {
       ? tableLinesOf(
           lines,
           { clientId: form.relatedInvestorId, clientName: form.relatedInvestorName, members },
-          { sipStartDate, bankChoice, redemptionRoute },
+          { sipStartDate, bankChoice, redemptionRoute, platform: platformOn },
         )
       : null;
     if (table && "error" in table) {
@@ -709,6 +716,7 @@ export default function NewTaskPage() {
               more={moreServices}
               sipStartDate={sipStartDate}
               bankChoice={bankChoice}
+              platform={platformOn}
               ownList={ownList}
               transactionModes={transactionModes}
             />

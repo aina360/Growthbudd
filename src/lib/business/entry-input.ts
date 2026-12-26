@@ -62,6 +62,8 @@ export const EntryInput = z.object({
   productType: z.string().trim().min(1).max(80).default("mutual_fund"),
   platform: z.string().max(80).nullish(),
   chequeNo: z.string().trim().max(40).nullish(),
+  /** The client's bank (firm flag businessEntryBank). */
+  clientBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(BUSINESS_ENTRY_STATUSES).default("draft"),

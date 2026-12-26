@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { openLogActivity } from "@/lib/activities/contact-log";
 import { ICONS } from "./CustomizableNav";
+import { useFirmFlags } from "@/components/common/FirmFlags";
 import { ALL_REPORTS, reportHaystack } from "@/lib/reports/catalog";
 import { formatDate, formatMoney, humanise } from "@/lib/format";
 import { buttonClass } from "@/components/ui/button-class";
@@ -172,6 +173,7 @@ const MODULE_STORAGE_KEY = "aina_palette_module";
 type Section = { id: string; label: string; icon: LucideIcon; rows: Row[]; count?: number };
 
 export function CommandPalette({ navItems }: { navItems: PaletteNavItem[] }) {
+  const firmFlags = useFirmFlags();
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
@@ -401,7 +403,7 @@ export function CommandPalette({ navItems }: { navItems: PaletteNavItem[] }) {
     // debounce, results land on the keystroke.
     const reportRows: Row[] = cleanNeedle.length < 2
       ? []
-      : REPORT_INDEX.filter((r) => r.haystack.includes(cleanNeedle))
+      : REPORT_INDEX.filter((r) => (!r.flag || firmFlags[r.flag] === true) && r.haystack.includes(cleanNeedle))
           .slice(0, 6)
           .map((r): Row => ({
             key: `report:${r.key}`,

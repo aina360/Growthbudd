@@ -15,10 +15,16 @@
  *   - the same scheme, compared by name — the feed carries the registrar's
  *     product codes, not AMFI's (lib/proposals/execution.ts schemeMatches);
  *     for a switch or STP either the target or the source scheme;
- *   - the same folio, when both sides name one;
+ *   - the same folio, when both sides name one (looseFolios: a CAMS check digit,
+ *     "12345678/90", is not another folio, and "Fresh folio" is no folio);
  *   - a trade date from the day before the booking to SEARCH_DAYS after it;
  *   - and, where the line has an amount, an amount within a small tolerance:
  *     stamp duty (0.005%) and rounding on a purchase, exit load on a redemption.
+ *
+ * No registrar feed has a transaction for a stopped SIP. With stopEvidence a
+ * SIP stop is settled by what the registrar does say: its register shows the
+ * SIP ceased, or the instalments ended (the next one never came, though that
+ * fund house's SIP feed reaches past its date).
  *
  * A transaction settles at most one line, and a processed record beats a
  * rejected one: a failed payment retried the next day is still business.
@@ -72,6 +78,31 @@ export type MatchLine = {
   folioNo: string | null;
   /** 0 when the line was keyed in units. */
   amount: number;
+  frequency?: string | null;
+  /** YYYY-MM-DD — when a booked SIP's first instalment falls due. */
+  sipStart?: string | null;
+};
+
+/** A SIP the registrar's register shows as ended. */
+export type MatchCeased = {
+  sipId: string;
+  investorId: string;
+  schemeName: string | null;
+  folioNumber: string | null;
+  amount: number;
+  /** YYYY-MM-DD — the cease date, else the day the register told us. */
+  on: string;
+  /** "CAMS", "KFintech". */
+  who: string;
+};
+
+/** Everything known about stopped SIPs; absent = a stop waits for a feed record. */
+export type StopEvidence = {
+  ceased: MatchCeased[];
+  /** Processed SIP instalments of these clients, from two months before the first stop. */
+  debits: Array<MatchTxn & { amcName: string | null }>;
+  /** Fund house → the last day its SIP instalments reach in the imported ledger. */
+  reach: ReadonlyMap<string, string>;
 };
 
 export type MatchTxn = {
@@ -107,6 +138,9 @@ export type MatchSettings = {
   sipNotFoundDays: number;
   /** Transactions already settling OTHER lines — never used twice. */
   taken?: Iterable<string>;
+  /** Read folios as people type them (folioKeys) and explain what a SIP waits for. */
+  looseFolios?: boolean;
+  stopEvidence?: StopEvidence;
 };
 
 export type LineOutcome = {
@@ -130,7 +164,28 @@ const dayDistance = (a: string, b: string) =>
   Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 
 const normFolio = (f: string) => f.replace(/[^0-9a-z]/gi, "").toLowerCase();
-const foliosClash = (a: string | null, b: string | null) => !!a && !!b && normFolio(a) !== normFolio(b);
+
+/**
+ * The folios a typed value names: "123, 456" is two, "12345678/90" is itself and
+ * 12345678 (the registrar's check digit is not part of the number), and words
+ * ("Fresh folio", "New") name none.
+ */
+export function folioKeys(f: string | null | undefined): string[] {
+  const out = new Set<string>();
+  for (const part of (f ?? "").split(/[,;&\n]+/)) {
+    if ((part.match(/[0-9]/g)?.length ?? 0) < 4) continue;
+    out.add(normFolio(part));
+    const base = normFolio(part.split("/")[0]);
+    if (base.length >= 4) out.add(base);
+  }
+  return [...out];
+}
+
+function foliosClash(a: string | null, b: string | null, loose = false): boolean {
+  if (!loose) return !!a && !!b && normFolio(a) !== normFolio(b);
+  const x = folioKeys(a), y = folioKeys(b);
+  return x.length > 0 && y.length > 0 && !x.some((k) => y.includes(k));
+}
 
 const rupees = (n: number | null) =>
   n == null ? "—" : `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -178,15 +233,20 @@ function settleOne(line: MatchLine, txns: MatchTxn[], bounces: MatchBounce[], ta
   }
   if (!line.investorId) return waiting(line, s, "No client is linked to this entry, so it cannot be matched.");
 
+  if (line.txnType === "sip_stop" && s.stopEvidence) {
+    const stopped = settleStop(line, s.stopEvidence, taken, s);
+    if (stopped) return stopped;
+  }
+
   const from = addDays(line.businessDate, -1);
-  const to = addDays(line.businessDate, SEARCH_DAYS);
+  const to = latest(addDays(line.businessDate, SEARCH_DAYS), firstDebitBy(line, s));
   const switchLike = line.txnType === "switch" || line.txnType === "stp";
   const candidates = txns.filter((t) =>
     !taken.has(t.id)
     && t.investorId === line.investorId
     && types.includes(t.type)
     && t.orderDate >= from && t.orderDate <= to
-    && !foliosClash(line.folioNo, t.folioNumber)
+    && !foliosClash(line.folioNo, t.folioNumber, s.looseFolios)
     && (schemeMatches(line.schemeName, t.schemeName)
       || (switchLike && !!line.fromSchemeName && schemeMatches(line.fromSchemeName, t.schemeName))));
 
@@ -225,7 +285,7 @@ function settleOne(line: MatchLine, txns: MatchTxn[], bounces: MatchBounce[], ta
     const bounced = bounces.filter((b) =>
       b.investorId === line.investorId
       && b.rejectionDate >= from && b.rejectionDate <= to
-      && !foliosClash(line.folioNo, b.folioNumber)
+      && !foliosClash(line.folioNo, b.folioNumber, s.looseFolios)
       && schemeMatches(line.schemeName, b.schemeName)
       && amountAgrees(line.amount, b.amount, line.txnType));
     if (bounced.length) {
@@ -243,10 +303,75 @@ function settleOne(line: MatchLine, txns: MatchTxn[], bounces: MatchBounce[], ta
 /** Nothing yet. Missing only once the wait is over AND the ledger reaches past it. */
 function waiting(line: MatchLine, s: MatchSettings, note: string | null): LineOutcome {
   const wait = LONG_WAIT.has(line.txnType) ? s.sipNotFoundDays : s.notFoundDays;
-  const due = addDays(line.businessDate, wait);
+  const due = latest(addDays(line.businessDate, wait), firstDebitBy(line, s));
   const none = { lineId: line.id, rtaAmount: null, txnIds: [] as string[] };
   if (s.today > due && !!s.ledgerLast && s.ledgerLast >= due) {
-    return { ...none, status: "not_found", statusAt: due, note: note ?? `No RTA record ${wait} days after the business date.` };
+    return { ...none, status: "not_found", statusAt: due, note: note ?? `No RTA record ${Math.round(dayDistance(due, line.businessDate))} days after the business date.` };
   }
-  return { ...none, status: "pending", statusAt: null, note };
+  return { ...none, status: "pending", statusAt: null, note: note ?? waitingFor(line, s) };
+}
+
+const latest = (a: string, b: string | null) => (b && b > a ? b : a);
+
+/** A SIP that starts later than the usual wait is given until two weeks past its start. */
+function firstDebitBy(line: MatchLine, s: MatchSettings): string | null {
+  return s.looseFolios && line.txnType === "sip" && line.sipStart ? addDays(line.sipStart, 15) : null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayText = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+
+/** What a pending SIP line is waiting for, in the reader's words. */
+function waitingFor(line: MatchLine, s: MatchSettings): string | null {
+  if (!s.looseFolios) return null;
+  if (line.txnType === "sip") return line.sipStart && line.sipStart >= s.today ? `First instalment due ${dayText(line.sipStart)}.` : "Waiting for the first instalment.";
+  if (line.txnType === "sip_stop") return "Waiting for the registrar to show it stopped.";
+  return null;
+}
+
+/** The same day next month (31 Jan → 28 Feb). */
+function nextMonth(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/** How long before the entry a registrar may already have ended the SIP. */
+const CEASED_BEFORE_DAYS = 31;
+/** A stop takes up to a month to act: one more instalment after it is normal. */
+const STOP_ACTS_WITHIN_DAYS = 35;
+
+function settleStop(line: MatchLine, ev: StopEvidence, taken: Set<string>, s: MatchSettings): LineOutcome | null {
+  const out = { lineId: line.id, rtaAmount: null, txnIds: [] as string[] };
+  const same = (x: { investorId: string; schemeName: string | null; folioNumber: string | null; amount: number | null }) =>
+    x.investorId === line.investorId
+    && schemeMatches(line.schemeName, x.schemeName)
+    && !foliosClash(line.folioNo, x.folioNumber, true)
+    && amountAgrees(line.amount, x.amount, "sip");
+
+  // 1. The registrar's own register.
+  const from = addDays(line.businessDate, -CEASED_BEFORE_DAYS);
+  const to = addDays(line.businessDate, SEARCH_DAYS);
+  const ceased = ev.ceased
+    .filter((c) => !taken.has(`sip:${c.sipId}`) && c.on >= from && c.on <= to && same(c))
+    .sort((a, b) => dayDistance(a.on, line.businessDate) - dayDistance(b.on, line.businessDate))[0];
+  if (ceased) {
+    taken.add(`sip:${ceased.sipId}`);
+    return { ...out, status: "confirmed", statusAt: ceased.on, note: `${ceased.who} shows this SIP stopped.` };
+  }
+
+  // 2. The instalments themselves (monthly SIPs: when the next one falls is known).
+  if (line.frequency && line.frequency !== "monthly") return null;
+  const debits = ev.debits.filter((d) => same(d) && d.orderDate >= addDays(line.businessDate, -SEARCH_DAYS));
+  if (!debits.length) return null;
+  const last = debits.reduce((a, b) => (b.orderDate > a.orderDate ? b : a));
+  if (last.orderDate > addDays(line.businessDate, STOP_ACTS_WITHIN_DAYS)) {
+    return waiting(line, s, `Still being debited: ₹${Math.round(last.amount ?? 0).toLocaleString("en-IN")} on ${dayText(last.orderDate)}.`);
+  }
+  const due = addDays(nextMonth(last.orderDate), 5);
+  const reach = ev.reach.get(last.amcName ?? "");
+  if (due > line.businessDate && reach && reach >= due) {
+    return { ...out, status: "confirmed", statusAt: due, note: `No instalment since ${dayText(last.orderDate)}.` };
+  }
+  return null;
 }

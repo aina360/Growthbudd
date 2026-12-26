@@ -32,7 +32,7 @@ import { loadProposalPeople } from "@/lib/proposals/members";
 import { memberNameOf, peopleOnLines } from "@/lib/proposals/members-core";
 import { proposalAllocation } from "@/lib/proposals/allocation";
 import { goalEffect } from "@/lib/proposals/goal-effect";
-import { REPURCHASE_NOTE, SIP_STOP_NOTE, factsText, taxText } from "@/lib/proposals/tax-text";
+import { REPURCHASE_NOTE, SIP_CHANGE_NOTE, SIP_STOP_NOTE, factsText, taxText } from "@/lib/proposals/tax-text";
 import { nfoText } from "@/lib/mf/nfo-core";
 import { acceptOtpEmail } from "@/lib/proposals/accept-otp";
 import { maskEmail } from "@/lib/public-otp";
@@ -126,7 +126,7 @@ export default async function PublicProposalApprovalPage({
               kind: itemKindLabel(it),
               amount: itemAmountText(it),
               // A stopped SIP or a redemption buys nothing, so it has no risk level.
-              risk: buysNothing(recommendationType(it)) ? null : goesInto(recommendationType(it)) && itemRiskLabel(it) ? `New scheme: ${itemRiskLabel(it)}` : itemRiskLabel(it),
+              risk: buysNothing(it) ? null : goesInto(recommendationType(it)) && itemRiskLabel(it) ? `New scheme: ${itemRiskLabel(it)}` : itemRiskLabel(it),
               goal: (it?.goal as string | undefined) ?? null,
               amc: (it?.amcName ?? it?.insurer ?? it?.manager ?? it?.company ?? null) as string | null,
               beyond: beyond.has(i),
@@ -159,6 +159,7 @@ function extraLines(it: any): string[] {
   if (it?.kind !== "mf") return [];
   const rt = recommendationType(it);
   if (rt === "sip_stop") return [SIP_STOP_NOTE];
+  if (rt === "sip_change") return [SIP_CHANGE_NOTE];
   const leaving = isLeaving(rt);
   return [
     leaving ? taxText(it.taxEstimate) : factsText(it.schemeFacts),

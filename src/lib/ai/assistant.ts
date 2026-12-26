@@ -344,6 +344,7 @@ export async function nlToFilterAst(
   // operators each field allows — so it picks valid fields, ops and values
   // instead of guessing (which is what made "review due" return 0 rows).
   const fieldSummary = catalog.fields
+    .filter((f) => !f.firmOnly)
     .map((f) => {
       const ev = f.enumValues?.length ? `; values: ${f.enumValues.join(" | ")}` : "";
       const ops = f.ops?.length ? `; ops: ${f.ops.join(", ")}` : "";

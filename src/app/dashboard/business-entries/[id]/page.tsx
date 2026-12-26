@@ -15,6 +15,9 @@ import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { Badge } from "@/components/ui/Badge";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE } from "@/lib/business/rta-status";
 import { formatDate } from "@/lib/format";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
+import { kindTotals } from "@/lib/business/line-totals";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +57,13 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
   const { entry, lines } = data;
   // Only a counted entry is checked against the RTA (lib/business/rta-match.ts).
   const rtaChecked = entry.status === "confirmed" || entry.status === "emailed";
-  const breakup = (entry.assetBreakup ?? {}) as Record<string, number>;
+  // Kind by kind where the firm's list is per transaction: a stopped SIP is not
+  // business, so it is neither added to the total nor in the breakup.
+  const byKind = (await loadTenantLicense(session.tenantId)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  const totals = byKind ? kindTotals(lines.map((l) => ({ type: l.txnType, amount: l.amount }))) : [];
+  const breakup = byKind
+    ? lines.filter((l) => l.txnType !== "sip_stop").reduce<Record<string, number>>((m, l) => ({ ...m, [l.assetClass]: (m[l.assetClass] ?? 0) + Number(l.amount) }), {})
+    : ((entry.assetBreakup ?? {}) as Record<string, number>);
   const dateStr = new Date(entry.businessDate).toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" });
 
   return (
@@ -72,6 +81,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
             <span className="inline-flex items-center gap-1"><Calendar className="size-3.5" /> {dateStr}</span>
             {data.rmName && <span className="inline-flex items-center gap-1"><User className="size-3.5" /> {data.rmName}</span>}
             {entry.platform && <span>Platform: {entry.platform}</span>}
+            {entry.clientBank && <span>Bank: {entry.clientBank}</span>}
             {(entry.chequeNo || entry.chequeDate) && (
               <span>Cheque {entry.chequeNo ?? ""}{entry.chequeDate ? ` · ${formatDate(String(entry.chequeDate))}` : ""}</span>
             )}
@@ -88,11 +98,22 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
       </div>
 
       {/* Summary cards */}
-      <div className="grid sm:grid-cols-3 gap-3">
+      <div className={byKind ? "grid gap-3" : "grid sm:grid-cols-3 gap-3"}>
+        {byKind ? (
+          <div className="card-surface flex flex-wrap gap-x-10 gap-y-3 p-4">
+            {totals.map((t) => (
+              <div key={t.key}>
+                <div className="text-xs text-muted-foreground">{t.label}</div>
+                <div className="text-xl font-bold mt-1 tabular-nums">{formatINR(t.amount)}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className="card-surface p-4">
           <div className="text-xs text-muted-foreground">Total business</div>
           <div className="text-2xl font-bold mt-1 tabular-nums">{formatINR(Number(entry.totalAmount))}</div>
         </div>
+        )}
         <div className="card-surface p-4 sm:col-span-2">
           <div className="text-xs text-muted-foreground mb-2">Asset class breakup</div>
           <div className="flex flex-wrap gap-1.5">

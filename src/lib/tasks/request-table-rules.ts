@@ -6,6 +6,7 @@
 import { policyTypeLabel } from "@/lib/insurance/book";
 import { GENERAL_TYPES, LIFE_TYPES } from "@/lib/insurance/segment";
 import type { RequestLine } from "./request-lines";
+import { REQUEST_TYPE_BY_KEY } from "./request-types";
 
 /** The insurance requests that ask which insurance it is (2026-12-07). */
 const ASKS_INSURANCE_TYPE = new Set(["ins_quote", "ins_new_policy", "ins_policy_entry"]);
@@ -31,10 +32,16 @@ export const SIP_START_DATE_FLAG = "sipStartDate";
 export const SIP_ENTRY_DATES_FLAG = "sipEntryDates";
 export const asksStartDate = (requestKey: string) => requestKey === "sip_registration";
 
+/** The firm flag `taskPlatform`: a Financial row asks the platform it goes through, from the firm's
+ *  own Platform list; the Business entry it books takes it (Investment Options, 2026-12-26). */
+export const TASK_PLATFORM_FLAG = "taskPlatform";
+export const PLATFORM_MAX = 80;
+export const asksPlatform = (requestKey: string) => REQUEST_TYPE_BY_KEY[requestKey]?.category === "financial";
+
 /** A row as the web form stores it: request-lines' row, plus the insurance type
  *  (a policy type), a change's old and new details, and a SIP's start date
  *  (YYYY-MM-DD). */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string };
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string };
 
 /** The dropdown: the policy form's own types, Life then General. */
 export const INSURANCE_TYPE_GROUPS: Array<{ label: string; options: Array<[string, string]> }> = [

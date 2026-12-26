@@ -10,6 +10,7 @@
  */
 
 import type { TableLine } from "@/lib/tasks/request-table-rules";
+import { FREQUENCIES } from "@/lib/tasks/request-types";
 import type { HeldScheme } from "./snapshot";
 import { itemExitAmount, itemHeadline, itemName, recommendationType } from "./items";
 
@@ -27,6 +28,11 @@ const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (v: unknown): number | undefined => {
   const n = Number(v ?? 0);
   return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+/** The task table takes 1 to 28; a SIP running later in the month is left to pick. */
+const day = (v: unknown) => {
+  const d = Number(v);
+  return Number.isInteger(d) && d >= 1 && d <= 28 ? { sipDay: String(d) } : {};
 };
 const note = (...parts: Array<string | number | null | undefined | false>) => {
   const s = parts.filter(Boolean).join(" · ");
@@ -89,7 +95,7 @@ export function proposalTaskRows(
         const sip = num(it.monthlyAmount), lump = num(it.lumpsum);
         if (sip || !lump) {
           out.financial.push({
-            ...scheme, requestKey: "sip_registration", ...(sip ? { amount: sip } : {}), frequency: "monthly",
+            ...scheme, requestKey: "sip_registration", ...(sip ? { amount: sip } : {}), frequency: "monthly", ...day(it.sipDay),
             ...note(num(it.sipTermYears) && `${it.sipTermYears} years`, num(it.stepUpPct) && `Step-up ${it.stepUpPct}% a year`, goal),
           });
         }
@@ -98,12 +104,12 @@ export function proposalTaskRows(
         out.financial.push(buy(scheme, num(it.lumpsum), goal));
       } else if (rt === "swp") {
         out.financial.push({
-          ...scheme, requestKey: "swp", ...(num(it.monthlyWithdrawal) ? { amount: num(it.monthlyWithdrawal) } : {}), frequency: "monthly",
+          ...scheme, requestKey: "swp", ...(num(it.monthlyWithdrawal) ? { amount: num(it.monthlyWithdrawal) } : {}), frequency: "monthly", ...day(it.sipDay),
           ...note(num(it.swpPeriodMonths) && `${it.swpPeriodMonths} months`, goal),
         });
       } else if (rt === "stp") {
         out.financial.push({
-          ...into, ...from, requestKey: "stp", ...(num(it.monthlyTransfer) ? { amount: num(it.monthlyTransfer) } : {}), frequency: "monthly",
+          ...into, ...from, requestKey: "stp", ...(num(it.monthlyTransfer) ? { amount: num(it.monthlyTransfer) } : {}), frequency: "monthly", ...day(it.sipDay),
           ...note(num(it.numInstallments) && `${it.numInstallments} instalments`, goal),
         });
       } else if (rt === "switch") {
@@ -118,6 +124,13 @@ export function proposalTaskRows(
         );
       } else if (rt === "sip_stop") {
         out.financial.push({ ...scheme, requestKey: "sip_stop", ...(num(it.sipAmount) ? { amount: num(it.sipAmount) } : {}) });
+      } else if (rt === "sip_change") {
+        const was = num(it.sipAmount), now = num(it.newSipAmount) ?? was;
+        const moved = it.sipDay && Number(it.sipDay) !== Number(it.sipDayNow);
+        out.financial.push({
+          ...scheme, requestKey: "sip_modification", ...(now ? { amount: now } : {}), ...(FREQUENCIES.some(([k]) => k === (it.sipFrequency || "monthly")) ? { frequency: it.sipFrequency || "monthly" } : {}), ...day(it.sipDay ?? it.sipDayNow),
+          ...note(was && now !== was && `Now ${inr(was)}, change to ${inr(now!)}`, moved && `Move to day ${it.sipDay}${it.sipDayNow ? ` from day ${it.sipDayNow}` : ""}`),
+        });
       }
     } else if (it.kind === "pms" || it.kind === "aif") {
       out.financial.push({

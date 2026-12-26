@@ -48,7 +48,7 @@ export async function getSchemePerformance(code: string, schemeName?: string | n
  *  dropped first. Bounded in time: a slow NAV source never holds up a save
  *  for long; `previous` (what the database holds) fills what could not be
  *  fetched. Call it OUTSIDE a transaction — it goes to the network. */
-const LEAVING = new Set(["switch", "redeem", "redeem_repurchase", "sip_stop"]);
+const LEAVING = new Set(["switch", "redeem", "redeem_repurchase", "sip_stop", "sip_change"]);
 const INTO = new Set(["stp", "switch", "redeem_repurchase"]);
 
 export async function withSchemePerformance<T extends Record<string, any>>(

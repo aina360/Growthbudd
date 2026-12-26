@@ -30,7 +30,7 @@
 import { checkAlignment, type ClientProfile, type SchemeRisk } from "./risk-alignment";
 import { equityScheme } from "./asset-class";
 import type { ProposalSnapshot } from "../api";
-import { isPortfolioChange, itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
+import { isPortfolioChange, itemMonthly, itemName, itemOneTime, itemSipRaised, recommendationType } from "./items";
 
 export type LineFit =
   | { status: "fits"; message: string }
@@ -56,9 +56,9 @@ const PROFILE_LABEL: Record<string, string> = {
 /** Riskometer level vs the client's risk profile, for one line. */
 export function lineFit(item: any, profile: string | null | undefined): LineFit {
   if (item?.kind !== "mf") return { status: "unknown", message: "" };
-  // Money coming out, or a SIP that stops, carries no new risk.
+  // Money coming out, or a SIP that stops or shrinks, carries no new risk.
   const rt = recommendationType(item);
-  if (rt === "redeem" || rt === "sip_stop") return { status: "unknown", message: "" };
+  if (rt === "redeem" || rt === "sip_stop" || (rt === "sip_change" && !itemSipRaised(item))) return { status: "unknown", message: "" };
   if (!profile) return { status: "unknown", message: "No risk profile on file — capture one to check fit." };
   const dial = item.riskRating ? TO_DIAL[item.riskRating] : null;
   if (!dial) return { status: "unknown", message: "Set the scheme's riskometer level to check fit." };

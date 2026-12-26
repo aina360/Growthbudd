@@ -13,6 +13,7 @@
  * assistant pick it up automatically.
  */
 
+import { TASK_CATEGORIES, TASK_CATEGORY_NAME, taskCategorySql } from "@/lib/tasks/category-sql";
 import type { FilterOperator } from "./ast";
 import { CLIENT_TYPE_KEYS, clientTypeDef } from "@/lib/investors/client-types";
 import { COMMON_NUMBER_OPS, COMMON_STRING_OPS, COMMON_DATE_OPS, COMMON_ENUM_OPS } from "./field-ops";
@@ -58,6 +59,8 @@ export interface FieldDef {
   desk?: true;
   /** A report grouped by this enum lists its rows in `enumValues` order, not A–Z (a sheet's fixed row order). */
   ordered?: true;
+  /** Offered only where the page's loaded pick-lists include it — a field behind a firm flag. */
+  firmOnly?: true;
 }
 
 export interface SubjectCatalog {
@@ -445,6 +448,8 @@ export const taskCatalog: SubjectCatalog = {
   fields: [
     { key: "title", label: "Title", type: "string", sql: "tk.title", ops: COMMON_STRING_OPS },
     { key: "type", label: "Type", type: "string", sql: "tk.type", ops: COMMON_STRING_OPS },
+    // The New task form's Type of task (firm flag taskMis; Investment Options, 2026-12-26).
+    { key: "task_category", label: "Type of task", type: "enum", sql: taskCategorySql("tk.type"), ops: COMMON_ENUM_OPS, enumValues: TASK_CATEGORIES.map((c) => TASK_CATEGORY_NAME[c]), ordered: true, firmOnly: true },
     {
       key: "status",
       label: "Status",

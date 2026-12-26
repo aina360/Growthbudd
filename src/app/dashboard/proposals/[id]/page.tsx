@@ -34,7 +34,7 @@ import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { ProposalTimeline } from "@/components/proposals/ProposalTimeline";
 import { riskSchemeName } from "@/lib/proposals/fit";
-import { buysNothing, goesInto, isLeaving, isPortfolioChange, itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
+import { buysNothing, goesInto, isLeaving, isPortfolioChange, itemAmountText, itemKindLabel, itemSipRaised, recommendationType, sipDayText } from "@/lib/proposals/items";
 import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
 import { proposalAllocation } from "@/lib/proposals/allocation";
 import { goalEffect } from "@/lib/proposals/goal-effect";
@@ -142,7 +142,7 @@ export default async function ProposalDetailPage({
   const firstName = p.familyId ? "the family" : String(p.recipientName ?? "").split(" ")[0] || "The client";
   // The schemes the risk check looks at: whatever the money goes into.
   const schemesOf = (items: any[]) => items
-    .filter((it) => it.kind === "mf" && !buysNothing(recommendationType(it)))
+    .filter((it) => it.kind === "mf" && !buysNothing(it))
     .map((it) => ({ name: riskSchemeName(it), riskRating: it.riskRating }));
   // The task that carries it out: what the client took, or the whole proposal before they answer.
   const taken = products.filter((_, i) => !accepted || accepted.has(i));
@@ -515,12 +515,13 @@ function ProductDetails({ it }: { it: any }) {
     if (it.corpusRequired) kv.push(["Corpus", formatINR(Number(it.corpusRequired))]);
     if (it.lumpsum) kv.push(["Lumpsum", formatINR(Number(it.lumpsum))]);
     if (it.monthlyAmount) kv.push(["SIP", `${formatINR(Number(it.monthlyAmount))}/mo`]);
+    if (it.sipDay && recommendationType(it) === "sip") kv.push(["SIP day", `${sipDayText(it.sipDay)} of the month`]);
     if (it.stepUpPct) kv.push(["Step-up", `${it.stepUpPct}% a year`]);
     if (it.goal) kv.push(["Goal", it.goal]);
     if (it.planType) kv.push(["Plan", it.planType === "direct" ? "Direct" : "Regular"]);
     if (it.sipTermYears) kv.push(["Term", `${it.sipTermYears} yrs`]);
     if (it.expectedReturn) kv.push(["Expected return", `${it.expectedReturn}% p.a.`]);
-    if (it.riskRating && !buysNothing(recommendationType(it))) kv.push([goesInto(recommendationType(it)) ? "New scheme risk" : "Risk", String(it.riskRating).replace(/_/g, " ")]);
+    if (it.riskRating && !buysNothing(it)) kv.push([goesInto(recommendationType(it)) ? "New scheme risk" : "Risk", String(it.riskRating).replace(/_/g, " ")]);
     if (it.projectedCorpus) kv.push(["Projected", formatINR(Number(it.projectedCorpus))]);
   } else if (it.kind === "insurance") {
     if (it.insurer) kv.push(["Insurer", it.insurer]);
@@ -605,7 +606,8 @@ function PastReturns({ it }: { it: any }) {
 
 /** The firm's review, the scheme's facts and a switch / redemption's tax. */
 function LineExtras({ it }: { it: any }) {
-  const leaving = isPortfolioChange(it.recommendationType);
+  // A SIP that goes up puts more into its scheme, so the firm's review of it counts.
+  const leaving = isPortfolioChange(it.recommendationType) && !itemSipRaised(it);
   const facts = leaving ? null : factsText(it.schemeFacts);
   const nfo = leaving ? null : nfoText(it.nfo);
   const tax = isLeaving(it.recommendationType) ? taxText(it.taxEstimate) : null;

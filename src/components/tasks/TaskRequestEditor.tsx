@@ -17,7 +17,7 @@ import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
 import { TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
-import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG } from "@/lib/tasks/request-table-rules";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
 type TaskLike = {
@@ -75,6 +75,7 @@ export function TaskRequestEditor({
   // A value a row already holds is kept even where the firm's switch is off now.
   const sipStartDate = on(SIP_START_DATE_FLAG) || stored.some((l) => l.startDate);
   const bankChoice = on(PREFERRED_BANK_FLAG) || stored.some((l) => l.preferredBank);
+  const platform = on(TASK_PLATFORM_FLAG) || stored.some((l) => l.platform);
   const people: FamilyMember[] = [...members];
   for (const p of [{ id: clientId, name: task.investorName ?? "Client" }, ...stored.map((l) => ({ id: l.investorId, name: l.investorName }))]) {
     if (p.id && !people.some((m) => m.id === p.id)) people.push({ ...p, role: "", isSelf: p.id === clientId });
@@ -98,7 +99,7 @@ export function TaskRequestEditor({
     const table = tableLinesOf(
       lines,
       { clientId, clientName: task.investorName ?? "", members: people },
-      { sipStartDate, bankChoice, redemptionRoute: on("redemptionOnlineOffline") },
+      { sipStartDate, bankChoice, platform, redemptionRoute: on("redemptionOnlineOffline") },
     );
     if ("error" in table) {
       setErr(table.error);
@@ -156,6 +157,7 @@ export function TaskRequestEditor({
         more={on(MORE_SERVICE_TYPES_FLAG)}
         sipStartDate={sipStartDate}
         bankChoice={bankChoice}
+        platform={platform}
         ownList={on(OWN_SERVICE_LIST_FLAG)}
       />
       {err && (

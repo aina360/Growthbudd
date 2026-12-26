@@ -121,10 +121,14 @@ export function entryDraftsOf(
     if (!inv) continue;
     const { productType } = REQUEST_TYPE_BY_KEY[lines[0].requestKey].business!;
     const modes = [...new Set(lines.flatMap((l) => (l.mode ? [modeLabel(l.requestKey, l.mode)] : [])))];
+    // One platform for all of them goes on the entry; several are named on their own lines.
+    const platforms = [...new Set(lines.map((l) => (l as TableLine).platform ?? ""))];
+    const several = platforms.length > 1;
     out.set(k, EntryInput.parse({
       investorId: inv.id,
       clientName: inv.name,
       productType,
+      platform: several ? null : platforms[0] || null,
       businessDate: by.today,
       status: "draft",
       rmId: inv.rmId ?? by.userId,
@@ -152,7 +156,7 @@ export function entryDraftsOf(
           fromSchemeName: r.fromSchemeName ?? null,
           folioNo: r.folio ?? null,
           preferredBank: (r as TableLine).preferredBank ?? null,
-          notes: r.note ?? null,
+          notes: [r.note, several && (r as TableLine).platform ? `Platform: ${(r as TableLine).platform}` : null].filter(Boolean).join(" · ") || null,
         };
       }),
     }));
@@ -230,7 +234,7 @@ export async function rebookBusinessFromLines(
   const now = entryDraftsOf({ title: t.title, lines: t.after }, clients, by);
   const marks = (d: EntryInputT | undefined) => (d?.lines ?? []).map(lineMark).join("\n");
   // The codes and categories are not in the mark, so a scheme re-picked under the same name still counts as a change.
-  const content = (d: EntryInputT | undefined) => JSON.stringify([d?.lines, d?.notes]);
+  const content = (d: EntryInputT | undefined) => JSON.stringify([d?.lines, d?.notes, d?.platform]);
   const same = (k: string) => content(was.get(k)) === content(now.get(k));
   const changed = [...new Set([...was.keys(), ...now.keys()])].filter((k) => !same(k));
   if (!changed.length) return out;
@@ -259,9 +263,10 @@ export async function rebookBusinessFromLines(
     const set: Partial<typeof businessEntries.$inferInsert> = { updatedAt: new Date() };
     if (next) {
       Object.assign(set, await replaceEntryLines(tx, ctx.tenantId, entry.id, next.lines));
-      // The header's own AMC, folio and note follow only while they are the ones the task wrote.
+      // The header's own AMC, folio, platform and note follow only while they are the ones the task wrote.
       if ((entry.amcName ?? null) === (old!.amcName ?? null)) set.amcName = next.amcName ?? null;
       if ((entry.folioNo ?? null) === (old!.folioNo ?? null)) set.folioNo = next.folioNo ?? null;
+      if ((entry.platform ?? null) === (old!.platform ?? null)) set.platform = next.platform ?? null;
       if ((entry.notes ?? null) === (old!.notes ?? null)) set.notes = next.notes ?? null;
       out.updated++;
     } else {

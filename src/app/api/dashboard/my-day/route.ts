@@ -31,8 +31,10 @@ import { mobileSeesAll } from "@/lib/mobile/access";
 import { investorScopeSql } from "@/lib/investors/access";
 import { can } from "@/lib/auth/rbac";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
-import { subTaskAssignedToSql } from "@/lib/tasks/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +61,8 @@ export async function GET(req: NextRequest) {
         // A meeting is on my plan when I own it or attend it (CRM rule of 2026-10-01).
         const rmScope = sql` AND (m.rm_id = ${uid}::uuid OR COALESCE(m.attendees, '[]'::jsonb) @> ${JSON.stringify([{ kind: "user", refId: uid }])}::jsonb)`;
         const ownerScope = sql` AND l.owner_id = ${uid}::uuid`;
-        const myTask = sql`(${worksOnSql(uid, "t")} OR ${subTaskAssignedToSql(sql`t.meta`, uid)})`;
+        const ownStep = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+        const myTask = sql`(${worksOnSql(uid, "t")} OR ${stepToMeSql(ownStep, sql`t.meta`, sql`t.status`, uid)})`;
         // In the app a client is in My Day when it is in the app's client list
         // (own book, the firm's shared-book switches, desk heads, ticks).
         const appClients = session.mobile

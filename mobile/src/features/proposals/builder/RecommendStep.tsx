@@ -248,7 +248,7 @@ const TYPE_FIELDS: Record<RecommendationType, Array<keyof MfLine>> = {
   swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths"],
   stp: ["toSchemeName", "toSchemeCode", "monthlyTransfer", "numInstallments"],
   // Added and edited on the web; the app shows them as they are.
-  switch: [], redeem: [], redeem_repurchase: [], sip_stop: [],
+  switch: [], redeem: [], redeem_repurchase: [], sip_stop: [], sip_change: [],
 };
 const ALL_TYPE_FIELDS = [...new Set(Object.values(TYPE_FIELDS).flat())];
 

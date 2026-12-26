@@ -23,6 +23,8 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
+import { OWN_STEP_FLAG, isStepOnly, mergeOwnSteps } from "@/lib/tasks/own-step";
+import { notifyStepsDone } from "@/lib/tasks/own-step-server";
 import { notifyWatchers } from "@/lib/tasks/watchers";
 import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
@@ -38,7 +40,7 @@ import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWork
 import { formatDate } from "@/lib/format";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { resolveTaskOwner } from "@/lib/tasks/owner-server";
-import { tasks, users, taskChecklist } from "@/db/schema";
+import { tasks, users, taskChecklist, type TaskChecklistItem } from "@/db/schema";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, sameMembers, worksOnTask } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
@@ -195,7 +197,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       parse.data.status = statusForWorkStatus(workStatus);
     }
-    const { checklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
+    const { checklist: sentChecklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
+    let checklist = sentChecklist;
     const patch: any = { ...rest, updatedAt: new Date() };
     // The closed date is written by the database when the status BECOMES completed
     // (migration 0254), so re-saving a task that is already completed keeps it.
@@ -259,6 +262,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // so a snoozed task is flagged again when it slips past its new date.
       if (patch.dueAt instanceof Date && patch.dueAt.getTime() !== (before.dueAt ? new Date(before.dueAt).getTime() : null)) {
         patch.overdueNotifiedAt = null;
+      }
+      // On the task only through a sub-task: their own steps are theirs to move,
+      // the task is not (lib/tasks/own-step).
+      const ownStepFirm = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+      if (ownStepFirm && !canEditAll && isStepOnly(before, session.userId)) {
+        if (Object.entries(parse.data).some(([k, v]) => v !== undefined && k !== "checklist")) return { stepOnly: true as const };
+        if (checklist !== undefined) checklist = mergeOwnSteps(taskChecklist(before.meta), checklist as TaskChecklistItem[], session.userId) as typeof checklist;
       }
       // Merge the action-point checklist into meta (read-modify-write inside the
       // tx so we keep any other meta keys the task already carries).
@@ -559,6 +569,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         });
       }
 
+      // (2c) Sub-tasks just finished → the task's assignee and creator.
+      if (ownStepFirm && checklist !== undefined) {
+        await notifyStepsDone(tx, {
+          tenantId: session.tenantId, actorId: session.userId, actorName, task: before,
+          before: taskChecklist(before.meta), after: checklist as TaskChecklistItem[],
+        });
+      }
+
       // (3) Sub-task delegated to a teammate → notify each NEWLY-assigned
       //     delegate (they can now open + edit this task). Only real members of
       //     this tenant are notified; re-saving an unchanged assignee is silent.
@@ -622,6 +640,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return { ...after[0], spawnedNextId: spawnedId, ...(requestNote ? { requestNote, requestWarn } : {}) } as any;
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if ("stepOnly" in result) return NextResponse.json({ error: "Only your own sub-task is yours to update. The task is completed by the person it is assigned to." }, { status: 403 });
     if ("forbidden" in result) return NextResponse.json({ error: "you can only edit tasks assigned to you" }, { status: 403 });
     if ("workersForbidden" in result) {
       return NextResponse.json({ error: "Only the assigned person or the task's creator can change who works on it." }, { status: 403 });

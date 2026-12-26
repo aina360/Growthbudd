@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { POLICY_TYPES } from "@/db/schema";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
+import { PLATFORM_MAX } from "@/lib/tasks/request-table-rules";
 
 export const MAX_REQUEST_LINES = 50;
 
@@ -34,6 +35,8 @@ export const RequestLineInput = z.object({
   /** A SIP registration's start date (flag sipStartDate). */
   startDate: z.string().date().optional(),
   preferredBank: z.string().trim().max(PREFERRED_BANK_MAX).optional(),
+  /** The platform a Financial row goes through (flag taskPlatform). */
+  platform: z.string().trim().max(PLATFORM_MAX).optional(),
 });
 export type RequestLineInput = z.infer<typeof RequestLineInput>;
 

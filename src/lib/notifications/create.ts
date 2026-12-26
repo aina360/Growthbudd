@@ -14,7 +14,7 @@ import { notifications } from "@/db/schema";
 // The 8 am briefing goes to the phone too: a cue that only reaches an inbox
 // nobody opens before work is no cue. (The 6:30 pm "close your day" nudge was
 // removed 2026-10-29 with the Daily Job Tracker.)
-const MOBILE_ALERTS = new Set(["task.assigned", "task.subtask_assigned", "task.reminder", "task.overdue", "task.overdue.branch", "task.escalated", "meeting.reminder", "task.info_requested", "task.info_answered", "daily_briefing"]);
+const MOBILE_ALERTS = new Set(["task.assigned", "task.subtask_assigned", "task.subtask_done", "task.reminder", "task.overdue", "task.overdue.branch", "task.escalated", "meeting.reminder", "task.info_requested", "task.info_answered", "daily_briefing"]);
 
 export type NotifySeverity = "info" | "success" | "warning" | "critical";
 

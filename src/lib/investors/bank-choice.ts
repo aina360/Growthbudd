@@ -12,6 +12,8 @@
 
 export const PREFERRED_BANK_FLAG = "preferredBankChoice";
 export const PREFERRED_BANK_MAX = 120;
+/** One bank for the whole Business Entry, from the client's profile (Investment Options, 2026-12-26). */
+export const ENTRY_BANK_FLAG = "businessEntryBank";
 
 const ASKING_REQUESTS = new Set(["additional_purchase", "redemption", "sip_registration"]);
 const ASKING_TXN_TYPES = new Set(["additional_purchase", "redemption", "sip"]);

@@ -4,15 +4,16 @@
  *
  * "After" adds the one-time money, the first 12 SIP instalments and 12
  * months of STP transfers, moves a switch or a repurchase from one class to
- * the other and takes a redemption out. A stopped SIP changes nothing already
- * invested, so it is left out. Market movement is ignored, and SWP / insurance
+ * the other and takes a redemption out. A SIP that goes up adds a year of the
+ * extra; one that stops or goes down changes nothing already invested, so it is
+ * left out. Market movement is ignored, and SWP / insurance
  * lines are left out — it is a picture of where the money sits, not a
  * projection.
  */
 
 import type { ProposalLineItem } from "@/db/schema/proposals";
 import { capClass, type CapClass } from "./settings-core";
-import { isLeaving, itemExitAmount, itemMonthly, itemOneTime, recommendationType } from "./items";
+import { isLeaving, itemExitAmount, itemMonthly, itemOneTime, itemSipRaised, recommendationType } from "./items";
 import { heldTogether, memberIdOf, type ProposalPeople } from "./members-core";
 
 export const ALLOC_ORDER: CapClass[] = ["equity", "hybrid", "debt", "gold", "other"];
@@ -47,8 +48,8 @@ export function allocationAfter(
       const rt = recommendationType(it);
       const from = capClass(it.category, it.schemeName);
       const to = capClass(it.toCategory, it.toSchemeName);
-      if (rt === "sip" || rt === "lumpsum") {
-        const add = (itemOneTime(it) ?? 0) + (itemMonthly(it) ?? 0) * 12;
+      if (rt === "sip" || rt === "lumpsum" || rt === "sip_change") {
+        const add = (itemOneTime(it) ?? 0) + (itemMonthly(it) ?? itemSipRaised(it) ?? 0) * 12;
         if (add > 0) { a[from] += add; moved = true; }
       } else if (rt === "stp") {
         const m = Number(it.monthlyTransfer) || 0;

@@ -19,7 +19,7 @@
 
 import type { ProposalLineItem } from "@/db/schema/proposals";
 import { checkAlignment, type ClientProfile } from "@/lib/proposal/risk-alignment";
-import { buysNothing, itemExitAmount, itemMonthly, itemName, itemOneTime, itemSipStopped, recommendationType } from "@/lib/proposals/items";
+import { buysNothing, itemExitAmount, itemMonthly, itemName, itemOneTime, itemSipReduced, itemSipStopped, recommendationType, sipDayText } from "@/lib/proposals/items";
 import { riskSchemeName } from "@/lib/proposals/fit";
 import { memberIdOf, peopleOnLines, snapshotFor, type ProposalPeople } from "@/lib/proposals/members-core";
 
@@ -64,6 +64,12 @@ function changeText(it: any): string | null {
   if (it?.kind !== "mf") return null;
   const out = it.allUnits ? "all units" : itemExitAmount(it) ? inr(itemExitAmount(it)!) : null;
   if (rt === "sip_stop") { const m = itemSipStopped(it); return `stopping the SIP${m ? ` of ${inr(m)} a month` : ""} in ${name}`; }
+  if (rt === "sip_change") {
+    const was = Number(it.sipAmount) || 0, now = Number(it.newSipAmount) || 0, day = sipDayText(it.sipDay);
+    const every = it.sipFrequency && it.sipFrequency !== "monthly" ? ` (${String(it.sipFrequency).replace(/_/g, "-")})` : " a month";
+    if (!now || now === was) return `moving the SIP in ${name}${day ? ` to the ${day}` : ""}`;
+    return `${itemSipReduced(it) ? "reducing" : "raising"} the SIP in ${name}${was ? ` from ${inr(was)}` : ""} to ${inr(now)}${every}`;
+  }
   if (rt === "switch") return `a switch${out ? ` of ${out}` : ""} from ${name} to ${it.toSchemeName || "another scheme"}`;
   if (rt === "redeem_repurchase") return `redeeming ${out ? `${out} from ` : ""}${name} and investing it in ${it.toSchemeName || "another scheme"}`;
   if (rt === "redeem") return `a redemption${out ? ` of ${out}` : ""} from ${name}`;
@@ -93,7 +99,7 @@ export function suitabilityValues(ctx: SuitabilityContext): Record<string, strin
 
   // How the funds sit against the profile.
   // Money coming out, or a SIP that stops, is no fund being recommended.
-  const into = mf.filter((it) => !buysNothing(recommendationType(it)));
+  const into = mf.filter((it) => !buysNothing(it));
   const names = into.map(riskSchemeName);
   if (names.length && profile) {
     const alignment = checkAlignment(profile, into.map((it) => ({ name: riskSchemeName(it), riskRating: (it.riskRating ?? null) as any })));

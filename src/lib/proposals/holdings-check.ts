@@ -44,7 +44,8 @@ const inr = (n: number) =>
 export function intoScheme(it: ProposalLineItem | any): { code: string | null; name: string; category: string | null } | null {
   if (it?.kind !== "mf") return null;
   const rt = recommendationType(it);
-  if (buysNothing(rt) || rt === "swp") return null;
+  // A changed SIP is already in what they hold.
+  if (buysNothing(it) || rt === "swp" || rt === "sip_change") return null;
   if (goesInto(rt)) {
     return it.toSchemeName ? { code: it.toSchemeCode ?? null, name: it.toSchemeName, category: it.toCategory ?? null } : null;
   }

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  amountAgrees, settleLines, type MatchBounce, type MatchLine, type MatchSettings, type MatchTxn,
+  amountAgrees, folioKeys, settleLines, type MatchBounce, type MatchLine, type MatchSettings, type MatchTxn,
 } from "@/lib/business/rta-match-core";
 
 const CLIENT = "11111111-1111-1111-1111-111111111111";
@@ -164,5 +164,70 @@ describe("amountAgrees", () => {
   it("agrees when there is nothing to compare", () => {
     expect(amountAgrees(0, 12_345, "redemption")).toBe(true); // keyed in units
     expect(amountAgrees(10_000, null, "lumpsum")).toBe(true); // feed row without an amount
+  });
+});
+
+describe("folios as people type them (flag rtaEntryCheck)", () => {
+  it("reads several folios, drops a check digit and ignores words", () => {
+    expect(folioKeys("12345678/90")).toContain("12345678");
+    expect(folioKeys("11112222, 33334444")).toEqual(expect.arrayContaining(["11112222", "33334444"]));
+    expect(folioKeys("Fresh folio")).toEqual([]);
+    expect(folioKeys(null)).toEqual([]);
+  });
+
+  const typed = (folioNo: string, looseFolios: boolean) =>
+    one(line({ folioNo }), [txn({ folioNumber: "4012345678" })], settings({ looseFolios })).status;
+
+  it("matches only with the switch, and never a different folio", () => {
+    expect(typed("4012345678/90", false)).toBe("pending");
+    expect(typed("4012345678/90", true)).toBe("confirmed");
+    expect(typed("Fresh folio", true)).toBe("confirmed");
+    expect(typed("9999888877", true)).toBe("pending");
+  });
+});
+
+describe("a booked SIP stop (flag rtaEntryCheck)", () => {
+  const FUND = "Nippon India Mutual Fund";
+  const stop = line({ txnType: "sip_stop", amount: 5_000, frequency: "monthly" });
+  const debit = (orderDate: string) => ({ ...txn({ id: `d-${orderDate}`, type: "sip", amount: 4_999.75, orderDate }), amcName: FUND });
+  const evidence = (over: object = {}) => settings({
+    today: "2026-10-20", ledgerLast: "2026-10-19", looseFolios: true,
+    stopEvidence: { ceased: [], debits: [], reach: new Map([[FUND, "2026-10-19"]]), ...over },
+  });
+
+  it("is confirmed by the registrar's register", () => {
+    const c = { sipId: "s1", investorId: CLIENT, schemeName: stop.schemeName, folioNumber: null, amount: 5_000, on: "2026-09-04", who: "CAMS" };
+    expect(one(stop, [], evidence({ ceased: [c] }))).toMatchObject({ status: "confirmed", statusAt: "2026-09-04", note: "CAMS shows this SIP stopped." });
+    expect(one(stop, [], evidence({ ceased: [{ ...c, investorId: OTHER }] })).status).not.toBe("confirmed");
+    expect(one(stop, [], evidence({ ceased: [{ ...c, amount: 9_000 }] })).status).not.toBe("confirmed");
+  });
+
+  it("settles one stop per ceased SIP", () => {
+    const c = { sipId: "s1", investorId: CLIENT, schemeName: stop.schemeName, folioNumber: null, amount: 5_000, on: "2026-09-04", who: "CAMS" };
+    const out = settleLines([stop, { ...stop, id: "line-2" }], [], [], evidence({ ceased: [c] }));
+    expect(out.filter((o) => o.status === "confirmed")).toHaveLength(1);
+  });
+
+  it("is confirmed when the next instalment never came, but only if that fund house's data reaches past it", () => {
+    expect(one(stop, [], evidence({ debits: [debit("2026-08-20")] }))).toMatchObject({ status: "confirmed" });
+    expect(one(stop, [], evidence({ debits: [debit("2026-08-20")], reach: new Map([[FUND, "2026-09-10"]]) })).status).not.toBe("confirmed");
+    expect(one(stop, [], evidence({ debits: [debit("2026-08-20")], reach: new Map() })).status).not.toBe("confirmed");
+  });
+
+  it("says so when the SIP is still being debited", () => {
+    const o = one(stop, [], evidence({ debits: [debit("2026-08-12"), debit("2026-10-12")] }));
+    expect(o.status).not.toBe("confirmed");
+    expect(o.note).toContain("Still being debited");
+    expect(o.note).toContain("12 Oct 2026");
+  });
+
+  it("tells what a new SIP waits for", () => {
+    const sip = line({ txnType: "sip", amount: 5_000, sipStart: "2026-10-28" });
+    const o = one(sip, [], settings({ today: "2026-10-20", ledgerLast: "2026-10-19", looseFolios: true }));
+    expect(o).toMatchObject({ status: "pending", note: "First instalment due 28 Oct 2026." });
+  });
+
+  it("changes nothing without the switch", () => {
+    expect(one(stop, [], settings()).note).toBeNull();
   });
 });

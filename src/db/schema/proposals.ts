@@ -173,8 +173,9 @@ export type ProposalExecution = {
 /** How an MF recommendation is to be invested — the old worksheet's four kinds. */
 /** The last four change what the client already has: switch (same fund house),
  *  redeem (money out), redeem_repurchase (money out of one scheme and into
- *  another, any fund house) and sip_stop (a running SIP ends). */
-export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp" | "switch" | "redeem" | "redeem_repurchase" | "sip_stop";
+ *  another, any fund house), sip_stop (a running SIP ends) and sip_change (a
+ *  running SIP's amount or day changes). */
+export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp" | "switch" | "redeem" | "redeem_repurchase" | "sip_stop" | "sip_change";
 
 /** Family proposals: whose line it is. The server checks the member belongs to
  *  the family and writes the name (lib/proposals/prepare). */
@@ -253,11 +254,17 @@ export type ProposalLineItem = LineMember & (
       allUnits?: boolean;
       /** The fund houses either side — a switch works only inside one. */
       toAmcName?: string;
-      // SIP STOP — one of the client's running SIPs. Its amount is kept apart
-      // from monthlyAmount so a stopped SIP is never read as new money.
+      /** Day of the month a SIP / STP / SWP runs, 1 to 28. On a changed SIP, the day it moves to. */
+      sipDay?: number;
+      // SIP STOP / CHANGE — one of the client's running SIPs. Its amount is
+      // kept apart from monthlyAmount so it is never read as new money.
       sipId?: string;
       sipAmount?: number;
       sipFrequency?: string;
+      /** The day it runs on today (server-filled from the SIP). */
+      sipDayNow?: number;
+      /** SIP CHANGE — what each instalment becomes, at the same frequency. */
+      newSipAmount?: number;
       /** Why a scheme the firm rated Reject is still recommended. */
       verdictReason?: string;
       /** A new fund offer (no scheme code or NAV yet) — lib/mf/nfo-core. */

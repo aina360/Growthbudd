@@ -44,6 +44,8 @@ export const businessEntries = pgTable(
     /** A Physical entry's cheque (flag businessEntryPhysical; migration 0317). */
     chequeNo: text("cheque_no"),
     chequeDate: date("cheque_date"),
+    /** The client's bank this business goes through, as a label (lib/investors/bank-choice; migration 0419). */
+    clientBank: text("client_bank"),
     /** Business / closing date. */
     businessDate: date("business_date").notNull(),
     status: text("status", { enum: BUSINESS_ENTRY_STATUSES }).notNull().default("draft"),

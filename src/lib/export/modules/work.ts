@@ -14,7 +14,7 @@ import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
-import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
+import { taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
@@ -25,6 +25,8 @@ import { INFLOW_SOURCE_LABELS } from "@/db/schema";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
 import type { ExportModule } from "../types";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
@@ -95,7 +97,7 @@ export const tasksExport: ExportModule = {
       : sp.view ?? (firmFlags.tasksDefaultMine === true ? "to_me" : "");
     const isKanban = rawView === "kanban" || sp.layout === "kanban";
     const view = rawView === "kanban" ? "" : rawView;
-    if (view === "to_me") conds.push(sql`(${worksOnSql(session.userId)} OR ${subTaskAssignedToSql(sql`tasks.meta`, session.userId)})`);
+    if (view === "to_me") conds.push(sql`(${worksOnSql(session.userId)} OR ${stepToMeSql(firmFlags[OWN_STEP_FLAG] === true, sql`tasks.meta`, sql`tasks.status`, session.userId)})`);
     else if (view === "by_me") conds.push(sql`tasks.created_by_id = ${session.userId}::uuid`);
 
     const statusFilter = csv(params, "status");

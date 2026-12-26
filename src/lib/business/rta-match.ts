@@ -27,10 +27,13 @@ import { indiaToday } from "@/lib/dashboards/system/period";
 import { loadTenantLicense } from "@/lib/auth/license";
 import {
   addDays, SEARCH_DAYS, settleLines,
-  type MatchBounce, type MatchLine, type MatchTxn, type RtaLineStatus,
+  type MatchBounce, type MatchCeased, type MatchLine, type MatchTxn, type RtaLineStatus, type StopEvidence,
 } from "./rta-match-core";
 
 export type MatchSummary = { checked: number } & Record<RtaLineStatus, number>;
+
+/** Read folios as people type them, and settle SIP stops from the register and the instalments. */
+export const RTA_ENTRY_CHECK_FLAG = "rtaEntryCheck";
 
 const idsJson = (ids: string[]) => JSON.stringify(ids);
 
@@ -44,7 +47,9 @@ export async function matchBookedBusiness(
     checked: 0, pending: 0, confirmed: 0, mismatch: 0, rejected: 0, not_found: 0, not_applicable: 0,
   };
   const thresholds = await loadDashboardThresholds(tx);
-  const recheckMismatch = (await loadTenantLicense(tenantId)).featureFlags?.rtaRecheckMismatch === true;
+  const flags = (await loadTenantLicense(tenantId)).featureFlags ?? {};
+  const recheckMismatch = flags.rtaRecheckMismatch === true;
+  const entryCheck = flags[RTA_ENTRY_CHECK_FLAG] === true;
   const windowStart = addDays(today, -SEARCH_DAYS);
 
   // An entry that no longer counts lets go of the RTA records it held.
@@ -60,7 +65,8 @@ export async function matchBookedBusiness(
     SELECT l.id, e.investor_id, e.product_type,
            to_char(e.business_date, 'YYYY-MM-DD') AS business_date,
            l.txn_type, l.scheme_name, l.from_scheme_name,
-           COALESCE(l.folio_no, e.folio_no) AS folio_no, l.amount
+           COALESCE(l.folio_no, e.folio_no) AS folio_no, l.amount,
+           l.frequency, to_char(l.sip_start_date, 'YYYY-MM-DD') AS sip_start
       FROM business_entry_lines l
       JOIN business_entries e ON e.id = l.entry_id
      WHERE l.tenant_id = ${tenantId}::uuid AND e.tenant_id = ${tenantId}::uuid
@@ -76,6 +82,7 @@ export async function matchBookedBusiness(
   `)).rows as Array<{
     id: string; investor_id: string | null; product_type: string; business_date: string;
     txn_type: string; scheme_name: string; from_scheme_name: string | null; folio_no: string | null; amount: string | null;
+    frequency: string | null; sip_start: string | null;
   }>;
   if (!open.length) return summary;
 
@@ -89,6 +96,8 @@ export async function matchBookedBusiness(
     fromSchemeName: r.from_scheme_name,
     folioNo: r.folio_no,
     amount: Number(r.amount ?? 0),
+    frequency: r.frequency,
+    sipStart: r.sip_start,
   }));
 
   // Their current links are decided again with them.
@@ -102,7 +111,9 @@ export async function matchBookedBusiness(
   const investorIds = [...new Set(lines.map((l) => l.investorId).filter((x): x is string => !!x))];
   const dates = lines.map((l) => l.businessDate).sort();
   const from = addDays(dates[0], -1);
-  const to = addDays(dates[dates.length - 1], SEARCH_DAYS);
+  // A SIP can start later than the search window (its line then waits for it).
+  const windowEnd = addDays(dates[dates.length - 1], SEARCH_DAYS);
+  const to = entryCheck && today > windowEnd ? today : windowEnd;
   let txns: MatchTxn[] = [];
   let bounces: MatchBounce[] = [];
   if (investorIds.length) {
@@ -143,12 +154,15 @@ export async function matchBookedBusiness(
     }));
   }
 
+  const stopEvidence = entryCheck ? await loadStopEvidence(tx, tenantId, lines, today) : undefined;
   const coverage = await getLedgerCoverage(tx, tenantId);
   const outcomes = settleLines(lines, txns, bounces, {
     today,
     ledgerLast: coverage.last,
     notFoundDays: thresholds.rtaNotFoundDays,
     sipNotFoundDays: thresholds.rtaSipNotFoundDays,
+    looseFolios: entryCheck,
+    stopEvidence,
   });
 
   await tx.execute(sql`
@@ -173,6 +187,53 @@ export async function matchBookedBusiness(
   summary.checked = outcomes.length;
   for (const o of outcomes) summary[o.status] += 1;
   return summary;
+}
+
+/** What the registrar says about the SIPs these entries stopped. */
+async function loadStopEvidence(tx: Tx, tenantId: string, lines: MatchLine[], today: string): Promise<StopEvidence | undefined> {
+  const stops = lines.filter((l) => l.txnType === "sip_stop" && l.investorId && l.productType === "mutual_fund");
+  if (!stops.length) return undefined;
+  const clients = idsJson([...new Set(stops.map((l) => l.investorId!))]);
+  const from = addDays(stops.map((l) => l.businessDate).sort()[0], -SEARCH_DAYS);
+  // Only a SIP the register ended: its remark opens with the registrar's name
+  // (lib/rta/sip-registrar-status.ts). One the CRM stopped by itself proves nothing.
+  const ended = (await tx.execute(sql`
+    SELECT id, investor_id, scheme_name, folio_number, amount, remarks, to_char(updated_at, 'YYYY-MM-DD') AS seen
+      FROM sips
+     WHERE tenant_id = ${tenantId}::uuid AND status = 'stopped'
+       AND investor_id IN (SELECT jsonb_array_elements_text(${clients}::jsonb)::uuid)
+       AND remarks ~ '^(CAMS|KFintech|Registrar): '
+  `)).rows as Array<Record<string, string | null>>;
+  const ceased: MatchCeased[] = ended.map((r) => ({
+    sipId: r.id!, investorId: r.investor_id!, schemeName: r.scheme_name, folioNumber: r.folio_number,
+    amount: Number(r.amount ?? 0), on: ceasedOn(r.remarks) ?? r.seen!, who: (r.remarks ?? "").split(":")[0],
+  }));
+  const debits = ((await tx.execute(sql`
+    SELECT id, investor_id, type, status, to_char(order_date, 'YYYY-MM-DD') AS order_date, amount, scheme_name, folio_number, amc_name
+      FROM transactions
+     WHERE tenant_id = ${tenantId}::uuid AND type = 'sip' AND status IN ('processed', 'successful')
+       AND investor_id IN (SELECT jsonb_array_elements_text(${clients}::jsonb)::uuid)
+       AND order_date >= ${from}::date
+  `)).rows as Array<Record<string, string | null>>).map((r) => ({
+    id: r.id!, investorId: r.investor_id!, type: r.type!, status: r.status!, orderDate: r.order_date!,
+    amount: r.amount == null ? null : Number(r.amount), schemeName: r.scheme_name, folioNumber: r.folio_number, reason: null, amcName: r.amc_name,
+  }));
+  const reach = (await tx.execute(sql`
+    SELECT amc_name, to_char(MAX(order_date), 'YYYY-MM-DD') AS last
+      FROM transactions
+     WHERE tenant_id = ${tenantId}::uuid AND type = 'sip' AND status IN ('processed', 'successful')
+       AND order_date >= ${from}::date AND order_date <= ${today}::date AND amc_name IS NOT NULL
+     GROUP BY amc_name
+  `)).rows as Array<{ amc_name: string; last: string }>;
+  return { ceased, debits, reach: new Map(reach.map((r) => [r.amc_name, r.last])) };
+}
+
+/** "CAMS: Terminated · ceased 12 Mar 2026" → 2026-03-12. */
+export function ceasedOn(remark: string | null): string | null {
+  const m = /· ceased (\d{1,2}) ([A-Z][a-z]{2}) (\d{4})/.exec(remark ?? "");
+  if (!m) return null;
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(m[2]);
+  return month < 0 ? null : `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
 }
 
 /** After an RTA import. Best effort: a failure here never fails the import. */

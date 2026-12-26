@@ -25,6 +25,9 @@ import { buttonClass } from "@/components/ui/button-class";
 import { overdueTaskSql, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskIsAbout } from "@/lib/dashboard/my/window";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
@@ -114,6 +117,8 @@ export default async function TasksPage({
   // Daily task report (one firm): Owner / Admin with its download permission.
   const showDailyReport = await canDownloadDailyReport(session);
   const mineDefault = tenantFlags.tasksDefaultMine === true;
+  /** Reports → Task MIS, and Type of task in the Advanced filter. */
+  const taskMis = tenantFlags[TASK_MIS_FLAG] === true;
   const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
@@ -163,11 +168,11 @@ export default async function TasksPage({
       conds.push(await taskScopeSql(tx, session, "tasks"));
     }
     // Advanced-filter dropdowns list only what the viewer may see.
-    const advancedOptions = await loadAdvancedFilterOptions(tx, "task", "tasks", and(...conds)!);
+    const advancedOptions = await loadAdvancedFilterOptions(tx, "task", "tasks", and(...conds)!, taskMis ? [] : ["task_category"]);
 
     // View-tab scope: tasks assigned TO me, or tasks I assigned (created).
     // "Assigned to me" includes a task whose sub-task was delegated to me.
-    if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
+    if (view === "to_me") conds.push(or(worksOnSql(session.userId), stepToMeSql(tenantFlags[OWN_STEP_FLAG] === true, sql`${tasks.meta}`, sql`${tasks.status}`, session.userId))!);
     else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
 
     // Status and the quick tabs apply to the LIST only — the KANBAN's columns
@@ -414,6 +419,7 @@ export default async function TasksPage({
         actions={
           <div className="flex flex-wrap gap-2">
             {showDailyReport && <DailyReportButton today={indiaDay()} yesterday={previousDay(indiaDay())} />}
+            {taskMis && <Link href="/dashboard/reports/task-mis" className={buttonClass("secondary")}>Task MIS</Link>}
             <Link href="/dashboard/tasks/qa" className={buttonClass("secondary")}>QA queue</Link>
             {can(session.roles, "task.edit.all", session.permissions) && (
               <Link href="/dashboard/tasks/import" className={buttonClass("secondary")}>

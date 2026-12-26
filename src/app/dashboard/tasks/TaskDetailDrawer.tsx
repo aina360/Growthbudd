@@ -32,6 +32,9 @@ import {
   TASK_WORK_STATUS_FLAG, WORK_STATUSES, isFinancialTask, workStatusNeedsReason, workStatusOf,
 } from "@/lib/tasks/work-status";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
+import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { YourSubTask } from "./YourSubTask";
 
 interface TaskDetailDrawerProps {
   task: Task & {
@@ -92,6 +95,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   // Who is on the task is decided by the assignee, the creator or a manager.
   const mayChangeWorkers = canManageAll || task.assigneeId === currentUserId || task.createdById === currentUserId;
   const mayReassign = mayChangeWorkers || !collaboratorsOf(task).includes(currentUserId);
+
+  // Someone given only a sub-task works on that, not on the task (lib/tasks/own-step).
+  const ownStep = useFirmFlag(OWN_STEP_FLAG);
+  const stepOnly = ownStep && !canManageAll && isStepOnly(task, currentUserId);
 
   // Per-task reminder state. Default to "custom" (pre-filled) when one is set so
   // saving preserves it; otherwise "none".
@@ -176,8 +183,32 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setNewPoint("");
     persistChecklist([...checklist, { id, text, done: false, status: "not_started" }]);
   }
+  /** Finish or reopen one sub-task: only that one is written, so a colleague's tick is never lost. */
+  async function markStep(id: string, done: boolean) {
+    setChecklistBusy(true);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}/sub-tasks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error ?? "Couldn't update the sub-task");
+      setChecklist(d.checklist);
+      toast.success(done ? "Sub-task done" : "Sub-task reopened");
+      onUpdate();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Couldn't update the sub-task", "Update failed");
+    } finally {
+      setChecklistBusy(false);
+    }
+  }
   /** Set a sub-task's status (the tick box and the status menu both come here). */
   function setStatusOf(id: string, next: SubTaskStatus) {
+    if (ownStep && (next === "completed" || subTaskStatus(checklist.find((c) => c.id === id)!) === "completed")) {
+      void markStep(id, next === "completed");
+      return;
+    }
     persistChecklist(
       checklist.map((c) => {
         if (c.id !== id) return c;
@@ -491,6 +522,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             </div>
           )}
 
+          {ownStep && <YourSubTask steps={checklist.filter((c) => c.assigneeId === currentUserId)} busy={checklistBusy} onDone={markStep} />}
+
           {/* Need information: the assignee's question and who it waits on. */}
           <TaskInfoRequest
             taskId={task.id}
@@ -515,6 +548,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             <TaskTimelineButton taskId={task.id} />
           </div>
 
+          {/* The task itself is read-only for someone who is on it only through a sub-task. */}
+          <fieldset disabled={stepOnly} className="min-w-0 space-y-5">
           {/* Title and Description */}
           <div className="space-y-3">
             <input
@@ -855,6 +890,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             )}
           </div>
 
+          </fieldset>
+
           <hr className="border-slate-100" />
 
           {/* "How we do this" — the firm's SOPs for this task (renders nothing,
@@ -892,7 +929,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                   assigned_to_other: { label: "Assigned to other", dot: "bg-violet-500", text: "text-violet-700" },
                 } as const)[st];
                 return (
-                  <FileDrop key={c.id} label="Drop to attach to this sub-task"><div className="group rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
+                  <FileDrop key={c.id} label="Drop to attach to this sub-task"><fieldset disabled={stepOnly && c.assigneeId !== currentUserId} className="group min-w-0 rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
                     <div className="flex items-center gap-2">
                       {/* Tick = done. Untick puts it back to Not started. */}
                       <input
@@ -922,14 +959,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                       <span className={`flex-1 text-xs leading-relaxed ${st === "completed" ? "line-through text-muted-foreground" : "text-foreground"}`}>
                         {c.text}
                       </span>
-                      <button
+                      {!stepOnly && <button
                         type="button"
                         onClick={() => removePoint(c.id)}
                         className="shrink-0 text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity"
                         aria-label="Remove sub-task"
                       >
                         <Trash className="size-3.5" />
-                      </button>
+                      </button>}
                     </div>
                     <div className="flex items-center gap-2">
                       <DateField
@@ -955,7 +992,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                     )}
                     {/* Delegate this sub-task to a teammate — they're notified and
                         can open + edit this task. */}
-                    <div className="flex items-center gap-2">
+                    <fieldset disabled={stepOnly} className="flex min-w-0 items-center gap-2">
                       <span className="text-2xs uppercase font-bold text-muted-foreground shrink-0">Assign</span>
                       <RmSelector
                         value={c.assigneeId ?? null}
@@ -974,15 +1011,15 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                         placeholder="Unassigned — assign to a teammate…"
                         className="flex-1"
                       />
-                    </div>
+                    </fieldset>
                     {/* The sub-task's own files (they show in Attachments below too). */}
                     <SubTaskFiles taskId={task.id} subTaskId={c.id} />
-                  </div></FileDrop>
+                  </fieldset></FileDrop>
                 );
               })}
             </div>
 
-            <div className="flex gap-2">
+            {!stepOnly && <div className="flex gap-2">
               <input
                 value={newPoint}
                 onChange={(e) => setNewPoint(e.target.value)}
@@ -999,9 +1036,9 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               >
                 <Plus className="size-3.5" />
               </button>
-            </div>
+            </div>}
 
-            {allDone && status !== "completed" && (
+            {allDone && status !== "completed" && !stepOnly && (
               <button
                 type="button"
                 onClick={completeTaskNow}
@@ -1068,7 +1105,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         {/* Footer controls */}
         <div className={`px-5 py-4 border-t border-border bg-secondary flex justify-between gap-3 flex-shrink-0 ${isPage ? "sticky bottom-0 z-10 rounded-b-xl" : ""}`}>
           {/* A collaborator cannot remove the task, so is not offered it. It moves to Trash, so it is a delete. */}
-          {mayReassign && canDelete && (
+          {mayReassign && canDelete && !stepOnly && (
             <button
               type="button"
               onClick={() => setConfirmCancelOpen(true)}
@@ -1088,14 +1125,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             >
               Close
             </button>
-            <button
+            {!stepOnly && <button
               type="button"
               onClick={handleSave}
               disabled={loading}
               className="btn-primary text-xs py-1.5 px-4 font-semibold rounded-md flex items-center gap-1"
             >
               {loading ? "Saving..." : "Save Changes"}
-            </button>
+            </button>}
           </div>
         </div>
         </div>

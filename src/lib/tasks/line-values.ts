@@ -7,7 +7,7 @@
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { REQUEST_TYPE_BY_KEY } from "./request-types";
 import { lineColumns, lineProblem, type LineMode } from "./request-lines";
-import { asksInsuranceType, asksOldNewDetails, asksStartDate, redemptionRouteProblem, type TableLine } from "./request-table-rules";
+import { asksInsuranceType, asksOldNewDetails, asksPlatform, asksStartDate, redemptionRouteProblem, type TableLine } from "./request-table-rules";
 
 /** A row as edited (strings, so a half-typed number survives). */
 export type LineValues = {
@@ -30,6 +30,8 @@ export type LineValues = {
   startDate: string;
   /** The bank to use, as a label (flag preferredBankChoice). */
   preferredBank: string;
+  /** The platform it goes through, by name (flag taskPlatform). */
+  platform: string;
   frequency: string;
   mode: "" | LineMode;
   oldDetails: string;
@@ -58,6 +60,7 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   sipDay: "",
   startDate: "",
   preferredBank: "",
+  platform: "",
   frequency: "monthly",
   mode: "",
   oldDetails: "",
@@ -92,6 +95,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
     sipDay: s(l.sipDay),
     startDate: s(l.startDate),
     preferredBank: s(l.preferredBank),
+    platform: s(l.platform),
     frequency: s(l.frequency) || "monthly",
     mode: l.mode ?? "",
     oldDetails: s(l.oldDetails),
@@ -104,7 +108,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
 export function tableLinesOf(
   lines: LineValues[],
   who: { clientId: string; clientName: string; members: Array<Pick<FamilyMember, "id" | "name">> },
-  firm: { sipStartDate?: boolean; bankChoice?: boolean; redemptionRoute?: boolean } = {},
+  firm: { sipStartDate?: boolean; bankChoice?: boolean; redemptionRoute?: boolean; platform?: boolean } = {},
 ): { lines: TableLine[] } | { error: string } {
   if (!who.clientId) return { error: "Pick the client these requests are for." };
   const used = lines.filter((l) => l.requestKey || l.schemeName.trim() || l.amount.trim());
@@ -142,6 +146,7 @@ export function tableLinesOf(
       ...(cols.has("frequency") && l.frequency ? { frequency: l.frequency } : {}),
       ...(firm.sipStartDate && asksStartDate(l.requestKey) && l.startDate ? { startDate: l.startDate } : {}),
       ...(firm.bankChoice && requestAsksBank(l.requestKey) && l.preferredBank ? { preferredBank: l.preferredBank } : {}),
+      ...(firm.platform && asksPlatform(l.requestKey) && l.platform ? { platform: l.platform } : {}),
       ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
