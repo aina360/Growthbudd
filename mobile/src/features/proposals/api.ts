@@ -37,7 +37,7 @@ export const RISKOMETER_LABEL: Record<Riskometer, string> = {
 const BAND_LEVEL: Record<number, Riskometer> = { 1: "low", 2: "low_to_moderate", 3: "moderate", 4: "moderately_high", 5: "high", 6: "very_high" };
 export const riskometerLevel = (band?: number | null): Riskometer | undefined => (band ? BAND_LEVEL[band] : undefined);
 
-export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp";
+export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp" | "switch" | "redeem" | "redeem_repurchase" | "sip_stop";
 
 // ── Line items (discriminated by `kind`) — exact shape of proposals.products ──
 export type MfLine = {
@@ -47,6 +47,10 @@ export type MfLine = {
   riskRating?: Riskometer; projectedCorpus?: number; goal?: string;
   corpusRequired?: number; monthlyWithdrawal?: number; swpPeriodMonths?: number;
   toSchemeName?: string; toSchemeCode?: string; monthlyTransfer?: number; numInstallments?: number;
+  /** Changes to what they already hold (made on the web). */
+  amount?: number; allUnits?: boolean; folioNumber?: string; sipId?: string; sipAmount?: number; sipFrequency?: string;
+  /** Family proposals: whose line it is. */
+  memberId?: string; memberName?: string;
   suitabilityReason?: string; notes?: string;
 };
 export type InsuranceLine = { kind: "insurance"; policyName: string; insurer?: string; policyType?: "term" | "ulip" | "endowment" | "health" | "money_back" | "other"; sumAssured?: number; annualPremium?: number; termYears?: number; riderNotes?: string; notes?: string };

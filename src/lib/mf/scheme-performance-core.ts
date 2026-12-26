@@ -204,11 +204,16 @@ export function strip<T extends Record<string, any>>(it: T): T {
   return rest as T;
 }
 
+/** The line's own scheme is being left (or its SIP stopped): its past returns are not a recommendation. */
+const NOT_BOUGHT = new Set(["switch", "redeem", "redeem_repurchase", "sip_stop"]);
+/** The second scheme is where the money goes. */
+const BOUGHT_INTO = new Set(["stp", "switch", "redeem_repurchase"]);
+
 /** True when any MF line's figure is missing or older than `days`. */
 export function performanceStale(products: Array<Record<string, any>>, days = 7, now = Date.now()): boolean {
   return products.some((it) => {
     if (it?.kind !== "mf" || !it.schemeCode) return false;
-    if (it.recommendationType === "switch" || it.recommendationType === "redeem") return false;
+    if (NOT_BOUGHT.has(it.recommendationType)) return false;
     const p = it.performance as SchemePerformance | undefined;
     if (!p || p.schemeCode !== String(it.schemeCode)) return true;
     return now - new Date(p.asOf).getTime() > days * DAY;
@@ -229,11 +234,11 @@ export function fillMissingPerformance<T extends Record<string, any>>(products: 
   return products.map((it) => {
     if (it?.kind !== "mf") return it;
     const out: Record<string, any> = { ...it };
-    const leaving = it.recommendationType === "switch" || it.recommendationType === "redeem";
+    const leaving = NOT_BOUGHT.has(it.recommendationType);
     if (!out.performance && !leaving && it.schemeCode && byCode.has(String(it.schemeCode))) {
       out.performance = reName(byCode.get(String(it.schemeCode))!, it.schemeName);
     }
-    if (!out.toPerformance && (it.recommendationType === "stp" || it.recommendationType === "switch") && it.toSchemeCode && byCode.has(String(it.toSchemeCode))) {
+    if (!out.toPerformance && BOUGHT_INTO.has(it.recommendationType) && it.toSchemeCode && byCode.has(String(it.toSchemeCode))) {
       out.toPerformance = reName(byCode.get(String(it.toSchemeCode))!, it.toSchemeName);
     }
     return out as T;

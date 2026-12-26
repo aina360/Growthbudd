@@ -18,6 +18,7 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { families, leads, tenants } from "@/db/schema";
+import { loadViewableFamily } from "@/lib/families/access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { leadScopeCondition } from "@/lib/leads/access";
 import { withSchemePerformance } from "@/lib/mf/scheme-performance";
@@ -83,10 +84,14 @@ export async function POST(req: NextRequest) {
       }
       if (!person) return null;
       // Stamp what the saved proposal would carry; a preview is never refused.
-      b.products = (await prepareProducts(tx, session.tenantId, b.products, { investorId, validate: false })).products;
+      const familyId = b.recipient.type === "family" && (await loadViewableFamily(tx, session, b.recipient.id)) ? b.recipient.id : null;
+      b.products = (await prepareProducts(tx, session.tenantId, b.products, {
+        investorId, familyId, validate: false,
+        canRead: async (id) => id === investorId || !!(await loadViewableInvestor(tx as any, session, id)),
+      })).products;
 
       const [t] = await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1);
-      const people = await loadProposalPdfPeople(tx, { tenantId: session.tenantId, preparedByUserId: session.userId, investorId, products: b.products });
+      const people = await loadProposalPdfPeople(tx, { tenantId: session.tenantId, preparedByUserId: session.userId, investorId, familyId, products: b.products });
       return renderProposalPdf({
         proposal: {
           title: b.title,

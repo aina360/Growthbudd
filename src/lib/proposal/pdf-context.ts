@@ -9,8 +9,9 @@ import { and, eq } from "drizzle-orm";
 import { investors, users } from "@/db/schema";
 import type { ProposalBrand, ProposalClient, ProposalPreparer } from "./proposal-pdf";
 import { realEmail } from "@/lib/auth/username-login";
-import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
-import { allocationAfter, type AllocationView } from "@/lib/proposals/allocation";
+import { loadProposalPeople } from "@/lib/proposals/members";
+import { peopleOnLines } from "@/lib/proposals/members-core";
+import { proposalAllocation, type AllocationView } from "@/lib/proposals/allocation";
 import { goalEffect } from "@/lib/proposals/goal-effect";
 
 type Tx = any;
@@ -63,10 +64,10 @@ export async function loadProposalPdfPeople(
   const products = Array.isArray(p.products) ? p.products : [];
   if (products.length && (!p.status || OPEN.has(p.status)) && (p.investorId || p.familyId)) {
     try {
-      const snap = await loadProposalSnapshot(tx, p.tenantId, { investorId: p.investorId ?? null, familyId: p.familyId ?? null, leadId: p.leadId ?? null });
-      allocation = allocationAfter(snap?.holdings?.allocation, products, snap?.holdings?.schemes);
+      const people = await loadProposalPeople(tx, p.tenantId, { investorId: p.investorId ?? null, familyId: p.familyId ?? null, leadId: p.leadId ?? null }, products);
+      allocation = proposalAllocation(people, products);
       if (allocation && !(allocation.beforeTotal > 0)) allocation = null;
-      goals = (snap?.goals ?? []).flatMap((g) => {
+      goals = peopleOnLines(products, people).flatMap((s) => s.goals).flatMap((g) => {
         const e = goalEffect(g, products);
         return e ? [`${g.name}: on track for ${e.beforePct}% of the target today, ${e.afterPct}% with this proposal.`] : [];
       });

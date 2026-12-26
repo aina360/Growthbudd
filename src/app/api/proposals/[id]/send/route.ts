@@ -47,7 +47,10 @@ import { gateClientSend } from "@/lib/comms/guarded-send";
 import { advanceJourneyForProposal } from "@/lib/proposals/journey";
 import { proposals, tenants, communications, investors } from "@/db/schema";
 import { checkAlignment } from "@/lib/proposal/risk-alignment";
-import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
+import { loadProposalPeople } from "@/lib/proposals/members";
+import { peopleOnLines, riskRuleFor, snapshotFor } from "@/lib/proposals/members-core";
+import { buysNothing, itemHeadline, recommendationType } from "@/lib/proposals/items";
+import { riskSchemeName } from "@/lib/proposals/fit";
 import { loadProposalAppetite, type ProposalAppetite } from "@/lib/proposals/appetite";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
@@ -119,7 +122,7 @@ function buildHtmlEmail(args: {
     .map(([kind, items]) => {
       const rows = items
         .map((it) => {
-          const name = it.schemeName ?? it.policyName ?? it.strategyName ?? it.fundName;
+          const name = esc(itemHeadline(it));
           return `<li style="margin:6px 0">${name}${it.amcName ? ` — ${it.amcName}` : ""}${
             it.insurer ? ` — ${it.insurer}` : ""
           }${it.manager ? ` — ${it.manager}` : ""}</li>`;
@@ -155,7 +158,7 @@ function buildHtmlEmail(args: {
   const beyond = appetite.above.length
     ? `<div style="margin:16px 0 0;padding:12px 14px;border:1px solid #fcd34d;background:#fffbeb;border-radius:8px">
         <div style="font-weight:700;font-size:13px;color:#92400e">Beyond your risk appetite</div>
-        <p style="margin:6px 0 0;font-size:12px;color:#78350f;line-height:1.55">Your risk profile is <strong>${esc(appetite.profile ?? "")}</strong>. ${
+        <p style="margin:6px 0 0;font-size:12px;color:#78350f;line-height:1.55">${appetite.profile ? `Your risk profile is <strong>${esc(appetite.profile)}</strong>. ` : ""}${
           appetite.above.length === 1 ? "This scheme carries" : "These schemes carry"
         } more risk than that:</p>
         <ul style="padding-left:18px;margin:6px 0 0;font-size:12px;color:#78350f">${appetite.above
@@ -237,15 +240,14 @@ function buildWhatsAppText(args: { tenant: any; proposal: any; publicUrl: string
     lines.push("");
     lines.push("*Products:*");
     for (const p of products.slice(0, 6)) {
-      const name = p.schemeName ?? p.policyName ?? p.strategyName ?? p.fundName;
-      lines.push(`• ${name}`);
+      lines.push(`• ${itemHeadline(p)}`);
     }
     if (products.length > 6) lines.push(`…and ${products.length - 6} more.`);
   }
   if (appetite.above.length) {
     lines.push("");
-    lines.push(`⚠️ *Beyond your risk appetite* (your profile: ${appetite.profile}):`);
-    for (const a of appetite.above) lines.push(`• ${a.name} — ${a.risk} risk`);
+    lines.push(`⚠️ *Beyond your risk appetite*${appetite.profile ? ` (your profile: ${appetite.profile})` : ""}:`);
+    for (const a of appetite.above) lines.push(`• ${a.name}${a.member ? ` (for ${a.member})` : ""} — ${a.risk} risk`);
     lines.push("If you'd rather stay within it, choose Request changes and tell us.");
   }
   lines.push("");
@@ -335,29 +337,34 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // This closes the gap where any free-text suitability note satisfied
       // the old check even for a clearly-unsuitable recommendation.
       const mfLines = ((p.products ?? []) as any[])
-        // A redemption takes money out — it adds no scheme risk to check.
-        .filter((it) => it?.kind === "mf" && it.recommendationType !== "redeem")
-        .map((it) => ({
-          name: (it.recommendationType === "switch" ? it.toSchemeName : it.schemeName) ?? "Scheme",
-          riskRating: it.riskRating ?? null,
-        }));
+        // A redemption or a stopped SIP buys nothing — there is no scheme risk to check.
+        .filter((it) => it?.kind === "mf" && !buysNothing(recommendationType(it)));
       // ── Risk profile gate: no mutual fund recommendation without the
       //    client's confirmed profile (signed, not provisional, < 12 months).
       // A MINOR needs none (2026-10-30): the guardian's profile is theirs and a
       // minor often has no questionnaire of their own. Only a minor — never
       // another client type.
-      let ruleProfile: string | null = null;
-      if (mfLines.length) {
-        const snap = await loadProposalSnapshot(tx, session.tenantId, {
-          investorId: p.investorId, familyId: (p as any).familyId ?? null, leadId: p.leadId,
-        });
-        ruleProfile = snap?.risk.ruleProfile ?? null;
-        if (!snap?.riskExempt && snap?.risk.status !== "Completed") {
+      // A family proposal that names members needs the profile of each one it buys for.
+      const people = mfLines.length
+        ? await loadProposalPeople(tx, session.tenantId, {
+            investorId: p.investorId, familyId: (p as any).familyId ?? null, leadId: p.leadId,
+          }, mfLines)
+        : null;
+      if (people) {
+        const checked = mfLines.some((it) => !snapshotFor(it, people)) ? [null, ...peopleOnLines(mfLines, people)] : peopleOnLines(mfLines, people);
+        for (const snap of checked) {
+          if (snap?.riskExempt || snap?.risk.status === "Completed") continue;
+          const other = snap && snap.subjectId !== people.main?.subjectId ? snap.name : null;
           const why = snap?.risk.status === "Provisional" ? "is only provisional (not confirmed by the client)"
             : snap?.risk.status === "Due for review" ? "is more than a year old"
             : "is not on record";
           return NextResponse.json(
-            { error: `A mutual fund proposal needs the client's confirmed risk profile, and theirs ${why}. Send them the risk profile link first.`, field: "riskProfile" },
+            {
+              error: other
+                ? `This proposal buys mutual funds for ${other}, whose risk profile ${why}. Send ${other} the risk profile link first.`
+                : `A mutual fund proposal needs the client's confirmed risk profile, and theirs ${why}. Send them the risk profile link first.`,
+              field: "riskProfile",
+            },
             { status: 412 }
           );
         }
@@ -375,7 +382,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         clientProfile = inv?.rp ?? null;
       }
       // The rule of the client's band on the firm's own risk bands, else the stored category.
-      const alignment = mfLines.length ? checkAlignment(ruleProfile ?? clientProfile, mfLines) : null;
+      // Each person's lines are judged against their own profile.
+      const verdicts = (people ? [...new Set(mfLines.map((it) => (riskRuleFor(it, people) ?? clientProfile) as string | null))] : []).map((rule) =>
+        checkAlignment(
+          rule as any,
+          mfLines
+            .filter((it) => ((riskRuleFor(it, people!) ?? clientProfile) as string | null) === rule)
+            .map((it) => ({ name: riskSchemeName(it), riskRating: it.riskRating ?? null }))
+        )
+      );
+      const alignment = verdicts.find((v) => v.overall === "block") ?? verdicts[0] ?? null;
       if (alignment?.overall === "block" && !(isOwner && hasOverride)) {
         return NextResponse.json(
           {

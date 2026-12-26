@@ -171,8 +171,14 @@ export type ProposalExecution = {
 };
 
 /** How an MF recommendation is to be invested — the old worksheet's four kinds. */
-/** switch / redeem act on a scheme the client already holds. */
-export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp" | "switch" | "redeem";
+/** The last four change what the client already has: switch (same fund house),
+ *  redeem (money out), redeem_repurchase (money out of one scheme and into
+ *  another, any fund house) and sip_stop (a running SIP ends). */
+export type RecommendationType = "sip" | "lumpsum" | "swp" | "stp" | "switch" | "redeem" | "redeem_repurchase" | "sip_stop";
+
+/** Family proposals: whose line it is. The server checks the member belongs to
+ *  the family and writes the name (lib/proposals/prepare). */
+export type LineMember = { memberId?: string; memberName?: string };
 export type FirmVerdict = "pass" | "watch" | "reject";
 /** Facts the firm recorded on its Scheme Master (Evaluate), stamped by the server. */
 export type SchemeFacts = { expenseRatioPct?: number | null; benchmark?: string | null; asOf?: string | null };
@@ -198,7 +204,7 @@ export type NewProposal = typeof proposals.$inferInsert;
  * Line-item discriminated union — what goes into `proposals.products`.
  * The Zod schema in the API mirrors this shape.
  */
-export type ProposalLineItem =
+export type ProposalLineItem = LineMember & (
   | {
       kind: "mf";
       schemeName: string;
@@ -238,12 +244,20 @@ export type ProposalLineItem =
       toPerformance?: SchemePerformance;
       /** The client's goal (goals.id) this line works towards; `goal` keeps its name. */
       goalId?: string;
-      // SWITCH / REDEEM — out of a scheme the client holds (schemeName /
-      // schemeCode); a switch goes into toSchemeName / toSchemeCode.
+      // SWITCH / REDEEM / REDEEM & REPURCHASE — out of a scheme the client
+      // holds (schemeName / schemeCode); a switch and a repurchase go into
+      // toSchemeName / toSchemeCode.
       folioNumber?: string;
       /** ₹ to switch / redeem; ignored when allUnits. */
       amount?: number;
       allUnits?: boolean;
+      /** The fund houses either side — a switch works only inside one. */
+      toAmcName?: string;
+      // SIP STOP — one of the client's running SIPs. Its amount is kept apart
+      // from monthlyAmount so a stopped SIP is never read as new money.
+      sipId?: string;
+      sipAmount?: number;
+      sipFrequency?: string;
       /** Why a scheme the firm rated Reject is still recommended. */
       verdictReason?: string;
       /** A new fund offer (no scheme code or NAV yet) — lib/mf/nfo-core. */
@@ -297,4 +311,4 @@ export type ProposalLineItem =
       termYears?: number;
       remarks?: string;
       notes?: string;
-    };
+    });

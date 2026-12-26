@@ -32,9 +32,13 @@ import Link from "next/link";
 import type { ProposalSnapshot } from "@/lib/proposals/snapshot";
 import { PROPOSAL_ACCEPTANCE_TEXT } from "@/lib/proposals/acceptance";
 import { unnamedLinesMessage } from "@/lib/proposals/items";
-import { draftSuitabilityNote } from "@/lib/proposals/suitability-note";
+import { draftNoteForPeople } from "@/lib/proposals/suitability-note";
 import { RecipientPicker, type Recipient } from "./RecipientPicker";
 import { RecommendStep, type Item } from "./RecommendStep";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { PROPOSAL_PORTFOLIO_FLAG } from "@/lib/proposals/portfolio-flag";
+import { memberIdOf, lineMemberIds, peopleOnLines, type ProposalPeople } from "@/lib/proposals/members-core";
+import type { FamilyMember } from "./PortfolioPanel";
 
 type ProposalType = "comprehensive" | "mutual_fund" | "insurance" | "pms" | "aif" | "mixed";
 type RiskRating = "conservative" | "moderate" | "aggressive" | "mixed";
@@ -123,24 +127,6 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
 
   const locked = !!proposalId && !EDITABLE.includes(meta.status);
 
-  // The suitability note is drafted from what the earlier steps captured — the
-  // client, their confirmed risk profile, the funds and the amounts — the
-  // first time the advisor reaches the Send step with the box still empty.
-  // They read it, add what only they know, and it is theirs from then on.
-  const noteDrafted = useRef(false);
-  useEffect(() => {
-    if (step !== 3 || locked || noteDrafted.current) return;
-    noteDrafted.current = true;
-    if (suitabilityNote.trim()) return;
-    const draft = draftSuitabilityNote({
-      clientName: recipient?.name ?? "",
-      riskProfile: snapshot?.risk.status === "Completed" ? (snapshot.risk.ruleProfile ?? snapshot.risk.category) : null,
-      goals: snapshot?.goals ?? [],
-      items,
-    });
-    if (draft) setSuitabilityNote(draft.slice(0, 2000));
-  }, [step, locked, suitabilityNote, recipient, snapshot, items]);
-
   // ── Load: an existing proposal, or a recipient passed in the URL ─────────
   useEffect(() => {
     let dead = false;
@@ -226,6 +212,54 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
     };
   }, [recipient, familyMemberId]);
 
+  // ── A family's members: whose holdings to show, whose line each one is ───
+  const portfolio = useFirmFlag(PROPOSAL_PORTFOLIO_FLAG);
+  const familyId = recipient?.type === "family" ? recipient.id : null;
+  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const [pickedMember, setPickedMember] = useState<string | null>(null);
+  const [memberSnaps, setMemberSnaps] = useState<Record<string, ProposalSnapshot | null>>({});
+  useEffect(() => {
+    setMembers([]);
+    setPickedMember(null);
+    if (!familyId || !portfolio) return;
+    let dead = false;
+    fetch(`/api/families/${familyId}/full`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!dead) setMembers((j?.members ?? []).map((m: { id: string; name: string }) => ({ id: m.id, name: m.name }))); })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, [familyId, portfolio]);
+  const activeMember = members.length ? (pickedMember ?? (members.some((m) => m.id === snapshot?.subjectId) ? snapshot!.subjectId : members[0].id)) : null;
+  // Each member's own record, read once: the one on show and any a line names.
+  const wanted = [...new Set([...lineMemberIds(items), ...(activeMember ? [activeMember] : [])])].filter((id) => id !== snapshot?.subjectId).join(",");
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    // The recipient's own record first — it may be one of these.
+    if (snapLoading) return;
+    for (const id of wanted.split(",").filter(Boolean)) {
+      if (asked.current.has(id)) continue;
+      asked.current.add(id);
+      fetch(`/api/proposals/snapshot?investorId=${id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null)
+        .then((s) => setMemberSnaps((m) => ({ ...m, [id]: s })));
+    }
+  }, [wanted, snapLoading]);
+  const people = useMemo<ProposalPeople>(() => ({ main: snapshot, members: memberSnaps }), [snapshot, memberSnaps]);
+
+  // The suitability note is drafted from what the earlier steps captured — the
+  // client, their confirmed risk profile, the funds and the amounts — the
+  // first time the advisor reaches the Send step with the box still empty.
+  // They read it, add what only they know, and it is theirs from then on.
+  const noteDrafted = useRef(false);
+  useEffect(() => {
+    if (step !== 3 || locked || noteDrafted.current) return;
+    noteDrafted.current = true;
+    if (suitabilityNote.trim()) return;
+    const draft = draftNoteForPeople(recipient?.name ?? "", people, items);
+    if (draft) setSuitabilityNote(draft.slice(0, 2000));
+  }, [step, locked, suitabilityNote, recipient, people, items]);
+
   // The type follows the products (there is no picker — the firm's call,
   // 2026-10-07): Mutual Fund, Insurance, … or Mixed when they differ.
   useEffect(() => {
@@ -246,18 +280,23 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
   /** What stops a SEND (a draft saves without these). Mirrors the send route. */
   const sendBlockers = useMemo(() => {
     const out = [...missing];
-    if (items.some((it) => it.kind === "mf") && snapshot && !snapshot.riskExempt && snapshot.risk.status !== "Completed") {
+    // Everyone a mutual fund line is for needs their own confirmed profile.
+    for (const s of peopleOnLines(items.filter((it) => it.kind === "mf"), people)) {
+      if (!items.some((it) => it.kind === "mf") || s.riskExempt || s.risk.status === "Completed") continue;
+      const whose = s === snapshot && !items.some((it) => memberIdOf(it)) ? "The client's" : `${s.name}'s`;
       out.push(
-        snapshot.risk.status === "Provisional"
-          ? "The client's risk profile is only provisional — they must confirm it before a mutual fund proposal goes out."
-          : snapshot.risk.status === "Due for review"
-            ? "The client's risk profile is more than a year old — they must redo it before a mutual fund proposal goes out."
-            : "A mutual fund proposal needs the client's confirmed risk profile — send them the link from the Client step."
+        s.risk.status === "Provisional"
+          ? `${whose} risk profile is only provisional — they must confirm it before a mutual fund proposal goes out.`
+          : s.risk.status === "Due for review"
+            ? `${whose} risk profile is more than a year old — they must redo it before a mutual fund proposal goes out.`
+            : s === snapshot
+              ? `A mutual fund proposal needs ${whose.replace("The", "the")} confirmed risk profile — send them the link from the Client step.`
+              : `A mutual fund proposal needs ${whose} confirmed risk profile — send them the link from their client page.`
       );
     }
     if (!suitabilityNote.trim()) out.push("Write why this proposal suits the client (suitability note).");
     return out;
-  }, [missing, items, snapshot, suitabilityNote]);
+  }, [missing, items, snapshot, people, suitabilityNote]);
 
   /** The builder's content, as the preview and the save both send it. */
   const content = () => ({
@@ -445,7 +484,17 @@ export function ProposalBuilder({ proposalId: initialId }: { proposalId?: string
             }
           />
           <div className="px-5 pb-5">
-            <RecommendStep items={items} setItems={setItems} snapshot={snapshot} locked={locked} flagUnnamed={(tried || pastRecommend) && !locked} />
+            <RecommendStep
+              items={items}
+              setItems={setItems}
+              people={people}
+              portfolio={portfolio}
+              members={members}
+              familyId={familyId}
+              activeMember={activeMember}
+              onActiveMember={setPickedMember}
+              memberLoading={snapLoading || (!!activeMember && activeMember !== snapshot?.subjectId && !(activeMember in memberSnaps))}
+              locked={locked} flagUnnamed={(tried || pastRecommend) && !locked} />
           </div>
         </Card>
       )}

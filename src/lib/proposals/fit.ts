@@ -24,7 +24,8 @@
 import { checkAlignment, type ClientProfile, type SchemeRisk } from "@/lib/proposal/risk-alignment";
 import { equityScheme } from "@/lib/investors/asset-class";
 import type { ProposalSnapshot } from "./snapshot";
-import { itemExitAmount, itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
+import { buysNothing, goesInto, isLeaving, itemExitAmount, itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
+import { memberNameOf } from "./members-core";
 
 export type LineFit =
   | { status: "fits"; message: string }
@@ -50,9 +51,10 @@ const PROFILE_LABEL: Record<string, string> = {
 /** Riskometer level vs the client's risk profile, for one line. */
 export function lineFit(item: any, profile: string | null | undefined): LineFit {
   if (item?.kind !== "mf") return { status: "unknown", message: "" };
-  // Money coming OUT carries no new risk; a switch is judged by where it goes
-  // (its riskometer field is the target scheme's).
-  if (recommendationType(item) === "redeem") return { status: "unknown", message: "" };
+  // Money coming OUT, or a SIP that stops, carries no new risk; a switch and a
+  // repurchase are judged by where they go (the riskometer field is the target
+  // scheme's).
+  if (buysNothing(recommendationType(item))) return { status: "unknown", message: "" };
   if (!profile) return { status: "unknown", message: "No risk profile on file — capture one to check fit." };
   const dial = item.riskRating ? TO_DIAL[item.riskRating] : null;
   if (!dial) return { status: "unknown", message: "Set the scheme's riskometer level to check fit." };
@@ -93,8 +95,8 @@ export function equityAfter(items: any[], snap: ProposalSnapshot | null): Equity
   for (const it of items) {
     if (it?.kind !== "mf") continue;
     const rt = recommendationType(it);
-    if (rt === "swp" || rt === "stp") continue;
-    if (rt === "switch" || rt === "redeem") {
+    if (rt === "swp" || rt === "stp" || rt === "sip_stop") continue;
+    if (isLeaving(rt)) {
       // Out of a holding: a redemption shrinks the book, a switch moves money
       // from one class to another.
       const out = itemExitAmount(it) ?? 0;
@@ -125,7 +127,14 @@ export function profileLabel(profile: string | null | undefined): string | null 
   return profile ? PROFILE_LABEL[profile] ?? profile : null;
 }
 
-export type AboveAppetite = { index: number; name: string; risk: string };
+/** `member`: whose line it is, on a family proposal that names them. */
+export type AboveAppetite = { index: number; name: string; risk: string; member?: string };
+
+/** The scheme whose risk a line carries: the one the money goes INTO. */
+export function riskSchemeName(item: any): string {
+  const rt = recommendationType(item);
+  return (goesInto(rt) && rt !== "stp" && String(item?.toSchemeName ?? "").trim()) || itemName(item);
+}
 
 /**
  * The recommendations whose riskometer level is beyond the client's risk
@@ -133,13 +142,14 @@ export type AboveAppetite = { index: number; name: string; risk: string };
  * approval page, and must acknowledge before accepting. Same verdict as the
  * builder's per-line check (lineFit), so the RM and the client see one answer.
  */
-export function aboveAppetite(items: any[], profile: string | null | undefined): AboveAppetite[] {
-  if (!profile) return [];
+export function aboveAppetite(items: any[], profile: string | null | undefined | ((item: any) => string | null)): AboveAppetite[] {
+  const ruleOf = typeof profile === "function" ? profile : () => profile ?? null;
   const out: AboveAppetite[] = [];
   items.forEach((it, index) => {
-    if (lineFit(it, profile).status !== "above") return;
+    if (lineFit(it, ruleOf(it)).status !== "above") return;
     const r = String(it.riskRating ?? "").replace(/_/g, " ");
-    out.push({ index, name: itemName(it), risk: r.charAt(0).toUpperCase() + r.slice(1) });
+    const member = memberNameOf(it);
+    out.push({ index, name: riskSchemeName(it), risk: r.charAt(0).toUpperCase() + r.slice(1), ...(member ? { member } : {}) });
   });
   return out;
 }

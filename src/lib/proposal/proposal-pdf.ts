@@ -38,11 +38,13 @@
 import { PDFDocument, rgb, setCharacterSpacing, type PDFFont, type PDFPage, type PDFImage, type RGB } from "pdf-lib";
 import { embedPdfFonts, pdfSanitize } from "@/lib/pdf/fonts";
 import { MANDATORY_RISK_DISCLAIMER } from "@/lib/comms/compliance";
-import { itemExitAmount, itemKindLabel, itemMonthly, itemOneTime, itemRiskLabel, recommendationType } from "@/lib/proposals/items";
+import { buysNothing, goesInto, isLeaving, isPortfolioChange, itemExitAmount, itemKindLabel, itemMonthly, itemOneTime, itemRedemption, itemRiskLabel, itemSipStopped, itemTransfers, recommendationType } from "@/lib/proposals/items";
+import { groupByMember, memberNameOf, namesMembers } from "@/lib/proposals/members-core";
+import { riskSchemeName } from "@/lib/proposals/fit";
 import { formatPhone } from "@/lib/utils";
 import { sipText, type SchemePerformance } from "@/lib/mf/scheme-performance-core";
 import { ALLOC_LABEL, ALLOC_ORDER, sharePct, type AllocationView } from "@/lib/proposals/allocation";
-import { factsText, taxText } from "@/lib/proposals/tax-text";
+import { REPURCHASE_NOTE, SIP_STOP_NOTE, factsText, taxText } from "@/lib/proposals/tax-text";
 import { nfoText } from "@/lib/mf/nfo-core";
 
 export type ProposalBrand = {
@@ -118,8 +120,9 @@ const KIND_TITLE: Record<string, string> = {
   "mf:sip": "Mutual funds: SIP", "mf:lumpsum": "Mutual funds: Lumpsum",
   "mf:swp": "Mutual funds: Systematic Withdrawal Plan (SWP)", "mf:stp": "Mutual funds: Systematic Transfer Plan (STP)",
   "mf:switch": "Mutual funds: Switch", "mf:redeem": "Mutual funds: Redemption",
+  "mf:redeem_repurchase": "Mutual funds: Redeem and repurchase", "mf:sip_stop": "Mutual funds: SIPs to stop",
 };
-const KIND_ORDER = ["mf:sip", "mf:lumpsum", "mf:stp", "mf:switch", "mf:redeem", "mf:swp", "pms", "aif", "insurance", "other"];
+const KIND_ORDER = ["mf:sip", "mf:lumpsum", "mf:stp", "mf:switch", "mf:redeem_repurchase", "mf:redeem", "mf:sip_stop", "mf:swp", "pms", "aif", "insurance", "other"];
 
 const TAGLINE = "AMFI Registered Mutual Fund Distributor";
 const ACKNOWLEDGEMENT =
@@ -209,6 +212,19 @@ function colsFor(kind: string): Col[] {
       { h: "Into scheme", w: 0.34, get: (it) => it.toSchemeName ?? "-" },
       { h: "Amount", w: 0.2, align: "r", get: (it) => exitText(it), sum: (it) => itemExitAmount(it) },
     ];
+  if (kind === "mf:redeem_repurchase")
+    return [
+      { h: "Redeem from", w: 0.34, get: (it) => it.schemeName ?? "-" },
+      { h: "Folio", w: 0.12, optional: true, get: (it) => (it.folioNumber ? String(it.folioNumber) : "-") },
+      { h: "Invest into", w: 0.34, get: (it) => it.toSchemeName ?? "-" },
+      { h: "Amount", w: 0.2, align: "r", get: (it) => exitText(it), sum: (it) => itemExitAmount(it) },
+    ];
+  if (kind === "mf:sip_stop")
+    return [
+      { h: "Scheme", w: 0.56, get: (it) => it.schemeName ?? "-" },
+      { h: "Folio", w: 0.2, optional: true, get: (it) => (it.folioNumber ? String(it.folioNumber) : "-") },
+      { h: "SIP to stop", w: 0.24, align: "r", get: (it) => (n(it.sipAmount) ? `${amt(it.sipAmount)} ${String(it.sipFrequency ?? "monthly").replace(/_/g, "-")}` : "-") },
+    ];
   if (kind === "mf:redeem")
     return [
       { h: "Scheme", w: 0.56, get: (it) => it.schemeName ?? "-" },
@@ -254,14 +270,16 @@ function groupKey(it: any): string {
 /** The facts under a recommendation's name: AMC, category, risk-o-meter, plan. */
 function subParts(it: any): string[] {
   if ((it?.kind ?? "mf") === "mf") {
-    const risk = itemRiskLabel(it);
+    const rt = recommendationType(it);
+    // A line that moves money carries the NEW scheme's level, not the one it leaves.
+    const risk = buysNothing(rt) ? null : itemRiskLabel(it);
     return [
       it.amcName,
       it.category,
-      risk ? `Risk-o-meter: ${risk}` : null,
+      risk ? `${goesInto(rt) ? "New scheme's risk-o-meter" : "Risk-o-meter"}: ${risk}` : null,
       it.planType === "direct" ? "Direct plan" : it.planType === "regular" ? "Regular plan" : null,
-      recommendationType(it) === "switch" || recommendationType(it) === "redeem" ? null : factsText(it.schemeFacts),
-      recommendationType(it) === "switch" || recommendationType(it) === "redeem" ? null : nfoText(it.nfo),
+      isPortfolioChange(recommendationType(it)) ? null : factsText(it.schemeFacts),
+      isPortfolioChange(recommendationType(it)) ? null : nfoText(it.nfo),
     ].filter(Boolean).map((s) => clean(String(s)));
   }
   if (it?.kind === "aif" && it.category) return [`Category ${String(it.category).replace(/^cat/i, "")} AIF`];
@@ -529,12 +547,15 @@ export async function renderProposalPdf(args: {
   // ── At a glance ──
   const products = (p.products ?? []) as any[];
   {
-    let oneTime = 0, monthly = 0, premium = 0, illus = 0;
+    let oneTime = 0, monthly = 0, premium = 0, illus = 0, moved = 0, redeemed = 0, stopped = 0;
     for (const it of products) {
       oneTime += itemOneTime(it) ?? 0;
       monthly += itemMonthly(it) ?? 0;
       if (it?.kind === "insurance") premium += n(it.annualPremium) ?? 0;
       illus += illustrativeOf(it) ?? 0;
+      if (isLeaving(recommendationType(it))) moved += itemTransfers(it) ?? 0;
+      redeemed += itemRedemption(it) ?? 0;
+      stopped += itemSipStopped(it) ?? 0;
     }
     if (!products.length) oneTime = n(p.totalInvestment) ?? 0;
     if (!illus) illus = n(p.expectedCorpus) ?? 0;
@@ -543,13 +564,19 @@ export async function renderProposalPdf(args: {
     if (monthly) tiles.push({ label: "Monthly SIP", value: amt(monthly), sub: "per month" });
     if (premium) tiles.push({ label: "Insurance premium", value: amt(premium), sub: "per year" });
     if (illus) tiles.push({ label: "Illustrative value*", value: amt(illus), sub: "at assumed returns" });
-    if (tiles.length) {
-      sectionTitle("At a glance", 66);
+    if (moved) tiles.push({ label: "Moved to other schemes", value: amt(moved), sub: "already invested" });
+    if (redeemed) tiles.push({ label: "Redeemed", value: amt(redeemed), sub: "back to you" });
+    if (stopped) tiles.push({ label: "SIPs stopped", value: amt(stopped), sub: "per month" });
+    if (tiles.length) sectionTitle("At a glance", 66);
+    // Up to four across, so an amount never has to shrink.
+    const perRow = tiles.length <= 4 ? tiles.length : Math.ceil(tiles.length / 2);
+    for (let from = 0; from < tiles.length; from += perRow) {
+      const line = tiles.slice(from, from + perRow);
       const gap = 10, th = 58;
-      const tw = (usable - gap * (tiles.length - 1)) / tiles.length;
+      const tw = (usable - gap * (line.length - 1)) / line.length;
       ensure(th + 8);
       const top = cur.y + 8;
-      tiles.forEach((t, i) => {
+      line.forEach((t, i) => {
         const x = M + i * (tw + gap);
         cur.page.drawRectangle({ x, y: top - th, width: tw, height: th, color: rgb(1, 1, 1), borderColor: LINE, borderWidth: 0.8 });
         label(t.label, x + 12, top - 16);
@@ -557,18 +584,65 @@ export async function renderProposalPdf(args: {
         text(t.value, x + 12, top - 36, vs, bold, INK);
         if (t.sub) text(t.sub, x + 12, top - 49, 7, helv, MUTED);
       });
-      cur.y = top - th - 30;
+      cur.y = top - th - (from + perRow < tiles.length ? 18 : 30);
+    }
+  }
+
+  // ── Who does what, on a family proposal that names its members ──
+  const byMember = namesMembers(products) ? groupByMember(products) : [];
+  if (byMember.length > 1) {
+    const cols: Array<[string, (it: any) => number | null]> = ([
+      ["ONE-TIME", itemOneTime], ["SIP / MONTH", itemMonthly], ["PREMIUM / YEAR", (it: any) => (it?.kind === "insurance" ? n(it.annualPremium) : null)],
+      ["MOVED", (it: any) => (isLeaving(recommendationType(it)) ? itemTransfers(it) : null)], ["REDEEMED", itemRedemption], ["SIP STOPPED / MONTH", itemSipStopped],
+    ] as Array<[string, (it: any) => number | null]>).filter(([, f]) => products.some((it) => f(it)));
+    if (cols.length) {
+      sectionTitle("Family summary", 40 + byMember.length * 18);
+      const nameW = usable * (cols.length > 4 ? 0.22 : 0.3);
+      const cw = (usable - nameW) / cols.length;
+      label("MEMBER", M, cur.y);
+      cols.forEach(([h], k) => {
+        let fs = 6.3;
+        while (fs > 4.6 && labelWidth(h, fs) > cw - 6) fs -= 0.2;
+        label(h, M + nameW + (k + 1) * cw - labelWidth(h, fs), cur.y, MUTED, fs);
+      });
+      hairline(cur.y - 6, M, M + usable, RULE, 0.9);
+      cur.y -= 6;
+      for (const g of byMember) {
+        ensure(19);
+        const y0 = cur.y - 12.5;
+        text(truncate(clean(g.name ?? recipient), bold, 8.6, nameW - 8), M, y0, 8.6, bold, INK);
+        cols.forEach(([, f], k) => {
+          const v = g.rows.reduce((s, { item }) => s + (f(item) ?? 0), 0);
+          const val = v ? amt(v) : "-";
+          const fs = fitText(val, helv, 8.6, cw - 6, 6);
+          text(val, M + nameW + (k + 1) * cw - helv.widthOfTextAtSize(val, fs), y0, fs, helv, v ? INK : MUTED);
+        });
+        hairline(cur.y - 18, M, M + usable, LINE, 0.6);
+        cur.y -= 18;
+      }
+      cur.y -= 24;
     }
   }
 
   // ── Recommendations ──
-  const groups: Record<string, any[]> = {};
-  for (const it of products) (groups[groupKey(it)] ??= []).push(it);
-  const kinds = Object.keys(groups).sort((a, b) => rank(a) - rank(b));
-  if (kinds.length) sectionTitle("Recommendations", 80);
+  // One table per kind; on a family proposal, each member's tables together.
+  const tables: Array<{ kind: string; items: any[]; member: string | null }> = [];
+  for (const g of byMember.length ? byMember : [{ name: null, rows: products.map((item, index) => ({ item, index })) }]) {
+    const groups: Record<string, any[]> = {};
+    for (const { item } of g.rows) (groups[groupKey(item)] ??= []).push(item);
+    Object.keys(groups).sort((a, b) => rank(a) - rank(b)).forEach((kind, i) => {
+      tables.push({ kind, items: groups[kind], member: byMember.length && i === 0 ? g.name ?? recipient : null });
+    });
+  }
+  if (tables.length) sectionTitle("Recommendations", 80);
 
-  for (const kind of kinds) {
-    const items = groups[kind];
+  for (const { kind, items, member } of tables) {
+    if (member) {
+      ensure(140);
+      text(truncate(clean(`For ${member}`), bold, 11, usable), M, cur.y, 11, bold, INK);
+      hairline(cur.y - 6, M, M + usable, LINE, 0.6);
+      cur.y -= 23;
+    }
     const cols = fitColumns(colsFor(kind), items);
     // Heads wrap onto a second line rather than shrink, so every head is the
     // same size ("ASSUMED RETURN" used to shrink and run into "PROPOSED").
@@ -706,8 +780,8 @@ export async function renderProposalPdf(args: {
       const pairs: Array<[unknown, SchemePerformance | undefined, string | null]> = [
         [it.schemeName, it.performance, rt === "sip" ? sipText(it.performance, n(it.monthlyAmount), CUR) : null],
       ];
-      if (rt === "switch" || rt === "redeem") pairs.length = 0; // money leaving: its scheme's returns are not the point
-      if (rt === "stp" || rt === "switch") pairs.push([it.toSchemeName, it.toPerformance, null]);
+      if (isPortfolioChange(rt)) pairs.length = 0; // money leaving, or a SIP ending: its scheme's returns are not the point
+      if (goesInto(rt)) pairs.push([it.toSchemeName, it.toPerformance, null]);
       for (const [name, perf, sip] of pairs) {
         if (!perf?.schemeCode || seen.has(perf.schemeCode)) continue;
         seen.add(perf.schemeCode);
@@ -792,7 +866,7 @@ export async function renderProposalPdf(args: {
       }
       cur.y -= 10;
       para(
-        "With this proposal: after the one-time investments, switches and redemptions and the first year of SIPs and STPs. Market movement is ignored.",
+        "With this proposal: after the one-time investments, switches, repurchases and redemptions and the first year of SIPs and STPs. Market movement is ignored.",
         { size: 7.2, color: BODY, lh: 9.9 },
       );
       cur.y -= 8;
@@ -806,7 +880,7 @@ export async function renderProposalPdf(args: {
     const hasIllus = products.some((it) => illustrativeOf(it));
     const reasons = products
       .filter((it) => typeof it?.suitabilityReason === "string" && it.suitabilityReason.trim())
-      .map((it) => `${clean(String(it.schemeName ?? "A scheme"))} sits above your risk profile. Reason: ${clean(it.suitabilityReason)}`);
+      .map((it) => `${clean(riskSchemeName(it))} sits above ${memberNameOf(it) ? `${clean(memberNameOf(it)!)}'s` : "your"} risk profile. Reason: ${clean(it.suitabilityReason)}`);
     const notes: string[] = [];
     if (hasIllus) {
       notes.push(
@@ -815,9 +889,11 @@ export async function renderProposalPdf(args: {
       );
     }
     for (const it of products) {
-      const t = recommendationType(it) === "switch" || recommendationType(it) === "redeem" ? taxText(it.taxEstimate, CUR) : null;
+      const t = isLeaving(recommendationType(it)) ? taxText(it.taxEstimate, CUR) : null;
       if (t) notes.push(clean(`${itemKindLabel(it)} out of ${it.schemeName ?? "a scheme"}: ${t}`));
     }
+    if (products.some((it) => recommendationType(it) === "redeem_repurchase")) notes.push(`Redeem and repurchase: ${REPURCHASE_NOTE}`);
+    if (products.some((it) => recommendationType(it) === "sip_stop")) notes.push(`SIPs to stop: ${SIP_STOP_NOTE}`);
     if (p.suitabilityNote && p.suitabilityNote.trim()) notes.push(`Suitability: ${clean(p.suitabilityNote)}`);
     notes.push(...reasons);
     if (notes.length) {

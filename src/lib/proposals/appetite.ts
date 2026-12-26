@@ -5,11 +5,13 @@
  * itself is aboveAppetite in fit.ts.
  */
 
-import { loadProposalSnapshot } from "./snapshot";
+import { loadProposalPeople } from "./members";
+import { peopleOnLines, riskRuleFor } from "./members-core";
 import { aboveAppetite, profileLabel, type AboveAppetite } from "./fit";
 
 export type ProposalAppetite = {
-  /** "Moderate", or null when no risk profile is on record. */
+  /** "Moderate", or null when no risk profile is on record — or when the lines
+   *  are for family members with different ones. */
   profile: string | null;
   above: AboveAppetite[];
 };
@@ -21,11 +23,12 @@ export async function loadProposalAppetite(
 ): Promise<ProposalAppetite> {
   const items = Array.isArray(p.products) ? (p.products as any[]) : [];
   if (!items.some((it) => it?.kind === "mf")) return { profile: null, above: [] };
-  const snap = await loadProposalSnapshot(tx, tenantId, {
+  const people = await loadProposalPeople(tx, tenantId, {
     investorId: p.investorId ?? null,
     familyId: p.familyId ?? null,
     leadId: p.leadId ?? null,
-  }).catch(() => null);
-  const category = snap?.risk.ruleProfile ?? snap?.risk.category ?? null;
-  return { profile: snap?.risk.bandLabel ?? profileLabel(category), above: aboveAppetite(items, category) };
+  }, items).catch(() => null);
+  if (!people) return { profile: null, above: [] };
+  const labels = new Set(peopleOnLines(items, people).map((s) => s.risk.bandLabel ?? profileLabel(s.risk.ruleProfile ?? s.risk.category)));
+  return { profile: labels.size === 1 ? [...labels][0] : null, above: aboveAppetite(items, (it) => riskRuleFor(it, people)) };
 }

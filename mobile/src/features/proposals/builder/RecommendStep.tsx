@@ -24,7 +24,7 @@ import { Segmented } from "../../../components/ui/Segmented";
 import { StatusPill } from "../../../components/ui/StatusPill";
 import { useAmcs, riskometerLevel, INSURERS, type ProposalLine, type MfLine, type InsuranceLine, type PmsLine, type AifLine, type OtherLine, type RecommendationType, type ProposalSnapshot, type SchemeHit } from "../api";
 import { equityAfter, lineFit } from "../shared/fit";
-import { itemAmountText, itemKindLabel, itemName, recommendationType, totals } from "../shared/items";
+import { isPortfolioChange, itemAmountText, itemKindLabel, itemName, recommendationType, totals } from "../shared/items";
 import { NumField, Pair, SchemeButton, SchemePicker, Banner } from "../ui";
 import { spacing, palette, radius, fontWeight } from "../../../theme/tokens";
 
@@ -247,6 +247,8 @@ const TYPE_FIELDS: Record<RecommendationType, Array<keyof MfLine>> = {
   lumpsum: ["lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
   swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths"],
   stp: ["toSchemeName", "toSchemeCode", "monthlyTransfer", "numInstallments"],
+  // Added and edited on the web; the app shows them as they are.
+  switch: [], redeem: [], redeem_repurchase: [], sip_stop: [],
 };
 const ALL_TYPE_FIELDS = [...new Set(Object.values(TYPE_FIELDS).flat())];
 
@@ -307,6 +309,15 @@ function MFRow({ item, onPatch, goals, locked, amcs, onPickScheme }: {
     ...(item.amcName && !amcMatch ? [{ value: item.amcName, label: `${item.amcName} (not in AMC master)` }] : []),
     ...amcs.map((a) => ({ value: a.code, label: a.name })),
   ];
+  if (isPortfolioChange(rt)) {
+    return (
+      <View>
+        <Text variant="body" style={{ fontWeight: "600" }}>{item.schemeName}</Text>
+        <Text variant="caption" tone="muted">{itemKindLabel(item)} · {itemAmountText(item)}</Text>
+        <Text variant="caption" tone="muted">Change this line on the web.</Text>
+      </View>
+    );
+  }
   const typedCat = customCat || (!!item.category && !MF_CATEGORIES.includes(item.category));
 
   return (

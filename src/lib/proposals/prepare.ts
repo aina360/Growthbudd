@@ -5,9 +5,12 @@
  *
  *  1. stamps each MF line with what the firm recorded on its Scheme Master
  *     (Evaluate): its verdict, expense ratio and benchmark;
- *  2. estimates the tax a switch / redemption would realise, FIFO over the
+ *  2. on a family proposal, checks each named member belongs to the family
+ *     and writes their name; everything below then reads THAT member's record;
+ *  3. fills a "Stop SIP" line from the SIP itself (scheme, folio, amount);
+ *  4. estimates the tax a switch / redemption would realise, FIFO over the
  *     client's own purchase lots at the NAV their valuation uses;
- *  3. checks the firm's proposal rules (Settings → Proposals): the cap on an
+ *  5. checks the firm's proposal rules (Settings → Proposals): the cap on an
  *     assumed return, a reason for a scheme the firm rated Reject, and a
  *     switch / redemption that says what it acts on.
  *
@@ -20,7 +23,9 @@ import type { Tx } from "@/db/client";
 import type { FirmVerdict, ProposalLineItem, SchemeFacts, TaxEstimate } from "@/db/schema/proposals";
 import { loadProposalSettings } from "./settings";
 import { returnCapErrors, type ProposalSettings } from "./settings-core";
-import { recommendationType } from "./items";
+import { goesInto, isLeaving, isPortfolioChange, recommendationType } from "./items";
+import { memberIdOf } from "./members-core";
+import { familyPeople } from "./members";
 import { loadFirmTxGroups } from "@/lib/tax/firm-gains";
 import { fifoOpenLots, currentFyStartYear } from "@/lib/tax/realized-gains";
 import { isEquityTaxed } from "@/lib/tax/harvesting";
@@ -35,22 +40,46 @@ export async function prepareProducts(
   tx: Tx,
   tenantId: string,
   products: unknown[],
-  opts: { investorId?: string | null; validate?: boolean } = {}
+  opts: {
+    investorId?: string | null;
+    /** A family proposal: lines may name its members. */
+    familyId?: string | null;
+    validate?: boolean;
+    /** May this viewer open that client? Without it, everyone's record is read (a save by the server itself). */
+    canRead?: (investorId: string) => Promise<boolean>;
+  } = {}
 ): Promise<{ products: Line[]; errors: string[]; settings: ProposalSettings }> {
   let lines = (products ?? []) as Line[];
   const settings = await loadProposalSettings(tx, tenantId);
   lines = await stampSchemeFacts(tx, tenantId, lines);
   lines = await stampNfos(tx, lines);
-  if (opts.investorId) {
+  const named = await stampMembers(tx, tenantId, opts.familyId ?? null, lines);
+  lines = named.lines;
+
+  // Each line is about its member, else the recipient (or family head).
+  const readable = new Map<string, boolean>();
+  const mayRead = async (id: string) => {
+    if (!readable.has(id)) readable.set(id, opts.canRead ? await opts.canRead(id) : true);
+    return readable.get(id)!;
+  };
+  const people = [...new Set(lines.map((it) => memberIdOf(it) ?? opts.investorId ?? null).filter((x): x is string => !!x))];
+  const errors = [...named.errors];
+  for (const investorId of people) {
+    const mine = (it: Line) => (memberIdOf(it) ?? opts.investorId) === investorId;
+    if (!lines.some((it) => mine(it) && it?.kind === "mf" && isPortfolioChange(recommendationType(it as ProposalLineItem)))) continue;
+    if (!(await mayRead(investorId))) continue;
+    const sips = await stampSips(tx, tenantId, investorId, lines, mine);
+    lines = sips.lines;
+    errors.push(...sips.errors);
     try {
-      lines = await stampTaxEstimates(tx, tenantId, opts.investorId, lines);
+      lines = await stampTaxEstimates(tx, tenantId, investorId, lines, mine);
     } catch (e) {
       // An estimate is a courtesy — never a reason a proposal cannot be saved.
       console.warn("[proposals] tax estimate failed:", (e as Error)?.message);
     }
   }
-  const errors = opts.validate === false ? [] : proposalRuleErrors(settings, lines);
-  return { products: lines, errors, settings };
+  if (opts.validate === false) return { products: lines, errors: [], settings };
+  return { products: lines, errors: [...errors, ...proposalRuleErrors(settings, lines)], settings };
 }
 
 /** The firm's rules a line breaks, as sentences the RM can act on. */
@@ -61,23 +90,76 @@ export function proposalRuleErrors(settings: ProposalSettings, lines: Line[]): s
     const rt = recommendationType(it as ProposalLineItem);
     const n = `Line ${i + 1}`;
     if (settings.rejectNeedsReason && !String(it.verdictReason ?? "").trim()) {
-      if (it.firmVerdict === "reject" && rt !== "redeem" && rt !== "switch") {
+      if (it.firmVerdict === "reject" && !isPortfolioChange(rt)) {
         out.push(`${n}: the firm's review rated ${it.schemeName || "this scheme"} Reject. Give a reason to recommend it, or pick another scheme.`);
       }
-      if (it.toFirmVerdict === "reject" && (rt === "stp" || rt === "switch")) {
+      if (it.toFirmVerdict === "reject" && goesInto(rt)) {
         out.push(`${n}: the firm's review rated ${it.toSchemeName || "the target scheme"} Reject. Give a reason to recommend it, or pick another scheme.`);
       }
     }
     if (it.nfo && nfoClosed(it.nfo)) {
       out.push(`${n}: the new fund offer ${it.schemeName || "on this line"} closed on ${nfoDay(it.nfo.closesOn)}. Pick another scheme.`);
     }
-    if (rt === "switch" || rt === "redeem") {
+    if (rt === "sip_stop") {
+      if (!(Number(it.sipAmount) > 0)) out.push(`${n}: pick the SIP to stop, or enter its amount.`);
+      if (it.sipId && lines.findIndex((o) => o?.sipId === it.sipId) < i) out.push(`${n}: this SIP is already stopped on another line.`);
+    }
+    if (isLeaving(rt)) {
       if (!it.schemeCode) out.push(`${n}: pick the holding to ${rt === "switch" ? "switch out of" : "redeem"} from the client's schemes.`);
       if (!it.allUnits && !(Number(it.amount) > 0)) out.push(`${n}: enter the amount, or tick "All units".`);
-      if (rt === "switch" && !String(it.toSchemeName ?? "").trim()) out.push(`${n}: pick the scheme to switch into.`);
+      if (rt !== "redeem" && !String(it.toSchemeName ?? "").trim()) out.push(`${n}: pick the scheme to ${rt === "switch" ? "switch" : "invest the money"} into.`);
+      if (rt !== "redeem" && it.toSchemeCode && String(it.toSchemeCode) === String(it.schemeCode)) out.push(`${n}: the money goes back into the same scheme. Pick another one.`);
     }
   });
   return out;
+}
+
+/** The member each family line names: only a live member of this family, by the name on their record. */
+async function stampMembers(tx: Tx, tenantId: string, familyId: string | null, lines: Line[]): Promise<{ lines: Line[]; errors: string[] }> {
+  if (!lines.some((it) => it?.memberId || it?.memberName)) return { lines, errors: [] };
+  const people = familyId ? new Map((await familyPeople(tx, tenantId, familyId)).map((p) => [p.id, p.name])) : new Map<string, string>();
+  const errors: string[] = [];
+  const out = lines.map((it, i) => {
+    if (!it?.memberId && !it?.memberName) return it;
+    const { memberId, memberName: _typed, ...rest } = it;
+    const name = memberId ? people.get(String(memberId)) : undefined;
+    if (name) return { ...rest, memberId, memberName: name };
+    if (familyId && memberId) errors.push(`Line ${i + 1}: that person is no longer in this family. Pick who the line is for.`);
+    return rest;
+  });
+  return { lines: out, errors };
+}
+
+const RUNNING = new Set(["active", "pending", "paused"]);
+
+/** "Stop SIP" lines take the scheme, folio and amount from the SIP itself. */
+async function stampSips(tx: Tx, tenantId: string, investorId: string, lines: Line[], mine: (it: Line) => boolean): Promise<{ lines: Line[]; errors: string[] }> {
+  const stops = (it: Line) => mine(it) && it?.kind === "mf" && recommendationType(it as ProposalLineItem) === "sip_stop" && it.sipId;
+  if (!lines.some(stops)) return { lines, errors: [] };
+  const rows = (await tx.execute(sql`
+    SELECT id, scheme_name AS "schemeName", folio_number AS "folioNumber", amc_name AS "amcName", amount, frequency, status
+      FROM sips WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid
+  `)).rows as Array<{ id: string; schemeName: string | null; folioNumber: string | null; amcName: string | null; amount: string; frequency: string; status: string }>;
+  const by = new Map(rows.map((r) => [r.id, r]));
+  const errors: string[] = [];
+  const out = lines.map((it, i) => {
+    if (!stops(it)) return it;
+    const s = by.get(String(it.sipId));
+    if (!s) {
+      errors.push(`Line ${i + 1}: pick the SIP to stop from the client's running SIPs.`);
+      return it;
+    }
+    if (!RUNNING.has(s.status)) errors.push(`Line ${i + 1}: the SIP in ${s.schemeName ?? "this scheme"} is not running any more. Remove the line.`);
+    return {
+      ...it,
+      schemeName: s.schemeName || it.schemeName,
+      folioNumber: s.folioNumber || it.folioNumber,
+      amcName: s.amcName || it.amcName,
+      sipAmount: Number(s.amount) || it.sipAmount,
+      sipFrequency: s.frequency,
+    };
+  });
+  return { lines: out, errors };
 }
 
 /** An NFO line's offer details, from the imported AMFI list (never the browser's). */
@@ -136,12 +218,9 @@ async function stampSchemeFacts(tx: Tx, tenantId: string, lines: Line[]): Promis
   });
 }
 
-async function stampTaxEstimates(tx: Tx, tenantId: string, investorId: string, lines: Line[]): Promise<Line[]> {
-  const wanted = lines.some((it) => {
-    const rt = it?.kind === "mf" ? recommendationType(it as ProposalLineItem) : null;
-    return (rt === "switch" || rt === "redeem") && it.schemeCode;
-  });
-  if (!wanted) return lines;
+async function stampTaxEstimates(tx: Tx, tenantId: string, investorId: string, lines: Line[], mine: (it: Line) => boolean): Promise<Line[]> {
+  const exits = (it: Line) => mine(it) && it?.kind === "mf" && isLeaving(recommendationType(it as ProposalLineItem)) && !!it.schemeCode;
+  if (!lines.some(exits)) return lines;
 
   const valuation = await valueInvestorCached(tx, investorId);
   const group = (await loadFirmTxGroups(tx, { tenantId, investorId })).get(investorId);
@@ -150,8 +229,7 @@ async function stampTaxEstimates(tx: Tx, tenantId: string, investorId: string, l
   const asOf = today.toISOString().slice(0, 10);
 
   return lines.map((it) => {
-    const rt = it?.kind === "mf" ? recommendationType(it as ProposalLineItem) : null;
-    if ((rt !== "switch" && rt !== "redeem") || !it.schemeCode) return it;
+    if (!exits(it)) return it;
     const code = String(it.schemeCode);
     const sameFolio = (f: string | null | undefined) => !it.folioNumber || !f || String(f) === String(it.folioNumber);
     const holding = (valuation.holdings ?? []).find(

@@ -14,6 +14,7 @@ export function ProposalSuitabilityPanel({
   suggestedNote = "",
   clientRiskProfile,
   schemes,
+  byMember,
   optional = false,
 }: {
   proposalId: string;
@@ -23,6 +24,8 @@ export function ProposalSuitabilityPanel({
   suggestedNote?: string;
   clientRiskProfile: ClientProfile;
   schemes: SchemeLine[];
+  /** A family proposal: each member's schemes against their own profile. */
+  byMember?: Array<{ name: string; profile: ClientProfile; schemes: SchemeLine[] }>;
   /** An uploaded PDF: the note is not needed to send, so there is nothing to override. */
   optional?: boolean;
 }) {
@@ -70,10 +73,16 @@ export function ProposalSuitabilityPanel({
           <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground">
             Risk Profile Suitability Check
           </div>
-          <RiskAlignmentBanner
-            profile={clientRiskProfile}
-            schemes={schemes}
-          />
+          {byMember ? (
+            byMember.map((m) => (
+              <div key={m.name} className="space-y-1">
+                <p className="text-xs font-medium">{m.name}</p>
+                <RiskAlignmentBanner profile={m.profile} schemes={m.schemes} />
+              </div>
+            ))
+          ) : (
+            <RiskAlignmentBanner profile={clientRiskProfile} schemes={schemes} />
+          )}
         </div>
       )}
 

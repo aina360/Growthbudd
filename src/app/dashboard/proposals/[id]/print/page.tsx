@@ -23,7 +23,8 @@ import { ProposalPrintHelper } from "@/components/proposals/ProposalPrintHelper"
 import { fvLumpAnnual } from "@/lib/proposals/projections";
 import { fvSip } from "@/lib/goal-planning/calc";
 import { realEmail } from "@/lib/auth/username-login";
-import { itemAmountText } from "@/lib/proposals/items";
+import { goesInto, isPortfolioChange, itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
+import { memberNameOf } from "@/lib/proposals/members-core";
 import { taxText } from "@/lib/proposals/tax-text";
 
 export const dynamic = "force-dynamic";
@@ -270,7 +271,7 @@ export default async function ProposalPrintPage({
                           const fv = fvLumpAnnual(Number(it.lumpsum ?? 0), Number(it.expectedReturn ?? 0), years);
                           return (
                             <tr key={i}>
-                              <td style={{ fontWeight: 700 }}>{it.schemeName}</td>
+                              <td style={{ fontWeight: 700 }}>{it.schemeName}{memberNameOf(it) ? <div className="pp-muted" style={{ fontSize: 11, fontWeight: 400 }}>For {memberNameOf(it)}</div> : null}</td>
                               <td>
                                 {it.amcName ?? "—"}
                                 {it.category && (
@@ -316,7 +317,7 @@ export default async function ProposalPrintPage({
                           const fv = fvSip(monthly, Number(it.expectedReturn ?? 0), Math.round(years * 12));
                           return (
                             <tr key={i}>
-                              <td style={{ fontWeight: 700 }}>{it.schemeName}</td>
+                              <td style={{ fontWeight: 700 }}>{it.schemeName}{memberNameOf(it) ? <div className="pp-muted" style={{ fontSize: 11, fontWeight: 400 }}>For {memberNameOf(it)}</div> : null}</td>
                               <td>
                                 {it.amcName ?? "—"}
                                 {it.category && (
@@ -356,13 +357,13 @@ export default async function ProposalPrintPage({
           );
         })()}
 
-        {/* Switches and redemptions — money leaving a holding */}
+        {/* What changes in the portfolio they already have */}
         {(() => {
-          const exits = (grouped["mf"] ?? []).filter((it: any) => it.recommendationType === "switch" || it.recommendationType === "redeem");
+          const exits = (grouped["mf"] ?? []).filter((it: any) => isPortfolioChange(recommendationType(it)));
           if (!exits.length) return null;
           return (
             <div className="pp-section" style={{ marginTop: 28 }}>
-              <div className="pp-h2">Switches and redemptions</div>
+              <div className="pp-h2">Changes to existing investments</div>
               <table className="pp-table" style={{ marginTop: 8 }}>
                 <thead>
                   <tr>
@@ -376,9 +377,10 @@ export default async function ProposalPrintPage({
                     <tr key={i}>
                       <td>
                         {it.schemeName ?? "—"}
+                        {memberNameOf(it) ? <div style={{ fontSize: 11, color: "#64748b" }}>For {memberNameOf(it)}</div> : null}
                         {it.folioNumber ? <div style={{ fontSize: 11, color: "#64748b" }}>Folio {it.folioNumber}</div> : null}
                       </td>
-                      <td>{it.recommendationType === "switch" ? `Switch into ${it.toSchemeName ?? "—"}` : "Redeem"}</td>
+                      <td>{goesInto(it.recommendationType) ? `${itemKindLabel(it)} into ${it.toSchemeName ?? "—"}` : itemKindLabel(it)}</td>
                       <td style={{ textAlign: "right" }}>{itemAmountText(it)}</td>
                     </tr>
                   ))}

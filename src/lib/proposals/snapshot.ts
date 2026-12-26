@@ -74,6 +74,8 @@ export type ProposalSnapshot = {
     /** Each scheme held, largest first — for switch / redeem lines and the
      *  "already holds" / same-category checks. */
     schemes: HeldScheme[];
+    /** SIPs running today, largest a month first — what "Stop SIP" picks from. */
+    sips: HeldSip[];
     /** ₹ by asset class (equity / hybrid / debt / gold / other) — the
      *  "before" of the before/after allocation. */
     allocation: Record<string, number>;
@@ -91,6 +93,20 @@ export type HeldScheme = {
   folioNumber: string | null;
   category: string | null;
   value: number;
+  /** The fund house, when the registrar gave it — a switch stays inside it. */
+  amcName?: string | null;
+};
+
+export type HeldSip = {
+  id: string;
+  schemeCode: string | null;
+  schemeName: string;
+  folioNumber: string | null;
+  amcName: string | null;
+  amount: number;
+  frequency: string;
+  /** Day of the month it is debited. */
+  day: string | null;
 };
 
 /** A goal with what the goal maths needs (lib/goal-planning/stored, pure). */
@@ -200,6 +216,7 @@ async function investorSnapshot(tx: Tx, tenantId: string, investorId: string): P
       equityPct: exposure.equityPct,
       equityValue: exposure.equityPct != null ? (aum * exposure.equityPct) / 100 : 0,
       ...heldSchemes(folioRows, valuation),
+      sips: await runningSips(tx, tenantId, investorId),
     },
     band: suit.band ? { floor: suit.band.floor, ceiling: suit.band.ceiling } : null,
     goals: goalRows
@@ -289,13 +306,39 @@ const n = (v: unknown): number | null => {
   return Number.isFinite(x) ? x : null;
 };
 
+/** Running SIPs — the SIP book's "active", with those still awaiting registration. */
+async function runningSips(tx: Tx, tenantId: string, investorId: string): Promise<HeldSip[]> {
+  const rows = (
+    await tx.execute(sql`
+      SELECT id, scheme_code, scheme_name, folio_number, amc_name, amount, frequency, sip_date
+        FROM sips
+       WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${investorId}::uuid AND status IN ('active', 'pending')
+       ORDER BY amount DESC LIMIT 100
+    `)
+  ).rows as any[];
+  return rows
+    .filter((r) => Number(r.amount) > 0)
+    .map((r) => ({
+      id: r.id,
+      schemeCode: r.scheme_code ?? null,
+      schemeName: String(r.scheme_name ?? "").trim() || "SIP",
+      folioNumber: r.folio_number ?? null,
+      amcName: r.amc_name ?? null,
+      amount: Number(r.amount),
+      frequency: r.frequency ?? "monthly",
+      day: r.sip_date ?? null,
+    }));
+}
+
 /** The schemes held (largest first) and ₹ by asset class. */
 function heldSchemes(
   folioRows: ExposureFolio[],
-  valuation: { holdings?: Array<{ schemeCode: string | null; folioNumber: string | null }> } | null
+  valuation: { holdings?: Array<{ schemeCode: string | null; folioNumber: string | null; amcName?: string | null }> } | null
 ): { schemes: HeldScheme[]; allocation: Record<string, number> } {
   const folioOf = new Map<string, string | null>();
   for (const h of valuation?.holdings ?? []) if (h.schemeCode) folioOf.set(String(h.schemeCode), h.folioNumber ?? null);
+  const amcOf = new Map<string, string | null>();
+  for (const h of valuation?.holdings ?? []) if (h.schemeCode && h.amcName) amcOf.set(String(h.schemeCode), h.amcName);
   const schemes: HeldScheme[] = [];
   const allocation: Record<string, number> = {};
   for (const f of folioRows) {
@@ -309,6 +352,7 @@ function heldSchemes(
         folioNumber: code ? folioOf.get(code) ?? null : null,
         category: leg.category ?? null,
         value: Math.round(value),
+        amcName: code ? amcOf.get(code) ?? null : null,
       });
       const cls = capClass(leg.category, leg.schemeName);
       allocation[cls] = (allocation[cls] ?? 0) + value;

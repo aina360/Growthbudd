@@ -9,7 +9,7 @@ import { View, StyleSheet } from "react-native";
 import { Text } from "../../../components/ui/Text";
 import { StatusPill } from "../../../components/ui/StatusPill";
 import type { ProposalLine } from "../api";
-import { itemAmountText, itemKindLabel, itemName } from "../shared/items";
+import { isPortfolioChange, itemAmountText, itemKindLabel, itemName } from "../shared/items";
 import { spacing, palette, radius, fontWeight } from "../../../theme/tokens";
 
 const KIND_LABEL: Record<string, string> = { mf: "Mutual Fund", insurance: "Insurance", pms: "PMS", aif: "AIF", other: "Other Product" };
@@ -42,7 +42,10 @@ function Details({ it }: { it: any }) {
   if (it.kind === "mf") {
     if (it.amcName) kv.push(["AMC", it.amcName]);
     if (it.category) kv.push(["Category", it.category]);
+    if (it.memberName) kv.push(["For", it.memberName]);
     if (it.recommendationType === "swp" || it.recommendationType === "stp") kv.push([it.recommendationType.toUpperCase(), itemAmountText(it)]);
+    if (isPortfolioChange(it.recommendationType)) kv.push([itemKindLabel(it), itemAmountText(it)]);
+    if (it.folioNumber) kv.push(["Folio", String(it.folioNumber)]);
     if (it.corpusRequired) kv.push(["Corpus", fmt(it.corpusRequired)]);
     if (it.lumpsum) kv.push(["Lumpsum", fmt(it.lumpsum)]);
     if (it.monthlyAmount) kv.push(["SIP", `${fmt(it.monthlyAmount)}/mo`]);

@@ -48,6 +48,7 @@ import {
   notifyProposalOwner,
   startOnboarding,
 } from "@/lib/proposals/journey";
+import { itemHeadline } from "@/lib/proposals/items";
 import { loadProposalAppetite } from "@/lib/proposals/appetite";
 import { closeProposalTasksOnAcceptance } from "@/lib/proposals/accepted-tasks";
 import { acceptOtpEmail, verifyAcceptOtp } from "@/lib/proposals/accept-otp";
@@ -134,7 +135,7 @@ export async function POST(req: NextRequest) {
 
     const p = link.proposal;
     const tenantId = link.token.tenantId!;
-    const acceptedNames = accepted.map((i) => productName(products[i]));
+    const acceptedNames = accepted.map((i) => itemHeadline(products[i]));
 
     // Step 2: writes inside the token's tenant scope, so RLS blocks any
     // cross-tenant write even if a future bug leaks a token id. If the work
@@ -164,7 +165,7 @@ export async function POST(req: NextRequest) {
             partial,
             ...(otp.email ? { otpVerifiedEmail: otp.email } : {}),
             ...(beyondTaken.length
-              ? { riskProfile: appetite.profile, beyondAppetite: beyondTaken.map((a) => `${a.name} (${a.risk})`), riskAcknowledged: true }
+              ? { riskProfile: appetite.profile, beyondAppetite: beyondTaken.map((a) => `${a.name} (${a.risk}${a.member ? `, for ${a.member}` : ""})`), riskAcknowledged: true }
               : {}),
           },
         } as any);
@@ -250,10 +251,4 @@ export async function POST(req: NextRequest) {
     const status = typeof err?.status === "number" ? err.status : 400;
     return NextResponse.json({ error: err?.message ?? "Something went wrong" }, { status });
   }
-}
-
-function productName(item: any): string {
-  return String(
-    item?.schemeName ?? item?.policyName ?? item?.strategyName ?? item?.fundName ?? item?.productName ?? "Recommendation"
-  );
 }

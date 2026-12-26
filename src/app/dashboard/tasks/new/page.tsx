@@ -49,7 +49,8 @@ import { fromIstInput, istDayInput, istNowInput } from "@/lib/dates/ist-input";
 import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
 import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 import { RequestTable } from "@/components/tasks/RequestTable";
-import { emptyLine, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
+import type { TableLine } from "@/lib/tasks/request-table-rules";
+import { emptyLine, lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import {
   TRANSACTION_MODE_FLAG,
   channelOfLines,
@@ -201,6 +202,48 @@ export default function NewTaskPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Opened from a proposal ("Assign task"): the client and every scheme, folio
+  // and amount come from it, so only the assignee is left to pick.
+  const [fromProposal, setFromProposal] = useState("");
+  const [leftOut, setLeftOut] = useState<string | null>(null);
+  const [filling, setFilling] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get("proposal") ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+    const part = q.get("part") === "insurance" ? "insurance" : "financial";
+    let gone = false;
+    setFilling(true);
+    (async () => {
+      const r = await fetch(`/api/proposals/${id}/task-lines`).catch(() => null);
+      const j = r ? await r.json().catch(() => null) : null;
+      if (gone) return;
+      if (!r?.ok || !j) {
+        setErr(j?.error ?? "The proposal could not be read. Add the requests by hand.");
+        return;
+      }
+      setFromProposal(id);
+      setForm((s) => ({ ...s, relatedInvestorId: j.clientId, relatedInvestorName: j.clientName, description: s.description || j.description || "" }));
+      const list = await loadMembers(j.clientId, j.clientName);
+      if (gone) return;
+      const ids = new Set(list.map((m) => m.id));
+      const rows = ((j[part] ?? []) as Array<Partial<TableLine>>);
+      const mine = rows.filter((l) => ids.has(String(l.investorId)));
+      // Never moved onto the client: they would be the wrong person's transactions.
+      if (mine.length < rows.length) setLeftOut(`${rows.length - mine.length} of ${rows.length} requests are for a family member you cannot open, so they are not here.`);
+      if (mine.length) {
+        setCategory(part);
+        setLines(mine.map(lineValuesOf));
+      }
+    })().finally(() => {
+      if (!gone) setFilling(false);
+    });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ── Task templates ──
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   // Known once the fetch settles, so "no templates yet" never flashes first.
@@ -319,7 +362,7 @@ export default function NewTaskPage() {
 
   /** The client and their family, for the table's Member column. Rows for
    *  someone no longer in the list move to the client. */
-  async function loadMembers(id: string, name: string) {
+  async function loadMembers(id: string, name: string): Promise<FamilyMember[]> {
     let list: FamilyMember[] = id ? [{ id, name, role: "", isSelf: true }] : [];
     if (id) {
       try {
@@ -342,6 +385,7 @@ export default function NewTaskPage() {
         return { ...l, investorId: id, ...theirs, preferredBank: "" };
       }),
     );
+    return list;
   }
 
   // Table mode starts with one empty row.
@@ -369,6 +413,8 @@ export default function NewTaskPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineSig, form.relatedInvestorName, reqMode, redemptionRoute]);
+
+  const backHref = fromProposal ? `/dashboard/proposals/${fromProposal}` : backToClient ? `/dashboard/investors/${backToClient}` : "/dashboard/tasks";
 
   async function save() {
     if (!form.title.trim()) {
@@ -430,6 +476,7 @@ export default function NewTaskPage() {
       // The template applied — recorded on the task (meta.templateId) so the
       // template's SOPs show in the task's "How we do this".
       if (templateId) payload.templateId = templateId;
+      if (fromProposal) payload.proposalId = fromProposal;
       if (form.recurrence) {
         payload.recurrence = form.recurrence;
         if (form.recurrenceUntil) payload.recurrenceUntil = form.recurrenceUntil;
@@ -478,7 +525,7 @@ export default function NewTaskPage() {
           notify.success(`${up.uploaded.length} ${up.uploaded.length === 1 ? "file" : "files"} attached.`, "Task created");
         }
       }
-      router.push(backToClient ? `/dashboard/investors/${backToClient}` : `/dashboard/tasks`);
+      router.push(backHref);
     } finally {
       setBusy(false);
     }
@@ -519,10 +566,10 @@ export default function NewTaskPage() {
       }}
     >
       <Link
-        href={backToClient ? `/dashboard/investors/${backToClient}` : "/dashboard/tasks"}
+        href={backHref}
         className="text-sm text-muted-foreground hover:underline hover:text-foreground flex items-center gap-1"
       >
-        <ChevronLeft className="size-4" /> {backToClient ? "Back to client" : "Back to tasks"}
+        <ChevronLeft className="size-4" /> {fromProposal ? "Back to proposal" : backToClient ? "Back to client" : "Back to tasks"}
       </Link>
 
       <PageHeaderCard title={<><ListChecks className="size-6 text-muted-foreground" /> New task</>} />
@@ -580,6 +627,7 @@ export default function NewTaskPage() {
           </p>
         ))}
 
+      {filling && <p role="status" className="text-sm text-muted-foreground">Filling in from the proposal…</p>}
       {/* ── The three facts that make a task: what, for whom, by when. ── */}
       <div className="card-surface p-5 space-y-4">
         <div>
@@ -650,6 +698,7 @@ export default function NewTaskPage() {
 
         <div className="space-y-3">
           <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead"} />
+          {leftOut && <p className="text-xs text-warning">{leftOut}</p>}
           {category !== "general" && (
             <RequestTable
               lines={lines}
@@ -998,13 +1047,13 @@ export default function NewTaskPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-2xs text-muted-foreground hidden sm:inline">Ctrl + Enter to save</span>
         <div className="flex gap-2 ml-auto">
-          <Link href={backToClient ? `/dashboard/investors/${backToClient}` : "/dashboard/tasks"} className="btn-secondary">
+          <Link href={backHref} className="btn-secondary">
             Cancel
           </Link>
           <button
             type="button"
             onClick={save}
-            disabled={busy || !form.title.trim()}
+            disabled={busy || filling || !form.title.trim()}
             className="btn-primary"
           >
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}

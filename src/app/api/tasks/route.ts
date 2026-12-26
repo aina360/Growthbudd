@@ -18,6 +18,7 @@ import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-bu
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { MAX_REQUEST_LINES, RequestLineInput } from "@/lib/tasks/request-line-input";
+import { loadViewableProposal } from "@/lib/proposals/access";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -149,6 +150,9 @@ const Body = z.object({
    *  template's SOPs ("How we do this") reach the task. Kept only when the
    *  template is this firm's. */
   templateId: z.string().uuid().optional(),
+  /** The proposal this task carries out ("Assign task" on a proposal) — kept as
+   *  meta.proposalId when it is one the caller can open. */
+  proposalId: z.string().uuid().optional(),
 });
 
 /**
@@ -355,6 +359,7 @@ export async function POST(req: NextRequest) {
         && (await tx.execute(sql`SELECT 1 FROM task_templates WHERE id = ${body.templateId}::uuid AND tenant_id = ${session.tenantId}::uuid`)).rows.length
         ? body.templateId
         : null;
+      const proposal = body.proposalId ? await loadViewableProposal(tx, session, body.proposalId) : null;
 
       // Internal SLA target derived from priority (overridable later in the editor).
       const slaHours = SLA_HOURS_BY_PRIORITY[body.priority] ?? 72;
@@ -448,6 +453,7 @@ export async function POST(req: NextRequest) {
             m.businessEntryIds = lineBooking.entryIds;
           }
           if (templateId) m.templateId = templateId;
+          if (proposal) m.proposalId = proposal.id;
           if (ownerId !== session.userId) m.enteredById = session.userId;
           return Object.keys(m).length ? m : undefined;
         })(),

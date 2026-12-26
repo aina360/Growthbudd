@@ -15,6 +15,11 @@
  *    same day the RM records it) through one year, the same first-year basis
  *    every proposal value in the CRM uses.
  *  - A purchase counts toward at most one line.
+ *  - A family proposal's line is matched to the member it names.
+ *  - A change to the portfolio (redeem, switch, redeem & repurchase, stop a
+ *    SIP) is DONE when the money left the scheme, or the SIP stopped. It is
+ *    never "invested": that money was already with the firm. A repurchase's
+ *    purchase is `moved`, so it cannot settle a new SIP or lumpsum line twice.
  *
  * Scheme names are compared by their significant words, tolerating the
  * registrar's spelling ("NIPPON INDIA SMALL CAP FUND-GROWTH PLAN") against the
@@ -26,7 +31,9 @@
 
 import { sql } from "drizzle-orm";
 import { normSchemeName } from "@/lib/finance/scheme-match";
-import { itemMonthly, itemOneTime, recommendationType } from "./items";
+import { goesInto, isLeaving, isPortfolioChange, itemMonthly, itemOneTime, recommendationType } from "./items";
+import { lineMemberIds } from "./members-core";
+import { PROPOSAL_PORTFOLIO_FLAG } from "./portfolio-flag";
 import { createNotification } from "@/lib/notifications/create";
 
 type Tx = any;
@@ -52,20 +59,51 @@ export function schemeMatches(a: string | null | undefined, b: string | null | u
   return short.every((w) => long.some((v) => tokenEq(w, v)));
 }
 
-export type ExecutionLine = { index: number; schemeName: string; proposed: number; invested: number; transactionIds: string[] };
+export type ExecutionLine = { index: number; schemeName: string; proposed: number; invested: number; transactionIds: string[]; /** A portfolio change: has it happened? */ done?: boolean; /** ₹ that landed in the new scheme. */ moved?: number };
 
 /** First-year proposed money for one accepted line. */
 function lineProposed(item: any): number {
   return (itemOneTime(item) ?? 0) + (itemMonthly(item) ?? 0) * 12;
 }
 
-type Txn = { id: string; scheme_name: string | null; amount: string | number; order_date: string };
+type Txn = {
+  id: string; scheme_name: string | null; amount: string | number; order_date: string;
+  /** Absent = the proposal's own client, buying. */
+  investor_id?: string | null; outflow?: boolean; type?: string;
+};
+export type StoppedSip = { id: string; stopped_on: string | null };
 
 /** Pure: assign each purchase to at most one accepted line. */
-export function matchLines(products: any[], acceptedItems: number[] | null, txns: Txn[]): ExecutionLine[] {
+export function matchLines(products: any[], acceptedItems: number[] | null, txns: Txn[], stopped: StoppedSip[] = []): ExecutionLine[] {
   const accepted = acceptedItems ?? products.map((_, i) => i);
   const lines: ExecutionLine[] = [];
   const used = new Set<string>();
+  const theirs = (it: any, t: Txn) => !it.memberId || !t.investor_id || t.investor_id === it.memberId;
+  // Changes first: a repurchase takes its own purchase (the same money, within
+  // 5%), so what is left is new money for the SIP and lumpsum lines.
+  for (const i of accepted) {
+    const it = products[i];
+    const rt = recommendationType(it);
+    if (it?.kind !== "mf" || !isPortfolioChange(rt)) continue;
+    const line: ExecutionLine = { index: i, schemeName: String(it.schemeName ?? ""), proposed: 0, invested: 0, transactionIds: [], done: false };
+    if (rt === "sip_stop") line.done = stopped.some((s) => s.id === it.sipId);
+    if (isLeaving(rt)) {
+      const out = txns.filter((t) => t.outflow && !used.has(t.id) && theirs(it, t) && schemeMatches(it.schemeName, t.scheme_name));
+      // All units may leave as several rows; an amount as one.
+      const took = it.allUnits ? out : out.slice(0, 1);
+      for (const t of took) { used.add(t.id); line.transactionIds.push(t.id); }
+      line.done = took.length > 0;
+      if (line.done && goesInto(rt)) {
+        const paid = took.reduce((s, t) => s + Number(t.amount ?? 0), 0);
+        const into = txns.find((t) => !t.outflow && t.type !== "sip" && !used.has(t.id) && theirs(it, t) && schemeMatches(it.toSchemeName, t.scheme_name)
+          && Math.abs(Number(t.amount ?? 0) - paid) <= paid * 0.05);
+        if (into) { used.add(into.id); line.transactionIds.push(into.id); line.moved = Number(into.amount ?? 0); }
+        // Redeemed is half of it: it is done when the new scheme is bought.
+        else if (rt === "redeem_repurchase") line.done = false;
+      }
+    }
+    lines.push(line);
+  }
   for (const i of accepted) {
     const it = products[i];
     if (it?.kind !== "mf") continue;
@@ -73,14 +111,14 @@ export function matchLines(products: any[], acceptedItems: number[] | null, txns
     if (rt !== "sip" && rt !== "lumpsum") continue;
     const line: ExecutionLine = { index: i, schemeName: String(it.schemeName ?? ""), proposed: lineProposed(it), invested: 0, transactionIds: [] };
     for (const t of txns) {
-      if (used.has(t.id) || !schemeMatches(it.schemeName, t.scheme_name)) continue;
+      if (t.outflow || used.has(t.id) || !theirs(it, t) || !schemeMatches(it.schemeName, t.scheme_name)) continue;
       used.add(t.id);
       line.invested += Number(t.amount ?? 0);
       line.transactionIds.push(t.id);
     }
     lines.push(line);
   }
-  return lines;
+  return lines.sort((a, b) => a.index - b.index);
 }
 
 /**
@@ -106,28 +144,47 @@ export async function matchProposalExecutions(tx: Tx, tenantId: string): Promise
     prepared_by_user_id: string | null; investor_id: string | null;
   }>;
 
+  const portfolioOn = (await tx.execute(sql`
+    SELECT 1 FROM subscriptions WHERE tenant_id = ${tenantId}::uuid AND feature_flags_override ->> ${PROPOSAL_PORTFOLIO_FLAG} = 'true' LIMIT 1`)).rows.length > 0;
+
   let executed = 0, newlyExecuted = 0;
   for (const p of proposals) {
-    // A lead not yet converted has no folios, so nothing can have landed.
-    if (!p.investor_id) continue;
+    const products = Array.isArray(p.products) ? p.products : [];
+    // The client, and the family members the lines name. A lead not yet
+    // converted has no folios, so nothing can have landed.
+    const who = [...new Set([p.investor_id, ...lineMemberIds(products)].filter((x): x is string => !!x))];
+    if (!who.length) continue;
     const txns = (
       await tx.execute(sql`
-        SELECT id, scheme_name, amount, order_date::text AS order_date
+        SELECT id, scheme_name, amount, order_date::text AS order_date, investor_id, type, (direction = 'outflow') AS outflow
           FROM transactions
          WHERE tenant_id = ${tenantId}::uuid
-           AND investor_id = ${p.investor_id}::uuid
-           AND direction = 'inflow'
-           AND type IN ('purchase', 'sip', 'lumpsum')
+           AND investor_id IN (${sql.join(who.map((id) => sql`${id}::uuid`), sql`, `)})
+           AND ((direction = 'inflow' AND type IN ('purchase', 'sip', 'lumpsum'))
+             OR (direction = 'outflow' AND type IN ('redemption', 'switch')))
            AND status IN ('processed', 'successful')
            AND order_date >= (${p.accepted_at}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date - 1
            AND order_date <= (${p.accepted_at}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date + 365
          ORDER BY order_date, id
       `)
     ).rows as Txn[];
+    // A line without a member is the client's own.
+    const named = products.map((it) => (it?.memberId || !p.investor_id ? it : { ...it, memberId: p.investor_id }));
+    const sipIds = products.map((it) => it?.sipId).filter((x): x is string => typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x));
+    const stopped = sipIds.length
+      ? ((await tx.execute(sql`
+          SELECT id, end_date::text AS stopped_on FROM sips
+           WHERE tenant_id = ${tenantId}::uuid AND id IN (${sql.join(sipIds.map((id) => sql`${id}::uuid`), sql`, `)})
+             AND status IN ('stopped', 'completed', 'expired')`)).rows as StoppedSip[])
+      : [];
 
-    const lines = matchLines(Array.isArray(p.products) ? p.products : [], p.accepted_items, txns);
+    const lines = matchLines(named, p.accepted_items, txns, stopped);
     const invested = lines.reduce((s, l) => s + l.invested, 0);
-    if (invested <= 0) continue;
+    // A proposal that only changes the portfolio is executed once every change
+    // is done (firms with the portfolio changes on); new money, once any lands.
+    const changes = lines.filter((l) => l.done !== undefined);
+    const changed = portfolioOn && changes.length > 0 && changes.length === lines.length && changes.every((l) => l.done);
+    if (invested <= 0 && !changed) continue;
 
     const firstTxn = txns.find((t) => lines.some((l) => l.transactionIds.includes(t.id)));
     await tx.execute(sql`
@@ -148,8 +205,8 @@ export async function matchProposalExecutions(tx: Tx, tenantId: string): Promise
           tenantId,
           userId: p.prepared_by_user_id,
           kind: "proposal.executed",
-          title: `${String(p.recipient_name ?? "").split(" ")[0] || "Your client"} has invested — ${p.proposal_number} is executed`,
-          body: `₹${Math.round(invested).toLocaleString("en-IN")} landed against the accepted recommendations.`,
+          title: `${String(p.recipient_name ?? "").split(" ")[0] || "Your client"} ${invested > 0 ? "has invested" : "is all set"} — ${p.proposal_number} is executed`,
+          body: invested > 0 ? `₹${Math.round(invested).toLocaleString("en-IN")} landed against the accepted recommendations.` : "Every change in the proposal shows in the registrar's data.",
           linkUrl: `/dashboard/proposals/${p.id}`,
           severity: "success",
           meta: { proposalId: p.id },

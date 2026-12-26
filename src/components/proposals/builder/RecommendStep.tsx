@@ -21,21 +21,23 @@ import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { AmcSelect } from "@/components/mf/AmcSelect";
 import { SelectField } from "@/components/ui/SelectField";
 import type { ProposalLineItem, RecommendationType } from "@/db/schema/proposals";
-import type { HeldScheme, ProposalSnapshot, SnapshotGoal } from "@/lib/proposals/snapshot";
+import type { HeldScheme, HeldSip, ProposalSnapshot, SnapshotGoal } from "@/lib/proposals/snapshot";
 import { DEFAULT_PROPOSAL_SETTINGS, returnCapFor, CAP_LABELS, type ProposalSettings } from "@/lib/proposals/settings-core";
-import { lineHoldingNotes } from "@/lib/proposals/holdings-check";
-import { allocationAfter } from "@/lib/proposals/allocation";
+import { differentAmc, lineHoldingNotes } from "@/lib/proposals/holdings-check";
+import { memberIdOf, namesMembers, peopleOnLines, riskRuleFor, snapshotFor, type ProposalPeople } from "@/lib/proposals/members-core";
+import { proposalAllocation } from "@/lib/proposals/allocation";
 import { goalEffect } from "@/lib/proposals/goal-effect";
 import { AllocationBars } from "@/components/proposals/AllocationBars";
 import { ModelPortfolioPicker } from "./ModelPortfolioPicker";
 import type { FirmVerdict, SchemeFacts, TaxEstimate } from "@/db/schema/proposals";
 import { equityAfter, lineFit } from "@/lib/proposals/fit";
-import { isUnnamed, itemKindLabel, recommendationType, RT_LABEL, totals } from "@/lib/proposals/items";
+import { buysNothing, goesInto, isLeaving, isPortfolioChange, isUnnamed, itemKindLabel, recommendationType, RT_LABEL, totals } from "@/lib/proposals/items";
 import { riskometerLevel } from "@/lib/mf/scheme-risk";
 import { performanceText, reName, sipText } from "@/lib/mf/scheme-performance-core";
 import { formatDate } from "@/lib/format";
 import { INSURERS } from "@/lib/insurance/insurers";
 import { nfoClosed, nfoText } from "@/lib/mf/nfo-core";
+import { PortfolioPanel, sipFrequencyText, type FamilyMember } from "./PortfolioPanel";
 
 export type Item = ProposalLineItem;
 type MF = Extract<Item, { kind: "mf" }>;
@@ -46,14 +48,16 @@ type Other = Extract<Item, { kind: "other" }>;
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
-const ADD: Array<{ label: string; make: () => Item; needsHoldings?: boolean }> = [
+const ADD: Array<{ label: string; make: () => Item; needs?: "holdings" | "sips"; portfolio?: boolean }> = [
   // The firm distributes Regular plans only (2026-10-07), so every MF line starts Regular.
   { label: "SIP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "sip", planType: "regular" }) },
   { label: "Lumpsum", make: () => ({ kind: "mf", schemeName: "", recommendationType: "lumpsum", planType: "regular" }) },
   { label: "SWP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "swp", planType: "regular" }) },
   { label: "STP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "stp", planType: "regular" }) },
-  { label: "Switch", make: () => ({ kind: "mf", schemeName: "", recommendationType: "switch", planType: "regular" }), needsHoldings: true },
-  { label: "Redeem", make: () => ({ kind: "mf", schemeName: "", recommendationType: "redeem", planType: "regular" }), needsHoldings: true },
+  { label: "Switch", make: () => ({ kind: "mf", schemeName: "", recommendationType: "switch", planType: "regular" }), needs: "holdings" },
+  { label: "Redeem & repurchase", make: () => ({ kind: "mf", schemeName: "", recommendationType: "redeem_repurchase", planType: "regular" }), needs: "holdings", portfolio: true },
+  { label: "Redeem", make: () => ({ kind: "mf", schemeName: "", recommendationType: "redeem", planType: "regular" }), needs: "holdings" },
+  { label: "Stop SIP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "sip_stop", planType: "regular" }), needs: "sips", portfolio: true },
   { label: "Insurance", make: () => ({ kind: "insurance", policyName: "" }) },
   { label: "PMS", make: () => ({ kind: "pms", strategyName: "" }) },
   { label: "AIF", make: () => ({ kind: "aif", fundName: "" }) },
@@ -63,41 +67,89 @@ const ADD: Array<{ label: string; make: () => Item; needsHoldings?: boolean }> =
 export function RecommendStep({
   items,
   setItems,
-  snapshot,
+  people,
+  portfolio,
+  members = [],
+  familyId = null,
+  activeMember = null,
+  onActiveMember,
+  memberLoading,
   locked,
   flagUnnamed,
 }: {
   items: Item[];
   setItems: (next: Item[]) => void;
-  snapshot: ProposalSnapshot | null;
+  people: ProposalPeople;
+  /** The firm changes existing investments in a proposal (portfolio-flag.ts). */
+  portfolio?: boolean;
+  /** A family proposal's members — every line says whose it is. */
+  members?: FamilyMember[];
+  familyId?: string | null;
+  /** The member the portfolio shows and new lines are for. */
+  activeMember?: string | null;
+  onActiveMember?: (id: string) => void;
+  memberLoading?: boolean;
   locked?: boolean;
   /** Mark the lines that have no scheme or name. */
   flagUnnamed?: boolean;
 }) {
-  const profile = snapshot?.risk.ruleProfile ?? snapshot?.risk.category ?? null;
+  const main = people.main;
+  const family = members.length > 0;
+  // Whose holdings the portfolio shows, and who a new line is for.
+  const active = activeMember ? snapshotFor({ memberId: activeMember }, people) : main;
   const t = useMemo(() => totals(items), [items]);
-  const eq = useMemo(() => equityAfter(items, snapshot), [items, snapshot]);
-  const goals = snapshot?.goals.map((g) => g.name) ?? [];
-  const held = snapshot?.holdings?.schemes ?? [];
-  const investorId = snapshot?.kind === "investor" ? snapshot.subjectId : null;
+  // Each person's own book against their own band.
+  const equity = useMemo(
+    () => peopleOnLines(items, people).map((s) => ({ s, eq: equityAfter(items.filter((it) => snapshotFor(it, people) === s), s) })),
+    [items, people],
+  );
+  const eq = equity.length === 1 ? equity[0].eq : !equity.length ? equityAfter(items, main) : null;
+  const investorId = main?.kind === "investor" ? main.subjectId : null;
   const settings = useProposalSettings();
-  const check = useServerCheck(items, investorId, !!locked);
-  const alloc = useMemo(() => allocationAfter(snapshot?.holdings?.allocation, items, snapshot?.holdings?.schemes), [snapshot, items]);
-  const goalRows = (snapshot?.goals ?? [])
+  const check = useServerCheck(items, investorId, familyId, !!locked);
+  const alloc = useMemo(() => proposalAllocation(people, items), [people, items]);
+  const goalRows = peopleOnLines(items, people)
+    .flatMap((s) => s.goals)
     .map((g) => ({ g, e: goalEffect(g, items) }))
     .filter((x): x is { g: SnapshotGoal; e: NonNullable<ReturnType<typeof goalEffect>> } => !!x.e);
   const [modelOpen, setModelOpen] = useState(false);
 
   const patch = (i: number, p: Partial<Item>) => setItems(items.map((it, j) => (j === i ? ({ ...it, ...p } as Item) : it)));
   const remove = (i: number) => setItems(items.filter((_, j) => j !== i));
+  const nameOf = (id: string | null) => members.find((m) => m.id === id)?.name;
+  // Newest at the top, as the old form did — for the member on show, in a family.
+  const add = (lines: Item[]) =>
+    setItems([...(family && activeMember ? lines.map((l) => ({ ...l, memberId: activeMember, memberName: nameOf(activeMember) }) as Item) : lines), ...items]);
+  const setMember = (i: number, id: string) => {
+    const it = items[i];
+    // Another person's holding, SIP, folio or goal cannot follow the line.
+    const held = it.kind === "mf" && (isPortfolioChange(it.recommendationType) || !!it.folioNumber);
+    patch(i, {
+      memberId: id,
+      memberName: nameOf(id),
+      ...(it.kind === "mf" ? { goalId: undefined, goal: undefined } : {}),
+      ...(held ? { schemeName: "", schemeCode: undefined, folioNumber: undefined, amcName: undefined, category: undefined, sipId: undefined, sipAmount: undefined, sipFrequency: undefined, amount: undefined, allUnits: undefined } : {}),
+    } as Partial<Item>);
+  };
 
   return (
     <div className="space-y-3">
+      {portfolio && !locked && (
+        <PortfolioPanel
+          members={members}
+          activeId={activeMember}
+          onActive={(id) => onActiveMember?.(id)}
+          snapshot={active}
+          loading={!!memberLoading}
+          items={items}
+          mapCategory={mapSchemeCategory}
+          onAdd={(line) => add([line])}
+        />
+      )}
       {!locked && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Add a recommendation">
-          {ADD.filter((a) => !a.needsHoldings || held.length > 0).map((a) => (
-            // Newest at the top, as the old form did.
-            <button key={a.label} type="button" onClick={() => setItems([a.make(), ...items])} className="btn-secondary text-xs">
+          {ADD.filter((a) => (portfolio || !a.portfolio) && (!a.needs || (a.needs === "sips" ? active?.holdings?.sips.length : active?.holdings?.schemes.length))).map((a) => (
+            <button key={a.label} type="button" onClick={() => add([a.make()])} className="btn-secondary text-xs">
               <Plus className="size-3.5" /> {a.label}
             </button>
           ))}
@@ -111,9 +163,9 @@ export function RecommendStep({
       {modelOpen && !locked && (
         <ModelPortfolioPicker
           portfolios={settings.modelPortfolios}
-          profile={snapshot?.risk.category ?? null}
+          profile={active?.risk.category ?? null}
           onCancel={() => setModelOpen(false)}
-          onAdd={(lines) => { setItems([...lines, ...items]); setModelOpen(false); }}
+          onAdd={(lines) => { add(lines); setModelOpen(false); }}
         />
       )}
 
@@ -124,7 +176,9 @@ export function RecommendStep({
       ) : (
         <ul className="space-y-3">
           {items.map((it, i) => {
-            const fit = lineFit(it, profile);
+            const fit = lineFit(it, riskRuleFor(it, people));
+            const who = snapshotFor(it, people);
+            const held = who?.holdings?.schemes ?? [];
             const unnamed = flagUnnamed && isUnnamed(it);
             return (
               <li key={i} className={`rounded-xl border p-4 ${unnamed ? "border-destructive bg-destructive/5" : "border-border/70 bg-background"}`}>
@@ -139,6 +193,18 @@ export function RecommendStep({
                         <Badge tone="warning" raw dot>Above the risk band</Badge>
                       ) : null)}
                   </div>
+                  {family && !locked && (
+                    <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+                      For
+                      <SelectField
+                        value={memberIdOf(it) ?? main?.subjectId ?? ""}
+                        onChange={(e) => setMember(i, e.target.value)}
+                        className="input-base w-48 text-sm"
+                      >
+                        {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                      </SelectField>
+                    </label>
+                  )}
                   {!locked && (
                     <button type="button" onClick={() => remove(i)} className="btn-icon hover:text-rose-600" aria-label="Remove this recommendation">
                       <Trash2 className="size-3.5" />
@@ -155,9 +221,11 @@ export function RecommendStep({
                     <MFRow
                       item={it}
                       onPatch={(p) => patch(i, p)}
-                      goals={goals}
-                      goalList={snapshot?.goals ?? []}
+                      goals={who?.goals.map((g) => g.name) ?? []}
+                      goalList={who?.goals ?? []}
                       held={held}
+                      sips={who?.holdings?.sips ?? []}
+                      portfolio={!!portfolio}
                       settings={settings}
                     />
                   )}
@@ -209,29 +277,35 @@ export function RecommendStep({
           {t.redemptions > 0 && (
             <span className="text-muted-foreground">Redeemed <b className="text-foreground tabular-nums">{inr(t.redemptions)}</b></span>
           )}
-          <span className="text-muted-foreground">
+          {t.sipStopped > 0 && (
+            <>
+              <span className="text-muted-foreground">SIP stopped <b className="text-foreground tabular-nums">{inr(t.sipStopped)}/month</b></span>
+              <span className="text-muted-foreground">Net SIP <b className="text-foreground tabular-nums">{t.monthly >= t.sipStopped ? "+" : "−"}{inr(Math.abs(t.monthly - t.sipStopped))}/month</b></span>
+            </>
+          )}
+          {eq && <span className="text-muted-foreground">
             Equity after{" "}
             <b className={`tabular-nums ${eq.aboveBand ? "text-warning" : "text-foreground"}`}>{eq.pct != null ? `${Math.round(eq.pct)}%` : "—"}</b>
             {eq.ceiling != null && <span className="text-2xs"> (band up to {eq.ceiling}%)</span>}
-          </span>
+          </span>}
         </div>
       )}
-      {eq.aboveBand && (
-        <div className="rounded-lg border border-warning/50 bg-warning/5 text-sm p-3">
+      {equity.map(({ s, eq }) => eq.aboveBand && (
+        <div key={s.subjectId} className="rounded-lg border border-warning/50 bg-warning/5 text-sm p-3">
           {eq.before != null && eq.before > (eq.ceiling ?? 100) ? (
             <>
-              The client's equity share is already {Math.round(eq.before)}%, above the {eq.ceiling}% a {profile?.replace(/_/g, " ")} profile
+              {equity.length > 1 ? `${s.name}'s` : "The client's"} equity share is already {Math.round(eq.before)}%, above the {eq.ceiling}% a {ruleName(s)} profile
               allows, and this proposal {eq.pct! > eq.before ? `takes it to about ${Math.round(eq.pct!)}%` : `brings it to about ${Math.round(eq.pct!)}%`}.
               Consider adding debt or hybrid lines to bring it back towards the band.
             </>
           ) : (
             <>
-              This proposal takes the client's equity share to about {Math.round(eq.pct!)}%, above the {eq.ceiling}% a{" "}
-              {profile?.replace(/_/g, " ")} profile allows. Keep a reason on the rows driving it, or rebalance.
+              This proposal takes {equity.length > 1 ? `${s.name}'s` : "the client's"} equity share to about {Math.round(eq.pct!)}%, above the {eq.ceiling}% a{" "}
+              {ruleName(s)} profile allows. Keep a reason on the rows driving it, or rebalance.
             </>
           )}
         </div>
-      )}
+      ))}
       {alloc && alloc.beforeTotal > 0 && (
         <div className="rounded-lg border border-border/70 p-3">
           <p className="text-xs font-medium mb-2">Asset mix — today and after this proposal</p>
@@ -262,6 +336,8 @@ export function RecommendStep({
   );
 }
 
+const ruleName = (s: ProposalSnapshot) => String(s.risk.ruleProfile ?? s.risk.category ?? "").replace(/_/g, " ");
+
 /** The firm's proposal rules (Settings → Proposals), read once. */
 function useProposalSettings(): ProposalSettings {
   const [s, setS] = useState<ProposalSettings>(DEFAULT_PROPOSAL_SETTINGS);
@@ -280,7 +356,7 @@ type ServerLine = { firmVerdict: FirmVerdict | null; toFirmVerdict: FirmVerdict 
 
 /** What the save would stamp and refuse (POST /api/proposals/check), a
  *  moment after the RM stops typing. */
-function useServerCheck(items: Item[], investorId: string | null, locked: boolean) {
+function useServerCheck(items: Item[], investorId: string | null, familyId: string | null, locked: boolean) {
   const [state, setState] = useState<{ lines: ServerLine[]; errors: string[] }>({ lines: [], errors: [] });
   const key = JSON.stringify(items);
   const seq = useRef(0);
@@ -291,7 +367,7 @@ function useServerCheck(items: Item[], investorId: string | null, locked: boolea
       fetch("/api/proposals/check", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ investorId, products: items }),
+        body: JSON.stringify({ investorId, familyId, products: items }),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => { if (j && n === seq.current) setState({ lines: j.lines ?? [], errors: j.errors ?? [] }); })
@@ -299,7 +375,7 @@ function useServerCheck(items: Item[], investorId: string | null, locked: boolea
     }, 700);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, investorId, locked]);
+  }, [key, investorId, familyId, locked]);
   return state;
 }
 
@@ -320,9 +396,9 @@ function LineChecks({
   onPatch: (p: Partial<MF>) => void;
 }) {
   const rt = recommendationType(item);
-  const leaving = rt === "switch" || rt === "redeem";
+  const leaving = isPortfolioChange(rt);
   const verdict = leaving ? null : server?.firmVerdict ?? null;
-  const toVerdict = rt === "stp" || rt === "switch" ? server?.toFirmVerdict ?? null : null;
+  const toVerdict = goesInto(rt) ? server?.toFirmVerdict ?? null : null;
   const reject = verdict === "reject" || toVerdict === "reject";
   const facts = leaving ? null : server?.schemeFacts;
   const tax = leaving ? server?.taxEstimate : null;
@@ -336,7 +412,7 @@ function LineChecks({
           {verdict && <Badge tone={verdict === "reject" ? "danger" : verdict === "watch" ? "warning" : "success"} raw>{VERDICT_TEXT[verdict]}</Badge>}
           {toVerdict && (
             <Badge tone={toVerdict === "reject" ? "danger" : toVerdict === "watch" ? "warning" : "success"} raw>
-              {rt === "switch" ? "New scheme — " : "Target — "}{VERDICT_TEXT[toVerdict]}
+              {rt === "switch" || rt === "redeem_repurchase" ? "New scheme — " : "Target — "}{VERDICT_TEXT[toVerdict]}
             </Badge>
           )}
         </div>
@@ -444,12 +520,16 @@ function mapSchemeCategory(raw?: string | null): string | undefined {
  *  SIP's monthly amount can't linger on a Lumpsum line and inflate totals. */
 const TYPE_FIELDS: Record<RecommendationType, Array<keyof MF>> = {
   sip: ["monthlyAmount", "stepUpPct", "lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
-  lumpsum: ["lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
-  swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths"],
-  stp: ["toSchemeName", "toSchemeCode", "toCategory", "monthlyTransfer", "numInstallments"],
-  switch: ["toSchemeName", "toSchemeCode", "toCategory", "amount", "allUnits", "folioNumber"],
+  lumpsum: ["lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus", "folioNumber"],
+  swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths", "folioNumber"],
+  stp: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "monthlyTransfer", "numInstallments", "folioNumber"],
+  switch: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "amount", "allUnits", "folioNumber"],
   redeem: ["amount", "allUnits", "folioNumber"],
+  redeem_repurchase: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "amount", "allUnits", "folioNumber"],
+  sip_stop: ["sipId", "sipAmount", "sipFrequency", "folioNumber"],
 };
+/** Where a line's scheme comes from: the scheme master, a holding, or a running SIP. */
+const sourceOf = (rt: RecommendationType) => (rt === "sip_stop" ? "sip" : isLeaving(rt) ? "held" : "master");
 const ALL_TYPE_FIELDS = [...new Set(Object.values(TYPE_FIELDS).flat())];
 
 /** Future value: lumpsum compounded annually (as before) + a monthly SIP
@@ -467,19 +547,28 @@ function projectSip(sip: number, lumpsum: number, years: number, ratePct: number
 }
 
 function MFRow({
-  item, onPatch, goals, goalList, held, settings,
+  item, onPatch, goals, goalList, held, sips, portfolio, settings,
 }: {
   item: MF;
   onPatch: (p: Partial<MF>) => void;
   goals: string[];
   goalList: SnapshotGoal[];
   held: HeldScheme[];
+  sips: HeldSip[];
+  portfolio: boolean;
   settings: ProposalSettings;
 }) {
   const rt = recommendationType(item) ?? "sip";
   const [customCat, setCustomCat] = useState(false);
-  const leaving = rt === "switch" || rt === "redeem";
-  const types: RecommendationType[] = ["sip", "lumpsum", "swp", "stp", ...(held.length || leaving ? (["switch", "redeem"] as const) : [])];
+  const leaving = isLeaving(rt);
+  // About something they already have: its scheme, folio and category are on record.
+  const existing = isPortfolioChange(rt);
+  const types: RecommendationType[] = [
+    "sip", "lumpsum", "swp", "stp",
+    ...(held.length || leaving ? (["switch", "redeem"] as const) : []),
+    ...((portfolio && held.length) || rt === "redeem_repurchase" ? (["redeem_repurchase"] as const) : []),
+    ...((portfolio && sips.length) || rt === "sip_stop" ? (["sip_stop"] as const) : []),
+  ];
   const cap = returnCapFor(settings, item);
   const overCap = !!cap && item.expectedReturn != null && item.expectedReturn > cap.cap;
   const capHint = cap ? `Firm cap ${cap.cap}% for ${CAP_LABELS[cap.cls].toLowerCase()}` : undefined;
@@ -507,7 +596,7 @@ function MFRow({
     const cleared: Partial<MF> = { recommendationType: next };
     for (const f of ALL_TYPE_FIELDS) if (!keep.has(f)) (cleared as Record<string, unknown>)[f] = undefined;
     // Into / out of a holding is a different scheme from a new purchase.
-    if ((next === "switch" || next === "redeem") !== leaving) Object.assign(cleared, { schemeName: "", schemeCode: undefined, category: undefined, riskRating: undefined, nfo: null });
+    if (sourceOf(next) !== sourceOf(rt)) Object.assign(cleared, { schemeName: "", schemeCode: undefined, folioNumber: undefined, amcName: undefined, category: undefined, riskRating: undefined, nfo: null });
     // A new fund offer takes a SIP or a lumpsum only.
     else if (item.nfo && next !== "sip" && next !== "lumpsum") Object.assign(cleared, { schemeName: "", schemeCode: undefined, nfo: null });
     onPatch(cleared);
@@ -516,8 +605,8 @@ function MFRow({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
       <div className="sm:col-span-3">
-        <span className="text-2xs font-medium text-muted-foreground">How the money goes in</span>
-        <div className="mt-1 inline-flex rounded-lg bg-secondary p-0.5 gap-0.5" role="group" aria-label="Recommendation type">
+        <span className="text-2xs font-medium text-muted-foreground">{portfolio ? "What to do" : "How the money goes in"}</span>
+        <div className="mt-1 flex w-fit flex-wrap rounded-lg bg-secondary p-0.5 gap-0.5" role="group" aria-label="Recommendation type">
           {types.map((k) => (
             <button
               key={k}
@@ -532,7 +621,9 @@ function MFRow({
         </div>
       </div>
 
-      {leaving ? (
+      {rt === "sip_stop" ? (
+        <SipPicker item={item} sips={sips} onPatch={onPatch} />
+      ) : leaving ? (
         <HoldingPicker item={item} held={held} onPatch={onPatch} label={rt === "switch" ? "Switch out of" : "Redeem from"} />
       ) : (
       <div className="sm:col-span-2">
@@ -555,6 +646,8 @@ function MFRow({
                 schemeCode: s.nfo ? undefined : s.schemeCode ?? item.schemeCode,
                 nfo: s.nfo ?? null,
                 amcName: s.amc ?? item.amcName,
+                // The folio was the old scheme's.
+                folioNumber: undefined,
                 category: mapSchemeCategory(s.category) ?? item.category,
                 // The scheme decides these two, so a new pick replaces the old
                 // scheme's values (or clears them when it is not known).
@@ -570,7 +663,7 @@ function MFRow({
         <SchemeReturns code={item.schemeCode} name={item.schemeName} sipMonthly={rt === "sip" ? item.monthlyAmount ?? null : undefined} />
       </div>
       )}
-      {!leaving && (
+      {!existing && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">AMC</span>
         <div className="mt-1">
@@ -586,7 +679,7 @@ function MFRow({
       </label>
       )}
 
-      {!leaving && (
+      {!existing && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">Category</span>
         {customCat || (item.category && !MF_CATEGORIES.includes(item.category)) ? (
@@ -608,9 +701,9 @@ function MFRow({
       </label>
       )}
 
-      {rt !== "redeem" && (
+      {!buysNothing(rt) && (
       <label className="block">
-        <span className="text-2xs font-medium text-muted-foreground">{rt === "switch" ? "Riskometer (new scheme)" : "Riskometer"}</span>
+        <span className="text-2xs font-medium text-muted-foreground">{leaving ? "Riskometer (new scheme)" : "Riskometer"}</span>
         <SelectField value={item.riskRating ?? ""} onChange={(e) => onPatch({ riskRating: (e.target.value || undefined) as any })} className="input-base text-sm mt-1">
           <option value="">Select…</option>
           <option value="low">Low</option>
@@ -623,6 +716,7 @@ function MFRow({
       </label>
       )}
 
+      {rt !== "sip_stop" && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">Plan</span>
         <SelectField value={item.planType === "direct" ? "direct" : "regular"} onChange={(e) => onPatch({ planType: e.target.value as any })} className="input-base text-sm mt-1">
@@ -632,6 +726,7 @@ function MFRow({
           {item.planType === "direct" && <option value="direct">Direct</option>}
         </SelectField>
       </label>
+      )}
 
       {rt === "sip" && (
         <>
@@ -667,7 +762,7 @@ function MFRow({
                 defaultValue={item.toSchemeName ?? ""}
                 plan="regular"
                 onClear={() => onPatch({ toSchemeName: "", toSchemeCode: undefined })}
-                onSelect={(s) => onPatch({ toSchemeName: s.schemeName, toSchemeCode: s.schemeCode ?? item.toSchemeCode, toCategory: mapSchemeCategory(s.category) ?? s.category ?? undefined })}
+                onSelect={(s) => onPatch({ toSchemeName: s.schemeName, toSchemeCode: s.schemeCode ?? item.toSchemeCode, toAmcName: s.amc ?? undefined, toCategory: mapSchemeCategory(s.category) ?? s.category ?? undefined })}
                 placeholder="The scheme the money moves into…"
               />
             </div>
@@ -678,18 +773,19 @@ function MFRow({
         </>
       )}
 
-      {rt === "switch" && (
+      {(rt === "switch" || rt === "redeem_repurchase") && (
         <div className="sm:col-span-2">
-          <span className="text-2xs font-medium text-muted-foreground">Switch into <span className="text-rose-500">*</span></span>
+          <span className="text-2xs font-medium text-muted-foreground">{rt === "switch" ? "Switch into" : "Repurchase into"} <span className="text-rose-500">*</span></span>
           <div className="mt-1">
             <SchemeAutocomplete
               defaultValue={item.toSchemeName ?? ""}
               plan="regular"
-              onClear={() => onPatch({ toSchemeName: "", toSchemeCode: undefined, toCategory: undefined })}
+              onClear={() => onPatch({ toSchemeName: "", toSchemeCode: undefined, toAmcName: undefined, toCategory: undefined })}
               onSelect={(s) =>
                 onPatch({
                   toSchemeName: s.schemeName,
                   toSchemeCode: s.schemeCode ?? item.toSchemeCode,
+                  toAmcName: s.amc ?? undefined,
                   toCategory: mapSchemeCategory(s.category) ?? s.category ?? undefined,
                   riskRating: riskometerLevel(s.risk?.band),
                 })
@@ -698,11 +794,17 @@ function MFRow({
             />
           </div>
           <SchemeReturns code={item.toSchemeCode} name={item.toSchemeName} />
+          {portfolio && rt === "switch" && differentAmc(item.amcName, item.toAmcName) && (
+            <p className="mt-1 text-2xs text-warning">
+              A switch works only within one AMC.{" "}
+              <button type="button" onClick={() => setType("redeem_repurchase")} className="font-semibold underline">Make it Redeem &amp; repurchase</button>
+            </p>
+          )}
         </div>
       )}
       {leaving && <ExitAmount item={item} held={held} onPatch={onPatch} />}
 
-      {!leaving && (goalList.some((g) => g.id) ? (
+      {!existing && (goalList.some((g) => g.id) ? (
         <GoalSelect item={item} goals={goalList} onPatch={onPatch} />
       ) : (
       <label className="block">
@@ -720,7 +822,7 @@ function MFRow({
       </label>
       ))}
       <div className="sm:col-span-3">
-        <Text label="Notes / rationale" value={item.notes ?? ""} onChange={(v) => onPatch({ notes: v })} placeholder="Why this scheme, in a sentence the client would understand." />
+        <Text label="Notes / rationale" value={item.notes ?? ""} onChange={(v) => onPatch({ notes: v })} placeholder={existing ? "Why this change, in a sentence the client would understand." : "Why this scheme, in a sentence the client would understand."} />
       </div>
     </div>
   );
@@ -737,9 +839,10 @@ function HoldingPicker({ item, held, onPatch, label }: { item: MF; held: HeldSch
         value={current ? key(current) : ""}
         onChange={(e) => {
           const h = held.find((x) => key(x) === e.target.value);
-          if (!h) return onPatch({ schemeName: "", schemeCode: undefined, folioNumber: undefined, category: undefined });
+          if (!h) return onPatch({ schemeName: "", schemeCode: undefined, folioNumber: undefined, amcName: undefined, category: undefined });
           onPatch({
             schemeName: h.schemeName,
+            amcName: h.amcName ?? undefined,
             schemeCode: h.schemeCode ?? undefined,
             folioNumber: h.folioNumber ?? undefined,
             category: mapSchemeCategory(h.category) ?? h.category ?? undefined,
@@ -751,6 +854,38 @@ function HoldingPicker({ item, held, onPatch, label }: { item: MF; held: HeldSch
         {held.map((h) => (
           <option key={key(h)} value={key(h)}>
             {h.schemeName}{h.folioNumber ? ` · folio ${h.folioNumber}` : ""} · {lakh(h.value)}
+          </option>
+        ))}
+      </SelectField>
+    </label>
+  );
+}
+
+/** The running SIP to stop — from the client's own SIPs. */
+function SipPicker({ item, sips, onPatch }: { item: MF; sips: HeldSip[]; onPatch: (p: Partial<MF>) => void }) {
+  return (
+    <label className="block sm:col-span-3">
+      <span className="text-2xs font-medium text-muted-foreground">SIP to stop <span className="text-rose-500">*</span></span>
+      <SelectField
+        value={sips.some((s) => s.id === item.sipId) ? item.sipId! : ""}
+        onChange={(e) => {
+          const s = sips.find((x) => x.id === e.target.value);
+          onPatch({
+            schemeName: s?.schemeName ?? "",
+            schemeCode: s?.schemeCode ?? undefined,
+            folioNumber: s?.folioNumber ?? undefined,
+            amcName: s?.amcName ?? undefined,
+            sipId: s?.id,
+            sipAmount: s?.amount,
+            sipFrequency: s?.frequency,
+          });
+        }}
+        className="input-base text-sm mt-1"
+      >
+        <option value="">Pick a running SIP…</option>
+        {sips.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.schemeName} · {inr(s.amount)}{sipFrequencyText(s.frequency)}{s.folioNumber ? ` · folio ${s.folioNumber}` : ""}
           </option>
         ))}
       </SelectField>

@@ -30,7 +30,7 @@
 import { checkAlignment, type ClientProfile, type SchemeRisk } from "./risk-alignment";
 import { equityScheme } from "./asset-class";
 import type { ProposalSnapshot } from "../api";
-import { itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
+import { isPortfolioChange, itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
 
 export type LineFit =
   | { status: "fits"; message: string }
@@ -56,6 +56,9 @@ const PROFILE_LABEL: Record<string, string> = {
 /** Riskometer level vs the client's risk profile, for one line. */
 export function lineFit(item: any, profile: string | null | undefined): LineFit {
   if (item?.kind !== "mf") return { status: "unknown", message: "" };
+  // Money coming out, or a SIP that stops, carries no new risk.
+  const rt = recommendationType(item);
+  if (rt === "redeem" || rt === "sip_stop") return { status: "unknown", message: "" };
   if (!profile) return { status: "unknown", message: "No risk profile on file — capture one to check fit." };
   const dial = item.riskRating ? TO_DIAL[item.riskRating] : null;
   if (!dial) return { status: "unknown", message: "Set the scheme's riskometer level to check fit." };
@@ -96,7 +99,8 @@ export function equityAfter(items: any[], snap: ProposalSnapshot | null): Equity
   for (const it of items) {
     if (it?.kind !== "mf") continue;
     const rt = recommendationType(it);
-    if (rt === "swp" || rt === "stp") continue;
+    // Money already invested; the web works out a switch or redemption.
+    if (rt === "swp" || rt === "stp" || isPortfolioChange(rt)) continue;
     const money = (itemOneTime(it) ?? 0) + (itemMonthly(it) ?? 0) * 12;
     addedTotal += money;
     if (isEquityLine(it)) addedEquity += money;

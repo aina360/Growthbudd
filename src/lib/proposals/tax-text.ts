@@ -12,6 +12,10 @@ const money = (n: number, rupee: string) => {
   return `${sign}${rupee}${v}`;
 };
 
+/** Said wherever a "Redeem & repurchase" line is shown to the client. */
+export const REPURCHASE_NOTE = "The money reaches your bank first, usually in 2 to 3 working days, and is then invested in the new scheme.";
+export const SIP_STOP_NOTE = "Your units stay invested. Only the future instalments stop.";
+
 /** "Estimated gain ₹1.20 L (₹95,000 long-term, ₹25,000 short-term), taxed at equity rates." */
 export function taxText(t: TaxEstimate | null | undefined, rupee = "₹"): string | null {
   if (!t || !(t.amount > 0)) return null;

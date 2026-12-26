@@ -17,6 +17,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { proposals, eventsOutbox } from "@/db/schema";
 import { fillMissingPerformance, withSchemePerformance } from "@/lib/mf/scheme-performance";
+import { loadViewableInvestor } from "@/lib/investors/access";
 import { prepareProducts } from "@/lib/proposals/prepare";
 import { proposalTotals } from "@/lib/proposals/projections";
 import { advanceJourneyForProposal, startOnboarding, currentStage, journeyLeadId, notifyOpportunity } from "@/lib/proposals/journey";
@@ -141,7 +142,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (patch.products) {
         // A scheme whose returns could not be fetched keeps the stored ones.
         patch.products = fillMissingPerformance(patch.products, before.products);
-        const prepared = await prepareProducts(tx, session.tenantId, patch.products, { investorId: before.investorId });
+        const prepared = await prepareProducts(tx, session.tenantId, patch.products, {
+          investorId: before.investorId,
+          familyId: before.recipientType === "family" ? before.familyId : null,
+          canRead: async (pid) => pid === before.investorId || !!(await loadViewableInvestor(tx, session, pid)),
+        });
         if (prepared.errors.length) {
           throw Object.assign(new Error(prepared.errors.join(" ")), { status: 400, issues: prepared.errors });
         }

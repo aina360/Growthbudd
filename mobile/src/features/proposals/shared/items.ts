@@ -21,6 +21,17 @@ const num = (v: unknown): number | null => {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
 };
 
+export const RT_LABEL: Record<RecommendationType, string> = {
+  sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP", switch: "Switch", redeem: "Redeem",
+  redeem_repurchase: "Redeem & repurchase", sip_stop: "Stop SIP",
+};
+/** A change to what the client already holds: made on the web, shown here. */
+export const isPortfolioChange = (rt: string | null | undefined): boolean =>
+  rt === "switch" || rt === "redeem" || rt === "redeem_repurchase" || rt === "sip_stop";
+const SIP_EVERY: Record<string, string> = {
+  monthly: "/mo", weekly: " a week", fortnightly: " a fortnight", quarterly: " a quarter", half_yearly: " every 6 months", yearly: " a year",
+};
+
 /** The product's own name, whichever kind it is. */
 export function itemName(item: ProposalLineItem | any): string {
   return String(
@@ -32,7 +43,7 @@ export function itemName(item: ProposalLineItem | any): string {
 export function recommendationType(item: ProposalLineItem | any): RecommendationType | null {
   if (item?.kind !== "mf") return null;
   const t = item.recommendationType as RecommendationType | undefined;
-  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp") return t;
+  if (t && t in RT_LABEL) return t;
   // Older lines carry no type: a lumpsum with no monthly amount is a lumpsum.
   return num(item.lumpsum) && !num(item.monthlyAmount) ? "lumpsum" : "sip";
 }
@@ -40,7 +51,7 @@ export function recommendationType(item: ProposalLineItem | any): Recommendation
 /** Short badge text: SIP / Lumpsum / SWP / STP / Insurance / PMS / AIF / Other. */
 export function itemKindLabel(item: ProposalLineItem | any): string {
   const rt = recommendationType(item);
-  if (rt) return { sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP" }[rt];
+  if (rt) return RT_LABEL[rt];
   return { insurance: "Insurance", pms: "PMS", aif: "AIF", other: "Other" }[item?.kind as string] ?? "Other";
 }
 
@@ -82,6 +93,11 @@ export function itemAmountText(item: ProposalLineItem | any): string {
   if (rt === "stp") {
     const m = num(item.monthlyTransfer);
     return m ? `${inr(m)}${num(item.numInstallments) ? ` × ${item.numInstallments}` : "/mo"} into ${item.toSchemeName ?? "the target scheme"}` : "—";
+  }
+  if (rt === "sip_stop") return num(item.sipAmount) ? `${inr(item.sipAmount)}${SIP_EVERY[item.sipFrequency ?? "monthly"] ?? "/mo"}` : "—";
+  if (rt === "switch" || rt === "redeem" || rt === "redeem_repurchase") {
+    const out = item.allUnits ? "All units" : num(item.amount) ? inr(item.amount) : "—";
+    return rt === "redeem" ? out : `${out} into ${item.toSchemeName ?? "the new scheme"}`;
   }
   if (item?.kind === "insurance") {
     const sa = num(item.sumAssured), pr = num(item.annualPremium);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   ChevronLeft,
   Download,
@@ -25,14 +25,18 @@ import { Badge } from "@/components/ui/Badge";
 import { ProposalStatusActions } from "@/components/proposals/ProposalStatusActions";
 import { ProposalSendActions } from "@/components/proposals/ProposalSendActions";
 import { ProposalSuitabilityPanel } from "@/components/proposals/ProposalSuitabilityPanel";
-import { draftSuitabilityNote } from "@/lib/proposals/suitability-note";
-import { loadProposalSnapshot } from "@/lib/proposals/snapshot";
+import { draftNoteForPeople } from "@/lib/proposals/suitability-note";
+import { PROPOSAL_PORTFOLIO_FLAG } from "@/lib/proposals/portfolio-flag";
+import { buttonClass } from "@/components/ui/button-class";
+import { loadProposalPeople } from "@/lib/proposals/members";
+import { groupByMember, namesMembers, peopleOnLines, riskRuleFor } from "@/lib/proposals/members-core";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { ProposalTimeline } from "@/components/proposals/ProposalTimeline";
-import { itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
+import { riskSchemeName } from "@/lib/proposals/fit";
+import { buysNothing, goesInto, isLeaving, isPortfolioChange, itemAmountText, itemKindLabel, recommendationType } from "@/lib/proposals/items";
 import { performanceText, sipText } from "@/lib/mf/scheme-performance-core";
-import { allocationAfter } from "@/lib/proposals/allocation";
+import { proposalAllocation } from "@/lib/proposals/allocation";
 import { goalEffect } from "@/lib/proposals/goal-effect";
 import { factsText, taxText } from "@/lib/proposals/tax-text";
 import { nfoText } from "@/lib/mf/nfo-core";
@@ -102,19 +106,28 @@ export default async function ProposalDetailPage({
       .where(and(eq(proposals.tenantId, p.tenantId), eq(proposals.proposalNumber, p.proposalNumber)))
       .orderBy(asc(proposals.version));
     // The suitability note, drafted from this proposal and the client's CONFIRMED risk profile.
-    const snap = await loadProposalSnapshot(tx, p.tenantId, {
-      investorId: p.investorId, familyId: (p as any).familyId ?? null, leadId: p.leadId,
-    });
-    const suggestedNote = draftSuitabilityNote({
-      clientName: String(p.recipientName ?? ""),
-      riskProfile: snap?.risk.status === "Completed" ? (snap.risk.ruleProfile ?? snap.risk.category) : null,
-      goals: snap?.goals ?? [],
-      items: (p.products ?? []) as any[],
-    });
-    return { p, inv, versions, suggestedNote, ruleProfile: snap?.risk.ruleProfile ?? null, snap };
+    const people = await loadProposalPeople(tx, p.tenantId, {
+      investorId: p.investorId, familyId: p.familyId ?? null, leadId: p.leadId,
+    }, p.products);
+    const snap = people.main;
+    const suggestedNote = draftNoteForPeople(String(p.recipientName ?? ""), people, (p.products ?? []) as any[]);
+    // "Assign task": the firm's switch, and the tasks already made from this proposal (any version).
+    const [flag] = (await tx.execute(sql`
+      SELECT 1 FROM subscriptions WHERE tenant_id = ${p.tenantId}::uuid AND feature_flags_override ->> ${PROPOSAL_PORTFOLIO_FLAG} = 'true' LIMIT 1`)).rows;
+    const proposalTasks = flag
+      ? ((await tx.execute(sql`
+          SELECT t.id, t.title, t.status, u.name AS assignee
+            FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
+           WHERE t.tenant_id = ${p.tenantId}::uuid AND t.deleted_at IS NULL
+             AND t.meta ->> 'proposalId' IN (${sql.join(versions.map((v: { id: string }) => sql`${v.id}`), sql`, `)})
+           ORDER BY t.created_at`)).rows as Array<{ id: string; title: string; status: string; assignee: string | null }>)
+      : [];
+    const isClient = people.main?.kind === "investor"
+      || (!!p.leadId && !!((await tx.execute(sql`SELECT converted_investor_id AS id FROM leads WHERE id = ${p.leadId}::uuid`)).rows[0] as { id: string | null } | undefined)?.id);
+    return { p, inv, versions, taskOn: !!flag && isClient, proposalTasks, suggestedNote, ruleProfile: snap?.risk.ruleProfile ?? null, people };
   });
   if (!data) notFound();
-  const { p, inv, versions, suggestedNote, ruleProfile, snap } = data;
+  const { p, inv, versions, taskOn, proposalTasks, suggestedNote, ruleProfile, people } = data;
   const products = (p.products ?? []) as any[];
   // A proposal made outside the CRM: the PDF is the whole of it.
   const uploaded = uploadedPdfOf(p);
@@ -122,11 +135,24 @@ export default async function ProposalDetailPage({
   // acted on, "today" already includes it).
   const alloc = uploaded || ["accepted", "partially_approved", "executed", "rejected", "superseded"].includes(String(p.status))
     ? null
-    : allocationAfter(snap?.holdings?.allocation, products, snap?.holdings?.schemes);
-  const goalLines = (uploaded ? [] : snap?.goals ?? []).map((g) => ({ g, e: goalEffect(g, products) })).filter((x) => x.e);
+    : proposalAllocation(people, products);
+  const goalLines = (uploaded ? [] : peopleOnLines(products, people).flatMap((s) => s.goals)).map((g) => ({ g, e: goalEffect(g, products) })).filter((x) => x.e);
   const accepted = Array.isArray(p.acceptedItems) ? new Set(p.acceptedItems as number[]) : null;
   const latest = versions[versions.length - 1];
-  const firstName = String(p.recipientName ?? "").split(" ")[0] || "The client";
+  const firstName = p.familyId ? "the family" : String(p.recipientName ?? "").split(" ")[0] || "The client";
+  // The schemes the risk check looks at: whatever the money goes into.
+  const schemesOf = (items: any[]) => items
+    .filter((it) => it.kind === "mf" && !buysNothing(recommendationType(it)))
+    .map((it) => ({ name: riskSchemeName(it), riskRating: it.riskRating }));
+  // The task that carries it out: what the client took, or the whole proposal before they answer.
+  const taken = products.filter((_, i) => !accepted || accepted.has(i));
+  const wonIt = ["accepted", "partially_approved", "executed"].includes(String(p.status));
+  const taskParts = taskOn && !uploaded && !["superseded", "rejected"].includes(String(p.status))
+    ? [
+        taken.some((it) => ["mf", "pms", "aif"].includes(it.kind)) && { part: "financial", label: "Assign task" },
+        taken.some((it) => it.kind === "insurance") && { part: "insurance", label: "Assign insurance task" },
+      ].filter((x): x is { part: string; label: string } => !!x)
+    : [];
   const sendable = !CLOSED_FOR_SENDING.includes(p.status as string);
   // A draft's next step is sending it; after that, the client's answer is.
   const isDraft = p.status === "draft" || p.status === "ready";
@@ -308,6 +334,34 @@ export default async function ProposalDetailPage({
         )}
       </div>
 
+      {(taskParts.length > 0 || proposalTasks.length > 0) && (
+        <div className="card-surface p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0 space-y-1">
+            <h2 className="section-title">Task</h2>
+            {proposalTasks.map((t) => (
+              <p key={t.id} className="text-sm">
+                <Link href={`/dashboard/tasks/${t.id}`} className="font-medium hover:underline">{t.title}</Link>
+                <span className="text-muted-foreground"> · {t.assignee ?? "Unassigned"} · {t.status.replace(/_/g, " ")}</span>
+              </p>
+            ))}
+            {proposalTasks.length === 0 && (
+              <p className="text-sm text-muted-foreground">{wonIt ? "Not assigned yet." : "Proposal not accepted yet."}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {taskParts.map((t) => (
+              <Link
+                key={t.part}
+                href={`/dashboard/tasks/new?proposal=${p.id}${t.part === "insurance" ? "&part=insurance" : ""}`}
+                className={buttonClass(wonIt && proposalTasks.length === 0 ? "primary" : "secondary", "sm")}
+              >
+                {t.label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* What the client did */}
       <div className={`grid grid-cols-1 gap-4 ${versions.length > 1 ? "md:grid-cols-3" : ""}`}>
         <div className={`card-surface p-5 ${versions.length > 1 ? "md:col-span-2" : ""}`}>
@@ -349,12 +403,12 @@ export default async function ProposalDetailPage({
         initialOverrideReason={(p as any).suitabilityOverrideReason}
         suggestedNote={suggestedNote}
         clientRiskProfile={(ruleProfile ?? inv?.riskProfile) as any}
-        schemes={products
-          .filter((it: any) => it.kind === "mf")
-          .map((it: any) => ({
-            name: it.schemeName,
-            riskRating: it.riskRating,
-          }))}
+        schemes={schemesOf(products)}
+        byMember={namesMembers(products)
+          ? groupByMember(products)
+              .map((g) => ({ name: g.name ?? "", profile: (riskRuleFor(g.rows[0].item, people) ?? null) as any, schemes: schemesOf(g.rows.map((r) => r.item)) }))
+              .filter((g) => g.schemes.length > 0)
+          : undefined}
       />
 
       {/* Products */}
@@ -363,8 +417,11 @@ export default async function ProposalDetailPage({
         {products.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-6">No line items.</p>
         ) : (
+          (namesMembers(products) ? groupByMember(products) : [{ name: null, rows: products.map((item, index) => ({ item, index })) }]).map((g, gi) => (
+          <div key={gi} className={gi ? "mt-5" : ""}>
+          {namesMembers(products) && <h3 className="mb-2 text-sm font-semibold">For {g.name ?? p.recipientName}</h3>}
           <ul className="space-y-3">
-            {products.map((it: any, i: number) => (
+            {g.rows.map(({ item: it, index: i }: { item: any; index: number }) => (
               <li
                 key={i}
                 className="rounded-xl border border-border/70 bg-background p-4"
@@ -406,6 +463,8 @@ export default async function ProposalDetailPage({
               </li>
             ))}
           </ul>
+          </div>
+          ))
         )}
       </div>}
 
@@ -451,7 +510,7 @@ function ProductDetails({ it }: { it: any }) {
     if (it.amcName) kv.push(["AMC", it.amcName]);
     if (it.category) kv.push(["Category", it.category]);
     if (it.recommendationType === "swp" || it.recommendationType === "stp") kv.push([it.recommendationType.toUpperCase(), itemAmountText(it)]);
-    if (it.recommendationType === "switch" || it.recommendationType === "redeem") kv.push([itemKindLabel(it), itemAmountText(it)]);
+    if (isPortfolioChange(it.recommendationType)) kv.push([itemKindLabel(it), itemAmountText(it)]);
     if (it.folioNumber) kv.push(["Folio", String(it.folioNumber)]);
     if (it.corpusRequired) kv.push(["Corpus", formatINR(Number(it.corpusRequired))]);
     if (it.lumpsum) kv.push(["Lumpsum", formatINR(Number(it.lumpsum))]);
@@ -461,7 +520,7 @@ function ProductDetails({ it }: { it: any }) {
     if (it.planType) kv.push(["Plan", it.planType === "direct" ? "Direct" : "Regular"]);
     if (it.sipTermYears) kv.push(["Term", `${it.sipTermYears} yrs`]);
     if (it.expectedReturn) kv.push(["Expected return", `${it.expectedReturn}% p.a.`]);
-    if (it.riskRating) kv.push(["Risk", String(it.riskRating).replace(/_/g, " ")]);
+    if (it.riskRating && !buysNothing(recommendationType(it))) kv.push([goesInto(recommendationType(it)) ? "New scheme risk" : "Risk", String(it.riskRating).replace(/_/g, " ")]);
     if (it.projectedCorpus) kv.push(["Projected", formatINR(Number(it.projectedCorpus))]);
   } else if (it.kind === "insurance") {
     if (it.insurer) kv.push(["Insurer", it.insurer]);
@@ -516,7 +575,7 @@ function ProductDetails({ it }: { it: any }) {
 /** The scheme's past returns, as frozen on the proposal (lib/mf/scheme-performance). */
 function PastReturns({ it }: { it: any }) {
   const rows: Array<[string | null, any]> = [[null, it.performance]];
-  if ((it.recommendationType === "stp" || it.recommendationType === "switch") && it.toPerformance) rows.push([it.toSchemeName ?? "Target scheme", it.toPerformance]);
+  if (goesInto(it.recommendationType) && it.toPerformance) rows.push([it.toSchemeName ?? "Target scheme", it.toPerformance]);
   const shown = rows.filter(([, p]) => performanceText(p));
   if (!shown.length) return null;
   return (
@@ -546,13 +605,13 @@ function PastReturns({ it }: { it: any }) {
 
 /** The firm's review, the scheme's facts and a switch / redemption's tax. */
 function LineExtras({ it }: { it: any }) {
-  const leaving = it.recommendationType === "switch" || it.recommendationType === "redeem";
+  const leaving = isPortfolioChange(it.recommendationType);
   const facts = leaving ? null : factsText(it.schemeFacts);
   const nfo = leaving ? null : nfoText(it.nfo);
-  const tax = leaving ? taxText(it.taxEstimate) : null;
+  const tax = isLeaving(it.recommendationType) ? taxText(it.taxEstimate) : null;
   const verdicts = [
     !leaving && it.firmVerdict ? `${it.schemeName}: ${VERDICT[it.firmVerdict as string]}` : null,
-    it.toFirmVerdict && (it.recommendationType === "stp" || it.recommendationType === "switch") ? `${it.toSchemeName}: ${VERDICT[it.toFirmVerdict as string]}` : null,
+    it.toFirmVerdict && goesInto(it.recommendationType) ? `${it.toSchemeName}: ${VERDICT[it.toFirmVerdict as string]}` : null,
   ].filter(Boolean);
   if (!facts && !tax && !verdicts.length && !it.verdictReason && !nfo) return null;
   return (

@@ -31,6 +31,10 @@ type Item = {
   risk: string | null;
   goal: string | null;
   amc: string | null;
+  /** Family proposals: the member the line is for. */
+  member?: string | null;
+  /** It changes what they already have (stop a SIP, switch, redeem). */
+  change?: boolean;
   /** Riskier than the client's risk profile. */
   beyond?: boolean;
   /** "Past returns 1Y 12.4% · 3Y 15.0% (NAV as on 16 Dec 2026)", or null. */
@@ -243,26 +247,32 @@ export function PublicProposalApproval({
                 Untick anything you'd rather not take now — your relationship manager keeps it for a later conversation.
               </p>
             )}
-            <ul className="divide-y mt-3">
-              {proposal.items.map((it, i) => (
-                <li key={i}>
-                  <label className="flex items-start gap-3 py-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={picked.has(i)}
-                      onChange={() => toggle(i)}
-                      disabled={proposal.items.length === 1}
-                      className="mt-1"
-                      aria-label={`Accept ${it.name}`}
-                    />
-                    <ItemLine item={it} />
-                  </label>
-                </li>
-              ))}
-              {proposal.items.length === 0 && (
-                <li className="py-3 text-sm text-muted-foreground">The details are in the proposal document above.</li>
-              )}
-            </ul>
+            {sections(proposal.items).map((s) => (
+              <div key={s.key} className="mt-3">
+                {s.member && <h3 className="text-sm font-semibold border-b pb-1.5">For {s.member}</h3>}
+                {s.label && <p className="mt-2 text-xs font-medium text-muted-foreground">{s.label}</p>}
+                <ul className="divide-y">
+                  {s.rows.map(({ it, i }) => (
+                    <li key={i}>
+                      <label className="flex items-start gap-3 py-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={picked.has(i)}
+                          onChange={() => toggle(i)}
+                          disabled={proposal.items.length === 1}
+                          className="mt-1"
+                          aria-label={`Accept ${it.name}`}
+                        />
+                        <ItemLine item={it} />
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {proposal.items.length === 0 && (
+              <p className="py-3 text-sm text-muted-foreground">The details are in the proposal document above.</p>
+            )}
           </section>
 
           {(proposal.allocation || (proposal.goals?.length ?? 0) > 0) && (
@@ -387,6 +397,25 @@ export function PublicProposalApproval({
   );
 }
 
+/** The lines under the family member each is for, new investments apart from
+ *  changes to what they already have. A plain proposal is one list, as before. */
+function sections(items: Item[]) {
+  const mixed = items.some((it) => it.change) && items.some((it) => !it.change);
+  const out: Array<{ key: string; member: string | null; label: string | null; rows: Array<{ it: Item; i: number }> }> = [];
+  const members = [...new Set(items.map((it) => it.member ?? ""))];
+  for (const m of members) {
+    const mine = items.map((it, i) => ({ it, i })).filter(({ it }) => (it.member ?? "") === m);
+    const groups = mixed ? [mine.filter(({ it }) => !it.change), mine.filter(({ it }) => it.change)] : [mine];
+    let first = true;
+    groups.forEach((rows, g) => {
+      if (!rows.length) return;
+      out.push({ key: `${m}:${g}`, member: first && m ? m : null, label: mixed ? (g === 0 ? "New investments" : "Changes to what you hold") : null, rows });
+      first = false;
+    });
+  }
+  return out;
+}
+
 // ─── pieces ────────────────────────────────────────────────────────────────
 
 function Summary({ proposal }: { proposal: ProposalView }) {
@@ -428,7 +457,7 @@ function ItemLine({ item, muted }: { item: Item; muted?: boolean }) {
         <div className="min-w-0">
           <div className="text-sm font-semibold">{item.name}</div>
           <div className="text-2xs text-muted-foreground mt-0.5">
-            {[item.kind, item.amc, item.goal ? `for ${item.goal}` : null, item.risk ? `${item.risk} risk` : null]
+            {[item.kind, item.member && muted !== undefined ? `for ${item.member}` : null, item.amc, item.goal ? `for ${item.goal}` : null, item.risk ? `${item.risk} risk` : null]
               .filter(Boolean)
               .join(" · ")}
           </div>

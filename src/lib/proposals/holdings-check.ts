@@ -12,7 +12,8 @@
 
 import type { ProposalLineItem } from "@/db/schema/proposals";
 import type { HeldScheme } from "./snapshot";
-import { recommendationType } from "./items";
+import { buysNothing, goesInto, isLeaving, recommendationType } from "./items";
+import { memberIdOf } from "./members-core";
 
 export type HoldingNote = { tone: "info" | "warning"; text: string };
 
@@ -43,11 +44,21 @@ const inr = (n: number) =>
 export function intoScheme(it: ProposalLineItem | any): { code: string | null; name: string; category: string | null } | null {
   if (it?.kind !== "mf") return null;
   const rt = recommendationType(it);
-  if (rt === "redeem" || rt === "swp") return null;
-  if (rt === "stp" || rt === "switch") {
+  if (buysNothing(rt) || rt === "swp") return null;
+  if (goesInto(rt)) {
     return it.toSchemeName ? { code: it.toSchemeCode ?? null, name: it.toSchemeName, category: it.toCategory ?? null } : null;
   }
   return it.schemeName ? { code: it.schemeCode ?? null, name: it.schemeName, category: it.category ?? null } : null;
+}
+
+const amcKey = (s: string) =>
+  s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\b(mutual|fund|mf|asset|management|amc|co|company|ltd|limited|india)\b/g, " ").replace(/\s+/g, " ").trim();
+
+/** Two fund houses we know to be different. Unknown is not different. */
+export function differentAmc(a?: string | null, b?: string | null): boolean {
+  const x = amcKey(a ?? ""), y = amcKey(b ?? "");
+  if (!x || !y) return false;
+  return !(x.startsWith(y) || y.startsWith(x) || x.split(" ")[0] === y.split(" ")[0]);
 }
 
 export function lineHoldingNotes(index: number, items: Array<ProposalLineItem | any>, held: HeldScheme[] | null | undefined): HoldingNote[] {
@@ -60,8 +71,8 @@ export function lineHoldingNotes(index: number, items: Array<ProposalLineItem | 
   }
   const bucket = equityBucket(into.category, into.name);
   if (bucket) {
-    // A switch's own source is the money leaving — not an overlap.
-    const leaving = items[index]?.recommendationType === "switch" && items[index]?.schemeCode ? String(items[index].schemeCode) : null;
+    // A switch's or repurchase's own source is the money leaving — not an overlap.
+    const leaving = isLeaving(items[index]?.recommendationType) && items[index]?.schemeCode ? String(items[index].schemeCode) : null;
     const others = (held ?? []).filter(
       (h) => h.schemeCode !== into.code && h.schemeCode !== leaving && equityBucket(h.category, h.schemeName) === bucket
     );
@@ -74,7 +85,8 @@ export function lineHoldingNotes(index: number, items: Array<ProposalLineItem | 
     }
     const lines = items
       .map((it, j) => ({ j, s: intoScheme(it) }))
-      .filter(({ j, s }) => j !== index && s && s.code !== into.code && equityBucket(s.category, s.name) === bucket);
+      // Two members of a family may well hold the same kind of fund.
+      .filter(({ j, s }) => j !== index && memberIdOf(items[j]) === memberIdOf(items[index]) && s && s.code !== into.code && equityBucket(s.category, s.name) === bucket);
     if (lines.length) {
       notes.push({ tone: "warning", text: `Line ${lines.map((l) => l.j + 1).join(", ")} is also a ${bucket} fund.` });
     }

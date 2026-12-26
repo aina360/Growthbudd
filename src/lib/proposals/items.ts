@@ -8,10 +8,21 @@
  */
 
 import type { ProposalLineItem, RecommendationType } from "@/db/schema/proposals";
+import { monthlySipAmount } from "@/lib/metrics/sip-frequency";
 
 export const RT_LABEL: Record<RecommendationType, string> = {
   sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP", switch: "Switch", redeem: "Redeem",
+  redeem_repurchase: "Redeem & repurchase", sip_stop: "Stop SIP",
 };
+
+/** Money leaves a scheme the client holds. */
+export const isLeaving = (rt: string | null | undefined): boolean => rt === "switch" || rt === "redeem" || rt === "redeem_repurchase";
+/** Money goes into a second scheme (toSchemeName). */
+export const goesInto = (rt: string | null | undefined): boolean => rt === "stp" || rt === "switch" || rt === "redeem_repurchase";
+/** The line changes what the client already has, rather than adding money. */
+export const isPortfolioChange = (rt: string | null | undefined): boolean => isLeaving(rt) || rt === "sip_stop";
+/** Nothing new is bought, so there is no risk level to judge. */
+export const buysNothing = (rt: string | null | undefined): boolean => rt === "redeem" || rt === "sip_stop";
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (v: unknown): number | null => {
@@ -30,12 +41,12 @@ export function itemName(item: ProposalLineItem | any): string {
 export function recommendationType(item: ProposalLineItem | any): RecommendationType | null {
   if (item?.kind !== "mf") return null;
   const t = item.recommendationType as RecommendationType | undefined;
-  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp" || t === "switch" || t === "redeem") return t;
+  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp" || t === "switch" || t === "redeem" || t === "redeem_repurchase" || t === "sip_stop") return t;
   // Older lines carry no type: a lumpsum with no monthly amount is a lumpsum.
   return num(item.lumpsum) && !num(item.monthlyAmount) ? "lumpsum" : "sip";
 }
 
-/** Short badge text: SIP / Lumpsum / SWP / STP / Switch / Redeem / Insurance / PMS / AIF / Other. */
+/** Short badge text: the MF type (RT_LABEL), or Insurance / PMS / AIF / Other. */
 export function itemKindLabel(item: ProposalLineItem | any): string {
   const rt = recommendationType(item);
   if (rt) return RT_LABEL[rt];
@@ -82,11 +93,11 @@ export function itemOneTime(item: ProposalLineItem | any): number | null {
   return null;
 }
 
-/** The rupees a switch / redemption acts on: the amount, or for "all units"
+/** The rupees a switch / redemption / repurchase acts on: the amount, or for "all units"
  *  the value the server estimated (null when not known). */
 export function itemExitAmount(item: ProposalLineItem | any): number | null {
   const rt = recommendationType(item);
-  if (rt !== "switch" && rt !== "redeem") return null;
+  if (!isLeaving(rt)) return null;
   return item.allUnits ? num(item.taxEstimate?.amount) : num(item.amount);
 }
 
@@ -95,13 +106,25 @@ export function itemRedemption(item: ProposalLineItem | any): number | null {
   return recommendationType(item) === "redeem" ? itemExitAmount(item) : null;
 }
 
-/** Money moved between schemes (STP, switch), or null. */
+/** Money moved between schemes (STP, switch, redeem & repurchase), or null. */
 export function itemTransfers(item: ProposalLineItem | any): number | null {
-  if (recommendationType(item) === "switch") return itemExitAmount(item);
-  if (recommendationType(item) !== "stp") return null;
+  const rt = recommendationType(item);
+  if (rt === "switch" || rt === "redeem_repurchase") return itemExitAmount(item);
+  if (rt !== "stp") return null;
   const m = num(item.monthlyTransfer), n = num(item.numInstallments);
   return m && n ? m * n : m;
 }
+
+/** What a stopped SIP came to a month, or null. */
+export function itemSipStopped(item: ProposalLineItem | any): number | null {
+  if (recommendationType(item) !== "sip_stop") return null;
+  const a = num(item.sipAmount);
+  return a ? monthlySipAmount(a, item.sipFrequency) : null;
+}
+
+const SIP_EVERY: Record<string, string> = {
+  monthly: "/mo", weekly: " a week", fortnightly: " a fortnight", quarterly: " a quarter", half_yearly: " every 6 months", yearly: " a year",
+};
 
 /** One human line describing the money: "₹15,000/mo · 10% step-up". */
 export function itemAmountText(item: ProposalLineItem | any): string {
@@ -120,10 +143,14 @@ export function itemAmountText(item: ProposalLineItem | any): string {
     const m = num(item.monthlyTransfer);
     return m ? `${inr(m)}${num(item.numInstallments) ? ` × ${item.numInstallments}` : "/mo"} into ${item.toSchemeName ?? "the target scheme"}` : "—";
   }
-  if (rt === "switch" || rt === "redeem") {
+  if (rt === "sip_stop") {
+    const a = num(item.sipAmount);
+    return a ? `${inr(a)}${SIP_EVERY[item.sipFrequency ?? "monthly"] ?? "/mo"} stops` : "SIP stops";
+  }
+  if (isLeaving(rt)) {
     const a = item.allUnits ? "All units" : num(item.amount) ? inr(item.amount) : null;
     if (!a) return "—";
-    return rt === "switch" ? `${a} into ${item.toSchemeName || "the new scheme"}` : `${a} out`;
+    return rt === "redeem" ? `${a} out` : `${a} into ${item.toSchemeName || "the new scheme"}`;
   }
   if (item?.kind === "insurance") {
     const sa = num(item.sumAssured), pr = num(item.annualPremium);
@@ -140,16 +167,32 @@ export function itemRiskLabel(item: ProposalLineItem | any): string | null {
   return r.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }
 
+/**
+ * What a line says when only its name fits (an email's list, "accepted: …").
+ * A bare scheme name reads as "buy this", so a line that leaves a scheme says so.
+ */
+export function itemHeadline(item: ProposalLineItem | any): string {
+  const rt = recommendationType(item), name = itemName(item);
+  const what =
+    rt === "sip_stop" ? `Stop the SIP in ${name}`
+    : rt === "redeem" ? `Redeem from ${name}`
+    : isLeaving(rt) ? `${rt === "switch" ? "Switch" : "Redeem and repurchase"}: ${name} → ${item?.toSchemeName || "the new scheme"}`
+    : name;
+  const who = item?.memberId ? String(item.memberName ?? "").trim() : "";
+  return who ? `${what} (for ${who})` : what;
+}
+
 /** Totals across a set of lines — what the builder footer and pipeline show. */
-export function totals(items: Array<ProposalLineItem | any>): { monthly: number; oneTime: number; transfers: number; redemptions: number } {
-  let monthly = 0, oneTime = 0, transfers = 0, redemptions = 0;
+export function totals(items: Array<ProposalLineItem | any>): { monthly: number; oneTime: number; transfers: number; redemptions: number; sipStopped: number } {
+  let monthly = 0, oneTime = 0, transfers = 0, redemptions = 0, sipStopped = 0;
   for (const it of items) {
     monthly += itemMonthly(it) ?? 0;
     oneTime += itemOneTime(it) ?? 0;
     transfers += itemTransfers(it) ?? 0;
     redemptions += itemRedemption(it) ?? 0;
+    sipStopped += itemSipStopped(it) ?? 0;
   }
-  return { monthly, oneTime, transfers, redemptions };
+  return { monthly, oneTime, transfers, redemptions, sipStopped };
 }
 
 /** One rupee figure for "how big is this proposal": a year of SIP + one-time money. */

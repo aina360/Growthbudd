@@ -19,7 +19,9 @@
 
 import type { ProposalLineItem } from "@/db/schema/proposals";
 import { checkAlignment, type ClientProfile } from "@/lib/proposal/risk-alignment";
-import { itemMonthly, itemName, itemOneTime } from "@/lib/proposals/items";
+import { buysNothing, itemExitAmount, itemMonthly, itemName, itemOneTime, itemSipStopped, recommendationType } from "@/lib/proposals/items";
+import { riskSchemeName } from "@/lib/proposals/fit";
+import { memberIdOf, peopleOnLines, snapshotFor, type ProposalPeople } from "@/lib/proposals/members-core";
 
 export const SUITABILITY_TEMPLATE = [
   "Recommended for {client}'s goal of {goal}[ over {horizon}].",
@@ -56,6 +58,18 @@ function listOf(names: string[], max = 3): string {
   return `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }
 
+/** A line that changes what they already hold, in a sentence. Null for a new investment. */
+function changeText(it: any): string | null {
+  const rt = recommendationType(it), name = itemName(it);
+  if (it?.kind !== "mf") return null;
+  const out = it.allUnits ? "all units" : itemExitAmount(it) ? inr(itemExitAmount(it)!) : null;
+  if (rt === "sip_stop") { const m = itemSipStopped(it); return `stopping the SIP${m ? ` of ${inr(m)} a month` : ""} in ${name}`; }
+  if (rt === "switch") return `a switch${out ? ` of ${out}` : ""} from ${name} to ${it.toSchemeName || "another scheme"}`;
+  if (rt === "redeem_repurchase") return `redeeming ${out ? `${out} from ` : ""}${name} and investing it in ${it.toSchemeName || "another scheme"}`;
+  if (rt === "redeem") return `a redemption${out ? ` of ${out}` : ""} from ${name}`;
+  return null;
+}
+
 /** The values for each {token}; a token with no value is absent. */
 export function suitabilityValues(ctx: SuitabilityContext): Record<string, string> {
   const out: Record<string, string> = {};
@@ -78,12 +92,14 @@ export function suitabilityValues(ctx: SuitabilityContext): Record<string, strin
   if (years > 0) out.horizon = `${years} year${years === 1 ? "" : "s"}`;
 
   // How the funds sit against the profile.
-  const names = mf.map((it) => itemName(it));
+  // Money coming out, or a SIP that stops, is no fund being recommended.
+  const into = mf.filter((it) => !buysNothing(recommendationType(it)));
+  const names = into.map(riskSchemeName);
   if (names.length && profile) {
-    const alignment = checkAlignment(profile, mf.map((it) => ({ name: itemName(it), riskRating: (it.riskRating ?? null) as any })));
+    const alignment = checkAlignment(profile, into.map((it) => ({ name: riskSchemeName(it), riskRating: (it.riskRating ?? null) as any })));
     // "Within that risk level" is claimed only when EVERY fund carries a risk rating and none is above the
     // profile; a fund with no rating has not been checked, so it is "reviewed against", never "within".
-    const allRated = mf.every((it) => !!it.riskRating);
+    const allRated = into.every((it) => !!it.riskRating);
     out.fit =
       alignment.overall === "ok" && allRated
         ? `the recommended ${names.length === 1 ? "fund" : "funds"} (${listOf(names)}) ${names.length === 1 ? "is" : "are"} within that risk level`
@@ -91,25 +107,28 @@ export function suitabilityValues(ctx: SuitabilityContext): Record<string, strin
 
     // A fund kept above the client's level is explained only with the reason the advisor recorded on it.
     const above = alignment.findings.filter((f) => f.severity !== "ok").map((f) => f.schemeName);
-    const reasons = mf
-      .filter((it) => above.includes(itemName(it)) && String(it.suitabilityReason ?? "").trim())
-      .map((it) => `${itemName(it)} is kept above the client's risk level because ${String(it.suitabilityReason).trim().replace(/[.\s]+$/, "")}.`);
+    const reasons = into
+      .filter((it) => above.includes(riskSchemeName(it)) && String(it.suitabilityReason ?? "").trim())
+      .map((it) => `${riskSchemeName(it)} is kept above the client's risk level because ${String(it.suitabilityReason).trim().replace(/[.\s]+$/, "")}.`);
     if (reasons.length) out.exceptions = reasons.join(" ");
   }
 
   // What goes in, line by line, so each amount sits against its own fund; a long list is summed instead.
   const lines: string[] = [];
-  let monthly = 0, oneTime = 0;
+  let monthly = 0, oneTime = 0, changes = 0;
   for (const it of ctx.items) {
     const m = itemMonthly(it), o = itemOneTime(it), name = itemName(it);
     if (m) { monthly += m; lines.push(`a monthly SIP of ${inr(m)} in ${name}`); }
     if (o) { oneTime += o; lines.push(`a lumpsum of ${inr(o)} in ${name}`); }
+    const change = changeText(it);
+    if (change) { changes++; lines.push(change); }
   }
   if (lines.length && lines.length <= 3) {
     out.investment = lines.length === 1 ? lines[0] : `${lines.slice(0, -1).join(", ")} and ${lines[lines.length - 1]}`;
   } else if (lines.length) {
     const totals = [monthly > 0 && `monthly SIPs totalling ${inr(monthly)}`, oneTime > 0 && `lumpsums totalling ${inr(oneTime)}`].filter(Boolean) as string[];
-    out.investment = `${totals.join(" and ")} across ${listOf(names)}`;
+    const added = totals.length ? `${totals.join(" and ")} across ${listOf(names)}` : "";
+    out.investment = [added, changes ? `${changes} change${changes === 1 ? "" : "s"} to the existing portfolio` : ""].filter(Boolean).join(", with ");
   }
   return out;
 }
@@ -135,4 +154,19 @@ export function draftSuitabilityNote(ctx: SuitabilityContext, template = SUITABI
     .filter((l): l is string => !!l && l.trim().length > 0);
   // Fewer than two sentences is a stub, not a note: leave the box for the advisor.
   return lines.length >= 2 ? lines.join(" ") : "";
+}
+
+/**
+ * The note for a proposal's people: one paragraph each when a family proposal
+ * names its members, on that member's own confirmed profile and goals.
+ */
+export function draftNoteForPeople(clientName: string, people: ProposalPeople, items: any[]): string {
+  const confirmed = (s: ProposalPeople["main"]) => (s?.risk.status === "Completed" ? (s.risk.ruleProfile ?? s.risk.category) : null);
+  if (!items.some(memberIdOf)) {
+    return draftSuitabilityNote({ clientName, riskProfile: confirmed(people.main), goals: people.main?.goals ?? [], items });
+  }
+  return peopleOnLines(items, people)
+    .map((s) => draftSuitabilityNote({ clientName: s.name, riskProfile: confirmed(s), goals: s.goals, items: items.filter((it) => snapshotFor(it, people) === s) }))
+    .filter(Boolean)
+    .join("\n\n");
 }

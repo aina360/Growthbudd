@@ -33,13 +33,17 @@ export const dynamic = "force-dynamic";
 // z.object STRIPS keys it doesn't list, so every field the builder sends has
 // to be here — otherwise a SIP's step-up or an SWP's withdrawal is silently
 // dropped on save and the client is shown a different proposal.
+/** Family proposals: whose line it is (checked against the family on save). */
+const LINE_MEMBER = { memberId: z.string().uuid().optional(), memberName: z.string().max(200).optional() };
+
 const LineMF = z.object({
   kind: z.literal("mf"),
+  ...LINE_MEMBER,
   schemeName: z.string().min(1).max(200),
   amcName: z.string().max(120).optional(),
   schemeCode: z.string().max(40).optional(),
   category: z.string().max(60).optional(),
-  recommendationType: z.enum(["sip", "lumpsum", "swp", "stp", "switch", "redeem"]).optional(),
+  recommendationType: z.enum(["sip", "lumpsum", "swp", "stp", "switch", "redeem", "redeem_repurchase", "sip_stop"]).optional(),
   planType: z.enum(["regular", "direct"]).optional(),
   monthlyAmount: z.number().min(0).optional(),
   lumpsum: z.number().min(0).optional(),
@@ -64,6 +68,10 @@ const LineMF = z.object({
   folioNumber: z.string().max(60).optional(),
   amount: z.number().min(0).optional(),
   allUnits: z.boolean().optional(),
+  toAmcName: z.string().max(120).optional(),
+  sipId: z.string().uuid().optional(),
+  sipAmount: z.number().min(0).optional(),
+  sipFrequency: z.string().max(20).optional(),
   verdictReason: z.string().max(1000).optional(),
   // A new fund offer: only the id counts — the server refreshes the rest.
   nfo: z.object({ amfiId: z.string().max(20) }).passthrough().nullable().optional(),
@@ -73,6 +81,7 @@ const LineMF = z.object({
 
 const LineInsurance = z.object({
   kind: z.literal("insurance"),
+  ...LINE_MEMBER,
   policyName: z.string().min(1).max(200),
   insurer: z.string().max(120).optional(),
   policyType: z.enum(["term", "ulip", "endowment", "health", "money_back", "other"]).optional(),
@@ -85,6 +94,7 @@ const LineInsurance = z.object({
 
 const LinePMS = z.object({
   kind: z.literal("pms"),
+  ...LINE_MEMBER,
   strategyName: z.string().min(1).max(200),
   manager: z.string().max(120).optional(),
   minInvestment: z.number().min(0).optional(),
@@ -97,6 +107,7 @@ const LinePMS = z.object({
 
 const LineAIF = z.object({
   kind: z.literal("aif"),
+  ...LINE_MEMBER,
   fundName: z.string().min(1).max(200),
   manager: z.string().max(120).optional(),
   category: z.enum(["cat1", "cat2", "cat3"]).optional(),
@@ -109,6 +120,7 @@ const LineAIF = z.object({
 
 const LineOther = z.object({
   kind: z.literal("other"),
+  ...LINE_MEMBER,
   productName: z.string().min(1).max(200),
   company: z.string().max(120).optional(),
   amount: z.number().min(0).optional(),
@@ -303,7 +315,11 @@ export async function POST(req: NextRequest) {
       }
 
       // The firm's verdict / scheme facts / tax estimates, then its rules.
-      const prepared = await prepareProducts(tx, session.tenantId, body.products, { investorId: resolvedInvestorId });
+      const prepared = await prepareProducts(tx, session.tenantId, body.products, {
+        investorId: resolvedInvestorId,
+        familyId: body.recipientType === "family" ? body.familyId ?? null : null,
+        canRead: async (id) => id === resolvedInvestorId || !!(await loadViewableInvestor(tx, session, id)),
+      });
       if (prepared.errors.length) {
         throw Object.assign(new Error(prepared.errors.join(" ")), { status: 400, issues: prepared.errors });
       }
