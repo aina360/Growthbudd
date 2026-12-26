@@ -56,3 +56,41 @@ describe("a slow or failed dropdown never takes the page down", () => {
     expect(ran.filter((s) => s.startsWith("ROLLBACK TO SAVEPOINT")).length).toBe(ran.filter((s) => s.startsWith("SAVEPOINT")).length);
   });
 });
+
+describe("one firm is never shown another firm's values", () => {
+  /** A connection inside `firm`'s transaction whose book holds one RM name. */
+  const book = (firm: string, rm: string) => {
+    const seen = { reads: 0 };
+    return {
+      seen,
+      execute: async (q: any) => {
+        const s = text(q);
+        if (/current_setting\('app\.tenant_id'/.test(s)) return { rows: [{ v: firm }] };
+        if (/GROUPING SETS/.test(s)) return { rows: [] };
+        if (/DISTINCT/.test(s)) {
+          seen.reads++;
+          return { rows: [{ f: "rm_name", v: rm, l: rm }] };
+        }
+        return { rows: [{ v: "30s" }] };
+      },
+    };
+  };
+  // What an owner's Clients page sent on 2026-12-26: the same words for every firm.
+  const scope = sql`investors.deleted_at IS NULL AND 'per-firm-test' <> ''`;
+  const names = async (tx: any) => (await loadAdvancedFilterOptions(tx, "investor", "investors", scope)).rm_name?.map((o) => o.value);
+
+  it("keeps the lists per firm when the scope names none", async () => {
+    const a = book("11111111-1111-4111-8111-111111111111", "Asha of firm A");
+    const b = book("22222222-2222-4222-8222-222222222222", "Bina of firm B");
+    expect(await names(a)).toEqual(["Asha of firm A"]);
+    expect(await names(b)).toEqual(["Bina of firm B"]);
+    const reads = a.seen.reads;
+    expect(await names(a)).toEqual(["Asha of firm A"]);
+    expect(a.seen.reads).toBe(reads); // the same firm is still served from memory
+  });
+
+  it("keeps nothing when the transaction names no firm", async () => {
+    expect(await names(book("", "Nobody's"))).toEqual(["Nobody's"]);
+    expect(await names(book("", "Someone else's"))).toEqual(["Someone else's"]);
+  });
+});

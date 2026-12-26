@@ -104,8 +104,12 @@ export async function loadAdvancedFilterOptions(
   // The same view asked again within a few minutes is served from memory —
   // these lists scan the whole book, and a list page is reloaded constantly.
   const q = dialect.sqlToQuery(sql`${where}`);
-  const cacheKey = JSON.stringify([subject, hostAlias, exclude, q.sql, q.params]);
-  const hit = cache.get(cacheKey);
+  // The firm comes from the transaction, never from the scope: an owner's scope on
+  // Clients named no firm, so two firms' owners asked the same words and one was
+  // shown the other's RM names for five minutes (2026-12-26). No firm: not kept.
+  const firm = (await tx.execute(sql`SELECT current_setting('app.tenant_id', true) AS v`)).rows[0]?.v as string | undefined;
+  const cacheKey = JSON.stringify([firm, subject, hostAlias, exclude, q.sql, q.params]);
+  const hit = firm ? cache.get(cacheKey) : undefined;
   if (hit && hit.at > Date.now() - CACHE_MS) return hit.value;
 
   // Text and enum values are read from the book in ONE pass (an enum's catalog
@@ -179,6 +183,6 @@ export async function loadAdvancedFilterOptions(
   }
 
   if (cache.size > 500) cache.clear();
-  cache.set(cacheKey, { at: Date.now(), value: out });
+  if (firm) cache.set(cacheKey, { at: Date.now(), value: out });
   return out;
 }

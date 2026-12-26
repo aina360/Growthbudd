@@ -397,7 +397,7 @@ export default async function InvestorsPage({
     // Every client field as a filter (lib/investors/field-filters.ts): the pick
     // lists list only what this viewer's own book holds, and each custom
     // client field gets its own filter.
-    const bookWhere = sql`investors.deleted_at IS NULL AND investors.merged_into_id IS NULL${scope ? sql` AND ${scope}` : sql``}`;
+    const bookWhere = sql`investors.tenant_id = ${session.tenantId}::uuid AND investors.deleted_at IS NULL AND investors.merged_into_id IS NULL${scope ? sql` AND ${scope}` : sql``}`;
     const fieldFilterOptions = await loadInvestorFilterOptions(tx, session.tenantId, bookWhere);
     const advancedOptions = await loadAdvancedFilterOptions(tx, "investor", "investors", bookWhere);
     const customDefs: InvestorCustomFieldDef[] = await tx
