@@ -175,6 +175,7 @@ export type Capability =
   | "induction.view"
   | "induction.manage"
   | "training.manage"
+  | "chat.use"
   | "compliance.edit"
   | "compliance.approve"
   | "risk_profile.manage"
@@ -303,6 +304,8 @@ const MATRIX: Record<Capability, Role[]> = {
   "induction.manage": ["compliance", "branch_head"],
   // Team Trainings (lib/trainings/access.ts): keep the record. Without it a person sees their own trainings.
   "training.manage": ["compliance", "branch_head"],
+  // Team Chat (lib/chat): everyone who works here, and only in the chats they are in. Never a client.
+  "chat.use": ["rm", "back_office", "ops", "marketing", "compliance", "branch_head", "team_member", "insurance_team", "service_team", "viewer"],
   "document.upload": ["back_office", "ops", "rm", "compliance", "team_member", "branch_head", "insurance_team", "service_team"],
   "document.delete": ["compliance"],
 
@@ -590,6 +593,11 @@ export function can(userRoles: string[] | undefined, cap: Capability, userPermis
   if (userRoles.some((r) => allowed.includes(r as Role))) return true;
 
   return false;
+}
+
+/** The roles that hold a capability by default (the owner holds every one). For queries about OTHER people; use `can` for the caller. */
+export function rolesHolding(cap: Capability): string[] {
+  return ["owner", ...(MATRIX[cap] ?? [])];
 }
 
 /** Throws a 403-shaped error if the caller is not authorised. */

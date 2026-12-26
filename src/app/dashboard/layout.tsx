@@ -75,6 +75,7 @@ import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { QuickAdd, type QuickAddItem } from "@/components/layout/QuickAdd";
 import { BackButton } from "@/components/layout/BackButton";
 import { NotificationBell } from "@/components/layout/NotificationBell";
+import { TeamChat } from "@/components/chat/TeamChat";
 import { BirthdayBell } from "@/components/layout/BirthdayBell";
 import { CalendarShortcut } from "@/components/layout/CalendarShortcut";
 import { HelpMenu } from "@/components/layout/HelpMenu";
@@ -876,6 +877,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <HelpMenu />
             <BirthdayBell />
             </ShellBox>
+            {!license.isRestricted && can(session.roles, "chat.use", session.permissions) && (
+              <ShellBox as="span" className="inline-flex">
+                <TeamChat userId={session.userId} />
+              </ShellBox>
+            )}
             <ShellBox as="span" data-tour="notifications" className="inline-flex">
               <NotificationBell />
             </ShellBox>

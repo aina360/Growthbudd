@@ -206,6 +206,9 @@ export function primeSeen(items: AlertableNotification[]) {
   write(PRIMED_KEY, true);
 }
 
+/** Has the bell taken its first look on this device? Team Chat waits for it, so the bell alone decides what is old. */
+export const alertsPrimed = () => read<boolean>(PRIMED_KEY, false);
+
 /** Pick the notifications that should alert now: unread and not yet alerted on this device. */
 export function pickNewAlerts(items: AlertableNotification[], seen: string[]): AlertableNotification[] {
   const s = new Set(seen);
@@ -226,17 +229,19 @@ export async function alertNew(
     /** A task assigned to me: a card that stays on every CRM page until acted on. */
     taskCard?: (n: AlertableNotification) => void;
   },
+  // Team Chat keeps its own list: hundreds of messages would push the bell's out, and old ones would alert again.
+  seenKey: string = SEEN_KEY,
 ) {
   if (!read<boolean>(PRIMED_KEY, false)) {
     primeSeen(items);
     return;
   }
   await withAlertLock(() => {
-    const seen = read<string[]>(SEEN_KEY, []);
+    const seen = read<string[]>(seenKey, []);
     const fresh = pickNewAlerts(items, seen);
     if (!fresh.length) return;
     // Record first, so a slow pop-up never lets another tab alert the same ones.
-    write(SEEN_KEY, [...fresh.map(alertKey), ...seen].slice(0, SEEN_MAX));
+    write(seenKey, [...fresh.map(alertKey), ...seen].slice(0, SEEN_MAX));
 
     const prefs = getAlertPrefs();
     const desktop = prefs.popups && desktopPermission() === "granted";

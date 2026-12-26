@@ -1755,6 +1755,36 @@ Excel, fill down, then one Save with a review. Code: `src/lib/sheet/`,
   list pages and covers the menu, top bar and header. "Exit full page" lasts
   until the sheet is left; a phone is never covered.
 
+## Team Chat
+
+The people of one firm write to each other, one to one or in groups, and send
+files (2026-12-26, migration 0420). The chat icon in the top bar opens a panel
+beside the page that stays open from page to page. There is no page and no
+sidebar item. Code: `src/lib/chat/` (rules · service · http · client),
+`/api/chat/*`, `src/components/chat/`. Not the assistant's chats (`ai_chats`)
+and not WhatsApp with clients.
+
+- **A chat is open only to the people in it.** Being the owner opens nobody
+  else's; everyone else gets a 404. Every read and write goes through
+  `lib/chat/service.ts`, which checks membership. Someone added later sees the
+  earlier messages; someone who left or was removed sees nothing.
+- **Permission "Use team chat"** (`chat.use`): every staff role, never a client;
+  the owner can untick it. Each route checks it (`tests/team-chat.test.ts`
+  counts), and `teamMember()` gives the same answer in SQL for other people.
+- **Groups**: the creator is admin; admins rename, add, remove and make admins;
+  anyone may leave, and the last admin leaving hands it on.
+- **Every change takes the room's next number** (`nextRev`, which locks the
+  room row), so the panel asks for "everything after N" every 3 seconds and
+  never misses a message or a deletion. A new kind of change must take one too.
+- **A send is idempotent** on `client_key`: "Try again" never posts twice.
+- **Files**: 5 a message, 25 MB together, no programs; the type is read from the
+  bytes, and only real pictures and PDFs open in the tab.
+- **Taking back one's own message is a PATCH**, not a DELETE: "Delete records"
+  is about the firm's records.
+- **Alerts** reuse the bell's pop-up and chime (`alertNew`), never a bell row per
+  message; a muted chat and the one being looked at stay quiet.
+- Not in the mobile app, and no editing, mentions, message search or calls.
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over

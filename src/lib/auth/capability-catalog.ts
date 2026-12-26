@@ -111,6 +111,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "service_request.manage": { group: "Tasks & Service", label: "Manage service requests" },
   "service_request.delete": { group: "Tasks & Service", label: "Delete service requests permanently", hint: "Irreversible. Complaints can only be closed, never deleted" },
   "complaint.manage": { group: "Tasks & Service", label: "Manage complaints" },
+  "chat.use": { group: "Tasks & Service", label: "Use team chat", hint: "Only the chats they are in" },
 
   // ── Documents & Onboarding ──────────────────────────────────────────────
   "document.view": { group: "Documents & Onboarding", label: "View documents" },
