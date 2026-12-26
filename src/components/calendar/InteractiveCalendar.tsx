@@ -15,6 +15,7 @@ import {
   Repeat,
   Megaphone,
   ShieldCheck,
+  BookOpenCheck,
   X,
   Copy,
   Check,
@@ -48,7 +49,7 @@ function parseLocalISODate(iso: string): Date {
 
 type Item = {
   date: string; // YYYY-MM-DD
-  kind: "task" | "follow_up" | "meeting" | "review" | "sip" | "campaign" | "compliance";
+  kind: "task" | "follow_up" | "meeting" | "review" | "sip" | "campaign" | "compliance" | "training";
   title: string;
   href: string;
   meta?: string;
@@ -69,6 +70,7 @@ const KIND_META: Record<Item["kind"], { color: string; icon: any; label: string 
   sip: { color: "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70", icon: Repeat, label: "SIP" },
   campaign: { color: "bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100/70", icon: Megaphone, label: "Campaign" },
   compliance: { color: "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100/70", icon: ShieldCheck, label: "Compliance" },
+  training: { color: "bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100/70", icon: BookOpenCheck, label: "Training" },
 };
 
 interface InteractiveCalendarProps {

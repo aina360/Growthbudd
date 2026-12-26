@@ -120,6 +120,7 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
       { href: "/dashboard/payroll", label: "Payroll" },
       { href: "/dashboard/my-pay", label: "My pay" },
       { href: "/dashboard/induction", label: "Induction" },
+      { href: "/dashboard/trainings", label: "Team Trainings" },
       { href: "/dashboard/announcements", label: "Announcements" },
       { href: "/dashboard/evaluation", label: "Evaluation" },
     ],
@@ -165,7 +166,7 @@ export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
   ],
   compliance: [
     "/dashboard/tasks", "/dashboard/investors", "/dashboard/risk-profiles", "/dashboard/service-requests",
-    "/dashboard/documents", "/dashboard/reports", "/dashboard/sops", "/dashboard/attendance",
+    "/dashboard/documents", "/dashboard/reports", "/dashboard/sops", "/dashboard/trainings", "/dashboard/attendance",
   ],
   marketing: [
     "/dashboard/tasks", "/dashboard/leads", "/dashboard/calculators", "/dashboard/announcements",

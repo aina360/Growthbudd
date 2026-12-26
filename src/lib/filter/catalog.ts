@@ -93,6 +93,7 @@ export interface SubjectCatalog {
     | "reconciliation_exception"
     | "scheme"
     | "agency"
+    | "training"
     | "leave_application"
     | "fixed_deposit"
     | "expected_inflow"

@@ -124,6 +124,13 @@ const SKIP_FILES = new Set([
   "me/pay/claims/route.ts",
   "me/pay/claims/[id]/route.ts",
   "me/pay/declaration/route.ts",
+  // Team Trainings files — someone who only attends adds their OWN certificate, so
+  // training.manage cannot be required. filePlace() / removeTrainingFile() decide it
+  // from trainingScope(session): without the capability a file is always filed under
+  // session.userId on a training they are on, and a colleague's file is a 404.
+  // Covered by tests/trainings-db.test.ts.
+  "trainings/[id]/files/route.ts",
+  "trainings/[id]/files/[fileId]/route.ts",
 ]);
 
 const MUTATION = /export\s+async\s+function\s+(POST|PUT|PATCH|DELETE)/g;

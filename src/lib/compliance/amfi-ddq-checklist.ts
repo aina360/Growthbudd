@@ -90,8 +90,8 @@ export const DDQ_ITEMS: DdqItem[] = [
   { key: "amfi_cert_tracking", section: "V", ddqRef: "4.4 / 4.5 / 4.6", title: "AMFI certification tracking file", href: "/dashboard/reports/arn-euin-tracker", hrefLabel: "ARN/EUIN tracker", coverage: "in_app" },
   { key: "compensation_policy", section: "V", ddqRef: "NA", title: "Compensation policy (if any)", href: "/dashboard/employees", coverage: "document" },
   { key: "perf_review_form", section: "V", ddqRef: "5.2", title: "Employee performance-review form", href: "/dashboard/employees", coverage: "document" },
-  { key: "reg_trainings", section: "V", ddqRef: "5.3 / 5.4 / 5.11", title: "Employee regulatory trainings / updates", href: "/dashboard/sops", coverage: "document" },
-  { key: "training_calendar", section: "V", ddqRef: "5.3 / 5.4 / 5.11", title: "Training done & training calendar (team & self)", href: "/dashboard/sops", coverage: "document" },
+  { key: "reg_trainings", section: "V", ddqRef: "5.3 / 5.4 / 5.11", title: "Employee regulatory trainings / updates", href: "/dashboard/trainings?category=regulatory", hrefLabel: "Team trainings", coverage: "in_app" },
+  { key: "training_calendar", section: "V", ddqRef: "5.3 / 5.4 / 5.11", title: "Training done & training calendar (team & self)", href: "/dashboard/trainings", hrefLabel: "Team trainings", coverage: "in_app" },
   { key: "subdist_agreement", section: "V", ddqRef: "5.9", title: "Sub-distributor agreement copy", href: "/dashboard/sub-distributors", coverage: "in_app", note: "If applicable" },
 
   // ── Items added from the AMFI DDQ questionnaire itself (registers built in

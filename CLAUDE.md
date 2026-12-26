@@ -851,6 +851,35 @@ hides the menu item AND the pages (`/dashboard/academy/*` follow the key through
 layout). It was a plain item for everyone before; migration 0348 added the key to every saved firm / package / team list so nobody
 lost it. Progress, quizzes and certificates are untouched; only the screens are hidden.
 
+## Team Trainings — the record of what the team is trained on (2026-12-25)
+
+`/dashboard/trainings` (sidebar Team, migration 0417): each training with its
+date, trainer, people, attendance, score, certificate and files, and the ones
+planned ahead. AMFI's due-diligence questionnaire asks for both (5.3 / 5.4 /
+5.11); its two checklist items open this page and verify from it. Code:
+`src/lib/trainings/` (entry · access · service · list-filter). Induction (new
+joiners' lessons), AINA Academy (learning the CRM) and NISM / EUIN on the team
+member are separate.
+
+- **Who sees what** is `trainingScope` (access.ts). `training.manage` (owner,
+  compliance, branch head; grantable) keeps the record: the firm, or for a
+  branch head their branch's people, changing only trainings they set up but
+  marking their own people on any. Everyone else sees "My Trainings": their own
+  place and result, never a colleague's, and may add only their own certificate.
+  Any query that reads attendees must go through `personVisible`.
+- **Marking attendance completes a training**; there is no separate "complete"
+  button. It opens on the day of the training. One already held can be saved as
+  attended by everyone in one step. A completed training is not cancelled and
+  does not move to a future date; a person whose attendance is recorded is not
+  removed until it is set back.
+- **A repeating training is due** `repeat_months` after it was held, until the
+  next one exists (`previous_id`, "Schedule next"). Nothing is created on its
+  own, and no tasks are: people get a notification when a planned training is
+  added, moved or cancelled, and it is on their calendar.
+- **Each tile opens exactly the rows it counts** (`viewCondition`). "This year"
+  is the financial year; hours are duration × people who attended.
+- **The export is the register**: one row per person per training.
+
 ## Evaluation — two checks on your own practice (2026-12-12)
 
 Team → **Evaluation** (`/dashboard/evaluation`, owner and branch head, a Sidebar Access item: key `/dashboard/evaluation`, group Team;

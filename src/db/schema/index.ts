@@ -134,6 +134,7 @@ export * from "./legal";
 export * from "./visitors";
 export * from "./daily_activities";
 export * from "./company_master";
+export * from "./team_trainings";
 export * from "./couriers";
 export * from "./academy";
 export * from "./systematic_recon";

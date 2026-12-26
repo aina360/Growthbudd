@@ -1,9 +1,14 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 
 export type AutoVerifyResult = {
   verified: boolean;
   reason?: string;
+};
+
+const trainingCount = async (tx: Tx, where: SQL): Promise<number> => {
+  const r = await tx.execute(sql`SELECT COUNT(*)::int AS n FROM team_trainings WHERE deleted_at IS NULL AND ${where}`);
+  return Number((r.rows[0] as { n: number }).n);
 };
 
 export const AUTO_VERIFIERS: Record<
@@ -361,6 +366,16 @@ export const AUTO_VERIFIERS: Record<
       verified: hasTools,
       reason: hasTools ? `Tech stack register tracks ${row.count} active tools.` : "No software tools declared in registry.",
     };
+  },
+  reg_trainings: async (tx, tenantId) => {
+    const n = await trainingCount(tx, sql`tenant_id = ${tenantId}::uuid AND status = 'completed'
+      AND category IN ('regulatory', 'certification') AND starts_at > now() - INTERVAL '1 year'`);
+    return { verified: n > 0, reason: n ? `${n} regulatory training${n === 1 ? "" : "s"} recorded in the last 12 months.` : "No regulatory training recorded in the last 12 months." };
+  },
+  training_calendar: async (tx, tenantId) => {
+    const n = await trainingCount(tx, sql`tenant_id = ${tenantId}::uuid
+      AND (status = 'completed' AND starts_at > now() - INTERVAL '1 year' OR status = 'planned' AND starts_at > now())`);
+    return { verified: n > 0, reason: n ? `Team Trainings lists ${n} training${n === 1 ? "" : "s"} held in the last 12 months or planned.` : "No trainings recorded or planned." };
   },
   subdist_agreement: async (tx, tenantId) => {
     const [row] = (await tx.execute(sql`

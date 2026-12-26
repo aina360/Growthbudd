@@ -143,6 +143,7 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
       // team member whose sidebar list was saved before payroll existed.
       { key: "/dashboard/announcements", label: "Announcements" },
       { key: "/dashboard/evaluation", label: "Evaluation" },
+      { key: "/dashboard/trainings", label: "Team Trainings" },
     ],
   },
   {

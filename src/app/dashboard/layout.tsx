@@ -19,7 +19,7 @@ import {
   Shuffle,
   FileSignature,
   Shield,
-  UserCog, GraduationCap, School,
+  UserCog, GraduationCap, School, BookOpenCheck,
   CalendarOff,
   CalendarCheck,
   BarChart3,
@@ -301,6 +301,8 @@ const NAV: NavSection[] = [
       // Each person's own payslips.
       { href: "/dashboard/my-pay", label: "My pay", icon: ReceiptText },
       { href: "/dashboard/induction", label: "Induction", icon: GraduationCap },
+      // The record of trainings attended and planned. Those who keep it see the team; everyone else, their own (lib/trainings/access).
+      { href: "/dashboard/trainings", label: "Team Trainings", icon: BookOpenCheck },
       { href: "/dashboard/announcements", label: "Announcements", icon: BellRing },
       // Two checks on your own practice (2026-12-12): what an hour is worth, and the team a goal needs.
       { href: "/dashboard/evaluation", label: "Evaluation", icon: Hourglass, roles: ["owner", "branch_head"] },

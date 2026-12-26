@@ -118,6 +118,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "document.delete": { group: "Documents & Onboarding", label: "Delete documents" },
   "induction.view": { group: "Documents & Onboarding", label: "View induction / training" },
   "induction.manage": { group: "Documents & Onboarding", label: "Manage induction / training" },
+  "training.manage": { group: "Documents & Onboarding", label: "Manage team trainings", hint: "Add trainings, mark attendance and export the register. Everyone sees their own" },
 
   // ── Planning & Products ─────────────────────────────────────────────────
   "proposal.view": { group: "Planning & Products", label: "View proposals" },

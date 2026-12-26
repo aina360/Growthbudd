@@ -41,6 +41,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/financial-plans": "Financial Health Check",
   "/dashboard/goals": "Goals",
   "/dashboard/induction": "Induction",
+  "/dashboard/trainings": "Team Trainings",
   "/dashboard/academy": "AINA Academy",
   "/dashboard/insurance": "Insurance",
   "/dashboard/insurance/life": "Life Insurance",

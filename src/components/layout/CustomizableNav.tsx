@@ -31,7 +31,7 @@ import {
   UserPlus, Presentation, CalendarClock, ShieldAlert, LayoutTemplate, Library, Gauge,
   FileCheck, UserCheck, ClipboardList, Newspaper, Stamp, BellRing, Package, FolderOpen,
   LineChart, Scissors, Shuffle, Building2, TrendingDown, Network, IndianRupee,
-  LifeBuoy, MessageSquareWarning, Zap, GraduationCap, School,
+  LifeBuoy, MessageSquareWarning, Zap, GraduationCap, School, BookOpenCheck,
   CopyCheck, Settings, Trash2, Landmark, Crosshair, DoorOpen, Truck, HeartPulse, Umbrella, MessageCircle,
   // ── group heading icons (GROUP_ICON) ──
   House, SquareCheckBig, Contact, Compass, BriefcaseBusiness, Lightbulb, UsersRound, Building, Database, Folder,
@@ -57,7 +57,7 @@ const ICON_LIST: LucideIcon[] = [
   UserPlus, Presentation, CalendarClock, ShieldAlert, LayoutTemplate, Library, Gauge,
   FileCheck, UserCheck, ClipboardList, Newspaper, Stamp, BellRing, Package, FolderOpen,
   LineChart, Scissors, Shuffle, Building2, TrendingDown, Network, IndianRupee,
-  LifeBuoy, MessageSquareWarning, Zap, GraduationCap, School,
+  LifeBuoy, MessageSquareWarning, Zap, GraduationCap, School, BookOpenCheck,
   CopyCheck, Settings, Trash2, Landmark, Crosshair, DoorOpen, Truck, HeartPulse, Umbrella, MessageCircle,
 ];
 

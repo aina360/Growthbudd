@@ -19,6 +19,9 @@ import { aliveClient } from "@/lib/metrics/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { isUsernameLogin, loginLabel, realEmail } from "@/lib/auth/username-login";
 import { LoginEmailCard } from "@/components/employees/LoginEmailCard";
+import { PersonTrainingsCard } from "@/components/trainings/PersonTrainingsCard";
+import { canManageTrainings, trainingScope } from "@/lib/trainings/access";
+import { peopleSummary, personTrainings } from "@/lib/trainings/service";
 
 export const dynamic = "force-dynamic";
 
@@ -149,10 +152,16 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
         .where(eq(users.id, managerId));
       manager = m ?? null;
     }
+    // Their trainings: for whoever keeps the training record, and the person themself.
+    const trainingView = trainingScope(session);
+    const [trainingYear] = await peopleSummary(tx, session.tenantId, trainingView, emp.id);
+    const trainings = trainingYear ? await personTrainings(tx, session.tenantId, trainingView, emp.id) : [];
     return {
       emp,
       teammates,
       branchList,
+      trainingYear: trainingYear ?? null,
+      trainings,
       stats: stats.rows[0] as any,
       manager,
       docs,
@@ -166,6 +175,11 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
   });
   if (!data) notFound();
   const { emp, teammates, stats, manager } = data;
+  const tenantNavKeys = tenantAccessibleNavKeys({
+    allowedNav: license.allowedNav,
+    enabledModules: license.enabledModules,
+    enabledFeatures: license.enabledFeatures,
+  });
 
   // ── HR summary derivations ──
   const att = data.attMtd ?? {};
@@ -268,6 +282,15 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
         />
       </div>
 
+      {data.trainingYear && tenantNavKeys.includes("/dashboard/trainings") && (
+        <PersonTrainingsCard
+          userId={emp.id}
+          year={data.trainingYear}
+          trainings={data.trainings}
+          canManage={canManageTrainings(session)}
+        />
+      )}
+
       {/* Edit form */}
       <EmployeeEditForm
         // Changing a profile (roles above all) is `settings.users` — the same rule
@@ -313,11 +336,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           ...(license.featureFlags?.[DAILY_TASK_REPORT_FLAG] === true ? [] : [DAILY_TASK_REPORT_CAP]),
           ...(license.featureFlags?.[DAILY_ATTENDANCE_REPORT_FLAG] === true ? [] : [DAILY_ATTENDANCE_REPORT_CAP]),
         ]}
-        tenantNavKeys={tenantAccessibleNavKeys({
-          allowedNav: license.allowedNav,
-          enabledModules: license.enabledModules,
-          enabledFeatures: license.enabledFeatures,
-        })}
+        tenantNavKeys={tenantNavKeys}
         teammates={teammates.filter((t) => t.id !== id)}
         branches={data.branchList}
         docs={data.docs}

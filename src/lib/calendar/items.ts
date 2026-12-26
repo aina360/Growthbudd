@@ -24,7 +24,7 @@ import { meetingSubjectVisibleSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 
-export type CalendarKind = "task" | "follow_up" | "meeting" | "review" | "sip" | "campaign" | "compliance";
+export type CalendarKind = "task" | "follow_up" | "meeting" | "review" | "sip" | "campaign" | "compliance" | "training";
 
 export type CalendarItem = {
   /** Stable id (source row id, namespaced) — drives a deterministic ICS UID. */
@@ -188,6 +188,17 @@ export async function getCalendarItems(
     `),
   ]);
 
+  // Team trainings: the ones the viewer is on or set up, never the whole firm's (lib/trainings).
+  const trainings = await tx.execute(sql`
+    SELECT t.id, t.title, t.starts_at, (t.starts_at AT TIME ZONE 'Asia/Kolkata')::date AS d, t.status, t.venue, t.trainer
+      FROM team_trainings t
+     WHERE t.deleted_at IS NULL AND t.status <> 'cancelled'
+       AND (t.starts_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${fromIso}::date AND ${toIso}::date
+       AND (t.created_by = ${scope.userId}::uuid OR EXISTS (
+             SELECT 1 FROM team_training_attendees ta WHERE ta.training_id = t.id AND ta.user_id = ${scope.userId}::uuid))
+     ORDER BY t.starts_at LIMIT 200
+  `);
+
   const out: CalendarItem[] = [];
 
   // calendarTaskNames: a task shows the client / lead it is about and opens
@@ -251,6 +262,13 @@ export async function getCalendarItems(
       href: "/dashboard/sips", description: `Amount: ₹${r.amount}\nScheme: ${r.scheme_name ?? "—"}`,
       subjectType: "investor", subjectId: r.investor_id ?? undefined,
       avatarUrl: r.investor_avatar_url ?? null, personName: r.investor_name ?? undefined,
+    });
+  }
+  for (const r of trainings.rows as Array<{ id: string; title: string; starts_at: string; d: string; status: string; venue: string | null; trainer: string | null }>) {
+    out.push({
+      id: `training-${r.id}`, kind: "training", date: ymd(r.d), at: iso(r.starts_at),
+      title: `Training: ${r.title}`, meta: r.status, href: `/dashboard/trainings/${r.id}`,
+      description: [r.trainer && `Trainer: ${r.trainer}`, r.venue].filter(Boolean).join("\n") || undefined,
     });
   }
   for (const r of campaigns.rows as any[]) {

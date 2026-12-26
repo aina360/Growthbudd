@@ -26,12 +26,13 @@ import {
 import { visitorsExport } from "./modules/visitors";
 import { couriersExport } from "./modules/couriers";
 import { agenciesExport } from "./modules/agencies";
+import { trainingsExport } from "./modules/trainings";
 
 const ALL: ExportModule[] = [
   clientsExport,
   leadsExport, familiesExport, riskProfilesExport, discoveryExport, clientFeedbackExport,
   insurancePoliciesExport, insuranceRenewalsExport, insuranceClaimsExport, campaignsExport, templatesExport, documentsExport,
-  teamMembersExport, attendanceExport, leaveExport, subDistributorsExport, legalRegistrationsExport,
+  teamMembersExport, attendanceExport, leaveExport, trainingsExport, subDistributorsExport, legalRegistrationsExport,
   schemeMasterExport, agenciesExport, amcEmpanelmentsExport, productOfferingsExport,
   sipBookExport, sipRejectionsExport, transactionsExport, businessEntriesExport, fixedDepositsExport,
   goalsExport, financialPlansExport, proposalsExport,

@@ -88,6 +88,7 @@ export const SIDEBAR_REGISTRY: SidebarEntry[] = [
   { group: "Team", href: "/dashboard/payroll", label: "Payroll" },
   { group: "Team", href: "/dashboard/my-pay", label: "My pay" },
   { group: "Team", href: "/dashboard/induction", label: "Induction" },
+  { group: "Team", href: "/dashboard/trainings", label: "Team Trainings" },
   { group: "Team", href: "/dashboard/announcements", label: "Announcements" },
   { group: "Team", href: "/dashboard/evaluation", label: "Evaluation" },
   { group: "Team", href: "/dashboard/team-usage", label: "Team Usage" },

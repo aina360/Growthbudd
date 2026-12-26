@@ -174,6 +174,7 @@ export type Capability =
   | "compliance.view"
   | "induction.view"
   | "induction.manage"
+  | "training.manage"
   | "compliance.edit"
   | "compliance.approve"
   | "risk_profile.manage"
@@ -300,6 +301,8 @@ const MATRIX: Record<Capability, Role[]> = {
   // tracks/questions sits with compliance + branch heads (owner bypasses).
   "induction.view": ["rm", "branch_head", "back_office", "ops", "marketing", "compliance", "team_member"],
   "induction.manage": ["compliance", "branch_head"],
+  // Team Trainings (lib/trainings/access.ts): keep the record. Without it a person sees their own trainings.
+  "training.manage": ["compliance", "branch_head"],
   "document.upload": ["back_office", "ops", "rm", "compliance", "team_member", "branch_head", "insurance_team", "service_team"],
   "document.delete": ["compliance"],
 

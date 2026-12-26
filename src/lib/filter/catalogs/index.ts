@@ -17,6 +17,7 @@ import { campaignCatalog } from "./campaign";
 import { reconciliationExceptionCatalog } from "./reconciliation-exception";
 import { schemeCatalog } from "./scheme";
 import { agencyCatalog } from "./agency";
+import { trainingCatalog } from "./training";
 import { leaveApplicationCatalog } from "./leave-application";
 import { fixedDepositCatalog } from "./fixed-deposit";
 import { expectedInflowCatalog } from "./expected-inflow";
@@ -25,6 +26,7 @@ import { templateCatalog } from "./template";
 export const LIST_PAGE_CATALOGS: Record<string, SubjectCatalog> = {
   family: familyCatalog,
   agency: agencyCatalog,
+  training: trainingCatalog,
   discovery: discoveryCatalog,
   financial_plan: financialPlanCatalog,
   proposal: proposalCatalog,
