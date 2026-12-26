@@ -59,7 +59,7 @@ describe("no automatic sub-tasks", () => {
     expect(auto.length).toBeGreaterThan(0);
     const kept = [{ text: "Call the client" }, { text: auto[0].text, assigneeId: HER }, { text: auto[1].text, actionDate: "2026-12-30" }];
     expect(withoutRequestSteps([...auto, ...kept], lines)).toEqual(kept);
-    const red = [{ requestKey: "redemption", mode: "online" }];
+    const red = [{ requestKey: "redemption", mode: "online" as const }];
     expect(withoutRequestSteps(checklistForLines(red, { redemptionRoute: true }).map((text) => ({ text })), red)).toEqual([]);
   });
 });
