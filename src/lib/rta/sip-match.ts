@@ -61,7 +61,15 @@ const amountClose = (a: number | null | undefined, b: number | null | undefined)
   return x > 0 && y > 0 && Math.abs(x - y) <= Math.max(x, y) * 0.01;
 };
 
-const daysEqual = (a?: string | null, b?: string | null) => (a ?? "").trim() === (b ?? "").trim();
+const dayText = (d?: string | null) => (d ?? "").trim().replace(/^0+(?=\d)/, "");
+const daysEqual = (a?: string | null, b?: string | null) => dayText(a) === dayText(b);
+
+/** Of several copies that could be this row: the live ones first, and among those the one with this amount. */
+const nearest = (xs: SipCandidate[], amount: number): SipCandidate => {
+  const live = xs.filter((c) => c.status === "active");
+  const pool = live.length ? live : xs;
+  return pool.find((c) => amountClose(c.amount, amount)) ?? pool[0];
+};
 
 /** Does the file itself list a registration that starts on `d` for this folio + scheme? */
 const claimedByFile = (d: string | null, file: FileFacts) =>
@@ -89,10 +97,10 @@ export function matchRegistration(row: SipRowFacts, cands: SipCandidate[], file:
     const day = (row.sipDate ?? "").trim();
     if (day) {
       const sameDay = same.filter((c) => daysEqual(c.sipDate, day));
-      if (sameDay.length) return sameDay.find((c) => c.status === "active") ?? sameDay[0];
+      if (sameDay.length) return nearest(sameDay, row.amount);
       if ((file.starts.get(D) ?? 0) > 1 && same.every((c) => !!c.sipDate)) return null;
     }
-    return same.find((c) => c.status === "active") ?? same[0];
+    return nearest(same, row.amount);
   }
 
   // A closed SIP held without a start date is the same registration when it began
@@ -119,4 +127,64 @@ export function matchRegistration(row: SipRowFacts, cands: SipCandidate[], file:
   );
   if (redated.length === 1) return redated[0];
   return legacyClosed ?? null;
+}
+
+/**
+ * The order a register's rows are applied in, and the rows that repeat another — pure.
+ *
+ * A SIP is often rejected and registered again with the SAME start date, day and amount, and the
+ * register lists both. Nothing on the two rows tells them apart but the status, so read in file
+ * order the rejected row stopped the LIVE SIP stored by an earlier import, and the live row then
+ * found it closed and left it closed: the book lost that SIP on the second import and never got it
+ * back (found 26 Dec 2026). So the live rows go first and each one CLAIMS the stored SIP it is; a
+ * stopped row may only stop a SIP no live row of the same file has claimed.
+ *
+ * Claiming also keeps two live SIPs of one start date and day (₹5,000 and ₹3,000) from being
+ * written over each other. Only a row that repeats a live one in every detail is a repeat, and not
+ * even that when the registrar numbers them differently.
+ */
+export type RegisterRowFacts = {
+  folio: string;
+  scheme: string;
+  startDate?: string;
+  sipDate?: string;
+  amount: number;
+  /** The registrar's number for the registration, when the file has one. */
+  registrationNo?: string;
+  kind: "transfer" | "live" | "ended";
+};
+
+export function planRegister(rows: readonly RegisterRowFacts[]): { order: number[]; repeats: Set<number> } {
+  const rank = { transfer: 0, live: 1, ended: 2 } as const;
+  const order = rows.map((_, i) => i).sort((a, b) => rank[rows[a].kind] - rank[rows[b].kind] || a - b);
+  const repeats = new Set<number>();
+  const seen = new Map<string, Set<string>>();
+  rows.forEach((r, i) => {
+    if (r.kind !== "live" || !r.folio || !r.scheme) return;
+    const key = [r.folio, r.scheme, r.startDate ?? "", dayText(r.sipDate), r.amount].join("|");
+    const no = (r.registrationNo ?? "").trim();
+    const nos = seen.get(key);
+    if (!nos) seen.set(key, new Set([no]));
+    else if (!no || nos.has("") || nos.has(no)) repeats.add(i);
+    else nos.add(no);
+  });
+  return { order, repeats };
+}
+
+/**
+ * A SIP the CRM holds CLOSED and the register lists LIVE: may it be opened again?
+ *
+ *   · it was closed in the registrar's own words ("KFintech: Process Rejection"), and the registrar
+ *     now lists it live — its latest word stands;
+ *   · it was completed because its term was over, and the register now gives it a later term.
+ *
+ * One a person stopped, or closed for any other reason, stays closed.
+ */
+export function reopensOnRegister(
+  held: { status: string; remarks: string | null; endDate: string | null },
+  row: { endDate?: string },
+  today: string,
+): boolean {
+  if (/^(CAMS|KFintech|Registrar): /.test(held.remarks ?? "")) return held.status === "stopped" || held.status === "completed";
+  return held.status === "completed" && !!held.endDate && held.endDate < today && !!row.endDate && row.endDate >= today;
 }

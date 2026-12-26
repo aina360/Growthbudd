@@ -44,8 +44,8 @@ import {
 import { registrarSipState } from "./sip-registrar-status";
 import { clientIdForFolio, clientIdForPan, followMerges, resolvePanClients, type ClientHint } from "./client-match";
 import { businessRecordSql } from "@/lib/investors/business-record";
-import { hiddenSipsNote, isTransferRegistration, leftOutNote, notASipLabel } from "./sip-left-out";
-import { matchRegistration } from "./sip-match";
+import { hiddenSipsNote, isTransferRegistration, leftOutNote, notASipLabel, partialRegisterNote } from "./sip-left-out";
+import { matchRegistration, planRegister, reopensOnRegister } from "./sip-match";
 
 // A registrar reason this import wrote earlier, replaced (not stacked) on the next report.
 const REG_PREFIX_RE = "^(CAMS|KFintech|Registrar): [^·]*( · ceased [^·]*)?( · )?";
@@ -389,14 +389,19 @@ async function processTransactionFeed(
   // Flag rtaSystematicLegs: STP legs are read as STPs, and a re-import puts
   // the corrected type on rows stored before (see systematicLegOf).
   const systematicLegs = (await loadTenantLicense(args.tenantId)).featureFlags?.rtaSystematicLegs === true;
+  const unread: number[] = [];
   const rows: CanonicalTransaction[] =
     args.source === "kfintech"
-      ? parseKfintechFeed(args.text, { systematicLegs })
-      : parseCamsFeed(args.text, { systematicLegs });
+      ? parseKfintechFeed(args.text, { systematicLegs, unread })
+      : parseCamsFeed(args.text, { systematicLegs, unread });
 
   const errors: Array<{ row: number; reason: string }> = [];
   let imported = 0;
-  let skipped = 0;
+  // A line that held data but was no transaction we could read is SKIPPED, and said: it used to vanish.
+  let skipped = unread.length;
+  for (const row of unread.slice(0, 200)) {
+    errors.push({ row, reason: "this line has data but not enough of it to be a transaction (folio, date and amount) — not read" });
+  }
   let failed = 0;
   /** Clients stood up from the feed because their folio master hasn't arrived. */
   let createdInvestors = 0;
@@ -714,7 +719,7 @@ async function processTransactionFeed(
   }
 
   return {
-    rowsTotal: rows.length,
+    rowsTotal: rows.length + unread.length,
     rowsImported: imported,
     rowsSkipped: skipped,
     rowsFailed: failed,
@@ -1143,7 +1148,7 @@ function sameRegistrationSql(r: { startDate?: string; amount: number }) {
 
 async function processSipBook(
   tx: Tx,
-  args: { tenantId: string; source: RtaSource; text: string }
+  args: { tenantId: string; source: RtaSource; text: string; importId?: string }
 ): Promise<ProcessOutcome> {
   const parseStats = { dataLines: 0, shortRows: 0, blankRows: 0 };
   const rows: CanonicalSipRow[] = parseSipBook(args.text, args.source, parseStats);
@@ -1187,17 +1192,59 @@ async function processSipBook(
   /** Every folio in the book, loaded on the first row that needs it. */
   let folioIndex: Map<string, FolioCandidate[]> | undefined;
 
+  // What the registrar says about the registration. A CAMS cease date stops a SIP, and so does an
+  // explicit terminal status from the register (KFintech's Status column: Terminated, Terminated by
+  // Investor, Expired, Cancelled, Process / Bank Rejection) — Ahpal, 24 Nov 2026: the book read
+  // Rs 4.22 Cr against the client's Rs 3.8 Cr because SIPs the registrar had terminated stayed
+  // "active" (the 9 Oct 2026 rule recorded the status as a label and never acted on it), and a
+  // re-import could not correct them. Expired / matured reads "completed"; the rest "stopped".
+  // "Live" and no status at all leave a SIP as it was (lib/rta/sip-registrar-status).
+  // A SIP's own END date (CAMS TO_DATE, KFintech ENDDATE) is NOT evidence that it stopped: an AMC keeps
+  // collecting under an extended registration, and only the nightly pass (completeExpiredSips) closes a SIP
+  // — on positive evidence: past its end date, instalment history held, nothing collected for 120 days.
+  // Closing it here on the date alone (the 24 Nov 2026 rule) erased live SIPs from the book of every firm
+  // whose registrar prints no Status column: Akshar and Urmi read BELOW the registrar's own figure.
+  // Only what the registrar SAYS (a status, remarks, a cease / terminate date) ends one here.
+  const said = rows.map((r) => {
+    const reg = registrarSipState(r, args.source, todayIst);
+    const sipStatus: "active" | "stopped" | "completed" =
+      r.ceaseDate && r.ceaseDate <= todayIst
+        ? "stopped"
+        : !reg.explicitLive && reg.status !== "active"
+          ? reg.status === "completed" ? "completed" : "stopped"
+          : "active";
+    return { reg, sipStatus };
+  });
+  const isTransfer = (r: CanonicalSipRow) => isTransferRegistration((r.registrationType ?? "").trim()) || !!r.targetScheme;
+  // Live rows first, each claiming the stored SIP it is; a stopped row can then only stop one that
+  // no live row of this file claimed (planRegister, lib/rta/sip-match.ts).
+  const plan = planRegister(rows.map((r, i) => ({
+    folio: r.folioNumber, scheme: r.schemeCode, startDate: r.startDate, sipDate: r.sipDate, amount: r.amount,
+    registrationNo: r.registrationNo,
+    kind: isTransfer(r) ? "transfer" : said[i].sipStatus === "active" ? "live" : "ended",
+  })));
+  const claimed = new Set<string>();
+  // When the next register of this registrar arrived, if one did. An OLD register run again must not
+  // open a SIP that a newer one has closed since (reopensOnRegister).
+  const nextRegisterAt = args.importId
+    ? ((await tx.execute(sql`
+        SELECT min(n.created_at)::text AS at FROM rta_file_imports f JOIN rta_file_imports n
+            ON n.tenant_id = f.tenant_id AND n.source = f.source AND n.kind = f.kind
+           AND n.deleted_at IS NULL AND n.created_at > f.created_at
+         WHERE f.id = ${args.importId}::uuid AND f.tenant_id = ${args.tenantId}::uuid
+      `)).rows[0] as { at: string | null } | undefined)?.at ?? null
+    : null;
+
   // What THIS file says about each folio + scheme: the start dates of its SIP registrations
   // (live and cancelled) and how many are live. Several registrations can share a folio and
   // scheme, so a row is matched to a stored SIP by its start date (lib/rta/sip-match.ts).
   const fileFacts = new Map<string, { starts: Map<string, number>; liveRows: number }>();
-  for (const r of rows) {
-    if (!r.folioNumber || !r.schemeCode) continue;
-    if (isTransferRegistration((r.registrationType ?? "").trim()) || r.targetScheme) continue;
+  for (const [i, r] of rows.entries()) {
+    if (!r.folioNumber || !r.schemeCode || isTransfer(r)) continue;
     const k = `${r.folioNumber}|${r.schemeCode}`;
     const f = fileFacts.get(k) ?? { starts: new Map<string, number>(), liveRows: 0 };
     if (r.startDate) f.starts.set(r.startDate, (f.starts.get(r.startDate) ?? 0) + 1);
-    if (!(r.ceaseDate && r.ceaseDate <= todayIst)) f.liveRows++;
+    if (said[i].sipStatus === "active") f.liveRows++;
     fileFacts.set(k, f);
   }
   const NO_FACTS = { starts: new Map<string, number>(), liveRows: 0 };
@@ -1207,7 +1254,7 @@ async function processSipBook(
   let hiddenSips = 0;
   const hiddenClients = new Set<string>();
 
-  for (let i = 0; i < rows.length; i++) {
+  for (const i of plan.order) {
     const r = rows[i];
 
     // A registration report is not only live SIPs. It also lists STPs and
@@ -1225,7 +1272,7 @@ async function processSipBook(
     // and only a transfer has a TARGET scheme. On Nimesh C Shah's 7 Oct file
     // the SO rows alone were Rs 68.56 L a month — they had all come in as SIPs.
     const regType = (r.registrationType ?? "").trim();
-    if (isTransferRegistration(regType) || r.targetScheme) {
+    if (isTransfer(r)) {
       // An earlier import may have stored it as a SIP: take THAT copy out of the book, so
       // re-importing the report also cleans up after itself. It is the same registration —
       // same start date and amount — not every SIP that shares the folio and scheme: a client
@@ -1246,27 +1293,12 @@ async function processSipBook(
       summary.notSip++;
       continue;
     }
-    // What the registrar says about the registration. A CAMS cease date stops a SIP, and so does an
-    // explicit terminal status from the register (KFintech's Status column: Terminated, Terminated by
-    // Investor, Expired, Cancelled, Process / Bank Rejection) — Ahpal, 24 Nov 2026: the book read
-    // Rs 4.22 Cr against the client's Rs 3.8 Cr because SIPs the registrar had terminated stayed
-    // "active" (the 9 Oct 2026 rule recorded the status as a label and never acted on it), and a
-    // re-import could not correct them. Expired / matured reads "completed"; the rest "stopped".
-    // "Live" and no status at all leave a SIP as it was (lib/rta/sip-registrar-status).
-    // A SIP's own END date (CAMS TO_DATE, KFintech ENDDATE) is NOT evidence that it stopped: an AMC keeps
-    // collecting under an extended registration, and only the nightly pass (completeExpiredSips) closes a SIP
-    // — on positive evidence: past its end date, instalment history held, nothing collected for 120 days.
-    // Closing it here on the date alone (the 24 Nov 2026 rule) erased live SIPs from the book of every firm
-    // whose registrar prints no Status column: Akshar and Urmi read BELOW the registrar's own figure.
-    // Only what the registrar SAYS (a status, remarks, a cease / terminate date) ends one here.
-    const reg = registrarSipState(r, args.source, todayIst);
-    const sipStatus: "active" | "stopped" | "completed" =
-      r.ceaseDate && r.ceaseDate <= todayIst
-        ? "stopped"
-        : !reg.explicitLive && reg.status !== "active"
-          ? reg.status === "completed" ? "completed" : "stopped"
-          : "active";
+    const { reg, sipStatus } = said[i];
     const isLive = sipStatus === "active";
+    if (plan.repeats.has(i)) {
+      leaveOut("lines that repeat a registration already in this file");
+      continue;
+    }
     const monthly = monthlySipAmount(r.amount, r.frequency);
     addTo(isLive ? summary.live : summary.notLive, monthly);
 
@@ -1419,7 +1451,7 @@ async function processSipBook(
       // pairs on one book).
       const held = (await tx.execute(sql`
         SELECT id, investor_id, scheme_code, status, amount::float8 AS amount,
-               start_date::text AS start_date, sip_date,
+               start_date::text AS start_date, sip_date, end_date::text AS end_date, remarks,
                COALESCE(end_date, updated_at::date)::text AS closed_by, updated_at
           FROM sips
          WHERE tenant_id = ${args.tenantId}::uuid
@@ -1430,11 +1462,12 @@ async function processSipBook(
          ORDER BY created_at
       `)).rows as Array<{
         id: string; investor_id: string; scheme_code: string | null; status: string; amount: number | null;
-        start_date: string | null; sip_date: string | null; closed_by: string | null; updated_at: string;
+        start_date: string | null; sip_date: string | null; end_date: string | null; remarks: string | null;
+        closed_by: string | null; updated_at: string;
       }>;
       const match = matchRegistration(
         { startDate: r.startDate, amount: r.amount, sipDate: r.sipDate, live: sipStatus === "active" },
-        held.map((h) => ({
+        held.filter((h) => !claimed.has(String(h.id))).map((h) => ({
           id: String(h.id), status: h.status, amount: h.amount, startDate: h.start_date, sipDate: h.sip_date, closedBy: h.closed_by,
         })),
         fileFacts.get(`${r.folioNumber}|${r.schemeCode}`) ?? NO_FACTS,
@@ -1454,17 +1487,26 @@ async function processSipBook(
         // Completed on evidence, so only evidence reopens it: an instalment of this amount
         // collected after it was closed (the feed can arrive late). A stopped one — cease date,
         // or a person — stays stopped.
+        //
+        // For one closed because its term was over, the instalment counts from 120 days before the
+        // closing on: closed while the transaction files were not arriving, the ones it had been
+        // collecting all along come in late, dated BEFORE the day it was closed.
+        const termOver = !!heldRow.end_date && heldRow.end_date < todayIst;
         const amt = Number(heldRow.amount ?? 0);
-        const resumed = heldRow.status === "completed" && sipStatus === "active" && amt > 0
-          ? (await tx.execute(sql`
+        const resumed = isLive && (
+          (!nextRegisterAt || new Date(heldRow.updated_at) < new Date(nextRegisterAt))
+            && reopensOnRegister({ status: heldRow.status, remarks: heldRow.remarks, endDate: heldRow.end_date }, { endDate: r.endDate }, todayIst)
+          || (heldRow.status === "completed" && amt > 0
+            && (await tx.execute(sql`
               SELECT 1 FROM transactions x
               WHERE x.tenant_id = ${args.tenantId}::uuid AND x.investor_id = ${heldRow.investor_id}::uuid
                 AND x.folio_number = ${r.folioNumber} AND x.type = 'sip'
-                AND x.order_date > ${heldRow.updated_at}::date
+                AND x.status IN ('processed', 'successful')
+                AND x.order_date > ${heldRow.updated_at}::date - ${termOver ? 120 : 0}::int
                 AND abs(x.amount - ${amt}::numeric) <= ${amt}::numeric * 0.02
               LIMIT 1
-            `)).rows.length > 0
-          : false;
+            `)).rows.length > 0)
+        );
         if (!resumed) {
           // Closed here already; label it with what the registrar says
           // ("KFintech: Terminated by Investor"). The status stays as it is.
@@ -1478,7 +1520,7 @@ async function processSipBook(
           }
           await tx.execute(sql`RELEASE SAVEPOINT rta_item`);
           leaveOut("SIPs already closed in the CRM (cease date, completed or stopped)");
-          if (isLive) addTo(summary.closedHere, monthly);
+          if (isLive) { addTo(summary.closedHere, monthly); claimed.add(match.id); }
           continue;
         }
         existingId = match.id;
@@ -1496,6 +1538,9 @@ async function processSipBook(
         await tx.execute(sql`
           UPDATE sips
           SET amount = ${r.amount}::numeric,
+              -- Read again from the file: a daily SIP was once stored as a monthly one.
+              frequency = CASE WHEN ${r.frequencyGiven}::boolean THEN ${r.frequency}::text ELSE frequency END,
+              sip_date = COALESCE(${r.sipDate ?? null}::text, sip_date),
               -- A report with the scheme code replaces a row that was keyed on the scheme NAME.
               scheme_code = CASE WHEN ${r.schemeCode}::text <> COALESCE(${r.schemeName ?? null}::text, '') THEN ${r.schemeCode}::text ELSE scheme_code END,
               next_installment_at = COALESCE(${r.nextInstallmentAt ?? null}::date, next_installment_at),
@@ -1511,6 +1556,7 @@ async function processSipBook(
               updated_at = now()
           WHERE id = ${existingId}::uuid
         `);
+        if (isLive) claimed.add(existingId);
       } else if (sipStatus !== "active") {
         // A cancelled SIP we never had on record: history, not part of the
         // book — nothing to add.
@@ -1518,7 +1564,7 @@ async function processSipBook(
         leaveOut("SIPs the registrar shows cancelled (cease date) that were never in the CRM's book");
         continue;
       } else {
-        await tx.execute(sql`
+        const added = await tx.execute(sql`
           INSERT INTO sips (
             tenant_id, investor_id, folio_id, folio_number, amc_code, amc_name, scheme_code, scheme_name,
             amount, frequency, sip_date, start_date, end_date, next_installment_at, mandate_id, status, rm_id, remarks
@@ -1528,7 +1574,9 @@ async function processSipBook(
             ${r.endDate ?? null}::date, ${r.nextInstallmentAt ?? null}::date, ${mandateId}::uuid, 'active', ${rmId}::uuid,
             left(${reg.reason ?? null}::text, 500)
           )
+          RETURNING id
         `);
+        claimed.add(String((added.rows[0] as { id: string }).id));
       }
 
       // A live SIP of a client the book does not count (closed, exited, in the Trash, merged).
@@ -1573,10 +1621,18 @@ async function processSipBook(
   const transfers = await markSystematicTransfers(tx, args.tenantId);
   if (imported > 0 || transfers > 0 || stoppedAsTransfer > 0) await refreshActiveSipAmount(tx, { tenantId: args.tenantId });
 
+  errors.sort((a, b) => a.row - b.row); // the rows were applied live-first; list them in file order
+  const held = (await tx.execute(sql`
+    SELECT count(*)::int AS n FROM sips s LEFT JOIN folios f ON f.id = s.folio_id
+     WHERE s.tenant_id = ${args.tenantId}::uuid AND s.status = 'active' AND (f.rta IS NULL OR f.rta = ${args.source})
+  `)).rows[0] as { n: number } | undefined;
+  const partial = partialRegisterNote(rows.length, Number(held?.n ?? 0));
+
   const hidden = hiddenSipsNote(hiddenSips, hiddenClients.size);
   if (hidden) errors.unshift({ row: 0, reason: hidden });
   const note = leftOutNote(leftOut);
   if (note) errors.unshift({ row: 0, reason: note });
+  if (partial) errors.unshift({ row: 0, reason: partial }); // first: the list shows only the first two
 
   return {
     rowsTotal: rows.length,

@@ -28,7 +28,9 @@ export type RegisterStatus = {
   lastPeriodEnd: string | null;
   /** SIP registers of this registrar refused (password) in the last 30 days. */
   refused: number;
-  /** The newest imported register: its file, and where every live registration of it went (null before this was recorded). */
+  /** When the newest WHOLE register came in — the daily files after it carry only that day's changes. */
+  fullImportedAt?: string | null;
+  /** That register: its file, and where every live registration of it went (null before this was recorded). */
   fileName?: string | null;
   summary?: SipRegisterSummary | null;
 };
@@ -62,16 +64,20 @@ export async function loadSipReconciliation(tx: Tx, tenantId: string): Promise<S
              WHERE f.tenant_id = ${tenantId}::uuid AND f.deleted_at IS NULL AND f.source = s.source
                AND f.status = 'rejected' AND f.created_at > now() - interval '30 days'
                AND (f.kind = 'monthly_sip_book' OR f.file_name ~* ${SIP_REGISTER_NAME_PG})) AS refused,
-           (SELECT f.file_name FROM rta_file_imports f
-             WHERE f.tenant_id = ${tenantId}::uuid AND f.deleted_at IS NULL AND f.source = s.source
-               AND f.kind = 'monthly_sip_book' AND f.status IN ('completed', 'partial') AND f.sip_summary IS NOT NULL
-             ORDER BY f.created_at DESC LIMIT 1) AS file_name,
-           (SELECT f.sip_summary FROM rta_file_imports f
-             WHERE f.tenant_id = ${tenantId}::uuid AND f.deleted_at IS NULL AND f.source = s.source
-               AND f.kind = 'monthly_sip_book' AND f.status IN ('completed', 'partial') AND f.sip_summary IS NOT NULL
-             ORDER BY f.created_at DESC LIMIT 1) AS summary
+           w.file_name, w.sip_summary AS summary, w.created_at::text AS full_at
       FROM (VALUES ('cams'), ('kfintech')) AS s(source)
-  `)).rows as Array<{ source: "cams" | "kfintech"; last_at: string | null; last_period: string | null; refused: number; file_name: string | null; summary: SipRegisterSummary | null }>;
+      -- The newest WHOLE register, not the newest file: a daily mailback sends the last day's one or two
+      -- registrations, and comparing the book with those said nothing. Whole = at least half as many rows
+      -- as the largest register of the last 180 days.
+      LEFT JOIN LATERAL (
+        SELECT f.file_name, f.sip_summary, f.created_at
+          FROM (SELECT f0.*, max(f0.rows_total) OVER () AS largest FROM rta_file_imports f0
+                 WHERE f0.tenant_id = ${tenantId}::uuid AND f0.deleted_at IS NULL AND f0.source = s.source
+                   AND f0.kind = 'monthly_sip_book' AND f0.status IN ('completed', 'partial')
+                   AND f0.sip_summary IS NOT NULL AND f0.created_at > now() - interval '180 days') f
+         WHERE COALESCE(f.rows_total, 0) * 2 >= COALESCE(f.largest, 0)
+         ORDER BY f.created_at DESC LIMIT 1) w ON true
+  `)).rows as Array<{ source: "cams" | "kfintech"; last_at: string | null; last_period: string | null; refused: number; file_name: string | null; summary: SipRegisterSummary | null; full_at: string | null }>;
 
   // The newest processed SIP instalment per folio + scheme in the last 45 days (one monthly cycle and a margin).
   const debits = sql`
@@ -124,7 +130,7 @@ export async function loadSipReconciliation(tx: Tx, tenantId: string): Promise<S
   return {
     registers: regs.map((g) => ({
       source: g.source, lastImportedAt: g.last_at, lastPeriodEnd: g.last_period, refused: num(g.refused),
-      fileName: g.file_name, summary: g.summary ?? null,
+      fullImportedAt: g.full_at, fileName: g.file_name, summary: g.summary ?? null,
     })),
     debited: { sips: num(r?.debited_n), amount: num(r?.debited_amt) },
     debitedNotInBook: { sips: num(r?.missing_n), amount: num(r?.missing_amt) },
@@ -145,6 +151,8 @@ export function reconciliationNotes(rec: SipReconciliation, today: string): stri
       if (rec.debited.sips > 0) notes.push(`No ${label(g.source)} SIP register (${g.source === "cams" ? "WBR49 / R49" : "MFSD243"}) has ever been imported, so none of its SIPs are in the book. Folio and transaction files do not carry SIP registrations.`);
     } else if (daysAgo(g.lastImportedAt) > 35) {
       notes.push(`The last ${label(g.source)} SIP register was imported ${daysAgo(g.lastImportedAt)} days ago. SIPs started or stopped since then are not reflected — import a fresh one.`);
+    } else if (g.fullImportedAt && daysAgo(g.fullImportedAt) > 35) {
+      notes.push(`The ${label(g.source)} files of the last ${daysAgo(g.fullImportedAt)} days list only new changes, not every SIP. The last full register is from ${daysAgo(g.fullImportedAt)} days ago — request ${g.source === "cams" ? "WBR49" : "MFSD243"} once with ALL registrations and import it.`);
     }
   }
   if (rec.debitedNotInBook.sips > 0) {

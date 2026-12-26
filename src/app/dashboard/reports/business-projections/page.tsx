@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 const FREQ_TO_MONTHLY: Record<string, number> = {
   weekly: 52 / 12,
   fortnightly: 26 / 12,
+  daily: 21,
   monthly: 1,
   quarterly: 1 / 3,
   yearly: 1 / 12,

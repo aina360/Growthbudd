@@ -26,8 +26,8 @@
  * Outcomes:
  *   confirmed       processed, amount agrees
  *   mismatch        processed, a different amount (Operations checks it)
- *   rejected        only rejected / failed records — or, for a SIP, a bounced
- *                   first debit of the same amount
+ *   rejected        only rejected / failed records of the same amount — or, for
+ *                   a SIP, a bounced first debit of the same amount
  *   pending         nothing yet, or a record still in flight at the RTA
  *   not_found       nothing, although the imported ledger reaches past the
  *                   firm's wait — no data is never "not found"
@@ -209,7 +209,10 @@ function settleOne(line: MatchLine, txns: MatchTxn[], bounces: MatchBounce[], ta
     return { lineId: line.id, txnIds: [t.id], rtaAmount: t.amount, statusAt: null, status: "pending", note: "At the RTA, not processed yet." };
   }
 
-  const rejected = candidates.filter((t) => REJECTED.has(t.status));
+  // The amount must agree here too. A failed payment is for the amount that was booked; a failure of
+  // another amount is the client's older SIP or purchase in the same scheme, and calling this booking
+  // rejected took its business out of the net figure on that day.
+  const rejected = candidates.filter((t) => REJECTED.has(t.status) && amountAgrees(line.amount, t.amount, line.txnType));
   if (rejected.length) {
     const t = best(rejected, line, (x) => x.orderDate);
     taken.add(t.id);

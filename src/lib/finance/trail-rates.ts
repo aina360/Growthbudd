@@ -44,6 +44,7 @@ export function trailRate(category?: string | null): number {
 
 /** SIP frequency → number of installments per year. */
 export const PERIODS_PER_YEAR: Record<string, number> = {
+  daily: 252,
   monthly: 12,
   quarterly: 4,
   weekly: 52,

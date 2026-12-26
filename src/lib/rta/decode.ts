@@ -21,6 +21,7 @@
  * which neutralises embedded commas inside quoted fields.
  */
 import * as XLSX from "xlsx";
+import { isApostrophe } from "./csv";
 
 const SPREADSHEET_EXT = new Set(["xls", "xlsx", "xlsb", "xlsm", "ods", "dbf"]);
 
@@ -32,7 +33,7 @@ function cellToStr(c: unknown): string {
     const t = c.getTime();
     return Number.isFinite(t) ? c.toISOString().slice(0, 10) : "";
   }
-  return String(c).replace(/\r?\n/g, " ").trim();
+  return String(c).replace(/\r?\n/g, " ").replace(/\|/g, "/").trim();
 }
 
 function spreadsheetToPipeText(buf: Buffer): string {
@@ -110,10 +111,12 @@ function spreadsheetToPipeText(buf: Buffer): string {
  * any known report"), and any address containing a comma was split into extra
  * columns, shifting every field after it.
  *
+ * An apostrophe inside a single-quoted cell does not close it: 'D'SOUZA, JOHN' (see csv.ts).
+ *
  * A quote character only opens a field when it appears at the START of that
  * field, so apostrophes inside names (O'Brien, D'Souza) are still just text.
  */
-function splitDelimited(line: string, delim: string): string[] {
+function splitDelimited(line: string, delim: string, state?: { open: boolean }): string[] {
   if (delim !== ",") return line.split(delim);
   const out: string[] = [];
   let cur = "";
@@ -128,7 +131,7 @@ function splitDelimited(line: string, delim: string): string[] {
       if (ch === quote && line[i + 1] === quote) {
         cur += quote;
         i++;
-      } else if (ch === quote) {
+      } else if (ch === quote && !isApostrophe(ch, line[i + 1])) {
         quote = null;
       } else {
         cur += ch;
@@ -152,6 +155,7 @@ function splitDelimited(line: string, delim: string): string[] {
     cur += ch;
   }
   out.push(cur);
+  if (state) state.open = quote !== null;
   return out;
 }
 
@@ -170,10 +174,36 @@ function sniffDelim(text: string): "|" | "\t" | "," {
 function normalizeDelimitedText(raw: string): string {
   const delim = sniffDelim(raw);
   if (delim === "|") return raw; // already canonical
-  return raw
-    .split(/\r?\n/)
-    .map((line) => (line.trim() === "" ? "" : splitDelimited(line, delim).map((c) => c.trim()).join("|")))
-    .join("\n");
+  const lines = raw.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const out: string[] = [];
+  let width = 0; // the header's cell count
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() === "") {
+      out.push("");
+      continue;
+    }
+    const state = { open: false };
+    let cells = splitDelimited(lines[i], delim, state);
+    // A quoted address or remark can hold a line break, which cut the row in two: the first half was
+    // too short to read and the second belonged to nobody. Join it back only if that makes a whole row.
+    if (state.open && width && cells.length < width) {
+      let joined = lines[i];
+      for (let j = i + 1; j < lines.length && j <= i + 5; j++) {
+        joined += " " + lines[j];
+        const more = splitDelimited(joined, delim, state);
+        if (more.length > width) break;
+        if (!state.open && more.length === width) {
+          cells = more;
+          i = j;
+          break;
+        }
+      }
+    }
+    width ||= cells.length;
+    // A "|" inside a cell would read as one more column downstream.
+    out.push(cells.map((c) => c.replace(/\|/g, "/").trim()).join("|"));
+  }
+  return out.join("\n");
 }
 
 /**

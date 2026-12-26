@@ -26,9 +26,11 @@ import type { Tx } from "@/db/client";
 /** Installments per year, by SIP frequency. Mirrors PERIODS_PER_YEAR in
  *  trail-rates.ts — kept in SQL here so the whole roll-up stays one query. */
 const PER_YEAR_SQL = `CASE lower(coalesce(s.frequency, 'monthly'))
+  WHEN 'daily' THEN 252
   WHEN 'weekly' THEN 52
   WHEN 'fortnightly' THEN 26
   WHEN 'quarterly' THEN 4
+  WHEN 'half_yearly' THEN 2
   WHEN 'yearly' THEN 1
   ELSE 12
 END`;
@@ -193,7 +195,11 @@ export type SipExpiryOutcome = {
  *      instalment often settles a few days late, and closing the morning after
  *      would land it against a completed SIP), AND
  *   2. we actually hold instalment history for that folio, AND
- *   3. nothing has been collected on it for `quietDays`.
+ *   3. nothing has been collected on it for `quietDays` — counted back from the
+ *      last day that registrar's ledger REACHES, not from today. A firm whose
+ *      transaction files are refused (a ZIP password) or late has no instalments
+ *      for anybody; read against today, that silence closed SIPs that were
+ *      collecting all along.
  *
  * When (2) fails we cannot tell a finished SIP from one whose transaction feed
  * we never received — and this platform routinely holds only part of a firm's
@@ -210,13 +216,20 @@ export async function completeExpiredSips(
   const grace = sql.raw(String(Math.max(0, graceDays)));
   const quiet = sql.raw(String(Math.max(0, quietDays)));
 
-  // Last instalment per folio, computed once. RLS scopes it to the tenant, the
-  // same way the UPDATE below is scoped.
+  // Last instalment per folio, and how far the ledger it came from reaches, in
+  // one read. RLS scopes it to the tenant, the same way the UPDATE below is.
   const lastInstalment = sql`
-    SELECT folio_id, max(order_date) AS last_sip
-      FROM transactions
-     WHERE type = 'sip' AND folio_id IS NOT NULL
-     GROUP BY folio_id`;
+    SELECT b.folio_id, max(b.last_sip) AS last_sip,
+           -- a mistyped future trade date must not make a ledger look current
+           min(LEAST(b.reach, current_date)) AS reach
+      FROM (
+        SELECT tenant_id, folio_id, source_feed, max(order_date) FILTER (WHERE type = 'sip') AS last_sip,
+               max(max(order_date)) OVER (PARTITION BY tenant_id, source_feed) AS reach
+          FROM transactions
+         GROUP BY tenant_id, folio_id, source_feed
+      ) b
+     WHERE b.folio_id IS NOT NULL AND b.last_sip IS NOT NULL
+     GROUP BY b.folio_id`;
 
   const expired = sql`
     s.status = 'active'
@@ -232,7 +245,7 @@ export async function completeExpiredSips(
        -- INNER join on purpose: a folio with no instalment history never
        -- matches, so "we have no data" can never close a SIP.
        AND l.folio_id = s.folio_id
-       AND l.last_sip < current_date - ${quiet} * interval '1 day'
+       AND l.last_sip < l.reach - ${quiet} * interval '1 day'
     RETURNING s.id
   `);
 

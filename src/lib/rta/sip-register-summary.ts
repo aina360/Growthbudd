@@ -75,7 +75,7 @@ export function summaryNotes(s: SipRegisterSummary): string[] {
   }
   if (s.closedHere.n) {
     parts.push([s.closedHere.amt,
-      `${n0(s.closedHere.n)} (${inr(s.closedHere.amt)} a month) are listed live by the registrar but closed in the CRM, which completes a SIP only when its end date has passed and no instalment has been collected for 120 days. One more instalment in the transaction feed reopens it.`]);
+      `${n0(s.closedHere.n)} (${inr(s.closedHere.amt)} a month) are listed live by the registrar but closed in the CRM, which completes a SIP only when its end date has passed and no instalment has been collected for 120 days. One more instalment in the transaction feed, or a later end date in the register, reopens it.`]);
   }
   if (s.failed.n) parts.push([s.failed.amt, `${n0(s.failed.n)} (${inr(s.failed.amt)} a month) were refused by the database — see the file's errors.`]);
   parts.sort((a, b) => b[0] - a[0]);

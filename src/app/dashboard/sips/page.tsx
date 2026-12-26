@@ -72,6 +72,7 @@ const FREQ_LABEL: Record<string, string> = {
   quarterly: "Quarterly",
   weekly: "Weekly",
   fortnightly: "Fortnightly",
+  daily: "Daily",
   yearly: "Yearly",
 };
 
@@ -613,7 +614,7 @@ function SipReconCard({ recon, book, today }: { recon: SipReconciliation; book: 
       {recon.registers.filter((g) => g.summary).map((g) => (
         <div key={g.source} className="rounded-md bg-secondary/70 p-3 space-y-1">
           <p className="text-sm font-medium">
-            {g.source === "cams" ? "CAMS" : "KFintech"} register{g.fileName ? ` · ${g.fileName}` : ""}
+            {g.source === "cams" ? "CAMS" : "KFintech"} full register{g.fullImportedAt ? ` of ${formatDate(g.fullImportedAt)}` : ""}{g.fileName ? ` · ${g.fileName}` : ""}
           </p>
           <p className="text-sm">{summaryHeadline(g.summary!)}</p>
           {summaryNotes(g.summary!).length > 0 && (

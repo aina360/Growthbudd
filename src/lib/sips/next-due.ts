@@ -15,6 +15,8 @@
  *      that cycle.
  *   4. Weekly / fortnightly: 7 / 14-day steps from the stored or start date.
  *
+ *   5. Daily: the next weekday.
+ *
  * Never before the start date (a SIP registered for next month is due then).
  * If the next debit would fall after the end date, there is none: `ended`.
  * With no SIP day and no dates at all the answer is unknown (null) — a record
@@ -78,6 +80,12 @@ export function sipNextDue(s: SipDueInput, today: string = indiaToday()): SipNex
   // A real debit date (stored, else the start) fixes the cycle's phase.
   const anchor = stored ?? start;
   const freq = s.frequency ?? "monthly";
+
+  if (freq === "daily") {
+    const d = utc(floor);
+    while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+    return done(toIso(d));
+  }
 
   if (freq === "weekly" || freq === "fortnightly") {
     if (!anchor) return { date: null, ended: false };

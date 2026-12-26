@@ -52,7 +52,7 @@ const canInvestorView = (s: SessionUser) =>
 
 // ── SIP Book — /dashboard/sips ───────────────────────────────────────────────
 
-const SIP_FREQ: Record<string, string> = { monthly: "Monthly", quarterly: "Quarterly", weekly: "Weekly", fortnightly: "Fortnightly", yearly: "Yearly" };
+const SIP_FREQ: Record<string, string> = { daily: "Daily", monthly: "Monthly", quarterly: "Quarterly", weekly: "Weekly", fortnightly: "Fortnightly", yearly: "Yearly" };
 const SIP_STATUS: Record<string, string> = {
   active: "Active", paused: "Paused", stopped: "Stopped", rejected: "Rejected", completed: "Completed", pending: "Pending", expired: "Completed",
 };
