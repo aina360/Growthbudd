@@ -43,6 +43,7 @@ import {
   followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesLifeDue, usesPremiumYears, type TermDates,
 } from "@/lib/insurance/premium-years";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { PROPOSER_FROM_CLIENT_FLAG, fillProposer, proposerAfterDocument, proposerOf, type FilledProposer } from "@/lib/insurance/proposer-from-client";
 import {
   asksPolicyBasis, floaterValue, memberSumTotal, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis,
 } from "@/lib/insurance/policy-basis";
@@ -383,6 +384,9 @@ function NewInsuranceForm() {
     setDetails((s) => ({ ...s, [k]: v }));
   }
   const d = (k: string) => (details[k] != null ? String(details[k]) : "");
+  const proposerAddress = d("addressLine1") || d("city")
+    ? [d("addressLine1"), d("city"), d("state"), d("postalCode")].filter(Boolean).join(", ")
+    : "";
   /** Rows of a table stored under details[key] (always an array). */
   const rowsOf = (k: string): Record<string, any>[] =>
     Array.isArray(details[k]) ? (details[k] as Record<string, any>[]) : [];
@@ -461,6 +465,9 @@ function NewInsuranceForm() {
   // what the previous pick filled — are written, so nothing typed or read off
   // the policy document is overwritten.
   const prefilled = useRef<Record<string, string>>({});
+  /** Fills the proposer from the client too (lib/insurance/proposer-from-client.ts). */
+  const proposerFirm = useFirmFlag(PROPOSER_FROM_CLIENT_FLAG);
+  const filledProposer = useRef<FilledProposer>({});
   /** The nominee rows the form last filled by itself; a policy document may replace them. */
   const seededNominees = useRef("");
   async function fillFromClient(id: string) {
@@ -483,19 +490,29 @@ function NewInsuranceForm() {
         postalCode: addr.pincode ?? "",
         country: addr.country || "India",
       };
+      let guardian = null;
+      if (proposerFirm && inv.investorCategory === "minor" && inv.guardianInvestorId) {
+        const g = await fetch(`/api/investors/${inv.guardianInvestorId}`, { cache: "no-store" });
+        if (g.ok) guardian = (await g.json())?.investor ?? null;
+      }
       const clientNominees = Array.isArray(inv.nominees) && inv.nominees.length
         ? inv.nominees
         : inv.nomineeName
           ? [{ name: inv.nomineeName, relation: inv.nomineeRelation ?? "", sharePct: 100, dob: inv.nomineeDob ?? "" }]
           : [];
+      // Read outside the updater: React may run that twice.
+      const last = prefilled.current;
+      const lastProposer = filledProposer.current;
       setDetails((s) => {
         const next = { ...s };
         const filled: Record<string, string> = {};
         for (const [k, v] of Object.entries(vals)) {
           const cur = s[k] == null ? "" : String(s[k]);
-          const mine = prefilled.current[k];
+          const mine = last[k];
           const free = cur === "" || (mine !== undefined && cur === mine) || (k === "country" && cur === "India");
           if (free && v) { next[k] = v; filled[k] = v; }
+          // The last client's own detail never stays under this client's name.
+          else if (proposerFirm && cur && cur === mine) next[k] = "";
         }
         if (!(Array.isArray(s.nominees) && s.nominees.some((r: any) => String(r?.name ?? "").trim())) && clientNominees.length) {
           next.nominees = clientNominees.map((n: any) => ({
@@ -508,7 +525,10 @@ function NewInsuranceForm() {
           seededNominees.current = JSON.stringify(next.nominees);
         }
         prefilled.current = filled;
-        return next;
+        if (!proposerFirm) return next;
+        const proposer = fillProposer(next, proposerOf(inv, guardian), lastProposer);
+        filledProposer.current = proposer.filled;
+        return proposer.details;
       });
     } catch {
       /* the fields simply stay as they are — the user can type them */
@@ -587,7 +607,7 @@ function NewInsuranceForm() {
       const current = Array.isArray(prev.nominees) ? prev.nominees : [];
       const replace = nominees && (!current.some(hasName) || JSON.stringify(current) === seededNominees.current);
       if (nominees && replace) seededNominees.current = JSON.stringify(nominees);
-      return {
+      const merged = {
         ...prev,
         ...read,
         ...(Array.isArray(read.insuredMembers) ? { insuredMembers: keepLinks(prev.insuredMembers, read.insuredMembers) } : {}),
@@ -596,6 +616,7 @@ function NewInsuranceForm() {
         ...(x.proposerPan ? { proposerPan: x.proposerPan } : {}),
         ...(replace ? { nominees } : {}),
       };
+      return proposerFirm ? proposerAfterDocument(merged, { ...read, proposerName: x.proposerName }, filledProposer.current) : merged;
     });
   }
 
@@ -1247,6 +1268,9 @@ function NewInsuranceForm() {
           />
           Proposer address same as policyholder
         </label>
+        {proposerFirm && details.proposerSameAddress && proposerAddress && (
+          <p className="text-sm text-muted-foreground">{proposerAddress}</p>
+        )}
         {!details.proposerSameAddress && (
           <>
             <Field label="Proposer address — line 1" value={d("proposerAddressLine1")} setValue={(v) => setD("proposerAddressLine1", v)} />
