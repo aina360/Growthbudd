@@ -1815,10 +1815,15 @@ the DPDP Act allow a distributor to show.
 - **Sign-in is a code to the contact already on the record** — never a
   password, never a contact the client types in fresh. Mobile matches on the
   last 10 digits, email lower-cased. 6 digits, 10 minutes, 5 tries, 60 s
-  between sends, 5 an hour; only the hash is stored. The send API answers the
-  same whether or not the number is a client. Several clients on one number
-  (a family) get "who is signing in". Outside production with no SMS/email
+  between sends, 5 an hour; only the hash is stored. Several clients on one
+  number (a family) get "who is signing in". Outside production with no SMS/email
   configured the code is printed in the server log.
+- **Signing in never says who is a client.** Every number typed gets a
+  `client_login_codes` row (a stranger's holds a code nobody was sent and
+  nothing can match), so the waits, tries left and expiry read the same; the
+  code goes out with `after()`, so the time taken does too. A new answer on
+  this path must be the same for both (`client-login-privacy-db.test.ts`).
+  Rows older than a day are erased nightly.
 - **The session** is `mfd_client` = `<tenant>.<token>` (only the token's hash
   is stored, `client_sessions`): 30 minutes idle, 12 hours at most. It is not
   a staff session — `/dashboard` still needs `mfd_session`. Every client API

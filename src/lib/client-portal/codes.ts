@@ -3,7 +3,12 @@
  * Callers are inside withTenant for the firm. Only a keyed hash of the code is
  * stored (lib/public-otp.ts); 10 minutes, 5 wrong tries, 60 s between sends
  * and at most 5 sends an hour to one destination.
+ *
+ * A destination that is no client's gets a row too, holding a code nobody was
+ * sent and nothing typed can match. The waits, the tries left and the expiry
+ * are then the same for every number, so none of them says who is a client.
  */
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { firstOf } from "./rows";
@@ -14,7 +19,7 @@ import { smsAdapter } from "@/lib/comms/adapters/msg91";
 import { sendCodeEmail } from "@/lib/comms/send-with-fallback";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { emailLogoHeaderHtml } from "@/lib/comms/email-logo";
-import { CODE_MAX_ATTEMPTS, CODE_TTL_MS, canSendCode, type Channel } from "./core";
+import { CODE_MAX_ATTEMPTS, CODE_RESEND_SEC, CODE_TTL_MS, canSendCode, type Channel } from "./core";
 
 type CodeRow = {
   id: string; code_hash: string; expires_at: Date; attempts: number; sends: number;
@@ -36,23 +41,31 @@ async function loadCode(tx: Tx, tenantId: string, channel: Channel, destination:
   };
 }
 
-export type IssueResult = { status: "issued"; code: string } | { status: "wait" | "too_many"; waitSec: number };
+/** `code` is null when the destination is no client's: there is nothing to send. */
+export type IssueResult = { status: "issued"; code: string | null } | { status: "wait" | "too_many"; waitSec: number };
 
 /** Store a fresh code for the destination (the caller sends it after commit). */
-export async function issueCode(tx: Tx, tenantId: string, channel: Channel, destination: string, now = new Date()): Promise<IssueResult> {
+export async function issueCode(
+  tx: Tx, tenantId: string, channel: Channel, destination: string, isClient: boolean, now = new Date(),
+): Promise<IssueResult> {
   const row = await loadCode(tx, tenantId, channel, destination);
   const may = canSendCode(row ? { sentAt: row.sent_at, windowStart: row.window_start, sends: row.sends } : null, now);
   if (!may.ok) return { status: may.reason, waitSec: may.waitSec };
-  const code = generateOtpCode();
+  const code = isClient ? generateOtpCode() : null;
+  const hash = hashOtpCode(code ?? randomUUID());
   const expires = new Date(now.getTime() + CODE_TTL_MS);
   if (!row) {
-    await tx.execute(sql`
+    const added = await tx.execute(sql`
       INSERT INTO client_login_codes (tenant_id, channel, destination, code_hash, expires_at, sends, sent_at, window_start)
-      VALUES (${tenantId}::uuid, ${channel}, ${destination}, ${hashOtpCode(code)}, ${expires}, 1, ${now}, ${now})`);
+      VALUES (${tenantId}::uuid, ${channel}, ${destination}, ${hash}, ${expires}, 1, ${now}, ${now})
+      ON CONFLICT (tenant_id, channel, destination) DO NOTHING
+      RETURNING id`);
+    // The same number asked twice at the same moment: the other request sends.
+    if (!firstOf(added)) return { status: "wait", waitSec: CODE_RESEND_SEC };
   } else {
     await tx.execute(sql`
       UPDATE client_login_codes
-         SET code_hash = ${hashOtpCode(code)}, expires_at = ${expires}, attempts = 0, verified_at = NULL,
+         SET code_hash = ${hash}, expires_at = ${expires}, attempts = 0, verified_at = NULL,
              sent_at = ${now},
              sends = ${may.resetWindow ? 1 : row.sends + 1},
              window_start = ${may.resetWindow ? now : row.window_start}
@@ -91,6 +104,12 @@ export async function consumeCode(tx: Tx, tenantId: string, channel: Channel, de
   await tx.execute(sql`
     UPDATE client_login_codes SET code_hash = '', verified_at = NULL, expires_at = now()
      WHERE tenant_id = ${tenantId}::uuid AND channel = ${channel} AND destination = ${destination}`);
+}
+
+/** Nightly, across firms: codes from before yesterday. Some of those numbers belong to nobody the firm knows. */
+export async function purgeOldCodes(tx: Tx): Promise<number> {
+  const r = await tx.execute(sql`DELETE FROM client_login_codes WHERE sent_at < now() - interval '1 day'`);
+  return r.rowCount ?? 0;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

@@ -18,9 +18,12 @@ export const dynamic = "force-dynamic";
 
 const Body = z.object({ firmId: z.string().uuid(), contact: z.string().trim().min(5).max(254), code: z.string().trim().min(4).max(8) });
 
+// One answer for "no code" and "an old code": a number that signed in before
+// must read the same as one the firm has never seen.
+const NO_LIVE_CODE = "That code has expired. Ask for a new one.";
 const REASON: Record<string, string> = {
-  missing: "Ask for a code first.",
-  expired: "That code has expired. Ask for a new one.",
+  missing: NO_LIVE_CODE,
+  expired: NO_LIVE_CODE,
   locked: "Too many wrong tries. Ask for a new code.",
   wrong: "That code is not right.",
 };

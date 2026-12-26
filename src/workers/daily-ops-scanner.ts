@@ -64,6 +64,7 @@ import { retireEmptyPlaceholders } from "@/lib/rta/placeholder-sweep";
 import { refreshWhatsappStatus } from "@/lib/data-cleanup/whatsapp";
 import { backfillEntrySips } from "@/lib/business/create-entry";
 import { purgeDeletedReports } from "@/lib/reports/trash";
+import { purgeOldCodes } from "@/lib/client-portal/codes";
 import { holdsMoneySql, restoreTrashedHolders } from "@/lib/investors/holds-money";
 import { syncRtaJourneys } from "@/lib/blueprints/rta-route";
 import { completeExpiredSips } from "@/lib/finance/sip-lifecycle";
@@ -1411,6 +1412,13 @@ export async function runDailyOpsScan(): Promise<{
     if (purgedClients) console.log(`[daily-ops] auto-purged ${purgedClients} trashed client(s) past retention`);
   } catch (e) {
     console.error("[daily-ops] client auto-purge pass failed:", (e as Error)?.message);
+  }
+
+  // ── Client-login codes from before yesterday.
+  try {
+    await withSystem((tx) => purgeOldCodes(tx));
+  } catch (e) {
+    console.error("[daily-ops] sign-in code purge failed:", (e as Error)?.message);
   }
 
   // ── Custom reports left in "Recently deleted" past 30 days are erased
