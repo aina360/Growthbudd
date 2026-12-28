@@ -22,15 +22,37 @@ export async function entryPanShown(session: { tenantId: string; roles: string[]
   return license.featureFlags?.[ENTRY_PAN_FLAG] === true && isFieldAllowed(license, "investor", "pan");
 }
 
-/** The picked client's own PAN, or null. Ask `entryPanShown` first. */
-export async function loadEntryClientPan(tx: Tx, session: SessionUser, investorId: string): Promise<string | null> {
-  if (!(await isClientVisible(tx, session, investorId))) return null;
+async function clientOwnPan(tx: Tx, tenantId: string, investorId: string): Promise<string | null> {
   const [inv] = await tx
     .select({ pan: investors.pan })
     .from(investors)
-    .where(and(eq(investors.id, investorId), eq(investors.tenantId, session.tenantId)))
+    .where(and(eq(investors.id, investorId), eq(investors.tenantId, tenantId)))
     .limit(1);
   return ownPan(inv?.pan);
+}
+
+/** The picked client's own PAN, or null. Ask `entryPanShown` first. */
+export async function loadEntryClientPan(tx: Tx, session: SessionUser, investorId: string): Promise<string | null> {
+  if (!(await isClientVisible(tx, session, investorId))) return null;
+  return clientOwnPan(tx, session.tenantId, investorId);
+}
+
+/** The PAN one entry shows: the typed one, else the client's. Nothing for a client the viewer cannot see. */
+export async function entryPanFor(
+  tx: Tx, session: SessionUser, entry: { investorId: string | null; pan: string | null },
+): Promise<string | null> {
+  if (!entry.investorId) return entry.pan || null;
+  if (!(await isClientVisible(tx, session, entry.investorId))) return null;
+  return entry.pan || clientOwnPan(tx, session.tenantId, entry.investorId);
+}
+
+/** What to store for a typed PAN: null when blank or the client's own, so the entry follows the profile. */
+export async function entryPanToStore(
+  tx: Tx, tenantId: string, investorId: string | null | undefined, typed: string | null | undefined,
+): Promise<string | null> {
+  if (!typed) return null;
+  if (!investorId) return typed;
+  return (await clientOwnPan(tx, tenantId, investorId)) === typed ? null : typed;
 }
 
 /** `ownPan` in SQL, for the export: the stored value as the client's own PAN, else NULL. */

@@ -127,6 +127,7 @@ export async function insertBusinessEntry(
     chequeNo: b.chequeNo || null,
     chequeDate: b.chequeDate || null,
     clientBank: b.clientBank || null,
+    pan: b.pan || null,
     businessDate: b.businessDate,
     status: b.status,
     rmId,

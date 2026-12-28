@@ -12,6 +12,7 @@ import {
 } from "@/db/schema/business_entries";
 import { classifyAssetClass, type AssetClass } from "./asset-class";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
+import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
 
 /** A typed SIP day is read the way a person means it: " 04 " is 4, a blank is none. Anything else is left for the rule to refuse. */
 export function cleanSipDay(v: unknown): unknown {
@@ -21,6 +22,12 @@ export function cleanSipDay(v: unknown): unknown {
   if (t === "") return null;
   return /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, "") : t;
 }
+
+/** A PAN typed on the entry (flag businessEntryPan): spaces and case are forgiven, a blank is none. */
+export const entryPanInput = z.preprocess(
+  (v) => (typeof v === "string" ? v.replace(/\s+/g, "").toUpperCase() || null : v),
+  z.string().refine((v) => panProblem(v) === null, PAN_PROBLEM).nullish(),
+);
 
 export const LineInput = z.object({
   schemeCode: z.string().max(40).nullish(),
@@ -64,6 +71,8 @@ export const EntryInput = z.object({
   chequeNo: z.string().trim().max(40).nullish(),
   /** The client's bank (firm flag businessEntryBank). */
   clientBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
+  /** A PAN typed on the entry (firm flag businessEntryPan). */
+  pan: entryPanInput,
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(BUSINESS_ENTRY_STATUSES).default("draft"),

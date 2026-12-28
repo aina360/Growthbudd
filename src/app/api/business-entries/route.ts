@@ -19,6 +19,7 @@ import { businessEntries, investors, users } from "@/db/schema";
 import { EntryInput } from "@/lib/business/entry-input";
 import { assertProductType } from "@/lib/business/dropdowns-server";
 import { insertBusinessEntry } from "@/lib/business/create-entry";
+import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +69,8 @@ export async function GET(req: NextRequest) {
         .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt))
         .limit(limit);
     });
-    return NextResponse.json({ entries: rows });
+    // A typed PAN is shown by the entry's page and the export, which check who may see it.
+    return NextResponse.json({ entries: rows.map((r) => ({ ...r, entry: { ...r.entry, pan: undefined } })) });
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -92,6 +94,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Each product can be picked once" }, { status: 400 });
     }
 
+    // A typed PAN is kept only where the firm has the box and this person may see PANs.
+    const panShown = b.pan ? await entryPanShown(session) : false;
+
     const outcome = await withTenant(session.tenantId, async (tx) => {
       for (const p of parts) await assertProductType(tx, p.productType);
       if (b.investorId) {
@@ -106,11 +111,12 @@ export async function POST(req: NextRequest) {
       // One implementation for the form and for financial tasks
       // (lib/business/create-entry). The form registers SIP lines at once.
       const ids: string[] = [];
+      const pan = panShown ? await entryPanToStore(tx, session.tenantId, b.investorId, b.pan) : null;
       for (const p of parts) {
         const r = await insertBusinessEntry(
           tx,
           { tenantId: session.tenantId, userId: session.userId, clientMeta: meta },
-          p,
+          { ...p, pan },
           { registerSips: true },
         );
         ids.push(r.entryId);

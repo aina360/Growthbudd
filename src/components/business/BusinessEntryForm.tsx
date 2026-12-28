@@ -22,6 +22,7 @@ import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-ty
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
 import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
+import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
 import { ENTRY_BANK_FLAG, PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investors/bank-choice";
 import { useBankChoices } from "@/components/investors/useBankChoices";
 import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
@@ -156,6 +157,8 @@ type InitialEntry = {
   platform?: string | null;
   chequeNo?: string | null;
   clientBank?: string | null;
+  /** The PAN typed on this entry; null = the client's own. */
+  pan?: string | null;
   chequeDate?: string | null;
   businessDate: string;
   status: string;
@@ -210,8 +213,12 @@ export function BusinessEntryForm({
   // One bank for the entry, from the client's profile (flag businessEntryBank).
   const [entryBankOn, setEntryBankOn] = useState(false);
   const [clientBank, setClientBank] = useState(initial?.clientBank ?? "");
-  // The picked client's PAN, read from their profile (flag businessEntryPan).
+  // The PAN box (flag businessEntryPan): filled from the client's profile, or
+  // typed. null = as on the profile; a string = what the person typed.
   const [panOn, setPanOn] = useState(false);
+  const [typedPan, setTypedPan] = useState<string | null>(initial?.pan ?? null);
+  // An edit sends the PAN only when the box or the client changed.
+  const [panChanged, setPanChanged] = useState(false);
   // The client search shows PAN and CAN under each name (flag clientPickerIds);
   // the PAN only where the firm's licence shows PAN at all.
   const [pickerIds, setPickerIds] = useState<{ on: boolean; pan: boolean }>({ on: false, pan: false });
@@ -276,6 +283,8 @@ export function BusinessEntryForm({
   /** Another client has other banks: the rows forget the one picked. */
   function changeClient(id: string, name: string) {
     if (id !== investorId) setClientBank("");
+    // A PAN typed for one person is not carried to another.
+    if (id !== investorId) { setTypedPan(null); setPanChanged(true); }
     if (id !== investorId) setLinesBy((m) => Object.fromEntries(Object.entries(m).map(([pt, ls]) => [pt, ls.map((l) => ({ ...l, preferredBank: "" }))])));
     setInvestorId(id);
     setClientName(name);
@@ -330,6 +339,7 @@ export function BusinessEntryForm({
 
   async function save() {
     if (!clientName.trim()) { toast.error("Pick or enter a client", "Missing client"); return; }
+    if (panOn && panChanged && panProblem(typedPan)) { toast.error(PAN_PROBLEM, "PAN Card"); return; }
     const parts = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter(lineReady) }));
     const empty = parts.find((p) => p.cleaned.length === 0);
     if (empty) {
@@ -364,6 +374,7 @@ export function BusinessEntryForm({
         productType: first.pt, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
         ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
         ...(entryBankOn ? { clientBank: clientBank || null } : {}),
+        ...(panOn && panChanged ? { pan: typedPan || null } : {}),
         amcName: headerAmc(first.cleaned),
         // One product: the first row's folio stands for the entry. Several products: each row carries its own.
         folioNo: multi ? null : first.cleaned.find((l) => l.folioNo.trim())?.folioNo.trim() || null,
@@ -400,7 +411,7 @@ export function BusinessEntryForm({
           <Label>Client</Label>
           <ClientField ids={pickerIds} value={clientName} onPick={(c) => changeClient(c.id, c.name)} onText={(v) => changeClient("", v)} />
         </div>
-        {panOn && <ClientPanField investorId={investorId} />}
+        {panOn && <ClientPanField investorId={investorId} typed={typedPan} onType={(v) => { setTypedPan(v); setPanChanged(true); }} />}
         <div>
           <Label>Product type</Label>
           {isEdit ? (
@@ -790,8 +801,8 @@ function Label({ children, sm }: { children: React.ReactNode; sm?: boolean }) {
   return <span className={`block font-medium text-muted-foreground ${sm ? "text-2xs mb-0.5" : "text-xs mb-1"}`}>{children}</span>;
 }
 
-/** The picked client's PAN, filled from their profile. Read only: it is changed on the client's record. */
-function ClientPanField({ investorId }: { investorId: string }) {
+/** The PAN box: the picked client's PAN from their profile, and open to typing. The profile is not changed. */
+function ClientPanField({ investorId, typed, onType }: { investorId: string; typed: string | null; onType: (v: string) => void }) {
   const [loaded, setLoaded] = useState<{ id: string; pan: string | null; failed: boolean } | null>(null);
   useEffect(() => {
     if (!investorId) return;
@@ -807,16 +818,27 @@ function ClientPanField({ investorId }: { investorId: string }) {
   }, [investorId]);
   // Another client's PAN is never shown while the picked one is loading.
   const now = investorId && loaded?.id === investorId ? loaded : null;
+  const profile = now?.pan ?? "";
+  const value = typed ?? profile;
+  // Said once a whole PAN's worth is in the box, not at the first letter.
+  const wrong = !!typed && typed.length === 10 && !!panProblem(typed);
+  const note = wrong ? PAN_PROBLEM
+    : typed === "" && profile ? "Left empty, the client's PAN is used."
+    : typed && typed !== profile && investorId ? `Saved on this entry only. The client's profile ${profile ? `has ${profile}` : "is not changed"}.`
+    : "";
   return (
     <div>
       <Label>PAN Card</Label>
       <input
-        readOnly
-        value={now?.pan ?? ""}
+        value={value}
+        onChange={(e) => onType(e.target.value.replace(/\s+/g, "").toUpperCase().slice(0, 10))}
         aria-label="PAN Card"
-        placeholder={!investorId ? "Fills in when you pick a client" : !now ? "Loading…" : now.failed ? "Could not load the PAN" : "No PAN on the client's profile"}
-        className="w-full h-9 rounded-lg border border-border bg-secondary/40 px-3 text-sm tabular-nums focus:outline-none"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={!investorId ? "Type it, or pick a client" : !now ? "Loading…" : now.failed ? "Could not load it. Type it here" : "None on the profile. Type it here"}
+        className="w-full h-9 rounded-lg border border-border bg-card px-3 text-sm tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
       />
+      {note && <div className={`text-2xs mt-0.5 ${wrong ? "text-rose-600" : "text-muted-foreground"}`}>{note}</div>}
     </div>
   );
 }

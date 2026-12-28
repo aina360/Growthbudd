@@ -19,7 +19,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
 import { kindTotals } from "@/lib/business/line-totals";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
-import { entryPanShown, loadEntryClientPan } from "@/lib/business/entry-pan-server";
+import { entryPanFor, entryPanShown } from "@/lib/business/entry-pan-server";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +52,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
       const [inv] = await tx.select({ email: investors.email }).from(investors).where(eq(investors.id, entry.investorId)).limit(1);
       email = inv?.email ?? null;
     }
-    const pan = panShown && entry.investorId ? await loadEntryClientPan(tx, session, entry.investorId) : null;
+    const pan = panShown ? await entryPanFor(tx, session, entry) : null;
     return { entry, lines, rmName: rm?.name ?? null, email, pan, productLabels: await loadProductLabels(tx) };
   });
   if (!data) notFound();

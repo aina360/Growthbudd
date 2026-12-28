@@ -51,6 +51,35 @@ describe("business entry: the client's PAN (flag businessEntryPan, Akshar Invest
   });
 });
 
+describe("business entry: a typed PAN", () => {
+  it("forgives case and spaces, reads a blank as none, and refuses a typo", async () => {
+    const { entryPanInput } = await import("@/lib/business/entry-input");
+    expect(entryPanInput.parse(" abcde 1234f ")).toBe("ABCDE1234F");
+    expect(entryPanInput.parse("")).toBeNull();
+    expect(entryPanInput.parse(null)).toBeNull();
+    expect(entryPanInput.parse(undefined)).toBeUndefined();
+    expect(entryPanInput.safeParse("ABCDE12345").success).toBe(false);
+    expect(entryPanInput.safeParse("MINOR:ABCDE1234F").success).toBe(false);
+  });
+
+  it("is stored only where it differs from the client's own", async () => {
+    const { entryPanToStore } = await import("@/lib/business/entry-pan-server");
+    const tx = (pan: string | null) => ({ select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ pan }] }) }) }) }) as any;
+    expect(await entryPanToStore(tx("ABCDE1234F"), "t", "c", "ABCDE1234F")).toBeNull();
+    expect(await entryPanToStore(tx("ABCDE1234F"), "t", "c", "PQRST6789K")).toBe("PQRST6789K");
+    expect(await entryPanToStore(tx(null), "t", "c", "PQRST6789K")).toBe("PQRST6789K");
+    // A guardian's PAN is not the minor's own, so a typed one is kept.
+    expect(await entryPanToStore(tx("MINOR:ABCDE1234F:CHILD"), "t", "c", "ABCDE1234F")).toBe("ABCDE1234F");
+    expect(await entryPanToStore(tx(null), "t", null, "PQRST6789K")).toBe("PQRST6789K");
+    expect(await entryPanToStore(tx("ABCDE1234F"), "t", "c", null)).toBeNull();
+  });
+
+  it("has its column", () => {
+    const m = readFileSync(join(__dirname, "..", "drizzle", "migrations", "0423_business_entry_pan_typed.sql"), "utf8");
+    expect(m).toContain("ADD COLUMN IF NOT EXISTS pan text");
+  });
+});
+
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!TEST_DB)("ownPanSql reads a stored value as ownPan does", () => {

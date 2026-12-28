@@ -41,6 +41,8 @@ export const businessEntries = pgTable(
     /** Execution venue / distribution platform (Finowise MIS) — e.g. NJ, Motilal
      *  Oswal, Piper Serica, Anand Rathi, Phillip Capital, Advisorkhoj, AK Capital. */
     platform: text("platform"),
+    /** A PAN typed on the entry where it differs from the client's own (flag businessEntryPan; migration 0423). NULL = the client's. */
+    pan: text("pan"),
     /** A Physical entry's cheque (flag businessEntryPhysical; migration 0317). */
     chequeNo: text("cheque_no"),
     chequeDate: date("cheque_date"),
