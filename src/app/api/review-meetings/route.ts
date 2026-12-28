@@ -18,7 +18,7 @@ import { requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { mobileMeetingScope } from "@/lib/mobile/access";
-import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
+import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { MeetingCreateBody, createMeeting } from "@/lib/review-meetings/create";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 
@@ -46,6 +46,12 @@ export async function GET(req: NextRequest) {
     // popup to load only this lead's meetings.
     const leadIdRaw = g("leadId");
     const leadId = /^[0-9a-f-]{36}$/i.test(leadIdRaw) ? leadIdRaw : null;
+    // The meetings held with one client or lead, attending included — the New
+    // task form's "Related meeting". `held` leaves out the ones still to come.
+    const uuidParam = (k: string) => (/^[0-9a-f-]{36}$/i.test(g(k)) ? g(k) : null);
+    const withClient = uuidParam("withClient");
+    const withLead = uuidParam("withLead");
+    const heldOnly = g("held") === "1";
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
     const mFrom = g("meeting_from") || g("meeting");
     const mTo = g("meeting_to") || g("meeting_end");
@@ -60,6 +66,9 @@ export async function GET(req: NextRequest) {
         // lead the viewer may see (lib/review-meetings/scope.ts).
         filters.push(await meetingScopeSql(tx, session, "m"));
         if (leadId) filters.push(sql`m.lead_id = ${leadId}::uuid`);
+        if (withClient) filters.push(sql`(m.investor_id = ${withClient}::uuid OR ${attendeeIs("client", withClient)})`);
+        if (withLead) filters.push(sql`(m.lead_id = ${withLead}::uuid OR ${attendeeIs("lead", withLead)})`);
+        if (heldOnly) filters.push(sql`(m.status = 'completed' OR (m.meeting_date <= now() AND m.status NOT IN ('cancelled','no_show')))`);
         if (q) filters.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
         if (categoryFilter.length) filters.push(sql`m.category IN (${sql.join(categoryFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (statusFilter.length) filters.push(sql`m.status IN (${sql.join(statusFilter.map((v) => sql`${v}`), sql`, `)})`);

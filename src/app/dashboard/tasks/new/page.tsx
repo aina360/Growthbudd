@@ -65,6 +65,7 @@ import { reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { MAX_COLLABORATORS } from "@/lib/tasks/collaborators";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
+import { formatDate, humanise } from "@/lib/format";
 
 type TaskTemplate = {
   id: string;
@@ -117,6 +118,11 @@ export default function NewTaskPage() {
   const [forKind, setForKind] = useState<"client" | "lead">("client");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A picked meeting belongs to one client or lead: changing who drops it.
+  const forId = forKind === "client" ? form.relatedInvestorId : form.relatedLeadId;
+  useEffect(() => {
+    setForm((s) => (s.relatedMeetingId ? { ...s, relatedMeetingId: "", relatedMeetingLabel: "" } : s));
+  }, [forId]);
 
   // ── Financial / non-financial / insurance requests ──
   // The category picks the list; each row of the table is one request, and the
@@ -958,6 +964,8 @@ export default function NewTaskPage() {
             <div className="space-y-3">
               <div className="text-xs font-medium">Also link to</div>
               <MeetingPicker
+                forKind={forKind}
+                forId={forId}
                 pickedId={form.relatedMeetingId}
                 pickedLabel={form.relatedMeetingLabel}
                 onPick={(id, label) =>
@@ -1182,31 +1190,70 @@ function RelatedSearch({
   );
 }
 
-/* ─────────────── Meeting picker (loads recent meetings) ─────────────── */
+/* ─────────────── Meeting picker (the chosen client's or lead's) ─────────────── */
+
+type PickableMeeting = {
+  id: string;
+  meeting_date: string;
+  status: string;
+  category: string | null;
+  subject: string | null;
+  investor_id: string | null;
+  lead_id: string | null;
+  investor_name: string | null;
+};
 
 function MeetingPicker({
+  forKind,
+  forId,
   pickedId,
   pickedLabel,
   onPick,
   onClear,
 }: {
+  forKind: "client" | "lead";
+  /** The client or lead chosen at the top; blank until one is. */
+  forId: string;
   pickedId: string;
   pickedLabel: string;
   onPick: (id: string, label: string) => void;
   onClear: () => void;
 }) {
-  const [meetings, setMeetings] = useState<any[]>([]);
+  // null while loading. Newest first, as the list API returns them.
+  const [meetings, setMeetings] = useState<PickableMeeting[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!forId) return;
+    let gone = false;
+    setMeetings(null);
+    setFailed(false);
     (async () => {
       try {
-        const r = await fetch("/api/review-meetings");
+        const r = await fetch(`/api/review-meetings?${forKind === "client" ? "withClient" : "withLead"}=${forId}&held=1`);
+        if (!r.ok) throw new Error();
         const j = await r.json();
-        setMeetings(j.meetings ?? []);
+        if (!gone) setMeetings(j.meetings ?? []);
       } catch {
-        setMeetings([]);
+        if (!gone) setFailed(true);
       }
     })();
-  }, []);
+    return () => {
+      gone = true;
+    };
+  }, [forKind, forId]);
+
+  /** "12 Dec 2026 · Portfolio review", saying when it is not marked completed, or is someone else's. */
+  function labelOf(m: PickableMeeting): string {
+    const theirs = (forKind === "client" ? m.investor_id : m.lead_id) === forId;
+    return [
+      formatDate(m.meeting_date),
+      m.subject || humanise(m.category ?? "meeting"),
+      m.status === "completed" ? null : humanise(m.status),
+      theirs || !m.investor_name ? null : `with ${m.investor_name}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
 
   if (pickedId) {
     return (
@@ -1225,44 +1272,42 @@ function MeetingPicker({
     );
   }
 
+  const note = !forId
+    ? `Choose the ${forKind} above to see their meetings.`
+    : failed
+      ? "The meetings could not be loaded."
+      : meetings === null
+        ? "Loading meetings…"
+        : meetings.length === 0
+          ? `No meetings held with this ${forKind} yet.`
+          : null;
+  if (note || !meetings) {
+    return (
+      <div>
+        <div className="text-xs font-medium mb-1">Related meeting</div>
+        <p role="status" className="text-xs text-muted-foreground">{note}</p>
+      </div>
+    );
+  }
+
   return (
     <label className="block">
       <div className="text-xs font-medium mb-1">Related meeting</div>
       <SelectField
         value=""
-        placeholder="Pick a recent meeting (optional)"
+        placeholder="Pick a meeting (optional)"
         onChange={(e) => {
-          const id = e.target.value;
-          if (!id) return;
-          const m = meetings.find((x) => x.id === id);
-          if (!m) return;
-          const date = new Date(m.meeting_date).toLocaleString("en-IN", {
-            day: "numeric",
-            month: "short",
-          });
-          onPick(
-            id,
-            `${date} · ${m.investor_name ?? "—"} · ${String(m.category ?? "review").replace(
-              /_/g,
-              " "
-            )}`
-          );
+          const m = meetings.find((x) => x.id === e.target.value);
+          if (m) onPick(m.id, labelOf(m));
         }}
         className="w-full"
       >
-        <option value="">Pick a recent meeting (optional)</option>
-        {meetings.slice(0, 50).map((m) => {
-          const date = new Date(m.meeting_date).toLocaleString("en-IN", {
-            day: "numeric",
-            month: "short",
-          });
-          return (
-            <option key={m.id} value={m.id}>
-              {date} — {m.investor_name ?? "—"}
-              {m.category ? ` · ${String(m.category).replace(/_/g, " ")}` : ""}
-            </option>
-          );
-        })}
+        <option value="">Pick a meeting (optional)</option>
+        {meetings.map((m) => (
+          <option key={m.id} value={m.id}>
+            {labelOf(m)}
+          </option>
+        ))}
       </SelectField>
     </label>
   );
