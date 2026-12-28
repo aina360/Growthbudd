@@ -1362,6 +1362,8 @@ One rule, in India time: `lib/tasks/due.ts` (pure) and its SQL twins `lib/tasks/
 - **Reminders from a date with no time count from 10:00 am** (`WORKING_HOUR`, `reminderInstant()`): on the due date 10:00,
   1 day before 10:00 the day before, 1 h / 3 h before 9:00 / 7:00. A due with its own time counts from that time. Migration
   0295 moved the reminders still waiting.
+- **"Custom date & time…"** (2026-12-26) is a moment someone picks, on the New task form and the task page: India time, needs
+  no due date, and is refused when blank or already gone (`customReminder()`).
 - **Alerts about lateness wait for the working day**: the overdue alert goes from 10:00 the morning after
   (`TASK_OVERDUE_ALERT_BEFORE`), and the escalation ladder runs only from 10:00 (`workingDayStarted()`), counting its hours
   from the end of the due date (`dueEndSql`).

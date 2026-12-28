@@ -61,7 +61,7 @@ import {
   titleForLines,
   totalOfLines,
 } from "@/lib/tasks/request-lines";
-import { reminderInstant } from "@/lib/tasks/due";
+import { customReminder, reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { MAX_COLLABORATORS } from "@/lib/tasks/collaborators";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
@@ -103,7 +103,8 @@ export default function NewTaskPage() {
     collaboratorIds: [] as string[],
     remarks: "",
     requiresApproval: false,
-    reminder: "none", // none | at_due | 1h | 3h | 1d | 2d | 1w  (relative to due)
+    reminder: "none", // none | at_due | 1h | 3h | 1d | 2d | 1w (relative to due) | custom
+    reminderAt: "", // date and time, India — when reminder === "custom"
     recurrence: "", // "" = one-off
     recurrenceUntil: "",
     relatedInvestorId: "",
@@ -448,6 +449,11 @@ export default function NewTaskPage() {
       setErr(table.error);
       return;
     }
+    const picked = form.reminder === "custom" ? customReminder(form.reminderAt) : null;
+    if (picked && "error" in picked) {
+      setErr(picked.error);
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -466,9 +472,11 @@ export default function NewTaskPage() {
         remarks: form.remarks || undefined,
         requiresApproval: form.requiresApproval || undefined,
       };
-      // Reminder — computed relative to the due date.
+      // Reminder — the time picked, or one worked out from the due date.
       const dueInstant = fromIstInput(form.dueDate);
-      if (form.reminder !== "none" && dueInstant) {
+      if (picked) {
+        payload.remindAt = picked.at;
+      } else if (form.reminder !== "none" && dueInstant) {
         const offsetMin: Record<string, number> = { at_due: 0, "1h": 60, "3h": 180, "1d": 1440, "2d": 2880, "1w": 10080 };
         payload.remindAt = reminderInstant(dueInstant, offsetMin[form.reminder] ?? 0).toISOString();
       }
@@ -881,25 +889,36 @@ export default function NewTaskPage() {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block">
-                <div className="text-xs font-medium mb-1 flex items-center gap-1">
-                  <Bell className="size-3.5 text-brand-cyan" /> Reminder
-                </div>
-                <SelectField
-                  value={form.reminder}
-                  onChange={(e) => set("reminder", e.target.value)}
-                  className="w-full"
-                  disabled={!form.dueDate}
-                >
-                  <option value="none">None</option>
-                  <option value="at_due">At the due time</option>
-                  <option value="1h">1 hour before</option>
-                  <option value="3h">3 hours before</option>
-                  <option value="1d">1 day before</option>
-                  <option value="2d">2 days before</option>
-                  <option value="1w">1 week before</option>
-                </SelectField>
-              </label>
+              <div className="min-w-0">
+                <label className="block">
+                  <div className="text-xs font-medium mb-1 flex items-center gap-1">
+                    <Bell className="size-3.5 text-brand-cyan" /> Reminder
+                  </div>
+                  <SelectField
+                    value={form.reminder}
+                    onChange={(e) => set("reminder", e.target.value)}
+                    className="w-full"
+                  >
+                    <option value="none">None</option>
+                    <option value="at_due" disabled={!form.dueDate}>At the due time</option>
+                    <option value="1h" disabled={!form.dueDate}>1 hour before</option>
+                    <option value="3h" disabled={!form.dueDate}>3 hours before</option>
+                    <option value="1d" disabled={!form.dueDate}>1 day before</option>
+                    <option value="2d" disabled={!form.dueDate}>2 days before</option>
+                    <option value="1w" disabled={!form.dueDate}>1 week before</option>
+                    <option value="custom">Custom date &amp; time…</option>
+                  </SelectField>
+                </label>
+                {form.reminder === "custom" && (
+                  <DateTimeField
+                    value={form.reminderAt}
+                    onChange={(e) => set("reminderAt", e.target.value)}
+                    min={istNowInput()}
+                    aria-label="Reminder"
+                    className="mt-2 w-full"
+                  />
+                )}
+              </div>
               <label className="flex items-start gap-2 sm:pt-6 cursor-pointer">
                 <input
                   type="checkbox"
