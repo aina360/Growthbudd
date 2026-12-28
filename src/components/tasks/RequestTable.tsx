@@ -89,10 +89,10 @@ export function RequestTable({
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
 
-  // The banks of each member a row asks one for; offered only when there is a choice.
+  // The banks of each member a row asks one for; offered when they have any, even just one.
   const banks = useBankChoices(bankChoice ? lines.filter((l) => requestAsksBank(l.requestKey)).map((l) => l.investorId || defaultMember) : []);
   const banksOf = (l: LineValues) => banks[l.investorId || defaultMember] ?? [];
-  const offersBank = (l: LineValues) => bankChoice && requestAsksBank(l.requestKey) && banksOf(l).length > 1;
+  const offersBank = (l: LineValues) => bankChoice && requestAsksBank(l.requestKey) && banksOf(l).length > 0;
 
   const platforms = usePlatforms(platform);
 

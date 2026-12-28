@@ -2850,9 +2850,10 @@ Akshar Invest. Firm switch `sipEntryDates` (group Business; on for ARN-110756 by
 ## Preferred bank on Additional purchase, Redemption and SIP — a per-firm switch (2026-12-22)
 
 Shah Financial Services. Firm switch `preferredBankChoice` (group Business; on for ARN-173086 by migration 0396, which also adds
-`business_entry_lines.preferred_bank`). A client with MORE THAN ONE bank on their profile (`investors.bank_accounts`) gets a "Preferred
-bank" box on the New task row (`meta.request.lines[].preferredBank`) and the Business Entry line of an Additional purchase, Redemption or
-SIP; a task's choice carries into the entry it books. Rules in `lib/investors/bank-choice.ts` (pure): what is stored is a label — bank,
+`business_entry_lines.preferred_bank`). An Additional purchase, Redemption or SIP gets a "Preferred bank" box on the New task row
+(`meta.request.lines[].preferredBank`) when the member has ANY bank on their profile, even one (2026-12-28; the single `bank_name` fields
+count when the list is empty), and on the Business Entry line only when they have MORE THAN ONE (`investors.bank_accounts`); a task's
+choice carries into the entry it books. Rules in `lib/investors/bank-choice.ts` (pure): what is stored is a label — bank,
 last four of the account, IFSC — never an account number. The list comes from `GET /api/investors/[id]/bank-accounts` (same access as the
 client; empty when the licence hides bank details). Optional; web only.
 **The registrar master import keeps every bank for such a firm** (`lib/rta/bank-merge.ts`; other firms' import still replaces the list with

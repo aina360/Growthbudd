@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FEATURE_FLAGS, sanitizeFeatureFlagOverride } from "@/config/feature-flags";
-import { PREFERRED_BANK_FLAG, bankChoices, bankLabel, requestAsksBank, txnAsksBank } from "@/lib/investors/bank-choice";
+import { PREFERRED_BANK_FLAG, bankChoices, bankLabel, profileBankChoices, requestAsksBank, txnAsksBank } from "@/lib/investors/bank-choice";
 import { LineInput } from "@/lib/business/entry-input";
 import { mergeBanks, sameAccount } from "@/lib/rta/bank-merge";
 import type { RtaBank, RtaFolioRecord } from "@/lib/rta/types";
@@ -33,6 +33,18 @@ describe("preferred bank", () => {
     const a = { bankName: "SBI", accountMasked: "XXXX1111" };
     expect(bankChoices([a, { bankName: "" }, a, { bankName: "HDFC" }])).toEqual(["SBI ••1111", "HDFC"]);
     expect(bankChoices(null)).toEqual([]);
+  });
+
+  it("falls back to the single bank fields when the record has no list", () => {
+    const one = { bankName: "SBI", accountMasked: "XXXX1111", ifsc: "SBIN0000001" };
+    expect(profileBankChoices({ accounts: [], ...one })).toEqual(["SBI ••1111 · SBIN0000001"]);
+    expect(profileBankChoices({ accounts: [{ bankName: "HDFC" }], ...one })).toEqual(["HDFC"]);
+    expect(profileBankChoices({ accounts: [] })).toEqual([]);
+    expect(profileBankChoices(undefined)).toEqual([]);
+  });
+
+  it("is offered on a task row when the member has even one bank", () => {
+    expect(read("src/components/tasks/RequestTable.tsx")).toContain("banksOf(l).length > 0");
   });
 
   it("is accepted on a business entry line", () => {
