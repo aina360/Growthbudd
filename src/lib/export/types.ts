@@ -44,6 +44,20 @@ export type ExportColumn = {
   flag?: string;
 };
 
+/** What a module adds to offer a PDF report besides Excel and CSV (lib/export/pdf.ts). */
+export type ExportPdf = {
+  /** The report's heading, e.g. "BUSINESS ENTRIES REPORT". */
+  title: string;
+  /** Counted once each in the heading: a row per line, an entry per id. */
+  record: { id: SQL; one: string; many: string };
+  /** A total of the amount column by this, when that column is picked. */
+  breakdown?: { label: string; by: SQL; amountKey: string };
+  /** Columns that read differently in the report than their spreadsheet value. */
+  sql?: Record<string, SQL>;
+  /** The period and filters the file was made under. */
+  describe: (params: URLSearchParams) => { period: string; filters: string[] };
+};
+
 export type ExportModule = {
   key: string;
   /** "Leads" — dialog title and audit wording. */
@@ -83,4 +97,5 @@ export type ExportModule = {
   masks?: (tx: Tx, session: SessionUser) => Promise<Record<string, SQL>>;
   orderBy?: SQL;
   columns: ExportColumn[];
+  pdf?: ExportPdf;
 };

@@ -20,6 +20,9 @@ import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { recordAudit } from "@/lib/audit";
+import { loadPdfBrand } from "@/lib/client-portal/pdf";
+import { breakdownOf, PDF_MAX_ROWS, renderExportPdf } from "./pdf";
+import { showDay } from "./helpers";
 import type { ExportColumn, ExportModule, PiiClass } from "./types";
 
 export const MAX_EXPORT_ROWS = 50_000;
@@ -99,7 +102,7 @@ export async function runExport(
   session: SessionUser,
   mod: ExportModule,
   fields: string[],
-  format: "xlsx" | "csv",
+  format: "xlsx" | "csv" | "pdf",
   params: URLSearchParams,
   clientMeta: Record<string, unknown> = {},
 ): Promise<ExportFile> {
@@ -111,9 +114,24 @@ export async function runExport(
   const picked = allowed.filter((c) => fields.includes(c.key));
   if (!picked.length) throw new ExportError("Choose at least one field to export.");
   if (fields.some((f) => !byKey.has(f))) throw new ExportError("One of the chosen fields can't be exported.", 403);
+  const pdf = format === "pdf" ? mod.pdf : undefined;
+  if (format === "pdf" && !pdf) throw new ExportError("This list can't be exported as PDF.");
+  // The report reads a few extra values beside the picked ones: the record's id and the total's type.
+  const selected: ExportColumn[] = pdf
+    ? [
+        ...picked.map((c) => (pdf.sql?.[c.key] ? { ...c, sql: pdf.sql[c.key] } : c)),
+        { key: "_record", label: "", sql: pdf.record.id },
+        ...(pdf.breakdown ? [{ key: "_by", label: "", sql: pdf.breakdown.by }] : []),
+      ]
+    : picked;
 
-  const rows = await withTenant(session.tenantId, async (tx) => {
-    const found = await selectExportRows(tx, session, mod, picked, params);
+  const { found: rows, brand } = await withTenant(session.tenantId, async (tx) => {
+    const found = await selectExportRows(tx, session, mod, selected, params);
+    if (pdf && found.length > PDF_MAX_ROWS) {
+      throw new ExportError(
+        `A PDF holds up to ${PDF_MAX_ROWS.toLocaleString("en-IN")} rows. Narrow the list with the filters, or export to Excel.`,
+      );
+    }
     if (found.length > MAX_EXPORT_ROWS) {
       throw new ExportError(
         `This list has more than ${MAX_EXPORT_ROWS.toLocaleString("en-IN")} rows — too many for one file. Narrow it with the filters and export in parts.`,
@@ -130,8 +148,39 @@ export async function runExport(
       after: { module: mod.key, count: found.length, fields: picked.map((c) => c.key), filters: Object.fromEntries(params), format },
       ...clientMeta,
     } as any);
-    return found;
+    return { found, brand: pdf ? await loadPdfBrand(tx, session.tenantId) : null };
   }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
+
+  const stamp = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+  if (pdf) {
+    // Drawn after the transaction: the logo is fetched over the network.
+    const values = rows.map((row) => picked.map((c, i) => cell(row[`c${i}`], c.kind)));
+    const count = new Set(rows.map((row) => row[`c${picked.length}`])).size;
+    const amountAt = pdf.breakdown ? picked.findIndex((c) => c.key === pdf.breakdown!.amountKey) : -1;
+    const { period, filters } = pdf.describe(params);
+    const n = (v: number, one: string, many: string) => `${v.toLocaleString("en-IN")} ${v === 1 ? one : many}`;
+    const time = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+    const body = await renderExportPdf({
+      title: pdf.title,
+      firm: {
+        name: brand?.displayName || brand?.legalName || "", arn: brand?.arn ?? null, logoUrl: brand?.logoUrl ?? null,
+        primaryColor: brand?.primaryColor ?? null, secondaryColor: brand?.secondaryColor ?? null,
+      },
+      subtitles: [
+        period,
+        count === rows.length ? n(count, pdf.record.one, pdf.record.many) : `${n(count, pdf.record.one, pdf.record.many)}, ${n(rows.length, "line", "lines")}`,
+        `Generated ${showDay(stamp)}, ${time}${session.name ? ` by ${session.name}` : ""}`,
+      ],
+      filters,
+      columns: picked.map((c) => ({ label: c.label, kind: c.kind })),
+      rows: values,
+      breakdown: amountAt >= 0
+        ? { label: pdf.breakdown!.label, rows: breakdownOf(rows.map((row, r) => ({ label: row[`c${picked.length + 1}`], amount: values[r][amountAt] }))) }
+        : null,
+    });
+    return { body, fileName: `${mod.fileName}-${stamp}.pdf`, contentType: "application/pdf", rows: rows.length };
+  }
 
   const data = rows.map((row) => Object.fromEntries(picked.map((c, i) => [c.label, cell(row[`c${i}`], c.kind)])));
   const sheet = XLSX.utils.json_to_sheet(data, { header: picked.map((c) => c.label) });
@@ -139,7 +188,6 @@ export async function runExport(
   sheet["!cols"] = picked.map((c) => ({
     wch: Math.min(48, Math.max(c.label.length, ...data.slice(0, 200).map((r) => String(r[c.label] ?? "").length)) + 2),
   }));
-  const stamp = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
   if (format === "csv") {
     // BOM so Excel opens ₹ and names in UTF-8.

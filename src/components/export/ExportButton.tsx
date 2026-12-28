@@ -71,7 +71,8 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
   const [cols, setCols] = useState<Col[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [format, setFormat] = useState<"xlsx" | "csv">("xlsx");
+  const [format, setFormat] = useState<"xlsx" | "csv" | "pdf">("xlsx");
+  const [hasPdf, setHasPdf] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -86,6 +87,7 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
         if (!live) return;
         const list: Col[] = j.columns ?? [];
         setTitle(j.label ?? "");
+        setHasPdf(j.pdf === true);
         setCols(list);
         const saved = readSaved(module);
         const keys = new Set(list.map((c) => c.key));
@@ -202,7 +204,13 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
                 <div className="dash-seg" role="group" aria-label="File format">
                   <button type="button" aria-pressed={format === "xlsx"} onClick={() => setFormat("xlsx")}>Excel (.xlsx)</button>
                   <button type="button" aria-pressed={format === "csv"} onClick={() => setFormat("csv")}>CSV</button>
+                  {hasPdf && <button type="button" aria-pressed={format === "pdf"} onClick={() => setFormat("pdf")}>Print PDF</button>}
                 </div>
+                {format === "pdf" && (
+                  <span className="w-full text-xs text-muted-foreground">
+                    A4 landscape report. With many fields, each record prints as a block instead of a table row.
+                  </span>
+                )}
               </div>
             </>
           )}

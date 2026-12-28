@@ -1,7 +1,8 @@
 import { handleApiError } from "@/lib/api/error-handler";
 /**
  * GET  /api/export/[module] — the fields this person may export from the module.
- * POST /api/export/[module] — { fields, format: "xlsx" | "csv", params } → the file.
+ * POST /api/export/[module] — { fields, format: "xlsx" | "csv" | "pdf", params } → the file.
+ *   "pdf" only for a module that declares a report (GET answers `pdf: true`).
  *   `params` is the list page's query string, so the file has the list's filters.
  *
  * Permission: "Export data" (clients: "Bulk export clients") plus the module's
@@ -30,6 +31,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     const cols = await exportableColumns(session, mod);
     return NextResponse.json({
       label: mod.label,
+      pdf: !!mod.pdf,
       columns: cols.map((c) => ({ key: c.key, label: c.label, group: c.group ?? "Fields", default: !!c.default })),
     });
   } catch (err) {
@@ -39,7 +41,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
 const Body = z.object({
   fields: z.array(z.string().max(80)).min(1).max(200),
-  format: z.enum(["xlsx", "csv"]).default("xlsx"),
+  format: z.enum(["xlsx", "csv", "pdf"]).default("xlsx"),
   // Wide enough for an Advanced filter (?af= is percent-encoded JSON).
   params: z.string().max(20000).default(""),
 });

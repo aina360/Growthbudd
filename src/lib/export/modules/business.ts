@@ -25,7 +25,8 @@ import { buildTransactionConditions, transactionClientCondition } from "@/lib/tr
 import { dateRangeCond } from "@/lib/filters/date-range";
 import { RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
-import { d, dIst, dt, inFilter, userName } from "../helpers";
+import { TXN_TYPE_LABEL } from "@/lib/investors/business-entry-types";
+import { d, dIst, dt, inFilter, showDay, userName } from "../helpers";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import type { ExportModule } from "../types";
@@ -261,6 +262,29 @@ const BE_PRODUCT: Record<string, string> = {
   mutual_fund: "Mutual Fund", direct_equity: "Direct Equity", pms: "PMS", aif: "AIF", sif: "SIF", bond: "Bond", ncd: "NCD", p2p: "P2P", las: "LAS", other: "Other",
 };
 
+/** A line's type as the entry page reads it: the firm's own label, else the standard word. */
+const BE_LINE_TYPE = sql`COALESCE(NULLIF(bl.type_label, ''), ${labelOf(raw("bl.txn_type"), TXN_TYPE_LABEL)})`;
+
+/** The period and filters a Business Entries report was made under. */
+export function describeBusinessEntries(params: URLSearchParams): { period: string; filters: string[] } {
+  const p = sp(params);
+  const day = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? showDay(v) : null);
+  const from = day(p.from || p.bd_from);
+  const to = day(p.to || p.bd_to);
+  const words = (v: string | undefined) =>
+    csv(v ?? null).filter((x) => x !== "all").map((x) => BE_PRODUCT[x] ?? x.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())).join(", ");
+  const filters = [
+    p.q?.trim() ? `Search "${p.q.trim()}"` : "",
+    words(p.status) && `Status: ${words(p.status)}`,
+    words(p.productType) && `Product: ${words(p.productType)}`,
+    p.rm ? "Selected RM" : "",
+    words(p.rta) && `RTA outcome: ${words(p.rta)}`,
+    p.af ? "Advanced filter" : "",
+  ].filter(Boolean) as string[];
+  const period = from && to ? `Business date ${from} to ${to}` : from ? `Business date from ${from}` : to ? `Business date up to ${to}` : "All business dates";
+  return { period, filters };
+}
+
 export const businessEntriesExport: ExportModule = {
   key: "business-entries",
   label: "Business Entries",
@@ -302,6 +326,13 @@ export const businessEntriesExport: ExportModule = {
   // A typed name has no client, so its typed PAN shows with the row.
   masks: async (tx, session) => ({ client: sql`(be.investor_id IS NULL OR ${await visibleClientExists(tx, session, sql`be.investor_id`)})` }),
   orderBy: sql`be.business_date DESC, be.created_at DESC, bl.sort_order NULLS LAST`,
+  pdf: {
+    title: "BUSINESS ENTRIES REPORT",
+    record: { id: raw("be.id"), one: "entry", many: "entries" },
+    breakdown: { label: "Transaction type", by: BE_LINE_TYPE, amountKey: "amount" },
+    sql: { txn_type: BE_LINE_TYPE },
+    describe: describeBusinessEntries,
+  },
   columns: [
     { key: "date", label: "Business date", group: "Entry", sql: d(raw("be.business_date")), kind: "date", default: true },
     { key: "client", label: "Client", group: "Entry", sql: sql`COALESCE((SELECT i_.name FROM investors i_ WHERE i_.id = be.investor_id), be.client_name)`, default: true },

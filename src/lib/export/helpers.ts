@@ -6,6 +6,14 @@
 
 import { sql, type SQL } from "drizzle-orm";
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-28" as "28 Dec 2026"; anything else unchanged. */
+export function showDay(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m && MONTHS[Number(m[2]) - 1] ? `${m[3]} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : iso;
+}
+
 /** A DATE column as yyyy-mm-dd text (Excel reads it as a date). */
 export const d = (expr: SQL) => sql`to_char(${expr}, 'YYYY-MM-DD')`;
 
