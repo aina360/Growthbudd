@@ -958,6 +958,23 @@ client page's NSE section (`ClientNsePanel`) and `/dashboard/nse-orders`
   payment) and `NseOrderDialog` are shared by the client page and
   `/dashboard/nse-orders`. A dialog that sends something to NSE stays busy until
   it closes; clearing `saving` before the reload lets a second click send twice.
+- **The look** (2026-12-28; `nse-ui.tsx` + the "NSE orders" block at the end of
+  globals.css), shared by the CRM and the client login:
+  - One order is one `.nse-row` inside an `.nse-list`. The shape follows the
+    LIST's width (container query), not the screen: a phone card, the client
+    page's stepper with labels, or one line per order. `JourneyBar` and
+    `.nse-quick` need an `.nse-list` ancestor.
+  - `KindIcon` is an order kind's one icon and colour; `SchemeName` sets the
+    plan and option quieter than the fund (`lib/nse/scheme-name.ts`).
+  - Kinds are `.nse-quick` tiles, a choice with consequences (pay by, how a
+    mandate is approved, which holding) is `.nse-choice` cards, rupees are
+    typed in `MoneyInput` (the size in words, one-tap amounts), and a review
+    or payment opens on `.nse-total`. Dialogs start on the chosen option
+    (`focusChosen`).
+  - NSE Orders' tiles say who has to act and for how much (`?who=`), counted
+    from the same `orderJourney` as the rows under them.
+  - The client card keeps its `#nse` element while loading, or a link to it
+    opens the Overview tab instead of Portfolio.
 - **The client's NSE UCC is `investors.nse_ucc_code`**, linked by finding it
   on NSE's client master by PAN (the PAN must match). `nse_can_code` is the MFU
   CAN — a different thing.

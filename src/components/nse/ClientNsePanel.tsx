@@ -2,10 +2,11 @@
 
 /**
  * "NSE MF Invest" on the client page. Reads top to bottom as the work goes:
- * is the client on NSE and allowed to transact → their mandates → their
- * orders, the ones needing someone first. One main button (New order, or
- * Register on NSE before that); everything else is under More. Hidden while
- * the firm has not switched NSE orders on and the client has nothing on NSE.
+ * place an order (one button per kind, straight to its form) → is the client
+ * allowed to transact → their mandates → their orders, the ones needing
+ * someone first. Everything else is under More. Hidden while the firm has not
+ * switched NSE orders on and the client has nothing on NSE; the #nse anchor is
+ * always there, so a link to it opens this tab before the data has arrived.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,11 +22,12 @@ import { UccRegisterDialog } from "./UccRegisterDialog";
 import { FormsDialog, SipChangeDialog, type SipChangeMode } from "./NseOrderExtras";
 import { MandateDialog, PayDialog, UccDialog } from "./NseDialogs";
 import { NseOrderDialog } from "./NseOrderDialog";
-import { MandateRowItem, OrderRowItem, type OrderHandlers } from "./NseRows";
-import { ActionMenu, KIND_LABEL, ShareDialog, isPlan, post, useOrderActions, type MenuAction, type ShareTarget } from "./nse-ui";
-import type { Mandate, Order, PanelData } from "./nse-types";
+import { MandateTile, OrderRowItem, type OrderHandlers } from "./NseRows";
+import { ActionMenu, KIND_LABEL, KindIcon, ShareDialog, isPlan, post, useOrderActions, type MenuAction, type ShareTarget } from "./nse-ui";
+import type { Mandate, Order, OrderKind, PanelData } from "./nse-types";
 
 const FEW = 6;
+const KINDS: OrderKind[] = ["purchase", "xsip", "redemption", "switch", "stp", "swp"];
 const DAY = 86_400_000;
 
 function ReadyMark({ state }: { state: ReadyItem["state"] }) {
@@ -40,6 +42,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   const [data, setData] = useState<PanelData | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [startKind, setStartKind] = useState<OrderKind>("purchase");
   const [open, setOpen] = useState<"order" | "mandate" | "ucc" | "register" | "forms" | null>(null);
   const [paying, setPaying] = useState<{ orders: Order[]; fresh: boolean } | null>(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
@@ -57,6 +60,12 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Opened from a link to this section: it was empty when the page scrolled to it.
+  const ready = !!data;
+  useEffect(() => {
+    if (ready && window.location.hash === "#nse") document.getElementById("nse")?.scrollIntoView({ block: "start" });
+  }, [ready]);
 
   const ask = useCallback(
     async (action: string) => {
@@ -92,7 +101,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
 
   if (failed && !data)
     return (
-      <section id="nse" className="card-surface scroll-mt-24 p-5">
+      <section id="nse" className="card-surface scroll-mt-32 p-5">
         <h2 className="section-title">NSE MF Invest</h2>
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
           <span>This section could not be loaded.</span>
@@ -102,8 +111,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
         </div>
       </section>
     );
-  if (!data) return null;
-  if (!data.enabled && !data.orders.length && !data.mandates.length) return null;
+  if (!data || (!data.enabled && !data.orders.length && !data.mandates.length)) return <div id="nse" className="scroll-mt-32" />;
 
   const act = data.canAct && data.enabled;
   const journeys = new Map(data.orders.map((o) => [o.id, orderJourney(o)]));
@@ -173,8 +181,8 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
   const seg: Array<["open" | "plans" | "all", string, number]> = [["open", "In progress", openOrders.length], ["plans", "Running plans", plans.length], ["all", "All", data.orders.length]];
 
   return (
-    <section id="nse" className="card-surface scroll-mt-24 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+    <section id="nse" className="nse-list card-surface scroll-mt-32 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="section-title flex items-center gap-2">
             <ArrowRightLeft className="size-4 text-muted-foreground" aria-hidden /> NSE MF Invest
@@ -192,13 +200,30 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             <Button size="sm" variant="ghost" loading={busy === "refresh"} onClick={() => void refresh()} icon={<RefreshCw className="size-4" aria-hidden />}>
               Check status
             </Button>
-            <Button size="sm" variant="primary" onClick={() => setOpen("order")} icon={<Plus className="size-4" aria-hidden />}>
-              New order
-            </Button>
             <ActionMenu label="More NSE actions" items={menu} />
           </div>
         )}
       </div>
+
+      {act && data.ucc ? (
+        <div className="nse-quick p-4 sm:px-5" role="group" aria-label="New order on NSE">
+          {KINDS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                setStartKind(k);
+                setOpen("order");
+              }}
+            >
+              <KindIcon kind={k} />
+              {KIND_LABEL[k]}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="h-4" />
+      )}
 
       {!data.ucc && (
         <div className="flex flex-wrap items-center gap-3 border-t px-4 py-4 sm:px-5 text-sm">
@@ -217,9 +242,14 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
       )}
 
       {data.ucc && checks && !allGood && (
-        <div className="border-t px-4 py-4 sm:px-5 text-sm">
+        <div className={`border-t px-4 py-4 sm:px-5 text-sm ${pendingChecks.length ? "bg-warning/5" : ""}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium">{pendingChecks.length ? "Before NSE accepts orders" : "Account on NSE"}</h3>
+            <h3 className="font-medium">
+              {pendingChecks.length ? "Before NSE accepts orders" : "Account on NSE"}{" "}
+              <span className="font-normal tabular-nums text-muted-foreground">
+                {checks.filter((c) => c.state === "done").length} of {checks.length} done
+              </span>
+            </h3>
             {act && (
               <Button size="sm" variant="ghost" loading={busy === "check_client"} onClick={() => void checkClient()}>
                 Checked {formatRelative(data.readiness!.checkedAt)} · Check again
@@ -263,9 +293,9 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
             )}
           </div>
           {mandatesShown.length ? (
-            <ul className="divide-y pb-1">
+            <ul className="grid gap-3 px-4 pb-4 pt-3 sm:grid-cols-2 sm:px-5">
               {mandatesShown.map((m) => (
-                <MandateRowItem key={m.id} m={m} act={act} onShare={shareMandate} onUpload={() => setOpen("forms")} />
+                <MandateTile key={m.id} m={m} act={act} onShare={shareMandate} onUpload={() => setOpen("forms")} />
               ))}
             </ul>
           ) : (
@@ -306,7 +336,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
           {data.orders.length === 0 ? (
             <p className="px-4 pb-4 sm:px-5 pt-1 text-sm text-muted-foreground">No orders yet.</p>
           ) : (
-            <ul className="divide-y pb-1">
+            <ul className="mt-2 divide-y">
               {shown.map((o) => (
                 <OrderRowItem key={o.id} o={o} act={act} busy={actions.busy === o.id} basketSize={o.basketRef ? basket.get(o.basketRef) : undefined} on={on} />
               ))}
@@ -336,6 +366,7 @@ export function ClientNsePanel({ investorId }: { investorId: string }) {
       {open === "order" && (
         <NseOrderDialog
           investorId={investorId}
+          startKind={startKind}
           mandates={usable}
           holdings={data.holdings ?? []}
           physical={data.physical}

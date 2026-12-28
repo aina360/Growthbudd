@@ -1,7 +1,8 @@
 /**
  * NSE Orders — the firm's work list for everything it has on NSE MF Invest,
- * for the clients the viewer can see. "In progress" is grouped by who has to
- * act; the other tabs are running plans (those behind on instalments first),
+ * for the clients the viewer can see. The tiles say who has to act on what is
+ * open (and for how much) and open that group; "In progress" is grouped the
+ * same way; the other tabs are running plans (those behind on instalments first),
  * rejections, mandates and the full history. The rows, their buttons and the
  * reading of an order are the client page's own (components/nse/NseRows).
  */
@@ -18,11 +19,13 @@ import { investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { getNseState } from "@/lib/kyc/credentials";
 import { mayEditClient, mayTransactOnNse } from "@/lib/nse/access";
 import { MANDATE_COLUMNS, ORDER_COLUMNS } from "@/lib/nse/order-columns";
+import { orderJourney } from "@/lib/nse/journey";
+import { monthlySipAmount } from "@/lib/metrics/sip-frequency";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Pager } from "@/components/common/Pager";
 import { buttonClass } from "@/components/ui/button-class";
-import { NseOrdersBoard, type BoardMandate, type BoardOrder } from "@/components/nse/NseOrdersBoard";
+import { NseOrdersBoard, type BoardMandate, type BoardOrder, type NseSummary, type Who } from "@/components/nse/NseOrdersBoard";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +35,10 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 const VIEWS = ["waiting", "sips", "problems", "mandates", "all"] as const;
 type View = (typeof VIEWS)[number];
 const KINDS = ["purchase", "xsip", "redemption", "switch", "stp", "swp"];
+const WHO: Who[] = ["firm", "client", "nse"];
 const PAGE = 50;
+/** NSE's frequency words → the SIP book's (lib/metrics/sip-frequency). */
+const PER: Record<string, string> = { MONTHLY: "monthly", WEEKLY: "weekly", FORTNIGHTLY: "fortnightly", QUARTERLY: "quarterly", "SEMI-ANNUAL": "half_yearly", ANNUAL: "yearly" };
 /** "In progress" is read whole, so its groups are complete. */
 const OPEN_LIMIT = 300;
 
@@ -53,6 +59,7 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
   const view: View = (VIEWS as readonly string[]).includes(one(sp.view)) ? (one(sp.view) as View) : "waiting";
   const q = one(sp.q).trim().slice(0, 80);
   const kind = KINDS.includes(one(sp.kind)) ? one(sp.kind) : "";
+  const who = view === "waiting" && WHO.includes(one(sp.who) as Who) ? (one(sp.who) as Who) : null;
   const page = Math.max(1, Math.floor(Number(one(sp.page))) || 1);
   const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 
@@ -84,6 +91,44 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
     const [m] = await tx.select({ n: count() }).from(nseMandates).innerJoin(i, joinM).where(and(ofMandate, searchMandate));
     const counts = { waiting: c?.waiting ?? 0, sips: c?.sips ?? 0, problems: c?.problems ?? 0, all: c?.all ?? 0, mandates: Number(m?.n ?? 0) };
 
+    // The tiles: who each open order waits for is read from the order (orderJourney), not stored.
+    const open = await tx
+      .select({
+        kind: nseOrders.kind,
+        status: nseOrders.status,
+        amount: nseOrders.amount,
+        exchangeRef: nseOrders.exchangeRef,
+        paymentStatus: nseOrders.paymentStatus,
+        paymentLink: nseOrders.paymentLink,
+        allottedUnits: nseOrders.allottedUnits,
+        payoutOn: nseOrders.payoutOn,
+        placedAt: nseOrders.placedAt,
+        createdAt: nseOrders.createdAt,
+        lifecycle: nseOrders.lifecycle,
+      })
+      .from(nseOrders)
+      .innerJoin(i, join)
+      .where(and(ofOrder, searchOrder, WHERE.waiting))
+      .orderBy(desc(nseOrders.createdAt))
+      .limit(OPEN_LIMIT);
+    const sips = await tx
+      .select({ frequency: nseOrders.frequency, n: count(), amount: sql<string>`COALESCE(SUM(${nseOrders.amount}), 0)` })
+      .from(nseOrders)
+      .innerJoin(i, join)
+      .where(and(ofOrder, searchOrder, eq(nseOrders.kind, "xsip"), eq(nseOrders.status, "accepted")))
+      .groupBy(nseOrders.frequency);
+    const summary: NseSummary = { firm: { n: 0, amount: 0, byUnits: 0 }, client: { n: 0, amount: 0, byUnits: 0 }, nse: { n: 0, amount: 0, byUnits: 0 }, sips: { n: 0, amount: 0, byUnits: 0 } };
+    for (const o of open) {
+      const g = summary[orderJourney(o).waitingOn ?? "nse"];
+      g.n += 1;
+      if (o.amount == null) g.byUnits += 1;
+      else g.amount += Number(o.amount);
+    }
+    for (const x of sips) {
+      summary.sips.n += Number(x.n);
+      summary.sips.amount += monthlySipAmount(x.amount, PER[x.frequency ?? "MONTHLY"]);
+    }
+
     const canTransact = state.connected && state.transactions && mayTransactOnNse(session);
     const act = (r: { rmId: string | null; branchId: string | null }) => canTransact && mayEditClient(session, r);
     const client = { clientId: i.id, clientName: i.name, rmId: i.rmId, branchId: i.branchId };
@@ -98,7 +143,7 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
         .orderBy(sql`(${nseMandates.status} IN ('pending', 'submitting', 'unknown')) DESC`, desc(nseMandates.createdAt))
         .limit(PAGE)
         .offset(offset);
-      return { state, counts, orders: [], mandates: rows.map(({ rmId, branchId, ...r }) => ({ ...r, canAct: act({ rmId, branchId }) })) };
+      return { state, counts, summary, orders: [], mandates: rows.map(({ rmId, branchId, ...r }) => ({ ...r, canAct: act({ rmId, branchId }) })) };
     }
     // Plans NSE has not reported a paid instalment on for the longest come first.
     const order = view === "sips" ? [sql`(${nseOrders.pausedFrom} IS NULL) DESC`, sql`COALESCE(${nseOrders.lastPaidDate}, ${nseOrders.startDate}) ASC NULLS LAST`] : [desc(nseOrders.createdAt)];
@@ -111,7 +156,7 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
       .orderBy(...order)
       .limit(view === "waiting" ? OPEN_LIMIT : PAGE)
       .offset(offset);
-    return { state, counts, orders: rows.map(({ rmId, branchId, ...r }) => ({ ...r, canAct: act({ rmId, branchId }) })), mandates: [] };
+    return { state, counts, summary, orders: rows.map(({ rmId, branchId, ...r }) => ({ ...r, canAct: act({ rmId, branchId }) })), mandates: [] };
   });
 
   const owner = session.roles.includes("owner");
@@ -132,15 +177,17 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
         }
       />
       {!anything ? (
-          <EmptyState
-            title={on ? "No NSE orders yet" : "NSE orders are not switched on"}
-            description={on ? "Open a client and use New order in their NSE section." : owner ? "Connect the firm's NSE account and switch on Orders." : "The firm owner connects NSE in Settings."}
-            primary={on ? { href: "/dashboard/investors", label: "Open clients" } : owner ? { href: "/dashboard/settings/integrations", label: "Set up NSE" } : undefined}
-          />
+        <EmptyState
+          title={on ? "No NSE orders yet" : "NSE orders are not switched on"}
+          description={on ? "Open a client and pick Buy or SIP in their NSE section." : owner ? "Connect the firm's NSE account and switch on Orders." : "The firm owner connects NSE in Settings."}
+          primary={on ? { href: "/dashboard/investors", label: "Open clients" } : owner ? { href: "/dashboard/settings/integrations", label: "Set up NSE" } : undefined}
+        />
       ) : (
         <>
           <NseOrdersBoard
             view={view}
+            who={who}
+            summary={data.summary}
             q={q}
             kind={kind}
             counts={data.counts}

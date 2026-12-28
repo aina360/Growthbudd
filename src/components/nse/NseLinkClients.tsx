@@ -52,15 +52,15 @@ const GROUPS: Array<[Group, string]> = [
   ["dismissed", "Dismissed"],
 ];
 
-function defaultFrom(): string {
-  return `${new Date().getFullYear() - 8}-01-01`;
-}
+const yearsAgo = (n: number) => `${Math.max(2010, new Date().getFullYear() - n)}-01-01`;
+/** NSE serves its list a week at a time: about a minute for each year read. */
+const minutesFrom = (iso: string) => Math.max(1, Math.round((Date.now() - Date.parse(iso)) / (365 * 86_400_000)));
 
 export function NseLinkClients() {
   const toast = useToast();
   const [data, setData] = useState<Data | null>(null);
   const [show, setShow] = useState<Group>("exact");
-  const [from, setFrom] = useState(defaultFrom());
+  const [from, setFrom] = useState(yearsAgo(8));
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -252,17 +252,30 @@ export function NseLinkClients() {
         <CardBody>
           <div className="space-y-3 text-sm">
             {!p.from ? (
-              <>
-              <div className="flex flex-wrap items-end gap-3">
-                <Field label="Read clients registered since">
-                  {(id) => <DateField id={id} aria-label="Start date" value={from} max={new Date().toISOString().slice(0, 10)} min="2010-01-01" onChange={(e) => setFrom(e.target.value)} size="sm" />}
-                </Field>
-                <Button variant="primary" icon={<Play className="size-3.5" aria-hidden />} onClick={start}>
-                  Read from NSE
-                </Button>
+              <div className="space-y-4">
+                <fieldset>
+                  <legend className="mb-1.5 text-sm font-medium">Read clients registered since</legend>
+                  <div className="grid gap-2 sm:grid-cols-4">
+                    {[1, 3, 8, 15].map((n) => (
+                      <label key={n} className="nse-choice">
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium">Since {yearsAgo(n).slice(0, 4)}</span>
+                          <span className="text-xs text-muted-foreground">About {minutesFrom(yearsAgo(n))} minutes</span>
+                        </span>
+                        <input type="radio" name="nse-since" className="mt-0.5" checked={from === yearsAgo(n)} onChange={() => setFrom(yearsAgo(n))} />
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <Field label="Or from a date">
+                    {(id) => <DateField id={id} aria-label="Start date" value={from} max={new Date().toISOString().slice(0, 10)} min="2010-01-01" onChange={(e) => setFrom(e.target.value)} size="sm" />}
+                  </Field>
+                  <Button variant="primary" icon={<Play className="size-3.5" aria-hidden />} onClick={start}>
+                    Read from NSE
+                  </Button>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground">NSE serves its list a week at a time — about a minute per year</p>
-              </>
             ) : p.running || scanning ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">

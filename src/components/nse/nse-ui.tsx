@@ -3,6 +3,7 @@
 /**
  * Shared pieces of the NSE screens (the client page's section and the NSE
  * Orders page), so an order looks and behaves the same in both:
+ *   KindIcon       one icon and hue per kind of order; SchemeName the fund's name
  *   JourneyBar     the steps an order goes through, done / now / to do
  *   ActionMenu     "⋯" with labelled actions — never a row of bare icons
  *   ShareDialog    the client's NSE link: copy, email, WhatsApp, or NSE resends
@@ -10,19 +11,67 @@
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, Mail, MessageCircle, Minus, MoreHorizontal, Send, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Check, Copy, HandCoins, Landmark, Mail, MessageCircle, Minus, MoreHorizontal, Repeat, Send, Shuffle, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { MENU_ITEM, MENU_ITEM_DANGER } from "@/components/ui/menu-item-class";
 import type { Journey } from "@/lib/nse/journey";
+import { splitScheme } from "@/lib/nse/scheme-name";
 
 export const KIND_LABEL: Record<string, string> = { purchase: "Buy", redemption: "Redeem", xsip: "SIP", switch: "Switch", stp: "STP", swp: "SWP" };
 export const isPlan = (k: string) => k === "xsip" || k === "stp" || k === "swp";
 
 /** An order's money, to the rupee: "₹1.50 L" is no way to check what is being sent to NSE. */
 export const rupees = (v: number | string | null | undefined) => (v == null || v === "" ? "—" : `₹${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
+
+/** For a dialog's onOpenAutoFocus: start on the option that is chosen. A focus ring on the first one reads as a second choice. */
+export function focusChosen(e: Event) {
+  const chosen = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(".nse-quick [aria-pressed=true], .nse-choice input:checked");
+  if (!chosen) return;
+  e.preventDefault();
+  chosen.focus();
+}
+
+const short = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+/** 250000 → "2.5 lakh": one zero too many is hard to see in digits. */
+export function inWords(v: number | string): string {
+  const n = Number(v);
+  if (!(n >= 1000)) return "";
+  return n >= 1e7 ? `${short(n / 1e7)} crore` : n >= 1e5 ? `${short(n / 1e5)} lakh` : `${short(n / 1000)} thousand`;
+}
+
+/** A rupee amount: ₹ in front, the size of it in words behind, and one-tap amounts below. */
+export function MoneyInput({ id, describedBy, value, onChange, presets = [] }: { id: string; describedBy?: string; value: string; onChange: (v: string) => void; presets?: Array<{ label: string; value: number }> }) {
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden>
+          ₹
+        </span>
+        <input id={id} aria-describedby={describedBy} inputMode="decimal" autoComplete="off" className="input-base w-full pl-7 pr-28 font-medium tabular-nums" value={value} onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ""))} />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{inWords(value)}</span>
+      </div>
+      {presets.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {presets.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              aria-pressed={Number(value) === p.value}
+              onClick={() => onChange(String(p.value))}
+              className={`h-7 rounded-full border px-2.5 text-xs tabular-nums transition-colors ${Number(value) === p.value ? "border-primary bg-accent font-medium text-accent-foreground" : "hover:bg-secondary"}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+export const amounts = (list: number[], min = 0) => list.filter((n) => n >= min).map((n) => ({ label: rupees(n), value: n }));
 
 export async function post(url: string, body: unknown) {
   try {
@@ -48,31 +97,66 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-const DOT: Record<Journey["steps"][number]["state"], string> = {
-  done: "bg-success text-white",
-  now: "bg-warning text-white",
-  todo: "bg-secondary text-muted-foreground",
-  failed: "bg-destructive text-white",
-  skipped: "bg-secondary text-muted-foreground",
+/** Each kind of order keeps one icon and one hue on every NSE screen. */
+const KIND_LOOK: Record<string, [LucideIcon, string]> = {
+  purchase: [ArrowDownToLine, "--metric-emerald"],
+  xsip: [Repeat, "--metric-indigo"],
+  redemption: [ArrowUpFromLine, "--metric-amber"],
+  switch: [ArrowLeftRight, "--metric-violet"],
+  stp: [Shuffle, "--metric-cyan"],
+  swp: [HandCoins, "--metric-rose"],
+  mandate: [Landmark, "--metric-indigo"],
 };
+export function KindIcon({ kind }: { kind: string }) {
+  const [Icon, hue] = KIND_LOOK[kind] ?? KIND_LOOK.purchase;
+  return (
+    <span className="nse-icon" style={{ ["--c" as string]: `hsl(var(${hue}))` }} aria-hidden>
+      <Icon className="size-4" />
+    </span>
+  );
+}
+
+/** "HDFC Flexi Cap Fund - Regular Plan - Growth" → the fund, and the plan in a quieter voice. */
+export function SchemeName({ name }: { name: string }) {
+  const [fund, plan] = splitScheme(name);
+  return (
+    <>
+      {fund}
+      {plan && <span className="font-normal text-muted-foreground"> {plan}</span>}
+    </>
+  );
+}
+
 const SAID: Record<Journey["steps"][number]["state"], string> = { done: "done", now: "in progress", todo: "to do", failed: "failed", skipped: "not needed" };
 
-/** The order's steps on one line; on a phone only the current step keeps its words. */
+/** The order's steps as joined dots; where there is no room for the words, the current step is named below. */
 export function JourneyBar({ steps }: { steps: Journey["steps"] }) {
+  const i = Math.max(0, steps.findIndex((s) => s.state === "now" || s.state === "failed"));
+  const here = steps[i];
   return (
-    <ol className="flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label="Where this order stands">
-      {steps.map((s, i) => (
-        <li key={s.key} className="relative flex items-center gap-1.5 text-xs" title={s.note ?? undefined}>
-          <span className={`flex size-4 shrink-0 items-center justify-center rounded-full ${DOT[s.state]}`} aria-hidden>
-            {s.state === "done" ? <Check className="size-3" /> : s.state === "failed" ? <X className="size-3" /> : s.state === "skipped" ? <Minus className="size-3" /> : <span className="text-2xs leading-none">{i + 1}</span>}
+    <div>
+      <ol className="nse-steps" aria-label="Where this order stands">
+        {steps.map((s) => (
+          <li key={s.key} className="nse-step" data-state={s.state} title={[s.label, s.note].filter(Boolean).join(" · ")}>
+            <span className="nse-dot" aria-hidden>
+              {s.state === "done" ? <Check className="size-3" /> : s.state === "failed" ? <X className="size-3" /> : s.state === "skipped" ? <Minus className="size-3" /> : null}
+            </span>
+            <span className="nse-step-label">
+              {s.label}
+              <span className="sr-only"> ({SAID[s.state]})</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {here && (
+        <div className={`nse-step-now ${here.state === "failed" ? "text-destructive" : ""}`} aria-hidden>
+          {here.label}{" "}
+          <span className="font-normal text-muted-foreground">
+            {i + 1} of {steps.length}
           </span>
-          <span className={`${s.state === "now" ? "font-medium text-foreground" : s.state === "failed" ? "text-destructive" : "text-muted-foreground"} ${s.state === "now" || s.state === "failed" ? "" : "sr-only sm:not-sr-only"}`}>
-            {s.label}
-          </span>
-          <span className="sr-only">{SAID[s.state]}</span>
-        </li>
-      ))}
-    </ol>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -238,7 +322,7 @@ export function ShareDialog({ target, onClose, onDone }: { target: ShareTarget; 
             </div>
           ))}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={!ready} loading={busy === "whatsapp"} icon={<MessageCircle className="size-4" aria-hidden />} onClick={() => send("whatsapp")}>
+            <Button variant="primary" disabled={!ready} loading={busy === "whatsapp"} icon={<MessageCircle className="size-4" aria-hidden />} onClick={() => send("whatsapp")}>
               WhatsApp
             </Button>
             <Button disabled={!ready} loading={busy === "email"} icon={<Mail className="size-4" aria-hidden />} onClick={() => send("email")}>

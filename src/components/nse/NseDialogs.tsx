@@ -7,19 +7,18 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { Search } from "lucide-react";
+import { Banknote, Landmark, Repeat, ScrollText, Search, Smartphone, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
-import { post, rupees, todayIso } from "./nse-ui";
+import { MoneyInput, SchemeName, amounts, focusChosen, post, rupees, todayIso } from "./nse-ui";
 import { mandateLabel, type Bank, type Mandate, type Order } from "./nse-types";
 
 type UccMatch = { clientCode: string; name: string; pan: string | null; holding: string | null; taxStatus: string | null; clientType: string | null; banks: Bank[] };
 
-const digitsAndDot = (v: string) => v.replace(/[^\d.]/g, "");
 const bankText = (b: Bank) => [b.bankName || b.ifsc, b.accountMasked, b.isDefault ? "default" : ""].filter(Boolean).join(" · ");
 
 /** The banks on the client's NSE record; null while they are being read. */
@@ -150,6 +149,7 @@ export function MandateDialog({
   onRegistered: (m: Mandate) => void;
 }) {
   const toast = useToast();
+  const name = useId();
   const today = todayIso();
   const nse = useNseBanks(investorId);
   const [saving, setSaving] = useState(false);
@@ -209,19 +209,8 @@ export function MandateDialog({
           <DialogTitle>Set up a mandate</DialogTitle>
         </DialogHeader>
         <div className="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-          <Field label="Largest single debit (₹)" required className="sm:col-span-2" hint="Every SIP on this mandate must be below it" error={problem}>
-            {(id, d) => (
-              <div className="space-y-2">
-                <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full tabular-nums" value={f.amount} onChange={(e) => setF({ ...f, amount: digitsAndDot(e.target.value) })} />
-                <div className="flex flex-wrap gap-1.5">
-                  {LIMITS.map((n) => (
-                    <Button key={n} size="sm" aria-pressed={limit === n} onClick={() => setF({ ...f, amount: String(n) })}>
-                      {rupees(n)}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            )}
+          <Field label="Largest single debit" required className="sm:col-span-2" hint="Every SIP on this mandate must be below it" error={problem}>
+            {(id, d) => <MoneyInput id={id} describedBy={d} value={f.amount} onChange={(v) => setF({ ...f, amount: v })} presets={amounts(LIMITS)} />}
           </Field>
           <Field label="Bank" className="sm:col-span-2" hint={nse?.error ?? undefined}>
             {(id, d) =>
@@ -259,14 +248,26 @@ export function MandateDialog({
               </Field>
             </>
           )}
-          <Field label="How the client approves" className="sm:col-span-2" hint={f.mandateType === "E" ? "About 5 working days with the bank" : "About 20 working days with the bank"}>
-            {(id, d) => (
-              <select id={id} aria-describedby={d} className="input-base w-full" value={f.mandateType} onChange={(e) => setF({ ...f, mandateType: e.target.value as "E" | "X" })}>
-                <option value="E">Online (e-NACH)</option>
-                <option value="X">Signed paper form</option>
-              </select>
-            )}
-          </Field>
+          <fieldset className="sm:col-span-2">
+            <legend className="mb-1.5 text-sm font-medium">How the client approves</legend>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ["E", "Online (e-NACH)", "About 5 working days with the bank", Smartphone],
+                  ["X", "Signed paper form", "About 20 working days with the bank", ScrollText],
+                ] as Array<["E" | "X", string, string, LucideIcon]>
+              ).map(([v, label, help, Icon]) => (
+                <label key={v} className="nse-choice">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{label}</span>
+                    <span className="text-xs text-muted-foreground">{help}</span>
+                  </span>
+                  <input type="radio" name={name} className="mt-0.5" checked={f.mandateType === v} onChange={() => setF({ ...f, mandateType: v })} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <Field label="From" required>
             {(id) => <DateField id={id} className="input-base w-full" value={f.startDate} min={today} onChange={(e) => setF({ ...f, startDate: e.target.value })} />}
           </Field>
@@ -291,13 +292,13 @@ export function MandateDialog({
 // ─── Pay through NSE ────────────────────────────────────────────────────────
 
 type Mode = "NETBANKING" | "UPI" | "MANDATE" | "NEFT" | "RTGS" | "CHEQUE";
-const MODES: Array<[Mode, string, string]> = [
-  ["NETBANKING", "Net banking", "On NSE's link"],
-  ["UPI", "UPI", "A request in their UPI app"],
-  ["MANDATE", "Mandate", "Debited from an approved mandate"],
-  ["NEFT", "NEFT", "Already transferred; needs the UTR"],
-  ["RTGS", "RTGS", "Already transferred; needs the UTR"],
-  ["CHEQUE", "Cheque", "Given to NSE"],
+const MODES: Array<[Mode, string, string, LucideIcon]> = [
+  ["NETBANKING", "Net banking", "On NSE's link", Landmark],
+  ["UPI", "UPI", "A request in their UPI app", Smartphone],
+  ["MANDATE", "Mandate", "Debited from an approved mandate", Repeat],
+  ["NEFT", "NEFT", "Already transferred; needs the UTR", Banknote],
+  ["RTGS", "RTGS", "Already transferred; needs the UTR", Banknote],
+  ["CHEQUE", "Cheque", "Given to NSE", ScrollText],
 ];
 
 export function PayDialog({
@@ -371,17 +372,25 @@ export function PayDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
-      <DialogContent onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent onOpenAutoFocus={focusChosen} onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{justPlaced ? "Placed on NSE. How will the client pay?" : "How will the client pay?"}</DialogTitle>
         </DialogHeader>
-        <ul className="mt-3 divide-y rounded-md bg-secondary/60 px-3 text-sm">
-          {orders.map((o) => (
-            <li key={o.id} className="flex items-center justify-between gap-3 py-2">
-              <span className="min-w-0 truncate">{o.schemeName ?? o.schemeCode}</span>
-              <span className="shrink-0 tabular-nums">{rupees(o.amount)}</span>
-            </li>
-          ))}
+        <div className="nse-total mt-4 text-sm">
+          <div className="min-w-0">
+            <div className="font-medium">{paying.length > 1 ? `${paying.length} orders, one payment` : <SchemeName name={order.schemeName ?? order.schemeCode ?? ""} />}</div>
+            {order.exchangeRef && paying.length === 1 && <div className="text-xs text-muted-foreground">NSE no. {order.exchangeRef}</div>}
+          </div>
+          <div className="nse-total-value">{rupees(total)}</div>
+        </div>
+        <ul className="mt-2 divide-y rounded-md bg-secondary/60 px-3 text-sm empty:hidden">
+          {paying.length > 1 &&
+            orders.map((o) => (
+              <li key={o.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0 truncate">{o.schemeName ?? o.schemeCode}</span>
+                <span className="shrink-0 tabular-nums">{rupees(o.amount)}</span>
+              </li>
+            ))}
           {others.map((o) => (
             <li key={o.id} className="py-2">
               <label className="flex items-center justify-between gap-3">
@@ -393,24 +402,19 @@ export function PayDialog({
               </label>
             </li>
           ))}
-          {paying.length > 1 && (
-            <li className="flex items-center justify-between gap-3 py-2 font-medium">
-              <span>{paying.length} orders, one payment</span>
-              <span className="tabular-nums">{rupees(total)}</span>
-            </li>
-          )}
         </ul>
         <div className="mt-4 space-y-4 text-sm">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="How the client pays">
-            {MODES.map(([v, label, help]) => {
+            {MODES.map(([v, label, help, Icon]) => {
               const off = v === "MANDATE" && !covering.length;
               return (
-                <label key={v} className={`flex items-start gap-2.5 rounded-md border px-3 py-2 ${off ? "opacity-60" : "cursor-pointer hover:bg-secondary/60"} ${f.mode === v ? "border-primary bg-accent/60" : ""}`}>
-                  <input type="radio" name={name} className="mt-0.5" checked={f.mode === v} disabled={off} onChange={() => setF({ ...f, mode: v })} />
-                  <span>
+                <label key={v} className="nse-choice">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1">
                     <span className="block font-medium">{label}</span>
                     <span className="text-xs text-muted-foreground">{off ? (mandates.length ? "No mandate covers this amount" : "No approved mandate") : help}</span>
                   </span>
+                  <input type="radio" name={name} className="mt-0.5" checked={f.mode === v} disabled={off} onChange={() => setF({ ...f, mode: v })} />
                 </label>
               );
             })}

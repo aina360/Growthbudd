@@ -1581,3 +1581,417 @@ a:hover > .dash-tile {
 .sidebar-brand input::placeholder {
   color: hsl(var(--sidebar-muted));
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NSE orders — the order and mandate rows of NSE Orders, the client page's NSE
+   card and the client login (components/nse/NseRows, nse-ui).
+
+   One markup, three shapes, chosen by the width of the LIST and not of the
+   screen: the client page gives it ~650px, NSE Orders ~980px, a phone ~340px.
+   Areas are placed by name, and a part that is absent takes no room (margins,
+   not row gaps).
+   ═══════════════════════════════════════════════════════════════════════════ */
+.nse-list {
+  container-type: inline-size;
+}
+.nse-row {
+  display: grid;
+  column-gap: 0.875rem;
+  padding: 0.875rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon main menu"
+    "money money money"
+    "steps steps steps"
+    "hint hint hint"
+    "act act act";
+  transition: background-color 150ms ease;
+}
+.nse-row:hover {
+  background: hsl(var(--secondary) / 0.35);
+}
+.nse-row > .nse-money,
+.nse-row > .nse-track,
+.nse-row > .nse-hint,
+.nse-row > .nse-act {
+  margin-top: 0.625rem;
+}
+.nse-main {
+  grid-area: main;
+  min-width: 0;
+}
+.nse-money {
+  grid-area: money;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.nse-money .chip {
+  white-space: nowrap;
+}
+.nse-track {
+  grid-area: steps;
+  min-width: 0;
+}
+.nse-hint {
+  grid-area: hint;
+  min-width: 0;
+}
+.nse-act {
+  grid-area: act;
+}
+.nse-menu {
+  grid-area: menu;
+}
+.nse-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  border-radius: 0.625rem;
+  color: var(--c, hsl(var(--primary)));
+  background: color-mix(in srgb, var(--c, hsl(var(--primary))) 11%, transparent);
+}
+
+/* The steps of one order: joined dots. The words sit under each dot where
+   there is room, else only the current step is named below. */
+.nse-steps {
+  display: flex;
+  align-items: flex-start;
+}
+.nse-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.nse-step:last-child {
+  flex: 0 0 auto;
+}
+.nse-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0.5rem;
+  left: 1.375rem;
+  right: 0.25rem;
+  height: 2px;
+  border-radius: 9999px;
+  background: hsl(var(--border));
+}
+.nse-step[data-state="done"]:not(:last-child)::after {
+  background: hsl(var(--success));
+}
+.nse-dot {
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 9999px;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--card));
+  box-shadow: inset 0 0 0 2px hsl(var(--border));
+}
+.nse-step[data-state="done"] .nse-dot {
+  color: #fff;
+  background: hsl(var(--success));
+  box-shadow: none;
+}
+.nse-step[data-state="failed"] .nse-dot {
+  color: #fff;
+  background: hsl(var(--destructive));
+  box-shadow: none;
+}
+.nse-step[data-state="now"] .nse-dot {
+  box-shadow:
+    inset 0 0 0 5px hsl(var(--primary)),
+    0 0 0 3px hsl(var(--primary) / 0.15);
+}
+.nse-step-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.nse-step-now {
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}
+
+@container (min-width: 34rem) {
+  .nse-row {
+    padding: 1rem 1.25rem;
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "icon main money menu"
+      "icon steps steps steps"
+      "icon hint act act";
+  }
+  .nse-row > .nse-money {
+    margin-top: 0;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 0.25rem;
+  }
+  .nse-row > .nse-track {
+    margin-top: 0.875rem;
+  }
+  .nse-hint {
+    align-self: center;
+  }
+  .nse-act {
+    justify-self: end;
+  }
+  .nse-step-label {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    margin-top: 0.375rem;
+    padding-right: 0.5rem;
+    clip-path: none;
+    white-space: normal;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: hsl(var(--muted-foreground));
+  }
+  .nse-step[data-state="now"] .nse-step-label {
+    font-weight: 500;
+    color: hsl(var(--foreground));
+  }
+  .nse-step[data-state="failed"] .nse-step-label {
+    font-weight: 500;
+    color: hsl(var(--destructive));
+  }
+  .nse-step-now {
+    display: none;
+  }
+}
+
+/* The client login: its button opens a payment form in place, on a row of its own. */
+.nse-list-wide .nse-row > .nse-act:has(fieldset) {
+  grid-row: 9;
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  margin-top: 0.875rem;
+}
+
+/* Wide: one line per order, every part in its own column down the list. */
+@container (min-width: 54rem) {
+  .nse-row {
+    column-gap: 1rem;
+    grid-template-columns: 2.25rem minmax(0, 1fr) 10.5rem 8.75rem 10.25rem 2rem;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "icon main steps money act menu"
+      "icon hint steps money act menu";
+  }
+  .nse-row > .nse-track {
+    margin-top: 0.25rem;
+  }
+  .nse-row > .nse-hint {
+    margin-top: 0.25rem;
+    align-self: start;
+  }
+  .nse-row > .nse-act {
+    margin-top: 0;
+  }
+  .nse-step-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nse-step-now {
+    display: block;
+  }
+}
+
+/* No menu there, longer statuses. */
+@container (min-width: 54rem) {
+  .nse-list-wide .nse-row {
+    grid-template-columns: 2.25rem minmax(0, 1fr) 11rem 11.5rem 9.5rem;
+    grid-template-areas: "icon main steps money act";
+  }
+}
+
+/* Buy · SIP · Redeem … one tap from the client's card. */
+.nse-quick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+@container (min-width: 34rem) {
+  .nse-quick {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+/* Three or fewer (the client login) share the width. */
+.nse-quick-few {
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+}
+.nse-quick > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.75rem 0.5rem;
+  border-radius: calc(var(--radius) + 2px);
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+  text-align: center;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.nse-quick > *:hover {
+  border-color: hsl(var(--primary) / 0.4);
+  background: hsl(var(--accent) / 0.5);
+}
+.nse-quick > [aria-pressed="true"] {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--accent));
+  box-shadow: inset 0 0 0 1px hsl(var(--primary));
+}
+
+/* A choice that is a card: how the client pays, how a mandate is approved. */
+.nse-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid hsl(var(--border));
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.nse-choice:hover {
+  background: hsl(var(--secondary) / 0.5);
+}
+.nse-choice:has(input:checked) {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--accent) / 0.6);
+  box-shadow: inset 0 0 0 1px hsl(var(--primary));
+}
+.nse-choice:has(input:focus-visible) {
+  outline: 2px solid hsl(var(--ring) / 0.5);
+  outline-offset: 2px;
+}
+.nse-choice:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+  background: transparent;
+}
+
+/* A form in steps (Register on NSE): numbered dots joined by a line. */
+.nse-wizard {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nse-wizard > button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 6rem;
+  padding: 0.125rem 0.5rem 0.125rem 0;
+  text-align: left;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: hsl(var(--muted-foreground));
+}
+.nse-wizard > button:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0.8125rem;
+  left: 1.875rem;
+  right: 0.375rem;
+  height: 2px;
+  border-radius: 9999px;
+  background: hsl(var(--border));
+}
+.nse-wizard > button[data-done]:not(:last-child)::after {
+  background: hsl(var(--success));
+}
+.nse-wizard > button[aria-current] {
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+.nse-num {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  margin-bottom: 0.375rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: hsl(var(--secondary));
+  color: hsl(var(--muted-foreground));
+}
+[aria-current] > .nse-num {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+[data-done] > .nse-num {
+  background: hsl(var(--success));
+  color: #fff;
+}
+/* The same, down the page (Settings: setting NSE up). */
+.nse-setup > li {
+  position: relative;
+  display: flex;
+  gap: 0.75rem;
+  padding-bottom: 0.875rem;
+}
+.nse-setup > li:last-child {
+  padding-bottom: 0;
+}
+.nse-setup > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0.25rem;
+  left: 0.6875rem;
+  width: 2px;
+  border-radius: 9999px;
+  background: hsl(var(--border));
+}
+.nse-setup > li[data-done]:not(:last-child)::before {
+  background: hsl(var(--success));
+}
+.nse-setup .nse-num {
+  margin: 0;
+}
+
+/* The money on a review or a payment: the one figure to check. */
+.nse-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius);
+  background: hsl(var(--accent) / 0.7);
+}
+.nse-total-value {
+  font-size: 1.5rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
