@@ -23,8 +23,8 @@ import { TaskRelatedEntities } from "./TaskRelatedEntities";
 import { HowWeDoThis } from "@/components/practice/HowWeDoThis";
 import { formatDate } from "@/lib/format";
 import { DateTimeField } from "@/components/ui/DateTimeField";
-import { addDaysInput, dueToInput, fromIstInput, istDayInput, toIstInput } from "@/lib/dates/ist-input";
-import { reminderInstant } from "@/lib/tasks/due";
+import { addDaysInput, dueToInput, fromIstInput, istDayInput, istNowInput, toIstInput } from "@/lib/dates/ist-input";
+import { customReminder, reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { CollaboratorNames } from "@/components/tasks/CollaboratorNames";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, worksOnTask } from "@/lib/tasks/collaborators";
@@ -63,15 +63,6 @@ function entryInputOf(task: { entryAt?: string | Date | null; entryDate?: string
   return toIstInput(task.createdAt);
 }
 
-/** ISO → value for a <input type="datetime-local"> (local time, minute precision). */
-function toLocalInput(iso: string | Date | null | undefined): string {
-  if (!iso) return "";
-  const d = typeof iso === "string" ? new Date(iso) : iso;
-  if (isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 const REMINDER_OFFSETS_MIN: Record<string, number> = { at_due: 0, "1h": 60, "3h": 180, "1d": 1440, "2d": 2880, "1w": 10080 };
 
 
@@ -103,7 +94,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   // Per-task reminder state. Default to "custom" (pre-filled) when one is set so
   // saving preserves it; otherwise "none".
   const [reminderMode, setReminderMode] = useState<string>(task.remindAt ? "custom" : "none");
-  const [reminderCustom, setReminderCustom] = useState<string>(toLocalInput(task.remindAt));
+  const [reminderCustom, setReminderCustom] = useState<string>(toIstInput(task.remindAt));
   // Only push remindAt to the server when the user actually touched the control
   // (so editing the title doesn't needlessly re-arm an already-fired reminder).
   const [reminderDirty, setReminderDirty] = useState(false);
@@ -302,7 +293,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setRejectOpen(false);
     setRejectNote("");
     setReminderMode(task.remindAt ? "custom" : "none");
-    setReminderCustom(toLocalInput(task.remindAt));
+    setReminderCustom(toIstInput(task.remindAt));
     setReminderDirty(false);
     // Re-initialise ONLY when switching to a different task — keyed on task.id,
     // not the whole object. A checklist add saves then triggers router.refresh,
@@ -326,6 +317,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     if (stepChanged && workStatusNeedsReason(step) && !stepReason.trim()) {
       setErr("Give the reason for this status.");
       return;
+    }
+    // Checked only when the reminder was changed: one already sent is left as it is.
+    if (reminderDirty && reminderMode === "custom") {
+      const picked = customReminder(reminderCustom);
+      if ("error" in picked) {
+        setErr(picked.error);
+        return;
+      }
     }
     setLoading(true);
     setErr(null);
@@ -395,7 +394,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
 
   function computeRemindAt(): string | null {
     if (reminderMode === "none") return null;
-    if (reminderMode === "custom") return reminderCustom ? new Date(reminderCustom).toISOString() : null;
+    if (reminderMode === "custom") return fromIstInput(reminderCustom);
     // Relative to the due date being saved, not the one the task had.
     const dueInstant = fromIstInput(dueDate);
     if (!dueInstant) return null;
@@ -730,6 +729,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 <DateTimeField
                   value={reminderCustom}
                   onChange={(e) => { setReminderCustom(e.target.value); setReminderDirty(true); }}
+                  min={istNowInput()}
+                  aria-label="Reminder"
                   className="input-base text-xs mt-1.5 w-full"
                 />
               )}

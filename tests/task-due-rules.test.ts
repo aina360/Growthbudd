@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPastDue, reminderInstant, startOfTodayIst, workingDayStarted } from "@/lib/tasks/due";
+import { customReminder, isPastDue, reminderInstant, startOfTodayIst, workingDayStarted } from "@/lib/tasks/due";
 
 const due30 = "2026-11-30T00:00:00.000Z"; // a date picked with no time
 const ist = (s: string) => new Date(`${s}+05:30`);
@@ -48,6 +48,20 @@ describe("reminders at the working hour", () => {
   });
 });
 
+describe("a reminder at a date and time someone picked", () => {
+  const now = ist("2026-12-26T11:00:00");
+
+  it("is that moment in India", () => {
+    expect(customReminder("2026-12-28T16:30", now)).toEqual({ at: "2026-12-28T11:00:00.000Z" });
+  });
+
+  it("is refused when nothing is picked, or the time has gone", () => {
+    expect(customReminder("", now)).toHaveProperty("error");
+    expect(customReminder("2026-12-26T10:45", now)).toHaveProperty("error");
+    expect(customReminder("2026-12-26T11:15", now)).toHaveProperty("at");
+  });
+});
+
 describe("the one rule is the one used", () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
@@ -63,6 +77,8 @@ describe("the one rule is the one used", () => {
     for (const p of ["src/app/dashboard/tasks/new/page.tsx", "src/app/dashboard/tasks/TaskDetailDrawer.tsx"]) {
       expect(read(p)).toContain("reminderInstant(");
       expect(read(p)).toContain("At the due time");
+      expect(read(p)).toContain("customReminder(");
+      expect(read(p)).toContain('<option value="custom">');
     }
   });
 });
