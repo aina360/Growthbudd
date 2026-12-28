@@ -2157,10 +2157,12 @@ rewrites a policy; saving a policy does not add to the master.
 Settings → **Company master** (`/dashboard/settings/company-master`): the Life Insurance, General Insurance and Fixed Deposit
 companies, kept in `master_values` (types `company_life` / `company_general` / `company_fixed_deposit`; not on the Dropdown
 options page). Code `lib/product-companies/`, API `/api/product-companies`; `insurance.view` reads, `insurance.write` changes.
-Every firm has the General Insurance list (`GENERAL_COMPANIES`, seeds + migration 0426); the other two start empty. The Agency
-Master's Insurance Company is a lookup into the section of its Type of Company, with "Add new company" in a popup. An agency
-(and a policy) keeps the NAME as text: a rename is carried to agencies, a delete leaves them as written, policies never change.
-A name not on the list (older agencies, the Excel import) stays until someone picks another. It is NOT the **Company Master
+Every firm has the General Insurance list (`GENERAL_COMPANIES`, seeds + migration 0426); the other two start empty. The insurer
+on the Agency Master (by Type of Company) and on the policy (Insurer, Previous insurer), claim and commission forms is a lookup
+into that side's section, with "Add new company" for `insurance.write` (`InsurerField`); a new insurer box uses it. A record
+keeps the NAME as text: a rename is carried to agencies only, a delete leaves names as written. A name not on the list (older
+records, the Excel import) stays until someone picks another; one read off a policy document becomes the listed name when
+exactly one fits (`matchCompany`). It is NOT the **Company Master
 module** (`/dashboard/companies`, `lib/company-master`, firm switch `companyMaster`): outside companies and their people.
 
 ## The New policy form — family, section order, expiry (2026-11-17)

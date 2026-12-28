@@ -53,6 +53,8 @@ import {
 import { MemberDetailCards } from "@/components/insurance/MemberDetailCards";
 import { MemberPickerDialog } from "@/components/insurance/MemberPickerDialog";
 import { AgencyPicker } from "@/components/insurance/AgencyPicker";
+import { InsurerField } from "@/components/product-companies/InsurerField";
+import { matchCompany } from "@/lib/product-companies/entry";
 import {
   DEFAULT_TYPE, parseSegment, registerHref, SEGMENT_LABEL, SEGMENTS, segmentOfType, withSegment, type Segment,
 } from "@/lib/insurance/segment";
@@ -556,6 +558,16 @@ function NewInsuranceForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [details.proposerSameAddress, details.addressLine1, details.city, details.state, details.postalCode, details.country]);
 
+  /** A document's wording of an insurer becomes the Company master's, when one
+   *  listed company plainly is it. */
+  async function pickListedInsurer(read: string, readSide: Segment) {
+    const companies = await fetch("/api/product-companies")
+      .then(async (r) => (r.ok ? (await r.json()).companies : []))
+      .catch(() => []);
+    const listed = matchCompany(read, companies, readSide);
+    if (listed) setForm((s) => (s.insurer === read ? { ...s, insurer: listed } : s));
+  }
+
   /** Map an AI extraction onto the form — only overwrites fields the model
    *  actually found, so a partial scan never blanks what the RM already typed. */
   function applyDraft(x: InsuranceExtraction) {
@@ -666,6 +678,7 @@ function NewInsuranceForm() {
       }
       const x = j.draft as InsuranceExtraction;
       applyDraft(x);
+      if (x.insurer) void pickListedInsurer(x.insurer, x.policyType ? segmentOfType(x.policyType) : sideRef.current);
       const topFields: Record<string, unknown> = {
         insurer: x.insurer,
         planName: x.planName,
@@ -1090,7 +1103,10 @@ function NewInsuranceForm() {
       {/* 2. Plan details */}
       <Section title="2. Plan details">
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Insurer *" placeholder="HDFC Life" value={form.insurer} setValue={(v) => set("insurer", v)} />
+          <div>
+            <label htmlFor="policy-insurer" className="block text-xs font-medium mb-1">Insurer *</label>
+            <InsurerField id="policy-insurer" value={form.insurer} onChange={(v) => set("insurer", v)} sections={[side]} />
+          </div>
           <div className="col-span-2">
             <Field
               label="Plan name *"
@@ -1415,7 +1431,10 @@ function NewInsuranceForm() {
               <input type="checkbox" checked={!!details.paOwnerDriver} onChange={(e) => setD("paOwnerDriver", e.target.checked)} />
               PA cover for owner-driver
             </label>
-            <Field label="Previous insurer" placeholder="" value={d("previousInsurer")} setValue={(v) => setD("previousInsurer", v)} />
+            <div>
+              <label htmlFor="previous-insurer" className="block text-xs font-medium mb-1">Previous insurer</label>
+              <InsurerField id="previous-insurer" value={d("previousInsurer")} onChange={(v) => setD("previousInsurer", v)} sections={["general"]} />
+            </div>
             <Field label="Previous policy no." placeholder="" value={d("previousPolicyNo")} setValue={(v) => setD("previousPolicyNo", v)} />
           </div>
           <div>

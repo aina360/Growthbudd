@@ -28,7 +28,7 @@ export function CompanyMasterList({ companies, canManage }: { companies: Company
   const remove = async (c: Company) => {
     const ok = await confirmDialog({
       title: `Delete ${c.name}?`,
-      message: "It is no longer offered in the Agency Master. Agencies and policies that already name it keep the name.",
+      message: "It is no longer offered in any company list. Agencies, policies and claims that already name it keep the name.",
       confirmLabel: "Delete",
       tone: "danger",
     });

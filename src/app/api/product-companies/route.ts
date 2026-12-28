@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { can, require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { handleApiError } from "@/lib/api/error-handler";
 import { CompanyBody } from "@/lib/product-companies/entry";
@@ -18,7 +18,7 @@ export async function GET() {
     const session = await requireSession();
     requireCap(session.roles, "insurance.view", session.permissions);
     const companies = await withTenant(session.tenantId, (tx) => listCompanies(tx, session.tenantId));
-    return NextResponse.json({ companies });
+    return NextResponse.json({ companies, canAdd: can(session.roles, "insurance.write", session.permissions) });
   } catch (err) {
     return handleApiError(err);
   }

@@ -1,13 +1,14 @@
 /**
  * Settings → Company master: the companies whose products a firm places, in
- * three sections. The Agency Master's "Insurance Company" is picked from it.
- * Stored in master_values (one master type per section); an agency keeps the
- * company's NAME, so a name here is what gets written there.
+ * three sections. The insurer on the Agency Master and on the policy, claim and
+ * commission forms is picked from it. Stored in master_values (one master type
+ * per section); a record keeps the company's NAME, so a name here is what gets
+ * written there.
  *
  * Not the Company Master MODULE (lib/company-master), one firm's register of
  * outside companies and the people at them.
  *
- * Plain module: the page, the Agency form, the APIs and the seeds read it.
+ * Plain module: the page, the forms, the APIs and the seeds read it.
  */
 import { z } from "zod";
 
@@ -31,6 +32,23 @@ export function sectionsForType(segment: string | null | undefined): CompanySect
 }
 
 export type Company = { id: string; name: string; section: CompanySection };
+
+/** Words that differ between a document and the list without meaning another company. */
+const FILLER = new Set(["insurance", "insurers", "co", "company", "ltd", "limited", "general", "the", "allied", "and", "pvt", "private"]);
+const core = (name: string) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w && !FILLER.has(w)).join(" ");
+
+/**
+ * The listed company a name read off a policy document means ("HDFC ERGO General
+ * Insurance Company Limited" → "HDFC Ergo General Insurance Co Ltd"), or null
+ * unless exactly one fits.
+ */
+export function matchCompany(name: string, companies: Company[], section: CompanySection): string | null {
+  const want = core(name);
+  if (!want) return null;
+  const fits = [...new Set(companies.filter((c) => c.section === section && core(c.name) === want).map((c) => c.name))];
+  return fits.length === 1 ? fits[0] : null;
+}
 
 export const CompanyBody = z.object({
   name: z

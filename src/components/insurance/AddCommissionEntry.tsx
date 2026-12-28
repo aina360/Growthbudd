@@ -6,6 +6,7 @@ import { Plus, Loader2, X } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
 import { DateField } from "@/components/ui/DateField";
+import { InsurerField } from "@/components/product-companies/InsurerField";
 import type { Segment } from "@/lib/insurance/segment";
 
 export const COMMISSION_TYPE_LABELS: Record<string, string> = {
@@ -115,7 +116,7 @@ export function AddCommissionEntry({ segment = null }: {
                 </SelectField>
               </Field>
               <Field label="Insurer">
-                <input value={f.insurer} onChange={(e) => set("insurer", e.target.value)} placeholder="HDFC Life, Star Health…" className="input-base" />
+                <InsurerField value={f.insurer} onChange={(v) => set("insurer", v)} sections={segment ? [segment] : ["life", "general"]} />
               </Field>
               <Field label="Policy number (optional)">
                 <input value={f.policyNumber} onChange={(e) => set("policyNumber", e.target.value)} className="input-base" />

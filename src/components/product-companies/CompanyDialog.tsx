@@ -2,7 +2,7 @@
 
 /**
  * Add or rename a company of the Company master, in a popup. Used on the
- * Company master page and, over the agency form, from its company lookup.
+ * Company master page and, over a form, from its company lookup.
  */
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -72,7 +72,7 @@ export function CompanyDialog({ open, onOpenChange, company, sections, defaultSe
           <DialogDescription>
             {company
               ? "Agencies in the Agency Master that use this name are updated. Saved policies are not changed."
-              : "It will be offered in the Agency Master."}
+              : "It will be offered wherever an insurance company is picked."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} noValidate className="mt-4 space-y-3">

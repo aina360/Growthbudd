@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * The searchable "Insurance Company" lookup of the agency form: the companies
- * of the Company master for the Type of Company chosen, with "Add new company"
- * for one that is missing.
+ * The searchable insurance company lookup (agency form, policy, claim and
+ * commission forms): the companies of the Company master for the side in hand,
+ * with "Add new company" for one that is missing.
  *
  * A Radix popover, not the shared Select: its search box must take the focus
  * inside a dialog, which the Select's menu (drawn outside it) cannot.
@@ -17,8 +17,9 @@ export function CompanyLookup({ id, value, options, onChange, onAdd, disabled, p
   value: string;
   options: string[];
   onChange: (name: string) => void;
-  /** Opens "Add company", with what was searched for as the name. */
-  onAdd: (searched: string) => void;
+  /** Opens "Add company", with what was searched for as the name. Left out:
+   *  this person may not add one. */
+  onAdd?: (searched: string) => void;
   disabled?: boolean;
   placeholder: string;
 }) {
@@ -85,13 +86,15 @@ export function CompanyLookup({ id, value, options, onChange, onAdd, disabled, p
             ))}
             {shown.length === 0 && <li className="px-2.5 py-2 text-xs text-muted-foreground">No company found.</li>}
           </ul>
-          <button
-            type="button"
-            onClick={() => { setOpen(false); onAdd(query.trim()); }}
-            className="mt-1 flex w-full items-center gap-1.5 border-t border-border px-2.5 py-2 text-left text-xs font-medium text-primary hover:bg-secondary"
-          >
-            <Plus className="size-3.5" aria-hidden /> Add new company
-          </button>
+          {onAdd && (
+            <button
+              type="button"
+              onClick={() => { setOpen(false); onAdd(query.trim()); }}
+              className="mt-1 flex w-full items-center gap-1.5 border-t border-border px-2.5 py-2 text-left text-xs font-medium text-primary hover:bg-secondary"
+            >
+              <Plus className="size-3.5" aria-hidden /> Add new company
+            </button>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
