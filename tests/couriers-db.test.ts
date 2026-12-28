@@ -48,7 +48,7 @@ describe.skipIf(!TEST_DB)("couriers against the database", () => {
   afterAll(async () => {
     if (!withSystem) return;
     for (const t of [tenant, other]) {
-      for (const table of ["courier_entries", "audit_log", "subscriptions", "users"]) {
+      for (const table of ["courier_entries", "audit_log", "subscriptions", "investors", "users"]) {
         await q(sql.raw(`DELETE FROM ${table} WHERE tenant_id = '${t}'`)).catch(() => {});
       }
       await q(sql`DELETE FROM tenants WHERE id = ${t}::uuid`).catch(() => {});
@@ -191,6 +191,26 @@ describe.skipIf(!TEST_DB)("couriers against the database", () => {
     await q(sql`DELETE FROM courier_entries WHERE tenant_id = ${tenant}::uuid AND id NOT IN (
       SELECT DISTINCT entity_id FROM audit_log WHERE tenant_id = ${tenant}::uuid AND action = 'courier.create')`);
     expect((await list()).total).toBe(2);
+  });
+
+  it("links a sender picked from Clients, and refuses one that is not this firm's", async () => {
+    const mine = crypto.randomUUID();
+    const theirs = crypto.randomUUID();
+    await q(sql`INSERT INTO investors (id, tenant_id, name) VALUES (${mine}::uuid, ${tenant}::uuid, 'Linked Client')`);
+    await q(sql`INSERT INTO investors (id, tenant_id, name) VALUES (${theirs}::uuid, ${other}::uuid, 'Other Firm Client')`);
+    const signedIn = { ...actor, roles: ["owner"] };
+    const body = { courierType: "inward", courierDate: "2026-12-01", status: "received", senderName: "Linked Client" };
+    const save = (senderInvestorId: string) =>
+      run((tx) => svc.createCourier(tx, signedIn, entry.CourierBody.parse({ ...body, senderInvestorId })));
+
+    const row = await save(mine);
+    expect(row.senderInvestorId).toBe(mine);
+    for (const id of [theirs, crypto.randomUUID()]) await expect(save(id)).rejects.toMatchObject({ status: 400 });
+    await expect(run((tx) => svc.updateCourier(tx, signedIn, row.id, { senderInvestorId: theirs }))).rejects.toMatchObject({ status: 400 });
+    // Turned into "Other": the link goes, the typed name stays.
+    const typed = await run((tx) => svc.updateCourier(tx, signedIn, row.id, { senderInvestorId: null, senderName: "Walk-in" }));
+    expect([typed.senderInvestorId, typed.senderName]).toEqual([null, "Walk-in"]);
+    await q(sql`DELETE FROM courier_entries WHERE id = ${row.id}::uuid`);
   });
 
   it("deletes from the list but keeps the row, and audits each change", async () => {

@@ -27,7 +27,12 @@ export default async function EditCourierPage({ params }: { params: Promise<{ id
         title="Edit courier"
         breadcrumb={[{ label: "Couriers", href: "/dashboard/couriers" }, { label: name, href: back }, { label: "Edit" }]}
       />
-      <CourierForm id={courier.id} cancelHref={back} initial={initial} />
+      <CourierForm
+        id={courier.id}
+        cancelHref={back}
+        initial={initial}
+        initialClients={{ sender: courier.senderInvestorId ?? "", recipient: courier.recipientInvestorId ?? "" }}
+      />
     </div>
   );
 }
