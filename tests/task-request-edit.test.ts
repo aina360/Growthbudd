@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyRequestLines, requestAllowed, requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
+import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMark, setRowStatus, storedLines } from "@/lib/tasks/request-edit";
+import { bookableLines, hasTxnStatus, txnStatusOf } from "@/lib/tasks/request-table-rules";
 import { emptyLine, lineValuesOf, tableLinesOf } from "@/lib/tasks/line-values";
 import { RequestEdit } from "@/lib/tasks/request-line-input";
 import type { TableLine } from "@/lib/tasks/request-table-rules";
@@ -92,5 +93,42 @@ describe("editing them", () => {
     expect(requestMark("purchase", { boValue: 5, request: { lines: [{ b: 2, a: 1 }] } })).toBe(m);
     expect(requestMark("purchase", { boValue: 5, checklist: [1], request: { lines: [{ b: 2, a: 1 }] } })).toBe(m);
     expect(requestMark("purchase", { boValue: 5, request: { lines: [{ b: 3, a: 1 }] } })).not.toBe(m);
+  });
+});
+
+describe("a row's transaction status", () => {
+  const lines = [sip("X", 1000), sip("Y", 2000)];
+
+  it("is Pending until marked, and Pending again stores nothing", () => {
+    const meta = setRowStatus({ boValue: 3000, request: { lines } }, 1, "rejected");
+    const got = storedLines("sip_registration", meta, client);
+    expect(got.map(txnStatusOf)).toEqual(["pending", "rejected"]);
+    expect(bookableLines(got).map((l) => l.schemeName)).toEqual(["X"]);
+    expect(setRowStatus(meta, 1, "pending")).toEqual({ boValue: 3000, request: { lines } });
+  });
+
+  it("is kept on the older shapes too", () => {
+    const rows = setRowStatus({ request: { rows: [{ schemeName: "X" }, { schemeName: "Y" }] } }, 0, "completed");
+    expect(storedLines("redemption", rows, client).map(txnStatusOf)).toEqual(["completed", "pending"]);
+    const flat = setRowStatus({ request: { scheme: "X" } }, 0, "completed");
+    const held = storedLines("redemption", flat, client);
+    expect(held.map(txnStatusOf)).toEqual(["completed"]);
+    // Saving through Edit requests moves it onto the row.
+    expect(applyRequestLines({ type: "redemption", meta: flat }, held, held).meta.request).not.toHaveProperty("txnStatus");
+  });
+
+  it("survives Edit requests, and only a Financial row has one", () => {
+    const marked: TableLine = { ...sip("X", 1000), txnStatus: "completed" };
+    expect(tableLinesOf([lineValuesOf(marked)], who)).toEqual({ lines: [marked] });
+    expect(RequestEdit.parse({ lines: [marked], mark: "x" }).lines[0].txnStatus).toBe("completed");
+    expect(hasTxnStatus("redemption", "financial")).toBe(true);
+    expect(hasTxnStatus("nominee_update", "non_financial")).toBe(false);
+  });
+
+  it("marking one row leaves the rows' marks, and a changed row gets a new one", () => {
+    const after = storedLines("sip_registration", setRowStatus({ request: { lines } }, 0, "completed"), client);
+    expect(rowMark(after[0])).toBe(rowMark(lines[0]));
+    expect(rowMark(after[1])).toBe(rowMark(lines[1]));
+    expect(rowMark(sip("X", 1001))).not.toBe(rowMark(lines[0]));
   });
 });

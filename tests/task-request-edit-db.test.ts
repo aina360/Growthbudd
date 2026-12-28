@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { requestMark } from "@/lib/tasks/request-edit";
+import { requestMark, rowMark } from "@/lib/tasks/request-edit";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const session = { userId: "", tenantId: "", branchId: null as string | null, roles: ["owner"], permissions: null as string[] | null };
@@ -108,6 +108,23 @@ describe.skipIf(!TEST_DB)("editing a task's requests — database", () => {
     const late = await edit(id, [row("Fund B", 9999)]);
     expect(late.body.requestNote).toMatch(/not changed/);
     expect((await entries(id))[0]).toMatchObject({ status: "confirmed", total: 3000 });
+  });
+
+  it("leaves a rejected row out of the draft entry, and books it again if taken back", async () => {
+    const id = await create([row("Fund A", 1000), row("Fund B", 2500)]);
+    const mark = async (i: number, status: string) => {
+      const { lines } = (await task(id)).meta.request as { lines: Parameters<typeof rowMark>[0][] };
+      return send("PATCH", `/${id}`, { rowStatus: { row: i, status, mark: rowMark(lines[i]) } });
+    };
+    expect((await mark(1, "rejected")).status).toBe(200);
+    expect((await entries(id))[0].lines).toEqual(["Fund A 1000 lumpsum"]);
+    expect((await mark(1, "completed")).status).toBe(200);
+    expect((await entries(id))[0].lines).toEqual(["Fund A 1000 lumpsum", "Fund B 2500 lumpsum"]);
+    await mark(0, "rejected");
+    await mark(1, "rejected");
+    expect(await entries(id)).toEqual([]);
+    await mark(0, "pending");
+    expect((await entries(id))[0].lines).toEqual(["Fund A 1000 lumpsum"]);
   });
 
   it("books a family member's rows apart, and lets the entry go with the last row", async () => {

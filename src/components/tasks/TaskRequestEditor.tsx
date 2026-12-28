@@ -15,9 +15,9 @@ import { RequestTable } from "@/components/tasks/RequestTable";
 import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
-import { requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
+import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
 import { TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
-import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG } from "@/lib/tasks/request-table-rules";
+import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
 type TaskLike = {
@@ -55,6 +55,10 @@ export function TaskRequestEditor({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const open = opened !== null;
+  // A row's status shows as picked until the task comes back with it.
+  const [picked, setPicked] = useState<Record<number, TxnStatus>>({});
+  const [marking, setMarking] = useState(false);
+  useEffect(() => setPicked({}), [task.meta]);
 
   useEffect(() => {
     if (!open || !clientId) return;
@@ -94,6 +98,33 @@ export function TaskRequestEditor({
     onEditing(false);
   }
 
+  async function setStatus(row: number, status: TxnStatus) {
+    const line = stored[row];
+    if (!line) return;
+    setPicked((p) => ({ ...p, [row]: status }));
+    setMarking(true);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rowStatus: { row, status, mark: rowMark(line) } }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j?.error ?? "Couldn't save the status");
+      if (j?.requestWarn) toast.warning(j.requestNote, "Status saved");
+      else toast.success(j?.requestNote ?? "Transaction status saved.", "Status saved");
+      onSaved();
+    } catch (e) {
+      setPicked((p) => {
+        const { [row]: _gone, ...rest } = p;
+        return rest;
+      });
+      toast.error((e as Error).message, "Status not saved");
+    } finally {
+      setMarking(false);
+    }
+  }
+
   async function save() {
     if (!opened) return;
     const table = tableLinesOf(
@@ -131,7 +162,7 @@ export function TaskRequestEditor({
   if (!open) {
     return (
       <div className="space-y-2">
-        <TaskRequestSummary type={task.type} meta={task.meta} />
+        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking } : undefined} />
         {mayEdit &&
           (clientId ? (
             <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" aria-hidden />} onClick={start}>

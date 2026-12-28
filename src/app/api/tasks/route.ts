@@ -18,6 +18,7 @@ import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-bu
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { MAX_REQUEST_LINES, RequestLineInput } from "@/lib/tasks/request-line-input";
+import { bookableLines } from "@/lib/tasks/request-table-rules";
 import { loadViewableProposal } from "@/lib/proposals/access";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
@@ -389,7 +390,7 @@ export async function POST(req: NextRequest) {
         ? await bookBusinessFromLines(
             tx,
             { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta: meta },
-            { taskId: id, title: body.title, lines },
+            { taskId: id, title: body.title, lines: bookableLines(lines) },
           )
         : null;
 

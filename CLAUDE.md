@@ -1329,6 +1329,15 @@ request type must be added to `KIND_OF_REQUEST` there, or its row only searches.
 Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
 the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
 
+## Task requests — each Financial row's status (2026-12-28, every firm)
+
+A Financial row is **Pending** (nothing stored), **Completed** or **Rejected** (`meta.request.lines[].txnStatus`; older `rows` and
+flat tasks keep it where their scheme is). Marked from a dropdown on the task page's rows (`rowStatus` on the task PATCH, guarded by
+`rowMark`; same people as Edit requests, any task status) or in the request table. It is not the task's status. **A rejected row is
+not booked**: `bookableLines` leaves it out of the task's draft Business entry, and taking the rejection back books it again; a
+confirmed or hand-edited entry, or a closed task's, is left alone and the person is told. A new booking path must use
+`bookableLines`. Pending rows are booked and confirmed with the task as before. Web only.
+
 ## Task requests — Transaction Mode (one firm only)
 
 2026-12-25, Investment Options. Firm switch `taskTransactionMode` (group Tasks; on by migration 0412): the Mode column of a

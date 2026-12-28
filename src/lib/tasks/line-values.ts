@@ -37,6 +37,8 @@ export type LineValues = {
   oldDetails: string;
   newDetails: string;
   note: string;
+  /** How the transaction went (Financial rows); "" = Pending. */
+  txnStatus: "" | "completed" | "rejected";
 };
 
 export type FamilyMember = { id: string; name: string; role: string; isSelf: boolean };
@@ -66,6 +68,7 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   oldDetails: "",
   newDetails: "",
   note: "",
+  txnStatus: "",
 });
 
 /** Parse a typed rupee / unit figure ("5,00,000" → 500000); null when blank or bad. */
@@ -101,6 +104,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
     oldDetails: s(l.oldDetails),
     newDetails: s(l.newDetails),
     note: s(l.note),
+    txnStatus: l.txnStatus === "completed" || l.txnStatus === "rejected" ? l.txnStatus : "",
   };
 }
 
@@ -151,6 +155,7 @@ export function tableLinesOf(
       ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
       ...(l.note.trim() ? { note: l.note.trim() } : {}),
+      ...(l.txnStatus && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial" ? { txnStatus: l.txnStatus } : {}),
     };
     const problem = lineProblem(line, i) ?? (firm.redemptionRoute ? redemptionRouteProblem(line, i) : null);
     if (problem) return { error: problem };

@@ -37,11 +37,21 @@ export const RequestLineInput = z.object({
   preferredBank: z.string().trim().max(PREFERRED_BANK_MAX).optional(),
   /** The platform a Financial row goes through (flag taskPlatform). */
   platform: z.string().trim().max(PLATFORM_MAX).optional(),
+  /** How a Financial row's transaction went; absent = Pending. */
+  txnStatus: z.enum(["completed", "rejected"]).optional(),
 });
 export type RequestLineInput = z.infer<typeof RequestLineInput>;
 
 /** Every row the task should have after the save, and what the editor opened on (requestMark). */
 export const RequestEdit = z.object({
   lines: z.array(RequestLineInput).min(1).max(MAX_REQUEST_LINES),
+  mark: z.string().max(60),
+});
+
+/** One row's transaction status, marked on the task page. `mark` is that row's
+ *  (rowMark), so a row changed or moved meanwhile is not marked by mistake. */
+export const RowStatus = z.object({
+  row: z.number().int().min(0).max(MAX_REQUEST_LINES - 1),
+  status: z.enum(["pending", "completed", "rejected"]),
   mark: z.string().max(60),
 });

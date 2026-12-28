@@ -27,7 +27,7 @@ import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
-import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksPlatform, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, TXN_STATUSES, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPlatform, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -110,6 +110,7 @@ export function RequestTable({
     startDate: sipStartDate && picked.some((r) => asksStartDate(r.key)),
     bank: lines.some(offersBank),
     platform: platform && picked.some((r) => asksPlatform(r.key)),
+    status: category === "financial",
   };
   /** One request's own label when every row using the column agrees, else the general one. */
   const head = (c: LineColumn, general: string) => {
@@ -119,10 +120,10 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0) + (show.status ? 140 : 0);
   /** Columns left of Amount, and right of it, for the total row. */
   const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
-  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0) + (show.platform ? 1 : 0);
+  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0) + (show.platform ? 1 : 0) + (show.status ? 1 : 0);
 
   /** A new request keeps the row's member and drops what the request does not use. */
   const changeRequest = (i: number, key: string) => {
@@ -137,6 +138,7 @@ export function RequestTable({
       ...(asksStartDate(key) ? {} : { startDate: "" }),
       ...(requestAsksBank(key) ? {} : { preferredBank: "" }),
       ...(asksPlatform(key) ? {} : { platform: "" }),
+      ...(hasTxnStatus(key, category) ? {} : { txnStatus: "" as const }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
@@ -190,6 +192,7 @@ export function RequestTable({
               {show.platform && <th className="w-40 px-2 py-2 font-medium">Platform</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
+              {show.status && <th className="w-32 px-2 py-2 font-medium">Status</th>}
               <th className="w-44 px-2 py-2 font-medium">Note</th>
               {/* Stays in view while a wide row scrolls: Copy and Remove are never hidden. */}
               <th className="sticky right-0 w-16 bg-secondary px-2 py-2"><span className="sr-only">Row actions</span></th>
@@ -443,6 +446,19 @@ export function RequestTable({
                         </td>
                       );
                     })}
+                  {show.status && <td className="px-2 py-1.5">
+                    {hasTxnStatus(l.requestKey, category) ? (
+                      <ThemeSelect
+                        value={l.txnStatus || "pending"}
+                        onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
+                        options={TXN_STATUSES}
+                        className={CELL}
+                        aria-label={`Row ${i + 1} transaction status`}
+                      />
+                    ) : (
+                      NA
+                    )}
+                  </td>}
                   <td className="px-2 py-1.5">
                     <input
                       value={l.note}
@@ -460,7 +476,7 @@ export function RequestTable({
                         className="btn-icon text-muted-foreground"
                         title="Copy this row"
                         aria-label={`Copy row ${i + 1}`}
-                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key }, ...lines.slice(i + 1)])}
+                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key, txnStatus: "" }, ...lines.slice(i + 1)])}
                       >
                         <Copy className="size-3.5" />
                       </button>

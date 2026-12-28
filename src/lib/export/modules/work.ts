@@ -61,6 +61,7 @@ const TASK_TYPE_LABEL: Record<string, string> = Object.fromEntries(REQUEST_TYPES
 const OPEN_TASK = sql`tasks.status IN ('open', 'in_progress', 'blocked')`;
 const IST_TODAY = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const DUE_DAY = sql`(tasks.due_at AT TIME ZONE 'Asia/Kolkata')::date`;
+const FINANCIAL_KEYS = REQUEST_TYPES.filter((r) => r.category === "financial").map((r) => r.key);
 // The request table stores `lines`; a single-request task stores `rows`.
 const reqRows = jarr(sql`COALESCE(tasks.meta->'request'->'lines', tasks.meta->'request'->'rows')`);
 
@@ -190,6 +191,8 @@ export const tasksExport: ExportModule = {
 
     { key: "req_schemes", label: "Schemes", group: "Request details", sql: sql`COALESCE((SELECT string_agg(r->>'schemeName', '; ') FROM jsonb_array_elements(${reqRows}) r), tasks.meta->'request'->>'scheme')` },
     { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
+    // In the order of "Schemes"; a row with nothing marked is Pending.
+    { key: "req_txn_status", label: "Transaction status", group: "Request details", sql: sql`(SELECT string_agg(initcap(COALESCE(NULLIF(r->>'txnStatus', ''), 'pending')), '; ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(NULLIF(r->>'requestKey', ''), tasks.type) IN (${sql.join(FINANCIAL_KEYS.map((k) => sql`${k}`), sql`, `)}))` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT ${labelled(sql`r->>'mode'`, { nse: "NSE", cams: "CAMS" })}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'mode', '') <> ''), ${human(sql`tasks.meta->>'boChannel'`)})` },

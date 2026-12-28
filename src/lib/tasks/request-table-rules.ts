@@ -41,7 +41,18 @@ export const asksPlatform = (requestKey: string) => REQUEST_TYPE_BY_KEY[requestK
 /** A row as the web form stores it: request-lines' row, plus the insurance type
  *  (a policy type), a change's old and new details, and a SIP's start date
  *  (YYYY-MM-DD). */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string };
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: "completed" | "rejected" };
+
+/** How a Financial row's transaction went (every firm, 2026-12-28). A row
+ *  with nothing stored is Pending. */
+export type TxnStatus = "pending" | "completed" | "rejected";
+export const TXN_STATUSES: [TxnStatus, string][] = [["pending", "Pending"], ["completed", "Completed"], ["rejected", "Rejected"]];
+export const txnStatusOf = (l: { txnStatus?: unknown }): TxnStatus => (l.txnStatus === "completed" || l.txnStatus === "rejected" ? l.txnStatus : "pending");
+/** Only a Financial request has one; a row with no request chosen goes by the task's type. */
+export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string) =>
+  (REQUEST_TYPE_BY_KEY[requestKey ?? ""]?.category ?? taskCategory) === "financial";
+/** The rows that can be booked as business: a rejected transaction is not. */
+export const bookableLines = <T extends { txnStatus?: unknown }>(lines: T[]): T[] => lines.filter((l) => l.txnStatus !== "rejected");
 
 /** The dropdown: the policy form's own types, Life then General. */
 export const INSURANCE_TYPE_GROUPS: Array<{ label: string; options: Array<[string, string]> }> = [
