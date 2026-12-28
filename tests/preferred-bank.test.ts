@@ -15,11 +15,14 @@ import type { RtaBank, RtaFolioRecord } from "@/lib/rta/types";
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 
 describe("preferred bank", () => {
-  it("is asked for an additional purchase, a redemption and a SIP only", () => {
-    for (const k of ["additional_purchase", "redemption", "sip_registration"]) expect(requestAsksBank(k)).toBe(true);
-    for (const k of ["purchase", "switch", "stp", "swp", "sip_stop", "bank_change"]) expect(requestAsksBank(k)).toBe(false);
-    for (const t of ["additional_purchase", "redemption", "sip"]) expect(txnAsksBank(t)).toBe(true);
-    for (const t of ["lumpsum", "switch", "stp", "swp", "sip_stop"]) expect(txnAsksBank(t)).toBe(false);
+  it("is asked for the purchase, redemption and SIP requests only", () => {
+    for (const k of ["purchase", "additional_purchase", "redemption", "sip_registration", "sip_modification", "sip_rejection_followup"]) {
+      expect(requestAsksBank(k)).toBe(true);
+    }
+    for (const k of ["switch", "stp", "swp", "sip_stop", "mandate_create", "bank_change"]) expect(requestAsksBank(k)).toBe(false);
+    // A Purchase task books a "lumpsum" line, so that line keeps the bank.
+    for (const t of ["lumpsum", "additional_purchase", "redemption", "sip"]) expect(txnAsksBank(t)).toBe(true);
+    for (const t of ["switch", "stp", "swp", "sip_stop"]) expect(txnAsksBank(t)).toBe(false);
   });
 
   it("labels a bank with the last four of the account, never the whole number", () => {

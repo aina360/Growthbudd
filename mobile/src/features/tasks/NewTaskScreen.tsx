@@ -62,7 +62,7 @@ import {
   requestTypesFor, rowFieldLabel, fieldLabel, categoryOfType,
   type TaskCategory, type RequestType,
 } from "./request-types";
-import { TASK_REQUEST_TABLE_FLAG, TRANSACTION_MODE_FLAG, channelOfLines, checklistForLines, taskTypeForLines, titleForLines, totalOfLines } from "./request-lines";
+import { NO_FINANCIAL_MODE_FLAG, TASK_REQUEST_TABLE_FLAG, TRANSACTION_MODE_FLAG, asksMode, channelOfLines, checklistForLines, taskTypeForLines, titleForLines, totalOfLines } from "./request-lines";
 import { emptyLine, keepLinesForCategory, reassignToMembers, tableLines, type FamilyMember, type LineValues } from "./line-values";
 import { RequestLinesEditor } from "./RequestLinesEditor";
 import { Pick, SchemePicker } from "./pickers";
@@ -146,6 +146,8 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
   const filesOn = me?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true;
   const transactionModes = me?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true;
+  /** A Financial request asks no Mode (the firm's `taskNoFinancialMode` flag). */
+  const noFinancialMode = me?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true;
 
   const [templateId, setTemplateId] = useState("");
   // Opened from a client's / lead's page with its name (?name=): picked at once, no lookup.
@@ -224,6 +226,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const pickedLines = useMemo(() => lines.filter((l) => l.requestKey).map((l) => ({ investorId: l.investorId, requestKey: l.requestKey, mode: l.mode || undefined })), [lineSig]);
   const routeOn = redemptionRoute && requestKey === "redemption";
   const hasF = (f: string) => !!req?.fields.includes(f as any);
+  const showMode = asksMode(req, { noFinancialMode, redemptionRoute });
   const hasR = (f: string) => !!req?.rowFields.includes(f as any);
 
   // The title a request suggests — "Redemption — Rajesh Patel" / "Online KYC — Rajesh Patel" — until the RM types one.
@@ -381,7 +384,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
       const total = usedRows.reduce((t, r) => t + (num(r.amount) ?? 0), 0);
       if (hasF("amount") && num(amount) != null) payload.boValue = num(amount);
       else if (total > 0) payload.boValue = total;
-      if (hasF("mode") && mode) payload.boChannel = mode;
+      if (showMode && mode) payload.boChannel = mode;
       payload.request = {
         ...(req.key === "kyc_renewal" && kycMode ? { kycMode } : {}),
         ...(hasF("folio") && folio.trim() ? { folio: folio.trim() } : {}),
@@ -501,13 +504,13 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
           <View style={{ height: spacing.md }} />
 
           {tableMode ? (
-            <RequestLinesEditor transactionModes={transactionModes} lines={lines} members={members} category={category as Exclude<TaskCategory, "general">} onChange={(ls) => { typeTouched.current = true; setLines(ls); }} />
+            <RequestLinesEditor transactionModes={transactionModes} noFinancialMode={noFinancialMode} redemptionRoute={redemptionRoute} lines={lines} members={members} category={category as Exclude<TaskCategory, "general">} onChange={(ls) => { typeTouched.current = true; setLines(ls); }} />
           ) : category !== "general" ? (
             <>
               <SelectField label={`${CATEGORY_LABEL[category]} request`} required value={requestKey || null} placeholder="Pick the request" options={requestTypesFor(category).map((r) => ({ value: r.key, label: r.label }))}
                 onChange={(k) => { typeTouched.current = true; changeRequest(k); }} />
               {requestKey === "kyc_renewal" ? <Segmented options={KYC_MODES.map((m) => ({ key: m.key, label: m.label }))} value={kycMode} onChange={setKycMode} /> : null}
-              {hasF("mode") ? (
+              {showMode ? (
                 <SelectField label={routeOn ? "Online or offline" : fieldLabel("mode", req)} required={routeOn} value={mode || null} placeholder="Select"
                   options={[{ value: "online", label: "Online" }, { value: "offline", label: "Offline" }]} onChange={changeMode} />
               ) : null}

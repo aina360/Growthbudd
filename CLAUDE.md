@@ -1347,6 +1347,13 @@ task, exported under Mode, and noted on the Business Entry the task books. It is
 so the Operations Dashboard's Mode filter counts these tasks as Not recorded. A row saved earlier keeps its Online / Offline.
 Rules: `modeOptions` / `modeLabel` (`lib/tasks/request-lines.ts`, copied to the app).
 
+## Task requests — no Mode on Financial rows (one firm only)
+
+2026-12-28, Shah Financial Services. Firm switch `taskNoFinancialMode` (group Tasks; on for ARN-173086 by migration 0427): a
+**Financial** row (New task and Edit requests, web and mobile) asks no Mode. `asksMode` (`lib/tasks/request-lines.ts`, copied to the
+app) is the one rule — a new screen that draws the box must use it. Insurance and KYC rows are unchanged, a mode already saved stays
+on its row, and a firm with `redemptionOnlineOffline` still asks a redemption its route.
+
 ## Redemption task — Online / Offline (one firm only)
 
 2026-11-02, Nimesh C Shah. Tenant feature flag `redemptionOnlineOffline`
@@ -2847,10 +2854,12 @@ Akshar Invest. Firm switch `sipEntryDates` (group Business; on for ARN-110756 by
   SIP date (the ECS day) in the SIP book. Wire it to a reminder only when the firm says what should happen on that date.
 - Both dates are SIP lines only (a line of another type stores neither) and blank is none. Never a tenant id.
 
-## Preferred bank on Additional purchase, Redemption and SIP — a per-firm switch (2026-12-22)
+## Preferred bank on purchases, Redemption and SIPs — a per-firm switch (2026-12-22)
 
 Shah Financial Services. Firm switch `preferredBankChoice` (group Business; on for ARN-173086 by migration 0396, which also adds
-`business_entry_lines.preferred_bank`). An Additional purchase, Redemption or SIP gets a "Preferred bank" box on the New task row
+`business_entry_lines.preferred_bank`). A Purchase (lumpsum), Additional purchase, Redemption, SIP registration, SIP modification or
+SIP rejection follow-up (the first and last two since 2026-12-28; a lumpsum Business Entry line too, so a Purchase task's bank is
+kept) gets a "Preferred bank" box on the New task row
 (`meta.request.lines[].preferredBank`) when the member has ANY bank on their profile, even one (2026-12-28; the single `bank_name` fields
 count when the list is empty), and on the Business Entry line only when they have MORE THAN ONE (`investors.bank_accounts`); a task's
 choice carries into the entry it books. Rules in `lib/investors/bank-choice.ts` (pure): what is stored is a label — bank,
