@@ -40,6 +40,8 @@ export type ExportColumn = {
    * them about a colleague's client), as the list page blanks it.
    */
   mask?: string;
+  /** A column only some firms have: the per-firm feature flag that must be on. */
+  flag?: string;
 };
 
 export type ExportModule = {

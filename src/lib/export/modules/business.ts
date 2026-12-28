@@ -13,7 +13,9 @@ import { sql, type SQL } from "drizzle-orm";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
-import { visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
+import { visibleClientExists, visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
+import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
+import { ownPanSql } from "@/lib/business/entry-pan-server";
 import { goalClientScopeSql } from "@/lib/goal-planning/access";
 import { planScopeSql } from "@/lib/financial-plans/access";
 import { proposalScopeSql } from "@/lib/proposals/access";
@@ -296,10 +298,13 @@ export const businessEntriesExport: ExportModule = {
     conds.push(...advancedConds(p, "business_entry", "be.id"));
     return conds;
   },
+  // An entry the viewer booked for a client they may not see keeps its row, without the PAN.
+  masks: async (tx, session) => ({ client: await visibleClientExists(tx, session, sql`be.investor_id`) }),
   orderBy: sql`be.business_date DESC, be.created_at DESC, bl.sort_order NULLS LAST`,
   columns: [
     { key: "date", label: "Business date", group: "Entry", sql: d(raw("be.business_date")), kind: "date", default: true },
     { key: "client", label: "Client", group: "Entry", sql: sql`COALESCE((SELECT i_.name FROM investors i_ WHERE i_.id = be.investor_id), be.client_name)`, default: true },
+    { key: "pan", label: "PAN Card", group: "Entry", sql: sql`(SELECT ${ownPanSql(sql`i_.pan`)} FROM investors i_ WHERE i_.id = be.investor_id)`, pii: "pan", mask: "client", flag: ENTRY_PAN_FLAG },
     { key: "product", label: "Product", group: "Entry", sql: sql`COALESCE((SELECT m_.label FROM master_values m_ WHERE m_.tenant_id = be.tenant_id AND m_.master_type = 'business_product_type' AND m_.key = be.product_type), ${labelOf(raw("be.product_type"), BE_PRODUCT)})`, default: true },
     { key: "platform", label: "Platform", group: "Entry", sql: raw("be.platform") },
     { key: "status", label: "Entry status", group: "Entry", sql: nice(raw("be.status")), default: true },

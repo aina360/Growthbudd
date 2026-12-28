@@ -19,6 +19,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
 import { kindTotals } from "@/lib/business/line-totals";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
+import { entryPanShown, loadEntryClientPan } from "@/lib/business/entry-pan-server";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
   const session = await requireSession();
   if (!session.roles.some((r) => MANAGE_ROLES.includes(r))) redirect("/dashboard");
   const { id } = await params;
+  const panShown = await entryPanShown(session);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const [entry] = await tx
@@ -50,7 +52,8 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
       const [inv] = await tx.select({ email: investors.email }).from(investors).where(eq(investors.id, entry.investorId)).limit(1);
       email = inv?.email ?? null;
     }
-    return { entry, lines, rmName: rm?.name ?? null, email, productLabels: await loadProductLabels(tx) };
+    const pan = panShown && entry.investorId ? await loadEntryClientPan(tx, session, entry.investorId) : null;
+    return { entry, lines, rmName: rm?.name ?? null, email, pan, productLabels: await loadProductLabels(tx) };
   });
   if (!data) notFound();
 
@@ -80,6 +83,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
             <span className="inline-flex items-center gap-1"><Briefcase className="size-3.5" /> {data.productLabels[entry.productType] ?? entry.productType}</span>
             <span className="inline-flex items-center gap-1"><Calendar className="size-3.5" /> {dateStr}</span>
             {data.rmName && <span className="inline-flex items-center gap-1"><User className="size-3.5" /> {data.rmName}</span>}
+            {data.pan && <span>PAN: {data.pan}</span>}
             {entry.platform && <span>Platform: {entry.platform}</span>}
             {entry.clientBank && <span>Bank: {entry.clientBank}</span>}
             {(entry.chequeNo || entry.chequeDate) && (

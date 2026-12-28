@@ -21,6 +21,7 @@ import { classifyAssetClass } from "@/lib/business/asset-class";
 import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
 import { ENTRY_BANK_FLAG, PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investors/bank-choice";
 import { useBankChoices } from "@/components/investors/useBankChoices";
 import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
@@ -209,6 +210,8 @@ export function BusinessEntryForm({
   // One bank for the entry, from the client's profile (flag businessEntryBank).
   const [entryBankOn, setEntryBankOn] = useState(false);
   const [clientBank, setClientBank] = useState(initial?.clientBank ?? "");
+  // The picked client's PAN, read from their profile (flag businessEntryPan).
+  const [panOn, setPanOn] = useState(false);
   // The client search shows PAN and CAN under each name (flag clientPickerIds);
   // the PAN only where the firm's licence shows PAN at all.
   const [pickerIds, setPickerIds] = useState<{ on: boolean; pan: boolean }>({ on: false, pan: false });
@@ -221,6 +224,7 @@ export function BusinessEntryForm({
         setReminderDateOn(entryDates);
         setBankOn(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
         setEntryBankOn(j?.license?.featureFlags?.[ENTRY_BANK_FLAG] === true);
+        setPanOn(j?.license?.featureFlags?.[ENTRY_PAN_FLAG] === true && isFieldAllowed(j?.license, "investor", "pan"));
         const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
         setPickerIds({ on: idsOn, pan: idsOn && isFieldAllowed(j?.license, "investor", "pan") });
       }).catch(() => {});
@@ -396,6 +400,7 @@ export function BusinessEntryForm({
           <Label>Client</Label>
           <ClientField ids={pickerIds} value={clientName} onPick={(c) => changeClient(c.id, c.name)} onText={(v) => changeClient("", v)} />
         </div>
+        {panOn && <ClientPanField investorId={investorId} />}
         <div>
           <Label>Product type</Label>
           {isEdit ? (
@@ -783,6 +788,37 @@ function ProductLines({
 
 function Label({ children, sm }: { children: React.ReactNode; sm?: boolean }) {
   return <span className={`block font-medium text-muted-foreground ${sm ? "text-2xs mb-0.5" : "text-xs mb-1"}`}>{children}</span>;
+}
+
+/** The picked client's PAN, filled from their profile. Read only: it is changed on the client's record. */
+function ClientPanField({ investorId }: { investorId: string }) {
+  const [loaded, setLoaded] = useState<{ id: string; pan: string | null; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!investorId) return;
+    let live = true;
+    fetch(`/api/business-entries/client-pan?investorId=${investorId}`)
+      .then(async (r) => {
+        if (!r.ok) throw new Error();
+        const j = await r.json();
+        if (live) setLoaded({ id: investorId, pan: j.pan ?? null, failed: false });
+      })
+      .catch(() => { if (live) setLoaded({ id: investorId, pan: null, failed: true }); });
+    return () => { live = false; };
+  }, [investorId]);
+  // Another client's PAN is never shown while the picked one is loading.
+  const now = investorId && loaded?.id === investorId ? loaded : null;
+  return (
+    <div>
+      <Label>PAN Card</Label>
+      <input
+        readOnly
+        value={now?.pan ?? ""}
+        aria-label="PAN Card"
+        placeholder={!investorId ? "Fills in when you pick a client" : !now ? "Loading…" : now.failed ? "Could not load the PAN" : "No PAN on the client's profile"}
+        className="w-full h-9 rounded-lg border border-border bg-secondary/40 px-3 text-sm tabular-nums focus:outline-none"
+      />
+    </div>
+  );
 }
 
 /** Inline client search over /api/investors (free-text allowed for prospects). */

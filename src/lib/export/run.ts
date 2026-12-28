@@ -49,10 +49,13 @@ const PII_FIELDS: Record<PiiClass, string[]> = {
 
 /** The columns this person may export from this module. */
 export async function exportableColumns(session: SessionUser, mod: ExportModule): Promise<ExportColumn[]> {
-  if (mod.piiGated === false || !mod.columns.some((c) => c.pii)) return mod.columns;
+  const piiGated = mod.piiGated !== false && mod.columns.some((c) => c.pii);
+  if (!piiGated && !mod.columns.some((c) => c.flag)) return mod.columns;
   const license = await loadTenantLicense(session.tenantId, session.roles);
   const subject = mod.piiSubject ?? "investor";
-  return mod.columns.filter((c) => !c.pii || PII_FIELDS[c.pii].every((f) => isFieldAllowed(license, subject, f)));
+  return mod.columns.filter((c) =>
+    (!c.flag || license.featureFlags?.[c.flag] === true) &&
+    (!piiGated || !c.pii || PII_FIELDS[c.pii].every((f) => isFieldAllowed(license, subject, f))));
 }
 
 function cell(v: unknown, kind: ExportColumn["kind"]): unknown {
