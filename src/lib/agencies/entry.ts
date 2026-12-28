@@ -4,10 +4,13 @@
  */
 import { z } from "zod";
 
+/** The "Type of Company". "both" is kept for agencies already marked so (from
+ *  old policies or an import); the form offers it only to those. */
 export const AGENCY_SEGMENTS = [
-  { value: "life", label: "Life" },
-  { value: "general", label: "General" },
-  { value: "both", label: "Life & General" },
+  { value: "life", label: "Life Insurance" },
+  { value: "general", label: "GIC" },
+  { value: "fixed_deposits", label: "Fixed Deposits" },
+  { value: "both", label: "Life Insurance & GIC" },
 ];
 
 export const AGENCY_STATUSES = [
@@ -19,7 +22,7 @@ export const AGENCY_LABELS = {
   agencyName: "Agency Name",
   agencyCode: "Agency Code",
   insurer: "Insurance Company",
-  segment: "Business",
+  segment: "Type of Company",
   contactNo: "Contact No",
   email: "Email ID",
   status: "Status",
@@ -35,7 +38,7 @@ export const AgencyBody = z.object({
   agencyName: z.string().trim().min(1, "Agency name is required").max(150, "At most 150 characters"),
   agencyCode: optional(60),
   insurer: optional(150),
-  segment: z.preprocess(blankToNull, z.enum(["life", "general", "both"]).nullable()),
+  segment: z.preprocess(blankToNull, z.enum(["life", "general", "fixed_deposits", "both"]).nullable()),
   contactNo: z.preprocess(
     blankToNull,
     z.string().regex(/^[0-9+\-() ]{6,20}$/, "Contact no: 6 to 20 digits; spaces, + - and brackets are fine").nullable(),

@@ -108,7 +108,10 @@ export function AgencyDialog({ agency, insurers, trigger }: {
             {input("insurer", L.insurer, { list: "agency-insurers" })}
             <Field label={L.segment}>
               {(id) => (
-                <Select id={id} value={form.segment} onChange={set("segment")} options={[{ value: "", label: "Not set" }, ...AGENCY_SEGMENTS]} />
+                <Select
+                  id={id} value={form.segment} onChange={set("segment")}
+                  options={[{ value: "", label: "Not set" }, ...AGENCY_SEGMENTS.filter((s) => s.value !== "both" || agency?.segment === "both")]}
+                />
               )}
             </Field>
             {input("contactNo", L.contactNo, { type: "tel" })}

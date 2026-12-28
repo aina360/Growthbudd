@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgencyBody, duplicateReason } from "@/lib/agencies/entry";
+import { AGENCY_SEGMENTS, AgencyBody, duplicateReason } from "@/lib/agencies/entry";
 import { agencyConditions } from "@/lib/agencies/list-filter";
 import { matchHeaders, sheetHeader } from "@/lib/imports/sheet/spec";
 import { agenciesSpec } from "@/lib/imports/sheet/specs/agencies";
@@ -26,6 +26,11 @@ describe("an agency", () => {
     expect(AgencyBody.safeParse({ agencyName: "A", contactNo: "call me" }).success).toBe(false);
   });
 
+  it("can be a Fixed Deposits company", () => {
+    expect(AgencyBody.parse({ agencyName: "A", segment: "fixed_deposits" }).segment).toBe("fixed_deposits");
+    expect(AGENCY_SEGMENTS.map((s) => s.label)).toEqual(["Life Insurance", "GIC", "Fixed Deposits", "Life Insurance & GIC"]);
+  });
+
   it("has one code per insurance company", () => {
     const have = [{ agencyName: "Shah Agency", agencyCode: "A1", insurer: "LIC" }];
     expect(duplicateReason({ agencyName: "Other", agencyCode: "a1", insurer: "lic" }, have)).toContain("A1".toLowerCase());
@@ -41,7 +46,8 @@ describe("the sample sheet", () => {
     expect(match.ignored).toEqual([]);
     for (const e of agenciesSpec.examples) {
       const parsed = AgencyBody.safeParse({
-        agencyName: e.agencyName, agencyCode: e.agencyCode, insurer: e.insurer, segment: e.segment.toLowerCase(),
+        agencyName: e.agencyName, agencyCode: e.agencyCode, insurer: e.insurer,
+        segment: AGENCY_SEGMENTS.find((s) => s.label === e.segment)?.value,
         contactNo: e.contactNo, email: e.email ?? "",
       });
       expect(parsed.success).toBe(true);

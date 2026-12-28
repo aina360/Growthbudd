@@ -16,6 +16,14 @@ import { parseEnum } from "./values";
 type Known = { agencyName: string; agencyCode: string | null; insurer: string | null };
 type Prep = { known: Known[] };
 
+/** Other words for a type of company, as older exports and people write them.
+ *  "Life" and "General" already match the stored values. */
+const OTHER_TYPE_WORDS = [
+  { value: "both", label: "Life & General" },
+  { value: "fixed_deposits", label: "Fixed Deposit" },
+  { value: "fixed_deposits", label: "FD" },
+];
+
 const EXAMPLE_NAMES = new Set(agenciesSpec.examples.map((e) => e.agencyName.toLowerCase()));
 
 export const agenciesImport: ImportModule<Prep, AgencyInput> = {
@@ -43,6 +51,10 @@ export const agenciesImport: ImportModule<Prep, AgencyInput> = {
       if (!raw) return null;
       const p = parseEnum(raw, options);
       if (p.ok) return p.value;
+      if (key === "segment") {
+        const also = parseEnum(raw, OTHER_TYPE_WORDS);
+        if (also.ok) return also.value;
+      }
       row.fail(key, p.error);
       return null;
     };
