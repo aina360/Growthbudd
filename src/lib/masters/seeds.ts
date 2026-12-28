@@ -5,6 +5,7 @@
  */
 
 import { BUILT_IN_PRODUCT_LABELS, DEFAULT_PLATFORMS, slugKey } from "../business/dropdowns";
+import { GENERAL_COMPANIES } from "../product-companies/entry";
 
 export type SeedRow = { key: string; label: string; sortOrder?: number; meta?: any };
 
@@ -189,6 +190,9 @@ export const MASTER_SEEDS: Record<string, SeedRow[]> = {
   // Business Entries' two dropdowns (lib/business/dropdowns.ts).
   business_product_type: Object.entries(BUILT_IN_PRODUCT_LABELS).map(([key, label], i) => ({ key, label, sortOrder: i + 1 })),
   business_platform: DEFAULT_PLATFORMS.map((label, i) => ({ key: slugKey(label), label, sortOrder: i + 1 })),
+
+  // Settings → Company master. Life and Fixed Deposits start empty.
+  company_general: GENERAL_COMPANIES.map((label, i) => ({ key: slugKey(label), label, sortOrder: i + 1 })),
 
   relationship: [
     { key: "self", label: "Self" },

@@ -2145,6 +2145,17 @@ nav-access item of its own). One code per insurance company (`duplicateReason`).
 section picks from it (`AgencyPicker`) and copies the four values onto the policy, so editing or deleting an agency never
 rewrites a policy; saving a policy does not add to the master.
 
+## Company master (2026-12-28)
+
+Settings → **Company master** (`/dashboard/settings/company-master`): the Life Insurance, General Insurance and Fixed Deposit
+companies, kept in `master_values` (types `company_life` / `company_general` / `company_fixed_deposit`; not on the Dropdown
+options page). Code `lib/product-companies/`, API `/api/product-companies`; `insurance.view` reads, `insurance.write` changes.
+Every firm has the General Insurance list (`GENERAL_COMPANIES`, seeds + migration 0426); the other two start empty. The Agency
+Master's Insurance Company is a lookup into the section of its Type of Company, with "Add new company" in a popup. An agency
+(and a policy) keeps the NAME as text: a rename is carried to agencies, a delete leaves them as written, policies never change.
+A name not on the list (older agencies, the Excel import) stays until someone picks another. It is NOT the **Company Master
+module** (`/dashboard/companies`, `lib/company-master`, firm switch `companyMaster`): outside companies and their people.
+
 ## The New policy form — family, section order, expiry (2026-11-17)
 
 `/dashboard/insurance/new`. Section order (the firm's, 2026-11-17) is **1 Policyholder · 2 Plan · 3 Schedule ·

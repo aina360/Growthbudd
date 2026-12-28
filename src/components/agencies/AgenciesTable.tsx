@@ -17,9 +17,8 @@ import { useToast } from "@/components/ui/Toast";
 import { AGENCY_LABELS as L, segmentLabel } from "@/lib/agencies/entry";
 import { AgencyDialog, type AgencyFormValue } from "./AgencyDialog";
 
-export function AgenciesTable({ rows, insurers, canManage, empty }: {
+export function AgenciesTable({ rows, canManage, empty }: {
   rows: AgencyFormValue[];
-  insurers: string[];
   canManage: boolean;
   empty?: React.ReactNode;
 }) {
@@ -58,7 +57,6 @@ export function AgenciesTable({ rows, insurers, canManage, empty }: {
         <div className="flex justify-end gap-1">
           <AgencyDialog
             agency={r}
-            insurers={insurers}
             trigger={<button type="button" className="btn-icon" aria-label={`Edit ${r.agencyName}`} title="Edit"><Pencil className="size-4" aria-hidden /></button>}
           />
           {canDelete && (

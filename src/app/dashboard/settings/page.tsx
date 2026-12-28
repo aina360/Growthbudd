@@ -27,6 +27,7 @@ const GATED: Array<{ href: string; key?: string; roles?: string[] }> = [
   { href: "/dashboard/schemes", roles: DATA_ADMIN_ROLES },
   // Follows the Insurance module; who may open it is checked below.
   { href: "/dashboard/agencies", key: "/dashboard/insurance" },
+  { href: "/dashboard/settings/company-master", key: "/dashboard/insurance" },
   { href: "/dashboard/amc-empanelments", roles: DATA_ADMIN_ROLES },
 ];
 
@@ -42,7 +43,7 @@ export default async function SettingsPage() {
     const roleOk = !g.roles || session.roles.some((r) => r === "owner" || g.roles!.includes(r));
     if (!roleOk || !(await navEnabledForUser(session, userModules, g.key ?? g.href))) hidden.push(g.href);
   }
-  if (!canViewAgencies(session)) hidden.push("/dashboard/agencies");
+  if (!canViewAgencies(session)) hidden.push("/dashboard/agencies", "/dashboard/settings/company-master");
   if (!can(session.roles, "settings.users", session.permissions)) hidden.push("/dashboard/settings/menu-by-role");
   return (
     <div className="space-y-6 max-w-6xl">

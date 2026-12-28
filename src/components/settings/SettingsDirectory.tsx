@@ -62,6 +62,7 @@ const SECTIONS: Section[] = [
   { icon: FileText, title: "Proposals", desc: "Return caps, model portfolios and how a client accepts.", href: "/dashboard/settings/proposals", group: "Clients & data", keywords: "proposal expected return cap model portfolio basket reject verdict otp acceptance code" },
   { icon: Boxes, title: "Scheme master", desc: "Every mutual fund scheme the CRM knows.", href: "/dashboard/schemes", group: "Clients & data", keywords: "schemes funds amfi isin nav plan category master" },
   { icon: Briefcase, title: "Agency master", desc: "The insurance agencies you place business through.", href: "/dashboard/agencies", group: "Clients & data", keywords: "agency agencies agent code insurer insurance master" },
+  { icon: Building2, title: "Company master", desc: "Life insurance, general insurance and fixed deposit companies.", href: "/dashboard/settings/company-master", group: "Clients & data", keywords: "company companies insurer insurers insurance life general fixed deposit fd master" },
   { icon: Landmark, title: "AMC empanelments", desc: "The fund houses your firm is empanelled with.", href: "/dashboard/amc-empanelments", group: "Clients & data", keywords: "amc fund house empanelment arn" },
 
   { icon: Zap, title: "Automations", desc: "Rules that send messages and create tasks on their own.", href: "/dashboard/automations", group: "Automation", keywords: "workflows rules triggers actions run history recipes" },
