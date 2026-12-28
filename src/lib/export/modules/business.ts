@@ -313,7 +313,7 @@ export const businessEntriesExport: ExportModule = {
     { key: "entry_folio", label: "Entry folio", group: "Entry", sql: raw("be.folio_no") },
     { key: "total", label: "Entry total", group: "Entry", sql: raw("be.total_amount"), kind: "money" },
     { key: "liquid_net", label: "Liquid net", group: "Entry", sql: raw("be.liquid_net"), kind: "money" },
-    { key: "notes", label: "Entry notes", group: "Entry", sql: raw("be.notes") },
+    { key: "notes", label: "Entry notes", group: "Entry", sql: raw("be.notes"), default: true },
     { key: "emailed", label: "Emailed at", group: "Entry", sql: dt(raw("be.emailed_at")), kind: "datetime" },
     { key: "created_by", label: "Entered by", group: "Entry", sql: userName(raw("be.created_by_id")) },
     { key: "created", label: "Entered on", group: "Entry", sql: dIst(raw("be.created_at")), kind: "date" },
