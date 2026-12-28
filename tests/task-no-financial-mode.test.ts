@@ -27,13 +27,14 @@ describe("no mode on Financial rows", () => {
     expect(asksMode(REQUEST_TYPE_BY_KEY.switch, { ...on, redemptionRoute: true })).toBe(false);
   });
 
-  it("is the same rule in the mobile app's copy", () => {
-    const rule = (p: string) => read(p).replace(/\r/g, "").match(/export const NO_FINANCIAL_MODE_FLAG[\s\S]*?export function asksMode[\s\S]*?\n}\n/)?.[0]
-      .replace(/\/\*\*.*?\*\/\n/g, "");
-    expect(rule("mobile/src/features/tasks/request-lines.ts")).toBe(rule("src/lib/tasks/request-lines.ts"));
-    expect(rule("src/lib/tasks/request-lines.ts")).toContain("noFinancialMode");
-    expect(read("mobile/src/features/tasks/RequestLinesEditor.tsx")).toContain("asksMode(req, { noFinancialMode, redemptionRoute })");
-    expect(read("mobile/src/features/tasks/NewTaskScreen.tsx")).toContain("noFinancialMode={noFinancialMode}");
+  // The mobile test compares the copy byte for byte; a mobile-only fix does not
+  // start a deploy, so a drift is caught here, before the push.
+  it("is copied to the mobile app exactly, and drawn with it", () => {
+    const text = (p: string) => read(p).replace(/\r\n/g, "\n");
+    const copy = text("mobile/src/features/tasks/request-lines.ts");
+    expect(copy.slice(copy.indexOf("*/") + 2).replace(/^\n\n?/, "")).toBe(text("src/lib/tasks/request-lines.ts"));
+    expect(text("mobile/src/features/tasks/RequestLinesEditor.tsx")).toContain("asksMode(req, { noFinancialMode, redemptionRoute })");
+    expect(text("mobile/src/features/tasks/NewTaskScreen.tsx")).toContain("noFinancialMode={noFinancialMode}");
   });
 
   it("keeps a mode already saved when the task's requests are edited", () => {
