@@ -16,7 +16,7 @@ import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
-import { TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
+import { NO_FINANCIAL_MODE_FLAG, TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
 import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
@@ -184,6 +184,7 @@ export function TaskRequestEditor({
         category={category}
         onChange={setLines}
         transactionModes={on(TRANSACTION_MODE_FLAG)}
+        noFinancialMode={on(NO_FINANCIAL_MODE_FLAG)}
         redemptionRoute={on("redemptionOnlineOffline")}
         more={on(MORE_SERVICE_TYPES_FLAG)}
         sipStartDate={sipStartDate}

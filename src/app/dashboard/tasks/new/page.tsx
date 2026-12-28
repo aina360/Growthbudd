@@ -55,6 +55,7 @@ import type { TableLine } from "@/lib/tasks/request-table-rules";
 import { emptyLine, lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import {
   TRANSACTION_MODE_FLAG,
+  NO_FINANCIAL_MODE_FLAG,
   channelOfLines,
   checklistForLines,
   taskTypeForLines,
@@ -146,6 +147,8 @@ export default function NewTaskPage() {
   const [ownList, setOwnList] = useState(false);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   const [transactionModes, setTransactionModes] = useState(false);
+  /** The firm's `taskNoFinancialMode` flag: a Financial row asks no Mode. */
+  const [noFinancialMode, setNoFinancialMode] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
@@ -175,6 +178,7 @@ export default function NewTaskPage() {
         setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
         setPlatformOn(j?.license?.featureFlags?.[TASK_PLATFORM_FLAG] === true);
         setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
+        setNoFinancialMode(j?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
@@ -733,6 +737,7 @@ export default function NewTaskPage() {
               platform={platformOn}
               ownList={ownList}
               transactionModes={transactionModes}
+              noFinancialMode={noFinancialMode}
             />
           )}
         </div>

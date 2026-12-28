@@ -44,6 +44,17 @@ export type LineMode = "online" | "offline" | "physical" | "nse" | "cams";
  *  Physical — instead of Online / Offline (Investment Options, 2026-12-25). */
 export const TRANSACTION_MODE_FLAG = "taskTransactionMode";
 export type ModeChoices = { transactionModes?: boolean };
+
+/** The per-firm flag: a Financial row asks no Mode at all (Shah Financial, 2026-12-28). */
+export const NO_FINANCIAL_MODE_FLAG = "taskNoFinancialMode";
+
+/** Is a row asked its mode? A redemption still is where it must say its route. */
+export function asksMode(req: RequestType | undefined, o: { noFinancialMode?: boolean; redemptionRoute?: boolean } = {}): boolean {
+  if (!req || !lineColumns(req).has("mode")) return false;
+  if (!o.noFinancialMode || req.category !== "financial") return true;
+  return !!o.redemptionRoute && req.key === "redemption";
+}
+
 const asksTransactionMode = (requestKey: string, o: ModeChoices) => !!o.transactionModes && REQUEST_TYPE_BY_KEY[requestKey]?.category === "financial";
 
 const MODE_WORDS: Record<LineMode, string> = { online: "Online", offline: "Offline", physical: "Physical", nse: "NSE", cams: "CAMS" };
