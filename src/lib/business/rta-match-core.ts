@@ -42,6 +42,7 @@
  */
 
 import { schemeMatches } from "@/lib/proposals/execution";
+import { BROKER_CHANGE_LABELS } from "./zoho-types";
 
 export type RtaLineStatus = "pending" | "confirmed" | "mismatch" | "rejected" | "not_found" | "not_applicable";
 
@@ -73,6 +74,8 @@ export type MatchLine = {
   /** YYYY-MM-DD */
   businessDate: string;
   txnType: string;
+  /** The line's own type name where it has one, e.g. "COB". */
+  typeLabel?: string | null;
   schemeName: string;
   fromSchemeName: string | null;
   folioNo: string | null;
@@ -221,6 +224,9 @@ function settleOne(line: MatchLine, txns: MatchTxn[], bounces: MatchBounce[], ta
   const none = { lineId: line.id, rtaAmount: null, txnIds: [] as string[] };
   if (line.productType !== "mutual_fund") {
     return { ...none, status: "not_applicable", statusAt: null, note: "Not a mutual fund — the RTA does not report it." };
+  }
+  if (BROKER_CHANGE_LABELS.includes(line.typeLabel ?? "")) {
+    return { ...none, status: "not_applicable", statusAt: null, note: "A change of broker moves units already held; the RTA records no purchase." };
   }
   const types = RTA_TYPES_FOR_LINE[line.txnType];
   if (!types) {

@@ -2930,6 +2930,13 @@ APIs under `/api/data-cleanup/`.
   nightly in daily-ops, and "Check now". Written without touching
   `updated_at`. Shown on the client page as "On WhatsApp".
 
+## COB — change of broker on a Business Entry (2026-12-28, every firm)
+
+A mutual fund line's Type also offers **COB**: units the client already holds move to the firm's ARN. It is stored as a
+`lumpsum` line with `type_label` "COB" (`COB_TYPE`, `lib/business/zoho-types.ts`), so it counts in business and targets like
+a lumpsum (the firm's choice) and reads "COB" wherever a line's own label is shown. The RTA matcher marks it
+`not_applicable` (as it does Zoho's "Broker Code Change in Our Code", which the Zoho write-back also sends for a COB).
+
 ## Booked business vs the RTA
 
 Operations does the work the day an RM asks and books it as a **business

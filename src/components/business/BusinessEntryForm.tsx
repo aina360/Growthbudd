@@ -18,7 +18,7 @@ import { DateField } from "@/components/ui/DateField";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { useToast } from "@/components/ui/Toast";
 import { classifyAssetClass } from "@/lib/business/asset-class";
-import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
+import { COB_TYPE, ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
 import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
@@ -302,7 +302,7 @@ export function BusinessEntryForm({
       [pt]: (m[from] ?? []).map((l) => ({
         ...l,
         txnType: c.txnTypes.includes(l.txnType) ? l.txnType : c.txnTypes[0],
-        typeLabel: c.txnTypes.includes(l.txnType) ? l.typeLabel : "",
+        typeLabel: c.txnTypes.includes(l.txnType) && !(l.typeLabel === COB_TYPE.label && pt !== "mutual_fund") ? l.typeLabel : "",
         assetClass: c.lockAssetClass && c.defaultAssetClass
           ? c.defaultAssetClass // fixed for this product (e.g. Bond/NCD = Debt)
           : !c.catalog && c.defaultAssetClass && (!l.assetClass || l.assetClass === "equity")
@@ -621,10 +621,11 @@ function ProductLines({
                   className="w-full"
                 >
                   {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v)).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
-                  {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
+                  {productType === "mutual_fund" && <option value={zohoValue(COB_TYPE.label)}>{COB_TYPE.label}</option>}
+                  {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && l.typeLabel !== COB_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
                     <optgroup label="Zoho">
                       {zohoTypes && productType === "mutual_fund" && ZOHO_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
-                      {l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
+                      {l.typeLabel && l.typeLabel !== COB_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
                     </optgroup>
                   ) : null}
                 </SelectField>

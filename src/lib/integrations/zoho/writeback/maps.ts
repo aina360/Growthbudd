@@ -26,6 +26,7 @@ import { classifyAssetClass } from "@/lib/business/asset-class";
 import { REQUEST_TYPE_BY_KEY, categoryOfType } from "@/lib/tasks/request-types";
 import type { ZohoRecord } from "./api";
 import { isBlank, longText, mmss, norm, pick, splitName, text, zDate, zDateTime, zNum } from "./values";
+import { COB_TYPE } from "@/lib/business/zoho-types";
 
 export type MapCtx = {
   /** Aina user → Zoho user id (by email, then name). */
@@ -665,6 +666,7 @@ export function mftSubforms(lines: EntryLineRow[], ctx: MapCtx): MftSub {
       product === "sif" ? (redemption ? "SIF Redemption" : "SIF")
       : product === "pms" ? "PMS"
       : product === "aif" ? "AIF"
+      : label === COB_TYPE.label ? "Broker Code Change in Our Code"
       : pick(["Broker Code Change in Our Code", "Red. Done by Client", "Switch In Our Code", "Transfer Out from Our Code"], l.source_kind) ??
         (redemption ? "Redemption" : "Purchase");
     const liquidToEquity = l.from_asset_class === "liquid" && l.asset_class === "equity";

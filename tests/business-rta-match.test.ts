@@ -61,6 +61,11 @@ describe("settling a booked line against the RTA", () => {
     expect(o.txnIds).toEqual(["txn-1"]);
   });
 
+  it("does not look for a change of broker in the RTA feed", () => {
+    const o = one(line({ typeLabel: "COB" }), [txn()]);
+    expect(o).toMatchObject({ status: "not_applicable", txnIds: [] });
+  });
+
   it("prefers a successful retry over the failed first attempt", () => {
     const o = one(line(), [
       txn({ id: "failed", status: "rejected", orderDate: "2026-09-01", reason: "Payment failed" }),

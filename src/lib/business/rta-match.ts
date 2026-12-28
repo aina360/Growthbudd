@@ -64,7 +64,7 @@ export async function matchBookedBusiness(
   const open = (await tx.execute(sql`
     SELECT l.id, e.investor_id, e.product_type,
            to_char(e.business_date, 'YYYY-MM-DD') AS business_date,
-           l.txn_type, l.scheme_name, l.from_scheme_name,
+           l.txn_type, l.type_label, l.scheme_name, l.from_scheme_name,
            COALESCE(l.folio_no, e.folio_no) AS folio_no, l.amount,
            l.frequency, to_char(l.sip_start_date, 'YYYY-MM-DD') AS sip_start
       FROM business_entry_lines l
@@ -81,7 +81,7 @@ export async function matchBookedBusiness(
                                        AND t.amount IS NOT DISTINCT FROM l.rta_amount))))
   `)).rows as Array<{
     id: string; investor_id: string | null; product_type: string; business_date: string;
-    txn_type: string; scheme_name: string; from_scheme_name: string | null; folio_no: string | null; amount: string | null;
+    txn_type: string; type_label: string | null; scheme_name: string; from_scheme_name: string | null; folio_no: string | null; amount: string | null;
     frequency: string | null; sip_start: string | null;
   }>;
   if (!open.length) return summary;
@@ -92,6 +92,7 @@ export async function matchBookedBusiness(
     productType: r.product_type,
     businessDate: r.business_date,
     txnType: r.txn_type,
+    typeLabel: r.type_label,
     schemeName: r.scheme_name,
     fromSchemeName: r.from_scheme_name,
     folioNo: r.folio_no,
