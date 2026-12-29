@@ -16,6 +16,7 @@ import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { tasks, users, investors, leads } from "@/db/schema";
 import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-business";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
+import { taskEntryStaysDraft } from "@/lib/business/task-draft";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { MAX_REQUEST_LINES, RequestLineInput } from "@/lib/tasks/request-line-input";
 import { bookableLines } from "@/lib/tasks/request-table-rules";
@@ -539,8 +540,11 @@ export async function POST(req: NextRequest) {
           meta: { task_id: id, assigned_by: session.userId },
         });
       }
+      // The form says when the draft gets confirmed, which the firm decides.
+      const staysDraft = (booking?.booked || lineBooking?.entryIds.length) ? await taskEntryStaysDraft(tx, session.tenantId) : false;
       return {
         id,
+        ...(staysDraft ? { businessStaysDraft: true } : {}),
         ...(booking ? { businessEntryId: booking.booked ? booking.entryId : null, businessNotBooked: booking.booked ? undefined : booking.reason } : {}),
         ...(lineBooking ? { businessEntryIds: lineBooking.entryIds, businessEntryId: lineBooking.entryIds[0] ?? null, ...(lineBooking.reason ? { businessNotBooked: lineBooking.reason } : {}) } : {}),
       };
