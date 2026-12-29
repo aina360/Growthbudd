@@ -2539,6 +2539,14 @@ renames a "Growth" row to "IDCW" when it has a reinvestment ISIN AND a namesake 
 0398 renamed the rows already in `scheme_nav` and every firm's Scheme Master. Names already written on tasks, entries or
 folios are not rewritten.
 
+## Scheme search: plan and option in every name (2026-12-29, every firm)
+
+AMFI leaves the plan and option blank for about 5,600 schemes, so one fund showed as several identical rows at different NAVs.
+`/api/mf/schemes` (web and app pickers) completes each name through `lib/schemes/full-name.ts` and lists Regular Growth first; the
+picked name is what is saved. What cannot be told stays unsaid, so two IDCW variants may still read alike. `plan=regular` and a
+firm that hides Direct plans also drop a row the completed name shows to be Direct. It was Investment Options' switch
+`schemeFullNames` from 2026-12-11; the switch is gone. Scheme matching must keep ignoring these words (`schemeMatches`, `schemeNameKey`).
+
 ## Which NAV a scheme search shows (2026-12-24)
 
 A NAV is held twice: `scheme_nav` (AMFI, daily) and `mf_schemes.nav` (mfapi, re-read in batches, weeks behind).

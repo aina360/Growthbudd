@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { groupIntoEntries, parseZohoTransactions } from "@/lib/imports/zoho/io/financial-transactions";
 import { computeInvestorValuation, type ValuationSnapshot, type ValuationTransaction } from "@/lib/finance/valuation";
 import { fullSchemeName, inferPlanOption, planRank, type NavRow } from "@/lib/schemes/full-name";
+import { schemeMatches } from "@/lib/proposals/execution";
+import { schemeNameKey } from "@/lib/finance/scheme-name-key";
 import { datePresets, groupByClient, parseClientwise, type ClientwiseLine } from "@/lib/business/clientwise";
 import { balanceDate } from "@/lib/rta/kfintech";
 import { hasSubTask } from "@/lib/tasks/sub-task-files";
@@ -80,6 +82,12 @@ describe("scheme names AMFI leaves incomplete", () => {
   it("leaves a complete name alone, and Dividend Yield is not IDCW", () => {
     const r = row("2", "INF1", "-", 10, { name: "UTI Dividend Yield Fund - Regular Plan - Growth Option" });
     expect(fullSchemeName(r, inferPlanOption([r]).get("2")!)).toBe(r.name);
+  });
+  it("a completed name still matches the registrar's, for business and NAV matching", () => {
+    const full = "ICICI Prudential Ultra Short term Fund - Regular Plan - Growth Option";
+    expect(schemeMatches(full, "ICICI PRUDENTIAL ULTRA SHORT TERM FUND-GROWTH")).toBe(true);
+    expect(schemeNameKey(full)).toEqual(schemeNameKey("ICICI Prudential Ultra Short Term Fund - Growth"));
+    expect(schemeNameKey("ICICI Prudential Ultra Short term Fund - Direct Plan - IDCW Option")?.direct).toBe(true);
   });
 });
 
