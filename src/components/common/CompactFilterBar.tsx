@@ -15,6 +15,7 @@ import { Search, X, ChevronDown, ChevronRight, SlidersHorizontal, Loader2, Arrow
 import { formatMoney } from "@/lib/format";
 import { DateRangeField } from "@/components/ui/DateRangeField";
 import { formatTimeLabel } from "@/lib/dates/typed-date";
+import { SEARCH_ABOVE } from "@/components/ui/Select";
 
 /**
  * Accepts the full legacy `FilterDef` union so any page still on the old
@@ -326,64 +327,71 @@ export function CompactFilterBar({
                               })}
                             </ul>
                           ) : f.type === "multi" ? (
-                            <ul className="space-y-0.5 max-h-52 overflow-y-auto scrollbar-thin">
-                              {f.options.length === 0 && <li className="text-2xs text-muted-foreground px-1 py-1">No options</li>}
-                              {f.options.map((o) => {
-                                const cur = values[f.key] as string[];
-                                const checked = cur.includes(o.value);
-                                return (
-                                  <li key={o.value}>
-                                    <label
-                                      className={`flex items-center gap-2 px-2 py-1.5 text-xs rounded cursor-pointer transition ${
-                                        checked ? "bg-brand-cyan-light/40 text-brand-cyan-deep font-medium" : "hover:bg-secondary/60"
-                                      }`}
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={() =>
-                                          pushParams({ [f.key]: checked ? cur.filter((v) => v !== o.value) : [...cur, o.value] })
-                                        }
-                                        className="size-3.5 rounded border-border accent-brand-cyan"
-                                      />
-                                      <span className="capitalize truncate">{o.label}</span>
-                                    </label>
-                                  </li>
-                                );
-                              })}
-                            </ul>
+                            <OptionList label={f.label} options={f.options}>
+                              {(shown) => (
+                                <>
+                                  {shown.map((o) => {
+                                    const cur = values[f.key] as string[];
+                                    const checked = cur.includes(o.value);
+                                    return (
+                                      <li key={o.value}>
+                                        <label
+                                          className={`flex items-center gap-2 px-2 py-1.5 text-xs rounded cursor-pointer transition ${
+                                            checked ? "bg-brand-cyan-light/40 text-brand-cyan-deep font-medium" : "hover:bg-secondary/60"
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() =>
+                                              pushParams({ [f.key]: checked ? cur.filter((v) => v !== o.value) : [...cur, o.value] })
+                                            }
+                                            className="size-3.5 rounded border-border accent-brand-cyan"
+                                          />
+                                          <span className="capitalize truncate">{o.label}</span>
+                                        </label>
+                                      </li>
+                                    );
+                                  })}
+                                </>
+                              )}
+                            </OptionList>
                           ) : f.type === "select" ? (
-                            <ul className="space-y-0.5 max-h-52 overflow-y-auto scrollbar-thin">
-                              <li>
-                                <button
-                                  type="button"
-                                  onClick={() => pushParams({ [f.key]: "" })}
-                                  className={`w-full text-left flex items-center gap-2 px-2 py-1.5 text-xs rounded transition ${
-                                    !values[f.key] ? "bg-brand-cyan-light/40 text-brand-cyan-deep font-medium" : "hover:bg-secondary/60"
-                                  }`}
-                                >
-                                  {!values[f.key] ? <Check className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
-                                  {f.allLabel ?? `All ${f.label.toLowerCase()}`}
-                                </button>
-                              </li>
-                              {f.options.map((o) => {
-                                const checked = values[f.key] === o.value;
-                                return (
-                                  <li key={o.value}>
+                            <OptionList label={f.label} options={f.options}>
+                              {(shown) => (
+                                <>
+                                  <li>
                                     <button
                                       type="button"
-                                      onClick={() => pushParams({ [f.key]: checked ? "" : o.value })}
+                                      onClick={() => pushParams({ [f.key]: "" })}
                                       className={`w-full text-left flex items-center gap-2 px-2 py-1.5 text-xs rounded transition ${
-                                        checked ? "bg-brand-cyan-light/40 text-brand-cyan-deep font-medium" : "hover:bg-secondary/60"
+                                        !values[f.key] ? "bg-brand-cyan-light/40 text-brand-cyan-deep font-medium" : "hover:bg-secondary/60"
                                       }`}
                                     >
-                                      {checked ? <Check className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
-                                      <span className="capitalize truncate">{o.label}</span>
+                                      {!values[f.key] ? <Check className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
+                                      {f.allLabel ?? `All ${f.label.toLowerCase()}`}
                                     </button>
                                   </li>
-                                );
-                              })}
-                            </ul>
+                                  {shown.map((o) => {
+                                    const checked = values[f.key] === o.value;
+                                    return (
+                                      <li key={o.value}>
+                                        <button
+                                          type="button"
+                                          onClick={() => pushParams({ [f.key]: checked ? "" : o.value })}
+                                          className={`w-full text-left flex items-center gap-2 px-2 py-1.5 text-xs rounded transition ${
+                                            checked ? "bg-brand-cyan-light/40 text-brand-cyan-deep font-medium" : "hover:bg-secondary/60"
+                                          }`}
+                                        >
+                                          {checked ? <Check className="size-3.5 shrink-0" /> : <span className="size-3.5 shrink-0" />}
+                                          <span className="capitalize truncate">{o.label}</span>
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </>
+                              )}
+                            </OptionList>
                           ) : f.type === "text" ? (
                             <TextFilterSection
                               label={f.label}
@@ -655,6 +663,36 @@ function TextFilterSection({
         </button>
       )}
     </div>
+  );
+}
+
+/** A section's options; a long list gets a box to type in (cleared when the section closes). */
+function OptionList({ label, options, children }: {
+  label: string;
+  options: { value: string; label: string }[];
+  children: (shown: { value: string; label: string }[]) => React.ReactNode;
+}) {
+  const [query, setQuery] = useState("");
+  const long = options.length > SEARCH_ABOVE;
+  const needle = query.trim().toLowerCase();
+  const shown = long && needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
+  return (
+    <>
+      {long && (
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Search ${label}…`}
+          aria-label={`Search ${label}`}
+          className="input-base mb-1 h-8 w-full text-xs"
+        />
+      )}
+      <ul className="space-y-0.5 max-h-52 overflow-y-auto scrollbar-thin">
+        {children(shown)}
+        {shown.length === 0 && <li className="text-2xs text-muted-foreground px-1 py-1">{options.length ? "No matches" : "No options"}</li>}
+      </ul>
+    </>
   );
 }
 

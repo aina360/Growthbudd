@@ -19,6 +19,7 @@ import { Loader2, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { plural } from "@/lib/plural";
+import { Select } from "@/components/ui/Select";
 
 export type BulkColumn<T> = {
   key: string;
@@ -173,11 +174,15 @@ export function BulkTable<T extends { id: string }>({
 
       {picker && selected.size > 0 && (
         <div className="flex items-center gap-2 border-b border-border bg-secondary/20 px-4 py-2">
-          <select value={pickVal} onChange={(e) => setPickVal(e.target.value)} className="input-base text-xs">
-            <option value="">— choose —</option>
-            {picker === "status" && statusAction!.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            {picker === "assign" && assignAction!.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <Select
+            size="sm"
+            className="w-56"
+            ariaLabel={picker === "assign" ? assignAction!.label : statusAction!.label}
+            value={pickVal}
+            onChange={setPickVal}
+            placeholder="— choose —"
+            options={picker === "assign" ? assignAction!.options : statusAction!.options.map(([value, label]) => ({ value, label }))}
+          />
           <button
             type="button"
             disabled={!pickVal || busy}

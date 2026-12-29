@@ -16,6 +16,7 @@ import { loadProductLabels } from "@/lib/business/dropdowns-server";
 import { DateField } from "@/components/ui/DateField";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG, clientwiseHref } from "@/lib/business/clientwise";
+import { FormSelect } from "@/components/ui/FormSelect";
 
 export const dynamic = "force-dynamic";
 
@@ -120,15 +121,17 @@ export default async function BusinessDashboardPage({
             <span className="text-xs text-muted-foreground">To date</span>
             <DateField name="to" defaultValue={toISO} className="input-base mt-1" />
           </label>
-          <label className="block">
+          <div className="block">
             <span className="text-xs text-muted-foreground">User (RM)</span>
-            <select name="rm" defaultValue={rmId ?? ""} className="input-base mt-1">
-              <option value="">All users</option>
-              {rmUsers.map((u) => (
-                <option key={u.id} value={u.id}>{u.name}</option>
-              ))}
-            </select>
-          </label>
+            <FormSelect
+              key={rmId ?? ""}
+              name="rm"
+              defaultValue={rmId ?? ""}
+              ariaLabel="User (RM)"
+              className="mt-1"
+              options={[{ value: "", label: "All users" }, ...rmUsers.map((u) => ({ value: u.id, label: u.name }))]}
+            />
+          </div>
           <label className="block">
             <span className="text-xs text-muted-foreground">Product</span>
             <select name="product" defaultValue={product ?? ""} className="input-base mt-1">

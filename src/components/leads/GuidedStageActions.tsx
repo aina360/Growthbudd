@@ -44,6 +44,7 @@ import { ScheduleMeetingModal } from "@/components/review-meetings/ScheduleMeeti
 import { CompleteMeetingModal } from "@/components/review-meetings/CompleteMeetingModal";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { notify } from "@/components/ui/Toast";
+import { SelectField } from "@/components/ui/SelectField";
 
 /** Does this href open the schedule-meeting page? If so we pop a modal instead. */
 const isMeetingHref = (href: string) => /\/review-meetings\/new\b/.test(href);
@@ -1075,17 +1076,14 @@ export function GuidedStageActions({
                   <label className="text-xs text-foreground font-medium">
                     Assign task to <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    required
+                  <SelectField
                     value={taskAssigneeId}
                     onChange={(e) => setTaskAssigneeId(e.target.value)}
-                    className="input-base text-xs w-full"
-                  >
-                    <option value="">{teamUsers.length ? "Select a team member…" : "Loading team…"}</option>
-                    {teamUsers.map((u) => (
-                      <option key={u.id} value={u.id}>{u.name}</option>
-                    ))}
-                  </select>
+                    className="w-full"
+                    aria-label="Assign task to"
+                    placeholder={teamUsers.length ? "Select a team member…" : "Loading team…"}
+                    options={teamUsers.map((u) => ({ value: u.id, label: u.name }))}
+                  />
                 </div>
                 <div className="space-y-1">
                   <label htmlFor={`${uid}-due-by-date-amp-time`} className="text-xs text-foreground font-medium">Due by (date &amp; time)</label>
