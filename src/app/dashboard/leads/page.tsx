@@ -574,17 +574,6 @@ export default async function LeadsPage({
                 <ChartBar className="size-3.5" /> Chart
               </Link>
             </div>
-            {view === "table" && (
-              <ColumnManager
-                compact
-                moduleKey="leads"
-                columns={columnDefs}
-                extraFields={data.extraOptions}
-                prefs={colPrefs}
-                pinFirst={LEADS_PIN_FIRST}
-                pinLast={LEADS_PIN_LAST}
-              />
-            )}
             <CustomViews
               compact
               viewsKey="views:leads"
@@ -706,7 +695,25 @@ export default async function LeadsPage({
         </div>
       ) : (
         <div>
-          <LeadsTable rows={tableRows} extraColumns={extraColumns} sort={sortKey} dir={dir} colOrder={colOrder} addedCols={addedCols} />
+          <LeadsTable
+            rows={tableRows}
+            extraColumns={extraColumns}
+            sort={sortKey}
+            dir={dir}
+            colOrder={colOrder}
+            addedCols={addedCols}
+            toolbar={
+              <ColumnManager
+                dialog
+                moduleKey="leads"
+                columns={columnDefs}
+                extraFields={data.extraOptions}
+                prefs={colPrefs}
+                pinFirst={LEADS_PIN_FIRST}
+                pinLast={LEADS_PIN_LAST}
+              />
+            }
+          />
           <Pager page={page} totalPages={Math.ceil(data.total / PAGE_SIZE)} total={data.total} pageSize={PAGE_SIZE} />
         </div>
       )}

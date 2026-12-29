@@ -99,6 +99,11 @@ export const LEAD_EXTRA_FIELDS: Def[] = [
   { key: "age_days", label: "Age (days)", group: "Record", expr: DAYS_SINCE("l.created_at") },
   { key: "created_time", label: "Created (with time)", group: "Record", expr: TST("l.created_at") },
   { key: "branch_code", label: "Branch code", group: "Record", expr: "b.code" },
+  // Contact and onboarding
+  { key: "on_whatsapp", label: "On WhatsApp", group: "Contact", expr: "CASE l.whatsapp_status WHEN 'on' THEN 'Yes' WHEN 'not_on' THEN 'No' END" },
+  { key: "iin_can", label: "IIN / CAN / UCC", group: "Onboarding", expr: "l.onboarding_details->>'iinCan'" },
+  { key: "kyc_done_on", label: "KYC done on", group: "Onboarding", expr: "to_char(to_date(l.onboarding_details->>'kycDoneOn', 'YYYY-MM-DD'), 'DD Mon YYYY')" },
+  { key: "mandate_bank", label: "Mandate bank", group: "Onboarding", expr: "l.onboarding_details->'mandate'->>'bank'" },
 ];
 
 const BY_KEY = new Map(LEAD_EXTRA_FIELDS.map((f) => [f.key, f]));

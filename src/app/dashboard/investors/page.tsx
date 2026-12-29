@@ -673,7 +673,7 @@ export default async function InvestorsPage({
                 have nothing to act on there. */}
             {view === "table" && <span className="hidden sm:contents"><TableDensitySwitch /></span>}
             {view === "table" && (
-              <span className="hidden sm:contents"><ColumnManager compact moduleKey="investors" columns={allowedColumns} extraFields={extraOptions} prefs={colPrefs} pinFirst={["name"]} pinLast={["actions"]} /></span>
+              <span className="hidden sm:contents"><ColumnManager dialog moduleKey="investors" columns={allowedColumns} extraFields={extraOptions} prefs={colPrefs} pinFirst={["name"]} pinLast={["actions"]} /></span>
             )}
             <CustomViews
               compact

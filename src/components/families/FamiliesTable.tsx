@@ -13,7 +13,7 @@
  */
 
 import { useCanDelete } from "@/components/common/CanDelete";
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PencilLine } from "lucide-react";
@@ -25,6 +25,7 @@ import { notify } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
 import { FAMILY_BULK_FIELDS, FAMILY_BULK_GROUPS } from "@/lib/families/bulk-fields";
+import { FAMILY_COLUMNS } from "@/lib/list-columns/family-columns";
 
 export type FamilyTableRow = {
   id: string;
@@ -44,6 +45,8 @@ export type FamilyTableRow = {
   /** The class string for the "At risk" chip. */
   healthChip: string;
   healthTip: string;
+  /** Values of the fields this person added from "Manage columns" (`x:<field>` columns). */
+  extra?: Record<string, string>;
 };
 
 export type FamiliesBulk = {
@@ -63,6 +66,8 @@ export function FamiliesTable({
   healthHref,
   canDelete: mayDelete,
   bulk,
+  colOrder,
+  addedCols = [],
 }: {
   rows: FamilyTableRow[];
   sortKey: "aum" | "health";
@@ -71,6 +76,9 @@ export function FamiliesTable({
   canDelete: boolean;
   /** Present only for people who may edit families. */
   bulk?: FamiliesBulk;
+  /** Column keys in the order to draw them; server-decided from the person's cookie. */
+  colOrder?: string[];
+  addedCols?: { key: string; label: string }[];
 }) {
   const router = useRouter();
   const canDelete = useCanDelete() && mayDelete;
@@ -153,10 +161,106 @@ export function FamiliesTable({
     }
   }
 
+  // The columns in this person's order: the built-in ones and any field they
+  // added (`x:<field>`); the server reads their cookie and hands the order down.
+  const base = FAMILY_COLUMNS.map((c) => c.key);
+  const known = new Set([...base, ...addedCols.map((c) => `x:${c.key}`)]);
+  const order = (colOrder?.length ? colOrder : base).filter((k) => known.has(k) && (k !== "actions" || canDelete));
+  const addedLabel = (k: string) => addedCols.find((c) => `x:${c.key}` === k)?.label ?? k.slice(2);
+  const first = bulk ? "pl-0 pr-4" : "px-4";
+
+  const heads: Record<string, ReactNode> = {
+    name: <th data-col="name" className={`${first} py-2 text-left font-medium`}>Family</th>,
+    head: <th data-col="head" className="py-2 pr-4 text-left font-medium">Head</th>,
+    rm: <th data-col="rm" className="py-2 pr-4 text-left font-medium">RM</th>,
+    members: <th data-col="members" className="py-2 pl-4 text-right font-medium">Members</th>,
+    aum: (
+      <th data-col="aum" className="py-2 pl-4 text-right font-medium">
+        <Link href={aumHref} className={`hover:underline ${sortKey === "aum" ? "text-foreground" : ""}`}>
+          Combined AUM {sortKey === "aum" ? "↓" : ""}
+        </Link>
+      </th>
+    ),
+    sip: <th data-col="sip" className="py-2 pl-4 text-right font-medium">SIP / month</th>,
+    nextReview: <th data-col="nextReview" className="py-2 pl-4 text-left font-medium">Next review</th>,
+    health: (
+      <th data-col="health" className="py-2 pl-4 text-left font-medium">
+        <Link href={healthHref} className={`hover:underline ${sortKey === "health" ? "text-foreground" : ""}`}>
+          Health {sortKey === "health" ? "↑" : ""}
+        </Link>
+      </th>
+    ),
+    actions: <th data-col="actions" className="px-4 py-2"><span className="sr-only">Actions</span></th>,
+  };
+
+  function cellFor(k: string, f: FamilyTableRow): ReactNode {
+    switch (k) {
+      case "name":
+        return (
+          <td data-col="name" className={`${first} py-3`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={`/dashboard/families/${f.id}`} className="font-medium hover:underline">
+                {f.name}
+              </Link>
+              {f.bandLabel && <Badge raw>{f.bandLabel}</Badge>}
+            </div>
+            {f.sub && <div className="mt-0.5 text-xs text-muted-foreground">{f.sub}</div>}
+          </td>
+        );
+      case "head":
+        return <td data-col="head" className="py-3 pr-4 text-sm">{f.head ?? <span className="text-xs text-muted-foreground">Not set</span>}</td>;
+      case "rm":
+        return <td data-col="rm" className="py-3 pr-4 text-sm">{f.rm ?? <span className="text-xs text-muted-foreground">Not assigned</span>}</td>;
+      case "members":
+        return <td data-col="members" className="py-3 pl-4 text-right tabular-nums">{f.members}</td>;
+      case "aum":
+        return <td data-col="aum" className="py-3 pl-4 text-right tabular-nums">{formatINR(f.aum)}</td>;
+      case "sip":
+        return <td data-col="sip" className="py-3 pl-4 text-right tabular-nums text-muted-foreground">{f.sip > 0 ? formatINR(f.sip) : "—"}</td>;
+      case "nextReview":
+        return (
+          <td data-col="nextReview" className={`py-3 pl-4 text-sm ${f.overdue ? "text-destructive" : ""}`}>
+            {f.nextReviewAt ? <>{formatDate(f.nextReviewAt)}{f.overdue ? " · overdue" : ""}</> : <span className="text-xs text-muted-foreground">Not scheduled</span>}
+          </td>
+        );
+      case "health":
+        return (
+          <td data-col="health" className="py-3 pl-4">
+            {/* ONE badge: OK or At risk; the score and reasons on hover. */}
+            <span
+              className={`w-fit rounded-full border px-1.5 py-0.5 text-2xs font-medium ${
+                f.healthOk ? "border-border bg-secondary text-muted-foreground" : f.healthChip
+              }`}
+              title={f.healthTip}
+            >
+              {f.healthOk ? "OK" : "At risk"}
+            </span>
+          </td>
+        );
+      case "actions":
+        return (
+          <td data-col="actions" className="px-4 py-3 text-right">
+            {/* Only an empty family can be deleted (the API refuses one with members). */}
+            {f.members === 0 && (
+              <RowActions deleteUrl={`/api/families/${f.id}`} itemLabel="family" itemName={f.name} verb="Delete" permanent inline />
+            )}
+          </td>
+        );
+      default: {
+        const v = f.extra?.[k.slice(2)];
+        return (
+          <td data-col={k} title={v && v.length > 40 ? v : undefined} className={`max-w-xs truncate whitespace-nowrap py-3 pl-4 text-sm ${v ? "" : "text-muted-foreground"}`}>
+            {v ?? "—"}
+          </td>
+        );
+      }
+    }
+  }
+
   return (
     <>
       <div className="table-scroll">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm" data-table="families">
           <thead className="sticky top-0 z-10 border-b bg-card text-xs text-muted-foreground">
             <tr>
               {bulk && (
@@ -164,23 +268,9 @@ export function FamiliesTable({
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} className="size-4 rounded" aria-label="Select all families on this page" />
                 </th>
               )}
-              <th className={`${bulk ? "pl-0 pr-4" : "px-4"} py-2 text-left font-medium`}>Family</th>
-              <th className="py-2 text-left font-medium">Head</th>
-              <th className="py-2 text-left font-medium">RM</th>
-              <th className="py-2 text-right font-medium">Members</th>
-              <th className="py-2 text-right font-medium">
-                <Link href={aumHref} className={`hover:underline ${sortKey === "aum" ? "text-foreground" : ""}`}>
-                  Combined AUM {sortKey === "aum" ? "↓" : ""}
-                </Link>
-              </th>
-              <th className="py-2 text-right font-medium">SIP / month</th>
-              <th className="py-2 pl-4 text-left font-medium">Next review</th>
-              <th className="py-2 pl-4 text-left font-medium">
-                <Link href={healthHref} className={`hover:underline ${sortKey === "health" ? "text-foreground" : ""}`}>
-                  Health {sortKey === "health" ? "↑" : ""}
-                </Link>
-              </th>
-              {canDelete && <th className="px-4 py-2"><span className="sr-only">Actions</span></th>}
+              {order.map((k) => (
+                <Fragment key={k}>{heads[k] ?? <th data-col={k} className="whitespace-nowrap py-2 pl-4 text-left font-medium">{addedLabel(k)}</th>}</Fragment>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -197,42 +287,9 @@ export function FamiliesTable({
                     />
                   </td>
                 )}
-                <td className={`${bulk ? "pl-0 pr-4" : "px-4"} py-3`}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/dashboard/families/${f.id}`} className="font-medium hover:underline">
-                      {f.name}
-                    </Link>
-                    {f.bandLabel && <Badge raw>{f.bandLabel}</Badge>}
-                  </div>
-                  {f.sub && <div className="mt-0.5 text-xs text-muted-foreground">{f.sub}</div>}
-                </td>
-                <td className="py-3 text-sm">{f.head ?? <span className="text-xs text-muted-foreground">Not set</span>}</td>
-                <td className="py-3 text-sm">{f.rm ?? <span className="text-xs text-muted-foreground">Not assigned</span>}</td>
-                <td className="py-3 text-right tabular-nums">{f.members}</td>
-                <td className="py-3 text-right tabular-nums">{formatINR(f.aum)}</td>
-                <td className="py-3 text-right tabular-nums text-muted-foreground">{f.sip > 0 ? formatINR(f.sip) : "—"}</td>
-                <td className={`py-3 pl-4 text-sm ${f.overdue ? "text-destructive" : ""}`}>
-                  {f.nextReviewAt ? <>{formatDate(f.nextReviewAt)}{f.overdue ? " · overdue" : ""}</> : <span className="text-xs text-muted-foreground">Not scheduled</span>}
-                </td>
-                <td className="py-3 pl-4">
-                  {/* ONE badge: OK or At risk; the score and reasons on hover. */}
-                  <span
-                    className={`w-fit rounded-full border px-1.5 py-0.5 text-2xs font-medium ${
-                      f.healthOk ? "border-border bg-secondary text-muted-foreground" : f.healthChip
-                    }`}
-                    title={f.healthTip}
-                  >
-                    {f.healthOk ? "OK" : "At risk"}
-                  </span>
-                </td>
-                {canDelete && (
-                  <td className="px-4 py-3 text-right">
-                    {/* Only an empty family can be deleted (the API refuses one with members). */}
-                    {f.members === 0 && (
-                      <RowActions deleteUrl={`/api/families/${f.id}`} itemLabel="family" itemName={f.name} verb="Delete" permanent inline />
-                    )}
-                  </td>
-                )}
+                {order.map((k) => (
+                  <Fragment key={k}>{cellFor(k, f)}</Fragment>
+                ))}
               </tr>
             ))}
           </tbody>

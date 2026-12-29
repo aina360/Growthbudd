@@ -52,9 +52,11 @@
 import { useEffect, useMemo, useState, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Columns3, Check, RotateCcw, ArrowUp, ArrowDown, Plus, Search } from "lucide-react";
+import { ManageColumnsDialog, type ColumnDraft } from "@/components/common/ManageColumnsDialog";
 import {
   EXTRA_PREFIX,
   MAX_EXTRA_COLUMNS,
+  columnChoice,
   moveKey,
   orderKeys,
   prefsCookieName,
@@ -88,6 +90,7 @@ export function ColumnManager({
   prefs: initialPrefs,
   pinFirst = [],
   pinLast = [],
+  dialog = false,
 }: {
   moduleKey: string;
   columns: ColumnDef[];
@@ -98,6 +101,12 @@ export function ColumnManager({
   extraFields?: ExtraFieldDef[];
   /** The saved order + added fields, read on the server from the cookie. */
   prefs?: ColumnPrefs;
+  /**
+   * A labelled "Manage columns" button that opens a pop-up with every field in
+   * one searchable, ticked list, applied on Save (Leads, Clients, Families).
+   * Needs `prefs`.
+   */
+  dialog?: boolean;
   /** Columns that never move: the name stays first, the row actions last. */
   pinFirst?: string[];
   pinLast?: string[];
@@ -209,7 +218,7 @@ export function ColumnManager({
 
   // Close the dropdown on outside click.
   useEffect(() => {
-    if (!open) return;
+    if (!open || dialog) return;
     function onDocClick(e: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -217,7 +226,7 @@ export function ColumnManager({
     }
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
-  }, [open]);
+  }, [open, dialog]);
 
   function toggle(key: string) {
     if (columns.find((c) => c.key === key)?.required) return;
@@ -250,6 +259,43 @@ export function ColumnManager({
     setTimeout(() => setSavedFirm(false), 2000);
   }
 
+  // ── The pop-up form ─────────────────────────────────────────────────────
+  // Columns pinned last (the row actions) are not offered: they always show.
+  const items = useMemo(
+    () => [
+      ...columns
+        .filter((c) => !pinLast.includes(c.key))
+        .map((c) => ({ key: c.key, label: c.label, group: c.group ?? "Columns", required: c.required, pinned: pinFirst.includes(c.key) })),
+      ...(extraFields ?? []).map((f) => ({ key: EXTRA_PREFIX + f.key, label: f.label, group: f.group ?? "More" })),
+    ],
+    [columns, extraFields], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const defaultKeys = columns.filter((c) => c.required || !c.defaultHidden).map((c) => c.key);
+
+  function save(draft: ColumnDraft) {
+    const builtIn = columns.filter((c) => !c.required && !pinLast.includes(c.key)).map((c) => c.key);
+    const required = columns.filter((c) => c.required).map((c) => c.key);
+    const next = columnChoice({
+      builtIn,
+      shown: draft.shown,
+      ticked: [...new Set([...draft.ticked, ...required.filter((k) => !pinLast.includes(k))])],
+      keepOrder: draft.moved || (!draft.reset && prefs.order.length > 0),
+    });
+    setHidden(new Set(next.hidden));
+    const changed = next.extra.join() !== prefs.extra.join() || next.order.join() !== prefs.order.join();
+    if (changed) commitPrefs({ order: next.order, extra: next.extra });
+    setOpen(false);
+  }
+
+  async function saveFirmChoice(ticked: string[]) {
+    const data = columns.filter((c) => !c.required && !ticked.includes(c.key)).map((c) => c.key);
+    await fetch("/api/settings/ui-layout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ moduleKey, kind: "columns", data }),
+    }).catch(() => {});
+  }
+
   // Build the CSS once per hidden-set change.
   const css = useMemo(() => {
     if (!hidden || hidden.size === 0) return "";
@@ -275,6 +321,28 @@ export function ColumnManager({
   return (
     <>
       {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
+      {dialog ? (
+        <>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground shadow-xs transition-colors hover:bg-accent/50 hover:text-foreground"
+          >
+            <Columns3 className="size-3.5" /> Manage columns
+          </button>
+          {open && hidden && (
+            <ManageColumnsDialog
+              items={items}
+              visible={shownKeys.filter((k) => !hidden.has(k))}
+              defaults={defaultKeys}
+              pinFirst={pinFirst}
+              onClose={() => setOpen(false)}
+              onSave={save}
+              onSaveFirm={canSaveFirm ? saveFirmChoice : undefined}
+            />
+          )}
+        </>
+      ) : (
       <div className="relative" ref={rootRef}>
         {compact ? (
           <button
@@ -484,6 +552,7 @@ export function ColumnManager({
           </div>
         )}
       </div>
+      )}
     </>
   );
 }

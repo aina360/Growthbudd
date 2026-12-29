@@ -81,6 +81,7 @@ export function LeadsTable({
   dir = "desc",
   colOrder,
   addedCols = [],
+  toolbar,
 }: {
   rows: Row[];
   extraColumns: LeadExtraColumn[];
@@ -90,6 +91,8 @@ export function LeadsTable({
   colOrder?: string[];
   /** Fields the person added from "Manage columns" — drawn as `x:<key>`. */
   addedCols?: { key: string; label: string }[];
+  /** Controls drawn above the table, beside the density switch ("Manage columns"). */
+  toolbar?: ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -316,6 +319,7 @@ export function LeadsTable({
         </div>
         <div className="flex items-center gap-2">
           <TableDensityToggle density={density} onToggle={toggleDensity} />
+          {toolbar}
         </div>
       </div>
 

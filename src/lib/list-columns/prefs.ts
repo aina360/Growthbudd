@@ -14,7 +14,8 @@ export type ColumnPrefs = { order: string[]; extra: string[] };
 
 /** An added field's column key is `x:<field key>`, so it never clashes with a built-in column. */
 export const EXTRA_PREFIX = "x:";
-export const MAX_EXTRA_COLUMNS = 12;
+export const MAX_EXTRA_COLUMNS = 40;
+const MAX_ORDER_KEYS = 160;
 
 export const EMPTY_PREFS: ColumnPrefs = { order: [], extra: [] };
 
@@ -24,20 +25,71 @@ export function prefsCookieName(moduleKey: string): string {
 
 const KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
+/**
+ * The cookie reads `v2|<order>|<added fields>`, keys joined by `~`. Compact on
+ * purpose: every module's cookie travels with every request, and the JSON this
+ * used to be grew about three times as long. A cookie in the old JSON shape is
+ * still read.
+ */
 export function parsePrefs(raw: string | null | undefined): ColumnPrefs {
   if (!raw) return EMPTY_PREFS;
+  const clean = (a: unknown) =>
+    Array.isArray(a) ? [...new Set(a.filter((k): k is string => typeof k === "string" && KEY_RE.test(k)))] : [];
   try {
-    const j = JSON.parse(decodeURIComponent(raw)) as Partial<ColumnPrefs>;
-    const clean = (a: unknown) =>
-      Array.isArray(a) ? [...new Set(a.filter((k): k is string => typeof k === "string" && KEY_RE.test(k)))] : [];
-    return { order: clean(j.order).slice(0, 80), extra: clean(j.extra).slice(0, MAX_EXTRA_COLUMNS) };
+    const text = decodeURIComponent(raw);
+    let order: unknown;
+    let extra: unknown;
+    if (text.startsWith("v2|")) {
+      const [, o = "", x = ""] = text.split("|");
+      order = o.split("~");
+      extra = x.split("~");
+    } else {
+      ({ order, extra } = JSON.parse(text) as Partial<ColumnPrefs>);
+    }
+    return { order: clean(order).slice(0, MAX_ORDER_KEYS), extra: clean(extra).slice(0, MAX_EXTRA_COLUMNS) };
   } catch {
     return EMPTY_PREFS;
   }
 }
 
 export function serializePrefs(p: ColumnPrefs): string {
-  return encodeURIComponent(JSON.stringify({ order: p.order, extra: p.extra }));
+  const join = (keys: string[]) => keys.filter((k) => KEY_RE.test(k)).join("~");
+  return `v2|${join(p.order)}|${join(p.extra)}`;
+}
+
+/**
+ * What a Save in the "Manage columns" pop-up means.
+ *
+ * `shown` is the columns (built-in keys and `x:<field>`) that were visible when
+ * the pop-up opened, in the order it now lists them; `ticked` is what is ticked,
+ * newly ticked ones in the order they were ticked. The order is kept only when
+ * the person has moved something, now or before — otherwise the page's own
+ * default order stays in charge.
+ */
+export function columnChoice({
+  builtIn,
+  shown,
+  ticked,
+  keepOrder,
+}: {
+  /** Built-in column keys that can be ticked and unticked (not the required ones). */
+  builtIn: string[];
+  shown: string[];
+  ticked: string[];
+  keepOrder: boolean;
+}): { hidden: string[]; extra: string[]; order: string[] } {
+  const on = new Set(ticked);
+  const isExtra = (k: string) => k.startsWith(EXTRA_PREFIX);
+  const added = ticked.filter((k) => !shown.includes(k));
+  return {
+    hidden: builtIn.filter((k) => !on.has(k)),
+    extra: [...shown.filter((k) => on.has(k)), ...added]
+      .filter(isExtra)
+      .map((k) => k.slice(EXTRA_PREFIX.length))
+      .slice(0, MAX_EXTRA_COLUMNS),
+    // An unticked built-in column keeps its place, for when it is ticked again.
+    order: keepOrder ? [...shown.filter((k) => on.has(k) || !isExtra(k)), ...added] : [],
+  };
 }
 
 /**

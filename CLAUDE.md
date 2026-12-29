@@ -1274,6 +1274,12 @@ reads the cookie; one `<module>-fields.ts` per module).
   catalog field against the real DB, so a wrong column name fails there, not in production.
 - **Never export a list's default-column array from a `"use client"` table** — the server page reads it as a
   proxy, not an array, and it fails only at runtime. Keep it in the plain `lib/list-columns` module.
+- **Leads, Clients and Families open a pop-up** (2026-12-29, `dialog` on `ColumnManager` →
+  `ManageColumnsDialog`): a labelled "Manage columns" button on the list, every column and profile field in one
+  searchable ticked list, applied on Save (`columnChoice`, pure). Offer a new profile field there by adding it to
+  `investor-fields.ts` / `lead-fields.ts` / `family-fields.ts`, with the licence gate the profile page uses;
+  `tests/manage-columns.test.ts` checks its column names without a database. A family's head and member fields are
+  cut to the viewer's client book. Up to 40 added fields; the cookie is compact (`v2|order|fields`).
 
 ## Overdue tasks — the escalation ladder
 
