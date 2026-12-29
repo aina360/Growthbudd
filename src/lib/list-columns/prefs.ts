@@ -116,6 +116,17 @@ export function orderKeys(
   return [...first, ...middle, ...last];
 }
 
+/** Drop `key` where `overKey` is now (drag and drop); pinned ones stay put. */
+export function moveKeyTo(keys: string[], key: string, overKey: string, pinFirst: string[] = [], pinLast: string[] = []): string[] {
+  const movable = keys.filter((k) => !pinFirst.includes(k) && !pinLast.includes(k));
+  const from = movable.indexOf(key);
+  const to = movable.indexOf(overKey);
+  if (from < 0 || to < 0 || from === to) return keys;
+  movable.splice(from, 1);
+  movable.splice(to, 0, key);
+  return [...keys.filter((k) => pinFirst.includes(k)), ...movable, ...keys.filter((k) => pinLast.includes(k))];
+}
+
 /** Move `key` one step up (-1) or down (+1) among the movable keys; pinned ones stay put. */
 export function moveKey(keys: string[], key: string, dir: -1 | 1, pinFirst: string[] = [], pinLast: string[] = []): string[] {
   const movable = keys.filter((k) => !pinFirst.includes(k) && !pinLast.includes(k));

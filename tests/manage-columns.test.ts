@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getTableColumns } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { branches, families, investors, leads, users } from "@/db/schema";
-import { columnChoice, orderKeys, parsePrefs, serializePrefs, MAX_EXTRA_COLUMNS } from "@/lib/list-columns/prefs";
+import { columnChoice, moveKeyTo, orderKeys, parsePrefs, serializePrefs, MAX_EXTRA_COLUMNS } from "@/lib/list-columns/prefs";
 import { INVESTOR_EXTRA_FIELDS, investorExtraOptions } from "@/lib/list-columns/investor-fields";
 import { LEAD_EXTRA_FIELDS } from "@/lib/list-columns/lead-fields";
 import { FAMILY_EXTRA_FIELDS, familyExtraOptions } from "@/lib/list-columns/family-fields";
@@ -61,6 +61,18 @@ function unknownColumns(fields: Array<{ key: string; expr: string }>, tables: Re
   }
   return bad;
 }
+
+describe("Manage columns — drag and drop", () => {
+  const keys = ["name", "pan", "aum", "kyc"];
+  it("drops a column where the other one was, either way", () => {
+    expect(moveKeyTo(keys, "kyc", "pan", ["name"])).toEqual(["name", "kyc", "pan", "aum"]);
+    expect(moveKeyTo(keys, "pan", "kyc", ["name"])).toEqual(["name", "aum", "kyc", "pan"]);
+  });
+  it("never moves the name, or a column above it", () => {
+    expect(moveKeyTo(keys, "aum", "name", ["name"])).toBe(keys);
+    expect(moveKeyTo(keys, "name", "aum", ["name"])).toBe(keys);
+  });
+});
 
 describe("Manage columns — the profile fields", () => {
   it("names only real columns (the database test runs them; this needs none)", () => {
