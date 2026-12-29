@@ -2892,6 +2892,14 @@ Akshar Invest. Firm switch `sipEntryDates` (group Business; on for ARN-110756 by
   SIP date (the ECS day) in the SIP book. Wire it to a reminder only when the firm says what should happen on that date.
 - Both dates are SIP lines only (a line of another type stores neither) and blank is none. Never a tenant id.
 
+## SIP Pause on a Business Entry — months, pause date, start date (2026-12-29)
+
+A line of type **SIP Pause** (Zoho's type, so only firms with `zohoImport` pick it) asks **SIP Pause (Months)** 1–12 and **Pause Date**;
+**Start Date** is read-only, the pause date plus the months (month end clamped, `lib/business/sip-pause.ts`), worked out again on the
+server (`sip_pause_months`, `sip_pause_date`, `sip_resume_date`, migration 0428). All optional, kept on SIP Pause lines only, shown on
+the entry page and offered in the export. **Recorded, not acted on**: no reminder, no change to the SIP book. The Zoho import and
+write-back do not carry them yet (an imported pause keeps "Paused N months" in its notes).
+
 ## Preferred bank on purchases, Redemption and SIPs — a per-firm switch (2026-12-22)
 
 Shah Financial Services. Firm switch `preferredBankChoice` (group Business; on for ARN-173086 by migration 0396, which also adds

@@ -19,6 +19,7 @@ import { refreshActiveSipAmount } from "@/lib/metrics/sip";
 import { schemeMatches } from "@/lib/proposals/execution";
 import { computeTotals, normalizeLine, type EntryInputT, type LineInputT } from "./entry-input";
 import { txnAsksBank } from "@/lib/investors/bank-choice";
+import { isSipPause, sipResumeDate } from "./sip-pause";
 import { syncJourneyWithEntry } from "./journey";
 
 /** A business line's frequency as a SIP frequency. Every real SIP frequency
@@ -63,6 +64,9 @@ async function insertEntryLines(tx: Tx, tenantId: string, entryId: string, lines
     sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
     sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
     sipReminderDate: l.txnType === "sip" ? l.sipReminderDate ?? null : null,
+    sipPauseMonths: isSipPause(l.typeLabel) ? l.sipPauseMonths ?? null : null,
+    sipPauseDate: isSipPause(l.typeLabel) ? l.sipPauseDate ?? null : null,
+    sipResumeDate: isSipPause(l.typeLabel) ? sipResumeDate(l.sipPauseDate, l.sipPauseMonths) : null,
     fromSchemeCode: l.fromSchemeCode ?? null,
     fromSchemeName: l.fromSchemeName ?? null,
     fromAssetClass: l.fromAssetClass ?? null,

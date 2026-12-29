@@ -202,12 +202,14 @@ export function lineMark(l: {
   schemeName: string; txnType: string; amount: string | number; units?: string | number | null; allUnits?: boolean | null;
   frequency?: string | null; sipDate?: string | null; sipStartDate?: string | null; fromSchemeName?: string | null; folioNo?: string | null;
   notes?: string | null; preferredBank?: string | null; typeLabel?: string | null; sipReminderDate?: string | null;
+  sipPauseMonths?: number | null; sipPauseDate?: string | null;
 }): string {
   const sip = l.txnType === "sip";
   return JSON.stringify([
     l.schemeName, l.txnType, Number(l.amount).toFixed(2), l.units == null || l.allUnits ? "" : Number(l.units).toFixed(4), l.allUnits === true,
     l.frequency ?? "", sip ? l.sipDate ?? "" : "", sip ? l.sipStartDate ?? "" : "", l.fromSchemeName ?? "", l.folioNo ?? "", l.notes ?? "",
     txnAsksBank(l.txnType) ? l.preferredBank || "" : "", l.typeLabel || "", sip ? l.sipReminderDate ?? "" : "",
+    l.sipPauseMonths ?? "", l.sipPauseDate ?? "",
   ]);
 }
 

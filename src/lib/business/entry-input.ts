@@ -52,6 +52,9 @@ export const LineInput = z.object({
   sipStartDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP start date must be a real date").nullish()),
   /** The SIP reminder date (firm flag sipEntryDates). Blank = none. */
   sipReminderDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP reminder date must be a real date").nullish()),
+  /** A "SIP Pause" line: months paused and the date the pause begins. The start-again date is worked out from them. */
+  sipPauseMonths: z.preprocess((v) => (v === "" ? null : v), z.number().int().min(1, "SIP Pause (Months) is 1 to 12").max(12, "SIP Pause (Months) is 1 to 12").nullish()),
+  sipPauseDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("Pause Date must be a real date").nullish()),
   fromSchemeCode: z.string().max(40).nullish(),
   fromSchemeName: z.string().max(250).nullish(),
   fromAssetClass: z.enum(ASSET_CLASSES).nullish(),

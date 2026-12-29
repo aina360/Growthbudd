@@ -27,6 +27,8 @@ import { ENTRY_BANK_FLAG, PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investo
 import { useBankChoices } from "@/components/investors/useBankChoices";
 import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { formatDate } from "@/lib/format";
+import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
 
 /**
  * Per-product-type behaviour for each Schemes line. Only Mutual Fund uses the
@@ -116,6 +118,9 @@ type Line = {
   sipStartDate: string;
   /** The SIP reminder date, YYYY-MM-DD (flag sipEntryDates). */
   sipReminderDate: string;
+  /** A "SIP Pause" line: months paused ("1".."12") and the date it begins. */
+  sipPauseMonths: string;
+  sipPauseDate: string;
   /** The bank to use, as a label (flag preferredBankChoice). */
   preferredBank: string;
   fromSchemeCode: string;
@@ -127,7 +132,7 @@ type Line = {
 let _k = 0;
 const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
-  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", preferredBank: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
+  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", sipPauseMonths: "", sipPauseDate: "", preferredBank: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
 });
 /** A blank line already set to the product's first type and default class. */
 function blankLineFor(pt: string): Line {
@@ -256,6 +261,7 @@ export function BusinessEntryForm({
             txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
             units: l.units != null ? String(Number(l.units)) : "", allUnits: l.allUnits === true,
             frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", sipReminderDate: l.sipReminderDate ?? "", preferredBank: l.preferredBank ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
+            sipPauseMonths: l.sipPauseMonths != null ? String(l.sipPauseMonths) : "", sipPauseDate: l.sipPauseDate ?? "",
             fromAssetClass: l.fromAssetClass ?? "",
             // An entry saved before Folio moved to the rows keeps its one folio, on every row without its own.
             folioNo: l.folioNo ?? initial?.folioNo ?? "",
@@ -361,6 +367,8 @@ export function BusinessEntryForm({
           sipDate: l.txnType === "sip" ? l.sipDate || null : null,
           sipStartDate: l.txnType === "sip" ? l.sipStartDate || null : null,
           sipReminderDate: l.txnType === "sip" ? l.sipReminderDate || null : null,
+          sipPauseMonths: isSipPause(l.typeLabel) ? Number(l.sipPauseMonths) || null : null,
+          sipPauseDate: isSipPause(l.typeLabel) ? l.sipPauseDate || null : null,
           preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
           fromSchemeCode: NEEDS_FROM.has(l.txnType) ? l.fromSchemeCode || null : null,
           fromSchemeName: NEEDS_FROM.has(l.txnType) ? l.fromSchemeName || null : null,
@@ -694,6 +702,33 @@ function ProductLines({
                         {FREQ_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                       </SelectField>
                     </div>
+                  )}
+                  {isSipPause(l.typeLabel) && (
+                    <>
+                      <div className="lg:col-span-3">
+                        <Label sm>SIP Pause (Months)</Label>
+                        <SelectField size="sm" value={l.sipPauseMonths} onChange={(e) => patchLine(i, { sipPauseMonths: e.target.value })} className="w-full">
+                          <option value="">Select…</option>
+                          {SIP_PAUSE_MONTHS.map((n) => <option key={n} value={String(n)}>{n}</option>)}
+                        </SelectField>
+                      </div>
+                      <div className="lg:col-span-3">
+                        <Label sm>Pause Date</Label>
+                        <DateField value={l.sipPauseDate} onChange={(e) => patchLine(i, { sipPauseDate: e.target.value })} className="w-full" />
+                      </div>
+                      <div className="lg:col-span-3">
+                        <Label sm>Start Date</Label>
+                        <input
+                          readOnly
+                          tabIndex={-1}
+                          aria-label={`Row ${i + 1} start date`}
+                          value={sipResumeDate(l.sipPauseDate, l.sipPauseMonths) ? formatDate(sipResumeDate(l.sipPauseDate, l.sipPauseMonths)) : ""}
+                          placeholder="Worked out"
+                          className="w-full h-8 rounded-lg border border-border bg-secondary px-2.5 text-xs text-muted-foreground focus:outline-none"
+                        />
+                        <div className="text-2xs text-muted-foreground mt-0.5">Pause Date + months.</div>
+                      </div>
+                    </>
                   )}
                   {l.txnType === "sip" && (
                     <div className="lg:col-span-3">

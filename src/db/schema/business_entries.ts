@@ -9,7 +9,7 @@
  * ready to deploy into equity on a market dip).
  */
 
-import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, numeric, pgTable, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { investors } from "./investors";
@@ -118,6 +118,10 @@ export const businessEntryLines = pgTable(
     sipStartDate: date("sip_start_date"),
     /** The date the team is reminded of the SIP (firm flag sipEntryDates); SIP lines only. */
     sipReminderDate: date("sip_reminder_date"),
+    /** A "SIP Pause" line (migration 0428, lib/business/sip-pause): months paused, the pause date, and the date it starts again. */
+    sipPauseMonths: smallint("sip_pause_months"),
+    sipPauseDate: date("sip_pause_date"),
+    sipResumeDate: date("sip_resume_date"),
 
     /** Source scheme for a switch / STP / SWP (money moving OUT of this). */
     fromSchemeCode: text("from_scheme_code"),
