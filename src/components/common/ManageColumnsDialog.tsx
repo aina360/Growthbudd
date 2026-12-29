@@ -3,7 +3,7 @@
 /**
  * The "Manage columns" pop-up: every column and field of the module in one
  * searchable list, ticked and unticked together and applied on Save. The
- * columns on screen sit on top, where dragging or the arrows set their order;
+ * columns on screen sit on top, where dragging sets their order;
  * everything else follows under its group. Mounted only while open, so each
  * opening starts from what the table shows now.
  */
@@ -11,10 +11,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { ArrowDown, ArrowUp, GripVertical, RotateCcw, Search } from "lucide-react";
+import { GripVertical, RotateCcw, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
-import { EXTRA_PREFIX, MAX_EXTRA_COLUMNS, moveKey, moveKeyTo } from "@/lib/list-columns/prefs";
+import { EXTRA_PREFIX, MAX_EXTRA_COLUMNS, moveKeyTo } from "@/lib/list-columns/prefs";
 
 export type ColumnChoiceItem = {
   /** Column key; an added field's is `x:<field>`. */
@@ -101,12 +101,6 @@ export function ManageColumnsDialog({
   function toggle(key: string) {
     setTicked((t) => (t.includes(key) ? t.filter((k) => k !== key) : [...t, key]));
   }
-  function move(key: string, dir: -1 | 1) {
-    const next = moveKey(shown, key, dir, pinFirst);
-    if (next === shown) return;
-    setShown(next);
-    setMoved(true);
-  }
   function drop({ active, over }: DragEndEvent) {
     setDragging(false);
     if (!over) return;
@@ -137,7 +131,6 @@ export function ManageColumnsDialog({
   const row = (i: ColumnChoiceItem, ordering: boolean) => {
     const checked = !!i.required || on.has(i.key);
     const blocked = !checked && fieldsFull && i.key.startsWith(EXTRA_PREFIX);
-    const at = movable.indexOf(i.key);
     const drags = ordering && !i.pinned;
     const inner = (
       <>
@@ -148,16 +141,6 @@ export function ManageColumnsDialog({
             {i.required && <span className="text-destructive" title="Always shown">*</span>}
           </span>
         </label>
-        {drags && (
-          <span className="flex shrink-0 items-center">
-            <button type="button" onClick={() => move(i.key, -1)} disabled={at <= 0} aria-label={`Move ${i.label} up`} title="Move up" className="grid size-6 place-items-center rounded hover:bg-secondary disabled:opacity-30">
-              <ArrowUp className="size-3.5" />
-            </button>
-            <button type="button" onClick={() => move(i.key, 1)} disabled={at < 0 || at >= movable.length - 1} aria-label={`Move ${i.label} down`} title="Move down" className="grid size-6 place-items-center rounded hover:bg-secondary disabled:opacity-30">
-              <ArrowDown className="size-3.5" />
-            </button>
-          </span>
-        )}
       </>
     );
     return drags ? (
@@ -176,7 +159,7 @@ export function ManageColumnsDialog({
       <DialogContent className="flex max-w-md flex-col overflow-hidden" onEscapeKeyDown={(e) => dragging && e.preventDefault()}>
         <div className="pr-8">
           <DialogTitle>Manage columns</DialogTitle>
-          <DialogDescription className="text-xs">Tick the fields to show in the list. Drag them, or use the arrows, to set their order.</DialogDescription>
+          <DialogDescription className="text-xs">Tick the fields to show in the list. Drag them to set their order.</DialogDescription>
         </div>
         <div className="relative mt-3">
           <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
