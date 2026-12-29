@@ -184,6 +184,8 @@ export async function GET(req: NextRequest) {
     const typeFilter = csv(g("type"));
     const deptFilter = csv(g("department"));
     const assigneeFilter = csv(g("assignee"));
+    /** Who gave the task (the list page's "Assigned By"). */
+    const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
     const due = g("due"); // today | overdue | sla_risk
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
@@ -228,6 +230,7 @@ export async function GET(req: NextRequest) {
         if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
         // The India day — the database session runs in UTC, so due_at::date =
         // current_date was off between 00:00 and 05:30 IST.
         if (due === "today") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);

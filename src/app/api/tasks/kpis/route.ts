@@ -39,6 +39,7 @@ export async function GET(req: NextRequest) {
     const priorityFilter = csv(g("priority"));
     const deptFilter = csv(g("department"));
     const assigneeFilter = csv(g("assignee"));
+    const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -61,6 +62,7 @@ export async function GET(req: NextRequest) {
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
 
