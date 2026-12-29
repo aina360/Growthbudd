@@ -3,7 +3,9 @@
 /**
  * One order, one mandate — the same row on the client page and on NSE Orders:
  * what it is, where it stands (steps), who has to act, ONE labelled button for
- * the next thing to do, and everything else behind "⋯".
+ * the next thing to do, and everything else behind "⋯". Put them in a list
+ * with the class nse-list: the row lays itself out by that list's width
+ * (globals.css, "NSE orders").
  */
 
 import Link from "next/link";
@@ -15,7 +17,7 @@ import { MENU_ICON } from "@/components/ui/menu-item-class";
 import { formatDate } from "@/lib/format";
 import { orderJourney } from "@/lib/nse/journey";
 import { OrderProgress, type SipChangeMode } from "./NseOrderExtras";
-import { ActionMenu, JourneyBar, KIND_LABEL, isPlan, rupees, type MenuAction } from "./nse-ui";
+import { ActionMenu, JourneyBar, KIND_LABEL, KindIcon, SchemeName, isPlan, rupees, type MenuAction } from "./nse-ui";
 import type { Mandate, Order } from "./nse-types";
 
 export type OrderHandlers = {
@@ -85,50 +87,84 @@ export function OrderRowItem({ o, act, busy, basketSize, client, on }: { o: Orde
     o.linkSentAt && !j.closed && !running ? `Link sent ${formatDate(o.linkSentAt)}` : null,
     o.businessEntryId ? "Business entry drafted" : null,
   ].filter(Boolean);
+  const scheme = o.schemeName ?? o.schemeCode ?? "";
 
   return (
-    <li className="px-4 py-3.5 text-sm sm:px-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-72">
-          {client && (
-            <Link href={`/dashboard/investors/${client.id}#nse`} className="link font-medium">
-              {client.name}
-            </Link>
+    <li className="nse-row">
+      <KindIcon kind={o.kind} />
+      <div className="nse-main">
+        {client && (
+          <Link href={`/dashboard/investors/${client.id}#nse`} className="link font-medium">
+            {client.name}
+          </Link>
+        )}
+        <div className={client ? "" : "font-medium"}>
+          <span className="font-normal text-muted-foreground">{KIND_LABEL[o.kind] ?? o.kind}</span> <SchemeName name={scheme} />
+          {o.toSchemeName && (
+            <>
+              {" → "}
+              <SchemeName name={o.toSchemeName} />
+            </>
           )}
-          <div className={client ? "" : "font-medium"}>
-            {KIND_LABEL[o.kind] ?? o.kind} · {o.schemeName ?? o.schemeCode}
-            {o.toSchemeName ? ` → ${o.toSchemeName}` : ""}
-          </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">{meta.join(" · ")}</div>
         </div>
-        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:block sm:text-right">
-            <div className="font-medium tabular-nums">
-              {orderAmount(o)}
-              {plan && o.frequency && <span className="font-normal text-muted-foreground"> {o.frequency.toLowerCase()}</span>}
-            </div>
-            <Badge tone={j.tone}>{j.label}</Badge>
-          </div>
-          {act && <ActionMenu label={`More for ${KIND_LABEL[o.kind] ?? "order"} ${o.exchangeRef ?? ""}`} items={menu} />}
-        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{meta.join(" · ")}</div>
       </div>
-      {!j.closed && !running && (
-        <div className="mt-2.5">
-          <JourneyBar steps={j.steps} />
+      <div className="nse-money">
+        <div className="text-base font-semibold tabular-nums">
+          {orderAmount(o)}
+          {plan && o.frequency && <span className="text-xs font-normal text-muted-foreground"> {o.frequency.toLowerCase()}</span>}
+        </div>
+        <Badge tone={j.tone}>{j.label}</Badge>
+      </div>
+      {running ? (
+        <PlanProgress o={o} />
+      ) : (
+        !j.closed && (
+          <div className="nse-track">
+            <JourneyBar steps={j.steps} />
+          </div>
+        )
+      )}
+      <div className="nse-hint empty:hidden">
+        {j.hint && <div className={`text-xs ${j.tone === "danger" ? "text-destructive" : "text-muted-foreground"}`}>{j.hint}</div>}
+        <OrderProgress o={o} basketSize={basketSize} />
+      </div>
+      {primary && (
+        <div className="nse-act">
+          <Button size="sm" loading={busy} icon={primary.icon} onClick={primary.run}>
+            {primary.label}
+          </Button>
         </div>
       )}
-      {(j.hint || primary) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-          {primary && (
-            <Button size="sm" loading={busy} icon={primary.icon} onClick={primary.run}>
-              {primary.label}
-            </Button>
-          )}
-          {j.hint && <span className={`text-xs ${j.tone === "danger" ? "text-destructive" : "text-muted-foreground"}`}>{j.hint}</span>}
+      {act && menu.length > 0 && (
+        <div className="nse-menu">
+          <ActionMenu label={`More for ${KIND_LABEL[o.kind] ?? "order"} ${o.exchangeRef ?? ""}`} items={menu} />
         </div>
       )}
-      <OrderProgress o={o} basketSize={basketSize} />
     </li>
+  );
+}
+
+/** A running SIP: how far along it is and when the next instalment falls due. */
+function PlanProgress({ o }: { o: Order }) {
+  const next = o.nextDueDate && !o.pausedFrom ? `Next ${formatDate(o.nextDueDate)}` : null;
+  if (o.instalmentsPaid == null && !next) return null;
+  const share = o.instalmentsPaid != null && o.installments ? Math.min(100, (o.instalmentsPaid / o.installments) * 100) : null;
+  return (
+    <div className="nse-track text-xs">
+      {o.instalmentsPaid != null && (
+        <div className="tabular-nums">
+          {o.instalmentsPaid}
+          {o.installments ? ` of ${o.installments}` : ""} paid
+        </div>
+      )}
+      {share != null && (
+        <div className="dash-bar dash-bar-thin my-1.5" aria-hidden>
+          <span style={{ width: `${Math.max(2, share)}%` }} />
+        </div>
+      )}
+      {next && <div className="text-muted-foreground">{next}</div>}
+    </div>
   );
 }
 
@@ -142,48 +178,79 @@ const MANDATE: Record<Mandate["status"], { label: string; tone: "success" | "war
   unknown: { label: "Checking with NSE", tone: "info" },
 };
 
-export function MandateRowItem({ m, act, client, onShare, onUpload }: { m: Mandate; act: boolean; client?: ClientRef; onShare: (m: Mandate) => void; onUpload?: () => void }) {
-  const e = m.mandateType === "E";
-  const s = MANDATE[m.status];
-  const waiting = m.status === "pending" ? (e ? "The client approves it on NSE's link; the bank then takes about 5 working days." : "Send NSE the signed form. The bank takes about 20 working days.") : null;
+/** What a waiting mandate needs, and its button. */
+function mandateNext(m: Mandate, act: boolean, onShare: (m: Mandate) => void, onUpload?: () => void): { hint: string | null; button: ReactNode } {
+  if (m.status !== "pending") return { hint: m.status !== "approved" ? m.remark : null, button: null };
+  if (m.mandateType === "E")
+    return {
+      hint: "The client approves it on NSE's link; the bank then takes about 5 working days.",
+      button: act && (
+        <Button size="sm" icon={<Send className="size-4" aria-hidden />} onClick={() => onShare(m)}>
+          Send link
+        </Button>
+      ),
+    };
+  return {
+    hint: "Send NSE the signed form. The bank takes about 20 working days.",
+    button: act && onUpload && (
+      <Button size="sm" icon={<FileUp className="size-4" aria-hidden />} onClick={onUpload}>
+        Send signed form
+      </Button>
+    ),
+  };
+}
+const mandateMeta = (m: Mandate) => [m.mandateId ? `Mandate ${m.mandateId}` : null, m.mandateType === "E" ? "e-NACH" : "Paper", m.endDate ? `until ${formatDate(m.endDate)}` : null].filter(Boolean).join(" · ");
+
+type MandateProps = { m: Mandate; act: boolean; onShare: (m: Mandate) => void; onUpload?: () => void };
+
+/** One mandate in the firm's list. */
+export function MandateRowItem({ m, act, client, onShare, onUpload }: MandateProps & { client: ClientRef }) {
+  const next = mandateNext(m, act, onShare, onUpload);
   return (
-    <li className="px-4 py-3 text-sm sm:px-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0 flex-1 basis-64">
-          {client && (
-            <Link href={`/dashboard/investors/${client.id}#nse`} className="link font-medium">
-              {client.name}
-            </Link>
-          )}
-          <div className={client ? "" : "font-medium"}>
-            {m.bankName ?? m.ifsc ?? "Bank"} <span className="font-mono font-normal">{m.accountMasked}</span>
-          </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">
-            {[m.mandateId ? `Mandate ${m.mandateId}` : null, e ? "e-NACH" : "Paper", m.endDate ? `until ${formatDate(m.endDate)}` : null].filter(Boolean).join(" · ")}
-          </div>
+    <li className="nse-row">
+      <KindIcon kind="mandate" />
+      <div className="nse-main">
+        <Link href={`/dashboard/investors/${client.id}#nse`} className="link font-medium">
+          {client.name}
+        </Link>
+        <div>
+          {m.bankName ?? m.ifsc ?? "Bank"} <span className="font-mono">{m.accountMasked}</span>
         </div>
-        <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 sm:block sm:w-auto sm:shrink-0 sm:text-right">
-          <div className="tabular-nums">
-            <span className="text-muted-foreground">up to</span> <span className="font-medium">{rupees(m.amount)}</span>
-          </div>
-          <Badge tone={s.tone}>{s.label}</Badge>
-        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{mandateMeta(m)}</div>
       </div>
-      {(waiting || (m.remark && m.status !== "approved")) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-          {act && m.status === "pending" && e && (
-            <Button size="sm" icon={<Send className="size-4" aria-hidden />} onClick={() => onShare(m)}>
-              Send link
-            </Button>
-          )}
-          {act && m.status === "pending" && !e && onUpload && (
-            <Button size="sm" icon={<FileUp className="size-4" aria-hidden />} onClick={onUpload}>
-              Send signed form
-            </Button>
-          )}
-          <span className="text-xs text-muted-foreground">{m.status === "pending" ? waiting : m.remark}</span>
+      <div className="nse-money">
+        <div className="tabular-nums">
+          <span className="text-xs text-muted-foreground">up to</span> <span className="text-base font-semibold">{rupees(m.amount)}</span>
         </div>
-      )}
+        <Badge tone={MANDATE[m.status].tone}>{MANDATE[m.status].label}</Badge>
+      </div>
+      {next.hint && <div className="nse-hint text-xs text-muted-foreground">{next.hint}</div>}
+      {next.button && <div className="nse-act">{next.button}</div>}
+    </li>
+  );
+}
+
+/** One mandate on the client's card: the bank, the limit, and what it waits for. */
+export function MandateTile({ m, act, onShare, onUpload }: MandateProps) {
+  const next = mandateNext(m, act, onShare, onUpload);
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
+      <div className="flex items-start gap-3">
+        <KindIcon kind="mandate" />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">{m.bankName ?? m.ifsc ?? "Bank"}</div>
+          <div className="font-mono text-xs text-muted-foreground">{m.accountMasked}</div>
+        </div>
+        <Badge tone={MANDATE[m.status].tone}>{MANDATE[m.status].label}</Badge>
+      </div>
+      <div>
+        <div className="tabular-nums">
+          <span className="text-xs text-muted-foreground">up to</span> <span className="text-base font-semibold">{rupees(m.amount)}</span>
+        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{mandateMeta(m)}</div>
+      </div>
+      {next.hint && <p className="text-xs text-muted-foreground">{next.hint}</p>}
+      {next.button && <div>{next.button}</div>}
     </li>
   );
 }

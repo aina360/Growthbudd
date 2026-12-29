@@ -67,6 +67,19 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
         )}
       </div>
 
+      {last && counts && (
+        <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+          {(
+            [
+              ["pass", "bg-success"],
+              ["warn", "bg-warning"],
+              ["fail", "bg-destructive"],
+              ["skip", "bg-border"],
+            ] as const
+          ).map(([k, tone]) => (counts[k] ? <span key={k} className={tone} style={{ flexGrow: counts[k] }} /> : null))}
+        </div>
+      )}
+
       {env === "uat" && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="UAT test client code" hint="Blank: the check registers a test client">
@@ -79,7 +92,7 @@ export function NseHealthPanel({ env, last, onDone }: { env: "live" | "uat" | nu
       )}
 
       {listed.length > 0 && (
-        <ul className="divide-y rounded-md bg-secondary/60">
+        <ul className="divide-y overflow-hidden rounded-md border">
           {listed.map((s) => (
             <li key={s.key} className="flex items-start gap-2 px-3 py-2">
               <span className="mt-0.5 shrink-0">{ICON[s.status]}</span>

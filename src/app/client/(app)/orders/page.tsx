@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { InlineEmpty } from "@/components/common/EmptyState";
-import { buttonClass } from "@/components/ui/button-class";
 import { formatDate } from "@/lib/format";
 import { forViewed } from "@/lib/client-portal/context";
 import { mayEditFor } from "@/lib/client-portal/core";
@@ -10,7 +9,7 @@ import { loadClientNse, type ClientNseOrder } from "@/lib/client-portal/nse";
 import { CLIENT_NSE_KIND_LABEL, type ClientNseKind } from "@/lib/client-portal/nse-core";
 import { PageTitle } from "@/components/client-portal/bits";
 import { OrderAction } from "@/components/client-portal/ClientNseOrders";
-import { JourneyBar } from "@/components/nse/nse-ui";
+import { JourneyBar, KindIcon, SchemeName } from "@/components/nse/nse-ui";
 
 const rupees = (v: number) => `₹${v.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
@@ -32,6 +31,33 @@ function after(o: ClientNseOrder): string | null {
   return null;
 }
 
+/** One order: what it is, how much, where it stands, and their button when it waits for them. */
+function Row({ o, children }: { o: ClientNseOrder; children?: React.ReactNode }) {
+  return (
+    <li className="nse-row px-5 py-4 text-sm">
+      <KindIcon kind={o.kind} />
+      <div className="nse-main">
+        <div className="font-medium">
+          <SchemeName name={o.schemeName ?? "—"} />
+        </div>
+        <div className="text-xs text-muted-foreground">
+          {[KIND[o.kind] ?? o.kind, o.placedAt ? formatDate(o.placedAt) : null, o.byClient ? "placed by you" : null, after(o)].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+      <div className="nse-money">
+        <div className="font-semibold tabular-nums">{what(o)}</div>
+        <Badge tone={o.view.tone}>{o.view.label}</Badge>
+      </div>
+      {o.steps.length > 0 && (
+        <div className="nse-track">
+          <JourneyBar steps={o.steps} />
+        </div>
+      )}
+      {children && <div className="nse-act">{children}</div>}
+    </li>
+  );
+}
+
 /** The client's orders through NSE, the ones waiting for them first, and — when the firm allows — placing one. */
 export default async function ClientOrders() {
   const d = await forViewed(async (tx, id, ctx) => {
@@ -47,12 +73,15 @@ export default async function ClientOrders() {
       <PageTitle>Orders</PageTitle>
 
       {canPlace && (
-        <div className="flex flex-wrap gap-2">
-          {d.settings.kinds.map((k: ClientNseKind, i) => (
-            <Link key={k} href={`/client/orders/new?kind=${k}`} className={buttonClass(i === 0 ? "primary" : "secondary", "md")}>
-              {CLIENT_NSE_KIND_LABEL[k]}
-            </Link>
-          ))}
+        <div className="nse-list">
+          <div className="nse-quick nse-quick-few">
+            {d.settings.kinds.map((k: ClientNseKind) => (
+              <Link key={k} href={`/client/orders/new?kind=${k}`}>
+                <KindIcon kind={k} />
+                {CLIENT_NSE_KIND_LABEL[k]}
+              </Link>
+            ))}
+          </div>
         </div>
       )}
       {d.open && d.mayAct && !d.hasUcc && (
@@ -63,16 +92,11 @@ export default async function ClientOrders() {
         <Card className="border-warning/50">
           <CardHeader title="Waiting for you" />
           <CardBody padded={false}>
-            <ul className="divide-y">
+            <ul className="nse-list nse-list-wide divide-y">
               {waiting.map((o) => (
-                <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-medium">{KIND[o.kind] ?? o.kind} · {o.schemeName}</div>
-                    <div className="text-2xs text-muted-foreground">{[what(o), o.view.label].join(" · ")}</div>
-                    {o.steps.length > 0 && <div className="mt-2"><JourneyBar steps={o.steps} /></div>}
-                  </div>
+                <Row key={o.id} o={o}>
                   {d.mayAct && <OrderAction orderId={o.id} action={o.view.action!} amount={o.amount ?? 0} mandates={d.mandates} />}
-                </li>
+                </Row>
               ))}
             </ul>
           </CardBody>
@@ -85,18 +109,9 @@ export default async function ClientOrders() {
           {rest.length === 0 ? (
             <InlineEmpty message={waiting.length ? "Nothing else yet." : "No orders through NSE yet."} />
           ) : (
-            <ul className="divide-y">
+            <ul className="nse-list nse-list-wide divide-y">
               {rest.map((o) => (
-                <li key={o.id} className="flex items-start justify-between gap-3 px-5 py-3 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-medium">{KIND[o.kind] ?? o.kind} · {o.schemeName}</div>
-                    <div className="text-2xs text-muted-foreground">
-                      {[what(o), o.placedAt ? formatDate(o.placedAt) : null, o.byClient ? "placed by you" : null, after(o)].filter(Boolean).join(" · ")}
-                    </div>
-                    {o.steps.length > 0 && <div className="mt-2"><JourneyBar steps={o.steps} /></div>}
-                  </div>
-                  <Badge tone={o.view.tone}>{o.view.label}</Badge>
-                </li>
+                <Row key={o.id} o={o} />
               ))}
             </ul>
           )}

@@ -295,14 +295,14 @@ export function UccRegisterDialog({ investorId, onClose, onSaved }: { investorId
         <DialogHeader>
           <DialogTitle>Register on NSE</DialogTitle>
         </DialogHeader>
-        <nav className="dash-seg mt-3 shrink-0 max-w-full overflow-x-auto" aria-label="Steps">
+        <nav className="nse-wizard mt-4 shrink-0" aria-label="Steps">
           {steps.map(([k, label], i) => {
             const left = tried.includes(k) ? errorsOf(k).length : 0;
             return (
-              <button key={k} type="button" aria-current={here === k ? "step" : undefined} className="whitespace-nowrap" onClick={() => goTo(k)}>
-                {tried.includes(k) && !left ? <Check className="mr-1 inline size-3.5 text-success" aria-label="Complete" /> : `${i + 1}. `}
+              <button key={k} type="button" aria-current={here === k ? "step" : undefined} data-done={(tried.includes(k) && !left) || undefined} onClick={() => goTo(k)}>
+                <span className="nse-num">{tried.includes(k) && !left ? <Check className="size-3.5" aria-label="Complete" /> : i + 1}</span>
                 {label}
-                {left > 0 && <span className="ml-1 text-destructive">{left} to fix</span>}
+                {left > 0 && <span className="block text-xs text-destructive">{left} to fix</span>}
               </button>
             );
           })}

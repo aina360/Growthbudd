@@ -2,8 +2,8 @@
 
 /**
  * Part 4 of the client's NSE card (migration 0363):
- *   OrderProgress    what NSE reports after an order — SIP instalments,
- *                    units allotted, money paid out, step-up / top-up / pause
+ *   OrderProgress    what NSE reports after an order — units allotted, money
+ *                    paid out, a SIP's last debit, step-up / top-up / pause
  *   SipChangeDialog  pause, resume, top up or change the amount of a running SIP
  *   FormsDialog      send a signed form to NSE (mandate scan, FATCA, account
  *                    opening form, cancelled cheque) and see what was sent
@@ -68,10 +68,10 @@ export function OrderProgress({ o, basketSize }: { o: ProgressOrder; basketSize?
   const lines: Array<{ text: string; tone?: "warn" }> = [];
   const c = o.sipChanges ?? {};
   if (o.kind === "xsip") {
-    if (o.pausedFrom) lines.push({ text: `Paused from ${formatDate(o.pausedFrom)} — the next two instalments are skipped` });
-    if (o.nextDueDate && !o.pausedFrom) lines.push({ text: `Next instalment ${formatDate(o.nextDueDate)}` });
-    if (o.instalmentsPaid != null) lines.push({ text: `${o.instalmentsPaid} paid${o.amountPaid ? ` (${rupees(o.amountPaid)})` : ""}${o.lastPaidDate ? `, last on ${formatDate(o.lastPaidDate)}` : ""}` });
+    // How many are paid and the next date are the row's own progress bar.
+    if (o.pausedFrom) lines.push({ text: `Paused from ${formatDate(o.pausedFrom)}` });
     if (sipLooksBehind(o, today)) lines.push({ text: `NSE reports no instalment since ${formatDate(o.lastPaidDate ?? o.startDate)}`, tone: "warn" });
+    else if (o.lastPaidDate) lines.push({ text: `${o.amountPaid ? `${rupees(o.amountPaid)} so far, last` : "Last paid"} on ${formatDate(o.lastPaidDate)}` });
     if (c.stepUp) lines.push({ text: `Step-up ${rupees(c.stepUp.amount)} ${c.stepUp.frequency === "annual" ? "every year" : "every six months"} from ${formatDate(c.stepUp.startDate)}` });
     if (c.topUp?.status === "registered") lines.push({ text: `Top-up ${rupees(c.topUp.amount)} a year from ${formatDate(c.topUp.startDate)} to ${formatDate(c.topUp.endDate)}` });
     if (c.topUp?.status === "failed") lines.push({ text: `Top-up not taken by NSE${c.topUp.remark ? `: ${c.topUp.remark}` : ""}`, tone: "warn" });
@@ -83,9 +83,9 @@ export function OrderProgress({ o, basketSize }: { o: ProgressOrder; basketSize?
   if (o.basketRef && basketSize && basketSize > 1) lines.push({ text: `Paid together with ${basketSize - 1} other order${basketSize > 2 ? "s" : ""}` });
   if (!lines.length) return null;
   return (
-    <div className="mt-0.5 space-y-0.5 text-xs">
+    <div className="space-y-0.5 text-xs">
       {lines.map((l) => (
-        <div key={l.text} className={l.tone === "warn" ? "text-warning" : "text-muted-foreground"}>
+        <div key={l.text} className={l.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground"}>
           {l.text}
         </div>
       ))}

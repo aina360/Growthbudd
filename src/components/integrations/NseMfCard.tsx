@@ -303,10 +303,10 @@ export function NseMfCard() {
       <CardBody>
         <div className="space-y-5 text-sm">
           {at >= 0 && (
-            <ol className="space-y-3" aria-label="Setting up NSE">
+            <ol className="nse-setup" aria-label="Setting up NSE">
               {steps.map((x, i) => (
-                <li key={x.label} className="flex gap-3">
-                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${x.done ? "bg-success text-white" : i === at ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`} aria-hidden>
+                <li key={x.label} data-done={x.done || undefined} aria-current={i === at ? "step" : undefined}>
+                  <span className="nse-num" aria-hidden>
                     {x.done ? <Check className="size-3.5" /> : i + 1}
                   </span>
                   <div className="min-w-0 flex-1 pt-0.5">
@@ -335,11 +335,22 @@ export function NseMfCard() {
 
           {state.connected && !editing && (
             <>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-                <KV label="Member code" mono>{state.memberCode}</KV>
-                <KV label="Login user" mono>{state.loginUserId}</KV>
-                <KV label="Environment">{state.env === "uat" ? "UAT (test)" : "Live"}</KV>
-                <KV label="Orders">{state.transactions ? "On" : "Off"}</KV>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(
+                  [
+                    ["Member code", state.memberCode, true],
+                    ["Login user", state.loginUserId, true],
+                    ["Environment", state.env === "uat" ? "UAT (test)" : "Live", false],
+                    ["Orders", state.transactions ? "On" : "Off", false],
+                  ] as Array<[string, string | null, boolean]>
+                ).map(([label, value, mono]) => (
+                  <div key={label} className="min-w-0 rounded-md bg-secondary/70 px-3 py-2">
+                    <div className="text-xs text-muted-foreground">{label}</div>
+                    <div className={`truncate font-medium ${mono ? "font-mono" : ""}`} title={value ?? undefined}>
+                      {value ?? "—"}
+                    </div>
+                  </div>
+                ))}
               </div>
               <details>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">All settings and last runs</summary>
