@@ -51,6 +51,7 @@ export function RequestTable({
   bankChoice = false,
   platform = false,
   ownList = false,
+  extraFinancial = false,
   transactionModes = false,
   noFinancialMode = false,
 }: {
@@ -72,6 +73,8 @@ export function RequestTable({
   platform?: boolean;
   /** The firm's `ownServiceList` flag: its own non-financial list, searchable. */
   ownList?: boolean;
+  /** The firm's `extraFinancialRequests` flag: its own financial requests too, searchable. */
+  extraFinancial?: boolean;
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   transactionModes?: boolean;
   /** The firm's `taskNoFinancialMode` flag: a Financial row has no Mode column. */
@@ -83,13 +86,13 @@ export function RequestTable({
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const offered = requestTypesFor(category, more, ownList);
+  const offered = requestTypesFor(category, more, ownList, extraFinancial);
   // A saved task may hold a request the firm's list no longer offers: it stays on the list.
   const options = [
     ...offered,
     ...[...new Set(lines.map((l) => l.requestKey))].map((k) => REQUEST_TYPE_BY_KEY[k]).filter((r): r is RequestType => !!r && !offered.some((o) => o.key === r.key)),
   ];
-  const searchable = ownList && category === "non_financial";
+  const searchable = (ownList && category === "non_financial") || (extraFinancial && category === "financial");
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
 
@@ -564,7 +567,7 @@ function SchemeCell({
         value={name}
         onChange={(e) => onChange({ schemeName: e.target.value, schemeCode: "" })}
         maxLength={250}
-        placeholder={req.key === "aif" ? "AIF name" : "PMS strategy / provider"}
+        placeholder={req.business?.productType === "sif" ? "SIF strategy" : req.key === "aif" ? "AIF name" : "PMS strategy / provider"}
         aria-label={`Row ${row + 1} ${label}`}
         className={`input-base ${CELL}`}
       />

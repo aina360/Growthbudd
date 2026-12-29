@@ -30,7 +30,7 @@ export const SIP_START_DATE_FLAG = "sipStartDate";
  *  SIP reminder date (Akshar Invest, 2026-12-21). Business Entries only; the New task form
  *  follows `sipStartDate` alone. */
 export const SIP_ENTRY_DATES_FLAG = "sipEntryDates";
-export const asksStartDate = (requestKey: string) => requestKey === "sip_registration";
+export const asksStartDate = (requestKey: string) => requestKey === "sip_registration" || requestKey === "fn_daily_sip";
 
 /** The firm flag `taskPlatform`: a Financial row asks the platform it goes through, from the firm's
  *  own Platform list; the Business entry it books takes it (Investment Options, 2026-12-26). */
@@ -49,7 +49,10 @@ export const PAYMENT_MODE_OPTIONS: [PaymentMode, string][] = [
   ["rtgs_neft", "RTGS/NEFT"],
   ["netbanking", "Netbanking"],
 ];
-const ASKS_PAYMENT_MODE = new Set(["purchase", "additional_purchase", "sip_registration", "sip_rejection_followup", "pms", "aif"]);
+const ASKS_PAYMENT_MODE = new Set([
+  "purchase", "additional_purchase", "sip_registration", "sip_rejection_followup", "pms", "aif",
+  "fn_equity_purchase", "fn_liquid_purchase", "fn_liquid_to_equity", "fn_sip_rejection_purchase", "fn_daily_sip", "fn_sif",
+]);
 export const asksPaymentMode = (requestKey: string) => ASKS_PAYMENT_MODE.has(requestKey);
 export const paymentModeLabel = (mode: string) => PAYMENT_MODE_OPTIONS.find(([k]) => k === mode)?.[1] ?? mode;
 

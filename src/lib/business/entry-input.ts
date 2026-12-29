@@ -11,6 +11,7 @@ import {
   ASSET_CLASSES,
 } from "@/db/schema/business_entries";
 import { classifyAssetClass, type AssetClass } from "./asset-class";
+import { ENTRY_TRANSACTION_TYPES } from "./entry-options";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
 
@@ -77,6 +78,8 @@ export const EntryInput = z.object({
   /** A PAN typed on the entry (firm flag businessEntryPan). */
   pan: entryPanInput,
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  /** Physical or online (firm flag entryTransactionType). */
+  transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(BUSINESS_ENTRY_STATUSES).default("draft"),
   rmId: z.string().uuid().nullish(),

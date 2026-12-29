@@ -344,7 +344,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
               COALESCE(SUM(l.amount::numeric) FILTER (WHERE l.txn_type IN ('lumpsum','additional_purchase')),0)::numeric AS lumpsum,
               COALESCE(SUM(l.amount::numeric) FILTER (WHERE l.txn_type IN ('redemption','swp')),0)::numeric AS redemption
             FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id
-            WHERE e.tenant_id = ${ctx.tenantId}::uuid AND e.status <> 'cancelled' AND ${range} AND ${entryScope}
+            WHERE e.tenant_id = ${ctx.tenantId}::uuid AND e.status NOT IN ('cancelled','rejected') AND ${range} AND ${entryScope}
           `);
           const s = r.rows[0] as any;
           const sipAdded = num(s.sip_added), lumpsum = num(s.lumpsum), redemption = num(s.redemption);
@@ -386,7 +386,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
             FROM months
             LEFT JOIN business_entries e
               ON date_trunc('month', e.business_date) = months.m
-              AND e.tenant_id = ${ctx.tenantId}::uuid AND e.status <> 'cancelled' AND ${entryScope}
+              AND e.tenant_id = ${ctx.tenantId}::uuid AND e.status NOT IN ('cancelled','rejected') AND ${entryScope}
             LEFT JOIN business_entry_lines l ON l.entry_id = e.id
             GROUP BY months.m ORDER BY months.m
           `);

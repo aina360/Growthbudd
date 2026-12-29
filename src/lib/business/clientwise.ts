@@ -82,7 +82,7 @@ function where(tenantId: string, f: ClientwiseFilter, scope: SQL | undefined, wi
   const c: SQL[] = [
     sql`e.tenant_id = ${tenantId}::uuid`,
     sql`e.business_date >= ${f.from}::date AND e.business_date <= ${f.to}::date`,
-    f.statuses.length ? sql`e.status IN (${list(f.statuses)})` : sql`e.status <> 'cancelled'`,
+    f.statuses.length ? sql`e.status IN (${list(f.statuses)})` : sql`e.status NOT IN ('cancelled','rejected')`,
   ];
   if (withTypes && f.types.length) c.push(sql`l.txn_type IN (${list(f.types)})`);
   if (f.products.length) c.push(sql`e.product_type IN (${list(f.products)})`);

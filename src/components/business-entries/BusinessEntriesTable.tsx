@@ -14,6 +14,8 @@ import { Avatar } from "@/components/ui/Avatar";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { BulkTable, type BulkColumn, type BulkAction } from "@/components/common/BulkTable";
 import { Badge } from "@/components/ui/Badge";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE, entryRtaStatus, rtaCountsText } from "@/lib/business/rta-status";
 
 const STATUS_TONE: Record<string, string> = {
@@ -21,6 +23,8 @@ const STATUS_TONE: Record<string, string> = {
   confirmed: "bg-sky-50 text-sky-700",
   emailed: "bg-emerald-50 text-emerald-700",
   cancelled: "bg-rose-50 text-rose-600",
+  rejected: "bg-rose-50 text-rose-600",
+  none: "bg-secondary text-muted-foreground",
 };
 
 /** Type, amount, scheme, source scheme; RTA outcome, its note and the day it counts on. */
@@ -57,6 +61,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
   showSchemes?: boolean;
   hideRm?: boolean;
 }) {
+  const extraStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
   const columns: BulkColumn<Row>[] = [
     {
       key: "date",
@@ -122,7 +127,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       header: "Status",
       thClass: "text-left py-2 font-medium pr-4",
       tdClass: "py-2.5 pr-4",
-      render: (r) => <span className={`chip text-2xs capitalize ${STATUS_TONE[r.status] ?? ""}`}>{r.status}</span>,
+      render: (r) => <span className={`chip text-2xs capitalize ${STATUS_TONE[r.status] ?? ""}`}>{ENTRY_STATUS_LABEL[r.status] ?? r.status}</span>,
     },
     {
       key: "rta",
@@ -144,7 +149,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
   ];
 
   const actions: BulkAction[] = [
-    { kind: "status", label: "Set status", options: BUSINESS_ENTRY_STATUSES.map((s) => [s, s[0].toUpperCase() + s.slice(1)] as [string, string]) },
+    { kind: "status", label: "Set status", options: offeredStatuses(BUSINESS_ENTRY_STATUSES, extraStatuses).map((s) => [s, ENTRY_STATUS_LABEL[s]] as [string, string]) },
     ...(rmOptions.length ? [{ kind: "assign", label: "Reassign RM", options: rmOptions } as BulkAction] : []),
     {
       kind: "delete",

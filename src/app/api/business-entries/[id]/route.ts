@@ -7,6 +7,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *                                       — delete: remove it for good (cascades lines)
  */
 
+import { loadTenantLicense } from "@/lib/auth/license";
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -23,6 +24,7 @@ import { assertProductType } from "@/lib/business/dropdowns-server";
 import { entryPanInput, LineInput } from "@/lib/business/entry-input";
 import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server";
 import { maskPan } from "@/lib/investors/pan-display";
+import { ENTRY_STATUS_FLAG, ENTRY_TRANSACTION_TYPES, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { entryEventSnapshot, onEntryCounted, replaceEntryLines } from "@/lib/business/create-entry";
 
@@ -43,6 +45,7 @@ const PatchInput = z.object({
   clientBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   pan: entryPanInput,
+  transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.enum(BUSINESS_ENTRY_STATUSES).optional(),
   rmId: z.string().uuid().nullish(),
@@ -94,6 +97,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const b = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
     const panShown = b.pan !== undefined ? await entryPanShown(session) : false;
+    if (isExtraStatus(b.status) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_STATUS_FLAG] !== true) {
+      return NextResponse.json({ error: EXTRA_STATUS_REFUSAL }, { status: 400 });
+    }
 
     const outcome = await withTenant(session.tenantId, async (tx) => {
       const [before] = await tx
@@ -119,6 +125,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.chequeNo !== undefined) set.chequeNo = b.chequeNo || null;
       if (b.clientBank !== undefined) set.clientBank = b.clientBank || null;
       if (b.chequeDate !== undefined) set.chequeDate = b.chequeDate || null;
+      if (b.transactionType !== undefined) set.transactionType = b.transactionType;
       if (b.businessDate !== undefined) set.businessDate = b.businessDate;
       if (b.status !== undefined) set.status = b.status;
       if (b.rmId !== undefined) set.rmId = b.rmId;

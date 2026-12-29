@@ -37,7 +37,7 @@ import {
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
-import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
 import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG } from "@/lib/tasks/request-table-rules";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
@@ -145,6 +145,7 @@ export default function NewTaskPage() {
   const manualSubTasks = useFirmFlag(MANUAL_SUB_TASKS_FLAG);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
   const [ownList, setOwnList] = useState(false);
+  const [extraMoney, setExtraMoney] = useState(false);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   const [transactionModes, setTransactionModes] = useState(false);
   /** The firm's `taskNoFinancialMode` flag: a Financial row asks no Mode. */
@@ -180,6 +181,7 @@ export default function NewTaskPage() {
         setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
         setNoFinancialMode(j?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
+        setExtraMoney(j?.license?.featureFlags?.[EXTRA_FINANCIAL_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
@@ -738,6 +740,7 @@ export default function NewTaskPage() {
               bankChoice={bankChoice}
               platform={platformOn}
               ownList={ownList}
+              extraFinancial={extraMoney}
               transactionModes={transactionModes}
               noFinancialMode={noFinancialMode}
             />

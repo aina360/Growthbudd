@@ -38,7 +38,7 @@ export type RequestField = "amount" | "mode" | "folio";
 export type RowField = "scheme" | "fromScheme" | "amount" | "units" | "folio" | "sipDay" | "frequency";
 
 /** Business entry transaction types (business_entries.TXN_TYPES) a request books. */
-export type BusinessTxn = "sip" | "sip_stop" | "lumpsum" | "additional_purchase" | "switch" | "stp" | "swp" | "redemption";
+export type BusinessTxn = "sip" | "sip_stop" | "lumpsum" | "additional_purchase" | "switch" | "stp" | "swp" | "redemption" | "other";
 
 export type RequestType = {
   key: string;
@@ -50,8 +50,9 @@ export type RequestType = {
   rowFields: RowField[];
   /** Scheme rows search the MF scheme catalog (false = free text, e.g. PMS / AIF). */
   catalog?: boolean;
-  /** Books a Business entry with this transaction type and product. */
-  business?: { txnType: BusinessTxn; productType: "mutual_fund" | "pms" | "aif" };
+  /** Books a Business entry with this transaction type and product; `typeLabel`
+   *  is the line's own name for it (lib/business/zoho-types). */
+  business?: { txnType: BusinessTxn; productType: "mutual_fund" | "pms" | "aif" | "sif"; typeLabel?: string };
   /** The checklist a new task of this kind starts with. */
   checklist: string[];
   /** Offered only to a firm with the moreServiceTypes flag (stored tasks still read everywhere). */
@@ -144,6 +145,52 @@ const REQUEST_TYPE_LIST: RequestType[] = [
     rowFields: ["scheme", "amount"], catalog: false,
     business: { txnType: "lumpsum", productType: "aif" },
     checklist: ["Client documents collected", "Contribution agreement signed", "Funds transferred", "Units allotted"],
+  },
+
+  // A firm's own financial requests (flag extraFinancialRequests; We Care
+  // Freedom Wealth, 2026-12-29 — in the words of their Zoho list), offered
+  // after the list above.
+  ...(([
+    ["fn_equity_purchase", "Equity Purchase"],
+    ["fn_liquid_purchase", "Liquid Purchase"],
+    ["fn_liquid_to_equity", "Liquid to Equity Purchase"],
+    ["fn_sip_rejection_purchase", "SIP Rejection Purchase"],
+  ] as const).map(([key, label]): RequestType => ({
+    key, label, category: "financial", fields: ["mode"], rowFields: ["scheme", "amount", "folio"], catalog: true, own: true,
+    business: { txnType: "lumpsum", productType: "mutual_fund" },
+    checklist: ["Online link / form sent to client", "Payment received", "Submitted on the platform", "Allotment confirmed"],
+  }))),
+  {
+    key: "fn_daily_sip", label: "Daily SIP", category: "financial", fields: ["mode"],
+    rowFields: ["scheme", "amount", "folio"], catalog: true, own: true,
+    business: { txnType: "sip", productType: "mutual_fund", typeLabel: "Daily SIP" },
+    checklist: ["SIP form / online link sent to client", "Mandate in place for the amount", "SIP registered on the platform", "First instalment confirmed"],
+  },
+  {
+    key: "fn_sip_pause", label: "SIP Pause", category: "financial", fields: ["mode"],
+    rowFields: ["scheme", "amount", "folio"], catalog: true, own: true,
+    business: { txnType: "other", productType: "mutual_fund", typeLabel: "SIP Pause" },
+    checklist: ["Pause request signed / confirmed", "Submitted on the platform", "Pause confirmed by the RTA"],
+  },
+  ...(([
+    ["fn_equity_redemption", "Equity Redemption"],
+    ["fn_liquid_redemption", "Liquid Redemption"],
+  ] as const).map(([key, label]): RequestType => ({
+    key, label, category: "financial", fields: ["mode"], rowFields: ["scheme", "amount", "units", "folio"], catalog: true, own: true,
+    business: { txnType: "redemption", productType: "mutual_fund" },
+    checklist: ["Redemption request signed / OTP approved", "Submitted on the platform", "Units processed by the RTA", "Proceeds credited to the client"],
+  }))),
+  {
+    key: "fn_sif", label: "SIF", category: "financial", fields: ["mode"],
+    rowFields: ["scheme", "amount", "folio"], catalog: false, own: true,
+    business: { txnType: "lumpsum", productType: "sif" },
+    checklist: ["Client documents collected", "Application signed", "Funds transferred", "Units allotted"],
+  },
+  {
+    key: "fn_sif_redemption", label: "SIF Redemption", category: "financial", fields: ["mode"],
+    rowFields: ["scheme", "amount", "units", "folio"], catalog: false, own: true,
+    business: { txnType: "redemption", productType: "sif" },
+    checklist: ["Redemption request signed", "Submitted on the platform", "Redemption processed", "Proceeds credited to the client"],
   },
 
   // ── Non-financial ──
@@ -376,10 +423,14 @@ export const OWN_SERVICE_KEYS: string[] = [
   "nf_wealth_elite", "nf_website", "nf_zoho_crm", "nf_zoho_entry",
 ];
 
-export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false, ownList = false) =>
-  ownList && c === "non_financial"
-    ? OWN_SERVICE_KEYS.map((k) => REQUEST_TYPE_BY_KEY[k])
-    : REQUEST_TYPES.filter((r) => r.category === c && !r.own && (more || !r.more));
+/** Flag `extraFinancialRequests`: the firm's own requests, after the financial list. */
+export const EXTRA_FINANCIAL_FLAG = "extraFinancialRequests";
+
+export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false, ownList = false, extraFinancial = false) => {
+  if (ownList && c === "non_financial") return OWN_SERVICE_KEYS.map((k) => REQUEST_TYPE_BY_KEY[k]);
+  const list = REQUEST_TYPES.filter((r) => r.category === c && !r.own && (more || !r.more));
+  return extraFinancial && c === "financial" ? [...list, ...REQUEST_TYPES.filter((r) => r.own && r.category === c)] : list;
+};
 
 /** A task whose request table (lib/tasks/request-lines) holds different
  *  requests: any row moves money → multi_financial, else multi_service. */

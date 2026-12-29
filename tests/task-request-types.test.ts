@@ -103,7 +103,7 @@ describe("a firm's own non-financial list (ownServiceList)", () => {
     expect(own).toHaveLength(44);
     expect(new Set(own.map((r) => r.label)).size).toBe(44);
     expect(own.every((r) => r.category === "non_financial")).toBe(true);
-    for (const r of REQUEST_TYPES.filter((x) => x.own)) expect(OWN_SERVICE_KEYS, r.key).toContain(r.key);
+    for (const r of REQUEST_TYPES.filter((x) => x.own && x.category === "non_financial")) expect(OWN_SERVICE_KEYS, r.key).toContain(r.key);
   });
 
   it("is offered to no other firm and leaves the other categories alone", () => {
@@ -115,6 +115,36 @@ describe("a firm's own non-financial list (ownServiceList)", () => {
     for (const r of own.filter((x) => x.key !== "collect_document")) {
       const sent = requestFor({ type: r.key, title: "x", meta: { request: { lines: [{ requestKey: r.key }] } } } as never);
       expect(REQUEST_FOR, r.key).toContain(sent);
+    }
+  });
+});
+
+describe("a firm's own financial requests (extraFinancialRequests)", () => {
+  const extra = requestTypesFor("financial", false, false, true).filter((r) => r.own);
+
+  it("adds the ten, after the usual list", () => {
+    expect(extra.map((r) => r.label)).toEqual([
+      "Equity Purchase", "Liquid Purchase", "Liquid to Equity Purchase", "SIP Rejection Purchase", "Daily SIP",
+      "SIP Pause", "Equity Redemption", "Liquid Redemption", "SIF", "SIF Redemption",
+    ]);
+    const usual = requestTypesFor("financial").map((r) => r.key);
+    expect(requestTypesFor("financial", false, true, true).map((r) => r.key)).toEqual([...usual, ...extra.map((r) => r.key)]);
+  });
+
+  it("is offered to no other firm", () => {
+    for (const c of ["financial", "non_financial", "insurance"] as const) {
+      expect(requestTypesFor(c).some((r) => r.own), c).toBe(false);
+    }
+    expect(requestTypesFor("non_financial", false, false, true)).toEqual(requestTypesFor("non_financial"));
+  });
+
+  it("books each one, asks an amount, and goes to Zoho as one of the firm's Request For values", () => {
+    for (const r of extra) {
+      expect(r.business, r.key).toBeDefined();
+      expect(r.rowFields, r.key).toContain("amount");
+      // Equity / Liquid purchases are named from the scheme picked, so give one.
+      const line = { requestKey: r.key, schemeName: "x" };
+      expect(REQUEST_FOR, r.key).toContain(requestFor({ type: r.key, title: "x", meta: { request: { lines: [line] } } } as never));
     }
   });
 });

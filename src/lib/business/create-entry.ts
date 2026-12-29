@@ -134,6 +134,7 @@ export async function insertBusinessEntry(
     chequeDate: b.chequeDate || null,
     clientBank: b.clientBank || null,
     pan: b.pan || null,
+    transactionType: b.transactionType ?? null,
     businessDate: b.businessDate,
     status: b.status,
     rmId,
@@ -286,7 +287,7 @@ export async function registerEntrySips(tx: Tx, ctx: Ctx, entryId: string): Prom
 }
 
 /**
- * An entry moved from draft to counted (confirmed / emailed) anywhere but its
+ * An entry moved from draft (or None, or Reject) to counted (confirmed / emailed) anywhere but its
  * task — the entry page, bulk status, the email send — registers its SIPs, as
  * the task's completion would. A task-booked draft waits for this; once it is
  * past draft the task's own completion does nothing more, so without it the
@@ -300,7 +301,7 @@ export async function onEntryCounted(
   beforeStatus: string | null | undefined,
   afterStatus: string | null | undefined,
 ): Promise<void> {
-  if (beforeStatus !== "draft") return;
+  if (beforeStatus !== "draft" && beforeStatus !== "none" && beforeStatus !== "rejected") return;
   if (afterStatus !== "confirmed" && afterStatus !== "emailed") return;
   await registerEntrySips(tx, ctx, entryId);
 }

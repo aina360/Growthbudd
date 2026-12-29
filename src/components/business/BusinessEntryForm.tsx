@@ -29,6 +29,10 @@ import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { formatDate } from "@/lib/format";
 import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
+import {
+  ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
+  TRANSACTION_TYPE_LABEL, isSipLine,
+} from "@/lib/business/entry-options";
 
 /**
  * Per-product-type behaviour for each Schemes line. Only Mutual Fund uses the
@@ -89,7 +93,9 @@ const FREQ_OPTS: [string, string][] = [
 const CLASS_OPTS: [string, string][] = [
   ["equity", "Equity"], ["hybrid", "Hybrid"], ["debt", "Debt"], ["liquid", "Liquid"], ["gold", "Gold"], ["other", "Other"],
 ];
-const STATUS_OPTS: [string, string][] = [["draft", "Draft"], ["confirmed", "Confirmed"]];
+const STATUS_OPTS = ["draft", "confirmed"];
+/** With the firm's switch: None first, and Reject. */
+const MORE_STATUS_OPTS = ["none", "draft", "confirmed", "rejected"];
 const NEEDS_FREQ = new Set(["sip", "sip_stop", "stp", "swp"]);
 const NEEDS_FROM = new Set(["switch", "stp", "swp"]);
 /** Recurring installments (amount is per-installment, not a one-time figure). */
@@ -165,6 +171,7 @@ type InitialEntry = {
   /** The PAN typed on this entry; null = the client's own. */
   pan?: string | null;
   chequeDate?: string | null;
+  transactionType?: string | null;
   businessDate: string;
   status: string;
   rmId: string | null;
@@ -213,6 +220,11 @@ export function BusinessEntryForm({
   const [startDateOn, setStartDateOn] = useState(false);
   // The SIP reminder date (flag sipEntryDates), which also asks the start date.
   const [reminderDateOn, setReminderDateOn] = useState(false);
+  // None / Reject statuses, the Transaction Type field, no Asset class on a SIP line.
+  const [moreStatuses, setMoreStatuses] = useState(false);
+  const [txnTypeOn, setTxnTypeOn] = useState(false);
+  const [noSipClass, setNoSipClass] = useState(false);
+  const [transactionType, setTransactionType] = useState(initial?.transactionType ?? "");
   // Pick which of the client's banks a purchase, redemption or SIP uses (flag preferredBankChoice).
   const [bankOn, setBankOn] = useState(false);
   // One bank for the entry, from the client's profile (flag businessEntryBank).
@@ -235,6 +247,9 @@ export function BusinessEntryForm({
         setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true || entryDates);
         setReminderDateOn(entryDates);
         setBankOn(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
+        setMoreStatuses(j?.license?.featureFlags?.[ENTRY_STATUS_FLAG] === true);
+        setTxnTypeOn(j?.license?.featureFlags?.[ENTRY_TXN_TYPE_FLAG] === true);
+        setNoSipClass(j?.license?.featureFlags?.[SIP_NO_ASSET_CLASS_FLAG] === true);
         setEntryBankOn(j?.license?.featureFlags?.[ENTRY_BANK_FLAG] === true);
         setPanOn(j?.license?.featureFlags?.[ENTRY_PAN_FLAG] === true && isFieldAllowed(j?.license, "investor", "pan"));
         const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
@@ -243,7 +258,7 @@ export function BusinessEntryForm({
   }, []);
   const isPhysical = physicalOn && /physical/i.test(platform);
   const [businessDate, setBusinessDate] = useState(initial?.businessDate ?? new Date().toISOString().slice(0, 10));
-  const [status, setStatus] = useState(initial?.status === "draft" || initial?.status === "confirmed" ? initial.status : "draft");
+  const [status, setStatus] = useState(initial && MORE_STATUS_OPTS.includes(initial.status) ? initial.status : "draft");
   const [rmId, setRmId] = useState(initial?.rmId ?? currentUserId);
   // AMC and Folio are not entry-level fields — each scheme row carries its own
   // (the AMC from the MF catalog), since one entry can mix AMCs and folios. The
@@ -382,6 +397,7 @@ export function BusinessEntryForm({
         productType: first.pt, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
         ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
         ...(entryBankOn ? { clientBank: clientBank || null } : {}),
+        ...(txnTypeOn ? { transactionType: transactionType || null } : {}),
         ...(panOn && panChanged ? { pan: typedPan || null } : {}),
         amcName: headerAmc(first.cleaned),
         // One product: the first row's folio stands for the entry. Several products: each row carries its own.
@@ -443,6 +459,15 @@ export function BusinessEntryForm({
             {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
           </SelectField>
         </div>
+        {txnTypeOn && (
+          <div>
+            <Label>Transaction Type</Label>
+            <SelectField value={transactionType} onChange={(e) => setTransactionType(e.target.value)} className="w-full">
+              <option value="">Not set</option>
+              {ENTRY_TRANSACTION_TYPES.map((v) => <option key={v} value={v}>{TRANSACTION_TYPE_LABEL[v]}</option>)}
+            </SelectField>
+          </div>
+        )}
         {entryBankOn && (
           <div>
             <Label>Bank</Label>
@@ -485,7 +510,8 @@ export function BusinessEntryForm({
         <div>
           <Label>Status</Label>
           <SelectField value={status} onChange={(e) => setStatus(e.target.value)} className="w-full">
-            {STATUS_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {/* A status the entry holds stays on offer, listed or not. */}
+            {[...new Set([...(moreStatuses ? MORE_STATUS_OPTS : STATUS_OPTS), status])].map((v) => <option key={v} value={v}>{ENTRY_STATUS_LABEL[v] ?? v}</option>)}
           </SelectField>
         </div>
         <div className="sm:col-span-2 lg:col-span-3">
@@ -507,6 +533,7 @@ export function BusinessEntryForm({
           startDateOn={startDateOn}
           reminderDateOn={reminderDateOn}
           banks={banks}
+          noSipClass={noSipClass}
         />
       ))}
 
@@ -531,6 +558,7 @@ function ProductLines({
   startDateOn,
   reminderDateOn,
   banks,
+  noSipClass,
 }: {
   productType: string;
   /** The product's name, shown when the entry books several products. */
@@ -542,6 +570,8 @@ function ProductLines({
   reminderDateOn: boolean;
   /** The client's banks; empty when the firm does not choose one. */
   banks: string[];
+  /** The firm does not ask a SIP line its asset class; it follows the scheme. */
+  noSipClass: boolean;
 }) {
   const cfg = productCfg(productType);
 
@@ -584,10 +614,12 @@ function ProductLines({
       </div>
 
       <div className="space-y-3">
-        {lines.map((l, i) => (
+        {lines.map((l, i) => {
+          const hideClass = noSipClass && isSipLine(l.txnType, l.typeLabel);
+          return (
           <div key={l.key} className="rounded-lg border border-border p-3 bg-secondary/20">
             <div className="grid lg:grid-cols-12 gap-2.5">
-              <div className="lg:col-span-5">
+              <div className={hideClass ? "lg:col-span-7" : "lg:col-span-5"}>
                 <Label sm>{cfg.schemeLabel}</Label>
                 {cfg.catalog ? (
                   <SchemeAutocomplete
@@ -638,7 +670,7 @@ function ProductLines({
                   ) : null}
                 </SelectField>
               </div>
-              <div className="lg:col-span-2">
+              {!hideClass && <div className="lg:col-span-2">
                 <Label sm>Asset class</Label>
                 <SelectField
                   size="sm"
@@ -649,7 +681,7 @@ function ProductLines({
                 >
                   {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                 </SelectField>
-              </div>
+              </div>}
               <div className="lg:col-span-2">
                 <Label sm>Amount (₹){l.txnType === "redemption" ? <span className="text-muted-foreground"> · or units</span> : null}</Label>
                 <input type="number" min={0} inputMode="numeric" value={l.amount} onChange={(e) => patchLine(i, { amount: e.target.value })}
@@ -796,7 +828,8 @@ function ProductLines({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Totals */}

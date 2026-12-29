@@ -16,6 +16,7 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { BusinessEntriesTable } from "@/components/business-entries/BusinessEntriesTable";
 import { BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
+import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
@@ -120,7 +121,7 @@ export default async function BusinessEntriesPage({
         COALESCE(SUM(total_amount) FILTER (WHERE business_date >= ${fyStartISO()}::date), 0)::numeric AS fy_gross,
         COALESCE(SUM(total_amount) FILTER (WHERE date_trunc('month', business_date) = date_trunc('month', current_date)), 0)::numeric AS mtd_gross
       FROM business_entries
-      WHERE tenant_id = ${session.tenantId}::uuid AND status <> 'cancelled'${seesAll ? sql`` : sql` AND rm_id = ${session.userId}::uuid`}
+      WHERE tenant_id = ${session.tenantId}::uuid AND status NOT IN ('cancelled','rejected')${seesAll ? sql`` : sql` AND rm_id = ${session.userId}::uuid`}
         AND ${viewScope}
     `);
     const kpi = (kpiRes.rows[0] as any) ?? { entries: 0, fy_gross: 0, mtd_gross: 0 };
@@ -180,7 +181,7 @@ export default async function BusinessEntriesPage({
         filters={[
           { type: "search", key: "q", placeholder: "Search by client or AMC…" },
           ...(detail ? [dateRangeFilter("bd", "Business date")] : []),
-          { type: "multi", key: "status", label: "Status", options: BUSINESS_ENTRY_STATUSES.map((s) => ({ value: s, label: s })) },
+          { type: "multi", key: "status", label: "Status", options: offeredStatuses(BUSINESS_ENTRY_STATUSES, flags?.[ENTRY_STATUS_FLAG] === true).map((s) => ({ value: s, label: ENTRY_STATUS_LABEL[s] })) },
           { type: "multi", key: "productType", label: "Product", options: Object.entries(productLabels).map(([value, label]) => ({ value, label })) },
           ...(rmOptions.length && !detail ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmOptions }] : []),
           { type: "multi", key: "rta", label: "RTA", options: RTA_LINE_STATUSES.map((s) => ({ value: s, label: RTA_STATUS_LABEL[s] })) },

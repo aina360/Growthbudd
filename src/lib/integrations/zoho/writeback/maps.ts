@@ -420,6 +420,8 @@ const DEPT_TO_ZOHO: Record<string, string> = {
 const REQUEST_TO_ZOHO: Record<string, string> = {
   sip_registration: "SIP",
   sip_modification: "SIP",
+  // Zoho's list has no Daily SIP of its own.
+  fn_daily_sip: "SIP",
   sip_stop: "SIP Stop",
   switch: "Switch",
   stp: "STP",
@@ -595,6 +597,7 @@ export type EntryRow = {
   product_type: string;
   platform: string | null;
   cheque_no: string | null;
+  transaction_type?: string | null;
   business_date: string;
   rm_id: string | null;
   investor_id: string | null;
@@ -793,7 +796,8 @@ export function mapMft(entries: EntryRow[], lines: EntryLineRow[], ctx: MapCtx):
   return {
     data: compact({
       ...mftHead(main, ctx),
-      Transaction_Type: physical ? "Physical" : platform ? "Online" : undefined,
+      // What was picked on the entry; else what the platform and cheque say.
+      Transaction_Type: main.transaction_type === "physical" ? "Physical" : main.transaction_type === "online" ? "Online" : physical ? "Physical" : platform ? "Online" : undefined,
       Transact_Through: through,
       Remarks: longText(remarks),
       SIP_and_SIP_Stop_C: sub.sip,

@@ -27,7 +27,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { loadModuleControls } from "@/lib/platform/module-controls";
 import { ALL_NAV_ITEMS, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
 import {
-  MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, requestTypesFor, type RequestType,
+  EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, requestTypesFor, type RequestType,
 } from "@/lib/tasks/request-types";
 import { loadRelationshipTypes } from "@/lib/families/master";
 
@@ -108,8 +108,9 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
 
   const more = flags[MORE_SERVICE_TYPES_FLAG] === true;
   const own = flags[OWN_SERVICE_LIST_FLAG] === true;
+  const extraMoney = flags[EXTRA_FINANCIAL_FLAG] === true;
   const requestTypes: MobileConfig["requestTypes"] = {
-    financial: requestTypesFor("financial", more, own),
+    financial: requestTypesFor("financial", more, own, extraMoney),
     non_financial: requestTypesFor("non_financial", more, own),
     insurance: requestTypesFor("insurance", more, own),
   };

@@ -172,7 +172,7 @@ export const OPS_TYPES = [
   "non_financial", "bank_change", "contact_change", "folio_consolidation", "account_statement", "service_other",
   "mandate", "systematic_cancel", "minor_to_major", "transmission", "fatca_pan_update", "signature_update", "arn_change", "pledge",
   // A firm's own non-financial list (ownServiceList).
-  ...REQUEST_TYPES.filter((r) => r.own).map((r) => r.key),
+  ...REQUEST_TYPES.filter((r) => r.own && r.category === "non_financial").map((r) => r.key),
   // A request table of several non-financial / insurance requests (lib/tasks/request-lines).
   "multi_service",
   // Insurance requests (firms with the insuranceTasks flag) — the insurance back office's queue.
@@ -199,7 +199,7 @@ const titleIs = (pattern: string): SQL => sql`t.title ~* ${pattern}`;
 // SQL as literals (fixed keys from code): KIND_SQL is also grouped by.
 const OWN_MANDATES = ["nf_emandate_mfu", "nf_emandate_nse", "nf_physical_mandate", "nf_swapp_mandate"];
 const OWN_KYC = ["nf_kyc_kra", "nf_physical_kyc", "nf_video_kyc", "nf_ucc_iin"];
-const OWN_SERVICES = REQUEST_TYPES.filter((r) => r.own && !OWN_MANDATES.includes(r.key) && !OWN_KYC.includes(r.key)).map((r) => r.key);
+const OWN_SERVICES = REQUEST_TYPES.filter((r) => r.own && r.category === "non_financial" && !OWN_MANDATES.includes(r.key) && !OWN_KYC.includes(r.key)).map((r) => r.key);
 const ownKeys = (keys: string[]) => sql.raw(keys.map((k) => `'${k}'`).join(", "));
 
 /**
@@ -231,6 +231,14 @@ export const KIND_SQL: SQL = sql`CASE
   WHEN t.type IN (${ownKeys(OWN_MANDATES)}) THEN 'mandate'
   WHEN t.type IN (${ownKeys(OWN_KYC)}) THEN 'kyc'
   WHEN t.type IN (${ownKeys(OWN_SERVICES)}) THEN 'service'
+  -- A firm's own financial requests (extraFinancialRequests).
+  WHEN t.type IN ('fn_equity_purchase') THEN 'purchase'
+  WHEN t.type IN ('fn_liquid_purchase', 'fn_liquid_to_equity', 'fn_liquid_redemption') THEN 'liquid'
+  WHEN t.type = 'fn_equity_redemption' THEN 'redemption'
+  WHEN t.type = 'fn_sip_rejection_purchase' THEN 'sip_rejection'
+  WHEN t.type = 'fn_daily_sip' THEN 'sip_registration'
+  WHEN t.type = 'fn_sip_pause' THEN 'sip_stop'
+  WHEN t.type IN ('fn_sif', 'fn_sif_redemption') THEN 'sif'
   WHEN t.type IN ('multi_financial', 'multi_service') THEN 'other'
   WHEN ${titleIs("additional purchase")} THEN 'additional_purchase'
   WHEN ${titleIs("\\mnfo\\M|lumpsum|one-time purchase|\\mpurchase\\M")} THEN 'purchase'
