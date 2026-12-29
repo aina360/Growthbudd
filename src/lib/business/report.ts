@@ -42,7 +42,7 @@ export async function getBusinessSummary(
   const { fromISO, toISO, rmId, productType, status, scope } = opts;
   // A specific status narrows to exactly that; otherwise show all booked business
   // (everything except cancelled) — the dashboard's default.
-  const statusCond = status ? sql` AND e.status = ${status}` : sql` AND e.status <> 'cancelled'`;
+  const statusCond = status ? sql` AND e.status = ${status}` : sql` AND e.status <> 'cancelled' AND e.status <> 'rejected'`;
   const productCond = productType ? sql` AND e.product_type = ${productType}` : sql``;
   const base = sql`
     FROM business_entry_lines l
@@ -126,7 +126,7 @@ export async function getLiquidParkingReport(
       FROM business_entry_lines l
       JOIN business_entries e ON e.id = l.entry_id
       WHERE e.tenant_id = ${tenantId}::uuid
-        AND e.status <> 'cancelled'${rmCond(opts.rmId)}${scopeCond(opts.scope)}
+        AND e.status <> 'cancelled' AND e.status <> 'rejected'${rmCond(opts.rmId)}${scopeCond(opts.scope)}
       GROUP BY e.investor_id
     ) t
     WHERE t.liquid_in - t.liquid_out > 0

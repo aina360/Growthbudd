@@ -23,6 +23,10 @@ const KIND_OF_REQUEST: Record<string, HeldKind> = {
   sip_modification: "sip",
   sip_stop: "sip",
   sip_rejection_followup: "rejected_sip",
+  fn_equity_redemption: "holding",
+  fn_liquid_redemption: "holding",
+  fn_sip_pause: "sip",
+  fn_sip_rejection_purchase: "rejected_sip",
 };
 
 export const heldKindOf = (requestKey: string): HeldKind | null => KIND_OF_REQUEST[requestKey] ?? null;

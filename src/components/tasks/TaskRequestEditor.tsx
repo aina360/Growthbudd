@@ -18,7 +18,7 @@ import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "
 import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
 import { NO_FINANCIAL_MODE_FLAG, TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
 import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
-import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
+import { EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
 type TaskLike = {
   id: string;
@@ -191,6 +191,7 @@ export function TaskRequestEditor({
         bankChoice={bankChoice}
         platform={platform}
         ownList={on(OWN_SERVICE_LIST_FLAG)}
+        extraFinancial={on(EXTRA_FINANCIAL_FLAG)}
       />
       {err && (
         <p role="alert" className="text-xs text-destructive">

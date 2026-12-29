@@ -19,13 +19,14 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
 import { kindTotals } from "@/lib/business/line-totals";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
+import { ENTRY_STATUS_LABEL, TRANSACTION_TYPE_LABEL, type EntryTransactionType } from "@/lib/business/entry-options";
 import { entryPanFor, entryPanShown } from "@/lib/business/entry-pan-server";
 
 export const dynamic = "force-dynamic";
 
 const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 const TXN_LABEL: Record<string, string> = { sip: "SIP", sip_topup: "SIP Top-Up", sip_stop: "SIP Stop", other: "Others", lumpsum: "Lumpsum", additional_purchase: "Add'l Purchase", switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption" };
-const STATUS_TONE: Record<string, string> = { draft: "bg-secondary text-muted-foreground", confirmed: "bg-sky-50 text-sky-700", emailed: "bg-emerald-50 text-emerald-700", cancelled: "bg-rose-50 text-rose-600" };
+const STATUS_TONE: Record<string, string> = { draft: "bg-secondary text-muted-foreground", confirmed: "bg-sky-50 text-sky-700", emailed: "bg-emerald-50 text-emerald-700", cancelled: "bg-rose-50 text-rose-600", rejected: "bg-rose-50 text-rose-600", none: "bg-secondary text-muted-foreground" };
 
 export default async function BusinessEntryDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await requireSession();
@@ -78,13 +79,14 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
 <PageHeaderCard title={<>{entry.clientName}
-            <span className={`chip text-2xs capitalize ${STATUS_TONE[entry.status] ?? ""}`}>{entry.status}</span></>} />
+            <span className={`chip text-2xs capitalize ${STATUS_TONE[entry.status] ?? ""}`}>{ENTRY_STATUS_LABEL[entry.status] ?? entry.status}</span></>} />
 <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mt-1">
             <span className="inline-flex items-center gap-1"><Briefcase className="size-3.5" /> {data.productLabels[entry.productType] ?? entry.productType}</span>
             <span className="inline-flex items-center gap-1"><Calendar className="size-3.5" /> {dateStr}</span>
             {data.rmName && <span className="inline-flex items-center gap-1"><User className="size-3.5" /> {data.rmName}</span>}
             {data.pan && <span>PAN: {data.pan}</span>}
             {entry.platform && <span>Platform: {entry.platform}</span>}
+            {entry.transactionType && <span>Transaction Type: {TRANSACTION_TYPE_LABEL[entry.transactionType as EntryTransactionType] ?? entry.transactionType}</span>}
             {entry.clientBank && <span>Bank: {entry.clientBank}</span>}
             {(entry.chequeNo || entry.chequeDate) && (
               <span>Cheque {entry.chequeNo ?? ""}{entry.chequeDate ? ` · ${formatDate(String(entry.chequeDate))}` : ""}</span>

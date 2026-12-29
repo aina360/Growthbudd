@@ -134,8 +134,8 @@ export async function refreshZohoEntries(tx: Tx, tenantId: string, items: Refres
   }
 
   for (const { planned: e, existing: ex, client, ownerId } of items) {
-    if (ex.status === "cancelled") {
-      keep(e.mft, "Cancelled in the CRM");
+    if (ex.status === "cancelled" || ex.status === "rejected") {
+      keep(e.mft, ex.status === "rejected" ? "Rejected in the CRM" : "Cancelled in the CRM");
       continue;
     }
     if (edited.has(ex.id)) {

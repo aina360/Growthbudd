@@ -16,6 +16,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { autoAdvance, resolveLeadIdForInvestor } from "@/lib/blueprints/auto-advance";
+import { isDeadStatus } from "./entry-options";
 
 /** The steps from which booking business means "the first order is placed". */
 const READY_TO_TRANSACT = new Set([
@@ -28,7 +29,7 @@ export async function syncJourneyWithEntry(
   tenantId: string,
   entry: { investorId: string | null | undefined; productType: string | null | undefined; status: string | null | undefined },
 ): Promise<void> {
-  if (!entry.investorId || entry.productType !== "mutual_fund" || !entry.status || entry.status === "cancelled") return;
+  if (!entry.investorId || entry.productType !== "mutual_fund" || !entry.status || isDeadStatus(entry.status)) return;
   const investorId = entry.investorId;
   const status = entry.status;
   try {

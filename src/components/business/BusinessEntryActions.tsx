@@ -1,5 +1,6 @@
 "use client";
 
+import { isDeadStatus } from "@/lib/business/entry-options";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useState } from "react";
 import Link from "next/link";
@@ -63,8 +64,8 @@ export function BusinessEntryActions({ id, status, hasEmail }: { id: string; sta
           {busy === "confirm" ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />} Mark confirmed
         </button>
       )}
-      {/* A cancelled entry is not business: emailing it would mark it "emailed" and count it again. */}
-      {status !== "cancelled" && (
+      {/* A cancelled or rejected entry is not business: emailing it would mark it "emailed" and count it again. */}
+      {!isDeadStatus(status) && (
         <button onClick={sendEmail} disabled={busy === "email"} className="btn-primary text-sm inline-flex items-center gap-1.5 disabled:opacity-50" title={hasEmail ? "Email the client a summary" : "Client has no email on file"}>
           {busy === "email" ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} Email client
         </button>

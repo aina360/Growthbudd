@@ -3,7 +3,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  * POST /api/business-entries/bulk — apply one action to many entries at once.
  *
  * Body: { ids: string[], action, value? }
- *   action = "status"   value = draft|confirmed|emailed|cancelled
+ *   action = "status"   value = none|draft|confirmed|emailed|rejected|cancelled
  *          = "assign"   value = userId (uuid) — reassigns the RM
  *          = "cancel"   (no value) → mark cancelled (status='cancelled'); the
  *                        revenue row + its audit trail are preserved
@@ -14,6 +14,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  * entries they booked. Tenant-scoped via RLS.
  */
 
+import { ENTRY_STATUS_FLAG, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -54,6 +56,9 @@ export async function POST(req: NextRequest) {
     }
     const { ids, action, value } = parsed.data;
     if (action === "delete") requireRecordDelete(session);
+    if (action === "status" && isExtraStatus(value) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_STATUS_FLAG] !== true) {
+      return NextResponse.json({ error: EXTRA_STATUS_REFUSAL }, { status: 400 });
+    }
     const meta = clientMetaFromHeaders(req.headers);
 
     const count = await withTenant(session.tenantId, async (tx) => {
@@ -108,16 +113,16 @@ export async function POST(req: NextRequest) {
         if (!u) throw Object.assign(new Error("RM not found in this firm"), { status: 400 });
         patch.rmId = value;
       }
-      // Drafts this status change counts: their SIPs join the SIP book, as
+      // Uncounted entries this status change counts: their SIPs join the SIP book, as
       // completing the booking task would (onEntryCounted).
       const counting = action === "status" && (value === "confirmed" || value === "emailed")
-        ? await tx.select({ id: businessEntries.id }).from(businessEntries).where(and(where, eq(businessEntries.status, "draft")))
+        ? await tx.select({ id: businessEntries.id, status: businessEntries.status }).from(businessEntries).where(and(where, inArray(businessEntries.status, ["none", "draft", "rejected"])))
         : [];
       const upd = await tx.update(businessEntries).set(patch).where(where).returning({ id: businessEntries.id });
       const n = upd.length;
       const updated = new Set(upd.map((u) => u.id));
       for (const d of counting) {
-        if (updated.has(d.id)) await onEntryCounted(tx, { tenantId: session.tenantId, userId: session.userId, clientMeta: meta }, d.id, "draft", value);
+        if (updated.has(d.id)) await onEntryCounted(tx, { tenantId: session.tenantId, userId: session.userId, clientMeta: meta }, d.id, d.status, value);
       }
 
       // A status change (incl. a cancel) is a record edit the workflow rules may

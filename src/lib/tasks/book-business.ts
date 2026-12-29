@@ -27,6 +27,8 @@ const BOOK_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 export const canBookBusiness = (roles: string[]) => roles.some((r) => BOOK_ROLES.includes(r));
 
 const RECURRING = new Set(["sip", "stp", "swp"]);
+/** A recurring row that names no frequency is monthly; a Daily SIP is not, and has no such choice. */
+const defaultFrequency = (typeLabel: string | undefined) => (typeLabel === "Daily SIP" ? null : ("monthly" as const));
 
 export type BookOutcome =
   | { booked: true; entryId: string }
@@ -51,7 +53,7 @@ export async function bookBusinessFromTask(
     .limit(1);
   if (!inv) return { booked: false, reason: "no_client" };
 
-  const { txnType, productType } = req.business;
+  const { txnType, productType, typeLabel } = req.business;
   const recurring = RECURRING.has(txnType);
   const input = EntryInput.parse({
     investorId: inv.id,
@@ -71,10 +73,11 @@ export async function bookBusinessFromTask(
       amcName: r.amcName ?? null,
       assetCategory: r.assetCategory ?? null,
       txnType,
+      typeLabel: typeLabel ?? null,
       amount: r.amount ?? 0,
       units: r.allUnits ? null : r.units ?? null,
       allUnits: r.allUnits === true,
-      frequency: recurring ? ((r.frequency as any) ?? "monthly") : "one_time",
+      frequency: recurring ? ((r.frequency as any) ?? defaultFrequency(typeLabel)) : "one_time",
       sipDate: recurring && r.sipDay ? r.sipDay : null,
       fromSchemeCode: r.fromSchemeCode ?? null,
       fromSchemeName: r.fromSchemeName ?? null,
@@ -138,7 +141,7 @@ export function entryDraftsOf(
         .filter(Boolean)
         .join(" · "),
       lines: lines.map((r) => {
-        const { txnType } = REQUEST_TYPE_BY_KEY[r.requestKey].business!;
+        const { txnType, typeLabel } = REQUEST_TYPE_BY_KEY[r.requestKey].business!;
         const recurring = RECURRING.has(txnType);
         return {
           schemeCode: r.schemeCode ?? null,
@@ -146,10 +149,11 @@ export function entryDraftsOf(
           amcName: r.amcName ?? null,
           assetCategory: r.assetCategory ?? null,
           txnType,
+          typeLabel: typeLabel ?? null,
           amount: r.amount ?? 0,
           units: r.allUnits ? null : r.units ?? null,
           allUnits: r.allUnits === true,
-          frequency: recurring ? (r.frequency ?? "monthly") : "one_time",
+          frequency: recurring ? (r.frequency || defaultFrequency(typeLabel)) : "one_time",
           sipDate: recurring && r.sipDay ? r.sipDay : null,
           sipStartDate: txnType === "sip" ? (r as TableLine).startDate ?? null : null,
           fromSchemeCode: r.fromSchemeCode ?? null,

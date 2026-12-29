@@ -1,4 +1,5 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronLeft, Droplets, Filter, X } from "lucide-react";
@@ -22,7 +23,6 @@ export const dynamic = "force-dynamic";
 
 const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 const TXN_LABEL: Record<string, string> = { sip: "SIP", sip_topup: "SIP Top-Up", sip_stop: "SIP Stop", other: "Others", lumpsum: "Lumpsum", additional_purchase: "Add'l Purchase", switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption" };
-const STATUS_LABEL: Record<string, string> = { draft: "Draft", confirmed: "Confirmed", emailed: "Emailed", cancelled: "Cancelled" };
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -88,7 +88,8 @@ export default async function BusinessDashboardPage({
   });
 
   // A bar opens the clients and lines behind it, on the same filters.
-  const detail = (await loadTenantLicense(session.tenantId)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
+  const detail = flags?.[CLIENTWISE_FLAG] === true;
   // The types behind a money figure, so the page it opens adds up to it.
   const drill = (extra: Record<string, string>) =>
     clientwiseHref({ from: fromISO, to: toISO, rm: rmId, product, status, txn: BUSINESS_TYPES, ...extra });
@@ -145,8 +146,8 @@ export default async function BusinessDashboardPage({
             <span className="text-xs text-muted-foreground">Status</span>
             <select name="status" defaultValue={status ?? ""} className="input-base mt-1">
               <option value="">All active</option>
-              {BUSINESS_ENTRY_STATUSES.map((s) => (
-                <option key={s} value={s}>{STATUS_LABEL[s] ?? s}</option>
+              {offeredStatuses(BUSINESS_ENTRY_STATUSES, flags?.[ENTRY_STATUS_FLAG] === true).map((s) => (
+                <option key={s} value={s}>{ENTRY_STATUS_LABEL[s]}</option>
               ))}
             </select>
           </label>

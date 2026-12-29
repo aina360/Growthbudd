@@ -19,7 +19,8 @@ import { transactions } from "./transactions";
 export const PRODUCT_TYPES = ["mutual_fund", "direct_equity", "pms", "aif", "sif", "bond", "ncd", "p2p", "las", "other"] as const;
 /** A built-in type, or the key of one the firm added (lib/business/dropdowns.ts). */
 export type ProductTypeKey = (typeof PRODUCT_TYPES)[number] | (string & {});
-export const BUSINESS_ENTRY_STATUSES = ["draft", "confirmed", "emailed", "cancelled"] as const;
+/** "none" and "rejected" are offered only with a firm's switch (lib/business/entry-options). */
+export const BUSINESS_ENTRY_STATUSES = ["none", "draft", "confirmed", "emailed", "rejected", "cancelled"] as const;
 export const TXN_TYPES = ["sip", "sip_topup", "sip_stop", "lumpsum", "additional_purchase", "switch", "stp", "swp", "redemption", "other"] as const;
 export const TXN_FREQUENCIES = ["one_time", "weekly", "monthly", "quarterly", "half_yearly", "yearly"] as const;
 /** Normalised asset bucket (derived from the master scheme category). */
@@ -48,6 +49,8 @@ export const businessEntries = pgTable(
     chequeDate: date("cheque_date"),
     /** The client's bank this business goes through, as a label (lib/investors/bank-choice; migration 0419). */
     clientBank: text("client_bank"),
+    /** "physical" or "online" (firm flag entryTransactionType; migration 0430). */
+    transactionType: text("transaction_type"),
     /** Business / closing date. */
     businessDate: date("business_date").notNull(),
     status: text("status", { enum: BUSINESS_ENTRY_STATUSES }).notNull().default("draft"),

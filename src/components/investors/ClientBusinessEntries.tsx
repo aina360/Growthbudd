@@ -6,6 +6,7 @@
  * Switch …) with its count, and All. Rules in lib/investors/business-entry-types.
  */
 
+import { ENTRY_STATUS_LABEL } from "@/lib/business/entry-options";
 import { useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
@@ -14,7 +15,7 @@ import { entryTypes, filterEntries, lineTypeLabel, typeCounts } from "@/lib/inve
 import type { ClientBusinessEntry } from "@/lib/business/client-entries";
 
 const STATUS_TONE: Record<string, "success" | "neutral" | "warning" | "danger"> = {
-  confirmed: "success", emailed: "success", draft: "warning", cancelled: "neutral",
+  confirmed: "success", emailed: "success", draft: "warning", cancelled: "neutral", rejected: "danger", none: "neutral",
 };
 
 const dateOf = (iso: string) => {
@@ -70,7 +71,7 @@ export function ClientBusinessEntries({ entries, productLabels }: { entries: Cli
                 </div>
                 <div className="text-right shrink-0">
                   <div className="font-medium tabular-nums">{formatINR(Number(e.totalAmount))}</div>
-                  <Badge tone={STATUS_TONE[e.status] ?? "neutral"}>{e.status}</Badge>
+                  <Badge tone={STATUS_TONE[e.status] ?? "neutral"}>{ENTRY_STATUS_LABEL[e.status] ?? e.status}</Badge>
                 </div>
               </Link>
             </li>

@@ -1352,6 +1352,20 @@ request type must be added to `KIND_OF_REQUEST` there, or its row only searches.
 Scheme Master search stays one click away and is what shows when nothing is on record. A held scheme carries its name only:
 the registrar's scheme code is not a Scheme Master code. Web only; the mobile form is unchanged.
 
+## Business Entry and Financial requests — We Care's choices (2026-12-29)
+
+Four per-firm switches, on for ARN-249212 by migration 0430 (`lib/business/entry-options.ts`, pure):
+
+- `entryStatusNoneReject`: Status also offers **None** and **Reject** (`none` / `rejected`). Only `confirmed` / `emailed` count, as
+  before; a query that drops cancelled entries drops rejected ones too (`isDeadStatus`). A rejected entry is not emailed, books no SIP
+  when created, and Zoho write-back leaves it for a person. Moving it (or a None one) to confirmed registers its SIPs. A SIP already in the
+  book stays when its entry is later rejected, as with cancel.
+- `entryTransactionType`: **Transaction Type** Physical / Online (`business_entries.transaction_type`); write-back sends it to Zoho.
+- `sipNoAssetClass`: no Asset class box on a SIP, top-up, stop or pause line; the class still follows the scheme.
+- `extraFinancialRequests`: ten more Financial requests (`fn_*`, `own: true`), each booking a Business Entry (SIF as product `sif`,
+  Daily SIP / SIP Pause with their `typeLabel`). A new one goes in `FINANCIAL_TASK_TYPES` and `KIND_SQL` too.
+  `mobile/src/features/tasks/request-types.ts` is the verbatim copy.
+
 ## Task requests — each Financial row's status (2026-12-28, every firm)
 
 A Financial row is **Pending** (nothing stored), **Completed** or **Rejected** (`meta.request.lines[].txnStatus`; older `rows` and

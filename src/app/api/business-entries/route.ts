@@ -7,6 +7,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  *                                  (several products → one entry each, one tx)
  */
 
+import { loadTenantLicense } from "@/lib/auth/license";
+import { ENTRY_STATUS_FLAG, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
@@ -85,6 +87,9 @@ export async function POST(req: NextRequest) {
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const b = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
+    if (isExtraStatus(b.status) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_STATUS_FLAG] !== true) {
+      return NextResponse.json({ error: EXTRA_STATUS_REFUSAL }, { status: 400 });
+    }
 
     // One entry per product (a multi-product booking), else the one entry.
     const parts = b.products?.length
@@ -117,7 +122,8 @@ export async function POST(req: NextRequest) {
           tx,
           { tenantId: session.tenantId, userId: session.userId, clientMeta: meta },
           { ...p, pan },
-          { registerSips: true },
+          // An entry saved as Reject books no SIP; confirming it later does (onEntryCounted).
+          { registerSips: p.status !== "rejected" },
         );
         ids.push(r.entryId);
       }

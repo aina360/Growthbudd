@@ -540,6 +540,9 @@ export const FINANCIAL_TASK_TYPES = [
   // SIP rejection follow-ups were already financial on the Operations
   // Dashboard (KIND sip_rejection); now they are here too.
   "financial", "additional_purchase", "sip_modification", "sip_rejection_followup", "pms", "aif",
+  // A firm's own financial requests (extraFinancialRequests).
+  "fn_equity_purchase", "fn_liquid_purchase", "fn_liquid_to_equity", "fn_sip_rejection_purchase", "fn_daily_sip",
+  "fn_sip_pause", "fn_equity_redemption", "fn_liquid_redemption", "fn_sif", "fn_sif_redemption",
   // A request table whose rows are different requests, one of them moving
   // money (lib/tasks/request-lines, flag taskRequestTable).
   "multi_financial",

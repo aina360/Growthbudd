@@ -271,7 +271,7 @@ const DEFS: Record<RelatedListKey, Def> = {
         SELECT b.id, b.business_date, b.product_type, b.amc_name, b.total_amount, b.status,
                (SELECT l.scheme_name FROM business_entry_lines l WHERE l.entry_id = b.id ORDER BY l.sort_order LIMIT 1) AS scheme
           FROM business_entries b
-         WHERE b.tenant_id = ${t(c)} AND b.investor_id = ${i(c)} AND b.status <> 'cancelled'
+         WHERE b.tenant_id = ${t(c)} AND b.investor_id = ${i(c)} AND b.status NOT IN ('cancelled','rejected')
          ORDER BY b.business_date DESC, b.created_at DESC ${page(c)}`);
       return r.map((x) => ({
         id: x.id, href: `/dashboard/business-entries/${x.id}`,
