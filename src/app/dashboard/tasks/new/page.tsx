@@ -531,9 +531,11 @@ export default function NewTaskPage() {
       }
       // Say what happened to the Business entry a financial request books.
       if (Array.isArray(j.businessEntryIds) && j.businessEntryIds.length > 1) {
-        notify.success(`Booked ${j.businessEntryIds.length} Business entries as drafts (one per client) — confirmed when the task is completed.`, "Task created");
+        const then = j.businessStaysDraft ? "confirm them in Business Entries" : "confirmed when the task is completed";
+        notify.success(`Booked ${j.businessEntryIds.length} Business entries as drafts (one per client) — ${then}.`, "Task created");
       } else if (j.businessEntryId) {
-        notify.success("Booked in Business entries as a draft — it is confirmed when the task is completed.", "Task created");
+        const then = j.businessStaysDraft ? "confirm it in Business Entries" : "it is confirmed when the task is completed";
+        notify.success(`Booked in Business entries as a draft — ${then}.`, "Task created");
       } else if (j.businessNotBooked === "not_allowed") {
         notify.warning("Task created, but your role cannot book Business entries — ask Operations to add it.", "Not booked");
       }

@@ -421,9 +421,9 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     saving.current = true;
     setBusy(true);
     try {
-      const j = await api.post<{ id: string; businessEntryId?: string | null; businessEntryIds?: string[]; businessNotBooked?: string }>("/api/tasks", payload);
-      if (Array.isArray(j.businessEntryIds) && j.businessEntryIds.length > 1) toast.success(`Task created — ${j.businessEntryIds.length} Business entries booked as drafts (one per client), confirmed when the task is completed.`);
-      else if (j.businessEntryId) toast.success("Task created — booked in Business entries as a draft, confirmed when the task is completed.");
+      const j = await api.post<{ id: string; businessEntryId?: string | null; businessEntryIds?: string[]; businessNotBooked?: string; businessStaysDraft?: boolean }>("/api/tasks", payload);
+      if (Array.isArray(j.businessEntryIds) && j.businessEntryIds.length > 1) toast.success(`Task created — ${j.businessEntryIds.length} Business entries booked as drafts (one per client), ${j.businessStaysDraft ? "to be confirmed in Business Entries" : "confirmed when the task is completed"}.`);
+      else if (j.businessEntryId) toast.success(`Task created — booked in Business entries as a draft, ${j.businessStaysDraft ? "to be confirmed in Business Entries" : "confirmed when the task is completed"}.`);
       else if (j.businessNotBooked === "not_allowed") toast.info("Task created, but your role cannot book Business entries — ask Operations to add it.");
       else toast.success("Task created");
       // The files picked here go up now that the task exists.
