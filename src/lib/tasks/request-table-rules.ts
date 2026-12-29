@@ -38,10 +38,25 @@ export const TASK_PLATFORM_FLAG = "taskPlatform";
 export const PLATFORM_MAX = 80;
 export const asksPlatform = (requestKey: string) => REQUEST_TYPE_BY_KEY[requestKey]?.category === "financial";
 
+/** How the client pays for a Financial row (every firm, 2026-12-29). Asked only
+ *  where the client's money comes in: a redemption, switch, STP, SWP or SIP stop
+ *  pays nothing, and a mandate request is itself the way of paying. Optional. */
+export type PaymentMode = "mandate" | "upi" | "cheque" | "rtgs_neft" | "netbanking";
+export const PAYMENT_MODE_OPTIONS: [PaymentMode, string][] = [
+  ["mandate", "Mandate"],
+  ["upi", "UPI"],
+  ["cheque", "Cheque"],
+  ["rtgs_neft", "RTGS/NEFT"],
+  ["netbanking", "Netbanking"],
+];
+const ASKS_PAYMENT_MODE = new Set(["purchase", "additional_purchase", "sip_registration", "sip_rejection_followup", "pms", "aif"]);
+export const asksPaymentMode = (requestKey: string) => ASKS_PAYMENT_MODE.has(requestKey);
+export const paymentModeLabel = (mode: string) => PAYMENT_MODE_OPTIONS.find(([k]) => k === mode)?.[1] ?? mode;
+
 /** A row as the web form stores it: request-lines' row, plus the insurance type
- *  (a policy type), a change's old and new details, and a SIP's start date
- *  (YYYY-MM-DD). */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: "completed" | "rejected" };
+ *  (a policy type), a change's old and new details, a SIP's start date
+ *  (YYYY-MM-DD) and the mode of payment. */
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: "completed" | "rejected"; paymentMode?: PaymentMode };
 
 /** How a Financial row's transaction went (every firm, 2026-12-28). A row
  *  with nothing stored is Pending. */

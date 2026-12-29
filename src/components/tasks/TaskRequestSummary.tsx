@@ -26,7 +26,7 @@ import {
   type RequestRow,
 } from "@/lib/tasks/request-types";
 import { modeLabel } from "@/lib/tasks/request-lines";
-import { TXN_STATUSES, hasTxnStatus, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
+import { TXN_STATUSES, hasTxnStatus, paymentModeLabel, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
 
 const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCIES);
@@ -198,6 +198,7 @@ function LinesSummary({
   const hasFolio = has((l) => l.folio);
   const hasMode = has((l) => l.mode);
   const hasPlatform = has((l) => l.platform);
+  const hasPayment = has((l) => l.paymentMode);
   const hasOldNew = has((l) => l.oldDetails || l.newDetails);
   const hasNote = has((l) => l.note);
   const hasStatus = lines.some((l) => hasTxnStatus(l.requestKey, category));
@@ -240,6 +241,7 @@ function LinesSummary({
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
               {hasMode && <th className="py-1 pr-3 text-left font-medium">{transactionMode ? "Transaction Mode" : "Mode"}</th>}
               {hasPlatform && <th className="py-1 pr-3 text-left font-medium">Platform</th>}
+              {hasPayment && <th className="py-1 pr-3 text-left font-medium">Mode of Payment</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">New details</th>}
               {hasNote && <th className="py-1 text-left font-medium">Note</th>}
@@ -276,6 +278,7 @@ function LinesSummary({
                 {hasFolio && <td className="py-1.5 pr-3">{l.folio ?? "—"}</td>}
                 {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l.requestKey, l.mode) : "—"}</td>}
                 {hasPlatform && <td className="py-1.5 pr-3">{l.platform ?? "—"}</td>}
+                {hasPayment && <td className="whitespace-nowrap py-1.5 pr-3">{l.paymentMode ? paymentModeLabel(l.paymentMode) : "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.oldDetails ?? "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.newDetails ?? "—"}</td>}
                 {hasNote && <td className="max-w-56 py-1.5 text-muted-foreground">{l.note ?? ""}</td>}

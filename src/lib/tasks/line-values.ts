@@ -7,7 +7,7 @@
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { REQUEST_TYPE_BY_KEY } from "./request-types";
 import { lineColumns, lineProblem, type LineMode } from "./request-lines";
-import { asksInsuranceType, asksOldNewDetails, asksPlatform, asksStartDate, redemptionRouteProblem, type TableLine } from "./request-table-rules";
+import { asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, redemptionRouteProblem, type PaymentMode, type TableLine } from "./request-table-rules";
 
 /** A row as edited (strings, so a half-typed number survives). */
 export type LineValues = {
@@ -34,6 +34,8 @@ export type LineValues = {
   platform: string;
   frequency: string;
   mode: "" | LineMode;
+  /** How the client pays (rows that take money in). */
+  paymentMode: "" | PaymentMode;
   oldDetails: string;
   newDetails: string;
   note: string;
@@ -65,6 +67,7 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   platform: "",
   frequency: "monthly",
   mode: "",
+  paymentMode: "",
   oldDetails: "",
   newDetails: "",
   note: "",
@@ -101,6 +104,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
     platform: s(l.platform),
     frequency: s(l.frequency) || "monthly",
     mode: l.mode ?? "",
+    paymentMode: l.paymentMode ?? "",
     oldDetails: s(l.oldDetails),
     newDetails: s(l.newDetails),
     note: s(l.note),
@@ -152,6 +156,7 @@ export function tableLinesOf(
       ...(firm.bankChoice && requestAsksBank(l.requestKey) && l.preferredBank ? { preferredBank: l.preferredBank } : {}),
       ...(firm.platform && asksPlatform(l.requestKey) && l.platform ? { platform: l.platform } : {}),
       ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
+      ...(asksPaymentMode(l.requestKey) && l.paymentMode ? { paymentMode: l.paymentMode } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
       ...(l.note.trim() ? { note: l.note.trim() } : {}),

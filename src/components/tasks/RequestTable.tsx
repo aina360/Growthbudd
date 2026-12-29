@@ -27,7 +27,7 @@ import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
-import { INSURANCE_TYPE_GROUPS, TXN_STATUSES, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPlatform, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, TXN_STATUSES, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -114,6 +114,7 @@ export function RequestTable({
     startDate: sipStartDate && picked.some((r) => asksStartDate(r.key)),
     bank: lines.some(offersBank),
     platform: platform && picked.some((r) => asksPlatform(r.key)),
+    payment: picked.some((r) => asksPaymentMode(r.key)),
     status: category === "financial",
   };
   /** One request's own label when every row using the column agrees, else the general one. */
@@ -124,10 +125,10 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0) + (show.status ? 140 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0) + (show.payment ? 150 : 0) + (show.status ? 140 : 0);
   /** Columns left of Amount, and right of it, for the total row. */
   const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
-  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0) + (show.platform ? 1 : 0) + (show.status ? 1 : 0);
+  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0) + (show.platform ? 1 : 0) + (show.payment ? 1 : 0) + (show.status ? 1 : 0);
 
   /** A new request keeps the row's member and drops what the request does not use. */
   const changeRequest = (i: number, key: string) => {
@@ -142,6 +143,7 @@ export function RequestTable({
       ...(asksStartDate(key) ? {} : { startDate: "" }),
       ...(requestAsksBank(key) ? {} : { preferredBank: "" }),
       ...(asksPlatform(key) ? {} : { platform: "" }),
+      ...(asksPaymentMode(key) ? {} : { paymentMode: "" as const }),
       ...(hasTxnStatus(key, category) ? {} : { txnStatus: "" as const }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
@@ -194,6 +196,7 @@ export function RequestTable({
               {show.bank && <th className="w-56 px-2 py-2 font-medium">Preferred bank</th>}
               {show.mode && <th className="w-32 px-2 py-2 font-medium">{head("mode", "Mode")}</th>}
               {show.platform && <th className="w-40 px-2 py-2 font-medium">Platform</th>}
+              {show.payment && <th className="w-36 px-2 py-2 font-medium">Mode of Payment</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
               {show.status && <th className="w-32 px-2 py-2 font-medium">Status</th>}
@@ -422,6 +425,20 @@ export function RequestTable({
                         {[...platforms, ...(l.platform && !platforms.includes(l.platform) ? [l.platform] : [])].map((p) => (
                           <option key={p} value={p}>
                             {p}
+                          </option>
+                        ))}
+                      </ThemeSelect>
+                    ) : (
+                      NA
+                    )}
+                  </td>}
+                  {show.payment && <td className="px-2 py-1.5">
+                    {asksPaymentMode(l.requestKey) ? (
+                      <ThemeSelect value={l.paymentMode} onChange={(v) => setLine(i, { paymentMode: v as LineValues["paymentMode"] })} className={CELL} aria-label={`Row ${i + 1} mode of payment`}>
+                        <option value="">Select…</option>
+                        {PAYMENT_MODE_OPTIONS.map(([k, label]) => (
+                          <option key={k} value={k}>
+                            {label}
                           </option>
                         ))}
                       </ThemeSelect>

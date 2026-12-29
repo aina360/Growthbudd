@@ -20,6 +20,7 @@ import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
+import { PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 import { POLICY_TYPE_LABEL } from "@/lib/insurance/book";
 import { INFLOW_SOURCE_LABELS } from "@/db/schema";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
@@ -196,6 +197,7 @@ export const tasksExport: ExportModule = {
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT ${labelled(sql`r->>'mode'`, { nse: "NSE", cams: "CAMS" })}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'mode', '') <> ''), ${human(sql`tasks.meta->>'boChannel'`)})` },
+    { key: "req_payment_mode", label: "Mode of Payment", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'paymentMode'`, Object.fromEntries(PAYMENT_MODE_OPTIONS))}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'paymentMode', '') <> '')` },
     { key: "req_folio", label: "Folio", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT r->>'folio', ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'folio', '') <> ''), tasks.meta->'request'->>'folio')` },
     { key: "req_sip_day", label: "SIP day", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT r->>'sipDay', ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'sipDay', '') <> ''), tasks.meta->'request'->>'sipDate')` },
 

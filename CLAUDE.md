@@ -1361,6 +1361,14 @@ not booked**: `bookableLines` leaves it out of the task's draft Business entry, 
 confirmed or hand-edited entry, or a closed task's, is left alone and the person is told. A new booking path must use
 `bookableLines`. Pending rows are booked and confirmed with the task as before. Web only.
 
+## Task requests — Mode of Payment (2026-12-29, every firm)
+
+A Financial row whose request takes the client's money (Purchase, Additional purchase, SIP registration, SIP rejection
+follow-up, PMS, AIF) asks **Mode of Payment**: Mandate · UPI · Cheque · RTGS/NEFT · Netbanking (`asksPaymentMode`,
+`lib/tasks/request-table-rules.ts`; kept as `meta.request.lines[].paymentMode`). Optional. Shown on the task page, exported,
+and noted on the Business Entry line the task books. It is not the Mode / Transaction Mode column. A new request type that
+takes money must be added there. Web only.
+
 ## Task requests — Transaction Mode (one firm only)
 
 2026-12-25, Investment Options. Firm switch `taskTransactionMode` (group Tasks; on by migration 0412): the Mode column of a

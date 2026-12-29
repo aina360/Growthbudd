@@ -20,7 +20,7 @@ import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { istToday } from "@/lib/dashboard/ops/params";
 import { REQUEST_TYPE_BY_KEY, type RequestRow } from "./request-types";
 import { modeLabel, type RequestLine } from "./request-lines";
-import type { TableLine } from "./request-table-rules";
+import { paymentModeLabel, type TableLine } from "./request-table-rules";
 
 /** Roles that may book business (the Business entries API's own rule). */
 const BOOK_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
@@ -156,7 +156,11 @@ export function entryDraftsOf(
           fromSchemeName: r.fromSchemeName ?? null,
           folioNo: r.folio ?? null,
           preferredBank: (r as TableLine).preferredBank ?? null,
-          notes: [r.note, several && (r as TableLine).platform ? `Platform: ${(r as TableLine).platform}` : null].filter(Boolean).join(" · ") || null,
+          notes: [
+            r.note,
+            several && (r as TableLine).platform ? `Platform: ${(r as TableLine).platform}` : null,
+            (r as TableLine).paymentMode ? `Payment: ${paymentModeLabel((r as TableLine).paymentMode!)}` : null,
+          ].filter(Boolean).join(" · ") || null,
         };
       }),
     }));

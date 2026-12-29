@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { POLICY_TYPES } from "@/db/schema/insurance";
-import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksStartDate, oldNewLabels, redemptionRouteProblem } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, PAYMENT_MODE_OPTIONS, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksStartDate, oldNewLabels, redemptionRouteProblem } from "@/lib/tasks/request-table-rules";
+import { emptyLine, lineValuesOf, tableLinesOf } from "@/lib/tasks/line-values";
+import { RequestLineInput } from "@/lib/tasks/request-line-input";
 import { lineColumns } from "@/lib/tasks/request-lines";
 import { REQUEST_TYPE_BY_KEY, requestTypesFor } from "@/lib/tasks/request-types";
 
@@ -102,5 +104,34 @@ describe("the redemption route", () => {
 describe("the SIP start date column", () => {
   it("is asked of a SIP registration only", () => {
     expect(requestTypesFor("financial").filter((r) => asksStartDate(r.key)).map((r) => r.key)).toEqual(["sip_registration"]);
+  });
+});
+
+describe("the mode of payment column", () => {
+  const who = { clientId: "11111111-1111-4111-8111-111111111111", clientName: "Asha", members: [] };
+  const saved = (requestKey: string) => {
+    const row = { ...emptyLine("", requestKey), schemeName: "A Fund", amount: "5000", paymentMode: "upi" as const };
+    const r = tableLinesOf([row], who);
+    if ("error" in r) throw new Error(r.error);
+    return r.lines[0];
+  };
+
+  it("is asked where the client's money comes in", () => {
+    expect(requestTypesFor("financial").filter((r) => asksPaymentMode(r.key)).map((r) => r.key)).toEqual([
+      "purchase",
+      "additional_purchase",
+      "sip_registration",
+      "sip_rejection_followup",
+      "pms",
+      "aif",
+    ]);
+    expect(PAYMENT_MODE_OPTIONS.map(([, label]) => label)).toEqual(["Mandate", "UPI", "Cheque", "RTGS/NEFT", "Netbanking"]);
+  });
+
+  it("is saved on those rows, comes back when edited, and is dropped elsewhere", () => {
+    expect(saved("purchase").paymentMode).toBe("upi");
+    expect(RequestLineInput.parse({ ...saved("purchase"), investorId: who.clientId }).paymentMode).toBe("upi");
+    expect(lineValuesOf(saved("purchase")).paymentMode).toBe("upi");
+    expect(saved("redemption").paymentMode).toBeUndefined();
   });
 });
