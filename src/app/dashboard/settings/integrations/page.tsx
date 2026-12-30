@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronLeft, Webhook, Check, AlertCircle, ExternalLink } from "lucide-react";
 import VartifyConnectCard from "./VartifyConnectCard";
 import { ZohoIntegrationCard } from "@/components/integrations/ZohoIntegrationCard";
+import { TeamsCard } from "@/components/integrations/TeamsCard";
 import { RtaMailbackCard } from "@/components/integrations/RtaMailbackCard";
 import { NseMfCard } from "@/components/integrations/NseMfCard";
 import { Msg91ConnectCard } from "@/components/integrations/Msg91ConnectCard";
@@ -51,6 +52,11 @@ export default function IntegrationsPage() {
       {/* Self-serve: connect the firm's Zoho CRM (one-way record sync). */}
       <Suspense fallback={null}>
         <ZohoIntegrationCard />
+      </Suspense>
+
+      {/* Teams links on online meetings (firm flag teamsMeetings). */}
+      <Suspense fallback={null}>
+        <TeamsCard />
       </Suspense>
 
       {/* Self-serve: direct RTA mailback auto-import via email forwarding. */}

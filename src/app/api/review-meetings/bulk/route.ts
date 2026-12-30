@@ -29,6 +29,7 @@ import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { reviewMeetings, users } from "@/db/schema";
+import { syncTeamsMeetings } from "@/lib/integrations/teams/links";
 import { REVIEW_MEETING_STATUSES } from "@/db/schema/review_meetings";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, unwindMeetingReview } from "@/lib/review-meetings/complete";
@@ -154,6 +155,8 @@ export async function POST(req: NextRequest) {
       return upd.length;
     });
 
+    // Called off, or given to another RM: the Teams meetings behind them follow.
+    if (patch.status === "cancelled" || action === "assign") await syncTeamsMeetings(session.tenantId, ids, action === "assign");
     return NextResponse.json({ ok: true, count });
   } catch (err: any) {
     return handleApiError(err);

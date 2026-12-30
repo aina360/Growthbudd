@@ -107,6 +107,7 @@ import { PROPOSER_FROM_CLIENT_FLAG } from "@/lib/insurance/proposer-from-client"
 import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
 import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
 import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
+import { TEAMS_MEETINGS_FLAG } from "@/lib/integrations/teams/rules";
 import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { PROPOSAL_PORTFOLIO_FLAG } from "@/lib/proposals/portfolio-flag";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG } from "@/lib/tasks/client-column-first";
@@ -849,6 +850,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [PROPOSER_FROM_CLIENT_FLAG]: license.featureFlags?.[PROPOSER_FROM_CLIENT_FLAG] === true,
       [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
       [TASK_MIS_FLAG]: license.featureFlags?.[TASK_MIS_FLAG] === true,
+      [TEAMS_MEETINGS_FLAG]: license.featureFlags?.[TEAMS_MEETINGS_FLAG] === true,
       [MANUAL_SUB_TASKS_FLAG]: license.featureFlags?.[MANUAL_SUB_TASKS_FLAG] === true,
       [OWN_STEP_FLAG]: license.featureFlags?.[OWN_STEP_FLAG] === true,
       [PROPOSAL_PORTFOLIO_FLAG]: license.featureFlags?.[PROPOSAL_PORTFOLIO_FLAG] === true,

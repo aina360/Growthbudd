@@ -9,6 +9,8 @@ import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
 import { MEETING_INITIAL_STATUS_CHOICES, statusOptions } from "@/lib/review-meetings/status-choices";
 import { formatDate as formatIst } from "@/lib/format";
+import { notify } from "@/components/ui/Toast";
+import { useTeamsLinks } from "./useTeamsLinks";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
 const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -123,6 +125,7 @@ export function ScheduleMeetingForm({
   preselectedDate?: string;
 }) {
   const router = useRouter();
+  const teams = useTeamsLinks();
   const [subjectKind, setSubjectKind] = useState<Kind>(
     preselectedLeadId ? "lead" : preselectedFamilyId && !preselectedInvestorId ? "family" : "client"
   );
@@ -229,6 +232,7 @@ export function ScheduleMeetingForm({
         setErr(j.error ?? `Save failed (${res.status})`);
         return;
       }
+      if (j.teamsError) notify.error(`The meeting is saved without a Teams link: ${j.teamsError}.`);
       if (onSuccess)
         onSuccess({
           id: j?.id,
@@ -237,7 +241,7 @@ export function ScheduleMeetingForm({
           subject: form.subject,
           startIso: body.meetingDate,
           durationMinutes: body.durationMinutes,
-          location: form.locationOrLink || undefined,
+          location: j?.locationOrLink || form.locationOrLink || undefined,
         });
       else router.push("/dashboard/review-meetings");
     } finally {
@@ -407,10 +411,10 @@ export function ScheduleMeetingForm({
           <input
             value={form.locationOrLink}
             onChange={(e) => set("locationOrLink", e.target.value)}
-            placeholder={form.meetingMode === "online" ? "Zoom / Meet / Teams URL" : form.meetingMode === "phone" ? "Phone number to call" : "Address"}
+            placeholder={form.meetingMode === "online" ? (teams ? "Leave blank for a Teams link" : "Zoom / Meet / Teams URL") : form.meetingMode === "phone" ? "Phone number to call" : "Address"}
             className="input-base flex-1"
           />
-          {form.meetingMode === "online" && (
+          {form.meetingMode === "online" && !teams && (
             <button
               type="button"
               onClick={generateVideoLink}

@@ -19,6 +19,8 @@
  *   5. Advances the blueprint stage accordingly
  */
 
+import { useTeamsLinks } from "@/components/review-meetings/useTeamsLinks";
+import { notify } from "@/components/ui/Toast";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Phone, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
@@ -49,6 +51,7 @@ export function CallOutcomeForm({ leadId }: { leadId: string }) {
   const [notes, setNotes] = useState("");
   const [meetingDate, setMeetingDate] = useState("");
   const [meetingTime, setMeetingTime] = useState("10:00");
+  const teams = useTeamsLinks();
   const [meetingMode, setMeetingMode] = useState("online");
   const [meetingLocation, setMeetingLocation] = useState("");
   const [meetingAgenda, setMeetingAgenda] = useState("");
@@ -93,6 +96,7 @@ export function CallOutcomeForm({ leadId }: { leadId: string }) {
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data?.error ?? "Failed");
+      if (data?.teamsError) notify.error(`The meeting is saved without a Teams link: ${data.teamsError}.`);
       setSuccess(true);
       router.refresh();
       setTimeout(() => reset(), 1500);
@@ -168,7 +172,7 @@ export function CallOutcomeForm({ leadId }: { leadId: string }) {
             </select>
           </Field>
           <Field label="Location / link">
-            <input value={meetingLocation} onChange={(e) => setMeetingLocation(e.target.value)} className="input-base text-xs w-full" placeholder="Office addr or meet.google.com/..." />
+            <input value={meetingLocation} onChange={(e) => setMeetingLocation(e.target.value)} className="input-base text-xs w-full" placeholder={teams && meetingMode === "online" ? "Leave blank for a Teams link" : "Office addr or meet.google.com/..."} />
           </Field>
           <div className="col-span-2">
             <Field label="Agenda">

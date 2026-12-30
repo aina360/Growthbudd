@@ -2112,6 +2112,22 @@ the DPDP Act allow a distributor to show.
     sync, reminders and follow-through as a staff order; the RM is notified
     (`nse.client_order`). Every attempt is audited (`client_login.nse_order`).
 
+### Teams links on online meetings
+
+Firm flag `teamsMeetings` (We Care, migration 0436) plus a connected Microsoft
+365 account (Settings → Integrations → Microsoft Teams, owner only; provider
+`microsoft_teams`, encrypted). Code: `lib/integrations/teams/`.
+
+- An ONLINE, scheduled meeting saved with a blank link gets a Teams link.
+  `prepareTeamsLink` runs BEFORE the save, `syncTeamsMeeting(s)` after an edit:
+  never call Microsoft inside an open transaction.
+- `review_meetings.teams_meeting_id` marks a link we made. Moving the meeting
+  moves it; cancelling it or changing the mode removes it. A link somebody
+  typed is never touched.
+- A Teams failure never blocks the save: the API returns `teamsError`.
+- The Teams title never carries the client's name.
+- Not covered: the public booking page and the `schedule_meeting` workflow step.
+
 ## Fixed deposits
 
 Bank / corporate / NBFC / post-office FDs a client placed through the firm —
