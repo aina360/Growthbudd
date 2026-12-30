@@ -2,9 +2,10 @@
 
 /** The tags on one lead or client: see them, take one off, add one. Saves each change at once (POST /api/tags). */
 import { useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { notify } from "@/components/ui/Toast";
-import { TAGS_PER_RECORD, tagKey } from "@/lib/tags/core";
+import { cleanTag, TAGS_PER_RECORD, tagKey } from "@/lib/tags/core";
 import { loadFirmTagList, TagInput } from "./TagInput";
 
 export function TagsEditor({
@@ -65,15 +66,27 @@ export function TagsEditor({
         </span>
       ))}
       {canEdit && tags.length < TAGS_PER_RECORD && (adding ? (
-        <div className="w-44">
-          <TagInput
-            onRecord={tags}
-            value={text}
-            onValue={setText}
-            busy={busy}
-            onPick={(t) => save({ add: t })}
-            onCancel={() => { setAdding(false); setText(""); }}
-            label="Add a tag"
+        <div className="flex items-center gap-1.5">
+          <div className="w-44">
+            <TagInput
+              onRecord={tags}
+              value={text}
+              onValue={setText}
+              busy={busy}
+              onPick={(t) => save({ add: t })}
+              onCancel={() => { setAdding(false); setText(""); }}
+              label="Add a tag"
+            />
+          </div>
+          <Button
+            variant="primary"
+            size="icon"
+            onClick={() => save({ add: cleanTag(text) })}
+            disabled={!cleanTag(text)}
+            loading={busy}
+            icon={<Check className="size-4" aria-hidden />}
+            aria-label="Save tag"
+            title="Save tag"
           />
         </div>
       ) : (
