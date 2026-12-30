@@ -23,13 +23,15 @@ export default async function ReportsLayout({ children }: { children: React.Reac
     can(session.roles, "reports.business", session.permissions) ||
     can(session.roles, "reports.manage", session.permissions) ||
     can(session.roles, "reports.team", session.permissions) ||
+    can(session.roles, "reports.insurance", session.permissions) ||
     can(session.roles, "investor.view.all", session.permissions) ||
     can(session.roles, "investor.view.assigned", session.permissions);
   if (!allowed) redirect("/dashboard");
   // A firm with "reportsOwnOnly" (We Care) keeps only its own custom reports:
-  // the built-in library and every built-in report page lead there instead.
+  // the built-in library and every built-in report page lead there instead,
+  // except the insurance reports, which are a module of their own.
   const path = (await headers()).get("x-pathname") ?? "";
-  if (path.startsWith("/dashboard/reports") && !path.startsWith("/dashboard/reports/custom")) {
+  if (path.startsWith("/dashboard/reports") && !path.startsWith("/dashboard/reports/custom") && !/^\/dashboard\/reports\/insurance(\/|$)/.test(path)) {
     const license = await loadTenantLicense(session.tenantId, session.roles);
     if (license.featureFlags?.reportsOwnOnly === true) redirect("/dashboard/reports/custom");
   }

@@ -91,6 +91,7 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
       { href: "/dashboard/insurance-claims", label: "Insurance Claims" },
       { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar" },
       { href: "/dashboard/insurance/commission", label: "Insurance Commission" },
+      { href: "/dashboard/reports/insurance", label: "Insurance Reports" },
     ],
   },
   {
@@ -205,7 +206,7 @@ export const INSURANCE_DESK_MENU = [
   "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
   "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
   "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
-  "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
+  "/dashboard/reports/insurance", "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
 ];
 
 /** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins. */
