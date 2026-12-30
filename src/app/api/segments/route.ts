@@ -19,6 +19,8 @@ import { segments, segmentMemberships } from "@/db/schema";
 import { FilterASTSchema } from "@/lib/filter/ast";
 import { compileToSelect, bindCompiled } from "@/lib/filter/compiler";
 import { require as requireCap } from "@/lib/auth/rbac";
+import { AMOUNTS_MESSAGE, seesAmounts } from "@/lib/auth/money-access";
+import { asksAmounts } from "@/lib/filter/amount-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +74,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     }
     const body = parse.data;
+
+    if (asksAmounts(body.ast) && !seesAmounts(session)) {
+      return NextResponse.json({ error: AMOUNTS_MESSAGE }, { status: 403 });
+    }
 
     // Pre-compile to validate the AST against the catalog before saving.
     try {

@@ -98,6 +98,7 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
+import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
 import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
@@ -815,6 +816,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <ToastProvider>
     <ConfirmProvider>
+    <SeesAmountsProvider allowed={can(session.roles, "investor.amounts.view", session.permissions)}>
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
@@ -963,6 +965,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     </ShellBox>
     </FirmFlagsProvider>
     </CanDeleteProvider>
+    </SeesAmountsProvider>
     </ConfirmProvider>
     </ToastProvider>
   );

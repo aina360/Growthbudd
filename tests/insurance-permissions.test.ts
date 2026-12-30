@@ -12,6 +12,8 @@ import { SYSTEM_DASHBOARDS } from "@/lib/dashboards/system/definitions";
 import { isRelatedListKey } from "@/lib/investors/related-lists";
 import { SESSION_COOKIE, signSession } from "@/lib/auth/jwt";
 import { middleware } from "@/middleware";
+import { investorCatalog } from "@/lib/filter/catalog";
+import { isAmountField } from "@/lib/filter/amount-fields";
 
 /** One firm, two businesses: insurance work and clients' investment amounts are separate permissions (2026-12-30). */
 
@@ -88,6 +90,31 @@ describe("the middleware", () => {
     investments = await signSession({ ...base, ...INVESTMENTS } as never);
   });
   const call = (path: string, token: string) => middleware(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: `${SESSION_COOKIE}=${token}` } }));
+
+  it("opens a list without a filter that asks about AUM or a SIP", async () => {
+    const af = (field: unknown, op = "gte") => encodeURIComponent(JSON.stringify({ type: "group", op: "AND", children: [{ type: "group", op: "OR", children: [{ type: "predicate", field, op, value: 1 }] }] }));
+    const aum = af({ kind: "attr", path: "aum" });
+    const page = await call(`/dashboard/investors?af=${aum}&q=shah`, insurance);
+    expect(page.status).toBe(307);
+    expect(page.headers.get("location")).toBe("http://localhost:3000/dashboard/investors?q=shah");
+    expect((await call(`/api/export/investors?af=${aum}`, insurance)).status).toBe(403);
+    const throughSip = af({ kind: "rel", rel: "sips", predicate: { type: "predicate", field: { kind: "attr", path: "amount" }, op: "gte", value: 5000 } });
+    expect((await call(`/dashboard/investors?af=${throughSip}`, insurance)).status).toBe(307);
+    // An insurance figure, any other field, and a person who sees amounts are left alone.
+    expect((await call(`/dashboard/insurance?af=${af({ kind: "attr", path: "sum_assured" })}`, insurance)).headers.get("location")).toBeNull();
+    expect((await call(`/dashboard/investors?af=${af({ kind: "attr", path: "name" }, "contains")}`, insurance)).headers.get("location")).toBeNull();
+    expect((await call(`/dashboard/investors?af=${aum}`, investments)).headers.get("location")).toBeNull();
+  });
+
+  it("knows every money field a client can be filtered by", () => {
+    const money = investorCatalog.fields.filter((x) => x.type === "currency" && !isAmountField(x.key)).map((x) => x.key);
+    expect(money).toEqual([]);
+  });
+
+  it("refuses a saved report's rows, as its page is refused", async () => {
+    expect((await call("/api/reports/saved/7ca9b8d5-1245-473d-b247-ddc2f26404e8/run", insurance)).status).toBe(403);
+    expect((await call("/api/reports/saved/7ca9b8d5-1245-473d-b247-ddc2f26404e8/run", investments)).status).not.toBe(403);
+  });
 
   it("refuses a money route and page to someone without the permission", async () => {
     expect((await call("/api/sips", insurance)).status).toBe(403);

@@ -13,6 +13,8 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
+import { AMOUNTS_MESSAGE, seesAmounts } from "@/lib/auth/money-access";
+import { asksAmounts } from "@/lib/filter/amount-fields";
 import { FilterASTSchema } from "@/lib/filter/ast";
 import { compileToSelect, bindCompiled } from "@/lib/filter/compiler";
 
@@ -39,6 +41,10 @@ export async function POST(req: NextRequest) {
     const astParse = FilterASTSchema.safeParse(body.ast);
     if (!astParse.success) {
       return NextResponse.json({ error: "invalid ast", issues: astParse.error.issues }, { status: 400 });
+    }
+
+    if (asksAmounts(astParse.data) && !seesAmounts(session)) {
+      return NextResponse.json({ error: AMOUNTS_MESSAGE }, { status: 403 });
     }
 
     // Compile up-front so AST/field/depth errors return 400, not 500.

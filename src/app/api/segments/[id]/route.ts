@@ -13,6 +13,8 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
+import { AMOUNTS_MESSAGE, seesAmounts } from "@/lib/auth/money-access";
+import { asksAmounts } from "@/lib/filter/amount-fields";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { segments } from "@/db/schema";
@@ -66,6 +68,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       (await tx.select().from(segments).where(and(eq(segments.id, id), eq(segments.tenantId, session.tenantId))).limit(1))[0] ?? null
     );
     if (!existing) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+    if (updates.ast !== undefined && asksAmounts(updates.ast) && !seesAmounts(session)) {
+      return NextResponse.json({ error: AMOUNTS_MESSAGE }, { status: 403 });
+    }
 
     // A new AST must compile against the segment's subject before we save it —
     // otherwise the materializer would throw on this segment every tick.

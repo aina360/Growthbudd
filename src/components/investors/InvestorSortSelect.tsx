@@ -13,8 +13,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { ArrowDownUp, Check } from "lucide-react";
+import { useSeesAmounts } from "@/components/common/SeesAmounts";
 
-const OPTIONS = [
+const ALL_OPTIONS = [
   { value: "aum:desc", label: "AUM — high to low" },
   { value: "aum:asc", label: "AUM — low to high" },
   { value: "created:desc", label: "Date added — newest" },
@@ -32,6 +33,8 @@ export function InvestorSortSelect({ sort, dir }: { sort: string; dir: string })
   const pathname = usePathname();
   const sp = useSearchParams();
   const [open, setOpen] = useState(false);
+  const amounts = useSeesAmounts();
+  const OPTIONS = amounts ? ALL_OPTIONS : ALL_OPTIONS.filter((o) => !/^(aum|sip):/.test(o.value));
   const ref = useRef<HTMLDivElement>(null);
 
   // The list's default is newest first (investors/page.tsx), not AUM — the
