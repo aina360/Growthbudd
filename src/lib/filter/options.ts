@@ -118,7 +118,8 @@ export async function loadAdvancedFilterOptions(
   const textFields: FieldDef[] = [];
   const parts: SQL[] = [];
   for (const f of cat.fields) {
-    if (!f.ops.includes("in") || exclude.includes(f.key)) continue;
+    // A list the row holds (tags) has its own source; its joined text is no pick-list.
+    if (!f.ops.includes("in") || f.listSql || exclude.includes(f.key)) continue;
     if (f.type === "uuid") {
       const ref = ID_LABELS[f.key];
       if (!ref) continue;

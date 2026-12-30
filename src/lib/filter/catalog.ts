@@ -38,6 +38,8 @@ export interface FieldDef {
   type: FieldType;
   /** Source SQL fragment — referenced unquoted in WHERE clauses. */
   sql: string;
+  /** The row's own jsonb array behind a joined-up `sql` (tags): "is" matches any one entry, whatever its capitals. */
+  listSql?: string;
   ops: FilterOperator[];
   enumValues?: string[];
   /** Whether this field can also be used in `update_field` actions. */
@@ -131,14 +133,15 @@ const familyRoleDef = (a: string): FieldDef => ({
   enumValues: ["head", "member", "individual"],
 });
 
-/** Tags as one readable text: "HNI, Diwali 2026". Matched by what it contains — a joined list is no pick-list.
- *  Never null, so "does not contain" finds the records with no tag at all too. */
+/** Tags: "is" picks whole tags from the firm's list (FilterBuilder loads it); "contains" reads them as one
+ *  text, "HNI, Diwali 2026", which is never null, so "does not contain" finds records with no tag too. */
 const tagsField = (a: string): FieldDef => ({
   key: "tags",
   label: "Tags",
   type: "string",
   sql: `(SELECT COALESCE(string_agg(tg.t, ', '), '') FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${a}.tags) = 'array' THEN ${a}.tags ELSE '[]'::jsonb END) AS tg(t))`,
-  ops: ["contains", "not_contains", "is_empty", "is_not_empty"],
+  listSql: `${a}.tags`,
+  ops: ["in", "not_in", "contains", "not_contains", "is_empty", "is_not_empty"],
 });
 
 export const investorCatalog: SubjectCatalog = {
