@@ -47,7 +47,7 @@ class Rollback extends Error {
   }
 }
 
-const str = (v: unknown) => (v == null ? "" : String(v).trim());
+const str = (v: unknown) => (v == null ? "" : String(v).replace(/\u00c2\u00a0/g, " ").trim());
 const istToday = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const numberKey = (v: string | null) => (v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const tallyList = (m: Map<string, number>) => [...m].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
