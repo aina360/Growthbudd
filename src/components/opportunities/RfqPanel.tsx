@@ -229,7 +229,7 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
               <div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <Field label={`Insurer ${i + 1}`}>
                   {(id) => (r.fixed ? <input id={id} className="input-base" value={r.insurer} disabled />
-                    : <InsurerField id={id} value={r.insurer} sections={life ? ["life"] : ["general", "health"]}
+                    : <InsurerField id={id} value={r.insurer} sections={life ? ["life"] : ["general"]}
                         onChange={(v) => setRow(i, { insurer: v, email: r.email || emails[v.trim().toLowerCase()] || "" })} />)}
                 </Field>
                 <Field label="Email" optional>
