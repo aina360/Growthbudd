@@ -38,18 +38,24 @@ export function targetRows(
     .sort((a, b) => b.yearDone - a.yearDone || a.name.localeCompare(b.name));
 }
 
+/** Adds whoever booked business but is not on the list (someone who has left, or no one named), so the rows add up to the Business report. */
+export function withBookers<P extends { id: string; name: string }>(people: P[], booked: ReadonlyMap<string, { name: string }>, blank: (id: string, name: string) => P): P[] {
+  const known = new Set(people.map((p) => p.id));
+  return [...people, ...[...booked].filter(([id]) => !known.has(id)).map(([id, b]) => blank(id, b.name))];
+}
+
 export async function loadInsuranceTargets(tx: any, s: SessionUser, month: string): Promise<TargetRow[]> {
+  const everyone = registerSeesAll(s);
   const booked = async (from: string, to: string) => {
     const { groups } = await runInsuranceReport(tx, s, readInsQuery("business", { by: "owner", period: "custom", from, to })!);
-    return new Map(groups.map((g) => [g.value, { premium: Number(g.premium ?? 0), policies: Number(g.policies ?? 0) }]));
+    return new Map(groups.map((g) => [g.value, { name: g.label, premium: Number(g.premium ?? 0), policies: Number(g.policies ?? 0) }]));
   };
   const people = (await tx.execute(sql`
     SELECT u.id, u.name, 'insurance_team' = ANY(u.roles) AS team, k.annual_target::numeric AS annual
       FROM users u LEFT JOIN kra_targets k ON k.tenant_id = u.tenant_id AND k.user_id = u.id AND k.fiscal_year = ${fyLabelOf(`${month}-01`)} AND k.metric_key = 'insurance_business'
-     WHERE u.tenant_id = ${s.tenantId}::uuid AND u.status = 'active' ${registerSeesAll(s) ? sql`` : sql`AND u.id = ${s.userId}::uuid`}`)).rows as Array<{ id: string; name: string; team: boolean; annual: string | null }>;
-  return targetRows(
-    people.map((p) => ({ ...p, annual: p.annual == null ? null : Number(p.annual) })),
-    await booked(`${month}-01`, lastDay(month)),
-    await booked(fyStartOfMonth(month), lastDay(month)),
-  );
+     WHERE u.tenant_id = ${s.tenantId}::uuid AND u.status IN ('active', 'invited') ${everyone ? sql`` : sql`AND u.id = ${s.userId}::uuid`}`)).rows as Array<{ id: string; name: string; team: boolean; annual: string | null }>;
+  const inMonth = await booked(`${month}-01`, lastDay(month));
+  const inYear = await booked(fyStartOfMonth(month), lastDay(month));
+  const team = people.map((p) => ({ ...p, annual: p.annual == null ? null : Number(p.annual) }));
+  return targetRows(everyone ? withBookers(team, inYear, (id, name) => ({ id, name, team: false, annual: null })) : team, inMonth, inYear);
 }

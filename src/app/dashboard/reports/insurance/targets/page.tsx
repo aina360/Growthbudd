@@ -11,6 +11,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { seesInsuranceReports } from "@/lib/reports/insurance/engine";
 import { monthOf, shiftMonth } from "@/lib/reports/insurance/period";
 import { monthName } from "@/lib/reports/insurance/specs";
+import { formatINR } from "@/lib/utils";
 import { loadInsuranceTargets } from "@/lib/reports/insurance/targets";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ export default async function InsuranceTargetsPage({ searchParams }: { searchPar
   if (!seesInsuranceReports(session)) notFound();
   const month = monthOf((await searchParams).month, indiaToday());
   const rows = await withTenant(session.tenantId, (tx) => loadInsuranceTargets(tx, session, month));
+  const total = (k: "monthDone" | "yearDone" | "policies" | "monthTarget") => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
   const setsTargets = session.roles.includes("owner");
   return (
     <div className="space-y-5 max-w-7xl">
@@ -51,6 +53,9 @@ export default async function InsuranceTargetsPage({ searchParams }: { searchPar
           </div>
         }
       />
+      <p className="text-sm text-muted-foreground">
+        {total("policies").toLocaleString("en-IN")} policies · {formatINR(total("monthDone"))} booked{total("monthTarget") > 0 && <> of {formatINR(total("monthTarget"))}</>} · {formatINR(total("yearDone"))} this FY
+      </p>
       <div className="rounded-lg border bg-card"><ReportTable columns={COLUMNS} rows={rows} /></div>
     </div>
   );

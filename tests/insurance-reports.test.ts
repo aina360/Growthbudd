@@ -5,7 +5,7 @@ import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
 import { AHEAD_PERIODS, calendarWeeks, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
 import { INSURANCE_REPORTS } from "@/lib/reports/insurance/specs";
 import { BLANK, mayOpen, readInsQuery, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
-import { fyStartOfMonth, lastDay, targetRows } from "@/lib/reports/insurance/targets";
+import { fyStartOfMonth, lastDay, loadInsuranceTargets, targetRows } from "@/lib/reports/insurance/targets";
 
 const desk = (over: Partial<SessionUser> = {}) => ({ userId: crypto.randomUUID(), tenantId: crypto.randomUUID(), branchId: null, roles: ["insurance_team"], permissions: INSURANCE_DESK_PERMISSIONS as string[], email: "a@x.test", name: "A", ...over }) as unknown as SessionUser;
 
@@ -155,6 +155,15 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     expect((await run("lost-business")).totals).toMatchObject({ lost: 2, opportunities: 1, renewals: 1, premium: 700 });
     expect((await run("opportunities")).totals).toMatchObject({ opportunities: 2, open: 1, lost: 1, win_rate: 0 });
     expect((await records("claims", { is: "query" })).label).toBe("Insurer query");
+  });
+
+  it("lists everyone who booked business, so targets add up to the business report", async () => {
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`UPDATE users SET status = 'offboarded' WHERE id = ${A}::uuid`);
+      const rows = await loadInsuranceTargets(tx, owner, "2026-01");
+      expect(rows).toMatchObject([{ name: "Asha", monthDone: 2000, policies: 4, yearDone: 2000, monthTarget: null }]);
+      await tx.execute(sql`UPDATE users SET status = 'active' WHERE id = ${A}::uuid`);
+    });
   });
 
   it("shows an RM their own book only", async () => {

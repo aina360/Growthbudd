@@ -51,7 +51,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
     people: everyone
       ? ((await tx.execute(sql`
           SELECT id AS value, name AS label FROM users
-           WHERE tenant_id = ${session.tenantId}::uuid AND status = 'active' AND roles && ARRAY['insurance_team', 'rm', 'branch_head', 'owner']::text[]
+           WHERE tenant_id = ${session.tenantId}::uuid AND status IN ('active', 'invited') AND roles && ARRAY['insurance_team', 'rm', 'branch_head', 'owner']::text[]
            ORDER BY ('insurance_team' = ANY(roles)) DESC, name`)).rows as Option[])
       : [],
     branches: everyone && r.branch
@@ -132,7 +132,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
               const tile = (
                 <>
                   <div className="text-xs text-muted-foreground">{m.label}</div>
-                  <div className="mt-1 text-lg font-semibold tabular-nums">{formatReportCell(totals[m.key], m.format)}</div>
+                  <div className="mt-1 font-semibold tabular-nums xl:text-lg">{formatReportCell(totals[m.key], m.format)}</div>
                 </>
               );
               return m.only && Number(totals[m.key]) > 0 ? (
