@@ -4,7 +4,7 @@
  * Opening a ticket in the CRM (openServiceRequest) sends the client an
  * acknowledgement and emits the event that starts the firm's automations. An
  * imported ticket is a RECORD of one that already exists, so neither happens. It
- * keeps the rest: the ticket number series, the two SLA clocks (from the Created
+ * keeps the rest: the ticket number series, the two internal clocks (from the Created
  * Date, by the service type) and the first timeline entry.
  */
 import { sql } from "drizzle-orm";
@@ -13,7 +13,7 @@ import { serviceRequests } from "@/db/schema";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
-import { SLA_HOURS_BY_TYPE } from "@/lib/service-requests/open";
+import { ESCALATE_AFTER_HOURS } from "@/lib/service-requests/open";
 import { loadClients, loadUsers, type ClientLookup, type UserLookup } from "./lookups";
 import type { ImportModule, Problem } from "./run";
 import {
@@ -181,7 +181,7 @@ export const serviceRequestsImport: ImportModule<Prep, Item> = {
         prep.counters.set(yr, next);
         ticketNo = `SR-${yr}-${pad5(next)}`;
       }
-      const hours = SLA_HOURS_BY_TYPE[s.type] ?? 24 * 7;
+      const hours = ESCALATE_AFTER_HOURS[s.type] ?? 24 * 7;
       const slaResolutionAt = new Date(s.createdAt.getTime() + hours * 3_600_000);
       const slaResponseAt = new Date(s.createdAt.getTime() + hours * 3_600_000 * 0.25);
       try {
@@ -204,7 +204,7 @@ export const serviceRequestsImport: ImportModule<Prep, Item> = {
             // An imported ticket reached the firm when it was created, not on the day it was imported.
             receivedAt: s.createdAt,
             // Already past "open": it has been responded to, and an escalated
-            // ticket was escalated — else the nightly SLA scan escalates it
+            // ticket was escalated — else the nightly scan escalates it
             // again as a missed response, with alerts to the team.
             ...(s.status !== "open" ? { respondedAt: s.createdAt } : {}),
             ...(s.status === "escalated" ? { escalatedAt: s.createdAt } : {}),

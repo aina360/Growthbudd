@@ -771,7 +771,7 @@
     border-color: rgba(16, 185, 129, 0.4);
   }
 
-  /* Animated pulse indicators for SLA / Attention items */
+  /* Animated pulse indicators for Attention items */
   .pulse-danger-dot {
     position: relative;
     display: inline-flex;

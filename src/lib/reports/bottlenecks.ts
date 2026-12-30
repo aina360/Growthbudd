@@ -57,7 +57,7 @@ function narrow(f: BottleneckFilters | undefined, ownerCol: string, branchCol: s
 export const STAY_LIMIT = 50000;
 
 type StayRow = {
-  stage_key: string; stage_name: string | null; stage_order: number | null; sla_days: number | null;
+  stage_key: string; stage_name: string | null; stage_order: number | null;
   subject_id: string; subject_name: string | null; branch_id: string | null; branch_name: string | null;
   person_id: string | null; person_name: string | null; entered_at: string; exited_at: string | null;
 };
@@ -67,7 +67,6 @@ const toStay = (journey: JourneyKey) => (r: StayRow): Stay => ({
   stageKey: r.stage_key,
   stageName: r.stage_name ?? r.stage_key.replace(/_/g, " "),
   stageOrder: r.stage_order ?? 999,
-  slaDays: r.sla_days,
   subjectId: r.subject_id,
   subjectName: r.subject_name,
   branchId: r.branch_id,
@@ -98,7 +97,7 @@ export async function loadStays(
   const ended = filters?.to ? sql`AND h.exited_at < ${filters.to.toISOString()}::timestamptz` : sql``;
   if (journey === "leads") {
     const rows = (await tx.execute(sql`
-      SELECT h.stage_key, st.stage_name, st.stage_order, st.sla_days,
+      SELECT h.stage_key, st.stage_name, st.stage_order,
              l.id::text AS subject_id, l.name AS subject_name,
              b.id::text AS branch_id, b.name AS branch_name,
              u.id::text AS person_id, u.name AS person_name,
@@ -122,7 +121,7 @@ export async function loadStays(
     return rows.map(toStay("leads"));
   }
   const rows = (await tx.execute(sql`
-    SELECT h.stage_key, st.stage_name, st.stage_order, st.sla_days,
+    SELECT h.stage_key, st.stage_name, st.stage_order,
            o.id::text AS subject_id, concat_ws(' — ', inv.name, replace(o.product, '_', ' ')) AS subject_name,
            b.id::text AS branch_id, b.name AS branch_name,
            u.id::text AS person_id, u.name AS person_name,

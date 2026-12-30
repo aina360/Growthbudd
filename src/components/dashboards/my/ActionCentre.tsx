@@ -16,7 +16,7 @@
  *     and a row of green ticks for a quiet Tuesday teaches the reader that
  *     colour here means nothing.
  *   · Birthdays are never coloured. A relationship prompt that shouts in the
- *     same voice as a breached SLA devalues the SLA.
+ *     same voice as an overdue task devalues both.
  *
  * Cards sort by severity, so what is actually overdue rises to the top left
  * regardless of which section of the brief it came from.

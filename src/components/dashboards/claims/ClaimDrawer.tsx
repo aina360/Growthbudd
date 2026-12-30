@@ -27,7 +27,7 @@ import { useToast } from "@/components/ui/Toast";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CLAIM_OPEN_EVENT, openClaim, type ClaimAction } from "./ClaimLink";
-import { dayOf, LevelBadge, StatusBadge, timeOf } from "./parts";
+import { dayOf, StatusBadge, timeOf } from "./parts";
 
 type Opt = { value: string; label: string };
 const STATUS_OPTS: Opt[] = Object.entries(CLAIM_STATUS_LABEL).filter(([k]) => k !== "empty").map(([value, label]) => ({ value, label }));
@@ -107,7 +107,6 @@ export function ClaimDrawer({ can, staff, me, highValue }: {
             {c && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                 <StatusBadge status={c.status} />
-                <LevelBadge level={c.level} />
                 {c.legal && <span className="chip bg-destructive/10 text-destructive">Grievance</span>}
                 {c.highValue && c.isOpen && <span className="chip bg-warning/15 text-warning-foreground">High value</span>}
                 <span>{c.policyId ? GROUP_LABEL[c.group] ?? "Type not recognised" : "No policy linked"} · {claimTypeLabel(c.type)} · {claimModeLabel(c.mode)}</span>
@@ -130,7 +129,6 @@ export function ClaimDrawer({ can, staff, me, highValue }: {
                 <Fact k="Pending with" v={c.isOpen ? <span title="Derived from the status — the CRM has no pending-with field">{PENDING_WITH.find((p) => p.key === c.pendingWith)?.label ?? "—"}</span> : <Na>Closed</Na>} />
                 <Fact k="In this status since" v={`${timeOf(c.statusSince)} · ${c.daysInStatus} d`} />
                 <Fact k="Ageing" v={c.ageDays != null ? `${c.ageDays} days open` : c.tatDays != null ? `Closed in ${c.tatDays} days` : "—"} />
-                <Fact k="SLA due" v={c.isOpen ? <span className={cn(c.sla === "breached" && "text-destructive", c.sla === "approaching" && "text-warning-foreground")}>{dayOf(c.slaDue)}{c.sla === "breached" ? ` · breached ${c.breachDays} d` : ""}</span> : <Na>—</Na>} />
                 <Fact k="Owner" v={data.names.owner ?? <span className="text-warning-foreground">Owner missing</span>} />
                 <Fact k="Client RM" v={data.names.clientRm ?? <Na>{c.investorId ? "No RM" : "No client linked"}</Na>} />
                 <Fact k="Branch" v={data.names.branch ?? <Na>No branch</Na>} />

@@ -125,7 +125,7 @@ Ship with 24 recipes inspired by real MFD pain points:
 19. Employee offboarding (revoke access + reassign)
 20. Daily MIS digest to owner (AI-composed)
 21. Weekly RM scorecard
-22. Complaint SLA breach escalation
+22. Overdue complaint escalation
 23. Minor → major transition (on 18th birthday)
 24. Mandate failure smart retry (branched by sub-reason)
 

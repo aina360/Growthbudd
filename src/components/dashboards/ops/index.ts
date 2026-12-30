@@ -6,7 +6,7 @@
 export { AttentionPanel, CommandStripPanel, OpsQuickActions, StandupPanel } from "./OpsTop";
 export { ProcessingQueue } from "./ProcessingQueue";
 export {
-  AgeingPanel, FunnelPanel, ReviewPanel, SlaPanel, TatQualityPanel, TimelinePanel, ValuePanel, VolumePanel,
+  AgeingPanel, DuePanel, FunnelPanel, ReviewPanel, TatQualityPanel, TimelinePanel, ValuePanel, VolumePanel,
 } from "./OpsFlow";
 export { OpsTrend } from "./OpsTrend";
 export { RejectionsPanel, SipControlPanel } from "./OpsSip";

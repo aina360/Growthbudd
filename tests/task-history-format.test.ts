@@ -38,14 +38,13 @@ describe("a due date is a day, not 5:30 am", () => {
   it("a real time of day keeps its time", () => {
     expect(formatDue("2026-12-10T10:00:00+00:00")).toBe("10 Dec 2026, 3:30 pm");
   });
-  it("is what the Due Date and SLA lines use", () => {
+  it("is what the Due Date line uses, and the removed SLA date is not shown", () => {
     const out = describeChanges({
       due_at: { from: "2026-06-16T00:00:00+00:00", to: "2026-11-30T00:00:00+00:00" },
       sla_due_at: { from: null, to: "2026-06-16T00:00:00+00:00" },
     }, lookups);
     expect(out.map((c) => [c.label, c.from, c.to])).toEqual([
       ["Due Date", "16 Jun 2026", "30 Nov 2026"],
-      ["SLA Due Date", null, "16 Jun 2026"],
     ]);
   });
 });
@@ -124,8 +123,8 @@ describe("describeChanges", () => {
   });
 
   it("a cleared field reads as blank (null), a Yes / No flag as words", () => {
-    const out = describeChanges({ sla_due_at: { from: "2026-06-15T18:30:00+00:00", to: null }, requires_approval: { from: false, to: true } }, lookups);
-    expect(out.find((c) => c.field === "sla_due_at")).toMatchObject({ from: "16 Jun 2026", to: null });
+    const out = describeChanges({ due_at: { from: "2026-06-15T18:30:00+00:00", to: null }, requires_approval: { from: false, to: true } }, lookups);
+    expect(out.find((c) => c.field === "due_at")).toMatchObject({ from: "16 Jun 2026", to: null });
     expect(out.find((c) => c.field === "requires_approval")).toMatchObject({ from: "No", to: "Yes" });
   });
 

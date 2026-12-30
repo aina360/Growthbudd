@@ -32,6 +32,9 @@ import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
 import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { panInput } from "@/lib/leads/pan-field";
+import { leadFieldFilterConds } from "@/lib/leads/field-filters";
+import { fieldDefs } from "@/lib/mobile/list-filters";
+import { leadWhere } from "@/lib/metrics";
 import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
@@ -132,6 +135,11 @@ export async function GET(req: NextRequest) {
         if (qf.new_week) conds.push(sql`leads.created_at >= now() - interval '7 days'`);
         if (isDate(createdFrom)) conds.push(sql`leads.created_at >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`leads.created_at < (${createdTo}::date + interval '1 day')`);
+        // Every other lead field's filter, under the page's own keys (GET /api/mobile/filters lists them).
+        const sp = Object.fromEntries(url.searchParams);
+        const branchIds = csv(g("branch")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+        if (branchIds.length) conds.push(leadWhere({ tenantId: session.tenantId, branchIds }, "leads"));
+        conds.push(...leadFieldFilterConds(sp, Object.keys(sp).some((k) => k.startsWith("cf_")) ? await fieldDefs(tx, session.tenantId, "lead") : []));
         const whereClause = sql.join(conds, sql` AND `);
 
         const orderBy = sortKey === "recent" ? sql`leads.updated_at ${dirSql}` : sql`leads.lead_score ${dirSql}, leads.updated_at DESC`;

@@ -87,7 +87,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         assigneeId,
         createdById: session.userId,
         dueAt,
-        slaDueAt: dueAt,
         meta: { claimId: claim.id },
       } as typeof tasks.$inferInsert);
       await recordAudit(tx, {

@@ -29,7 +29,7 @@ export function dateRangeCond(sp: SP, key: string, column: string): SQL | null {
 }
 
 /**
- * The same `<key>_from` / `<key>_to` params for a DATE-TIME column — a due date, an SLA, a received
+ * The same `<key>_from` / `<key>_to` params for a DATE-TIME column — a due date, a received
  * moment. Each end is `yyyy-mm-dd` (the whole India day) or `yyyy-mm-ddTHH:mm` (that India minute;
  * the `to` minute is included). India time throughout, so "Due 18 Dec" means the India day: a due
  * date stored with no time (midnight UTC, 5:30 am India) is still inside it. `column` is trusted.

@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
       status: sp.get("status") ?? undefined,
       fu: sp.get("fu") ?? undefined,
       mine: sp.get("mine") === "1",
+      createdFrom: sp.get("created_from") ?? undefined,
+      createdTo: sp.get("created_to") ?? undefined,
     };
     const { rows, kpis } = await withTenant(session.tenantId, async (tx) => {
       const [rows, kpis] = await Promise.all([loadBoardRows(tx, session, filters), loadBoardKpis(tx, session)]);

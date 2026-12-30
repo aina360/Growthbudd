@@ -4,7 +4,7 @@ import type { RecipeDef } from ".";
 export const bankUpdateRecipe: RecipeDef = {
   key: "bank_update_verification",
   name: "Bank update verification",
-  description: "When an investor's bank details change, send a WA verification message and create an ops task with 7-day SLA.",
+  description: "When an investor's bank details change, send a WA verification message and create an ops task due in 7 days.",
   category: "operations",
   tags: ["bank", "verification"],
   graph: graph({

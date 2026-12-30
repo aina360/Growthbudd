@@ -45,7 +45,6 @@ export async function POST(req: NextRequest) {
         type: tasks.type,
         department: tasks.department,
         dueAt: tasks.dueAt,
-        slaDueAt: tasks.slaDueAt,
         relatedInvestorId: tasks.relatedInvestorId,
         relatedLeadId: tasks.relatedLeadId,
       })

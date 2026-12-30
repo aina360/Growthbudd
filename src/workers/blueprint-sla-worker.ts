@@ -4,7 +4,8 @@ import { createNotification } from "@/lib/notifications/create";
 
 /**
  * Sweeps active Lead and Polymorphic Blueprint instances,
- * flags them as delayed (is_delayed = true) on SLA breach,
+ * flags them as delayed (is_delayed = true) once a case has sat in a stage
+ * longer than its "Remind after (days)" (blueprint_stages.sla_days),
  * and fires outbox events.
  */
 export async function checkBlueprintSLADelays(): Promise<{
@@ -37,7 +38,7 @@ export async function checkBlueprintSLADelays(): Promise<{
     `);
 
     // Emit outbox events + notify the owner (and escalate untouched leads) for
-    // each newly-delayed lead, so an SLA breach is actually seen — not just a
+    // each newly-delayed lead, so a stuck lead is actually seen — not just a
     // silent `is_delayed` flag. Fires once per breach (the WHERE is_delayed=false
     // guard above means a lead is swept here only on the transition into delayed).
     for (const r of newlyDelayedLeads.rows as any[]) {
@@ -64,7 +65,7 @@ export async function checkBlueprintSLADelays(): Promise<{
         const hot = (lead?.score_band === "hot") || Number(lead?.lead_score ?? 0) >= 70;
         const recipients = new Set<string>();
         if (lead?.owner_id) recipients.add(lead.owner_id);
-        // Untouched leads past their first-response SLA are the highest-risk —
+        // Leads nobody has contacted in time are the highest-risk —
         // escalate to the firm's managers so it's not just on the owner.
         if (untouched) {
           const mgrs = await tx.execute(
@@ -83,14 +84,14 @@ export async function checkBlueprintSLADelays(): Promise<{
             userId,
             kind: "blueprint.stage.delayed",
             title,
-            body: `Stuck in "${r.stage_name}" past the ${r.sla_days}-day SLA — follow up to keep it moving.`,
+            body: `In "${r.stage_name}" for more than ${r.sla_days} day${Number(r.sla_days) === 1 ? "" : "s"} — follow up to keep it moving.`,
             linkUrl: `/dashboard/leads/${r.lead_id}`,
             severity,
             meta: { lead_id: r.lead_id, stage: r.current_stage_key, sla_days: r.sla_days, hot, source: "sla_worker" },
           });
         }
       } catch {
-        // Notification is best-effort — never fail the SLA sweep over a notify.
+        // Notification is best-effort — never fail the sweep over a notify.
       }
     }
 

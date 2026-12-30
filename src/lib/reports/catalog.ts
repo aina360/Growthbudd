@@ -126,7 +126,7 @@ export const REPORTS: ReportGroup[] = [
       { key: "proposal_conversion", label: "Proposal Conversion — Proposed vs Invested", icon: "CheckCircle2", href: "/dashboard/reports/proposal-conversion", desc: "How much of what you propose clients accept, and actually invest", aliases: ["proposal", "proposals", "conversion", "executed", "take-up", "win rate"] },
       { key: "blueprint_drop_off", label: "Lead Drop-off Analysis", icon: "TrendingDown", desc: "Which stage loses the most leads" },
       { key: "blueprint_lost_reasons", label: "Lead Loss Reasons", icon: "Filter", desc: "Why leads say no" },
-      { key: "blueprint_delayed_leads", label: "SLA-overdue Leads", icon: "AlertTriangle", desc: "Leads stuck past their stage deadline" },
+      { key: "blueprint_delayed_leads", label: "Leads Stuck in a Stage", icon: "AlertTriangle", desc: "Leads that have stayed in one stage too long" },
       { key: "blueprint_pipeline_by_rm", label: "RM-wise Blueprint Pipeline", icon: "Users", desc: "Each RM's lead pipeline right now" },
     ]
   },

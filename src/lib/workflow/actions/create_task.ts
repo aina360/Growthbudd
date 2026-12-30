@@ -5,7 +5,7 @@ import type { ActionHandler } from "./index";
  *
  * Workflows/recipes with a create_task step now skip it and continue to the next
  * node instead of adding a task. The original implementation (assignee
- * resolution, due/SLA offsets, the insert) lives in git history — restore it to
+ * resolution, due offsets, the insert) lives in git history — restore it to
  * re-enable automated task creation.
  */
 export const createTaskHandler: ActionHandler<any> = {

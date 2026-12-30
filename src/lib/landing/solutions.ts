@@ -175,7 +175,7 @@ export const SOLUTION_PAGES: SolutionPage[] = [
       },
       {
         h2: "Complaints with their timelines",
-        body: "Complaints are registered with a ticket number and a 21-day SLA, routed to the compliance officer, and can also come in through a complaint form on your own website.",
+        body: "Complaints are registered with a ticket number and a 21-day due date, routed to the compliance officer, and can also come in through a complaint form on your own website.",
       },
       {
         h2: "An audit trail of every change",

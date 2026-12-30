@@ -8,7 +8,7 @@ import type { RecipeDef } from ".";
  * pending tasks across the team:
  *   - Open by department
  *   - Open by RM (top 5 backlog holders)
- *   - SLA-at-risk
+ *   - Due in the next 24 hours
  *   - Overdue (>24h)
  *   - Avg age of open tasks
  *   - Trend vs previous week
@@ -20,7 +20,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
   key: "task_weekly_owner_report",
   name: "Weekly pending task report to owner",
   description:
-    "Every Monday at 8:30 AM IST, email the owner a roll-up of pending tasks — by department, by RM, SLA-at-risk count, overdue count, and week-over-week trend.",
+    "Every Monday at 8:30 AM IST, email the owner a roll-up of pending tasks — by department, by RM, due in the next 24 hours, overdue, and week-over-week trend.",
   category: "internal",
   tags: ["task", "owner", "report", "weekly"],
   graph: graph({
@@ -43,7 +43,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
       n("compose", "ai_compose", {
         prompt:
           "Write a concise weekly task-pipeline briefing for the firm owner. " +
-          "Cover: total open tasks, by department, top-3 RMs with backlog, SLA-at-risk count, " +
+          "Cover: total open tasks, by department, top-3 RMs with backlog, tasks due in the next 24 hours, " +
           "overdue count, week-on-week change, and 2-3 recommended actions. " +
           "Keep under 220 words. Use bullet points with bold labels.",
         storeAs: "briefing",
@@ -59,7 +59,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
           briefing: "vars.briefing",
           open_total: "vars.metrics.open_total",
           overdue: "vars.metrics.overdue_count",
-          sla_at_risk: "vars.metrics.sla_at_risk",
+          due_soon: "vars.metrics.due_soon",
           completed_last_week: "vars.metrics.completed_last_week",
           dashboard_url: "system.dashboard_url",
           week_start: "vars.metrics.week_start",
@@ -76,7 +76,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
         title: "Weekly task report — {{vars.metrics.week_start}}",
         body:
           "{{vars.metrics.open_total}} open · {{vars.metrics.overdue_count}} overdue · " +
-          "{{vars.metrics.sla_at_risk}} SLA-at-risk. Click to view.",
+          "{{vars.metrics.due_soon}} due in the next 24 hours. Click to view.",
         linkUrl: "/dashboard/tasks",
         audience: { users: [], roles: ["owner", "branch_head"], subjectRm: false },
       }),
@@ -100,7 +100,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
       body: {
         mode: "designer",
         subject: "Weekly task report · {{open_total}} open ({{overdue}} overdue)",
-        preheader: "{{week_start}} – {{week_end}} · {{overdue}} overdue · {{sla_at_risk}} SLA-at-risk",
+        preheader: "{{week_start}} – {{week_end}} · {{overdue}} overdue · {{due_soon}} due in the next 24 hours",
         theme: {
           brandColor: "#0ea5e9",
           accentColor: "#0e2557",
@@ -133,7 +133,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
             rows: [
               { label: "Total open tasks", value: "{{open_total}}" },
               { label: "Overdue", value: "{{overdue}}" },
-              { label: "SLA at risk (<24h to deadline)", value: "{{sla_at_risk}}" },
+              { label: "Due in the next 24 hours", value: "{{due_soon}}" },
               { label: "Completed last week", value: "{{completed_last_week}}" },
             ],
           },
@@ -166,7 +166,7 @@ export const taskWeeklyOwnerReportRecipe: RecipeDef = {
         { key: "briefing", type: "string", source: "vars.briefing", required: true },
         { key: "open_total", type: "number", source: "vars.metrics.open_total", required: false, fallback: 0 },
         { key: "overdue", type: "number", source: "vars.metrics.overdue_count", required: false, fallback: 0 },
-        { key: "sla_at_risk", type: "number", source: "vars.metrics.sla_at_risk", required: false, fallback: 0 },
+        { key: "due_soon", type: "number", source: "vars.metrics.due_soon", required: false, fallback: 0 },
         { key: "completed_last_week", type: "number", source: "vars.metrics.completed_last_week", required: false, fallback: 0 },
         { key: "week_start", type: "string", source: "vars.metrics.week_start", required: false },
         { key: "week_end", type: "string", source: "vars.metrics.week_end", required: false },

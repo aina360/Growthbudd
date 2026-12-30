@@ -6,7 +6,7 @@
  *
  * Built around the lifecycle, not "logged versus settled": every open claim
  * answers where it is, with whom, since when, what is missing, what happens
- * next, who owns it and whether it is past SLA. Read top to bottom: the
+ * next and who owns it. Read top to bottom: the
  * headline figures; what needs action today (attention, escalations, the
  * worklist, high value and stale claims, documents, queries); the team that
  * owns them; then the analysis, trends and reviews.
@@ -63,7 +63,7 @@ import type { Names } from "./claims/parts";
 
 /** The brief's MOBILE priority; from `lg` up every cell is `order-none` (the desktop rows). */
 const ORDER = {
-  sla: "order-1", attention: "order-2", worklist: "order-3", docs: "order-4", queries: "order-5", hv: "order-6",
+  attention: "order-2", worklist: "order-3", docs: "order-4", queries: "order-5", hv: "order-6",
   settlement: "order-7", ageing: "order-8", open: "order-9", today: "order-10", rest: "order-11",
 } as const;
 type OrderKey = keyof typeof ORDER;
@@ -141,7 +141,6 @@ export async function ClaimsControlCentre({ session, sp, basePath }: {
   if (filter.band) chips.push({ params: ["val"], label: "Claim value", value: CLAIM_VALUE_BANDS.find((b) => b.key === filter.band)?.label ?? filter.band });
   if (filter.pendingWith) chips.push({ params: ["pw"], label: "Pending with", value: PENDING_WITH.find((x) => x.key === filter.pendingWith)?.label ?? filter.pendingWith });
   if (filter.docs) chips.push({ params: ["doc"], label: "Documents", value: filter.docs === "complete" ? "Checklist complete" : filter.docs === "partial" ? "Checklist incomplete" : "None on file" });
-  if (filter.sla) chips.push({ params: ["sla"], label: "SLA", value: filter.sla === "within" ? "Within" : filter.sla === "approaching" ? "Approaching" : "Breached" });
   if (filter.age) chips.push({ params: ["age"], label: "Ageing", value: CLAIM_AGE_BUCKETS.find((b) => b.key === filter.age)?.label ?? filter.age });
   if (filter.outcome) chips.push({ params: ["out"], label: "Outcome", value: CLAIM_STATUS_LABEL[filter.outcome] ?? filter.outcome });
   if (filter.actionWith) chips.push({ params: ["act"], label: "Next action with", value: filter.actionWith === "none" ? "No next action" : userName(filter.actionWith) });
@@ -160,7 +159,7 @@ export async function ClaimsControlCentre({ session, sp, basePath }: {
           keys={CLAIM_FILTER_KEYS}
           start={
             <ClaimQuickActions can={{ write: access.canWrite }}
-              hrefs={{ focusFnr: focusHref("fnr"), focusSla: focusHref("sla"), focusHv: focusHref("hv") }} />
+              hrefs={{ focusFnr: focusHref("fnr"), focusOld: focusHref("age90"), focusHv: focusHref("hv") }} />
           }
           leading={<DashboardHeaderBar period={p.period} currentLabel={p.label} variant="light" />}
         >
@@ -223,7 +222,7 @@ async function Body({ setP, w, view, names, hrefWith, focusHref, can }: {
   const hrefs = {
     logged: hrefWith({}, "#status"), open: hrefWith({ wf: null }, "#worklist"), settled: hrefWith({}, "#status"),
     pending: hrefWith({}, "#status"), fnr: focusHref("fnr"), rejected: hrefWith({}, "#rejected"), settlement: hrefWith({}, "#status"),
-    sla: focusHref("sla"), focusFnr: focusHref("fnr"), focusSla: focusHref("sla"), focusHv: focusHref("hv"),
+    old90: focusHref("age90"), focusFnr: focusHref("fnr"), focusHv: focusHref("hv"),
   };
   const toggle = (param: string, current: number, presets: readonly number[], label: (n: number) => string, firm: number, hash: string) => ({
     current: String(current),

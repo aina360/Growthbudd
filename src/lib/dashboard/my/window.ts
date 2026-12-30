@@ -519,7 +519,7 @@ export const MEETING_UPCOMING = ["scheduled", "confirmed"] as const;
  * FINANCIAL task types — the ones where money actually moves.
  *
  * The brief asks for tasks split financial / non-financial, which in an Indian
- * MFD office is a real operational distinction with its own SLAs: a financial
+ * MFD office is a real operational distinction with its own urgency: a financial
  * transaction hits the RTA and the client's money, a non-financial one (NFT)
  * changes a record — bank, nominee, address, KYC, contact details.
  *
@@ -528,7 +528,7 @@ export const MEETING_UPCOMING = ["scheduled", "confirmed"] as const;
  * `back_office`. `tasks.type` is the column that knows, so the split is a
  * list of types and everything not on it is non-financial. Listing the
  * financial side rather than the other way round is deliberate: a new type
- * nobody has classified should default to the side with the gentler SLA, not
+ * nobody has classified should default to the side with the gentler pace, not
  * be quietly promoted into the money queue.
  */
 export const FINANCIAL_TASK_TYPES = [

@@ -66,9 +66,9 @@ const SECTIONS: Section[] = [
   { icon: Landmark, title: "AMC empanelments", desc: "The fund houses your firm is empanelled with.", href: "/dashboard/amc-empanelments", group: "Clients & data", keywords: "amc fund house empanelment arn" },
 
   { icon: Zap, title: "Automations", desc: "Rules that send messages and create tasks on their own.", href: "/dashboard/automations", group: "Automation", keywords: "workflows rules triggers actions run history recipes" },
-  { icon: Route, title: "Stages & journeys", desc: "Stages, deadlines and required fields for leads, requests and reviews.", href: "/dashboard/settings/blueprints", group: "Automation", keywords: "blueprints pipeline workflow sla" },
+  { icon: Route, title: "Stages & journeys", desc: "Stages, reminders and required fields for leads, requests and reviews.", href: "/dashboard/settings/blueprints", group: "Automation", keywords: "blueprints pipeline workflow reminder" },
   { icon: ListChecks, title: "Task templates", desc: "Predefined tasks with checklists (SOPs).", href: "/dashboard/settings/task-templates", group: "Automation", keywords: "sop checklist" },
-  { icon: BellRing, title: "Escalation", desc: "When overdue tasks reach the manager, branch head and owner.", href: "/dashboard/settings/escalation", group: "Automation", keywords: "overdue escalate ladder manager branch head owner sla" },
+  { icon: BellRing, title: "Escalation", desc: "When overdue tasks reach the manager, branch head and owner.", href: "/dashboard/settings/escalation", group: "Automation", keywords: "overdue escalate ladder manager branch head owner" },
   { icon: ClipboardCheck, title: "QA sampling", desc: "Check a share of each person's completed work every week.", href: "/dashboard/settings/qa-sampling", group: "Automation", keywords: "qa quality check audit sample review pass fail correction" },
 
   { icon: LayoutTemplate, title: "Message templates", desc: "The WhatsApp, email and SMS templates your team and automations send.", href: "/dashboard/templates", group: "Messaging", keywords: "whatsapp email sms template designer approval meta notification journey" },
@@ -80,7 +80,7 @@ const SECTIONS: Section[] = [
   { icon: Webhook, title: "Integrations", desc: "CAMS / KFintech mailback, BSE Star MF, Razorpay, KYC providers.", href: "/dashboard/settings/integrations", group: "Connections", keywords: "api zoho bse nse cams kfintech kyc rta mailback password" },
 
   { icon: LayoutDashboard, title: "Default dashboards", desc: "Which dashboard each role and person opens first.", href: "/dashboard/settings/dashboards", group: "Dashboards", keywords: "default home role assign" },
-  { icon: Gauge, title: "Dashboard thresholds", desc: "Target bands, phasing, SLAs and ageing lines.", href: "/dashboard/settings/dashboard-thresholds", group: "Dashboards", keywords: "sla bands" },
+  { icon: Gauge, title: "Dashboard thresholds", desc: "Target bands, phasing and ageing lines.", href: "/dashboard/settings/dashboard-thresholds", group: "Dashboards", keywords: "bands ageing limits" },
 ];
 
 export function SettingsDirectory({ hidden = [] }: {

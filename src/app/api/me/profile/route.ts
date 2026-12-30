@@ -15,6 +15,7 @@ import { requireSession } from "@/lib/auth/session";
 import { users } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
 import { LEAVE_TYPE_LABELS, getEntitlement, currentFyStart } from "@/lib/leave/policy";
+import { loadLeaveEntitlements } from "@/lib/leave/settings";
 import { primaryRoleLabel } from "@/lib/auth/rbac";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ export async function GET() {
             ORDER BY at DESC LIMIT 12
           `)
         ).rows as any[];
-        return { u, leaveRows, activity };
+        return { u, leaveRows, activity, firmLeave: await loadLeaveEntitlements(tx, session.tenantId) };
       },
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
@@ -56,7 +57,7 @@ export async function GET() {
     const usedByType: Record<string, number> = {};
     for (const r of data.leaveRows) usedByType[r.leave_type] = Number(r.used) || 0;
     const leave = LEAVE_TYPES.map((type) => {
-      const entitlement = getEntitlement(type as any, custom);
+      const entitlement = getEntitlement(type as any, custom, data.firmLeave);
       const used = usedByType[type] ?? 0;
       return {
         type,

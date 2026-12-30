@@ -18,7 +18,7 @@ import {
 import { RmSelector } from "@/components/common/RmSelector";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { fromIstInput, toIstInput } from "@/lib/dates/ist-input";
-import { formatRelative } from "@/lib/utils";
+import { formatDate, formatRelative } from "@/lib/utils";
 
 const STATUSES = [
   ["open", "Open"],
@@ -185,10 +185,14 @@ export function ServiceRequestDetailEditor({
         <p className="text-2xs text-muted-foreground">The date and time the client asked. Saved with the ticket.</p>
       </div>
 
-      {/* SLA clocks */}
+      {/* Where it stands. Only a complaint has a date to meet: 21 days, SEBI. */}
       <div className="grid grid-cols-2 gap-3">
-        <SlaCard label="First response" due={sr.slaResponseAt} done={sr.respondedAt} />
-        <SlaCard label="Resolution (TAT)" due={sr.slaResolutionAt} done={sr.resolvedAt} />
+        <StandingCard label="First response" text={sr.respondedAt ? formatRelative(sr.respondedAt) : "Not yet"} />
+        {sr.resolvedAt
+          ? <StandingCard label="Resolved" text={formatRelative(sr.resolvedAt)} />
+          : isComplaint && sr.slaResolutionAt
+            ? <StandingCard label="Resolve by" text={formatDate(sr.slaResolutionAt)} overdue={new Date(sr.slaResolutionAt) < new Date()} />
+            : <StandingCard label="Raised" text={formatRelative(sr.createdAt)} />}
       </div>
 
       {/* Complaint register fields (SEBI) */}
@@ -309,36 +313,14 @@ export function ServiceRequestDetailEditor({
   );
 }
 
-function SlaCard({ label, due, done }: { label: string; due: string | null; done: string | null }) {
-  if (!due) {
-    return (
-      <div className="card-surface p-4">
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className="text-sm font-medium mt-1 text-muted-foreground">No SLA</div>
-      </div>
-    );
-  }
-  const dueAt = new Date(due);
-  if (done) {
-    const met = new Date(done) <= dueAt;
-    return (
-      <div className={`card-surface p-4 border ${met ? "border-emerald-200" : "border-rose-200"}`}>
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={`text-sm font-semibold mt-1 ${met ? "text-emerald-600" : "text-rose-600"}`}>
-          {met ? "Met" : "Missed"} · {formatRelative(done)}
-        </div>
-      </div>
-    );
-  }
-  const overdue = dueAt < new Date();
-  const soon = !overdue && dueAt.getTime() - Date.now() < 24 * 3600 * 1000;
+function StandingCard({ label, text, overdue }: { label: string; text: string; overdue?: boolean }) {
   return (
-    <div className={`card-surface p-4 border ${overdue ? "border-rose-200 bg-rose-50/40" : soon ? "border-amber-200 bg-amber-50/40" : "border-border"}`}>
+    <div className={`card-surface p-4 border ${overdue ? "border-rose-200 bg-rose-50/40" : "border-border"}`}>
       <div className="text-xs text-muted-foreground flex items-center gap-1">
-        {(overdue || soon) && <AlertTriangle className="size-3" />} {label}
+        {overdue && <AlertTriangle className="size-3" />} {label}
       </div>
-      <div className={`text-sm font-semibold mt-1 ${overdue ? "text-rose-600" : soon ? "text-amber-600" : "text-foreground"}`}>
-        {overdue ? "Breached" : "Due"} {formatRelative(due)}
+      <div className={`text-sm font-semibold mt-1 ${overdue ? "text-rose-600" : "text-foreground"}`}>
+        {text}{overdue ? " · overdue" : ""}
       </div>
     </div>
   );

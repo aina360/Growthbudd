@@ -2,7 +2,7 @@
  * Client Communication Cadence — read-only SOP reference, adopted from
  * Network FP "5.5 Client Communication Checklist".
  *
- * The firm's standard touchpoint policy + response SLAs + compliance rule.
+ * The firm's standard touchpoint policy + response times + compliance rule.
  * Print-friendly so it can be wall-mounted / attached to the DDQ pack.
  */
 

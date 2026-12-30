@@ -149,7 +149,7 @@ export const START_HERE: Track = {
         "A task is a piece of work with an owner and a due date: call a client, collect a form, process a redemption. Tasks are created by people, by meetings, by SIP rejections, by opportunities and by automations. The sidebar shows a red count of your overdue tasks.",
       why: [
         "**Every promise to a client becomes a task.** \"I will send the proposal tomorrow\" is a task due tomorrow. Without it, the promise lives only in someone's memory.",
-        "Tasks carry **SLAs and escalation**: when one runs late, the right senior person hears about it automatically — before the client complains.",
+        "Tasks carry **due dates and escalation**: when one runs late, the right senior person hears about it automatically — before the client complains.",
         "Opportunity follow-ups, meeting action items and claim next-actions **are** tasks. Complete the task and the follow-up clears everywhere it shows.",
       ],
       example: {

@@ -5,7 +5,7 @@ import { Database } from "lucide-react";
 const MASTER_TYPES = [
   { type: "lead_source", label: "Lead Sources", desc: "Where leads come from — referral, website, ads, etc." },
   { type: "campaign_type", label: "Campaign Types", desc: "Campaign categories used in marketing module." },
-  { type: "service_request_type", label: "Service Request Types", desc: "Each type carries an SLA in hours." },
+  { type: "service_request_type", label: "Service Request Types", desc: "The kinds of request a client can raise." },
   { type: "task_priority", label: "Task Priority Levels", desc: "Low / Normal / High / Urgent." },
   { type: "client_category", label: "Client Categories", desc: "Category A / B / C / D on a client — rename, add or remove them." },
   { type: "goal_type", label: "Goal Types", desc: "Retirement, Child Education, House, etc." },

@@ -13,7 +13,7 @@ import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { createNotification } from "@/lib/notifications/create";
-import { SLA_HOURS_BY_PRIORITY, spawnNextOccurrence } from "@/lib/tasks/recurrence";
+import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { loadClients, loadLeads, loadUsers, type ClientLookup, type LeadLookup, type UserLookup } from "./lookups";
 import type { ImportModule, Problem } from "./run";
@@ -23,7 +23,7 @@ import { dayToUtcMidnight, istInstant, parseBool, parseDay, parseDayTime, parseE
 type Prep = { users: UserLookup; clients: ClientLookup; leads: LeadLookup };
 type Item = {
   title: string; description: string | null; type: string; department: string | null; priority: string; status: string;
-  assigneeId: string; assigneeDepartment: string | null; entryDate: string | null; dueAt: Date | null; slaDueAt: Date;
+  assigneeId: string; assigneeDepartment: string | null; entryDate: string | null; dueAt: Date | null;
   remindAt: Date | null; investorId: string | null; leadId: string | null; remarks: string | null; tags: string[];
   estimateMinutes: number | null; recurrence: string | null; recurrenceUntil: string | null; requiresApproval: boolean;
   actionPoints: string[]; closedAt: Date | null;
@@ -97,7 +97,6 @@ export const tasksImport: ImportModule<Prep, Item> = {
     const entryDate = day("entryDate");
     const dueAt = when("dueAt");
     const remindAt = when("remindAt", "10:00");
-    const slaGiven = when("slaDueAt");
     const recurrenceUntil = day("recurrenceUntil");
     if (recurrenceUntil && !recurrence) row.fail("recurrenceUntil", "Fill Repeats as well, or clear this");
     const closedDay = day("closedDate");
@@ -133,7 +132,7 @@ export const tasksImport: ImportModule<Prep, Item> = {
     if (row.failed) return null;
     return {
       title, description: description || null, type, department, priority, status, assigneeId, assigneeDepartment,
-      entryDate, dueAt, slaDueAt: slaGiven ?? new Date(Date.now() + (SLA_HOURS_BY_PRIORITY[priority] ?? 72) * 3_600_000),
+      entryDate, dueAt,
       remindAt, investorId, leadId, remarks: remarks || null, tags, estimateMinutes, recurrence, recurrenceUntil,
       requiresApproval, actionPoints, closedAt,
     };
@@ -168,7 +167,6 @@ export const tasksImport: ImportModule<Prep, Item> = {
             createdById: session.userId,
             entryDate: t.entryDate, // null → the database sets today (India)
             dueAt: t.dueAt,
-            slaDueAt: t.slaDueAt,
             recurrence: t.recurrence,
             recurrenceUntil: t.recurrenceUntil,
             recurrenceParentId: t.recurrence ? id : null,

@@ -101,7 +101,7 @@ export function DocsPanel({ d, exportQuery, hrefs }: { d: DocDesk; exportQuery: 
       <StatGrid cols={5}>
         <Stat label="Documents pending" value={d.pending} href={hrefs.docs} />
         <Stat label="Received today" value={d.receivedToday} tone={d.receivedToday ? "good" : "neutral"} hint="requests completed today" />
-        <Stat label="Beyond SLA" value={d.beyondSla} tone={d.beyondSla ? "bad" : "neutral"} href={hrefs.docsBreached} />
+        <Stat label="Overdue" value={d.overdue} tone={d.overdue ? "bad" : "neutral"} href={hrefs.docsBreached} />
         <Stat label="Incomplete" display="Not tracked" hint="no document status field" />
         <Stat label="Status missing" display="Not tracked" hint="no document status field" />
       </StatGrid>
@@ -271,13 +271,13 @@ export function QueriesPanel({ d, periodLabel, exportQuery }: { d: QueryDesk; pe
           <Link href="/dashboard/service-requests" className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">All service requests ↗</Link>
         </span>
       }
-      note={`SLA is the resolution time the CRM sets by request type. Average resolution covers service requests resolved ${inPeriod(periodLabel)}.`}
+      note={`Average resolution covers service requests resolved ${inPeriod(periodLabel)}.`}
     >
       <StatGrid cols={6}>
         <Stat label="Received today" value={d.receivedToday} />
         <Stat label="Open" value={d.open} href="/dashboard/service-requests" />
         <Stat label="Solved today" value={d.solvedToday} tone={d.solvedToday ? "good" : "neutral"} />
-        <Stat label="Overdue" value={d.overdue} tone={d.overdue ? "bad" : "neutral"} href="/dashboard/service-requests?breached=1" />
+        <Stat label="Complaints overdue" value={d.overdue} tone={d.overdue ? "bad" : "neutral"} href="/dashboard/service-requests?breached=1" />
         <Stat label="Average resolution" display={d.avgResolutionDays == null ? "—" : `${d.avgResolutionDays.toFixed(1)} d`} />
         <Stat label="Oldest open" display={d.oldestDays == null ? "—" : `${d.oldestDays} d`} tone={d.oldestDays != null && d.oldestDays > 15 ? "warn" : "neutral"} />
       </StatGrid>
@@ -289,7 +289,7 @@ export function QueriesPanel({ d, periodLabel, exportQuery }: { d: QueryDesk; pe
           <th scope="col">Assigned to</th>
           <th scope="col" className="text-right">Ageing</th>
           <th scope="col">Status</th>
-          <th scope="col">SLA</th>
+          <th scope="col">Resolve by</th>
           <th scope="col">Remarks</th>
         </>}>
           {d.rows.map((r) => (
@@ -304,7 +304,7 @@ export function QueriesPanel({ d, periodLabel, exportQuery }: { d: QueryDesk; pe
               <Num tone={r.breached ? "bad" : "neutral"}>{r.ageDays} d</Num>
               <td className="py-2.5 text-xs">{r.status}</td>
               <td className="py-2.5 text-xs">
-                {r.slaDue ? <><span className="whitespace-nowrap tabular-nums">{fmtIstShort(r.slaDue)}</span> {r.breached && <Badge raw tone="danger">Breached</Badge>}</> : <span className="text-muted-foreground">No SLA</span>}
+                {r.resolveBy ? <><span className="whitespace-nowrap tabular-nums">{fmtIstShort(r.resolveBy)}</span> {r.breached && <Badge raw tone="danger">Overdue</Badge>}</> : <span className="text-muted-foreground">—</span>}
               </td>
               <td className="max-w-56 py-2.5 text-2xs text-muted-foreground"><span className="line-clamp-2">{r.remarks ?? "No remark"}</span></td>
             </tr>

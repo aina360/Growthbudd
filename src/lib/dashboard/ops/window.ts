@@ -43,6 +43,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
 import type { withTenant } from "@/db/client";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 
 export type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
@@ -131,11 +132,12 @@ export const PRIORITIES = [
 ] as const;
 export const PRIORITY_LABEL: Record<string, string> = Object.fromEntries(PRIORITIES.map((p) => [p.key, p.label]));
 
-export const SLA_STATES = [
-  { key: "breached", label: "SLA breached" },
-  { key: "approaching", label: "Approaching SLA" },
-  { key: "within", label: "Within SLA" },
-  { key: "none", label: "No SLA set" },
+/** Where an open request stands against its due date (the task's own; India dates). */
+export const DUE_STATES = [
+  { key: "overdue", label: "Overdue" },
+  { key: "today", label: "Due today" },
+  { key: "later", label: "Not due yet" },
+  { key: "none", label: "No due date" },
 ] as const;
 
 /** The brief's ageing buckets, in days since the request was received. */
@@ -295,7 +297,7 @@ export type OpsFilter = {
   /** STATUS_FILTERS keys. Narrows open work only — see opsFilter. */
   statuses?: string[];
   priorities?: string[];
-  sla?: string[];
+  due?: string[];
   pendingWith?: string[];
   categories?: string[];
   /** AGE_BUCKETS keys. Narrows open work only, as status does. */
@@ -321,7 +323,7 @@ export function hasFilter(w: OpsWindow): boolean {
   const f = w.filter;
   return !!(f.branchIds?.length || f.rmIds?.length || f.mine || f.execIds?.length || f.kinds?.length
     || (f.statuses?.length && !f.statuses.includes("open")) || f.priorities?.length
-    || f.sla?.length || f.pendingWith?.length || f.categories?.length || f.ages?.length || f.modes?.length);
+    || f.due?.length || f.pendingWith?.length || f.categories?.length || f.ages?.length || f.modes?.length);
 }
 
 const uuidList = (xs: readonly string[]): SQL => sql.join(xs.map((x) => sql`${x}::uuid`), sql`, `);
@@ -357,10 +359,9 @@ function scopeSql(w: OpsWindow): SQL {
  *   WITH ops AS (${opsBase(w)}) SELECT … FROM ops WHERE ${opsFilter(w)}
  */
 export function opsBase(w: OpsWindow): SQL {
-  const warn = Math.max(1, Math.round(w.t.opsSlaWarnHours));
   return sql`
     SELECT t.id, t.title, t.type, t.status, t.priority, t.approval_status, t.requires_approval,
-           t.created_at, t.completed_at, t.updated_at, t.due_at, t.sla_due_at,
+           t.created_at, t.completed_at, t.updated_at, t.due_at,
            t.submitted_at, t.approved_at, t.approval_note, t.remarks,
            t.assignee_id, t.created_by_id, t.department,
            (t.status IN ('open', 'in_progress', 'blocked')) AS is_open,
@@ -385,13 +386,12 @@ export function opsBase(w: OpsWindow): SQL {
              ELSE 'other_team'
            END AS pending_with,
            CASE
-             WHEN t.sla_due_at IS NULL THEN 'none'
-             WHEN t.status NOT IN ('open', 'in_progress', 'blocked') THEN
-               CASE WHEN t.completed_at IS NOT NULL AND t.completed_at <= t.sla_due_at THEN 'within' ELSE 'breached' END
-             WHEN t.sla_due_at < now() THEN 'breached'
-             WHEN t.sla_due_at < now() + (${warn} || ' hours')::interval THEN 'approaching'
-             ELSE 'within'
-           END AS sla_state,
+             WHEN t.status NOT IN ('open', 'in_progress', 'blocked') THEN NULL
+             WHEN t.due_at IS NULL THEN 'none'
+             WHEN t.due_at < ${TASK_TODAY_START} THEN 'overdue'
+             WHEN ${istDay(sql`t.due_at`)} = ${w.today}::date THEN 'today'
+             ELSE 'later'
+           END AS due_state,
            (${w.today}::date - ${istDay(sql`t.created_at`)}) AS age_days,
            ${istDay(sql`t.created_at`)} AS received_day,
            ${istDay(sql`t.completed_at`)} AS completed_day,
@@ -437,7 +437,8 @@ export function opsFilter(w: OpsWindow, alias = "ops"): SQL {
     parts.push(terms.length ? sql`(NOT ${a}.is_open OR ${sql.join(terms, sql` OR `)})` : sql`NOT ${a}.is_open`);
   }
   if (f.priorities?.length) parts.push(sql`${a}.priority IN (${inList(f.priorities)})`);
-  if (f.sla?.length) parts.push(sql`${a}.sla_state IN (${inList(f.sla)})`);
+  // The due date narrows OPEN work only, like status: a finished request has none left to meet.
+  if (f.due?.length) parts.push(sql`(NOT ${a}.is_open OR ${a}.due_state IN (${inList(f.due)}))`);
   if (f.pendingWith?.length) parts.push(sql`${a}.pending_with IN (${inList(f.pendingWith)})`);
   if (f.categories?.length) {
     const named = f.categories.filter((c) => c !== "none");
@@ -466,7 +467,7 @@ export function opsFilter(w: OpsWindow, alias = "ops"): SQL {
 /**
  * The client-side scope for the REGISTERS (queries, SIP rejections, the feed):
  * the same permission scope plus the client filters that mean something there
- * (branch, RM, category). Over an investors alias. Type / status / SLA filters
+ * (branch, RM, category). Over an investors alias. Type / status / due-date filters
  * belong to tasks and are not applied to registers.
  */
 export function clientScope(w: OpsWindow, alias = "i"): SQL {

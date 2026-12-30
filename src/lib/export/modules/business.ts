@@ -190,7 +190,7 @@ export const sipRejectionsExport: ExportModule = {
     { key: "follow_up", label: "Follow-up date", group: "Recovery", sql: d(raw("r.follow_up_date")), kind: "date" },
     { key: "recovery_date", label: "Recovery date", group: "Recovery", sql: d(raw("r.recovery_date")), kind: "date" },
     { key: "status_changed", label: "Status last changed", group: "Recovery", sql: dt(raw("r.status_changed_at")), kind: "datetime" },
-    { key: "sla_breached", label: "SLA breached (>2 days)", group: "Recovery", sql: sql`((now() - r.status_changed_at) > interval '2 days' AND ${OPEN_RECOVERY})`, kind: "bool" },
+    { key: "sla_breached", label: "Pending over 2 days", group: "Recovery", sql: sql`((now() - r.status_changed_at) > interval '2 days' AND ${OPEN_RECOVERY})`, kind: "bool" },
     { key: "escalated", label: "Escalated on", group: "Recovery", sql: dt(raw("r.escalated_at")), kind: "datetime" },
     { key: "remarks", label: "Remarks", group: "Recovery", sql: raw("r.remarks") },
     { key: "created", label: "Logged on", group: "Recovery", sql: dIst(raw("r.created_at")), kind: "date" },

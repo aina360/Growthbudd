@@ -72,7 +72,7 @@ function Builder() {
 
   const cat = useMemo(() => {
     const c = CATALOGS[form.subject] ?? CATALOGS.investor;
-    return { ...c, fields: c.fields.filter((f) => !f.firmOnly) };
+    return { ...c, fields: c.fields.filter((f) => !f.firmOnly && !f.retired) };
   }, [form.subject]);
   const numericFields = useMemo(() => cat.fields.filter((f) => NUMERIC_TYPES.has(f.type)), [cat]);
   // What can be a column or a group: the subject's fields, then this report's category columns.

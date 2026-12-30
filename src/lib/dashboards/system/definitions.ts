@@ -146,12 +146,12 @@ export const SYSTEM_DASHBOARDS: SystemDashboard[] = [
   {
     key: "operations",
     name: "Operations Dashboard",
-    description: "Pending work across the team: the queue, SLA, team load, rejections and compliance.",
+    description: "Pending work across the team: the queue, overdue work, team load, rejections and compliance.",
     layout: [],
     centre: "ops",
     // The Operations Dashboard uses the shared filter bar; "Save filter" is kept under this dashboard.
     filters: {
-      fields: ["branch", "executive", "requestType", "priority", "slaState", "pendingWith", "ageing", "mode", "category"],
+      fields: ["branch", "executive", "requestType", "priority", "dueState", "pendingWith", "ageing", "mode", "category"],
       pinned: ["rm", "status"],
       defaults: { period: "today", values: { status: ["open"] } },
     },

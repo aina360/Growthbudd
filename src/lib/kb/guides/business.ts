@@ -57,7 +57,7 @@ export const BUSINESS_GUIDES: StarterGuide[] = [
 
 ## Read the page
 
-- **Total**, **Pending**, **In progress**, **SLA breached (>2d)**, **Recovered** and **Recovery rate MTD** are at the top.
+- **Total**, **Pending**, **In progress**, **Pending over 2 days**, **Recovered** and **Recovery rate MTD** are at the top.
 - **Recovery summary — this month** shows what has been recovered against what is outstanding.
 - **Why SIPs are bouncing** groups open rejections by reason, with the usual fix: mandate expired (re-register NACH), insufficient balance (nudge the client), technical (auto-retry next cycle).
 - **Recovery aging** buckets open items by days; **Open recoveries by RM** shows who holds them.

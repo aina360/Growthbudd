@@ -48,7 +48,7 @@ const REPURCHASE: Record<string, { label: string; tone: "success" | "info" | "ne
   not_recoverable: { label: "Not recoverable", tone: "danger" },
 };
 
-export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: RejectionDesk; periodLabel: string; exportQuery: string; sla: number }) {
+export function RejectionsPanel({ d, periodLabel, exportQuery, waitDays }: { d: RejectionDesk; periodLabel: string; exportQuery: string; waitDays: number }) {
   const t = d.totals;
   const reasonMax = Math.max(1, ...d.reasons.map((r) => r.count));
   const funnelTop = d.funnel[0]?.count ?? 0;
@@ -66,14 +66,14 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: Rejec
           <Link href="/dashboard/sip-rejections" className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">Register ↗</Link>
         </span>
       }
-      note={`Past SLA: open and unchanged for more than ${sla} days (Settings → Dashboard thresholds).`}
+      note={`Pending over ${waitDays} days: open and unchanged for that long (Settings → Dashboard thresholds).`}
     >
       <StatGrid cols={5}>
         <Stat label={`Rejected — ${periodLabel}`} value={t.count} tone={t.count ? "bad" : "neutral"} hint={t.count ? formatMoney(t.value) : undefined} />
         <Stat label="Recovered, of those" value={t.recovered} tone={t.recovered ? "good" : "neutral"} hint={t.recovered ? formatMoney(t.recoveredValue) : undefined} />
         <Stat label="Still pending, of those" value={t.pendingCount} tone={t.pendingCount ? "warn" : "neutral"} hint={t.pendingCount ? formatMoney(t.pendingValue) : undefined} />
         <Stat label="All open now" value={t.openAll} hint={t.openAll ? formatMoney(t.openAllValue) : "any date"} />
-        <Stat label="Past SLA" value={t.pastSla} tone={t.pastSla ? "bad" : "neutral"} hint={`${t.withoutRemarks} without remarks`} />
+        <Stat label={`Pending over ${waitDays} days`} value={t.waitingLong} tone={t.waitingLong ? "bad" : "neutral"} hint={`${t.withoutRemarks} without remarks`} />
       </StatGrid>
 
       <div className="mt-4">
@@ -87,7 +87,7 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: Rejec
           <th scope="col">Assigned to</th>
         </>}>
           {d.rows.map((r) => (
-            <tr key={r.id} className={cn(r.pastSla && "bg-destructive/5")}>
+            <tr key={r.id} className={cn(r.waitingLong && "bg-destructive/5")}>
               <td className="py-2.5">
                 <div className="w-44 whitespace-normal">
                   <Link href={`/dashboard/investors/${r.investorId}`} className="text-xs font-medium hover:text-primary hover:underline">{r.client}</Link>
@@ -97,8 +97,8 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: Rejec
               <Num>{formatMoney(r.amount)}</Num>
               <td className="whitespace-nowrap py-2.5 text-xs">
                 {fmtIstDay(r.date)}
-                <div className={cn("text-2xs", r.pastSla ? "font-semibold text-destructive" : "text-muted-foreground")}>
-                  {r.ageDays} d{r.pastSla ? " · past SLA" : ""}
+                <div className={cn("text-2xs", r.waitingLong ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                  {r.ageDays} d
                 </div>
               </td>
               <td className="py-2.5 text-xs">

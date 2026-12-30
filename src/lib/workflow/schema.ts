@@ -72,6 +72,7 @@ const CreateTaskConfig = z.object({
   /** "subject.rm_id" | "fixed:<userId>" | "round_robin:rm" | "branch_head" */
   assignee: z.string().default("subject.rm_id"),
   dueAfter: z.object({ amount: z.number(), unit: z.enum(["minute", "hour", "day", "week"]) }).optional(),
+  /** Unused since SLA was removed (2026-12-29); saved automations still carry it. */
   slaAfter: z.object({ amount: z.number(), unit: z.enum(["minute", "hour", "day", "week"]) }).optional(),
   subjectType: z.string().optional(), // overrides run subject if needed
 });

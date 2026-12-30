@@ -4,7 +4,7 @@
  * reviews (§48–49) and the FY scorecard (§50).
  *
  * What can be known about a PAST day: whether a claim was open (opened by
- * then, not closed by then), how old it was, whether it had passed its SLA.
+ * then, not closed by then), and how old it was.
  * What cannot: its status that day — the CRM overwrites the status, and the
  * audit trail keeps only when each status was first and last entered. So
  * "file not received", "documents pending" and "queries pending" are shown
@@ -82,14 +82,12 @@ export function dailyFlow(set: ClaimRec[], w: ClaimWindow) {
     closing: open.length,
     newDocsPending: set.filter((c) => enteredOn(c, ["file_awaited"], today)).length,
     newQueries: set.filter((c) => enteredOn(c, ["query", "add_info_awaited"], today)).length,
-    newBreaches: open.filter((c) => daysBetween(c.slaDue, today) === 1).length,
     // Today's closure (§47)
     docsCompleted: set.filter((c) => enteredOn(c, ["file_received"], today)).length,
     submitted: set.filter((c) => c.submissionDate === today).length,
     queriesAnswered: set.filter((c) => enteredOn(c, ["query_replied"], today)).length,
     settled: set.filter((c) => isSettled(c) && closedIn(c, today, today)).length,
     rejected: set.filter((c) => c.status === "rejected" && closedIn(c, today, today)).length,
-    slaBreached: open.filter((c) => c.sla === "breached").length,
   };
 }
 
@@ -105,13 +103,7 @@ export type ReviewRow = {
 };
 export type Review = { labels: string[]; rows: ReviewRow[] };
 
-const breachedAt = (c: ClaimRec, day: string, slaDays: number) => openAt(c, day) && daysBetween(addDays(c.openedOn, slaDays), day) > 0;
 const agedAt = (c: ClaimRec, day: string, n: number) => openAt(c, day) && daysBetween(c.openedOn, day) > n;
-/** Closed within the SLA ÷ closed, in the window; grievance cases left out. */
-function slaPct(set: ClaimRec[], from: string, to: string, slaDays: number): number | null {
-  const closed = set.filter((c) => (isSettled(c) || c.status === "rejected") && closedIn(c, from, to) && !c.legal && c.tatDays != null);
-  return closed.length ? closed.filter((c) => (c.tatDays ?? 0) <= slaDays).length / closed.length : null;
-}
 const fmt = (iso: string) => formatDate(iso, "dayMonth");
 
 export function weeklyReview(set: ClaimRec[], w: ClaimWindow): Review {
@@ -122,7 +114,6 @@ export function weeklyReview(set: ClaimRec[], w: ClaimWindow): Review {
   const open = set.filter((c) => c.isOpen);
   const flow = (f: (s: { from: string; to: string }) => number) => spans.map(f);
   const nowOnly = (v: number) => [null, v];
-  const sla = w.t.claimSlaDays;
   return {
     labels: spans.map((s) => `${fmt(s.from)} – ${fmt(s.to)}`),
     rows: [
@@ -135,7 +126,6 @@ export function weeklyReview(set: ClaimRec[], w: ClaimWindow): Review {
       { key: "settledAmt", label: "Settled amount", format: "currency", sense: "up", values: flow((s) => sum(set.filter((c) => isSettled(c) && closedIn(c, s.from, s.to)), (c) => c.settled)) },
       { key: "docs", label: "Documents pending", format: "count", sense: "down", nowOnly: true, values: nowOnly(open.filter((c) => c.status === "file_awaited" || c.status === "add_info_awaited").length) },
       { key: "queries", label: "Queries pending", format: "count", sense: "down", nowOnly: true, values: nowOnly(open.filter((c) => c.status === "query" || c.status === "add_info_awaited").length) },
-      { key: "breached", label: "SLA breached (at the end)", format: "count", sense: "down", values: flow((s) => set.filter((c) => breachedAt(c, s.to, sla)).length) },
       { key: "hv", label: "High-value open (at the end)", format: "count", sense: "down", values: flow((s) => set.filter((c) => openAt(c, s.to) && c.highValue).length) },
     ],
   };
@@ -147,8 +137,7 @@ export function monthlyReview(set: ClaimRec[], w: ClaimWindow): Review {
   const prev = { from: monthStart(monthBefore(to)), to: monthBefore(to) };
   const spans = [prev, cur];
   const open = set.filter((c) => c.isOpen);
-  const flow = (f: (s: { from: string; to: string }) => number | null) => spans.map(f);
-  const sla = w.t.claimSlaDays;
+  const flow = (f: (s: { from: string; to: string }) => number) => spans.map(f);
   return {
     labels: spans.map((s) => `${fmt(s.from)} – ${fmt(s.to)}`),
     rows: [
@@ -164,7 +153,6 @@ export function monthlyReview(set: ClaimRec[], w: ClaimWindow): Review {
       { key: "d30", label: "Open 30+ days", format: "count", sense: "down", values: flow((s) => set.filter((c) => agedAt(c, s.to, 30)).length) },
       { key: "d60", label: "Open 60+ days", format: "count", sense: "down", values: flow((s) => set.filter((c) => agedAt(c, s.to, 60)).length) },
       { key: "d90", label: "Open 90+ days", format: "count", sense: "down", values: flow((s) => set.filter((c) => agedAt(c, s.to, 90)).length) },
-      { key: "slaPct", label: "Closed within SLA", format: "percent", sense: "up", values: flow((s) => slaPct(set, s.from, s.to, sla)) },
     ],
   };
 }
@@ -182,6 +170,5 @@ export function fyScorecard(set: ClaimRec[], w: ClaimWindow) {
     rejected: set.filter((c) => c.status === "rejected" && closedIn(c, from, to)).length,
     open: set.filter((c) => c.isOpen).length,
     aged90: set.filter((c) => c.isOpen && (c.ageDays ?? 0) > 90).length,
-    slaPct: slaPct(set, from, to, w.t.claimSlaDays),
   };
 }

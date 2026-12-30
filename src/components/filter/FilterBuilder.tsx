@@ -63,10 +63,11 @@ function pickList(field: FieldDef, options?: FieldOptions): Opt[] | null {
  * read the same ("RM" by name and by id) is enough.
  */
 function offeredFields(cat: SubjectCatalog, options?: FieldOptions, current?: string): FieldDef[] {
-  if (!options) return cat.fields.filter((f) => !f.firmOnly || f.key === current);
+  if (!options) return cat.fields.filter((f) => (!f.firmOnly && !f.retired) || f.key === current);
   const seen = new Set<string>();
   return cat.fields.filter((f) => {
     if (f.key === current) return true;
+    if (f.retired) return false;
     const label = fieldLabel(f, options);
     if (((f.type === "uuid" || f.firmOnly) && !options[f.key]?.length) || seen.has(label)) return false;
     seen.add(label);

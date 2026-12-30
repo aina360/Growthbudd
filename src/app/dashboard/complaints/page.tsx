@@ -187,7 +187,7 @@ export default async function ComplaintsPage({
       <div className="grid grid-cols-5 gap-3">
         <Stat icon={AlertOctagon} label="Open complaints" value={data.open} tone={data.open > 0 ? "amber" : "muted"} />
         <Stat icon={CheckCircle2} label="Resolved (30d)" value={data.resolved30d} tone="emerald" />
-        <Stat icon={AlertTriangle} label="SLA breached" value={data.breached} tone={data.breached > 0 ? "rose" : "muted"} />
+        <Stat icon={AlertTriangle} label="Overdue (21 days)" value={data.breached} tone={data.breached > 0 ? "rose" : "muted"} />
         <Stat icon={AlertTriangle} label="Escalated" value={data.escalated} tone={data.escalated > 0 ? "rose" : "muted"} />
         <Stat icon={Clock} label="Avg TAT (days)" value={data.avgResolutionDays ?? "—"} tone="emerald" />
       </div>
@@ -258,7 +258,7 @@ export default async function ComplaintsPage({
               viewsKey="views:complaints"
               presets={[
                 { id: "open", name: "Open", params: "status=open,in_progress,escalated" },
-                { id: "breached", name: "SLA breached", params: "breached=1" },
+                { id: "breached", name: "Overdue (21 days)", params: "breached=1" },
                 { id: "urgent", name: "Urgent priority", params: "priority=urgent,high" },
                 { id: "resolved", name: "Resolved", params: "status=resolved,closed" },
               ]}
@@ -273,8 +273,8 @@ export default async function ComplaintsPage({
             <AlertOctagon className="size-8 mx-auto text-muted-foreground/50" />
             <div className="mt-2 font-medium">No complaints logged.</div>
             <p className="mt-2 text-xs max-w-md mx-auto">
-              The complaint register is required for SEBI inspection. Logged complaints carry a
-              21-day resolution SLA.
+              The complaint register is required for SEBI inspection. A complaint must be
+              resolved within 21 days.
             </p>
           </div>
         ) : (

@@ -12,9 +12,6 @@ import type { Tx } from "@/db/client";
 import { tasks, type Task } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 
-/** Internal SLA window by priority (hours) — mirrors the create route. */
-export const SLA_HOURS_BY_PRIORITY: Record<string, number> = { urgent: 4, high: 24, normal: 72, low: 168 };
-
 /** Advance a date by one recurrence cadence. */
 export function advanceDue(base: Date, freq: string): Date {
   const d = new Date(base);
@@ -47,13 +44,6 @@ export async function spawnNextOccurrence(
   if (until && nextDue > until) return null;
 
   const spawnedId = uuid();
-  // Give the new occurrence an SLA target so "SLA at risk" works for it (the
-  // create route sets slaDueAt from priority; the chained occurrence used to get
-  // none). The occurrence becomes "due" at nextDue, so anchor the SLA there —
-  // or, when undated, fall back to the priority window from now.
-  const slaHours = SLA_HOURS_BY_PRIORITY[before.priority] ?? 72;
-  const slaDueAt = before.dueAt ? nextDue : new Date(Date.now() + slaHours * 60 * 60 * 1000);
-
   await tx.insert(tasks).values({
     id: spawnedId,
     tenantId: before.tenantId,
@@ -74,7 +64,6 @@ export async function spawnNextOccurrence(
     collaboratorIds: before.collaboratorIds ?? [],
     createdById: actorUserId,
     dueAt: nextDue,
-    slaDueAt,
     recurrence: before.recurrence,
     recurrenceUntil: before.recurrenceUntil,
     recurrenceParentId: before.recurrenceParentId ?? before.id,

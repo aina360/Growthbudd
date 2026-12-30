@@ -29,7 +29,7 @@ export const DEFAULT_DASHBOARD_THRESHOLDS = {
   queryAgeingDays: 7,
   /** Renewals falling due inside this window need chasing now. */
   insuranceRenewalDays: 30,
-  /** A claim open longer than this is past service expectation. */
+  /** A claim open longer than this is flagged as open too long. */
   claimSlaDays: 30,
   /**
    * What makes a redemption "large" enough for a director to look at.
@@ -80,10 +80,7 @@ export const DEFAULT_DASHBOARD_THRESHOLDS = {
   reviewSevereOverdueDays: 30,
 
   // ── Operations Dashboard (was /dashboard?scope=ops) ─────────────────────
-  /** An open request whose SLA falls due within this many hours is
-   *  "approaching" (Level 1). The task list's "SLA at risk" uses 24 hours. */
-  opsSlaWarnHours: 24,
-  /** Breached by more than this many hours is Level 3 — escalate. */
+  /** Overdue by more than this many hours is Level 3 — escalate. */
   opsEscalateHours: 24,
   /** A request at or above this value is high-value; the page also offers
    *  ₹1 L – ₹50 L presets and a custom figure per viewer. */
@@ -104,13 +101,8 @@ export const DEFAULT_DASHBOARD_THRESHOLDS = {
   insHighClaim: 500_000,
 
   // ── Claims Dashboard (was /dashboard?scope=claims) ──────────────────────
-  // The overall claim SLA is claimSlaDays above. The CRM holds no per-insurer
-  // or per-stage SLA, so each of these is the firm's own service standard —
-  // editable at Settings → Dashboard thresholds, never a regulator's number.
-  /** An open claim within this many days of its SLA is "approaching" (Attention). */
-  claimSlaWarnDays: 5,
-  /** Breached by more than this many days, a claim is escalated (Level 3). */
-  claimEscalateDays: 15,
+  // Each of these is the firm's own service standard — editable at Settings →
+  // Dashboard thresholds, never a regulator's number.
   /** A claim file awaited from the client longer than this is overdue. */
   claimDocsDays: 7,
   /** An insurer query or information request unanswered longer than this is overdue. */
@@ -158,20 +150,17 @@ export const CONFIGURABLE_THRESHOLDS: Array<{
   { key: "staleLeadDays", label: "Stale lead after", hint: "Days with no activity of any kind", kind: "days", min: 3, max: 365 },
   { key: "proposalAgeingDays", label: "Proposal needs attention after", hint: "Days since sent with no decision", kind: "days", min: 1, max: 180 },
   { key: "largeRedemptionAbsolute", label: "High-value redemption from", hint: "Default threshold; each viewer can pick another on the page", kind: "rupees", min: 10000, max: 1e10 },
-  { key: "sipRejectionSlaDays", label: "SIP rejection SLA", hint: "Days before an unworked rejection is past SLA", kind: "days", min: 1, max: 60 },
+  { key: "sipRejectionSlaDays", label: "SIP rejection pending too long after", hint: "Days before an unworked rejection is flagged", kind: "days", min: 1, max: 60 },
   { key: "queryAgeingDays", label: "Query ageing from", hint: "Days before an open query is flagged", kind: "days", min: 1, max: 90 },
   { key: "reviewSevereOverdueDays", label: "Review severely overdue after", hint: "Days past review before an A/B client is critical", kind: "days", min: 1, max: 365 },
-  { key: "opsSlaWarnHours", label: "Operations: SLA approaching within", hint: "Hours before an open request's SLA falls due", kind: "hours", min: 1, max: 168 },
-  { key: "opsEscalateHours", label: "Operations: escalate once SLA is breached by", hint: "Hours past SLA before a request is Level 3", kind: "hours", min: 1, max: 720 },
+  { key: "opsEscalateHours", label: "Operations: escalate once overdue by", hint: "Hours past the due date before a request is Level 3", kind: "hours", min: 1, max: 720 },
   { key: "opsHighValue", label: "Operations: high-value request from", hint: "Default threshold; each viewer can pick another on the page", kind: "rupees", min: 10000, max: 1e10 },
   { key: "opsNoUpdateDays", label: "Operations: no update after", hint: "Days with no edit or remark on an open record", kind: "days", min: 1, max: 60 },
   { key: "opsPlatformPendingDays", label: "Operations: waiting on platform too long after", hint: "Days a feed transaction may stay pending or submitted", kind: "days", min: 1, max: 60 },
   { key: "insHighPremium", label: "Insurance: high premium from", hint: "Renewals, proposals and pending policies at or above this are high value", kind: "rupees", min: 1000, max: 1e9 },
   { key: "insIssuanceSlaDays", label: "Insurance: issuance delayed after", hint: "Days a proposed or in-underwriting policy may wait", kind: "days", min: 1, max: 90 },
   { key: "insHighClaim", label: "Insurance: high-value claim from", hint: "Open claims at or above this amount are escalated", kind: "rupees", min: 1000, max: 1e10 },
-  { key: "claimSlaDays", label: "Insurance: claim SLA", hint: "Days from intimation before an open claim is past SLA", kind: "days", min: 1, max: 365 },
-  { key: "claimSlaWarnDays", label: "Claims: SLA approaching within", hint: "Days before the claim SLA falls due", kind: "days", min: 1, max: 60 },
-  { key: "claimEscalateDays", label: "Claims: escalate once SLA is breached by", hint: "Days past SLA before a claim is escalated", kind: "days", min: 1, max: 365 },
+  { key: "claimSlaDays", label: "Insurance: claim open too long after", hint: "Days from intimation before an open claim is flagged", kind: "days", min: 1, max: 365 },
   { key: "claimDocsDays", label: "Claims: documents overdue after", hint: "Days a claim file may stay awaited from the client", kind: "days", min: 1, max: 90 },
   { key: "claimQueryDays", label: "Claims: insurer query overdue after", hint: "Days a query or information request may stay unanswered", kind: "days", min: 1, max: 90 },
   { key: "claimAssessDays", label: "Claims: under process too long after", hint: "Days a submitted claim may stay under process", kind: "days", min: 1, max: 365 },

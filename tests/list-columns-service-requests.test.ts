@@ -80,7 +80,7 @@ describe.skipIf(!TEST_DB)("loadServiceRequestExtra against the database", () => 
     const v = got[ticket];
     expect(v.channel).toBe("Online form");
     expect(v.description).toBe("Not received");
-    expect(v.sla_resolution).toBe("05 Jan 2026 10:00 AM");
+    expect(v.sla_resolution).toBe("05 Jan 2026"); // a complaint's "Resolve by" is a day
     expect(v.escalated_to).toBe("Riya RM");
     expect(v.breached).toBe("Yes");
     expect(v.csat).toBe("9");

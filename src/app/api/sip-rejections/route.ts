@@ -128,7 +128,6 @@ export async function POST(req: NextRequest) {
           priority: "high",
           status: "open",
           dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // due tomorrow
-          slaDueAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000), // 2-day SLA
           // auto-recover.ts finds a rejection's open task by this key — without it, it opens a second one.
           meta: { sipRejectionId: id },
         } as any);

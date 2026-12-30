@@ -167,7 +167,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "dashboard.view.branch": { group: "Reports & Dashboards", label: "Branch dashboard", hint: "Own branch only" },
   "dashboard.view.all_branches": { group: "Reports & Dashboards", label: "All branches on the dashboard", hint: "Lifts the own-branch lock" },
   "dashboard.view.insurance": { group: "Reports & Dashboards", label: "Insurance dashboard", hint: "Insurance Business Command Centre" },
-  "dashboard.view.claims": { group: "Reports & Dashboards", label: "Claims dashboard", hint: "Insurance Claims Control Centre — every claim, its stage, SLA and next action" },
+  "dashboard.view.claims": { group: "Reports & Dashboards", label: "Claims dashboard", hint: "Insurance Claims Control Centre — every claim, its stage, age and next action" },
   "dashboards.manage": { group: "Reports & Dashboards", label: "Manage dashboards", hint: "Edit, share, lock and delete any dashboard; set the default dashboard per role and per user" },
 
   // ── Settings ────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@
  *     withdrawn (the monthly claims summary's sets, lib/insurance/claims-summary).
  *   · Outstanding — claimed less settled, on open claims. The CRM keeps no
  *     approved amount, so this is what was claimed and not yet paid.
- *   · Past SLA — open longer than the firm's claim SLA (claimSlaDays), counted
+ *   · Open long — open for more than the firm's limit (claimSlaDays), counted
  *     from intimation (or the record's creation where intimation is blank).
  *   · Settlement % is two separate figures: by count (settled ÷ settled +
  *     rejected, decided in the window) and by amount (settled ÷ claimed, on
@@ -34,7 +34,7 @@ function groupCut(w: InsWindow) {
 
 export type ClaimFigures = {
   logged: number; loggedAmount: number; settled: number; settledAmount: number; pending: number; fnr: number;
-  open: number; outstanding: number; pastSla: number; query: number;
+  open: number; outstanding: number; openLong: number; query: number;
 };
 export type ClaimSnapshot = Record<"all" | "personal" | "commercial", ClaimFigures>;
 
@@ -51,16 +51,16 @@ export async function loadClaimSnapshot(tx: Tx, w: InsWindow, from: string, to: 
            COUNT(*) FILTER (WHERE cl.status IN (${inList(CLAIM_QUERY)}))::int AS query,
            COUNT(*) FILTER (WHERE cl.status IN (${OPEN}))::int AS open,
            COALESCE(SUM(GREATEST(cl.claimed - cl.settled, 0)) FILTER (WHERE cl.status IN (${OPEN})), 0) AS outstanding,
-           COUNT(*) FILTER (WHERE cl.status IN (${OPEN}) AND cl.opened_on < ${w.today}::date - ${w.t.claimSlaDays}::int)::int AS past_sla
+           COUNT(*) FILTER (WHERE cl.status IN (${OPEN}) AND cl.opened_on < ${w.today}::date - ${w.t.claimSlaDays}::int)::int AS open_long
       FROM cl WHERE ${claimWhere(w, "cl")} AND ${groupCut(w)}
      GROUP BY 1
   `)).rows as Row[];
-  const zero = (): ClaimFigures => ({ logged: 0, loggedAmount: 0, settled: 0, settledAmount: 0, pending: 0, fnr: 0, open: 0, outstanding: 0, pastSla: 0, query: 0 });
+  const zero = (): ClaimFigures => ({ logged: 0, loggedAmount: 0, settled: 0, settledAmount: 0, pending: 0, fnr: 0, open: 0, outstanding: 0, openLong: 0, query: 0 });
   const out: ClaimSnapshot = { all: zero(), personal: zero(), commercial: zero() };
   for (const r of rows) {
     const f: ClaimFigures = {
       logged: num(r.logged), loggedAmount: num(r.logged_amt), settled: num(r.settled), settledAmount: num(r.settled_amt),
-      pending: num(r.pending), fnr: num(r.fnr), open: num(r.open), outstanding: num(r.outstanding), pastSla: num(r.past_sla), query: num(r.query),
+      pending: num(r.pending), fnr: num(r.fnr), open: num(r.open), outstanding: num(r.outstanding), openLong: num(r.open_long), query: num(r.query),
     };
     for (const k of Object.keys(f) as Array<keyof ClaimFigures>) {
       out.all[k] += f[k];
@@ -119,13 +119,13 @@ export type Escalation = {
   status: string; ageDays: number; handlerId: string | null; why: string[];
 };
 
-/** Only exceptions: past SLA, file not received, insurer query, a recent rejection, a high-value open claim. */
+/** Only exceptions: open too long, file not received, insurer query, a recent rejection, a high-value open claim. */
 export async function loadEscalations(tx: Tx, w: InsWindow, limit = 25): Promise<{ rows: Escalation[]; total: number }> {
   const rows = (await tx.execute(sql`
     WITH cl AS (${claimBase(w)}),
          c AS (SELECT cl.* FROM cl WHERE ${claimWhere(w, "cl")})
     SELECT id, investor_id, client, claim_type, insurer, claimed, status, ${w.today}::date - opened_on AS age, handler_id::text AS handler_id,
-           (status IN (${OPEN}) AND opened_on < ${w.today}::date - ${w.t.claimSlaDays}::int) AS past_sla,
+           (status IN (${OPEN}) AND opened_on < ${w.today}::date - ${w.t.claimSlaDays}::int) AS open_long,
            (status IN (${inList(CLAIM_FNR)})) AS fnr,
            (status IN (${inList(CLAIM_QUERY)})) AS query,
            (status = 'rejected' AND upd >= now() - interval '30 days') AS rejected_recent,
@@ -140,7 +140,7 @@ export async function loadEscalations(tx: Tx, w: InsWindow, limit = 25): Promise
     claimId: String(r.id), investorId: str(r.investor_id), client: String(r.client ?? "—"), claimType: str(r.claim_type),
     insurer: str(r.insurer), amount: num(r.claimed), status: String(r.status), ageDays: num(r.age), handlerId: str(r.handler_id),
     why: [
-      r.past_sla === true ? "Past SLA" : null,
+      r.open_long === true ? `Open ${w.t.claimSlaDays}+ days` : null,
       r.fnr === true ? "File not received" : null,
       r.query === true ? "Insurer query" : null,
       r.rejected_recent === true ? "Rejected — review" : null,

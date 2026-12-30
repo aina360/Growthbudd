@@ -64,7 +64,7 @@ export function TeamPanel({ rows, hrefFor }: { rows: ExecRow[]; hrefFor: Record<
                       max={maxPending} tone="bg-primary/60" />
             <DistList title="Pending value ₹" rows={rows.map((r) => ({ key: r.id ?? "none", name: r.name, value: r.value, label: r.valued ? formatMoney(r.value) : "not recorded" }))}
                       max={maxValue} tone="bg-primary/40" />
-            <DistList title="SLA breaches" rows={rows.map((r) => ({ key: r.id ?? "none", name: r.name, value: r.overdue, label: formatCount(r.overdue) }))}
+            <DistList title="Overdue" rows={rows.map((r) => ({ key: r.id ?? "none", name: r.name, value: r.overdue, label: formatCount(r.overdue) }))}
                       max={maxBreach} tone="bg-destructive/70" />
             <div>
               <div className="mb-1.5 text-xs font-medium text-foreground">Request type mix</div>
@@ -291,7 +291,7 @@ export function BranchRmPanel({ branches, rms, periodLabel, branchHref, rmHref }
         <th scope="col" className="text-right">Completed</th>
         <th scope="col" className="text-right">Pending</th>
         <th scope="col" className="text-right">Rejected</th>
-        <th scope="col" className="text-right">SLA breach</th>
+        <th scope="col" className="text-right">Overdue</th>
         <th scope="col" className="text-right">Avg TAT</th>
       </>}>
         {branches.map((b) => (
@@ -319,7 +319,7 @@ export function BranchRmPanel({ branches, rms, periodLabel, branchHref, rmHref }
         <th scope="col" className="text-right">Awaiting RM</th>
         <th scope="col" className="text-right">Awaiting client</th>
         <th scope="col" className="text-right">Rejected</th>
-        <th scope="col" className="text-right">SLA breach</th>
+        <th scope="col" className="text-right">Overdue</th>
       </>}>
         {rms.map((r) => (
           <tr key={r.id ?? "none"}>

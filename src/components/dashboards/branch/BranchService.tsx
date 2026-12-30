@@ -98,14 +98,14 @@ export function BranchOps({
       subtitle="Only the service work that concerns this branch's clients and people."
       icon={<Wrench className="size-4" />}
       action={opsHref ? <SectionLink href={opsHref}>Operations view</SectionLink> : undefined}
-      note="Cases beyond SLA counts service requests past their resolution SLA plus the branch's tasks past theirs (or past their due date where no SLA is set). Documents pending are open document-collection tasks — the CRM has no separate document queue."
+      note="Overdue work counts complaints past their resolve-by date plus the branch's tasks past their due date. Documents pending are open document-collection tasks — the CRM has no separate document queue."
     >
       <StatGrid cols={6}>
         <Stat label="Transactions pending" value={data.transactionsPending} tone={data.transactionsPending > 0 ? "warn" : "neutral"}
               href="/dashboard/transactions?status=pending" />
         <Stat label="Transactions rejected" value={data.transactionsRejected} tone={data.transactionsRejected > 0 ? "warn" : "neutral"}
               hint="in the period" href={`/dashboard/transactions?status=rejected&date_from=${period.from}&date_to=${period.to}`} />
-        <Stat label="Cases beyond SLA" value={data.casesBeyondSla} tone={data.casesBeyondSla > 0 ? "bad" : "neutral"} />
+        <Stat label="Overdue work" value={data.overdueWork} tone={data.overdueWork > 0 ? "bad" : "neutral"} />
         <Stat label="Documents pending" value={data.documentsPending} />
         <Stat label="Service requests pending" value={data.queriesPending} />
         <Stat
@@ -124,7 +124,7 @@ export function BranchOps({
               { key: "to", label: "Tasks open", get: (r) => r.tasksOpenNow },
               { key: "td", label: "Tasks overdue", get: (r) => r.tasksOverdueNow, tone: (v) => (v ? "bad" : "neutral") },
               { key: "qo", label: "Service requests open", get: (r) => r.queriesOpen },
-              { key: "qs", label: "Service requests past SLA", get: (r) => r.queriesOverdue, tone: (v) => (v ? "bad" : "neutral") },
+              { key: "qs", label: "Complaints overdue", get: (r) => r.queriesOverdue, tone: (v) => (v ? "bad" : "neutral") },
               { key: "sp", label: "SIP rejections pending", get: (r) => r.sipPending, tone: (v) => (v ? "warn" : "neutral") },
             ]}
           />
@@ -151,7 +151,7 @@ export function AttentionCentre({
         ? "Nothing needs escalation right now."
         : `${items.length} exception type${items.length === 1 ? "" : "s"} — ${critical} critical.`}
       icon={<AlertOctagon className="size-4" />}
-      note={`Critical: SLA breaches, unworked SIP rejections, large redemptions (${formatMoney(highValue)}+) with no follow-up, badly overdue A/B reviews, renewals past due and claims past their service window. Attention: target gaps and ageing. Every threshold is set in Settings → Dashboard thresholds.`}
+      note={`Critical: overdue complaints and tasks, unworked SIP rejections, large redemptions (${formatMoney(highValue)}+) with no follow-up, badly overdue A/B reviews, renewals past due and claims past their service window. Attention: target gaps and ageing. Every threshold is set in Settings → Dashboard thresholds.`}
     >
       <div id="attention" className="scroll-mt-40" />
       {items.length === 0 ? (

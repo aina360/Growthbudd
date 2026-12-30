@@ -10,7 +10,7 @@
  *    less settled across the book, which rejected and withdrawn claims would
  *    distort.
  *  · Flows (logged, settled, rejected) belong to a period; stocks (open,
- *    pending, ageing, SLA) are today. Each section says which.
+ *    pending, ageing) are today. Each section says which.
  *  · Grievance-mode claims (the CRM's only legal / consumer-court marker) are
  *    excluded from TAT figures and shown on their own.
  */
@@ -60,7 +60,7 @@ export function kpiStrip(set: ClaimRec[], w: ClaimWindow) {
     pending: tally(open.filter((c) => !FNR.includes(c.status))),
     fnr: tally(open.filter((c) => FNR.includes(c.status))),
     rejected: tally(set.filter((c) => c.status === "rejected" && inPeriod(c))),
-    slaBreached: tally(open.filter((c) => c.sla === "breached")),
+    old90: tally(open.filter((c) => (c.ageDays ?? 0) > 90)),
     legalOpen: open.filter((c) => c.legal).length,
   };
 }
@@ -80,9 +80,6 @@ export function valueSummary(set: ClaimRec[], w: ClaimWindow) {
 
 export function focusMatch(c: ClaimRec, f: WorklistFocus, w: ClaimWindow): boolean {
   switch (f) {
-    case "sla": return c.isOpen && c.sla === "breached";
-    case "approaching": return c.isOpen && c.sla === "approaching";
-    case "escalated": return c.isOpen && c.level === 3;
     case "hv": return c.isOpen && c.highValue;
     case "fnr": return c.isOpen && FNR.includes(c.status);
     case "docs": return c.isOpen && c.docsOverdue;
@@ -103,8 +100,8 @@ export function focusMatch(c: ClaimRec, f: WorklistFocus, w: ClaimWindow): boole
 }
 
 export const FOCUS_LABEL: Record<WorklistFocus, string> = {
-  sla: "SLA breached", approaching: "Approaching SLA", escalated: "Escalation level", hv: "High-value open claims",
-  fnr: "File not received", docs: "Documents pending beyond SLA", query: "Insurer query pending", repeat: "Repeated insurer query",
+  hv: "High-value open claims",
+  fnr: "File not received", docs: "Documents overdue", query: "Insurer query pending", repeat: "Repeated insurer query",
   assess: "Under process too long", rejected: "Rejected, no review scheduled", rejectedReview: "Rejected claims under review", legal: "Grievance cases", noowner: "Claims without an owner",
   noremark: "Claims without remarks", noaction: "Claims without a next action", actiondue: "Follow-ups due", stale: "No update",
   update: "Client update due", age90: "Open 90+ days",
@@ -123,7 +120,6 @@ function card(set: ClaimRec[], w: ClaimWindow, key: WorklistFocus, tone: Attenti
 /** §3 — the claims that need someone today. */
 export function attention(set: ClaimRec[], w: ClaimWindow): AttentionCard[] {
   return [
-    card(set, w, "sla", "bad"),
     card(set, w, "hv", "warn", { hint: `At or above the high-value line` }),
     card(set, w, "fnr", "warn"),
     card(set, w, "docs", "bad", { hint: `Awaited over ${w.t.claimDocsDays} days` }),
@@ -137,12 +133,6 @@ export function attention(set: ClaimRec[], w: ClaimWindow): AttentionCard[] {
   ];
 }
 
-/** §39 — the three escalation levels, with the rules spelled out. */
-export function levels(set: ClaimRec[]) {
-  const open = set.filter((c) => c.isOpen);
-  return ([3, 2, 1] as const).map((lv) => ({ level: lv, ...tally(open.filter((c) => c.level === lv)) }));
-}
-
 /** §40 — what a manager has to step into. */
 export function escalationCentre(set: ClaimRec[], w: ClaimWindow): AttentionCard[] {
   return [
@@ -152,18 +142,16 @@ export function escalationCentre(set: ClaimRec[], w: ClaimWindow): AttentionCard
     card(set, w, "legal", "bad"),
     card(set, w, "repeat", "warn", { hint: "Two or more insurer queries" }),
     card(set, w, "docs", "bad"),
-    card(set, w, "escalated", "bad", { hint: `Breached by over ${w.t.claimEscalateDays} days, or high value and breached` }),
   ];
 }
 
 /* ───────────────────────── §4 · the worklist ───────────────────────── */
 
-/** SLA breached first, then high value (the CRM has no priority field), then oldest, then largest. */
+/** High value first (the CRM has no priority field), then oldest, then largest. */
 export function worklist(set: ClaimRec[], w: ClaimWindow, focus: WorklistFocus | null): ClaimRec[] {
   const xs = focus ? set.filter((c) => focusMatch(c, focus, w)) : set.filter((c) => c.isOpen);
   return [...xs].sort((a, b) =>
-    Number(b.sla === "breached") - Number(a.sla === "breached")
-    || Number(b.highValue) - Number(a.highValue)
+    Number(b.highValue) - Number(a.highValue)
     || (b.ageDays ?? -1) - (a.ageDays ?? -1)
     || b.claimed - a.claimed);
 }
@@ -213,7 +201,7 @@ export function statusDistribution(set: ClaimRec[], w: ClaimWindow) {
   });
 }
 
-/* ───────────────────────── §7–11 · ageing, SLA, TAT ───────────────────────── */
+/* ───────────────────────── §7–11 · ageing and turnaround ───────────────────────── */
 
 export function ageing(set: ClaimRec[]) {
   const open = set.filter((c) => c.isOpen);
@@ -224,14 +212,11 @@ export function ageing(set: ClaimRec[]) {
 const tatSet = (set: ClaimRec[], from: string, to: string) =>
   set.filter((c) => (isSettled(c) || c.status === "rejected") && closedIn(c, from, to) && !c.legal && c.tatDays != null);
 
-export function slaTat(set: ClaimRec[], w: ClaimWindow) {
+export function turnaround(set: ClaimRec[], w: ClaimWindow) {
   const open = set.filter((c) => c.isOpen);
   const tats = tatSet(set, w.from, w.to).map((c) => c.tatDays!);
   const oldestOpen = [...open].sort((a, b) => (b.ageDays ?? 0) - (a.ageDays ?? 0))[0] ?? null;
   return {
-    within: tally(open.filter((c) => c.sla === "within")),
-    approaching: tally(open.filter((c) => c.sla === "approaching")),
-    breached: tally(open.filter((c) => c.sla === "breached")),
     avgTat: mean(tats),
     medianTat: median(tats),
     closedN: tats.length,
@@ -239,7 +224,7 @@ export function slaTat(set: ClaimRec[], w: ClaimWindow) {
   };
 }
 
-export type TatRow = { key: string; label: string; logged: number; open: number; settled: number; avgTat: number | null; medianTat: number | null; breachPct: number | null };
+export type TatRow = { key: string; label: string; logged: number; open: number; settled: number; avgTat: number | null; medianTat: number | null };
 
 export function tatBy(set: ClaimRec[], w: ClaimWindow, keyOf: (c: ClaimRec) => string, labelOf: (k: string, xs: ClaimRec[]) => string): TatRow[] {
   const keys = new Map<string, ClaimRec[]>();
@@ -255,7 +240,6 @@ export function tatBy(set: ClaimRec[], w: ClaimWindow, keyOf: (c: ClaimRec) => s
       key: k, label: labelOf(k, xs), logged: xs.filter((c) => loggedIn(c, w.from, w.to)).length, open: open.length,
       settled: xs.filter((c) => isSettled(c) && closedIn(c, w.from, w.to)).length,
       avgTat: mean(tats), medianTat: median(tats),
-      breachPct: open.length ? open.filter((c) => c.sla === "breached").length / open.length : null,
     };
   }).sort((a, b) => b.open - a.open || b.logged - a.logged);
 }
@@ -415,7 +399,7 @@ export function lineSummary(set: ClaimRec[], w: ClaimWindow, line: "personal" | 
 
 export type GroupRow = {
   key: string | null; logged: number; open: number; settled: number; rejected: number; claimed: number; settledAmount: number;
-  breached: number; docsPending: number; queryPending: number; highValue: number; newToday: number; avgAge: number | null;
+  docsPending: number; queryPending: number; highValue: number; newToday: number; avgAge: number | null;
   followUpPending: number; avgTat: number | null; openAmount: number;
 };
 
@@ -438,7 +422,6 @@ export function groupBy(set: ClaimRec[], w: ClaimWindow, keyOf: (c: ClaimRec) =>
       rejected: xs.filter((c) => c.status === "rejected" && closedIn(c, w.from, w.to)).length,
       claimed: sum(logged, (c) => c.claimed),
       settledAmount: sum(xs.filter((c) => isSettled(c) && closedIn(c, w.from, w.to)), (c) => c.settled),
-      breached: open.filter((c) => c.sla === "breached").length,
       docsPending: open.filter((c) => FNR.includes(c.status)).length,
       queryPending: open.filter((c) => c.status === "query" || c.status === "add_info_awaited").length,
       highValue: open.filter((c) => c.highValue).length,

@@ -33,6 +33,10 @@ import { MAX_COLLABORATORS, cleanCollaborators } from "@/lib/tasks/collaborators
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
 import { taskSearchSql } from "@/lib/tasks/search";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { taskTagConds } from "@/lib/tasks/tags-filter";
+import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
+import { timeRangeCond } from "@/lib/filters/date-range";
 import { assertPerson } from "@/lib/company-master/link";
 
 export const dynamic = "force-dynamic";
@@ -161,14 +165,6 @@ const Body = z.object({
   proposalId: z.string().uuid().optional(),
 });
 
-/**
- * Default SLA window by priority (hours from creation). The SLA stat + badges
- * were dead because nothing set slaDueAt on manual tasks — this gives every task
- * an internal response target so "SLA at risk" / breach surfacing actually works.
- * A workflow or the editor can still override slaDueAt explicitly.
- */
-const SLA_HOURS_BY_PRIORITY: Record<string, number> = { urgent: 4, high: 24, normal: 72, low: 168 };
-
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
@@ -184,16 +180,26 @@ export async function GET(req: NextRequest) {
     const typeFilter = csv(g("type"));
     const deptFilter = csv(g("department"));
     const assigneeFilter = csv(g("assignee"));
-    const due = g("due"); // today | overdue | sla_risk
+    /** Who gave the task (the list page's "Assigned By"). */
+    const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+    /** The list page's Flags (lib/tasks/flag-filter). */
+    const flagFilter = csv(g("flag"));
+    const tagsFilter = csv(g("tags"));
+    const due = g("due"); // today | overdue | upcoming
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
     const isKanban = view === "kanban";
-    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "sla", "smart"] as const).includes(g("sort") as any) ? g("sort") : "created";
+    // "sla" is what an older app version asks for: the overdue-first order replaced it.
+    const askedSort = g("sort") === "sla" ? "smart" : g("sort");
+    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "smart", "title_asc", "title_desc"] as const).includes(askedSort as any) ? askedSort : "created";
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
     const page = Math.max(1, Number(g("page") || "1") || 1);
     const PAGE_SIZE = 50;
+
+    // The firm's "client's PAN on the Tasks board" switch, and the viewer's PAN licence (lib/tasks/client-pan.ts).
+    const showPan = await taskClientPanShown(session);
 
     const result = await withTenant(
       session.tenantId,
@@ -228,13 +234,20 @@ export async function GET(req: NextRequest) {
         if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
+        conds.push(...taskFlagConds(flagFilter, session.userId));
+        conds.push(...taskTagConds(tagsFilter));
+        // Entry and due ranges take a day or a day and time, India time (the page's filters).
+        for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
+          const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);
+          if (range) conds.push(range);
+        }
         // The India day — the database session runs in UTC, so due_at::date =
         // current_date was off between 00:00 and 05:30 IST.
         if (due === "today") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         else if (due === "overdue") conds.push(sql`due_at < ${TASK_TODAY_START}`);
         // Upcoming — due after today (India day), the web page's Upcoming tab.
         else if (due === "upcoming") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date > (now() AT TIME ZONE 'Asia/Kolkata')::date`);
-        else if (due === "sla_risk") conds.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
         const where = and(...conds);
@@ -251,11 +264,8 @@ export async function GET(req: NextRequest) {
             : sortKey === "created" ? sql`${tasks.createdAt} desc`
             : sortKey === "created_asc" ? sql`${tasks.createdAt} asc`
             : sortKey === "due_desc" ? sql`${tasks.dueAt} desc nulls last, ${tasks.createdAt} desc`
-            // The ops queue: SLA breached first, then due today (India day), then
-            // the rest — each by its nearest deadline (SLA, else due date).
-            : sortKey === "sla" ? sql`case when ${tasks.slaDueAt} < now() then 0
-                when (coalesce(${tasks.slaDueAt}, ${tasks.dueAt}) AT TIME ZONE 'Asia/Kolkata')::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date then 1
-                else 2 end asc, coalesce(${tasks.slaDueAt}, ${tasks.dueAt}) asc nulls last, ${tasks.createdAt} desc`
+            : sortKey === "title_asc" ? sql`lower(${tasks.title}) asc`
+            : sortKey === "title_desc" ? sql`lower(${tasks.title}) desc`
             : sql`${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`;
 
         // A task of mine about a client / lead outside my scope keeps its own
@@ -268,6 +278,7 @@ export async function GET(req: NextRequest) {
             task: tasks, assignee: users.name,
             investorName: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.name} END`,
             investorAvatarUrl: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.avatarUrl} END`,
+            investorPan: showPan ? sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.pan} END` : sql<string | null>`NULL`,
             leadName: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.name} END`,
             leadAvatarUrl: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.avatarUrl} END`,
           })
@@ -281,7 +292,7 @@ export async function GET(req: NextRequest) {
           .offset(isKanban ? 0 : (page - 1) * PAGE_SIZE);
 
         return {
-          tasks: rows.map((r) => ({ ...r.task, assignee: r.assignee, investorName: r.investorName, investorAvatarUrl: r.investorAvatarUrl, leadName: r.leadName, leadAvatarUrl: r.leadAvatarUrl })),
+          tasks: rows.map((r) => ({ ...r.task, assignee: r.assignee, investorName: r.investorName, investorAvatarUrl: r.investorAvatarUrl, ...(showPan ? { investorPan: taskRowPan(r.investorPan, showPan) } : {}), leadName: r.leadName, leadAvatarUrl: r.leadAvatarUrl })),
           total: Number(totalRow[0]?.c ?? 0),
         };
       },
@@ -375,10 +386,6 @@ export async function POST(req: NextRequest) {
         : null;
       const proposal = body.proposalId ? await loadViewableProposal(tx, session, body.proposalId) : null;
 
-      // Internal SLA target derived from priority (overridable later in the editor).
-      const slaHours = SLA_HOURS_BY_PRIORITY[body.priority] ?? 72;
-      const slaDueAt = new Date(Date.now() + slaHours * 60 * 60 * 1000);
-
       // A financial request with a business mapping books its Business entry
       // (draft, the client's RM) from the same scheme rows — Operations never
       // keys it twice. lib/tasks/book-business.
@@ -434,7 +441,6 @@ export async function POST(req: NextRequest) {
         entryDate: body.entryDate ?? null, // null → the database sets today (India)
         entryAt: body.entryAt ? new Date(body.entryAt) : null, // null → the database sets now (or 10:00 on entryDate)
         dueAt: body.dueAt ? new Date(body.dueAt) : null,
-        slaDueAt,
         recurrence: body.recurrence ?? null,
         recurrenceUntil: body.recurrenceUntil ?? null,
         // Chain root = this task itself when recurring.

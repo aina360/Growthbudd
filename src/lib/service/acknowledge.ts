@@ -1,10 +1,10 @@
 /**
  * Service-request acknowledgement — close the loop the instant a ticket opens.
  *
- * "I messaged my advisor and immediately got an acknowledgement with a promised
- * resolution time" is the single biggest perception-of-service lever. This sends
- * the client a confirmation (ticket no + promised resolution date), translated to
- * their preferred language, and always writes a communications audit row.
+ * "I messaged my advisor and immediately got an acknowledgement" is the single
+ * biggest perception-of-service lever. This sends the client a confirmation with
+ * the ticket number, translated to their preferred language. A date is promised
+ * only on a complaint (21 days, SEBI). It always writes a communications audit row.
  *
  * Best-effort + fail-safe: a missing email / Resend key / any send error never
  * throws — the ticket is already created; the ack just degrades to an audited
@@ -50,11 +50,13 @@ export async function acknowledgeServiceRequest(
     const [t] = await tx.select().from(tenants).where(eq(tenants.id, args.tenantId)).limit(1);
     const tenant = t as any;
 
-    const eta = args.slaResolutionAt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    const eta = args.type === "complaint"
+      ? args.slaResolutionAt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
+      : null;
     const lines = await translateText(
       [
         `Hi ${inv.name ?? ""},`,
-        `We've received your request (ref ${args.ticketNo}). Our team will get back to you by ${eta}.`,
+        `We've received your request (ref ${args.ticketNo}). Our team will get back to you${eta ? ` by ${eta}` : " soon"}.`,
         `Thank you for banking your trust with us.`,
       ],
       inv.lang,

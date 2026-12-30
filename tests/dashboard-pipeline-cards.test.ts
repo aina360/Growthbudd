@@ -75,7 +75,7 @@ describe.skipIf(!TEST_DB)("pipeline cards", () => {
     expect(s.open).toBe(2); // S-1, S-5
     expect(s.escalated).toBe(1);
     expect(s.waiting).toBe(1);
-    expect(s.pastSla).toBe(0);
+    expect(s.overdue).toBe(0);
     expect(s.raised).toBe(4); // S-1 … S-4 were raised in October; S-5 in September
     expect(s.closed).toBe(1);
     expect(s.byType[0]).toEqual({ type: "statement_request", n: 2 });

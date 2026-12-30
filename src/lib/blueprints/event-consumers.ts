@@ -10,7 +10,7 @@
  *       fire (send the doc checklist, the won-lead celebration, etc.).
  *
  *   blueprint.stage.delayed  (lead journey)
- *     — an SLA breach. We turn it into an actionable TASK for the lead's owner
+ *     — a lead left too long in its stage. We turn it into an actionable TASK for the lead's owner
  *       instead of just flipping a flag nobody sees.
  *
  * Wired into the outbox poller (src/workers/outbox-poller.ts). All best-effort:
@@ -59,7 +59,7 @@ export async function handleBlueprintStageEvent(event: any): Promise<boolean> {
     return true;
   }
 
-  // ── SLA breach → owner task (lead journey only; SR/complaints have their own
+  // ── Stuck lead → owner task (lead journey only; SR/complaints have their own
   //    escalation sweep). ──
   if (kind === "blueprint.stage.delayed" && event.entity_type === "lead") {
     await createLeadDelayTask(tenantId, event.entity_id, after);
@@ -74,8 +74,8 @@ async function createLeadDelayTask(
   _leadId: string,
   _after: { stageKey?: string; stageName?: string; slaDays?: number }
 ): Promise<void> {
-  // Auto blueprint-SLA "Lead overdue at ..." TASK creation is disabled per firm
-  // preference. The SLA breach still raises an in-app notification (see
+  // Auto "Lead overdue at ..." TASK creation is disabled per firm
+  // preference. The delay still raises an in-app notification (see
   // workers/blueprint-sla-worker.ts) and flips the blueprint instance's delayed
   // flag — it simply no longer auto-creates a task in the Tasks list. Restore
   // the INSERT here (git history) to re-enable.

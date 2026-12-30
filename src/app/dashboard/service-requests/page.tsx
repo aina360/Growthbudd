@@ -25,7 +25,7 @@ import { MoreMenu } from "@/components/common/MoreMenu";
 import { ServiceFormShareButton } from "@/components/service-requests/ServiceFormShareButton";
 import { CloseEmailRequestsButton } from "@/components/service-requests/CloseEmailRequestsButton";
 import { buttonClass } from "@/components/ui/button-class";
-import { srPastSlaSql, srWhere } from "@/lib/metrics";
+import { srOverdueSql, srWhere } from "@/lib/metrics";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
@@ -38,7 +38,7 @@ const SR_COLUMNS = [
   { key: "type", label: "Request type" },
   { key: "subject", label: "Subject" },
   { key: "assignee", label: "Assigned to" },
-  { key: "due", label: "Due (SLA)" },
+  { key: "due", label: "Open for" },
   { key: "status", label: "Status" },
   { key: "received", label: "Request received" },
   { key: "raised", label: "Raised on", defaultHidden: true },
@@ -110,7 +110,7 @@ export default async function ServiceRequestsPage({
   const breached = sp.breached === "1";
   // A tab picks the statuses, unless an explicit ?status= (an old link or a
   // saved view) already did — then no tab is highlighted. `breached=1` without
-  // a tab spans every tab: the dashboard's "past SLA" count includes escalated
+  // a tab spans every tab: the dashboard's overdue complaints include escalated
   // and waiting tickets too, so defaulting to Open would hide some of them.
   // An Advanced filter on Status spans every tab for the same reason.
   const statusAsked = filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status");
@@ -143,8 +143,8 @@ export default async function ServiceRequestsPage({
     conds.push(sql`sr.priority IN (${sql.join(priority.map((v) => sql`${v}`), sql`, `)})`);
   if (srType.length)
     conds.push(sql`sr.type IN (${sql.join(srType.map((v) => sql`${v}`), sql`, `)})`);
-  // breached=1 — the dashboard's "service requests past SLA" (srPastSlaSql).
-  if (breached) conds.push(srPastSlaSql("sr"));
+  // breached=1 — complaints past their 21-day date (srOverdueSql).
+  if (breached) conds.push(srOverdueSql("sr"));
   // Request received: a day or a day and time, India time (lib/filters/date-range).
   const received = timeRangeCond(sp, "received", "COALESCE(sr.received_at, sr.created_at)");
   if (received) conds.push(received);
@@ -176,7 +176,7 @@ export default async function ServiceRequestsPage({
     const rows = await tx.execute(sql`
       SELECT sr.id, sr.ticket_no, sr.type, sr.subject, sr.description,
              sr.status, sr.priority, sr.assigned_to_user_id,
-             sr.sla_response_at, sr.sla_resolution_at, sr.responded_at, sr.resolved_at,
+             sr.sla_resolution_at, sr.responded_at, sr.resolved_at,
              sr.escalated_at, sr.escalated_to_user_id, sr.remarks,
              jsonb_array_length(COALESCE(sr.attachments, '[]'::jsonb)) AS attach_count,
              sr.created_at,
@@ -192,7 +192,7 @@ export default async function ServiceRequestsPage({
                  THEN EXTRACT(DAY FROM sr.resolved_at - sr.created_at)::int
                ELSE EXTRACT(DAY FROM now() - sr.created_at)::int
              END AS tat_days,
-             (sr.status NOT IN ('resolved','closed') AND sr.sla_resolution_at < now()) AS breached
+             (${srOverdueSql("sr")}) AS breached
       FROM service_requests sr
       LEFT JOIN investors i ON i.id = sr.investor_id
       LEFT JOIN users u ON u.id = sr.assigned_to_user_id
@@ -336,8 +336,8 @@ export default async function ServiceRequestsPage({
           {
             type: "multi",
             key: "breached",
-            label: "SLA",
-            options: [{ value: "1", label: "Breached — past SLA" }],
+            label: "Complaints",
+            options: [{ value: "1", label: "Overdue (past 21 days)" }],
           },
           {
             type: "multi",
@@ -361,7 +361,7 @@ export default async function ServiceRequestsPage({
                 { id: "open", name: "Open + In-progress", params: "tab=open" },
                 { id: "complaints", name: "Complaints (SEBI register)", params: "srtype=complaint&status=open,in_progress,waiting_customer,escalated,resolved,closed" },
                 { id: "mine", name: "My open tickets", params: "mine=1&status=open,in_progress,waiting_customer,escalated" },
-                { id: "breached", name: "Breached", params: "breached=1" },
+                { id: "breached", name: "Overdue complaints", params: "breached=1" },
                 { id: "urgent", name: "Urgent priority", params: "priority=urgent,high" },
               ]}
             />

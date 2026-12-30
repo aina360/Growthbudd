@@ -39,15 +39,14 @@ export const SERVICE_REQUEST_EXTRA_FIELDS: Def[] = [
   { key: "remarks", label: "Remarks", group: "Request", expr: "sr.remarks" },
   { key: "requester", label: "Requested by (no client record)", group: "Request", expr: "sr.requester_name" },
   { key: "updated", label: "Last updated", group: "Request", expr: TD("sr.updated_at") },
-  // Service levels
-  { key: "raised_at", label: "Raised at (time)", group: "Service levels", expr: TS("sr.created_at") },
-  { key: "sla_response", label: "Response due", group: "Service levels", expr: TS("sr.sla_response_at") },
-  { key: "sla_resolution", label: "Resolution due", group: "Service levels", expr: TS("sr.sla_resolution_at") },
-  { key: "responded", label: "First responded on", group: "Service levels", expr: TS("sr.responded_at") },
-  { key: "resolved", label: "Resolved on", group: "Service levels", expr: TS("sr.resolved_at") },
-  { key: "escalated", label: "Escalated on", group: "Service levels", expr: TS("sr.escalated_at") },
-  { key: "escalated_to", label: "Escalated to", group: "Service levels", expr: "eu.name" },
-  { key: "breached", label: "Past SLA", group: "Service levels", expr: "CASE WHEN sr.status NOT IN ('resolved','closed') AND sr.sla_resolution_at < now() THEN 'Yes' ELSE 'No' END" },
+  // Dates
+  { key: "raised_at", label: "Raised at (time)", group: "Dates", expr: TS("sr.created_at") },
+  { key: "sla_resolution", label: "Resolve by (complaints)", group: "Dates", expr: `CASE WHEN sr.type = 'complaint' THEN ${TD("sr.sla_resolution_at")} END` },
+  { key: "responded", label: "First responded on", group: "Dates", expr: TS("sr.responded_at") },
+  { key: "resolved", label: "Resolved on", group: "Dates", expr: TS("sr.resolved_at") },
+  { key: "escalated", label: "Escalated on", group: "Dates", expr: TS("sr.escalated_at") },
+  { key: "escalated_to", label: "Escalated to", group: "Dates", expr: "eu.name" },
+  { key: "breached", label: "Complaint overdue", group: "Dates", expr: "CASE WHEN sr.type = 'complaint' AND sr.status NOT IN ('resolved','closed') AND sr.sla_resolution_at < now() THEN 'Yes' ELSE 'No' END" },
   // Resolution & feedback
   { key: "resolution", label: "Resolution notes", group: "Resolution", expr: "sr.resolution_notes" },
   { key: "csat", label: "Client rating", group: "Resolution", expr: "sr.csat_rating::text" },

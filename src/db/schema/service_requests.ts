@@ -91,7 +91,7 @@ export const serviceRequests = pgTable(
 
     assignedToUserId: uuid("assigned_to_user_id").references(() => users.id),
 
-    /** SLA */
+    /** Internal clocks. Only a complaint's resolution date is ever shown ("Resolve by"). */
     slaResponseAt: timestamp("sla_response_at", { withTimezone: true }),
     slaResolutionAt: timestamp("sla_resolution_at", { withTimezone: true }),
     respondedAt: timestamp("responded_at", { withTimezone: true }),

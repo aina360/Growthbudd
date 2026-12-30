@@ -2,6 +2,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 /**
  * The saved, unsigned risk questionnaire of one client.
  *
+ *   GET    /api/risk-profiles/draft?investorId=                                  the saved draft, or null (the mobile app)
  *   PUT    /api/risk-profiles/draft  { investorId, answers, age?, rmRemarks? }   save or replace
  *   DELETE /api/risk-profiles/draft?investorId=                                  discard
  *
@@ -19,6 +20,7 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { riskProfileDrafts } from "@/db/schema";
 import { loadViewableInvestor } from "@/lib/investors/access";
+import { loadRiskDraft } from "@/lib/risk-profile/drafts";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,24 @@ const Body = z.object({
 });
 
 const notFound = () => Object.assign(new Error("Client not found."), { status: 404 });
+
+export async function GET(req: NextRequest) {
+  try {
+    const session = await requireSession();
+    requireCap(session.roles, "risk_profile.manage", session.permissions);
+    const investorId = z.string().uuid().safeParse(req.nextUrl.searchParams.get("investorId"));
+    if (!investorId.success) return NextResponse.json({ error: "investorId is required" }, { status: 400 });
+
+    const draft = await withTenant(session.tenantId, async (tx) => {
+      if (!(await loadViewableInvestor(tx, session, investorId.data))) throw notFound();
+      return loadRiskDraft(tx, session.tenantId, investorId.data);
+    });
+
+    return NextResponse.json({ draft });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
 
 export async function PUT(req: NextRequest) {
   try {

@@ -39,7 +39,7 @@ export function ClaimAgeingPanel({ rows, href }: { rows: Array<{ key: string; la
 
 export function EscalationPanel({ rows, total, names, hrefs, highClaim }: { rows: Escalation[]; total: number; names: Map<string, string>; hrefs: Record<string, string>; highClaim: number }) {
   return (
-    <Section title="Claims needing attention" subtitle={`${formatCount(total)} claim${total === 1 ? "" : "s"} past SLA, missing files, with an insurer query, high value or recently rejected.`}
+    <Section title="Claims needing attention" subtitle={`${formatCount(total)} claim${total === 1 ? "" : "s"} open too long, missing files, with an insurer query, high value or recently rejected.`}
       icon={<Siren className="size-4" />} action={<SectionLink href={hrefs.claimsList}>Claims register</SectionLink>}
       note={`Exceptions only. High value = an open claim of ${formatMoney(highClaim)} or more. A rejected claim stays here for 30 days for review.`}>
       <Table rows={rows.length} empty="No claim needs escalation." head={<>

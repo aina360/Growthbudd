@@ -153,7 +153,7 @@ export async function loadMyDay(
   const qry = (await tx.execute(sql`
     SELECT COUNT(*)::int AS n,
            MAX(EXTRACT(EPOCH FROM (now() - created_at)) / 86400.0)::int AS oldest,
-           COUNT(*) FILTER (WHERE sla_resolution_at IS NOT NULL AND sla_resolution_at < now())::int AS breached
+           COUNT(*) FILTER (WHERE type = 'complaint' AND sla_resolution_at < now())::int AS late
       FROM service_requests
      WHERE investor_id IN ${MINE} AND status IN (${OPEN_SR})
   `)).rows[0] as Row | undefined;
@@ -263,9 +263,9 @@ export async function loadMyDay(
     {
       key: "queries", label: "Service requests pending",
       count: num(qry?.n),
-      parts: num(qry?.breached) > 0 ? [{ label: "Past SLA", value: num(qry?.breached), tone: "bad" }] : [],
+      parts: num(qry?.late) > 0 ? [{ label: "Complaints overdue", value: num(qry?.late), tone: "bad" }] : [],
       detail: qry?.oldest != null && num(qry?.n) > 0 ? `Oldest ${num(qry?.oldest)} day${num(qry?.oldest) === 1 ? "" : "s"}` : null,
-      severity: num(qry?.breached) > 0 ? "critical" : "normal",
+      severity: num(qry?.late) > 0 ? "critical" : "normal",
       href: "/dashboard/service-requests?mine=1",
     },
     {
@@ -312,7 +312,7 @@ export type OverdueCard = {
  * Everything already LATE, by kind, with count, oldest age and money. All nine
  * cards always render — a zero reads "Nothing overdue" in neutral grey — so
  * the RM sees the whole checklist, not only its failures. Severity follows the
- * brief's alert logic (§38): critical for SLA breaches, significant unresolved
+ * brief's alert logic (§38): critical for overdue complaints, significant unresolved
  * SIP rejections, badly overdue A/B reviews and past-due renewals; attention
  * for the rest.
  */
@@ -357,12 +357,13 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
       (SELECT MIN(due_at)::date FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
           AND status NOT IN (${DEAD_TASK}) AND due_at::date < ${w.today}::date)            AS tsk_min,
       (SELECT COUNT(*)::int FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
-          AND status NOT IN (${DEAD_TASK}) AND sla_due_at IS NOT NULL AND sla_due_at < now()) AS tsk_sla,
+          AND status NOT IN (${DEAD_TASK}) AND due_at::date < ${w.today}::date
+          AND priority IN ('urgent', 'high'))                                              AS tsk_high,
 
       (SELECT COUNT(*)::int FROM service_requests WHERE investor_id IN ${MINE} AND status IN (${OPEN_SR})
-          AND sla_resolution_at IS NOT NULL AND sla_resolution_at < now())                 AS q_n,
+          AND type = 'complaint' AND sla_resolution_at < now())                            AS q_n,
       (SELECT MIN(created_at)::date FROM service_requests WHERE investor_id IN ${MINE} AND status IN (${OPEN_SR})
-          AND sla_resolution_at IS NOT NULL AND sla_resolution_at < now())                 AS q_min,
+          AND type = 'complaint' AND sla_resolution_at < now())                            AS q_min,
 
       (SELECT COUNT(*)::int FROM proposals WHERE ${staffMatch("prepared_by_user_id", w)} AND status IN (${LIVE})
           AND (COALESCE(sent_at, created_at)::date + ${N}::int) < ${w.today}::date)        AS p_n,
@@ -393,7 +394,7 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
       MIN(t.order_date) FILTER (WHERE r.recovery_status IS NULL OR r.recovery_status = 'pending') AS unworked_min,
       COALESCE(SUM(t.amount::numeric) FILTER (WHERE r.recovery_status IS NULL OR r.recovery_status = 'pending'), 0) AS unworked_value,
       COUNT(*) FILTER (WHERE (r.recovery_status IS NULL OR r.recovery_status = 'pending')
-                         AND t.order_date < (${w.today}::date - ${t.sipRejectionSlaDays}::int))::int AS past_sla,
+                         AND t.order_date < (${w.today}::date - ${t.sipRejectionSlaDays}::int))::int AS too_long,
       COUNT(*) FILTER (WHERE r.recovery_status IN ('client_contacted','bank_issue','mandate_issue'))::int AS repurchase,
       MIN(t.order_date) FILTER (WHERE r.recovery_status IN ('client_contacted','bank_issue','mandate_issue')) AS repurchase_min,
       COALESCE(SUM(t.amount::numeric) FILTER (WHERE r.recovery_status IN ('client_contacted','bank_issue','mandate_issue')), 0) AS repurchase_value
@@ -424,14 +425,14 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
     {
       key: "tasks", label: "Overdue tasks", count: num(r?.tsk_n),
       oldestDays: age(r?.tsk_min), value: null,
-      severity: num(r?.tsk_sla) > 0 ? "critical" : "attention", href: myTasksHref(w, "due=overdue"),
-      rule: "Due date passed, still open. Critical when past its SLA.",
+      severity: num(r?.tsk_high) > 0 ? "critical" : "attention", href: myTasksHref(w, "due=overdue"),
+      rule: "Due date passed, still open. Critical when one is high priority.",
     },
     {
-      key: "queries", label: "Overdue service requests", count: num(r?.q_n),
+      key: "queries", label: "Complaints overdue", count: num(r?.q_n),
       oldestDays: age(r?.q_min), value: null,
       severity: "critical", href: "/dashboard/service-requests?mine=1&breached=1",
-      rule: "Past the resolution SLA and still with us.",
+      rule: "Past the resolve-by date and still with us.",
     },
     {
       key: "proposals", label: "Proposal follow-up overdue", count: num(r?.p_n),
@@ -442,7 +443,7 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
     {
       key: "sip_rejections", label: "SIP rejection pending", count: num(s?.unworked),
       oldestDays: age(s?.unworked_min), value: num(s?.unworked) > 0 ? num(s?.unworked_value) : null,
-      severity: num(s?.past_sla) > 0 ? "critical" : "attention",
+      severity: num(s?.too_long) > 0 ? "critical" : "attention",
       href: "/dashboard/sip-rejections?recovery=pending",
       rule: `Bounced debit not yet worked. Critical past ${t.sipRejectionSlaDays} day${t.sipRejectionSlaDays === 1 ? "" : "s"}.`,
     },
@@ -581,7 +582,7 @@ export async function loadWorklist(
   const own = sql`i.id IN ${clientIds({ ...w.scope, filter: undefined })}`;
   const ownLead = sql`(lt.id IS NOT NULL AND ${leadsMatch(w, "lt")})`;
   const tasks = (await tx.execute(sql`
-    SELECT tk.id, tk.title, tk.type, tk.priority, tk.status, tk.due_at AS due, tk.sla_due_at, tk.remind_at,
+    SELECT tk.id, tk.title, tk.type, tk.priority, tk.status, tk.due_at AS due, tk.remind_at,
            COALESCE(i.name, lt.name)                                                  AS client,
            CASE WHEN ${own} THEN i.id END                                             AS client_id,
            CASE WHEN ${own} THEN upper(NULLIF(btrim(i.client_category), '')) END      AS category,
@@ -598,15 +599,19 @@ export async function loadWorklist(
      ORDER BY tk.due_at ASC LIMIT ${PER}
   `)).rows as Row[];
 
-  // Open queries whose SLA falls on or before the action day, plus any older
-  // than the firm's ageing threshold that were never given an SLA.
+  // Complaints whose resolve-by date falls on or before the action day, and any
+  // other request that has reached the firm's ageing threshold by then.
   const queries = (await tx.execute(sql`
-    SELECT sr.id, sr.type, sr.status, sr.created_at, sr.sla_resolution_at, ${client}
-      FROM service_requests sr JOIN investors i ON i.id = sr.investor_id
-     WHERE sr.investor_id IN ${MINE} AND sr.status IN (${OPEN_SR})
-       AND ((sr.sla_resolution_at IS NOT NULL AND sr.sla_resolution_at::date <= ${day}::date)
-         OR (sr.sla_resolution_at IS NULL AND sr.created_at < now() - (${t.queryAgeingDays} || ' days')::interval))
-     ORDER BY COALESCE(sr.sla_resolution_at, sr.created_at) ASC LIMIT ${PER}
+    SELECT * FROM (
+      SELECT sr.id, sr.type, sr.status, (sr.type = 'complaint') AS complaint,
+             (sr.created_at AT TIME ZONE 'Asia/Kolkata')::date::text AS raised_on,
+             COALESCE((CASE WHEN sr.type = 'complaint' THEN sr.sla_resolution_at END AT TIME ZONE 'Asia/Kolkata')::date,
+                      (sr.created_at AT TIME ZONE 'Asia/Kolkata')::date + ${t.queryAgeingDays}::int)::text AS due_on, ${client}
+        FROM service_requests sr JOIN investors i ON i.id = sr.investor_id
+       WHERE sr.investor_id IN ${MINE} AND sr.status IN (${OPEN_SR})
+    ) q
+     WHERE q.due_on::date <= ${day}::date
+     ORDER BY q.due_on ASC LIMIT ${PER}
   `)).rows as Row[];
 
   const sips = (await tx.execute(sql`
@@ -722,26 +727,28 @@ export async function loadWorklist(
   }
   for (const x of tasks) {
     const b = base(x, "task", "task", String(x.id), str(x.due), true);
-    const pastSla = x.sla_due_at != null && Date.parse(String(x.sla_due_at)) < Date.now();
     const urgent = x.priority === "urgent" || x.priority === "high";
     items.push({
       ...b, action: String(x.title ?? "Task"),
       related: { label: "Open task", href: `/dashboard/tasks?task=${x.id}` },
-      priority: pastSla ? "critical" : b.bucket === "overdue" || urgent ? "attention" : "normal",
-      why: [...(pastSla ? ["Past SLA"] : []), ...(urgent ? [`Priority: ${x.priority}`] : []), ...catWhy(b.category)],
+      priority: b.bucket === "overdue" && urgent ? "critical" : b.bucket === "overdue" || urgent ? "attention" : "normal",
+      why: [...(urgent ? [`Priority: ${x.priority}`] : []), ...catWhy(b.category)],
       status: humanStatus(String(x.status)),
       taskId: String(x.id),
     });
   }
   for (const x of queries) {
-    const due = str(x.sla_resolution_at) ?? str(x.created_at);
-    const b = base(x, "query", "query", String(x.id), due, false);
-    const breached = x.sla_resolution_at != null && Date.parse(String(x.sla_resolution_at)) < Date.now();
+    const b = base(x, "query", "query", String(x.id), str(x.due_on), false);
+    const complaint = x.complaint === true;
+    const open = daysBetween(String(x.raised_on), w.today);
     items.push({
-      ...b, action: `Resolve query — ${humanStatus(String(x.type ?? "query"))}`,
+      ...b,
+      // Only a complaint has a date to be late against; the rest say how long they have waited.
+      ...(complaint ? {} : { dueText: `Open ${open} day${open === 1 ? "" : "s"}` }),
+      action: `Resolve query — ${humanStatus(String(x.type ?? "query"))}`,
       related: { label: "Open service request", href: `/dashboard/service-requests/${x.id}` },
-      priority: breached ? "critical" : "normal",
-      why: breached ? ["SLA breached", ...catWhy(b.category)] : [x.sla_resolution_at ? "SLA due" : `Open ${t.queryAgeingDays}+ days, no SLA`, ...catWhy(b.category)],
+      priority: complaint && b.bucket === "overdue" ? "critical" : "normal",
+      why: [complaint ? "Resolve-by date" : "Still open", ...catWhy(b.category)],
       status: humanStatus(String(x.status)),
     });
   }
@@ -752,7 +759,7 @@ export async function loadWorklist(
       ...b, action: "Follow up SIP rejection",
       related: { label: "SIP rejections", href: `/dashboard/sip-rejections?q=${encodeURIComponent(String(x.client ?? ""))}` },
       priority: b.bucket === "overdue" ? "critical" : "attention",
-      why: [`${inr(num(x.amount))} SIP bounced ${fmtShort(String(x.order_date))}`, ...(b.bucket === "overdue" ? ["Past SLA"] : []), ...catWhy(b.category)],
+      why: [`${inr(num(x.amount))} SIP bounced ${fmtShort(String(x.order_date))}`, ...(b.bucket === "overdue" ? [`Pending over ${t.sipRejectionSlaDays} day${t.sipRejectionSlaDays === 1 ? "" : "s"}`] : []), ...catWhy(b.category)],
       status: humanStatus(String(x.recovery)),
     });
   }

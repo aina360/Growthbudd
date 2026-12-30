@@ -43,7 +43,7 @@ async function attentionRows(tx: Tx, ctx: WidgetCtx): Promise<Row[]> {
     () => getClientsMissingData(tx, s),
   );
   const rows: Row[] = [
-    { key: "sr", count: sr.pastSla, label: plural(sr.pastSla, "service request past SLA", "service requests past SLA"), href: serviceRequestsHref(ctx, { breached: "1" }), severity: 1, alarm: true },
+    { key: "sr", count: sr.overdue, label: plural(sr.overdue, "complaint overdue", "complaints overdue"), href: serviceRequestsHref(ctx, { breached: "1" }), severity: 1, alarm: true },
     { key: "complaints", count: complaints, label: plural(complaints, "complaint open", "complaints open"), href: `/dashboard/complaints${qs({ status: "open,in_progress,escalated", rm: ctx.scope.rmIds, branch: ctx.scope.branchIds })}`, severity: 1, alarm: false },
     { key: "tasks", count: tasks, label: plural(tasks, "task overdue", "tasks overdue"), href: tasksHref(ctx, { tab: "overdue" }), severity: 2, alarm: true },
     { key: "claims", count: claims, label: plural(claims, "insurance claim open over 30 days", "insurance claims open over 30 days"), href: `/dashboard/insurance-claims${qs({ open_over: "30", rm: ctx.scope.rmIds, branch: ctx.scope.branchIds })}`, severity: 3, alarm: true },

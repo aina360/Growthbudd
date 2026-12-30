@@ -3,7 +3,7 @@
  * (§46–47), the command strip (§1), the attention centre (§2), and the two
  * quick actions (§41). The page has no search box of its own — the global
  * Ctrl+K search covers clients, folios, tasks and tickets — and the
- * escalation rules (§45) sit in the (i) beside the "SLA & escalations" tab.
+ * escalation rules (§45) sit in the (i) beside the "Overdue & escalations" tab.
  *
  * Colour follows the brief's rule and nothing else: red only for a breach, a
  * rejection or an unresolved critical exception; amber for approaching or
@@ -33,13 +33,13 @@ export function StandupPanel({
 }) {
   const morning: DayItem[] = [
     { label: "Yesterday's carry forward", value: counts.carryForward, href: hrefs.carry, hint: "open at the start of today" },
-    { label: "SLA breached", value: counts.breached, href: hrefs.breached, tone: counts.breached ? "bad" : "neutral" },
+    { label: "Overdue", value: counts.breached, href: hrefs.breached, tone: counts.breached ? "bad" : "neutral" },
     { label: "Due today", value: counts.dueToday, href: hrefs.dueToday, tone: counts.dueToday ? "warn" : "neutral" },
     { label: "High-value pending", value: counts.highValue, href: hrefs.highValueList, tone: counts.highValue ? "warn" : "neutral" },
     { label: "SIP rejections open", value: counts.sipOpen, href: hrefs.sipOpen, tone: counts.sipOpen ? "warn" : "neutral" },
     { label: "Documents pending", value: counts.documents, href: hrefs.docs },
     { label: "Unassigned", value: counts.unassigned, href: hrefs.unassigned, tone: counts.unassigned ? "warn" : "neutral" },
-    { label: "Service requests overdue", value: counts.queriesOverdue, href: hrefs.queriesOverdue, tone: counts.queriesOverdue ? "bad" : "neutral" },
+    { label: "Complaints overdue", value: counts.queriesOverdue, href: hrefs.queriesOverdue, tone: counts.queriesOverdue ? "bad" : "neutral" },
     { label: "New requests today", value: counts.receivedToday, href: hrefs.receivedToday },
     { label: "Completed today", value: counts.completedToday, href: hrefs.completedToday, tone: counts.completedToday ? "good" : "neutral" },
   ];
@@ -137,8 +137,8 @@ export function CommandStripPanel({ s, periodLabel, hrefs }: { s: CommandStrip; 
             </div>
           </>} />
         <Tile label="Pending" value={formatCount(s.pending.count)} href={hrefs.queue} sub={valueLine(s.pending)} />
-        <Tile label="Overdue · SLA breached" value={formatCount(s.breached.count)} href={hrefs.breached}
-          tone={s.breached.count ? "bad" : "neutral"} sub={valueLine(s.breached) ?? <div>Nothing past SLA</div>} />
+        <Tile label="Overdue" value={formatCount(s.breached.count)} href={hrefs.breached}
+          tone={s.breached.count ? "bad" : "neutral"} sub={valueLine(s.breached) ?? <div>Nothing overdue</div>} />
         <Tile label="Rejected / failed" value={formatCount(s.rejected.count)} href={hrefs.rejected} tone={s.rejected.count ? "bad" : "neutral"}
           sub={<>{s.rejected.count > 0 && <div>{formatMoney(s.rejected.value)}</div>}<div>on the RTA / exchange feed</div></>} />
         <Tile label="Awaiting client / RM" value={formatCount(s.awaitingClient + s.awaitingRm)} href={hrefs.pendingWith}
@@ -201,8 +201,8 @@ export function AttentionPanel({ cards }: { cards: AttentionCard[] }) {
 /* ───────────────────────────── §41 ───────────────────────────── */
 
 /**
- * The page's two actions. The rest of the old row (pending queue, SLA
- * breaches, SIP rejections, documents, service requests, financial tasks,
+ * The page's two actions. The rest of the old row (pending queue, overdue
+ * requests, SIP rejections, documents, service requests, financial tasks,
  * unassigned) is what the tabs below already show.
  */
 export function OpsQuickActions({ canCreate, assignHref }: { canCreate: boolean; assignHref: string }) {

@@ -29,11 +29,13 @@ import { stepToMeSql } from "@/lib/tasks/own-step-server";
 import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
 import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
+import { taskTagConds, taskTagsInUseSql } from "@/lib/tasks/tags-filter";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { TeamTaskStrip } from "./TeamTaskStrip";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -88,7 +90,7 @@ export default async function TasksPage({
   const branchFilter = (sp.branch ?? "").split(",").filter(Boolean);
   const tagsFilter = (sp.tags ?? "").split(",").filter(Boolean);
   const flagFilter = (sp.flag ?? "").split(",").filter(Boolean);
-  // Due filter — CSV multi-select: today | overdue | sla_risk
+  // Due filter — CSV multi-select: today | overdue
   const dueFilter = (sp.due ?? "").split(",").filter(Boolean);
   const approval = sp.approval ?? ""; // '' | 'pending' | 'mine' (awaiting sign-off)
   // The dashboard's Task summary drill-down (lib/metrics/work-summary.ts):
@@ -232,30 +234,22 @@ export default async function TasksPage({
     if (branchFilter.length) {
       conds.push(staffWhere({ tenantId: session.tenantId, branchIds: branchFilter }, sql`${tasks.assigneeId}`));
     }
-    if (tagsFilter.length) conds.push(sql`tasks.tags ?| ARRAY[${sql.join(tagsFilter.map((t) => sql`${t}`), sql`, `)}]::text[]`);
-    if (flagFilter.includes("requires_approval")) conds.push(eq(tasks.requiresApproval, true));
-    // "Need information" (lib/tasks/info-request): waiting on me / waiting on anyone.
-    if (flagFilter.includes("awaiting_my_reply")) conds.push(sql`${tasks.meta}->'infoRequest'->>'askedToId' = ${session.userId}`);
-    if (flagFilter.includes("escalated_to_me")) conds.push(escalatedToSql("tasks", session.userId));
-    if (flagFilter.includes("awaiting_info")) conds.push(sql`${tasks.meta} ? 'infoRequest'`);
-    if (flagFilter.includes("recurring")) conds.push(sql`tasks.recurrence is not null`);
-    if (flagFilter.includes("has_attachments"))
-      conds.push(sql`EXISTS (SELECT 1 FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL)`);
+    conds.push(...taskTagConds(tagsFilter));
+    conds.push(...taskFlagConds(flagFilter, session.userId));
     // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
     // number of catalog-field conditions, AND/OR'd together.
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "task", tasks.id));
-    // Entry, due and SLA ranges take a day or a day and time, India time (lib/filters/date-range).
-    for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"], ["sla", "tasks.sla_due_at"]] as const) {
+    // Entry and due ranges take a day or a day and time, India time (lib/filters/date-range).
+    for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
       const range = timeRangeCond(sp, key, col);
       if (range) conds.push(range);
     }
 
-    // Due filter — multi-select, OR'd together (today / overdue / SLA at risk).
+    // Due filter — multi-select, OR'd together (today / overdue).
     if (dueFilter.length) {
       const dueConds: any[] = [];
       if (dueFilter.includes("today")) dueConds.push(sql`due_at::date = current_date`);
       if (dueFilter.includes("overdue")) dueConds.push(sql`due_at < ${TASK_TODAY_START}`);
-      if (dueFilter.includes("sla_risk")) dueConds.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
       if (dueConds.length) listConds.push(dueConds.length === 1 ? dueConds[0] : or(...dueConds)!);
     }
     // On the India date, as the dashboard counts "created in the period"
@@ -361,14 +355,7 @@ export default async function TasksPage({
       ORDER BY name ASC
     `);
     // Distinct tags in use — powers the Tags filter dropdown.
-    const tagRows = await tx.execute(sql`
-      SELECT DISTINCT jsonb_array_elements_text(tags) AS tag
-      FROM tasks
-      WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL
-        AND tags IS NOT NULL AND jsonb_typeof(tags) = 'array'
-      ORDER BY tag ASC
-      LIMIT 100
-    `);
+    const tagRows = await tx.execute(taskTagsInUseSql(session.tenantId));
     // The tab being shown reads the same as its list (a Status / Due filter
     // added on top of it narrows both).
     const tabCounts: Record<Tab, number> = {
@@ -494,7 +481,6 @@ export default async function TasksPage({
             options: [
               { value: "today", label: "Due today" },
               { value: "overdue", label: "Overdue" },
-              { value: "sla_risk", label: "SLA at risk" },
             ],
           },
           {
@@ -537,7 +523,6 @@ export default async function TasksPage({
           { type: "date_range" as const, key: "created", label: "Created date" },
           { type: "date_range" as const, key: "entry", label: "Entry date & time", withTime: true },
           { type: "date_range" as const, key: "due", label: "Due date & time", withTime: true },
-          { type: "date_range" as const, key: "sla", label: "SLA due date & time", withTime: true },
         ]}
         rightSlot={
           <div className="flex items-center gap-2">

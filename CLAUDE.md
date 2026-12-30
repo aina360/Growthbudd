@@ -1419,7 +1419,7 @@ One rule, in India time: `lib/tasks/due.ts` (pure) and its SQL twins `lib/tasks/
 
 - **Overdue only once the due DATE has ended in India** — `due_at < ${TASK_TODAY_START}` (SQL) / `isPastDue()`. A task is
   "due today" all day, whatever time `due_at` holds (a date with no time is stored at midnight UTC, which is why it used to
-  turn overdue at 5:30 am). Never write `due_at < now()` for a task again. SLA clocks (`sla_due_at`) are their own and unchanged.
+  turn overdue at 5:30 am). Never write `due_at < now()` for a task again.
 - **Reminders from a date with no time count from 10:00 am** (`WORKING_HOUR`, `reminderInstant()`): on the due date 10:00,
   1 day before 10:00 the day before, 1 h / 3 h before 9:00 / 7:00. A due with its own time counts from that time. Migration
   0295 moved the reminders still waiting.
@@ -1432,21 +1432,51 @@ One rule, in India time: `lib/tasks/due.ts` (pure) and its SQL twins `lib/tasks/
   `lib/tasks/due-label.ts` — dashboards (Top actions, Upcoming 7 days) and alerts show the task's reminder instead,
   or the date alone.
 
+## SLA is removed — do not restore it (2026-12-29)
+
+The firm's rule, for every firm: no SLA anywhere in the CRM, the website, the
+training lessons or the mobile app. No SLA date, badge, clock, filter, sort,
+column, card, percentage or setting, and never the word in anything a person
+reads. What replaced it:
+
+- **A task has one deadline, its Due date.** `tasks.sla_due_at` is no longer
+  read or written (column kept; its history lines are hidden). In the filter
+  and rule catalogs the old field key is `retired`: it still resolves, to the
+  due date, for saved filters and rules, and is never offered. A new list of
+  catalog fields must skip `retired`.
+- **A service request shows how many days it has been open.** Only a COMPLAINT
+  has a date to meet, 21 days (SEBI), shown as **"Resolve by"**; overdue =
+  `srOverdueSql` (`lib/metrics/service.ts`): a complaint, still open, past
+  that date. `sla_response_at` / `sla_resolution_at` are still written on
+  every ticket because the nightly escalation reads them — never show them on
+  anything but a complaint.
+- **SIP bounces, claims, policies, leads and opportunities** show days waiting
+  ("Pending over 2 days", "Open 90+ days"). A blueprint stage's
+  `sla_days` is **"Remind after (days)"**: it drives the stuck-lead alert and
+  is not shown as a limit.
+- **The alerts stayed**, in plain words. So did TAT (time taken).
+- Internal names (`slaDays`, `claimSlaDays`, `sip.rejection.sla_breached`,
+  the `breached=1` link) are saved in settings, links and events, so they
+  keep their spelling; people only ever see the label. Old links and saved
+  views (`due=sla_risk`, `sort=sla`, `tab=sla`) still open.
+- Migration 0431 changed the word in saved text (automations firms had
+  installed, a dashboard description, a help guide).
+
 ## Date AND time on tasks and service requests (2026-12-18)
 
-Entry, Due and SLA on a task, and **Request received** on a service request, are date-time fields (`DateTimeField`, India time,
+Entry and Due on a task, and **Request received** on a service request, are date-time fields (`DateTimeField`, India time,
 15-minute steps). Helpers: `lib/dates/ist-input.ts` (`toIstInput` / `fromIstInput` / `dueToInput` / `formatIstDateTime`).
 
 - **`tasks.entry_at`** (migration 0376, timestamptz) is the entry moment; `entry_date` stays as its India DAY (a trigger keeps the
   two in step, so the daily report, client master and imports that read the day are untouched). The history trigger tracks
   `entry_at`. A task made before 0376 reads its entry as 10:00 that day, or its creation time when entered the day it was created.
 - **`service_requests.received_at`** (0376) defaults to now and was filled from `created_at`. Reads use
-  `COALESCE(received_at, created_at)`. The ticket's SLA clocks still run from creation — not moved to the received time.
+  `COALESCE(received_at, created_at)`. The ticket's internal clocks still run from creation — not moved to the received time.
 - **A due date with no time** (legacy, midnight UTC) shows as 10:00 and is rewritten only when the person changes it: forms send
-  `dueAt` / `slaDueAt` / `entryAt` only when edited. **Overdue is still decided by the DATE** (`lib/tasks/due.ts`): a due time
+  `dueAt` / `entryAt` only when edited. **Overdue is still decided by the DATE** (`lib/tasks/due.ts`): a due time
   does not make a task overdue earlier in the day.
 - **Filters**: `timeRangeCond(sp, key, column)` (`lib/filters/date-range.ts`) takes `yyyy-mm-dd` or `yyyy-mm-ddTHH:mm` per end,
-  India time; `CompactFilter` `date_range` has `withTime`. Used for Tasks (entry / due / SLA), Service Requests (received), and
+  India time; `CompactFilter` `date_range` has `withTime`. Used for Tasks (entry / due), Service Requests (received), and
   their exports. The Advanced filter's date-time fields use `DateTimeField` and the compiler binds a typed minute as `+05:30`.
 
 ## Tasks — entry date and closed date
@@ -1561,7 +1591,7 @@ entry carrying the time and their name; someone else's is its own entry
   `comment_added` / `comment_edited` / `comment_deleted` rows (the text in `changes.comment`),
   credited to the author, or to `app.user_id` for an edit or delete — the comment routes call
   `actAs`. The "Need information" question and answer are comments, so they appear. A comment
-  deleted before 0286 is not added (nobody can say who removed it). Due and SLA dates are shown
+  deleted before 0286 is not added (nobody can say who removed it). Due dates are shown
   as the day they were picked (`formatDue`), not as "5:30 am".
 - **Attachments too** (migration 0287): a trigger on `task_attachments` writes `attachment_added` /
   `attachment_removed` rows (`changes.attachment` = { from, to }, one side `{ name, size, type }`),
@@ -1638,9 +1668,9 @@ and `…/import/sample`.
 - **An import is a RECORD, not a new event.** Nothing a client would see or an automation would react to is
   produced: no `events_outbox` row, no client acknowledgement (service requests), no confirmation / reminder
   workflow and no journey advance (meetings), no per-task alert (tasks: ONE notification per assignee with a
-  count). Kept from the normal create paths: the service-request ticket series and SLA clocks (from the Created
+  count). Kept from the normal create paths: the service-request ticket series and internal clocks (from the Created
   Date), the meeting double-booking guard for meetings still to happen (against the firm's live meetings AND the
-  file's earlier rows) and the RM's reminder task for a meeting more than a day away, and a task's default SLA.
+  file's earlier rows) and the RM's reminder task for a meeting more than a day away.
   `app.user_id` is the importer, so a task's Timeline credits them.
 - **Who a row means is looked up, never guessed.** `lookups.ts`: team members by email or exact full name,
   clients by PAN (a PAN that matches nobody is an error, never a fall-back to the name) or exact unique name,
@@ -2281,7 +2311,7 @@ form for your website" (`/dashboard/complaints/website-form`). Code:
 
 - **A ticket starts in ONE place**: `openServiceRequest`
   (`lib/service-requests/open.ts`), shared with the CRM's own form — ticket
-  number, SLA clocks (21 days for a complaint), the `complaint.created` event
+  number, internal clocks (21 days for a complaint), the `complaint.created` event
   and the client acknowledgement. A website complaint is type complaint,
   channel form, source `website`.
 - **It goes to the compliance officer, else the owner** — never the client's
@@ -4165,7 +4195,7 @@ action today, the team, then the analysis and the reviews.
 | **Owner Dashboard** | owner, compliance, marketing | widgets: KPI row (AUM, SIP book, net business, net SIP added, new clients vs target, clients, insurance premium) · needs attention · client activity · lead pipeline · team · branches · business trend · money movement · SIP health · AUM mix · client mix · top clients · brokerage · premium book · compliance gaps · expiries · automation | `?scope=firm`, Practice Overview, Reports › Practice health |
 | **Branch Head Dashboard** | branch head | `BranchCommandCentre` (19 sections) | `?scope=branch`, Reports › Branch review |
 | **Relationship Manager Dashboard** | RM, team member | `MyBusinessDashboard` (40 sections) | `?scope=mine`, Reports › My desk |
-| **Operations Dashboard** | ops, back office, service team | `OperationsControlTower` (50 sections; tabs Queue · SLA & escalations · Team load · Rejections · Compliance) | `?scope=ops`, `/dashboard/operations` |
+| **Operations Dashboard** | ops, back office, service team | `OperationsControlTower` (50 sections; tabs Queue · Overdue & escalations · Team load · Rejections · Compliance) | `?scope=ops`, `/dashboard/operations` |
 | **Insurance Team Dashboard** | insurance team | `InsuranceCommandCentre` (58 sections) | `?scope=insurance`, Insurance › Overview |
 | **Claims Dashboard** | — (insurance team opens it from the dropdown) | `ClaimsControlCentre` (60 sections) | `?scope=claims`, Insurance › Claims desk |
 
@@ -4450,7 +4480,7 @@ pending work, exceptions and ageing first, analytics last. Loaders in
   Dashboard dropdown. It is NOT in the sidebar (the WORK → Operations item was
   removed 2026-10-01 at the user's request); `/dashboard/operations` still
   redirects to it for old links.
-  Five tabs (`?tab=queue|sla|team|rejections|compliance`), only the active one
+  Five tabs (`?tab=queue|overdue|team|rejections|compliance`), only the active one
   loads. Compliance is the library's compliance gaps, complaints and expiries
   cards (`EmbeddedWidgets`), through the tower's scope.
 - **A request is a task.** The CRM has no transaction-request entity, so
@@ -4459,7 +4489,7 @@ pending work, exceptions and ageing first, analytics last. Loaders in
   type, or an assignee with an ops role. `kind` comes from the task type, then
   the back-office particular, then the operations template title, else Other.
   Value is only `meta.boValue`. `pending_with` comes from the assignee's role,
-  and SLA from `sla_due_at`. Query as `WITH ops AS (${opsBase(w)}) … WHERE
+  and overdue from the due date. Query as `WITH ops AS (${opsBase(w)}) … WHERE
   ${opsFilter(w)}`. Registers (queries, SIP rejections, the transaction
   feed) scope with `clientScope(w, alias)` / `selfOnly(w)`.
 - **Access is `opsAccess(session)`** (`ops/access.ts`). Scope is firm
@@ -4473,13 +4503,13 @@ pending work, exceptions and ageing first, analytics last. Loaders in
   status (there is no documents table), and no rework or internal-error
   field. "Rejected" is the RTA/exchange feed's verdict
   (`transactions.status`), not a task state.
-- **Thresholds** `opsSlaWarnHours`, `opsEscalateHours`, `opsHighValue`,
+- **Thresholds** `opsEscalateHours`, `opsHighValue`,
   `opsNoUpdateDays` and `opsPlatformPendingDays` live in `dashboard_settings`.
   `loadQueue` derives escalation levels 0–3 from them.
 - **URL state.** The shared dashboard filter bar: `period` (+`from`/`to`;
   `parseOpsPeriod` maps it onto the loaders' old keys), `rm` (csv; `me` = work
   assigned to the viewer), `st` (`open` = every unfinished state), and under
-  "+ Filter" `branch exec kind prio sla pw cat`. View toggles `vh nu hv review
+  "+ Filter" `branch exec kind prio due pw cat`. View toggles `vh nu hv review
   eod` and `tab` are kept when a filter is applied. "Save filter" stores under
   this dashboard's prefs.
 
@@ -4554,15 +4584,15 @@ Claims Dashboard.
 `ClaimsControlCentre.tsx`, built from the 60-section claims brief: the claims
 team's live queue — the headline figures; attention, the escalation centre,
 the worklist, high-value and stale claims, documents and queries; the owners
-and branches carrying them; then lifecycle, ageing, SLA/TAT, settlement,
+and branches carrying them; then lifecycle, ageing, TAT, settlement,
 rejections, lines, insurers, trends and reviews. Logic is in `src/lib/dashboard/claims/`, components in
 `src/components/dashboards/claims/`.
 
 **The firm took most of it off on 2026-10-01 — do not restore them from the
 brief:** the attention cards and escalation levels, the escalation centre,
 pending with, client service, insurer / TPA queries, owner workload and
-workload distribution, branch-wise and RM-wise claims, the lifecycle, TAT and
-SLA, TAT by claim type and by insurer, cashless and reimbursement, claimed vs
+workload distribution, branch-wise and RM-wise claims, the lifecycle, TAT,
+TAT by claim type and by insurer, cashless and reimbursement, claimed vs
 settled, settlement monitoring, grievance and legal, claim type and mode
 analysis, data quality, the trend, the daily flow and today's closure, the
 weekly / monthly review and the FY scorecard. What stays: the KPI strip and
@@ -4576,7 +4606,7 @@ vocabulary).
   claim the page can say anything about — open now, or intimated / closed
   since the earliest date any section looks back to — with its status
   history, next action and last client contact attached, and derives each
-  claim's state for today (SLA, level, pending with, documents, flags).
+  claim's state for today (days open, pending with, documents, flags).
   `analysis.ts` and `review.ts` compute every section from that array with no
   further queries; the drawer (`detail.ts`) loads one claim through the same
   set, so it can never disagree with the page.
@@ -4604,8 +4634,8 @@ vocabulary).
   default) opens it; claims are firm-wide there, as on the claims register,
   except for a branch-locked head. The drawer and search routes
   (`/api/claims-control/…`) apply the same scope.
-- **Thresholds** are firm settings: `claimSlaDays` (SLA),
-  `claimSlaWarnDays`, `claimEscalateDays`, `claimDocsDays`, `claimQueryDays`,
+- **Thresholds** are firm settings: `claimSlaDays` (a claim open too
+  long, on the Insurance dashboard), `claimDocsDays`, `claimQueryDays`,
   `claimAssessDays`, `claimNoUpdateDays`, `claimClientUpdateDays`, and
   `insHighClaim` for high value. `hv`, `nu` and `cu` presets change one view only.
 - **`.table-scroll` caps a table at 30rem and hides its vertical scrollbar.**

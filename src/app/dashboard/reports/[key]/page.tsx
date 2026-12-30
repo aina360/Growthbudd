@@ -215,12 +215,12 @@ const REPORTS: Record<
       { key: "ticket_no", label: "Ticket", link: "ticket" },
       { key: "type", label: "Type" },
       { key: "status", label: "Status" },
-      { key: "sla_resolution_at", label: "SLA", format: "date" },
+      { key: "days_open", label: "Days open", format: "number" },
     ],
     runSql: (sql, s) => sql`
-      SELECT id AS __ticket, ticket_no, type, status, sla_resolution_at
+      SELECT id AS __ticket, ticket_no, type, status, EXTRACT(DAY FROM now() - created_at)::int AS days_open
       FROM service_requests WHERE status IN ('open', 'in_progress') AND ${s.srTable}
-      ORDER BY sla_resolution_at ASC NULLS LAST LIMIT ${s.limit}
+      ORDER BY created_at ASC LIMIT ${s.limit}
     `,
   },
   lead_conversion: {
@@ -680,7 +680,7 @@ const REPORTS: Record<
   // -------------------- Module 14: Complaint Register reports --------------------
   open_complaints: {
     title: "Open complaints",
-    desc: "Complaints currently open, in-progress, or escalated — with age in days and SLA status.",
+    desc: "Complaints currently open, in-progress, or escalated — with age in days and the 21-day date.",
     columns: [
       { key: "ticket_no", label: "Complaint ID", link: "ticket" },
       { key: "investor_name", label: "Client", link: "client" },
@@ -689,9 +689,9 @@ const REPORTS: Record<
       { key: "priority", label: "Priority" },
       { key: "assignee_name", label: "Assigned to" },
       { key: "days_open", label: "Days open", format: "number" },
-      { key: "sla_resolution_at", label: "Due", format: "date" },
+      { key: "sla_resolution_at", label: "Resolve by", format: "date" },
       { key: "status", label: "Status" },
-      { key: "breached", label: "Breached?" },
+      { key: "breached", label: "Overdue?" },
     ],
     runSql: (sql, s) => sql`
       SELECT sr.id AS __ticket, i.id AS __client, sr.ticket_no,
@@ -725,7 +725,7 @@ const REPORTS: Record<
       { key: "assignee_name", label: "Assigned to" },
       { key: "resolved_at", label: "Closed on", format: "date" },
       { key: "tat_days", label: "TAT (days)", format: "number" },
-      { key: "within_sla", label: "Within SLA?" },
+      { key: "within_21_days", label: "Within 21 days?" },
       { key: "resolution_notes", label: "Resolution notes" },
     ],
     runSql: (sql, s) => sql`
@@ -740,7 +740,7 @@ const REPORTS: Record<
           WHEN sr.sla_resolution_at IS NULL THEN '—'
           WHEN sr.resolved_at <= sr.sla_resolution_at THEN 'yes'
           ELSE 'no'
-        END AS within_sla,
+        END AS within_21_days,
         sr.resolution_notes
       FROM service_requests sr
       LEFT JOIN investors i ON i.id = sr.investor_id
@@ -755,16 +755,16 @@ const REPORTS: Record<
   complaint_tat: {
     chart: { x: "month", series: ["total_resolved", "breached"], type: "bar", chronological: true },
     title: "Complaint TAT report",
-    desc: "Monthly resolution metrics — average TAT, SEBI 21-day compliance %, breach count.",
+    desc: "Monthly resolution metrics — average TAT, how many were resolved within SEBI's 21 days.",
     period: "last_12m",
     columns: [
       { key: "month", label: "Month" },
       { key: "total_resolved", label: "Resolved", format: "number" },
       { key: "avg_tat_days", label: "Avg TAT (d)", format: "number" },
       { key: "max_tat_days", label: "Max TAT (d)", format: "number" },
-      { key: "within_sla", label: "Within SLA", format: "number" },
-      { key: "breached", label: "Breached", format: "number" },
-      { key: "sla_compliance_pct", label: "SLA %", format: "number" },
+      { key: "within_21_days", label: "Within 21 days", format: "number" },
+      { key: "breached", label: "After 21 days", format: "number" },
+      { key: "within_21_pct", label: "Within 21 days %", format: "number" },
     ],
     runSql: (sql, s) => sql`
       SELECT to_char(date_trunc('month', resolved_at), 'Mon YYYY') AS month,
@@ -773,7 +773,7 @@ const REPORTS: Record<
         MAX(EXTRACT(DAY FROM resolved_at - created_at))::int AS max_tat_days,
         COUNT(*) FILTER (
           WHERE sla_resolution_at IS NOT NULL AND resolved_at <= sla_resolution_at
-        )::int AS within_sla,
+        )::int AS within_21_days,
         COUNT(*) FILTER (
           WHERE sla_resolution_at IS NOT NULL AND resolved_at > sla_resolution_at
         )::int AS breached,
@@ -782,7 +782,7 @@ const REPORTS: Record<
             WHERE sla_resolution_at IS NOT NULL AND resolved_at <= sla_resolution_at
           )
           / NULLIF(COUNT(*) FILTER (WHERE sla_resolution_at IS NOT NULL), 0),
-        1) AS sla_compliance_pct
+        1) AS within_21_pct
       FROM service_requests
       WHERE type = 'complaint' AND ${s.srTable}
         AND status IN ('resolved','closed')
@@ -942,7 +942,7 @@ const REPORTS: Record<
       { key: "resolved_count", label: "Resolved", format: "number" },
       { key: "escalated_count", label: "Escalated", format: "number" },
       { key: "avg_tat_days", label: "Avg TAT (d)", format: "number" },
-      { key: "breach_pct", label: "Breach %", format: "number" },
+      { key: "breach_pct", label: "Over 21 days %", format: "number" },
     ],
     runSql: (sql, s) => sql`
       SELECT COALESCE(sebi_category, 'Other') AS category,
@@ -978,7 +978,7 @@ const REPORTS: Record<
     manager: true,
     title: "Employee-wise tasks",
     desc:
-      "For every team member: open tasks, overdue, due today, due this week, completed in the period, and SLA-breach count.",
+      "For every team member: open tasks, overdue, due today, due this week and completed in the period.",
     period: "last_30",
     columns: [
       { key: "name", label: "Employee" },
@@ -988,7 +988,6 @@ const REPORTS: Record<
       { key: "due_today", label: "Due today", format: "number" },
       { key: "due_this_week", label: "Due 7d", format: "number" },
       { key: "completed_30d", label: "Completed", format: "number" },
-      { key: "sla_breached", label: "SLA breach", format: "number" },
     ],
     runSql: (sql, s) => sql`
       SELECT
@@ -1005,11 +1004,7 @@ const REPORTS: Record<
         )::int AS due_this_week,
         COUNT(t.id) FILTER (
           WHERE t.status = 'completed' AND ${s.inPeriod("t.completed_at")}
-        )::int AS completed_30d,
-        COUNT(t.id) FILTER (
-          WHERE t.status IN ('open','in_progress')
-            AND t.sla_due_at IS NOT NULL AND t.sla_due_at < now()
-        )::int AS sla_breached
+        )::int AS completed_30d
       FROM users u
       LEFT JOIN tasks t ON t.assignee_id = u.id
       WHERE u.status IN ('active','invited') AND ${s.staff("u.id")}
@@ -1104,7 +1099,6 @@ const REPORTS: Record<
       { key: "exited", label: "Advanced", format: "number" },
       { key: "still_here", label: "Stuck", format: "number" },
       { key: "drop_off_pct", label: "Drop-off %", format: "number" },
-      { key: "breach_pct", label: "SLA breach %", format: "number" },
       { key: "avg_hours_in_stage", label: "Avg hrs in stage", format: "number" },
     ],
     runSql: (sql, s) => sql`
@@ -1119,10 +1113,6 @@ const REPORTS: Record<
             WHERE lsh.exited_at IS NULL AND lbi.status <> 'in_progress'
           ) / NULLIF(COUNT(lsh.id), 0),
         1) AS drop_off_pct,
-        ROUND(
-          100.0 * COUNT(lsh.id) FILTER (WHERE lsh.breached_sla)
-          / NULLIF(COUNT(lsh.id), 0),
-        1) AS breach_pct,
         ROUND(AVG(lsh.duration_seconds) / 3600.0, 1) AS avg_hours_in_stage
       FROM blueprint_stages bs
       LEFT JOIN lead_stage_history lsh ON lsh.stage_key = bs.stage_key AND ${s.inPeriod("lsh.entered_at")}
@@ -1136,16 +1126,15 @@ const REPORTS: Record<
   },
 
   blueprint_delayed_leads: {
-    title: "SLA-overdue leads",
-    desc: "Lead-blueprint instances that have breached the current stage's SLA. Owner + RM should action these today.",
+    title: "Leads stuck in a stage",
+    desc: "Leads that have stayed in one stage longer than that stage's reminder days, longest first.",
     columns: [
       { key: "name", label: "Lead", link: "lead" },
       { key: "stage_name", label: "Stage" },
       { key: "owner_role", label: "Owner role" },
       { key: "rm_name", label: "RM" },
       { key: "days_in_stage", label: "Days in stage", format: "number" },
-      { key: "sla_days", label: "SLA (days)", format: "number" },
-      { key: "overdue_days", label: "Overdue (days)", format: "number" },
+      { key: "remind_after", label: "Reminder after (days)", format: "number" },
     ],
     runSql: (sql, s) => sql`
       SELECT
@@ -1155,8 +1144,7 @@ const REPORTS: Record<
         bs.owner_role,
         u.name AS rm_name,
         ROUND(EXTRACT(EPOCH FROM (now() - lbi.stage_entered_at)) / 86400.0, 1) AS days_in_stage,
-        bs.sla_days,
-        ROUND(EXTRACT(EPOCH FROM (now() - lbi.stage_entered_at)) / 86400.0 - bs.sla_days, 1) AS overdue_days
+        bs.sla_days AS remind_after
       FROM lead_blueprint_instances lbi
       JOIN leads l ON l.id = lbi.lead_id
       JOIN blueprint_stages bs ON bs.blueprint_id = lbi.blueprint_id AND bs.stage_key = lbi.current_stage_key
@@ -1164,7 +1152,7 @@ const REPORTS: Record<
       WHERE lbi.status = 'in_progress' AND ${s.lead("l.id")}
         AND bs.sla_days IS NOT NULL
         AND lbi.stage_entered_at + (bs.sla_days || ' days')::interval < now()
-      ORDER BY overdue_days DESC
+      ORDER BY lbi.stage_entered_at + (bs.sla_days || ' days')::interval ASC
       LIMIT ${s.limit}
     `,
   },
@@ -1260,7 +1248,7 @@ const REPORTS: Record<
       { key: "open_tasks", label: "Open tasks", format: "number" },
       { key: "overdue_tasks", label: "Overdue", format: "number" },
       { key: "open_srs", label: "Open SRs", format: "number" },
-      { key: "breached_srs", label: "SR breached", format: "number" },
+      { key: "breached_srs", label: "Complaints overdue", format: "number" },
       { key: "pending_proposals", label: "Proposals out", format: "number" },
       { key: "sip_rejections_pending", label: "SIP recovery pending", format: "number" },
     ],
@@ -1281,7 +1269,7 @@ const REPORTS: Record<
         ) AS open_srs,
         (
           SELECT COUNT(*)::int FROM service_requests s
-          WHERE s.assigned_to_user_id = u.id
+          WHERE s.assigned_to_user_id = u.id AND s.type = 'complaint'
             AND s.status NOT IN ('resolved','closed')
             AND s.sla_resolution_at < now()
         ) AS breached_srs,

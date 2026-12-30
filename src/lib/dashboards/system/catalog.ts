@@ -222,7 +222,7 @@ export const SYSTEM_WIDGETS: SystemWidgetMeta[] = [
   },
   {
     key: "service_requests", title: "Service requests", category: "Work", defaultSize: "M", sizes: ["M", "L"],
-    description: "Open, escalated and waiting on the client, past SLA, raised and closed in the period, and the not-yet-closed requests by type.",
+    description: "Open, escalated and waiting on the client, overdue complaints, raised and closed in the period, and the not-yet-closed requests by type.",
     supports: ["period", "rm", "branch"],
   },
   {

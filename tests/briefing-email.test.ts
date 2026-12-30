@@ -12,8 +12,8 @@ const groups: ActionGroup[] = [
       { id: "2", title: "Call <Ravi> & family", detail: "high · due 06 Jun 26", href: "/dashboard/tasks/2" },
     ],
   }),
-  group({ key: "sla", label: "SLA breached — service requests", tone: "rose", count: 1, href: "/dashboard/service-requests",
-    items: [{ id: "3", title: "ZKZYc", detail: "#SR-2026-00001 · SLA passed", href: "/dashboard/service-requests/3" }] }),
+  group({ key: "sla_breach", label: "Pending too long — service requests", tone: "rose", count: 1, href: "/dashboard/service-requests",
+    items: [{ id: "3", title: "ZKZYc", detail: "#SR-2026-00001 · open 12 days", href: "/dashboard/service-requests/3" }] }),
 ];
 
 describe("morning briefing email", () => {
@@ -51,7 +51,7 @@ describe("morning briefing email", () => {
   it("drops normal priority and names the others", () => {
     expect(itemMeta("normal · due 05 Jun 26")).toBe("Due 05 Jun 26");
     expect(itemMeta("high · due 06 Jun 26")).toBe("High priority · due 06 Jun 26");
-    expect(itemMeta("#SR-1 · SLA passed")).toBe("#SR-1 · SLA passed");
+    expect(itemMeta("#SR-1 · open 12 days")).toBe("#SR-1 · open 12 days");
     expect(itemMeta("Tier — · ₹12.40 L AUM · due 15 Oct 26")).toBe("₹12.40 L AUM · due 15 Oct 26");
   });
 

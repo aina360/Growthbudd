@@ -5,7 +5,7 @@ export const employeeExitRecipe: RecipeDef = {
   key: "employee_exit",
   name: "Employee offboarding",
   description:
-    "When user.status='offboarding': revoke EUIN-based transaction rights, reassign investors round-robin, create handover task (7d SLA), log to compliance.",
+    "When user.status='offboarding': revoke EUIN-based transaction rights, reassign investors round-robin, create handover task (7 days), log to compliance.",
   category: "internal",
   tags: ["offboarding", "employee", "compliance"],
   graph: graph({
