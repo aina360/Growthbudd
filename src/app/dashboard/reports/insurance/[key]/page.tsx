@@ -13,7 +13,7 @@ import { InsuranceReportFilters } from "@/components/reports/insurance/Insurance
 import { LIST_LIMIT } from "@/lib/reports/access";
 import { registerSeesAll } from "@/lib/insurance/register-access";
 import { LINE_LABEL } from "@/lib/insurance/book";
-import { mayOpen, readInsQuery, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
+import { firmReports, mayOpen, readInsQuery, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
 import { AHEAD_PERIODS, looksAhead, PAST_PERIODS, periodName } from "@/lib/reports/insurance/period";
 import type { RecordKind } from "@/lib/reports/insurance/specs";
 
@@ -40,7 +40,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
   const sp = await searchParams;
   const session = await requireSession();
   const q = readInsQuery(key, sp);
-  if (!q || !mayOpen(session, q.report)) notFound();
+  if (!q || !mayOpen(session, q.report) || !(await firmReports(session))(q.report)) notFound();
   const r = q.report;
   const opened = q.is !== null || sp.records === "1";
   const everyone = registerSeesAll(session);

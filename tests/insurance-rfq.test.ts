@@ -128,6 +128,13 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
     expect(name).toMatch(/^Quotation-RFQ-/);
   });
 
+  it("counts replies per insurer in the report", async () => {
+    const { readInsQuery, runInsuranceReport } = await import("@/lib/reports/insurance/engine");
+    const { groups, totals } = await db.withTenant(T, (tx) => runInsuranceReport(tx, me, readInsQuery("insurer-quotes", { period: "all" })!));
+    expect(totals).toMatchObject({ rfqs: 1, asked: 2, quoted: 2, waiting: 0, reply_rate: 100 });
+    expect(groups.map((g) => [g.label, g.quoted]).sort()).toEqual([["Care", 1], ["Niva", 0], ["Star", 1]]);
+  });
+
   it("carries the quotes only at the Quotation step", async () => {
     await expect(work((tx, opp) => svc.carryQuotes(tx, me, opp))).rejects.toThrow("Quotation step");
     const { ensureInstanceFor } = await import("@/lib/blueprints/poly-engine");

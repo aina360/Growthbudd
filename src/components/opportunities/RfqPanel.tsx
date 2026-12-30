@@ -188,7 +188,7 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
           <DialogTitle>{rfq ? `Edit ${rfq.rfqNo}` : "Ask insurers for quotes"}</DialogTitle>
           <DialogDescription>Nothing is sent until you press Email insurers.</DialogDescription>
         </DialogHeader>
-        <div className="mt-4 max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+        <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Policy type" required>
               {(id, d) => <SelectField id={id} aria-describedby={d} value={type} onChange={(e) => setType(e.target.value)} className="w-full">{types.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</SelectField>}
@@ -196,14 +196,14 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
             <Field label="New or renewal" required>
               {(id, d) => <SelectField id={id} aria-describedby={d} value={nature} onChange={(e) => setNature(e.target.value as RfqNature)} className="w-full">{NATURES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</SelectField>}
             </Field>
-            <Field label={life ? "Sum assured (₹)" : "Sum insured (₹)"} optional>
+            <Field label={life ? "Sum assured (₹)" : "Sum insured (₹)"}>
               {(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode="decimal" value={sum} onChange={(e) => setSum(e.target.value)} />}
             </Field>
-            <Field label="Reply needed by" optional>
+            <Field label="Reply needed by">
               {(id, d) => <DateField id={id} aria-describedby={d} value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />}
             </Field>
-            {fieldsFor(type).map((x) => (
-              <Field key={x.key} label={x.label} optional className={x.long ? "sm:col-span-2" : undefined}>
+            {[...fieldsFor(type)].sort((a, b) => Number(!!a.long) - Number(!!b.long)).map((x) => (
+              <Field key={x.key} label={x.label} className={x.long ? "sm:col-span-2" : undefined}>
                 {(id, d) => {
                   const value = details[x.key] ?? "", set = (v: string) => setDetails({ ...details, [x.key]: v });
                   if (x.options) return (
@@ -220,7 +220,7 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
             ))}
           </div>
           {offered.length > 0 && <Chips legend="Covers wanted" options={offered} value={covers} onChange={setCovers} />}
-          <Field label="Notes for the insurer" optional>
+          <Field label="Notes for the insurer">
             {(id, d) => <textarea id={id} aria-describedby={d} className="input-base" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}
           </Field>
           <fieldset className="space-y-2">
@@ -232,7 +232,7 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
                     : <InsurerField id={id} value={r.insurer} sections={life ? ["life"] : ["general"]}
                         onChange={(v) => setRow(i, { insurer: v, email: r.email || emails[v.trim().toLowerCase()] || "" })} />)}
                 </Field>
-                <Field label="Email" optional>
+                <Field label="Email">
                   {(id, d) => <input id={id} aria-describedby={d} type="email" className="input-base" value={r.email} onChange={(e) => setRow(i, { email: e.target.value })} />}
                 </Field>
                 {!r.fixed && rows.length > 1
@@ -290,7 +290,7 @@ function SendDialog({ quotes, documents, act, onClose }: { quotes: QuoteView[]; 
           <DialogTitle>Email insurers</DialogTitle>
           <DialogDescription>Each insurer gets a separate mail.</DialogDescription>
         </DialogHeader>
-        <div className="mt-4 max-h-[60vh] space-y-4 overflow-y-auto">
+        <div className="mt-4 space-y-4">
           <fieldset className="space-y-1.5">
             <legend className="mb-1 text-sm font-medium">Send to</legend>
             {quotes.map((q) => (
@@ -330,7 +330,7 @@ function ReplyDialog({ rfq, quote, act, onClose }: { rfq: RfqView; quote: QuoteV
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
   const worked = premiumOf({ netPremium: num(v.net), gst: num(v.gst), premium: num(v.premium) });
   const input = (label: string, k: "plan" | "sum" | "net" | "gst" | "premium", o: { hint?: string; numeric?: boolean } = {}) => (
-    <Field label={label} optional hint={o.hint}>
+    <Field label={label} hint={o.hint}>
       {(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode={o.numeric ? "decimal" : undefined} value={v[k]} onChange={set(k)} />}
     </Field>
   );
@@ -349,7 +349,7 @@ function ReplyDialog({ rfq, quote, act, onClose }: { rfq: RfqView; quote: QuoteV
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader><DialogTitle>{quote.insurer}</DialogTitle></DialogHeader>
-        <div className="mt-4 max-h-[65vh] space-y-3 overflow-y-auto pr-1">
+        <div className="mt-4 space-y-3">
           <Field label="Their reply">
             {(id, d) => (
               <SelectField id={id} aria-describedby={d} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="w-full">
@@ -382,7 +382,7 @@ function ReplyDialog({ rfq, quote, act, onClose }: { rfq: RfqView; quote: QuoteV
             </Field>
           )}
           {status !== "awaited" && (
-            <Field label="Notes" optional hint={status === "quoted" ? "Printed on the client's comparison." : undefined}>
+            <Field label="Notes" hint={status === "quoted" ? "Printed on the client's comparison." : undefined}>
               {(id, d) => <textarea id={id} aria-describedby={d} className="input-base" rows={2} value={v.notes} onChange={set("notes")} />}
             </Field>
           )}

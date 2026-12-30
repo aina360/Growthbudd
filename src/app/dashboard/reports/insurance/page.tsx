@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/auth/session";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
-import { mayOpen, seesInsuranceReports } from "@/lib/reports/insurance/engine";
+import { firmReports, mayOpen, seesInsuranceReports } from "@/lib/reports/insurance/engine";
 import { INSURANCE_REPORTS, REPORT_GROUPS } from "@/lib/reports/insurance/specs";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +18,9 @@ const PAGES = [
 export default async function InsuranceReportsPage() {
   const session = await requireSession();
   if (!seesInsuranceReports(session)) notFound();
+  const has = await firmReports(session);
   const all = [
-    ...Object.entries(INSURANCE_REPORTS).filter(([, r]) => mayOpen(session, r)).map(([key, r]) => ({ key, title: r.title, group: r.group as string })),
+    ...Object.entries(INSURANCE_REPORTS).filter(([, r]) => mayOpen(session, r) && has(r)).map(([key, r]) => ({ key, title: r.title, group: r.group as string })),
     ...PAGES.map((p) => ({ key: p.key, title: p.title, group: p.group as string })),
   ];
   return (

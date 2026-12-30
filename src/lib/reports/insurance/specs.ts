@@ -20,6 +20,7 @@ import {
 } from "@/lib/insurance/book";
 import { productLabel } from "@/lib/opportunities/products";
 import { stageName } from "@/lib/opportunities/stages";
+import { RFQ_FLAG, typeLabel } from "@/lib/insurance/rfq/core";
 
 export type InsFormat = "number" | "inr" | "pct" | "date" | "text";
 export type RecordKind = "policy" | "claim" | "client" | "lead" | "opportunity" | "meeting" | "task";
@@ -50,6 +51,8 @@ export type InsuranceReport = {
   group: "Business" | "Sales pipeline" | "Service" | "Team";
   /** Needed on top of reaching the insurance reports. */
   cap?: Capability;
+  /** Listed only for a firm with this feature switched on. */
+  flag?: string;
   period: InsPeriodKey;
   from: SQL;
   where: SQL;
@@ -374,6 +377,52 @@ const opportunities: InsuranceReport = {
   ],
 };
 
+/* ───────────── quotes from insurers ───────────── */
+
+/** One row per insurer asked, on the day it was asked (else the day it was listed). */
+const ASKED_ON = india("COALESCE(q.asked_at, q.created_at)");
+const REPLY: Record<string, string> = { awaited: "Waiting", quoted: "Quoted", declined: "Declined" };
+const insurerQuotes: InsuranceReport = {
+  title: "Insurer quotes (RFQ)", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
+  from: sql`insurance_rfq_quotes q
+    JOIN insurance_rfqs r ON r.id = q.rfq_id AND r.tenant_id = q.tenant_id
+    JOIN client_opportunities o ON o.id = r.opportunity_id AND o.tenant_id = r.tenant_id
+    JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
+    LEFT JOIN users ow ON ow.id = o.owner_id`,
+  where: sql`TRUE`, date: ASKED_ON, dateLabel: "Asked",
+  owner: sql`o.owner_id`, branch: sql`i.branch_id`,
+  dims: {
+    insurer: { label: "Insurer", by: text("q.insurer") },
+    type: { label: "Policy type", by: sql`r.policy_type`, words: typeLabel },
+    reply: { label: "Reply", by: sql`q.status`, words: (v) => REPLY[v] ?? v },
+    reason: { label: "Why declined", by: text("q.decline_reason") },
+    owner: person("Team member"),
+    month: month(ASKED_ON),
+  },
+  defaultBy: "insurer",
+  metrics: [
+    { key: "rfqs", label: "RFQs", format: "number", value: sql`COUNT(DISTINCT r.id)::int` },
+    count("asked", "Asked", sql`q.asked_at IS NOT NULL`),
+    count("quoted", "Quoted", sql`q.status = 'quoted'`),
+    count("declined", "Declined", sql`q.status = 'declined'`),
+    count("waiting", "Waiting", sql`q.status = 'awaited' AND q.asked_at IS NOT NULL`),
+    rate("reply_rate", "Reply rate", sql`q.replied_at IS NOT NULL`, sql`q.asked_at IS NOT NULL`),
+    { key: "reply_days", label: "Average days to reply", format: "number", value: sql`ROUND((AVG(EXTRACT(EPOCH FROM q.replied_at - q.asked_at)) FILTER (WHERE q.replied_at IS NOT NULL) / 86400)::numeric, 1)` },
+  ],
+  sort: "asked", chart: ["asked", "quoted"],
+  records: [
+    { key: "rfq", label: "RFQ", value: sql`r.rfq_no`, opens: "opportunity" },
+    { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
+    { key: "type", label: "Policy type", value: sql`r.policy_type`, words: typeLabel },
+    { key: "insurer", label: "Insurer", value: sql`q.insurer` },
+    { key: "reply", label: "Reply", value: sql`q.status`, words: (v) => REPLY[v] ?? v },
+    { key: "asked", label: "Asked", value: india("q.asked_at"), format: "date" },
+    { key: "replied", label: "Replied", value: india("q.replied_at"), format: "date" },
+    { key: "premium", label: "Premium", value: sql`q.premium`, format: "inr" },
+    { key: "owner", label: "Team member", value: sql`ow.name` },
+  ],
+};
+
 /* ───────────── lost business ───────────── */
 
 /** What could have been written and was not: opportunities lost, and policies that ended without a renewal. */
@@ -588,6 +637,7 @@ export const INSURANCE_REPORTS: Record<string, InsuranceReport> = {
   commission,
   leads,
   opportunities,
+  "insurer-quotes": insurerQuotes,
   "lost-business": lost,
   renewals,
   claims,

@@ -6,6 +6,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { dataWallApplies, insuranceClientSql, investorScopeSql } from "@/lib/investors/access";
@@ -30,6 +31,12 @@ export function seesInsuranceReports(s: SessionUser): boolean {
   return (["reports.insurance", "reports.business", "reports.manage"] as const).some((c) => can(s.roles, c, s.permissions));
 }
 export const mayOpen = (s: SessionUser, r: InsuranceReport) => seesInsuranceReports(s) && (!r.cap || can(s.roles, r.cap, s.permissions));
+
+/** The feature switches of the person's firm: some reports need one. */
+export async function firmReports(s: SessionUser): Promise<(r: InsuranceReport) => boolean> {
+  const flags = (await loadTenantLicense(s.tenantId, s.roles)).featureFlags ?? {};
+  return (r) => !r.flag || flags[r.flag] === true;
+}
 
 export type InsQuery = {
   key: string; report: InsuranceReport; by: string; period: InsPeriod; ownerId: string | null; branchId: string | null; line: "personal" | "commercial" | null;
