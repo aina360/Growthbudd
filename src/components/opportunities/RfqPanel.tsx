@@ -15,6 +15,7 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { buttonClass } from "@/components/ui/button-class";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
@@ -38,6 +39,7 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
   opportunityId: string; product: string; journey: string | null; stage: string; canWork: boolean;
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const url = `/api/opportunities/${opportunityId}/rfq`;
   const [data, setData] = useState<Loaded | null>(null);
   const [editing, setEditing] = useState(false);
@@ -108,7 +110,7 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
                 {canWork && (
                   <div className="flex items-center gap-1.5">
                     {q.status === "awaited" && !q.askedAt && (
-                      <Button size="sm" variant="ghost" loading={busy === `asked${q.id}`} onClick={() => act({ do: "asked", quoteId: q.id })}>Asked</Button>
+                      <Button size="sm" variant="ghost" loading={busy === `asked${q.id}`} onClick={() => act({ do: "asked", quoteId: q.id })}>Mark asked</Button>
                     )}
                     {q.status === "quoted" && !q.recommended && (
                       <Button size="sm" variant="ghost" icon={<Star className="size-3.5" />} loading={busy === `suggest${q.id}`} onClick={() => act({ do: "suggest", quoteId: q.id })}>Suggest</Button>
@@ -126,7 +128,11 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
             {quotes.length > 0 && (<>
               <a href={`${url}/pdf`} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}><FileText className="size-3.5" /> Comparison</a>
               {canWork && (
-                <Button size="sm" loading={busy === "share"} onClick={async () => { const r = await act({ do: "share" }); if (r) notify.success(`Sent to ${r.to}`); }}>
+                <Button size="sm" loading={busy === "share"} onClick={async () => {
+                  const pick = quotes.find((q) => q.recommended);
+                  if (!(await confirm({ title: "Email the comparison to the client?", message: `${quotes.length} quote${quotes.length === 1 ? "" : "s"}${pick ? `, suggesting ${pick.insurer}` : ""}.`, confirmLabel: "Send" }))) return;
+                  const r = await act({ do: "share" }); if (r) notify.success(`Sent to ${r.to}`);
+                }}>
                   {rfq.sharedAt ? "Email client again" : "Email client"}
                 </Button>
               )}

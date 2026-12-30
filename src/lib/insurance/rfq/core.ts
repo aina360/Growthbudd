@@ -179,5 +179,5 @@ export function comparison(r: RfqView): { columns: string[]; rows: string[][] } 
     ...covers.map((c) => line(c, (q) => (q.covers.includes(c) ? "Yes" : "No"))),
     line("Notes", (q) => q.notes),
   ].filter((row) => row.slice(1).some((v) => v !== "-"));
-  return { columns: ["", ...quotes.map((q) => `${q.insurer}${q.recommended ? " (our suggestion)" : ""}`)], rows };
+  return { columns: ["Insurer", ...quotes.map((q) => `${q.insurer}${q.recommended ? " (our suggestion)" : ""}`)], rows };
 }

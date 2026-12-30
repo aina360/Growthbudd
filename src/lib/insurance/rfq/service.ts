@@ -176,7 +176,7 @@ const people = async (tx: Tx, s: SessionUser, investorId: string) => (await tx.e
    WHERE i.id = ${investorId}::uuid AND i.tenant_id = ${s.tenantId}::uuid AND u.id = ${s.userId}::uuid AND u.tenant_id = ${s.tenantId}::uuid`)).rows[0] as
   { client: string; client_email: string | null; sender: string; sender_email: string | null };
 const firmName = (b: { displayName: string | null; legalName: string | null }) => b.displayName || b.legalName || "";
-const NO_MAILBOX = "No mailbox is connected. Connect one in Settings, or ask them another way and press Asked.";
+const NO_MAILBOX = "No mailbox is connected. Connect one in Settings, or ask them another way and press Mark asked.";
 
 /** One mail per insurer, so none sees who else was asked. Says who it reached and who it did not. */
 export async function sendToInsurers(s: SessionUser, opportunityId: string, quoteIds: string[], fileIds: string[]): Promise<{ sent: string[]; failed: Array<{ insurer: string; why: string }> }> {
@@ -233,6 +233,7 @@ export async function comparisonPdf(s: SessionUser, opportunityId: string): Prom
     title: "Quotation comparison",
     firm: { name: firmName(d.brand), arn: null, logoUrl: d.brand.logoUrl, primaryColor: d.brand.primaryColor, secondaryColor: d.brand.secondaryColor },
     subtitles: [d.who.client, `${typeLabel(d.rfq.policyType)} insurance`, `${d.rfq.rfqNo}, ${new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}`],
+    filtersLabel: "Quoted for",
     filters: requestLines(d.rfq).filter(([k]) => !["Policy", "Covers wanted", "Notes"].includes(k)).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`),
     columns: table.columns.map((label) => ({ label })), rows: table.rows,
   });

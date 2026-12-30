@@ -42,7 +42,7 @@ describe("a request for quotation", () => {
   it("compares insurers side by side, and tells an insurer nothing about the others", () => {
     const r = rfq({ covers: ["OPD"], details: { members: "Self 40" }, quotes: [quote({ insurer: "Star", premium: 900, covers: ["OPD"], recommended: true }), quote({ insurer: "Care", premium: 800 })] });
     const t = comparison(r);
-    expect(t.columns).toEqual(["", "Care", "Star (our suggestion)"]);
+    expect(t.columns).toEqual(["Insurer", "Care", "Star (our suggestion)"]);
     expect(t.rows).toContainEqual(["OPD", "No", "Yes"]);
     expect(t.rows).toContainEqual(["Total premium", "Rs. 800", "Rs. 900"]);
     const m = insurerMail({ rfq: r, client: "Asha", firm: "Firm", sender: "Me", files: [] });
