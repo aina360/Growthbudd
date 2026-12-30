@@ -9,7 +9,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
@@ -30,10 +30,29 @@ export const runtime = "nodejs";
  * Mirrors the web /dashboard/sips list: most-recent ~200 SIPs with the investor
  * name joined, excluding SIPs whose client is soft-deleted. Read-only over
  * current DB state. RLS scopes to the tenant.
+ *
+ * Without a filter: the latest 200, as the app always read them. ?q= (client,
+ * scheme, AMC, folio), ?status= / ?frequency= (csv), ?risk=1 (a live SIP with a
+ * bounce signal, the app's "At risk") and ?offset= search the whole book, so a
+ * firm with more than 200 SIPs can find any of them. `total` counts the matches.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
+    const sp = req.nextUrl.searchParams;
+    const csv = (k: string) => (sp.get(k) ?? "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean).slice(0, 20);
+    const q = (sp.get("q") ?? "").trim().slice(0, 100);
+    const status = csv("status"), frequency = csv("frequency");
+    const offset = Math.min(Math.max(Math.trunc(Number(sp.get("offset"))) || 0, 0), 100_000);
+    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    // `status` / `frequency` as text: a value this build does not know matches nothing, never an error.
+    const found = [
+      q ? or(ilike(sips.schemeName, like), ilike(sips.amcName, like), ilike(sips.folioNumber, like), ilike(investors.name, like)) : undefined,
+      status.length ? inArray(sql`${sips.status}::text`, status) : undefined,
+      frequency.length ? inArray(sql`${sips.frequency}::text`, frequency) : undefined,
+      sp.get("risk") === "1" ? sql`(${sips.status}::text NOT IN ('stopped', 'cancelled', 'rejected', 'expired') AND (COALESCE(${sips.consecutiveFailures}, '0') ~ '[1-9]'
+        OR EXISTS (SELECT 1 FROM transactions t WHERE t.tenant_id = ${session.tenantId}::uuid AND t.investor_id = ${sips.investorId} AND t.type = 'sip' AND t.status = 'rejected')))` : undefined,
+    ];
     // SIPs expose client commitments. Managers see all; everyone else only SIPs
     // for a client they manage (investors.rm_id).
     const seesAll =
@@ -43,10 +62,13 @@ export async function GET() {
       ? undefined
       : sql`${sips.investorId} IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid)`;
 
-    const rows = await withTenant(
+    const { rows, total } = await withTenant(
       session.tenantId,
       async (tx) => {
-        return tx
+        // Own-book slice above AND the shared client scope — only narrows.
+        const where = and(eq(sips.tenantId, session.tenantId), isNull(investors.deletedAt), ownScope, await visibleClientSql(tx, session, "investors"), ...found);
+        const [n] = await tx.select({ n: sql<number>`COUNT(*)::int` }).from(sips).leftJoin(investors, eq(investors.id, sips.investorId)).where(where);
+        const rows = await tx
           .select({
             id: sips.id,
             schemeName: sips.schemeName,
@@ -63,10 +85,11 @@ export async function GET() {
           })
           .from(sips)
           .leftJoin(investors, eq(investors.id, sips.investorId))
-          // Own-book slice above AND the shared client scope — only narrows.
-          .where(and(isNull(investors.deletedAt), ownScope, await visibleClientSql(tx, session, "investors")))
-          .orderBy(desc(sips.nextInstallmentAt), desc(sips.createdAt))
-          .limit(200);
+          .where(where)
+          .orderBy(desc(sips.nextInstallmentAt), desc(sips.createdAt), desc(sips.id))
+          .limit(200)
+          .offset(offset);
+        return { rows, total: Number(n?.n ?? rows.length) };
       },
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
@@ -129,7 +152,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ sips: list });
+    return NextResponse.json({ sips: list, total });
   } catch (err) {
     return handleApiError(err);
   }

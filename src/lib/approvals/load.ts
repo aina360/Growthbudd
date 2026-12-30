@@ -118,23 +118,33 @@ export async function loadCoreApprovals(tx: Tx, session: SessionUser, surface: "
   return { tasks, leave, claims };
 }
 
+/** Attendance corrections waiting on this viewer: owner / branch head any, else direct reports. */
+const pendingCorrections = (session: SessionUser): SQL => sql`
+    SELECT a.id, a.attendance_date::text AS day, a.requested_status, a.requested_clock_in_at AS clock_in,
+           a.requested_clock_out_at AS clock_out, a.reason, a.created_at AS at, u.name AS who
+    FROM attendance_regularizations a JOIN users u ON u.id = a.employee_user_id AND u.tenant_id = a.tenant_id
+    WHERE a.tenant_id = ${session.tenantId}::uuid AND a.status = 'requested'
+      AND ${session.roles.some((r) => r === "owner" || r === "branch_head") ? sql`TRUE` : sql`u.reporting_manager_id = ${session.userId}::uuid`}
+    ORDER BY a.created_at ASC LIMIT ${APPROVALS_LIMIT}`;
+
+/** The same corrections for the app's inbox, in the shape its corrections list already reads. */
+export async function loadMobileCorrections(tx: Tx, session: SessionUser) {
+  return ((await tx.execute(pendingCorrections(session))).rows as Row[]).map((r) => ({
+    id: r.id, status: "requested", attendance_date: r.day, requested_status: r.requested_status,
+    requested_clock_in_at: r.clock_in, requested_clock_out_at: r.clock_out, reason: r.reason, created_at: r.at, employee_name: r.who,
+  }));
+}
+
 /** The kinds the app does not list. A kind the viewer may not decide is never queried. */
 async function loadExtraApprovals(tx: Tx, session: SessionUser): Promise<ApprovalItem[]> {
   const uid = session.userId;
   const tid = session.tenantId;
   const cap = (c: Capability) => can(session.roles, c, session.permissions);
   const isOwner = session.roles.includes("owner");
-  const correctionsAll = session.roles.some((r) => r === "owner" || r === "branch_head");
   const rows = async (q: SQL): Promise<Row[]> => (await tx.execute(q)).rows as Row[];
   const out: ApprovalItem[] = [];
 
-  for (const r of await rows(sql`
-    SELECT a.id, a.attendance_date::text AS day, a.requested_status, a.requested_clock_in_at AS clock_in,
-           a.requested_clock_out_at AS clock_out, a.reason, a.created_at AS at, u.name AS who
-    FROM attendance_regularizations a JOIN users u ON u.id = a.employee_user_id AND u.tenant_id = a.tenant_id
-    WHERE a.tenant_id = ${tid}::uuid AND a.status = 'requested'
-      AND ${correctionsAll ? sql`TRUE` : sql`u.reporting_manager_id = ${uid}::uuid`}
-    ORDER BY a.created_at ASC LIMIT ${APPROVALS_LIMIT}`)) {
+  for (const r of await rows(pendingCorrections(session))) {
     out.push({
       kind: "correction", id: r.id, who: r.who, at: iso(r.at),
       title: `${formatDate(r.day)}: ${ATTENDANCE_STATUS_LABELS[r.requested_status] ?? humanise(r.requested_status)}`,
