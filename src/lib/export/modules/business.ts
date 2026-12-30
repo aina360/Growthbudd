@@ -369,7 +369,7 @@ export const businessEntriesExport: ExportModule = {
     { key: "sip_resume_date", label: "Start date after pause", group: "Line", sql: d(raw("bl.sip_resume_date")), kind: "date", flag: "zohoImport" },
     { key: "from_scheme", label: "From scheme (switch / STP)", group: "Line", sql: raw("bl.from_scheme_name") },
     { key: "folio", label: "Line folio", group: "Line", sql: raw("bl.folio_no") },
-    { key: "line_notes", label: "Line notes", group: "Line", sql: raw("bl.notes") },
+    { key: "line_notes", label: "Scheme remarks", group: "Line", sql: raw("bl.notes") },
 
     { key: "rta_status", label: "RTA outcome", group: "RTA check", sql: labelOf(raw("bl.rta_status"), RTA_STATUS_LABEL), default: true },
     { key: "rta_date", label: "RTA outcome date", group: "RTA check", sql: d(raw("bl.rta_status_at")), kind: "date" },
