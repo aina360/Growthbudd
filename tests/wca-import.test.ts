@@ -1,6 +1,6 @@
 /** WCA CRM → Aina: how a policy, a claim and a client are read (lib/imports/wca/map.ts), and the import itself on a database. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaInsurer, wcaPolicyType, type AinaClient, type WcaExport } from "@/lib/imports/wca/map";
+import { findWcaClients, mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaInsurer, wcaPolicyType, type AinaClient, type WcaExport } from "@/lib/imports/wca/map";
 
 const TODAY = "2026-12-30";
 const policy = (o: Record<string, unknown> = {}) => ({
@@ -37,6 +37,16 @@ describe("a WCA policy", () => {
     expect(mapWcaPolicy(policy({ period_from: "2026-06-30", period_to: "" }), TODAY)).toMatchObject({ status: "active", due: "2027-06-29" });
     expect(mapWcaPolicy(policy({ period_from: "2026-10-01", period_to: "", policy_mode: "Quarterly" }), TODAY)).toMatchObject({ status: "active", due: "2026-12-31" });
     expect(mapWcaPolicy(policy({ period_from: "", period_to: "" }), TODAY)).toMatchObject({ status: "active", due: null, end: "none", remarks: null });
+  });
+
+  it("reads an end before the start as a full year, not as a lost policy", () => {
+    const typo = mapWcaPolicy(policy({ period_from: "2026-06-05", period_to: "2026-06-04" }), TODAY);
+    expect(typo).toMatchObject({ status: "active", due: "2027-06-04", end: "assumed" });
+    expect(typo.remarks).toContain("End date in WCA is 2026-06-04, before the start");
+    expect(mapWcaPolicy(policy({ period_from: "2026-06-05", period_to: "2026-06-04", policy_mode: "Monthly" }), TODAY).due).toBe("2027-06-04");
+    expect(status({ period_from: "2024-07-30", period_to: "2024-07-29" })).toBe("matured");
+    const next = [policy({ id: 1, period_from: "2024-07-30", period_to: "2024-07-29" }), policy({ id: 2, period_from: "2025-07-30", period_to: "2026-07-29" })];
+    expect([...renewedIds(next)]).toEqual(["1"]);
   });
 
   it("names the type and the company one way", () => {
@@ -82,6 +92,28 @@ describe("matching a client", () => {
     expect(one({ dob: "1980-01-02" }, two)).toMatchObject({ client: { id: "y" }, how: "name + date of birth" });
     expect(one({}, two)).toEqual({ why: "several clients have this name" });
     expect(one({ client_name: "Sita Shah", mobile: "9825011111" }, two)).toEqual({ why: "not in Aina" });
+  });
+});
+
+describe("a client in the Trash", () => {
+  const who = (id: string, o: Partial<AinaClient> = {}): AinaClient => ({ id, name: "Ravi Shah", pan: null, phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
+  const find = (w: Record<string, unknown>, live: AinaClient[], trash: AinaClient[]) => findWcaClients([{ id: 1, client_name: "Ravi Shah", ...w }], live, trash).get("1");
+
+  it("is found when no live client is them, and never instead of one", () => {
+    expect(find({ pan_no: "ABCPS1234F" }, [], [who("t", { pan: "ABCPS1234F" })])).toMatchObject({ client: { id: "t" }, trashed: true, how: "PAN" });
+    expect(find({}, [], [who("t")])).toMatchObject({ client: { id: "t" }, trashed: true });
+    expect(find({ pan_no: "ABCPS1234F" }, [who("a", { pan: "ABCPS1234F" })], [who("t", { pan: "ABCPS1234F" })])).toMatchObject({ client: { id: "a" }, trashed: false });
+    expect(find({ mobile: "9825011111" }, [who("a", { phone: "9825011111" })], [who("t")])).toMatchObject({ client: { id: "a" }, trashed: false });
+  });
+
+  it("is taken over a live namesake only on the PAN or another fact that agrees", () => {
+    expect(find({ pan_no: "ABCPS1234F" }, [who("a")], [who("t", { pan: "ABCPS1234F" })])).toMatchObject({ client: { id: "t" }, trashed: true });
+    expect(find({ pan_no: "ABCPS1234F" }, [who("a", { pan: "ZZZPS1234F" })], [who("t")])).toEqual({ why: "a client with this name has a different PAN" });
+    expect(find({ dob: "1980-01-02" }, [who("a"), who("b")], [who("t", { dob: "1980-01-02" })])).toMatchObject({ client: { id: "t" }, trashed: true });
+  });
+
+  it("is left for a person when two fit", () => {
+    expect(find({}, [], [who("t"), who("u")])).toEqual({ why: "several clients in the Trash fit" });
   });
 });
 
@@ -143,6 +175,26 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     expect(made).toEqual({ address: { line1: "12 Station Road", city: "Vadodara", pincode: "390001", country: "India" }, investor_category: "company" });
     const [c] = await rows(`SELECT c.claim_status, p.policy_number FROM insurance_claims c JOIN insurance_policies p ON p.id = c.policy_id WHERE c.tenant_id = '${T}'`);
     expect(c).toEqual({ claim_status: "settled_partially", policy_number: "P/1" });
+  });
+
+  it("brings a client back from the Trash with their insurance, once", async () => {
+    const t = crypto.randomUUID(), idle = crypto.randomUUID();
+    await rows(`INSERT INTO investors (id, tenant_id, rm_id, name, pan, deleted_at, deleted_by) VALUES ('${t}', '${T}', '${U}', 'Mina Joshi', 'ABCPJ1234F', now(), '${U}'), ('${idle}', '${T}', '${U}', 'Idle Person', 'ABCPI1234F', now(), '${U}')`);
+    const d = { ...data, clients: [...data.clients, { id: 20, client_name: "MINA JOSHI", pan_no: "ABCPJ1234F" }, { id: 21, client_name: "Idle Person", pan_no: "ABCPI1234F" }], policies: [...data.policies, policy({ id: 20, client_id: 20, insured_name: "Mina Joshi", policy_number: "P/20" })] };
+    const state = () => rows(`SELECT deleted_at IS NULL AS live FROM investors WHERE id IN ('${t}', '${idle}') ORDER BY name`);
+    const preview = await run(true, d);
+    expect(preview.clients).toMatchObject({ restored: 1, created: 0 });
+    expect(preview.restored).toEqual([{ name: "Mina Joshi", how: "PAN", policies: 1, claims: 0 }]);
+    expect(await state()).toEqual([{ live: false }, { live: false }]);
+    expect((await run(false, d)).policies).toMatchObject({ created: 1 });
+    expect(await state()).toEqual([{ live: false }, { live: true }]);
+    expect((await rows(`SELECT count(*)::int n FROM audit_log WHERE tenant_id = '${T}' AND action = 'investor.restore' AND entity_id = '${t}'`))[0].n).toBe(1);
+    // Moved to the Trash again by a person: a later run leaves them there.
+    await rows(`UPDATE investors SET deleted_at = now() WHERE id = '${t}'`);
+    const again = await run(false, d);
+    expect(again.clients).toMatchObject({ restored: 0, created: 0 });
+    expect(again.unmatched.find((u) => u.name === "MINA JOSHI")?.why).toBe("moved to the Trash after an import");
+    expect(await state()).toEqual([{ live: false }, { live: false }]);
   });
 
   it("brings WCA's later change forward, but not over a person's edit here", async () => {

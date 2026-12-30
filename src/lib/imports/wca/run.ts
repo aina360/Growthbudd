@@ -6,6 +6,9 @@
  * Every row keeps its WCA id (details.wcaId), so a second run — the cut-over
  * day — adds only what is new and brings forward what WCA changed. A row a
  * person has edited in Aina since (updated_at moved) is left as they made it.
+ *
+ * A client in the Trash who has insurance in WCA is restored, not added again
+ * (2026-12-30). Only once: someone moved to the Trash after an import stays there.
  */
 
 import { sql } from "drizzle-orm";
@@ -13,10 +16,10 @@ import { v4 as uuid } from "uuid";
 import type { Tx } from "@/db/client";
 import { withTenant } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
-import { insuranceAgencies, insuranceClaims, insurancePolicies, investors } from "@/db/schema";
+import { auditLog, insuranceAgencies, insuranceClaims, insurancePolicies, investors } from "@/db/schema";
 import { healthFields } from "@/lib/investors/health";
 import { nameKey } from "../zoho/values";
-import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
+import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, findWcaClients, renewedIds, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
 
 export type WcaActor = { tenantId: string; userId: string; branchId: string | null; roles: string[] };
 type Line = { total: number; created: number; updated: number; already: number; keptAsEdited: number; skipped: number };
@@ -25,7 +28,9 @@ const line = (total: number): Line => ({ total, created: 0, updated: 0, already:
 export type WcaResult = {
   dryRun: boolean;
   exportedAt: string;
-  clients: { total: number; matched: number; created: number; left: number; how: Array<{ label: string; count: number }> };
+  clients: { total: number; matched: number; restored: number; created: number; left: number; how: Array<{ label: string; count: number }> };
+  /** Clients brought back from the Trash, and what they were recognised by. */
+  restored: Array<{ name: string; how: string; policies: number; claims: number }>;
   /** Clients no Aina client could be found for with certainty, and why. */
   unmatched: Array<{ name: string; why: string; policies: number; claims: number; created: boolean }>;
   agencies: Line;
@@ -69,11 +74,20 @@ export async function importWca(
     const userByName = new Map(users.map((u) => [nameKey(u.name), u]));
 
     // ── Clients ─────────────────────────────────────────────────────
-    const aina = (await tx.execute(sql`
-      SELECT id, name, pan, phone, email, dob::text AS dob, rm_id, branch_id FROM investors
-       WHERE tenant_id = ${T}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL
-    `)).rows as AinaClient[];
-    const matches = matchWcaClients(data.clients, aina);
+    const everyone = (await tx.execute(sql`
+      SELECT id, name, pan, phone, email, dob::text AS dob, rm_id, branch_id, deleted_at IS NOT NULL AS trashed FROM investors
+       WHERE tenant_id = ${T}::uuid AND merged_into_id IS NULL
+    `)).rows as Array<AinaClient & { trashed: boolean }>;
+    const aina: AinaClient[] = everyone.filter((c) => !c.trashed);
+    // Whose insurance an earlier import already brought.
+    const importedBefore = new Set(((await tx.execute(sql`
+      SELECT investor_id::text AS id FROM insurance_policies WHERE tenant_id = ${T}::uuid AND details ? 'wcaId'
+      UNION SELECT investor_id::text FROM insurance_claims WHERE tenant_id = ${T}::uuid AND details ? 'wcaId' AND investor_id IS NOT NULL
+    `)).rows as Array<{ id: string }>).map((r) => r.id));
+    const matches = findWcaClients(data.clients, aina, everyone.filter((c) => c.trashed));
+    const back = new Map<string, { client: AinaClient; how: string; policies: number; claims: number }>();
+    let restoredRows = 0;
+    const whyLeft = new Map<string, string>();
     const clientOf = new Map<string, AinaClient>();
     const clientOfNew = new Map<string, AinaClient>();
     const how = new Map<string, number>();
@@ -82,16 +96,29 @@ export async function importWca(
     const newClients: Array<typeof investors.$inferInsert> = [];
     for (const w of data.clients) {
       const id = str(w.id), m = matches.get(id)!;
-      if ("client" in m) {
+      if ("client" in m && !m.trashed) {
         clientOf.set(id, m.client);
         bump(how, m.how);
         continue;
       }
       const policies = held(data.policies, id), claims = held(data.claims, id);
+      if ("client" in m) {
+        const stays = importedBefore.has(m.client.id) ? "moved to the Trash after an import" : policies + claims ? null : "in the Trash, no insurance";
+        if (stays) {
+          unmatched.push({ name: str(w.client_name) || `Client ${id}`, why: stays, policies, claims, created: false });
+          whyLeft.set(id, stays);
+          continue;
+        }
+        const had = back.get(m.client.id);
+        back.set(m.client.id, { client: m.client, how: had?.how ?? m.how, policies: policies + (had?.policies ?? 0), claims: claims + (had?.claims ?? 0) });
+        clientOf.set(id, m.client);
+        restoredRows++;
+        continue;
+      }
       // Someone with nothing in insurance has no reason to come across.
       const create = opts.createClients && m.why === "not in Aina" && policies + claims > 0;
       unmatched.push({ name: str(w.client_name) || `Client ${id}`, why: m.why, policies, claims, created: create });
-      if (!create) continue;
+      if (!create) { whyLeft.set(id, m.why); continue; }
       const owner = userByName.get(nameKey(w.owner));
       const pan = cleanPan(w.pan_no);
       const made: AinaClient = {
@@ -117,9 +144,22 @@ export async function importWca(
     }
     for (let i = 0; i < newClients.length; i += CHUNK) await tx.insert(investors).values(newClients.slice(i, i + CHUNK));
 
+    const backIds = [...back.keys()];
+    for (let i = 0; i < backIds.length; i += CHUNK) {
+      const ids = backIds.slice(i, i + CHUNK);
+      await tx.execute(sql`
+        UPDATE investors SET deleted_at = NULL, deleted_by = NULL, updated_at = now()
+         WHERE tenant_id = ${T}::uuid AND id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND merged_into_id IS NULL
+      `);
+      await tx.insert(auditLog).values(ids.map((id) => ({
+        id: uuid(), tenantId: T, actorUserId: actor.userId, actorType: "user", action: "investor.restore", entityType: "investor", entityId: id,
+        after: { name: back.get(id)!.client.name, reason: "insurance_in_wca", matchedBy: back.get(id)!.how },
+      })) as any);
+    }
+
     // WCA left some policies and claims without a client: the insured's name decides, when only one client has it.
     const byName = new Map<string, AinaClient | null>();
-    for (const c of [...aina, ...newClients.map((n) => clientOfNew.get(n.id!)!)]) {
+    for (const c of [...aina, ...[...back.values()].map((b) => b.client), ...newClients.map((n) => clientOfNew.get(n.id!)!)]) {
       const k = personKey(c.name);
       byName.set(k, byName.has(k) ? null : c);
     }
@@ -169,7 +209,7 @@ export async function importWca(
         skipped.push({ kind: "policy", ref: m.policyNumber ?? `WCA policy ${m.wcaId}`, who: m.holder, why });
       };
       const client = m.wcaClientId ? clientOf.get(m.wcaClientId) : named(m.holder);
-      if (!client) { drop(m.wcaClientId ? "Client not found in Aina" : "No client on the policy in WCA"); continue; }
+      if (!client) { const why = whyLeft.get(m.wcaClientId); drop(!m.wcaClientId ? "No client on the policy in WCA" : !why || why === "not in Aina" ? "Client not found in Aina" : `Client: ${why}`); continue; }
       // The same number and period can be two records (one cancelled, one issued again): only a full copy is a repeat.
       const key = [client.id, numberKey(m.policyNumber), m.start, m.due, paid, m.status].join("|");
       const seller = userByName.get(nameKey(m.owner));
@@ -268,7 +308,8 @@ export async function importWca(
     for (let i = 0; i < claimRows.length; i += CHUNK) await tx.insert(insuranceClaims).values(claimRows.slice(i, i + CHUNK));
 
     const notes: string[] = [];
-    if (ends.assumed) notes.push(`${ends.assumed} policies have no end date in WCA. It is read from the start date, and each says so in its remarks.`);
+    if (back.size) notes.push(`${back.size} clients are in the Trash. They come back with their insurance, under the RM they had.`);
+    if (ends.assumed) notes.push(`${ends.assumed} policies have no end date in WCA, or one before the start. It is read from the start date, and each says so in its remarks.`);
     if (ends.none) notes.push(`${ends.none} policies have no start or end date in WCA. They come in without dates.`);
     if (noClient) notes.push(`${noClient} claims have no client in WCA either; they come in under the claimant's name.`);
     if (unclear) notes.push(`${unclear} claims were closed in WCA with no settlement and no reason. They come in as Withdrawn with a note; check them.`);
@@ -277,7 +318,8 @@ export async function importWca(
 
     const result: WcaResult = {
       dryRun: opts.dryRun, exportedAt: data.exportedAt,
-      clients: { total: data.clients.length, matched: [...how.values()].reduce((a, b) => a + b, 0), created: newClients.length, left: unmatched.length - newClients.length, how: tallyList(how) },
+      clients: { total: data.clients.length, matched: [...how.values()].reduce((a, b) => a + b, 0), restored: restoredRows, created: newClients.length, left: unmatched.length - newClients.length, how: tallyList(how) },
+      restored: [...back.values()].map((b) => ({ name: b.client.name, how: b.how, policies: b.policies, claims: b.claims })).sort((a, b) => b.policies - a.policies),
       unmatched: unmatched.sort((a, b) => b.policies + b.claims - a.policies - a.claims),
       agencies,
       policies: { ...policies, premium: { wca: money(premium.wca), aina: money(premium.aina), skipped: money(premium.skipped) }, byStatus: tallyList(pStatus), byType: tallyList(pType) },
@@ -288,7 +330,7 @@ export async function importWca(
     if (opts.dryRun) throw new Rollback(result);
     await recordAudit(tx, {
       tenantId: T, actorUserId: actor.userId, action: "insurance.wca_import", entityType: "tenant", entityId: T,
-      after: { exportedAt: data.exportedAt, clientsCreated: newClients.length, policies, claims, agencies },
+      after: { exportedAt: data.exportedAt, clientsCreated: newClients.length, clientsRestored: back.size, policies, claims, agencies },
     });
     return result;
   };
