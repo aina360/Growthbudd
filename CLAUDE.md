@@ -300,6 +300,13 @@ Any skip (consent missing, compliance block, WA session not active for marketing
 
 Workflows call `dispatch()` via `send_whatsapp` / `send_email` / `send_sms` actions. Campaigns will call it via a per-recipient fan-out (TBD).
 
+A written email (`composeAndSendEmail`: Write email / Reply on a client or lead,
+meeting minutes) can carry files — 5, 10 MB together
+(`lib/comms/attachment-limits.ts`), sent base64 in the JSON body, so
+`experimental.middlewareClientMaxBodySize` in `next.config.ts` must stay above
+them (past it the body is silently cut). Only the names are stored: a failed
+mail with files is never retried without them.
+
 ### Client-facing CTAs: never link to `system.dashboard_url`
 
 `{{system.dashboard_url}}` resolves to the **firm's own login page**. In an
