@@ -22,6 +22,7 @@ import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileTaskScope } from "@/lib/mobile/access";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { taskTagConds } from "@/lib/tasks/tags-filter";
 import { timeRangeCond } from "@/lib/filters/date-range";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,7 @@ export async function GET(req: NextRequest) {
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
         if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
         conds.push(...taskFlagConds(csv(g("flag")), session.userId));
+        conds.push(...taskTagConds(csv(g("tags"))));
         // Entry and due ranges take a day or a day and time, India time (the page's filters).
         for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
           const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);

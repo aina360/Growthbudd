@@ -35,6 +35,7 @@ import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
 import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
+import { taskTagConds, taskTagsInUseSql } from "@/lib/tasks/tags-filter";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { TeamTaskStrip } from "./TeamTaskStrip";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -233,7 +234,7 @@ export default async function TasksPage({
     if (branchFilter.length) {
       conds.push(staffWhere({ tenantId: session.tenantId, branchIds: branchFilter }, sql`${tasks.assigneeId}`));
     }
-    if (tagsFilter.length) conds.push(sql`tasks.tags ?| ARRAY[${sql.join(tagsFilter.map((t) => sql`${t}`), sql`, `)}]::text[]`);
+    conds.push(...taskTagConds(tagsFilter));
     conds.push(...taskFlagConds(flagFilter, session.userId));
     // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
     // number of catalog-field conditions, AND/OR'd together.
@@ -354,14 +355,7 @@ export default async function TasksPage({
       ORDER BY name ASC
     `);
     // Distinct tags in use — powers the Tags filter dropdown.
-    const tagRows = await tx.execute(sql`
-      SELECT DISTINCT jsonb_array_elements_text(tags) AS tag
-      FROM tasks
-      WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL
-        AND tags IS NOT NULL AND jsonb_typeof(tags) = 'array'
-      ORDER BY tag ASC
-      LIMIT 100
-    `);
+    const tagRows = await tx.execute(taskTagsInUseSql(session.tenantId));
     // The tab being shown reads the same as its list (a Status / Due filter
     // added on top of it narrows both).
     const tabCounts: Record<Tab, number> = {

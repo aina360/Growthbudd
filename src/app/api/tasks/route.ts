@@ -34,6 +34,8 @@ import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { taskTagConds } from "@/lib/tasks/tags-filter";
+import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { timeRangeCond } from "@/lib/filters/date-range";
 import { assertPerson } from "@/lib/company-master/link";
 
@@ -182,6 +184,7 @@ export async function GET(req: NextRequest) {
     const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
     /** The list page's Flags (lib/tasks/flag-filter). */
     const flagFilter = csv(g("flag"));
+    const tagsFilter = csv(g("tags"));
     const due = g("due"); // today | overdue | upcoming
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
@@ -194,6 +197,9 @@ export async function GET(req: NextRequest) {
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
     const page = Math.max(1, Number(g("page") || "1") || 1);
     const PAGE_SIZE = 50;
+
+    // The firm's "client's PAN on the Tasks board" switch, and the viewer's PAN licence (lib/tasks/client-pan.ts).
+    const showPan = await taskClientPanShown(session);
 
     const result = await withTenant(
       session.tenantId,
@@ -230,6 +236,7 @@ export async function GET(req: NextRequest) {
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
         if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
         conds.push(...taskFlagConds(flagFilter, session.userId));
+        conds.push(...taskTagConds(tagsFilter));
         // Entry and due ranges take a day or a day and time, India time (the page's filters).
         for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
           const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);
@@ -271,6 +278,7 @@ export async function GET(req: NextRequest) {
             task: tasks, assignee: users.name,
             investorName: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.name} END`,
             investorAvatarUrl: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.avatarUrl} END`,
+            investorPan: showPan ? sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.pan} END` : sql<string | null>`NULL`,
             leadName: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.name} END`,
             leadAvatarUrl: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.avatarUrl} END`,
           })
@@ -284,7 +292,7 @@ export async function GET(req: NextRequest) {
           .offset(isKanban ? 0 : (page - 1) * PAGE_SIZE);
 
         return {
-          tasks: rows.map((r) => ({ ...r.task, assignee: r.assignee, investorName: r.investorName, investorAvatarUrl: r.investorAvatarUrl, leadName: r.leadName, leadAvatarUrl: r.leadAvatarUrl })),
+          tasks: rows.map((r) => ({ ...r.task, assignee: r.assignee, investorName: r.investorName, investorAvatarUrl: r.investorAvatarUrl, ...(showPan ? { investorPan: taskRowPan(r.investorPan, showPan) } : {}), leadName: r.leadName, leadAvatarUrl: r.leadAvatarUrl })),
           total: Number(totalRow[0]?.c ?? 0),
         };
       },
