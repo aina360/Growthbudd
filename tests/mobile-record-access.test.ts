@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ execute: vi.fn(), transaction: vi.fn() }));
 vi.mock("@/db/client", () => ({ withTenant: state.transaction }));
+vi.mock("@/lib/auth/license", () => ({ loadTenantLicense: async () => ({ featureFlags: {} }) }));
 import { assertMobileRecordPath, assertMobileAssignee } from "../src/lib/mobile/record-access";
 import { PgDialect } from "drizzle-orm/pg-core";
 const session = { mobile: true, userId: "11111111-1111-4111-8111-111111111111", tenantId: "22222222-2222-4222-8222-222222222222", roles: ["branch_head"], email: "test@example.test", name: "Test" };
