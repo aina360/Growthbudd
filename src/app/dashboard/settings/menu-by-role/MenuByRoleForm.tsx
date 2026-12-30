@@ -4,7 +4,8 @@
  * Settings → Menu by role. For each role, tick the sidebar items its people see
  * first; everything else waits under "All modules" in their sidebar. The owner
  * always sees the full menu. Ticking only SHOWS an item to someone who may
- * already open it — access is still Team & roles.
+ * already open it — access is still Team & roles. "Only these modules"
+ * leaves out "All modules" for the role and closes the rest.
  */
 
 import { useState } from "react";
@@ -16,7 +17,7 @@ import { FormActions } from "@/components/ui/FormActions";
 import { notify } from "@/components/ui/Toast";
 import { DEFAULT_ROLE_MENUS, MENU_CHOICES, MENU_ROLES, type MenuRole } from "@/lib/nav/short-menu";
 
-type State = { enabled: boolean; menus: Record<MenuRole, string[]> };
+type State = { enabled: boolean; menus: Record<MenuRole, string[]>; only: MenuRole[] };
 
 export function MenuByRoleForm({ initial }: { initial: State }) {
   const router = useRouter();
@@ -56,6 +57,11 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  const onlyThese = state.only.includes(role);
+  function toggleOnly() {
+    update({ ...state, only: onlyThese ? state.only.filter((r) => r !== role) : [...state.only, role] });
   }
 
   const roleLabel = MENU_ROLES.find((r) => r.key === role)?.label ?? role;
@@ -103,6 +109,13 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
               </Button>
             ))}
           </div>
+          <label className="flex items-start gap-2 text-sm cursor-pointer mb-4">
+            <input type="checkbox" className="mt-0.5" checked={onlyThese} onChange={toggleOnly} />
+            <span>
+              Only these modules
+              <span className="block text-xs text-muted-foreground">No &ldquo;All modules&rdquo;, and the other modules do not open.</span>
+            </span>
+          </label>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {MENU_CHOICES.map((g) => (
               <fieldset key={g.title} className="space-y-1.5">

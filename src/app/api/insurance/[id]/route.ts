@@ -12,8 +12,8 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { policyForViewer, seesCommission } from "@/lib/insurance/privacy";
-import { require as requireCap, can } from "@/lib/auth/rbac";
-import { loadViewablePolicy } from "@/lib/insurance/register-access";
+import { require as requireCap } from "@/lib/auth/rbac";
+import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
@@ -64,7 +64,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const session = await requireSession();
     requireCap(session.roles, "insurance.view", session.permissions);
-    const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+    const seesAll = registerSeesAll(session);
     const row = await withTenant(session.tenantId, async (tx) => {
       // Own book unless a manager, and the client in scope (404 otherwise).
       const p = await loadViewablePolicy(tx, session, id);

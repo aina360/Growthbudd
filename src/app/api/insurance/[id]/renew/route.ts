@@ -19,8 +19,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap, can } from "@/lib/auth/rbac";
-import { loadViewablePolicy } from "@/lib/insurance/register-access";
+import { require as requireCap } from "@/lib/auth/rbac";
+import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insurancePolicies, investors, eventsOutbox } from "@/db/schema";
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const session = await requireSession();
     requireCap(session.roles, "insurance.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
-    const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+    const seesAll = registerSeesAll(session);
     const clientMeta = clientMetaFromHeaders(req.headers);
 
     const outcome = await withTenant(session.tenantId, async (tx) => {

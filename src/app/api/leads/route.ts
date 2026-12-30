@@ -263,6 +263,8 @@ export async function POST(req: NextRequest) {
           source: normalizeLeadSource(body.source),
           sourceCampaign: body.sourceCampaign || null,
           stage: "new",
+          // A lead the insurance team enters is an insurance lead.
+          ...(session.roles.length && session.roles.every((r) => r === "insurance_team") ? { pipeline: "insurance" } : {}),
           stageChangedAt: new Date(),
           intendedAmount,
           expectedBusinessAmount:

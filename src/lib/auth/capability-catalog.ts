@@ -66,6 +66,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   // ── Clients & Households ────────────────────────────────────────────────
   "investor.view.all": { group: "Clients & Households", label: "View all clients" },
   "investor.view.assigned": { group: "Clients & Households", label: "View assigned clients only" },
+  "investor.view.insurance": { group: "Clients & Households", label: "View every insurance client", hint: "With “View assigned clients only”: also clients with a policy, a claim or an insurance opportunity" },
   "investor.edit.all": { group: "Clients & Households", label: "Edit all clients" },
   "investor.edit.assigned": { group: "Clients & Households", label: "Edit assigned clients only" },
   "investor.bulk_export": { group: "Clients & Households", label: "Bulk export clients", hint: "Exports client PII to Excel" },
@@ -90,6 +91,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   // ── Leads ───────────────────────────────────────────────────────────────
   "lead.view.all": { group: "Leads", label: "View all leads" },
   "lead.view.assigned": { group: "Leads", label: "View assigned leads only" },
+  "lead.view.insurance": { group: "Leads", label: "View every insurance lead", hint: "With “View assigned leads only”: also leads for insurance and the insurance team's leads" },
   "lead.edit.all": { group: "Leads", label: "Edit all leads" },
   "lead.edit.assigned": { group: "Leads", label: "Edit assigned leads only" },
 
@@ -165,6 +167,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "reports.team": { group: "Reports & Dashboards", label: "Team performance reports" },
   "attendance.report.download": { group: "Reports & Dashboards", label: "Download daily attendance report", hint: "Owner / Admin logins only" },
   "reports.commission": { group: "Reports & Dashboards", label: "Commission reports" },
+  "reports.insurance": { group: "Reports & Dashboards", label: "Insurance reports", hint: "Policies, renewals, commission and claims" },
   "reports.manage": { group: "Reports & Dashboards", label: "Build & manage reports" },
   "finances.view": { group: "Reports & Dashboards", label: "View firm finances" },
   "dashboard.view.owner": { group: "Reports & Dashboards", label: "Owner dashboard", hint: "Firm-wide figures" },

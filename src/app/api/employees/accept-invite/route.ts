@@ -17,6 +17,8 @@ import { z } from "zod";
 import { withSystem, withTenant } from "@/db/client";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS } from "@/lib/auth/session";
 import { ASSIGNABLE_ROLES } from "@/lib/auth/rbac";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { startingPermissions } from "@/lib/auth/insurance-desk";
 import { autoEnrol } from "@/lib/induction/engine";
 
 const ASSIGNABLE = new Set<string>(ASSIGNABLE_ROLES);
@@ -66,28 +68,31 @@ export async function POST(req: NextRequest) {
       // the invite grants 2+ roles. sql.join keeps each role a single bound param.
       const rolesSql = sql`ARRAY[${sql.join(safeRoles.map((r) => sql`${r}`), sql`, `)}]::text[]`;
 
+      const start = startingPermissions(safeRoles, (await loadTenantLicense(inv.tenant_id, safeRoles)).featureFlags);
+
       // Accepting an emailed invite token PROVES ownership of the address, so
       // the new user is email-verified on creation. Without this they'd be
       // permanently blocked from inviting their own team (the invite endpoint
       // gates on email_verified_at, and verification is otherwise only wired
       // into self-serve signup — an invited manager has no path to it).
-      await tx.execute(sql`
+      const saved = await tx.execute(sql`
         INSERT INTO users (
-          id, tenant_id, branch_id, email, name, password_hash, roles, status,
+          id, tenant_id, branch_id, email, name, password_hash, roles, permissions, status,
           email_verified_at, activated_at, created_at, updated_at
         )
         VALUES (
           ${userId}, ${inv.tenant_id}, ${inv.branch_id}, ${inv.email}, ${name ?? inv.name ?? inv.email},
-          ${pwHash}, ${rolesSql}, 'active', now(), now(), now(), now()
+          ${pwHash}, ${rolesSql}, ${start ? JSON.stringify(start) : null}::jsonb, 'active', now(), now(), now(), now()
         )
         ON CONFLICT (tenant_id, email) DO UPDATE
         SET password_hash = EXCLUDED.password_hash,
             roles = EXCLUDED.roles,
+            permissions = COALESCE(EXCLUDED.permissions, users.permissions),
             status = 'active',
             email_verified_at = COALESCE(users.email_verified_at, now()),
             activated_at = now(),
             updated_at = now()
-        RETURNING id
+        RETURNING id, permissions
       `);
 
       await tx.execute(sql`
@@ -101,6 +106,7 @@ export async function POST(req: NextRequest) {
         email: inv.email,
         name: name ?? inv.name ?? inv.email,
         roles: safeRoles,
+        permissions: (saved.rows[0] as { permissions?: string[] | null } | undefined)?.permissions ?? null,
       };
     });
 
@@ -123,6 +129,7 @@ export async function POST(req: NextRequest) {
       roles: result.roles,
       email: result.email,
       name: result.name,
+      permissions: result.permissions,
     });
 
     const res = NextResponse.json({ ok: true });
