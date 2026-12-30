@@ -60,6 +60,10 @@ const nextConfig: NextConfig = {
     // multipart/form-data" failure. Uploads are gated behind an authed,
     // capability-checked route, so the larger ceiling isn't a DoS surface.
     serverActions: { bodySizeLimit: "50mb" },
+    // The middleware keeps only the first 10 MB of an API request's body by
+    // default. A written email carries up to 10 MB of files as base64 (~14 MB),
+    // see lib/comms/attachment-limits.ts.
+    middlewareClientMaxBodySize: "15mb",
     // Scale the build's static-analysis workers to available memory instead of
     // spawning one per CPU — prevents the page-data collection phase from
     // OOM-killing a worker on memory-constrained machines. Build-time only.
