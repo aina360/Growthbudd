@@ -31,8 +31,9 @@ import { formatDate } from "@/lib/format";
 import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
 import {
   ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
-  TRANSACTION_TYPE_LABEL, isSipLine,
+  TRANSACTION_TYPE_LABEL, isSipLine, takesUnits,
 } from "@/lib/business/entry-options";
+import { LINE_REMARKS_MAX } from "@/lib/business/line-limits";
 
 /**
  * Per-product-type behaviour for each Schemes line. Only Mutual Fund uses the
@@ -115,7 +116,7 @@ type Line = {
   /** A firm's own label for the type (Zoho picklist, lib/business/zoho-types.ts); "" = standard. */
   typeLabel: string;
   amount: string;
-  /** Units redeemed (Redemption lines), and "every unit held" instead of a number. */
+  /** Units redeemed or switched (Redemption and Switch lines), and "every unit held" instead of a number. */
   units: string;
   allUnits: boolean;
   frequency: string;
@@ -133,12 +134,14 @@ type Line = {
   fromSchemeName: string;
   fromAssetClass: string;
   folioNo: string;
+  /** This row's own remarks (the line's `notes`). */
+  notes: string;
 };
 
 let _k = 0;
 const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
-  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", sipPauseMonths: "", sipPauseDate: "", preferredBank: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
+  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", sipPauseMonths: "", sipPauseDate: "", preferredBank: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "", notes: "",
 });
 /** A blank line already set to the product's first type and default class. */
 function blankLineFor(pt: string): Line {
@@ -150,9 +153,9 @@ function blankLineFor(pt: string): Line {
 }
 /** Has the person typed anything into this line? */
 const lineTouched = (l: Line) => !!(l.schemeName.trim() || l.amount.trim());
-/** A redemption can be given as units (or all units) instead of an amount. */
-const byUnits = (l: Line) => l.txnType === "redemption" && (l.allUnits || Number(l.units) > 0);
-/** A line is ready to save: a scheme, and an amount (or, for a redemption, its units). */
+/** A redemption or switch can be given as units (or all units) instead of an amount. */
+const byUnits = (l: Line) => takesUnits(l.txnType) && (l.allUnits || Number(l.units) > 0);
+/** A line is ready to save: a scheme, and an amount (or, for a redemption or switch, its units). */
 const lineReady = (l: Line) => !!l.schemeName.trim() && (Number(l.amount) > 0 || byUnits(l));
 
 function inr(n: number): string {
@@ -280,6 +283,7 @@ export function BusinessEntryForm({
             fromAssetClass: l.fromAssetClass ?? "",
             // An entry saved before Folio moved to the rows keeps its one folio, on every row without its own.
             folioNo: l.folioNo ?? initial?.folioNo ?? "",
+            notes: l.notes ?? "",
           }))
         : [blankLine()],
   }));
@@ -389,6 +393,7 @@ export function BusinessEntryForm({
           fromSchemeName: NEEDS_FROM.has(l.txnType) ? l.fromSchemeName || null : null,
           fromAssetClass: NEEDS_FROM.has(l.txnType) ? l.fromAssetClass || null : null,
           folioNo: l.folioNo || null,
+          notes: l.notes.trim() || null,
         }));
       const first = parts[0];
       const body = {
@@ -683,7 +688,7 @@ function ProductLines({
                 </SelectField>
               </div>}
               <div className="lg:col-span-2">
-                <Label sm>Amount (₹){l.txnType === "redemption" ? <span className="text-muted-foreground"> · or units</span> : null}</Label>
+                <Label sm>Amount (₹){takesUnits(l.txnType) ? <span className="text-muted-foreground"> · or units</span> : null}</Label>
                 <input type="number" min={0} inputMode="numeric" value={l.amount} onChange={(e) => patchLine(i, { amount: e.target.value })}
                   className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15" />
               </div>
@@ -694,7 +699,7 @@ function ProductLines({
                 </button>
               </div>
 
-              {/* Second row: the scheme's folio, a redemption's units, frequency + from-scheme */}
+              {/* Second row: the scheme's folio, units, frequency + from-scheme, then the row's remarks */}
               <div className="lg:col-span-12 grid lg:grid-cols-12 gap-2.5 pt-1">
                   <div className="lg:col-span-3">
                     <Label sm>Folio no. <span className="text-muted-foreground">(optional)</span></Label>
@@ -706,7 +711,7 @@ function ProductLines({
                       className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
                     />
                   </div>
-                  {(l.txnType === "redemption" || l.allUnits || l.units.trim() !== "") && (
+                  {(takesUnits(l.txnType) || l.allUnits || l.units.trim() !== "") && (
                     <div className="lg:col-span-3">
                       <Label sm>Units <span className="text-muted-foreground">(optional)</span></Label>
                       <div className="flex items-center gap-2">
@@ -719,7 +724,7 @@ function ProductLines({
                           aria-label={`Row ${i + 1} units`}
                           className="min-w-0 flex-1 h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums text-right focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15 disabled:opacity-60"
                         />
-                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-2xs" title="Redeem every unit held">
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-2xs" title={l.txnType === "switch" ? "Switch every unit held" : "Redeem every unit held"}>
                           <input type="checkbox" checked={l.allUnits} onChange={(e) => patchLine(i, { allUnits: e.target.checked, units: e.target.checked ? "" : l.units })} />
                           All units
                         </label>
@@ -825,6 +830,17 @@ function ProductLines({
                       </div>
                     </>
                   )}
+                  <div className="lg:col-span-12">
+                    <Label sm>Remarks <span className="text-muted-foreground">(optional)</span></Label>
+                    <textarea
+                      value={l.notes}
+                      onChange={(e) => patchLine(i, { notes: e.target.value })}
+                      rows={1}
+                      maxLength={LINE_REMARKS_MAX}
+                      aria-label={`Row ${i + 1} remarks`}
+                      className="block w-full min-h-8 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
+                    />
+                  </div>
               </div>
             </div>
           </div>

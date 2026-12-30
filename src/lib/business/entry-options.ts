@@ -34,6 +34,9 @@ export const ENTRY_TRANSACTION_TYPES = ["physical", "online"] as const;
 export type EntryTransactionType = (typeof ENTRY_TRANSACTION_TYPES)[number];
 export const TRANSACTION_TYPE_LABEL: Record<EntryTransactionType, string> = { physical: "Physical", online: "Online" };
 
+/** A redemption or a switch can be given in units, or as every unit held, instead of an amount. */
+export const takesUnits = (txnType: string) => txnType === "redemption" || txnType === "switch";
+
 /** A SIP, its top-up, stop or pause. */
 export const isSipLine = (txnType: string, typeLabel?: string | null) =>
   txnType === "sip" || txnType === "sip_topup" || txnType === "sip_stop" || isSipPause(typeLabel);

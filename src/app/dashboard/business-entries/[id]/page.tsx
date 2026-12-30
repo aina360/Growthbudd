@@ -169,6 +169,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
                       ].filter(Boolean).join("  ·  ")}
                     </div>
                   )}
+                  {l.notes && <div className="max-w-md whitespace-pre-line break-words text-2xs text-muted-foreground">Remarks: {l.notes}</div>}
                 </td>
                 <td className="py-2.5 text-xs">
                   {l.typeLabel || (TXN_LABEL[l.txnType] ?? l.txnType)}{l.frequency ? <span className="text-muted-foreground"> · {l.frequency.replace(/_/g, " ")}</span> : null}

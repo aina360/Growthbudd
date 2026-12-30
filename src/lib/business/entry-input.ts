@@ -12,6 +12,7 @@ import {
 } from "@/db/schema/business_entries";
 import { classifyAssetClass, type AssetClass } from "./asset-class";
 import { ENTRY_TRANSACTION_TYPES } from "./entry-options";
+import { LINE_REMARKS_MAX } from "./line-limits";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
 
@@ -62,7 +63,8 @@ export const LineInput = z.object({
   folioNo: z.string().max(60).nullish(),
   /** The bank to use (firm flag preferredBankChoice). Kept on Additional purchase, Redemption and SIP lines. */
   preferredBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
-  notes: z.string().max(500).nullish(),
+  /** The row's remarks. */
+  notes: z.string().max(LINE_REMARKS_MAX).nullish(),
 });
 export type LineInputT = z.infer<typeof LineInput>;
 

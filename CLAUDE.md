@@ -2952,6 +2952,10 @@ and a SIP registers with the row's folio first. A **Redemption** row also takes 
 the same as a Task's redemption row; with either, the amount may be left blank (`lineReady`). Task bookings (`book-business.ts`) now set `all_units` 
 instead of writing "All units" into the notes; older entries keep the note.
 
+A **Switch** row takes Units / All units the same way (`takesUnits`, `lib/business/entry-options.ts`). Each row has
+**Remarks** (2026-12-30): it is `business_entry_lines.notes`, which tasks and the Zoho import already write, so the form
+must send it back on every save.
+
 ## Merge and unmerge clients — a permission (2026-12-21)
 
 `investor.merge` ("Merge and unmerge clients", Customize Access Permissions → Clients & Households; `lib/investors/merge-access.ts`,
