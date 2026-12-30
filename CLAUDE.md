@@ -696,7 +696,9 @@ never copy it into a page.
 - **Tags** (`lib/tags/`, `/api/tags`, `components/tags/`): the existing
   `tags` columns on leads and investors. "NRI" and "nri" are one tag. They
   follow a lead into its client and both records of a merge (undo included),
-  and are a field of the advanced filter.
+  and are a field of the advanced filter. The suggestion list has a delete icon
+  for the Owner / Admin only (`mayDeleteTags`; `DELETE /api/tags`): it takes the
+  tag off every lead and client, trashed ones included.
 - **Chart view** (`?view=chart&by=&measure=`, `lib/list-charts/`,
   `ListChart.tsx`): a chart of the SAME filtered list. A bar opens the rows it
   counts, so a new grouping needs a filter that selects exactly them; a group
