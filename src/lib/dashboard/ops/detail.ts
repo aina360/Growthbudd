@@ -31,8 +31,8 @@ export type OpsItemDetail = {
   status: string;
   statusLabel: string;
   priorityLabel: string;
-  slaDue: string | null;
-  slaState: string;
+  dueAt: string | null;
+  dueState: string;
   ageDays: number;
   pendingWith: string | null;
   remarks: string | null;
@@ -133,7 +133,7 @@ export async function loadOpsItemDetail(
     : r.assignee_id == null ? "Assign it to someone in the team."
     : r.approval_status === "pending" ? "Approve or return it for correction."
     : r.status === "blocked" ? "Chase the dependency named in the remarks, then move it back to In process."
-    : r.sla_state === "breached" ? "Past SLA — finish it or record why it is held up."
+    : r.due_state === "overdue" ? "Past its due date — finish it or record why it is held up."
     : r.status === "open" ? "Start processing it."
     : "Complete it, or record what it is waiting on.";
 
@@ -152,8 +152,8 @@ export async function loadOpsItemDetail(
     status,
     statusLabel: STATUS_LABEL[status] ?? status,
     priorityLabel: PRIORITY_LABEL[String(r.priority ?? "normal")] ?? String(r.priority),
-    slaDue: str(r.sla_due_at),
-    slaState: String(r.sla_state),
+    dueAt: str(r.due_at),
+    dueState: String(r.due_state ?? "none"),
     ageDays: num(r.age_days),
     pendingWith: r.pending_with ? PENDING_LABEL[String(r.pending_with)] ?? String(r.pending_with) : null,
     remarks: str(r.remarks),

@@ -67,7 +67,7 @@ export default async function BlueprintsAdminPage() {
                       className="text-2xs px-2 py-0.5 rounded-full bg-secondary/60 whitespace-nowrap"
                     >
                       {i + 1}. {s.stageName}
-                      {s.slaDays != null && <span className="ml-1 text-muted-foreground">({s.slaDays}d)</span>}
+                      {s.slaDays != null && <span className="ml-1 text-muted-foreground" title={`Reminder after ${s.slaDays} days`}>({s.slaDays}d)</span>}
                     </span>
                   ))}
                 </div>

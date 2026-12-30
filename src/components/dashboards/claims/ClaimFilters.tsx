@@ -14,7 +14,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useDashboardNav } from "@/components/dashboards/system/DashboardNav";
 import { useState } from "react";
 import {
-  Building2, CalendarClock, ClipboardList, FileCheck2, Flag, Gauge, Hourglass, Landmark, Layers, ListChecks, Repeat, Scale, Shapes,
+  Building2, CalendarClock, ClipboardList, FileCheck2, Flag, Hourglass, Landmark, Layers, ListChecks, Repeat, Scale, Shapes,
   SlidersHorizontal, UserCheck, UserRound, Wallet,
 } from "lucide-react";
 import { Select } from "@/components/ui/Select";
@@ -22,7 +22,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { cn } from "@/lib/utils";
 
 type Opt = { value: string; label: string };
-const KEYS = ["line", "grp", "ctyp", "cst", "mode", "branch", "rm", "own", "insurer", "val", "pw", "doc", "sla", "age", "out", "act"] as const;
+const KEYS = ["line", "grp", "ctyp", "cst", "mode", "branch", "rm", "own", "insurer", "val", "pw", "doc", "age", "out", "act"] as const;
 
 export function ClaimFilters({
   branches, staff, groups, insurers, statuses, types, modes, bands, pendingWith, ages, resetHref, active,
@@ -99,9 +99,6 @@ export function ClaimFilters({
           {sel("doc", "Any document status", [
             { value: "complete", label: "Checklist complete" }, { value: "partial", label: "Checklist incomplete" }, { value: "none", label: "No documents on file" },
           ], <FileCheck2 className="size-3.5" />, "w-48")}
-          {sel("sla", "Any SLA status", [
-            { value: "within", label: "Within SLA" }, { value: "approaching", label: "Approaching SLA" }, { value: "breached", label: "SLA breached" },
-          ], <Gauge className="size-3.5" />)}
           {sel("age", "Any ageing", ages, <CalendarClock className="size-3.5" />)}
           {sel("out", "Any outcome", [
             { value: "settled_fully", label: "Settled" }, { value: "settled_partially", label: "Part settled" },

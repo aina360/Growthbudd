@@ -47,7 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       if ((open?.count ?? 0) >= 5) return { limited: true as const };
 
       // One way a ticket starts (lib/service-requests/open.ts): ticket number,
-      // the type's SLA clocks, the created event and the client's acknowledgement.
+      // the type's internal clocks, the created event and the client's acknowledgement.
       const sr = await openServiceRequest(tx, {
         tenantId: access.tenantId,
         type: parsed.data.type,

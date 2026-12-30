@@ -121,7 +121,7 @@ export async function loadPipeline(tx: Tx, w: InsWindow, limit = 25): Promise<Pi
 
 export type PendingPolicy = {
   policyId: string; investorId: string; client: string; policyType: string; plan: string; premium: number; insurer: string | null;
-  status: string; ownerId: string | null; opsId: string | null; ageDays: number; highPremium: boolean; slaBreached: boolean;
+  status: string; ownerId: string | null; opsId: string | null; ageDays: number; highPremium: boolean; late: boolean;
 };
 export type Issuance = {
   proposed: { count: number; premium: number };
@@ -146,18 +146,18 @@ export async function loadIssuance(tx: Tx, w: InsWindow, limit = 25): Promise<Is
     plan: String(r.plan_name ?? ""), premium: num(r.premium), insurer: str(r.insurer), status: String(r.status),
     ownerId: str(r.owner_id), opsId: str(r.ops_id), ageDays: num(r.age),
     highPremium: num(r.premium) >= w.t.insHighPremium,
-    slaBreached: num(r.age) > w.t.insIssuanceSlaDays,
+    late: num(r.age) > w.t.insIssuanceSlaDays,
   }));
   const pair = (s: string) => {
     const xs = mapped.filter((x) => x.status === s);
     return { count: xs.length, premium: xs.reduce((a, x) => a + x.premium, 0) };
   };
-  // Oldest first, but an SLA breach or a high premium rises to the top.
+  // Oldest first, but a delayed policy or a high premium rises to the top.
   const sorted = [...mapped].sort((a, b) =>
-    Number(b.slaBreached) - Number(a.slaBreached) || Number(b.highPremium) - Number(a.highPremium) || b.ageDays - a.ageDays);
+    Number(b.late) - Number(a.late) || Number(b.highPremium) - Number(a.highPremium) || b.ageDays - a.ageDays);
   return {
     proposed: pair("proposed"), underwriting: pair("in_underwriting"),
-    breached: mapped.filter((x) => x.slaBreached).length,
+    breached: mapped.filter((x) => x.late).length,
     rows: sorted.slice(0, limit), more: Math.max(0, sorted.length - limit),
   };
 }

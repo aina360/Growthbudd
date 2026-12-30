@@ -17,7 +17,6 @@ export type Stay = {
   stageKey: string;
   stageName: string;
   stageOrder: number;
-  slaDays: number | null;
   subjectId: string;
   subjectName: string | null;
   branchId: string | null;
@@ -33,13 +32,10 @@ export type StageStat = {
   key: string;
   name: string;
   order: number;
-  slaDays: number | null;
   /** Stays that finished in the period. */
   done: number;
   medianDays: number | null;
   p90Days: number | null;
-  /** Finished stays that took longer than the stage's SLA. */
-  overSla: number;
   /** Cases in this stage right now. */
   open: number;
   oldestOpenDays: number | null;
@@ -71,15 +67,11 @@ function summarise(stays: Stay[], from: Date, now: Date) {
   const doneDays = stays.filter((s) => s.exitedAt && s.exitedAt >= from).map((s) => days(s.enteredAt, s.exitedAt!));
   const openDays = stays.filter((s) => !s.exitedAt).map((s) => days(s.enteredAt, now));
   return {
-    done: doneDays,
-    open: openDays,
-    stat: {
-      done: doneDays.length,
-      medianDays: median(doneDays),
-      p90Days: percentile(doneDays, 90),
-      open: openDays.length,
-      oldestOpenDays: openDays.length ? Math.max(...openDays) : null,
-    },
+    done: doneDays.length,
+    medianDays: median(doneDays),
+    p90Days: percentile(doneDays, 90),
+    open: openDays.length,
+    oldestOpenDays: openDays.length ? Math.max(...openDays) : null,
   };
 }
 
@@ -94,14 +86,12 @@ export function stageStats(stays: Stay[], from: Date, now: Date): StageStat[] {
   const out: StageStat[] = [];
   for (const [key, list] of byStage) {
     const first = list[0];
-    const { done, stat } = summarise(list, from, now);
+    const stat = summarise(list, from, now);
     out.push({
       key,
       name: first.stageName,
       order: first.stageOrder,
-      slaDays: first.slaDays,
       ...stat,
-      overSla: first.slaDays == null ? 0 : done.filter((d) => d > first.slaDays!).length,
     });
   }
   return out.filter((s) => s.done > 0 || s.open > 0).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
@@ -136,7 +126,7 @@ export function groupStats(stays: Stay[], by: "branch" | "person", from: Date, n
     else groups.set(k, { id, name, stays: [s] });
   }
   return [...groups.values()]
-    .map((g) => ({ id: g.id, name: g.name, ...summarise(g.stays, from, now).stat }))
+    .map((g) => ({ id: g.id, name: g.name, ...summarise(g.stays, from, now) }))
     .filter((g) => g.done > 0 || g.open > 0)
     .sort((a, b) => (b.medianDays ?? -1) - (a.medianDays ?? -1) || (b.oldestOpenDays ?? -1) - (a.oldestOpenDays ?? -1));
 }

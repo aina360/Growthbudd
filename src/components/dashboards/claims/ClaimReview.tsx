@@ -32,10 +32,9 @@ export function DailyFlowPanel({ d }: { d: ReturnType<typeof dailyFlow> }) {
           {eq("Closing open", d.closing, "=", "text-primary")}
         </div>
         <div className="mt-4">
-          <StatGrid cols={3}>
+          <StatGrid cols={2}>
             <Stat label="New documents pending" value={d.newDocsPending} hint="Moved to File awaited today" />
             <Stat label="New queries" value={d.newQueries} hint="Query or info awaited today" />
-            <Stat label="New SLA breaches" value={d.newBreaches} tone={d.newBreaches ? "bad" : "neutral"} hint="Passed their SLA today" />
           </StatGrid>
         </div>
       </Section>
@@ -50,7 +49,6 @@ export function DailyFlowPanel({ d }: { d: ReturnType<typeof dailyFlow> }) {
           <Stat label="Settled" value={d.settled} tone={d.settled ? "good" : "neutral"} />
           <Stat label="Rejected" value={d.rejected} />
           <Stat label="Still open" value={d.closing} />
-          <Stat label="SLA breached" value={d.slaBreached} tone={d.slaBreached ? "bad" : "neutral"} />
           <Stat label="Carry forward" value={d.closing} />
         </StatGrid>
       </Section>
@@ -79,7 +77,7 @@ export function ReviewPanel({ mode, r, toggle }: {
     <Section title={mode === "weekly" ? "Weekly claim review" : "Monthly claim review"}
       subtitle={mode === "weekly" ? "This week to date against the same days last week." : "This month to date against the same days last month."}
       icon={<CalendarCheck className="size-4" />} action={<LinkToggle current={mode} options={toggle} />}
-      note="Open, ageing and SLA rows are rebuilt for each date from when claims opened and closed. File, document and query rows are today's only: the CRM overwrites a claim's status and keeps no daily history. Rejections are coloured neither way.">
+      note="Open and ageing rows are rebuilt for each date from when claims opened and closed. File, document and query rows are today's only: the CRM overwrites a claim's status and keeps no daily history. Rejections are coloured neither way.">
       <Table rows={r.rows.length} empty="Nothing to compare." head={<>
         <th scope="col">Metric</th>
         {r.labels.map((l) => <th key={l} scope="col" className="text-right">{l}</th>)}
@@ -100,7 +98,7 @@ export function ReviewPanel({ mode, r, toggle }: {
 export function FyPanel({ s, fyLabel }: { s: ReturnType<typeof fyScorecard>; fyLabel: string }) {
   return (
     <Section title="FY claim scorecard" subtitle={`${fyLabel} to date.`} icon={<Sigma className="size-4" />}
-      note="No settlement target is drawn — management has not defined one. SLA compliance is claims closed within the SLA ÷ claims closed, grievance cases left out.">
+      note="No settlement target is drawn — management has not defined one.">
       <StatGrid cols={4}>
         <Stat label="Claims logged" value={s.logged} hint={formatMoney(s.claimed)} />
         <Stat label="Claims settled" value={s.settled} hint={formatMoney(s.settledAmt)} tone={s.settled ? "good" : "neutral"} />
@@ -109,7 +107,6 @@ export function FyPanel({ s, fyLabel }: { s: ReturnType<typeof fyScorecard>; fyL
         <Stat label="Total claimed" value={s.claimed} format="currency" />
         <Stat label="Settled amount" value={s.settledAmt} format="currency" />
         <Stat label="Open 90+ days" value={s.aged90} tone={s.aged90 ? "bad" : "neutral"} />
-        <Stat label="SLA compliance" value={s.slaPct} format="percent" unavailable="No claim closed yet this FY." />
       </StatGrid>
     </Section>
   );

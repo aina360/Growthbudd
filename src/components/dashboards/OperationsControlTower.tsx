@@ -7,7 +7,7 @@
  *   [Operations Dashboard ▾] ☆                                   ⋯
  *   Showing: whole firm                                    Updated 5:21 PM
  *                    [Today ▾] [RM ▾] [Status ▾] [+ Filter]  Apply  Save filter
- *   [Queue] [SLA & escalations ⓘ] [Team load] [Rejections] [Compliance]   [New transaction request] [Assign records]
+ *   [Queue] [Overdue & escalations ⓘ] [Team load] [Rejections] [Compliance]   [New transaction request] [Assign records]
  *   ─ the active tab's sections, and only those are loaded ─
  *
  * The Compliance tab is the compliance cards of the widget library (gaps,
@@ -43,11 +43,11 @@ import { runLimit } from "@/lib/dashboard/run-limit";
 import { opsAccess } from "@/lib/dashboard/ops/access";
 import { istToday, parseOpsFilter, parseOpsPeriod, parseRupees } from "@/lib/dashboard/ops/params";
 import {
-  AGE_BUCKETS, MODE_FILTERS, OPS_KINDS, OPS_ROLES, PENDING_WITH, PRIORITIES, SLA_STATES, STATUS_FILTERS, textArray, type OpsWindow,
+  AGE_BUCKETS, DUE_STATES, MODE_FILTERS, OPS_KINDS, OPS_ROLES, PENDING_WITH, PRIORITIES, STATUS_FILTERS, textArray, type OpsWindow,
 } from "@/lib/dashboard/ops/window";
 import { loadDayCounts } from "@/lib/dashboard/ops/queue";
 import {
-  loadCarryForward, loadFeedValue, loadSla, loadVolume,
+  loadCarryForward, loadDueView, loadFeedValue, loadVolume,
 } from "@/lib/dashboard/ops/flow";
 import { loadDebitCalendar, loadRejectionFishbone, loadRejections, loadSipControl } from "@/lib/dashboard/ops/sip";
 import { DebitCalendarPanel, RejectionCausesPanel } from "./ops/OpsRejectionCharts";
@@ -69,14 +69,14 @@ import { cn } from "@/lib/utils";
 import {
   ApprovalsPanel, BackOfficePanel, BranchRmPanel, ExternalPanel, HighValuePanel, NoUpdatePanel, OpsQuickActions,
   PendingWithPanel, ProductivityPanel, QualityPanel, QueriesPanel, RejectedPanel, RejectionsPanel, SipControlPanel,
-  SlaPanel, StandupPanel, TaskQueuePanel, TeamPanel, TimelinePanel, UnassignedPanel, ValuePanel, VolumePanel,
+  DuePanel, StandupPanel, TaskQueuePanel, TeamPanel, TimelinePanel, UnassignedPanel, ValuePanel, VolumePanel,
 } from "./ops";
 
 /* ───────────────────────────── tabs ───────────────────────────── */
 
 export const OPS_TABS = [
   { key: "queue", label: "Queue" },
-  { key: "sla", label: "SLA & escalations" },
+  { key: "overdue", label: "Overdue & escalations" },
   { key: "team", label: "Team load" },
   { key: "rejections", label: "Rejections" },
   { key: "compliance", label: "Compliance" },
@@ -87,7 +87,7 @@ export type OpsTab = (typeof OPS_TABS)[number]["key"];
 const TAB_OF: Record<string, OpsTab> = {
   standup: "queue", attention: "queue", queue: "queue", "high-value": "queue", volume: "queue", queries: "queue",
   financial: "queue", unassigned: "queue",
-  sla: "sla", tat: "sla", carry: "sla", "no-update": "sla", quality: "sla", review: "sla",
+  due: "overdue", tat: "overdue", carry: "overdue", "no-update": "overdue", quality: "overdue", review: "overdue",
   team: "team", "pending-with": "team", external: "team", "branch-rm": "team",
   sip: "rejections", rejected: "rejections", docs: "rejections", "booked-rta": "rejections",
 };
@@ -222,7 +222,7 @@ export async function OperationsControlTower({
     ],
     requestType: OPS_KINDS.map((k) => ({ value: k.key, label: k.label })),
     priority: PRIORITIES.map((p) => ({ value: p.key, label: p.label })),
-    slaState: SLA_STATES.map((s) => ({ value: s.key, label: s.label })),
+    dueState: DUE_STATES.map((s) => ({ value: s.key, label: s.label })),
     pendingWith: PENDING_WITH.map((p) => ({ value: p.key, label: p.label })),
     ageing: AGE_BUCKETS.map((b) => ({ value: b.key, label: b.label })),
     mode: MODE_FILTERS.map((m) => ({ value: m.key, label: m.label })),
@@ -261,7 +261,7 @@ export async function OperationsControlTower({
     const v = sp[k];
     return (Array.isArray(v) ? v[0] : v) ?? "";
   };
-  const tab: OpsTab = OPS_TABS.find((x) => x.key === one("tab"))?.key ?? "queue";
+  const tab: OpsTab = OPS_TABS.find((x) => x.key === (one("tab") === "sla" ? "overdue" : one("tab")))?.key ?? "queue";
   const view = new URLSearchParams();
   for (const k of VIEW_PARAMS) if (one(k)) view.set(k, one(k));
 
@@ -320,13 +320,12 @@ export async function OperationsControlTower({
 
   const hrefs: Hrefs = {
     queue: list("open"),
-    breached: list("open", { sla: "breached" }),
-    within: list("open", { sla: "within" }),
-    approaching: list("open", { sla: "approaching" }),
+    breached: list("open", { due: "overdue" }),
+    dueLater: list("open", { due: "later" }),
     highValue: at("high-value"),
     sip: at("sip"),
     docs: list("open", { kind: "documentation" }),
-    docsBreached: list("open", { kind: "documentation", sla: "breached" }),
+    docsBreached: list("open", { kind: "documentation", due: "overdue" }),
     unassigned: list("open", { exec: "none" }),
     // The stand-up / closure figures, each its own list.
     carry: list("carry"),
@@ -360,13 +359,13 @@ export async function OperationsControlTower({
   const canEditAll = can(session.roles, "task.edit.all", session.permissions);
   const canEditOwn = can(session.roles, "task.edit.assigned", session.permissions);
 
-  // §45 — the escalation levels, beside the SLA tab rather than a paragraph on the page.
+  // §45 — the escalation levels, beside the tab rather than a paragraph on the page.
   const escalation = [
     "Escalation levels",
-    `Level 1, attention: SLA due within ${t.opsSlaWarnHours} h.`,
-    "Level 2, overdue: SLA breached.",
-    `Level 3, escalate: breached by more than ${t.opsEscalateHours} h, or a ${formatMoney(highValue)}+ request past SLA.`,
-    "SLA is the due time the CRM sets on each request from its priority. The thresholds are in Settings → Dashboard thresholds.",
+    "Level 1, attention: due today.",
+    "Level 2, overdue: past its due date.",
+    `Level 3, escalate: overdue by more than ${t.opsEscalateHours} h, or a ${formatMoney(highValue)}+ request past its due date.`,
+    "The thresholds are in Settings → Dashboard thresholds.",
   ].join("\n");
 
   return (
@@ -402,7 +401,7 @@ export async function OperationsControlTower({
                 )}
               >
                 {x.label}
-                {x.key === "sla" && (
+                {x.key === "overdue" && (
                   <span role="img" aria-label={escalation} title={escalation} className="cursor-help text-muted-foreground">
                     <Info className="size-3.5" aria-hidden />
                   </span>
@@ -447,11 +446,11 @@ export async function OperationsControlTower({
           </>
         )}
 
-        {tab === "sla" && (
+        {tab === "overdue" && (
           <>
             {/* §7–8 */}
             <Suspense fallback={<Loading />}>
-              <SlaBand run={run} w={w} hrefs={hrefs} />
+              <DueBand run={run} w={w} hrefs={hrefs} />
             </Suspense>
             {/* §36–37 */}
             <Suspense fallback={<Loading />}>
@@ -604,9 +603,9 @@ async function UnassignedBand({ run, w, hrefs }: { run: Run; w: OpsWindow; hrefs
   return <Cell id="unassigned"><UnassignedPanel u={u} hrefs={hrefs} /></Cell>;
 }
 
-async function SlaBand({ run, w, hrefs }: { run: Run; w: OpsWindow; hrefs: Hrefs }) {
-  const sla = await run((tx) => loadSla(tx, w));
-  return <Cell id="sla"><SlaPanel sla={sla} periodLabel={w.periodLabel} hrefs={hrefs} /></Cell>;
+async function DueBand({ run, w, hrefs }: { run: Run; w: OpsWindow; hrefs: Hrefs }) {
+  const due = await run((tx) => loadDueView(tx, w));
+  return <Cell id="due"><DuePanel due={due} periodLabel={w.periodLabel} hrefs={hrefs} /></Cell>;
 }
 
 async function CarryBand({ run, w, highValue }: { run: Run; w: OpsWindow; highValue: number }) {
@@ -675,7 +674,7 @@ async function SipBand({ run, w, hrefs, exportQuery }: { run: Run; w: OpsWindow;
   return (
     <>
       <Cell id="sip"><SipControlPanel c={control} periodLabel={w.periodLabel} hrefs={hrefs} /></Cell>
-      <Cell><RejectionsPanel d={rejections} periodLabel={w.periodLabel} exportQuery={exportQuery} sla={w.t.sipRejectionSlaDays} /></Cell>
+      <Cell><RejectionsPanel d={rejections} periodLabel={w.periodLabel} exportQuery={exportQuery} waitDays={w.t.sipRejectionSlaDays} /></Cell>
       {causes.total > 0 && <Cell id="sip-causes"><RejectionCausesPanel f={causes} periodLabel={w.periodLabel} /></Cell>}
       {calendar.days.some((d) => d.sips || d.rejections) && <Cell id="sip-calendar"><DebitCalendarPanel c={calendar} /></Cell>}
     </>

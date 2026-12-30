@@ -44,13 +44,13 @@ export function GroupTable({ rows, cols, keyLabel, labelOf, hrefOf, empty }: {
 
 export function BranchPanel({ rows, labelOf, hrefOf, periodLabel }: { rows: GroupRow[]; labelOf: (k: string | null) => ReactNode; hrefOf: (k: string) => string; periodLabel: string }) {
   return (
-    <Section title="Branch-wise claims" subtitle={`${periodLabel} flows; open and SLA today.`} icon={<Building2 className="size-4" />} className="min-w-0"
+    <Section title="Branch-wise claims" subtitle={`${periodLabel} flows; open today.`} icon={<Building2 className="size-4" />} className="min-w-0"
       note="A claim belongs to its client's branch, else the branch it was keyed in. Branch → RM → client → claim: pick a branch, then use the RM table, then a client.">
       <GroupTable rows={rows} keyLabel="Branch" labelOf={labelOf} hrefOf={hrefOf} empty="No claims in this view."
         cols={[
           { key: "logged", label: "Logged" }, { key: "open", label: "Open" }, { key: "settled", label: "Settled" }, { key: "rejected", label: "Rejected" },
           { key: "claimed", label: "Logged amount", format: "currency" }, { key: "openAmount", label: "Open amount", format: "currency" },
-          { key: "settledAmount", label: "Settled amount", format: "currency" }, { key: "breached", label: "Past SLA", tone: "bad" },
+          { key: "settledAmount", label: "Settled amount", format: "currency" },
         ]} />
     </Section>
   );
@@ -75,7 +75,7 @@ export function OwnerPanel({ rows, labelOf, hrefOf, periodLabel }: { rows: Group
       note="The owner is the claim's RM field — the CRM has no separate claim-executive field. For spreading the work, not scoring people: an owner holding the oldest claims may simply hold the hardest ones.">
       <GroupTable rows={rows} keyLabel="Owner" labelOf={labelOf} hrefOf={hrefOf} empty="No claims in this view."
         cols={[
-          { key: "open", label: "Open" }, { key: "newToday", label: "New today" }, { key: "breached", label: "Past SLA", tone: "bad" },
+          { key: "open", label: "Open" }, { key: "newToday", label: "New today" },
           { key: "avgAge", label: "Average age", format: "days" }, { key: "docsPending", label: "Documents pending" },
           { key: "queryPending", label: "Query pending" }, { key: "highValue", label: "High value" }, { key: "settled", label: "Settled" },
         ]} />
@@ -90,7 +90,6 @@ export function DistributionPanel({ owners, types, lines, labelOf }: {
   const withOpen = owners.filter((o) => o.open > 0);
   const maxN = Math.max(0, ...withOpen.map((o) => o.open));
   const maxA = Math.max(0, ...withOpen.map((o) => o.openAmount));
-  const maxB = Math.max(0, ...withOpen.map((o) => o.breached));
   const maxT = Math.max(0, ...types.map((t) => t.n));
   const maxL = Math.max(0, ...lines.map((t) => t.n));
   // A heading with nothing under it reads as a broken chart; say what is missing.
@@ -105,9 +104,6 @@ export function DistributionPanel({ owners, types, lines, labelOf }: {
       <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
         {block("Open claims by owner", withOpen.length ? withOpen.map((o) => <BarRow key={o.key ?? "none"} label={labelOf(o.key)} value={o.open} max={maxN} right={formatCount(o.open)} />) : <p className="text-xs text-muted-foreground">No open claims.</p>)}
         {block("Open claim amount by owner", withOpen.map((o) => <BarRow key={o.key ?? "none"} label={labelOf(o.key)} value={o.openAmount} max={maxA} right={formatMoney(o.openAmount)} />))}
-        {block("Past SLA by owner", withOpen.filter((o) => o.breached).length
-          ? withOpen.filter((o) => o.breached).map((o) => <BarRow key={o.key ?? "none"} label={labelOf(o.key)} value={o.breached} max={maxB} tone="danger" right={formatCount(o.breached)} />)
-          : <p className="text-xs text-muted-foreground">No open claim is past its SLA.</p>)}
         {block("Claim type mix", types.map((t) => <BarRow key={t.label} label={t.label} value={t.n} max={maxT} right={<>{formatCount(t.n)} · {formatMoney(t.amount)}</>} />))}
         {block("Personal vs Commercial workload", lines.map((t) => <BarRow key={t.label} label={t.label} value={t.n} max={maxL} right={<>{formatCount(t.n)} · {formatMoney(t.amount)}</>} />))}
       </div>

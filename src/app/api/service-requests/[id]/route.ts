@@ -123,7 +123,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       // Stamp resolvedAt the first time it becomes resolved/closed.
       if ((d.status === "resolved" || d.status === "closed") && !before.resolvedAt) patch.resolvedAt = now;
-      // Escalated by hand: stamped and announced once, as the SLA scan does.
+      // Escalated by hand: stamped and announced once, as the nightly scan does.
       const escalating = d.status === "escalated" && !before.escalatedAt;
       if (escalating) patch.escalatedAt = now;
 

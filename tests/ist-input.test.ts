@@ -55,20 +55,20 @@ describe("Task and service request date-time wiring", () => {
     expect(read("src/lib/tasks/history-format.ts")).toContain("entry_at");
   });
 
-  it("both task forms use the date-time field for entry, due and SLA", () => {
+  it("both task forms use the date-time field for entry and due, and neither asks for an SLA", () => {
     for (const p of ["src/app/dashboard/tasks/new/page.tsx", "src/app/dashboard/tasks/TaskDetailDrawer.tsx"]) {
       expect(read(p)).toContain("DateTimeField");
     }
-    // JSX writes the ampersand as &amp; — both render "SLA Due Date & Time".
-    expect(read("src/app/dashboard/tasks/TaskDetailDrawer.tsx")).toMatch(/SLA Due Date (&|&amp;) Time/);
+    expect(read("src/app/dashboard/tasks/TaskDetailDrawer.tsx")).not.toContain("SLA");
   });
 
-  it("the Tasks list and its export filter entry, due and SLA by day and time", () => {
+  it("the Tasks list and its export filter entry and due by day and time", () => {
     for (const p of ["src/app/dashboard/tasks/page.tsx", "src/lib/export/modules/work.ts"]) {
       const src = read(p);
       expect(src).toContain("timeRangeCond");
       expect(src).toContain("tasks.entry_at");
-      expect(src).toContain("tasks.sla_due_at");
+      expect(src).toContain("tasks.due_at");
+      expect(src).not.toContain("tasks.sla_due_at");
     }
   });
 

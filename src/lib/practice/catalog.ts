@@ -110,7 +110,7 @@ export const PRACTICE_PROCESSES: PracticeProcess[] = [
   {
     key: "service_requests",
     name: "Service requests",
-    outcome: "Every client request is resolved within its SLA.",
+    outcome: "Every client request is resolved within 7 days.",
     defaultOwner: "service_desk",
     recipeKeys: ["service_request_escalation"],
     ruleModules: ["service_requests"],
@@ -199,7 +199,7 @@ export const DEFAULT_POSITIONS: DefaultPosition[] = [
     key: "branch_head",
     title: "Branch Head",
     purpose: "Runs a branch so it delivers the firm's promise without the owner.",
-    results: ["Branch targets met", "Every client in the branch reviewed on cadence", "No complaint past SLA"],
+    results: ["Branch targets met", "Every client in the branch reviewed on cadence", "No complaint open past 21 days"],
     approvals: ["Reassign a client between RMs", "Approve leave", "Escalate a complaint"],
     roles: ["branch_head"],
   },
@@ -230,8 +230,8 @@ export const DEFAULT_POSITIONS: DefaultPosition[] = [
   {
     key: "service_desk",
     title: "Service Desk",
-    purpose: "Resolves every client request within its SLA.",
-    results: ["Requests acknowledged the same day", "Requests resolved within SLA"],
+    purpose: "Resolves every client request quickly and tells the client.",
+    results: ["Requests acknowledged the same day", "Requests resolved within 7 days"],
     approvals: [],
     roles: ["ops", "back_office"],
   },

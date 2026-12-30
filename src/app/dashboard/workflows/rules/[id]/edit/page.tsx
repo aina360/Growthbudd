@@ -42,7 +42,7 @@ export default async function EditRulePage({ params }: { params: Promise<{ id: s
       modules={Object.values(MODULES).map((m) => ({
         key: m.key,
         label: m.label,
-        fields: m.fields.map((f) => ({
+        fields: m.fields.filter((f) => !f.retired || JSON.stringify(rule).includes(`"${f.key}"`)).map((f) => ({
           key: f.key,
           label: f.label,
           type: f.type,

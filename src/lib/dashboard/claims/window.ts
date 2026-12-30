@@ -5,7 +5,7 @@
  *
  * Filters come in two kinds. RECORDED ones (line, product, claim type,
  * status, mode, branch, RM, owner, insurer, value band) narrow the claim set
- * in SQL. DERIVED ones (pending with, document status, SLA state, ageing
+ * in SQL. DERIVED ones (pending with, document status, ageing
  * bucket, outcome, next action with) describe a claim's state today, are
  * computed from the set (./set.ts), and so only ever match open claims —
  * except outcome, which only matches closed ones.
@@ -46,7 +46,6 @@ export type ClaimFilter = {
   // derived — see set.ts
   pendingWith?: string;
   docs?: "complete" | "partial" | "none";
-  sla?: "within" | "approaching" | "breached";
   age?: string;
   outcome?: "settled_fully" | "settled_partially" | "rejected" | "withdrawn";
   /** Whose open follow-up the claim's next action is, or "none". */

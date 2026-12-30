@@ -40,7 +40,7 @@ const TZ = "Asia/Kolkata";
 
 const FIELD_ORDER = [
   "title", "description", "remarks", "type", "department", "priority", "status", "assignee_id", "collaborator_ids",
-  "entry_date", "entry_at", "due_at", "sla_due_at", "remind_at", "completed_at",
+  "entry_date", "entry_at", "due_at", "remind_at", "completed_at",
   "requires_approval", "approval_status", "approval_note", "approved_by",
   "estimate_minutes", "blocked_by_task_id", "recurrence", "recurrence_until",
   "related_investor_id", "related_lead_id", "related_service_request_id", "related_meeting_id",
@@ -60,7 +60,6 @@ export const FIELD_LABELS: Record<string, string> = {
   entry_date: "Entry Date",
   entry_at: "Entry Date",
   due_at: "Due Date",
-  sla_due_at: "SLA Due Date",
   remind_at: "Reminder",
   completed_at: "Closed Date",
   requires_approval: "Requires Approval",
@@ -89,7 +88,7 @@ const ENUM_LABELS: Record<string, Record<string, string>> = {
 const USER_FIELDS = new Set(["assignee_id", "approved_by"]);
 const RECORD_FIELDS = new Set(["related_investor_id", "related_lead_id", "related_service_request_id", "related_meeting_id", "blocked_by_task_id"]);
 const DATE_FIELDS = new Set(["entry_date", "recurrence_until"]);
-const DATETIME_FIELDS = new Set(["entry_at", "due_at", "sla_due_at", "remind_at", "completed_at"]);
+const DATETIME_FIELDS = new Set(["entry_at", "due_at", "remind_at", "completed_at"]);
 const TEXT_FIELDS = new Set(["title", "description", "remarks", "approval_note"]);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -157,7 +156,7 @@ export function formatValue(field: string, v: unknown, lookups: TimelineLookups)
   }
   if (RECORD_FIELDS.has(field)) return lookups.records.get(String(v)) ?? "a record that is no longer available";
   if (DATE_FIELDS.has(field)) return formatDay(v) ?? String(v);
-  if (field === "due_at" || field === "sla_due_at") return formatDue(v) ?? String(v);
+  if (field === "due_at") return formatDue(v) ?? String(v);
   if (DATETIME_FIELDS.has(field)) return formatInstant(v) ?? String(v);
   if (field === "requires_approval") return v ? "Yes" : "No";
   if (field === "estimate_minutes") return typeof v === "number" ? minutesText(v) : String(v);
@@ -247,7 +246,8 @@ export function describeAttachment(
 /** Every tracked change of one edit, in a fixed, readable order. */
 export function describeChanges(changes: Record<string, RawChange> | null | undefined, lookups: TimelineLookups): ChangeLine[] {
   const src = changes ?? {};
-  const keys = Object.keys(src).sort((x, y) => {
+  // The second deadline tasks used to carry was removed (2026-12-29): older edits of it are not shown.
+  const keys = Object.keys(src).filter((k) => k !== "sla_due_at").sort((x, y) => {
     const ix = FIELD_ORDER.indexOf(x), iy = FIELD_ORDER.indexOf(y);
     return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
   });

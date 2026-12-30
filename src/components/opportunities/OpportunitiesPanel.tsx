@@ -303,7 +303,7 @@ export function OpportunityCard({ o, canWork, staff, onChange, onReload, detailH
   const coOwnerName = o.coOwnerName ?? (o.coOwnerId ? staff.find((s) => s.id === o.coOwnerId)?.name : null);
 
   return (
-    <article className={cn("rounded-xl border p-4", o.current.delayed ? "border-warning/50 bg-warning/5" : "border-border/70 bg-secondary/30")}>
+    <article className="rounded-xl border border-border/70 bg-secondary/30 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -327,9 +327,8 @@ export function OpportunityCard({ o, canWork, staff, onChange, onReload, detailH
             </Link>
           )}
           <div className="font-medium text-foreground">{o.current.name}</div>
-          <div className={cn("text-muted-foreground", o.current.delayed && "font-medium text-warning-foreground")}>
+          <div className="text-muted-foreground">
             {daysIn === 0 ? "since today" : `${daysIn} day${daysIn === 1 ? "" : "s"} in this step`}
-            {o.current.delayed && o.current.slaDays != null ? ` · past its ${o.current.slaDays}-day target` : ""}
           </div>
         </div>
       </div>

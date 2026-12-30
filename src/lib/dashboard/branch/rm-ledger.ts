@@ -81,7 +81,7 @@ export type RmLedgerRow = {
   sipPending: number;
   sipPendingValue: number;
   sipNoRemarks: number;
-  sipPastSla: number;
+  sipPendingLate: number;
   reviewsOverdue: number;
   reviewsDueInPeriod: number;
   neverReviewed: number;
@@ -96,6 +96,7 @@ export type RmLedgerRow = {
   riskProvisional: number;
   riskDue: number;
   queriesOpen: number;
+  /** Complaints past their resolve-by date — the only request with one. */
   queriesOverdue: number;
   queriesWaiting: number;
   /* ── staff facts (the person's own work) — null on synthetic rows ── */
@@ -258,7 +259,7 @@ export async function loadRmLedger(
       COUNT(*) FILTER (WHERE r.remarks IS NULL OR btrim(r.remarks) = '')::int AS no_remarks,
       COUNT(*) FILTER (WHERE (r.recovery_status IS NULL
                           OR r.recovery_status NOT IN ('recovered','reprocessed','not_recoverable'))
-                         AND t.order_date < ${w.today}::date - ${opts.sipRejectionSlaDays}::int)::int AS past_sla
+                         AND t.order_date < ${w.today}::date - ${opts.sipRejectionSlaDays}::int)::int AS pending_late
       FROM bc
       JOIN transactions t ON t.investor_id = bc.id
       LEFT JOIN sip_rejections r ON r.transaction_id = t.id
@@ -272,8 +273,7 @@ export async function loadRmLedger(
     SELECT bc.bucket,
       COUNT(*) FILTER (WHERE sr.status IN (${OPEN_SR}))::int                  AS open_n,
       COUNT(*) FILTER (WHERE sr.status = 'waiting_customer')::int             AS waiting_n,
-      COUNT(*) FILTER (WHERE sr.status IN (${OPEN_SR})
-                         AND sr.sla_resolution_at IS NOT NULL
+      COUNT(*) FILTER (WHERE sr.status IN (${OPEN_SR}) AND sr.type = 'complaint'
                          AND sr.sla_resolution_at < now())::int               AS overdue_n
       FROM bc JOIN service_requests sr ON sr.investor_id = bc.id
      GROUP BY bc.bucket
@@ -451,7 +451,7 @@ export async function loadRmLedger(
       sipPending: num(r?.pending),
       sipPendingValue: num(r?.pending_value),
       sipNoRemarks: num(r?.no_remarks),
-      sipPastSla: num(r?.past_sla),
+      sipPendingLate: num(r?.pending_late),
       reviewsOverdue: num(b?.reviews_overdue),
       reviewsDueInPeriod: num(b?.reviews_due),
       neverReviewed: num(b?.never_reviewed),

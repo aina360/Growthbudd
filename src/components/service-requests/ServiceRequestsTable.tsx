@@ -41,29 +41,19 @@ const STATUSES = [
 const STATUS_LABEL: Record<string, string> = Object.fromEntries(STATUSES);
 
 /**
- * The SLA as a countdown: "Due in 2 days", "Due today", "Overdue by 22 days".
- * Red once it has passed, amber inside the last day, quiet otherwise. A closed
- * ticket has no deadline left to count.
+ * How long the request has been open. Only a complaint has a date to meet (21
+ * days, SEBI), so only a complaint shows one — red once it has passed.
  */
-function slaCountdown(sr: any): { text: string; tone: string; title?: string } {
+function openFor(sr: any): { text: string; tone: string; title?: string } {
   if (sr.status === "resolved" || sr.status === "closed") {
     return { text: sr.resolved_at ? `Done ${formatDate(sr.resolved_at)}` : "Done", tone: "text-muted-foreground" };
   }
-  if (!sr.sla_resolution_at) return { text: "No SLA", tone: "text-muted-foreground" };
-  const due = new Date(sr.sla_resolution_at);
-  const ms = due.getTime() - Date.now();
-  const title = `Resolve by ${due.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`;
-  const hours = Math.abs(ms) / 3_600_000;
-  const days = Math.floor(hours / 24);
-  if (ms < 0) {
-    return {
-      text: days >= 1 ? `Overdue by ${days} day${days === 1 ? "" : "s"}` : `Overdue by ${Math.max(1, Math.floor(hours))}h`,
-      tone: "font-semibold text-rose-600",
-      title,
-    };
-  }
-  if (hours < 24) return { text: hours < 1 ? "Due within the hour" : `Due in ${Math.floor(hours)}h`, tone: "font-medium text-amber-700", title };
-  return { text: `Due in ${days} day${days === 1 ? "" : "s"}`, tone: "text-muted-foreground", title };
+  const days = Math.max(0, Number(sr.tat_days ?? 0));
+  const open = days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"}`;
+  if (sr.type !== "complaint" || !sr.sla_resolution_at) return { text: open, tone: "text-muted-foreground" };
+  return sr.breached
+    ? { text: `${open} · overdue`, tone: "font-semibold text-rose-600", title: `Resolve by ${formatDate(sr.sla_resolution_at)}` }
+    : { text: `${open} · resolve by ${formatDate(sr.sla_resolution_at)}`, tone: "text-muted-foreground" };
 }
 
 const STATUS_TONE: Record<string, string> = {
@@ -138,7 +128,7 @@ export function ServiceRequestsTable({
       <div className="card-surface p-12 text-center text-sm text-muted-foreground">
         <div className="font-medium">No service requests match these filters.</div>
         <p className="mt-2 text-xs max-w-md mx-auto">
-          Click <strong>New request</strong> to raise one. Tickets auto-track TAT and escalate to the owner if the SLA breaches.
+          Click <strong>New request</strong> to raise one. Each ticket shows how long it has been open, and one left too long escalates to the owner.
         </p>
       </div>
     );
@@ -155,7 +145,7 @@ export function ServiceRequestsTable({
     type: <th data-col="type" className="text-left py-2 font-medium">Request type</th>,
     subject: <th data-col="subject" className="text-left py-2 font-medium">Subject</th>,
     assignee: <th data-col="assignee" className="text-left py-2 font-medium">Assigned to</th>,
-    due: <th data-col="due" className="text-left py-2 font-medium" title="Time left before the resolution SLA">Due</th>,
+    due: <th data-col="due" className="text-left py-2 font-medium" title="How long the request has been open">Open for</th>,
     status: <th data-col="status" className="text-left py-2 font-medium">Status</th>,
     received: <th data-col="received" className="text-left py-2 font-medium" title="When the request reached the firm">Request received</th>,
     raised: <th data-col="raised" className="text-left py-2 font-medium">Raised</th>,
@@ -213,7 +203,7 @@ export function ServiceRequestsTable({
         return (
           <td data-col="due" className="py-3 text-xs whitespace-nowrap tabular-nums">
             {(() => {
-              const c = slaCountdown(sr);
+              const c = openFor(sr);
               return <span className={c.tone} title={c.title}>{c.text}</span>;
             })()}
           </td>

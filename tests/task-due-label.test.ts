@@ -52,7 +52,7 @@ describe("wiring", () => {
 
   it("the dashboard loads the reminder for Top actions and Upcoming 7 days", () => {
     const desk = read("src/lib/dashboard/my/desk.ts");
-    expect(desk).toContain("tk.sla_due_at, tk.remind_at");
+    expect(desk).toContain("tk.due_at AS due, tk.remind_at");
     expect(desk).toContain("i.id::text, tk.remind_at");
     expect(read("src/components/dashboards/desk/UpcomingWeek.tsx")).toContain("i.remindAt");
   });

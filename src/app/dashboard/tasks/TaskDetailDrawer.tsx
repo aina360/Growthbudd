@@ -125,11 +125,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>(() => collaboratorsOf(task));
-  // Entry, due and SLA are date AND time, on the India clock (lib/dates/ist-input). Each is sent on
+  // Entry and due are date AND time, on the India clock (lib/dates/ist-input). Each is sent on
   // save only when it was changed, so opening and saving a task never rewrites a date.
   const [entryDate, setEntryDate] = useState<string>(() => entryInputOf(task));
   const [dueDate, setDueDate] = useState(() => dueToInput(task.dueAt));
-  const [slaDate, setSlaDate] = useState(() => dueToInput(task.slaDueAt));
 
   // Appending remarks log
   const [remarksHistory, setRemarksHistory] = useState(task.remarks ?? "");
@@ -284,7 +283,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setCollaboratorIds(collaboratorsOf(task));
     setEntryDate(entryInputOf(task));
     setDueDate(dueToInput(task.dueAt));
-    setSlaDate(dueToInput(task.slaDueAt));
     setRemarksHistory(task.remarks ?? "");
     setChecklist(taskChecklist(task.meta));
     setRequiresApproval(!!task.requiresApproval);
@@ -353,7 +351,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         // Each date goes only when it was changed (a due date cannot be cleared here, as before).
         entryAt: entryDate && entryDate !== entryInputOf(task) ? fromIstInput(entryDate) ?? undefined : undefined,
         dueAt: dueDate && dueDate !== dueToInput(task.dueAt) ? fromIstInput(dueDate) ?? undefined : undefined,
-        slaDueAt: slaDate !== dueToInput(task.slaDueAt) ? fromIstInput(slaDate) : undefined,
         remarks: finalRemarks || undefined,
       };
       if (stepChanged) {
@@ -694,16 +691,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div>
-              <label htmlFor={`${uid}-sla-due-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">SLA Due Date &amp; Time</label>
-              <DateTimeField id={`${uid}-sla-due-date`}
-                value={slaDate}
-                onChange={(e) => setSlaDate(e.target.value)}
-                size="sm"
-                className="w-full"
-              />
             </div>
 
             <div className="col-span-2">

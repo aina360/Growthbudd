@@ -262,7 +262,7 @@ export function NewServiceRequestForm({ familyMode = false }: { familyMode?: boo
                 </label>
               )}
             </div>
-            <p className="text-2xs text-amber-700">Complaints carry a 21-day resolution SLA.</p>
+            <p className="text-2xs text-amber-700">A complaint must be resolved within 21 days.</p>
           </div>
         )}
         {err && <div className="text-sm text-rose-600">{err}</div>}

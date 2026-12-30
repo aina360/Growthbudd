@@ -19,7 +19,7 @@ import { opsAccess } from "@/lib/dashboard/ops/access";
 import { mayUseRoleDashboard } from "@/lib/dashboards/open-system";
 import { istToday, parseOpsFilter, parseOpsPeriod, parseRupees } from "@/lib/dashboard/ops/params";
 import { KIND_LABEL, STATUS_LABEL, type OpsWindow } from "@/lib/dashboard/ops/window";
-import { SLA_LABEL, SLA_TONE, STATUS_TONE, fmtHours, fmtIstDay, fmtIstDue } from "@/lib/dashboard/ops/fmt";
+import { DUE_LABEL, DUE_TONE, STATUS_TONE, fmtHours, fmtIstDay, fmtIstDue } from "@/lib/dashboard/ops/fmt";
 import { OPS_LIST_VIEWS, isOpsListView, loadOpsRequestList } from "@/lib/dashboard/ops/request-list";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Badge } from "@/components/ui/Badge";
@@ -60,7 +60,7 @@ export default async function OpsRequestsPage({ searchParams }: { searchParams: 
   const isPeriod = view === "received" || view === "completed";
   const done = view === "completed" || view === "completed_today";
   const narrowed = [
-    filter.sla?.length ? `SLA: ${filter.sla.map((s) => SLA_LABEL[s] ?? s).join(", ")}` : null,
+    filter.due?.length ? filter.due.map((s) => DUE_LABEL[s] ?? s).join(", ") : null,
     filter.kinds?.length ? `Type: ${filter.kinds.map((k) => KIND_LABEL[k] ?? k).join(", ")}` : null,
     filter.execIds?.includes("none") ? "Not assigned" : null,
     isPeriod ? p.label : null,
@@ -94,7 +94,7 @@ export default async function OpsRequestsPage({ searchParams }: { searchParams: 
                   <th className="text-left">Type</th>
                   <th className="text-left">Assigned to</th>
                   <th className="text-left">Status</th>
-                  <th className="text-left">{done ? "Completed" : "SLA"}</th>
+                  <th className="text-left">{done ? "Completed" : "Due"}</th>
                   <th className="text-right">Amount</th>
                   <th className="text-left">Received</th>
                 </tr>
@@ -125,9 +125,9 @@ export default async function OpsRequestsPage({ searchParams }: { searchParams: 
                         </>
                       ) : (
                         <>
-                          <Badge tone={SLA_TONE[r.slaState] ?? "neutral"}>{SLA_LABEL[r.slaState] ?? r.slaState}</Badge>
-                          {(r.slaDueAt ?? r.dueAt) && (
-                            <span className="ml-1.5 text-xs text-muted-foreground">{fmtIstDue(r.slaDueAt ?? r.dueAt)}</span>
+                          <Badge tone={DUE_TONE[r.dueState] ?? "neutral"}>{DUE_LABEL[r.dueState] ?? r.dueState}</Badge>
+                          {r.dueAt && (
+                            <span className="ml-1.5 text-xs text-muted-foreground">{fmtIstDue(r.dueAt)}</span>
                           )}
                         </>
                       )}

@@ -13,7 +13,7 @@ let n = 0;
 function stay(stageKey: string, enteredDaysAgo: number, stayedDays: number | null, o: Partial<Stay> = {}): Stay {
   const order = { kyc: 1, ucc: 2, mandate: 3 }[stageKey] ?? 9;
   return {
-    journey: "leads", stageKey, stageName: stageKey.toUpperCase(), stageOrder: order, slaDays: stageKey === "mandate" ? 3 : null,
+    journey: "leads", stageKey, stageName: stageKey.toUpperCase(), stageOrder: order,
     subjectId: `s${++n}`, subjectName: `Client ${n}`, branchId: "b1", branchName: "Ahmedabad", personId: "p1", personName: "Priya",
     enteredAt: ago(enteredDaysAgo), exitedAt: stayedDays == null ? null : ago(enteredDaysAgo - stayedDays), ...o,
   };
@@ -48,7 +48,6 @@ describe("stageStats", () => {
     expect(m.done).toBe(3);
     expect(m.medianDays).toBeCloseTo(9);
     expect(m.p90Days).toBeCloseTo(10);
-    expect(m.overSla).toBe(2);
     expect(m.open).toBe(1);
     expect(m.oldestOpenDays).toBeCloseTo(12);
   });

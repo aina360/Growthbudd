@@ -62,7 +62,7 @@ type Prereq = {
 /**
  * Transitions that, on confirm, ask for an assignee + a due date and auto-create
  * a pre-filled task for that team member (the task API notifies them). Each spec
- * carries a sensible task type, owning department, priority and a default SLA so
+ * carries a sensible task type, owning department, priority and a due date so
  * onboarding hand-offs are tracked, categorised and never sit undated.
  */
 type TransitionTask = {

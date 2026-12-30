@@ -200,7 +200,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
   const queries = (await tx.execute(sql`
     SELECT COUNT(*)::int AS n,
            MAX(EXTRACT(EPOCH FROM (now() - created_at)) / 86400.0)::int AS oldest_days,
-           COUNT(*) FILTER (WHERE sla_resolution_at IS NOT NULL AND sla_resolution_at < now())::int AS breached
+           COUNT(*) FILTER (WHERE type = 'complaint' AND sla_resolution_at < now())::int AS late
       FROM service_requests
      WHERE investor_id IN ${MINE} AND status IN (${OPEN_SR})
   `)).rows[0] as Row | undefined;
@@ -397,9 +397,9 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       label: "Client queries open",
       count: num(queries?.n),
       detail: queries?.oldest_days != null && num(queries.n) > 0
-        ? `Oldest ${pluralDays(num(queries.oldest_days))}${num(queries.breached) > 0 ? ` · ${num(queries.breached)} past SLA` : ""}`
+        ? `Oldest ${pluralDays(num(queries.oldest_days))}${num(queries.late) > 0 ? ` · ${num(queries.late)} complaint${num(queries.late) === 1 ? "" : "s"} overdue` : ""}`
         : "Nothing waiting on us",
-      severity: num(queries?.breached) > 0 ? "critical" : num(queries?.n) > 0 ? "attention" : "normal",
+      severity: num(queries?.late) > 0 ? "critical" : num(queries?.n) > 0 ? "attention" : "normal",
       href: "/dashboard/service-requests?mine=1",
       names: queryNames.map((q) => ({
         id: String(q.id),

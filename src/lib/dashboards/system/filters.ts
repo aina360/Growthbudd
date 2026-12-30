@@ -18,7 +18,7 @@ import { isPeriodKey, type PeriodKey } from "./period";
 export const FILTER_KEYS = [
   "rm", "branch", "segment", "category", "amc", "product", "leadSource", "tags", "family",
   // Operations only.
-  "status", "executive", "requestType", "priority", "slaState", "pendingWith", "ageing", "mode",
+  "status", "executive", "requestType", "priority", "dueState", "pendingWith", "ageing", "mode",
 ] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 
@@ -43,7 +43,7 @@ export const FILTER_FIELDS: Record<FilterKey, FilterField> = {
   executive: { key: "executive", label: "Executive", param: "exec" },
   requestType: { key: "requestType", label: "Request type", param: "kind" },
   priority: { key: "priority", label: "Priority", param: "prio" },
-  slaState: { key: "slaState", label: "SLA state", param: "sla" },
+  dueState: { key: "dueState", label: "Due date", param: "due" },
   pendingWith: { key: "pendingWith", label: "Pending with", param: "pw" },
   ageing: { key: "ageing", label: "Ageing", param: "age" },
   mode: { key: "mode", label: "Processing mode", param: "mode" },

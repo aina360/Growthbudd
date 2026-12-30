@@ -2,7 +2,7 @@
  * POST /api/internal/blueprints/mark-delayed
  *
  * Periodic worker — flips `is_delayed=true` on lead_blueprint_instances
- * whose current stage SLA has elapsed, and emits an outbox event so the
+ * left too long in their current stage, and emits an outbox event so the
  * escalation recipe (notify RM + owner) can fire.
  *
  * Auth: shared bearer token `INTERNAL_API_TOKEN`.
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
   }
 
   const out = await withSystem(async (tx) => {
-    // Find instances whose current stage SLA has elapsed AND not already
+    // Find instances left too long in their current stage AND not already
     // flagged delayed. Cross-tenant scan.
     const newly = await tx.execute(sql`
       WITH due AS (

@@ -11,7 +11,7 @@ import type { RecipeDef } from ".";
  * Flow:
  *   1. WA + email reminder to the client that their risk profile expires
  *      and the RM will reach out.
- *   2. Create a task for the RM ("re-do risk profile") with 14-day SLA.
+ *   2. Create a task for the RM ("re-do risk profile") due in 14 days.
  *   3. After 14 days, escalate to compliance via in-app alert.
  */
 export const riskProfileExpiryRecipe: RecipeDef = {

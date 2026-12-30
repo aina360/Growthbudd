@@ -63,7 +63,7 @@ export const BLOG_POSTS: BlogPost[] = [
       {
         h2: "Where AINA CRM helps",
         paras: [
-          "AINA CRM runs every WhatsApp, email and SMS through a compliance check before it goes out, records consent per channel, lets clients fill and confirm their own risk profile by OTP, keeps a complaint register with SLA dates, and writes an audit trail of changes. None of it guarantees an outcome — but it means the evidence already exists when you are asked for it.",
+          "AINA CRM runs every WhatsApp, email and SMS through a compliance check before it goes out, records consent per channel, lets clients fill and confirm their own risk profile by OTP, keeps a complaint register with due dates, and writes an audit trail of changes. None of it guarantees an outcome — but it means the evidence already exists when you are asked for it.",
         ],
       },
     ],

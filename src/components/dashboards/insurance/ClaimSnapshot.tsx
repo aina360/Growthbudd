@@ -12,8 +12,8 @@ import type { ClaimSnapshot } from "@/lib/dashboard/insurance/claims";
 import { formatCount, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export function ClaimSnapshotPanel({ s, periodLabel, slaDays, hrefs, lockedLine }: {
-  s: ClaimSnapshot; periodLabel: string; slaDays: number; hrefs: Record<string, string>;
+export function ClaimSnapshotPanel({ s, periodLabel, longDays, hrefs, lockedLine }: {
+  s: ClaimSnapshot; periodLabel: string; longDays: number; hrefs: Record<string, string>;
   /** The dashboard's own line filter — the claims are already that line only. */
   lockedLine?: "personal" | "commercial" | null;
 }) {
@@ -28,7 +28,7 @@ export function ClaimSnapshotPanel({ s, periodLabel, slaDays, hrefs, lockedLine 
     { label: "Claim amount (logged)", value: formatMoney(f.loggedAmount), href: hrefs.claims },
     { label: "Settled amount", value: formatMoney(f.settledAmount), href: hrefs.settled },
     { label: "Outstanding (claimed, unpaid)", value: formatMoney(f.outstanding), hint: `${formatCount(f.open)} open`, href: hrefs.open },
-    { label: `Past SLA (${slaDays} days)`, value: formatCount(f.pastSla), tone: f.pastSla ? "bad" : undefined, href: hrefs.escalations },
+    { label: `Open ${longDays}+ days`, value: formatCount(f.openLong), tone: f.openLong ? "bad" : undefined, href: hrefs.escalations },
   ];
   return (
     <section className="card-surface p-5 sm:p-6" aria-label="Claims executive snapshot">

@@ -14,11 +14,10 @@
 
 import { useState, type ReactNode } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { formatDate } from "@/lib/format";
 
 import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
 type Firm = { name: string; logoUrl: string | null; primaryColor: string | null; arn: string | null; tenantId?: string };
-type Opened = { serviceId: string; service: string; respondBy: string | null; alreadyOpen: boolean };
+type Opened = { serviceId: string; service: string; alreadyOpen: boolean };
 
 const INPUT =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
@@ -88,7 +87,6 @@ export function PublicServiceRequestForm({
                     <span className="text-sm text-foreground">{r.service}</span>
                     <span className="text-right">
                       <strong className="block font-mono text-sm text-foreground">{r.serviceId}</strong>
-                      {r.respondBy && <span className="block text-xs text-muted-foreground">by {formatDate(r.respondBy)}</span>}
                     </span>
                   </li>
                 ))}

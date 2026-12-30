@@ -699,7 +699,7 @@ async function IssuanceBand({ run, w, shared, hrefs }: BandProps) {
   return (
     <Cell order="issuance" id="issuance">
       <IssuancePanel d={d} issued={{ count: m.policies, premium: m.total }} cancelledBeforeIssue={lost.newBiz} names={names} hrefs={hrefs}
-        slaDays={w.t.insIssuanceSlaDays} highPremium={w.t.insHighPremium} />
+        maxDays={w.t.insIssuanceSlaDays} highPremium={w.t.insHighPremium} />
     </Cell>
   );
 }
@@ -745,7 +745,7 @@ async function BookBand({ run, w, shared, hrefs, hrefWith }: BandProps & { hrefW
 
 async function ClaimsBand({ run, w, shared, hrefs }: BandProps) {
   const snap = await shared.claims;
-  return <Cell order="claims" id="claims"><ClaimSnapshotPanel s={snap} periodLabel={w.periodLabel} slaDays={w.t.claimSlaDays} hrefs={hrefs} lockedLine={w.filter.line ?? null} /></Cell>;
+  return <Cell order="claims" id="claims"><ClaimSnapshotPanel s={snap} periodLabel={w.periodLabel} longDays={w.t.claimSlaDays} hrefs={hrefs} lockedLine={w.filter.line ?? null} /></Cell>;
 }
 
 async function QualityBand({ run, w, shared, hrefWith }: { run: Run; w: InsWindow; shared: Shared; hrefWith: (o: Record<string, string | null>, h?: string) => string }) {
@@ -778,10 +778,10 @@ async function AttentionBand({ run, w, shared, hrefs }: BandProps) {
       oldestDays: null, owner: null, definition: "Open insurance proposals and policies awaiting issue at or above the high-premium threshold.", href: hrefs.pending, tone: "warn" },
     { key: "aged", label: "Proposal ageing past threshold", count: proposals.aged, amount: proposals.agedPremium, oldestDays: proposals.oldestDays, owner: null,
       definition: `Open insurance proposals older than ${w.t.proposalAgeingDays} days.`, href: "/dashboard/proposals?tab=sent", tone: "warn" },
-    { key: "issuance", label: "Policy issuance delayed", count: issuance.breached, amount: issuance.rows.filter((r) => r.slaBreached).reduce((a, r) => a + r.premium, 0),
-      oldestDays: issuance.rows.reduce((m, r) => Math.max(m, r.slaBreached ? r.ageDays : 0), 0) || null, owner: null,
+    { key: "issuance", label: "Policy issuance delayed", count: issuance.breached, amount: issuance.rows.filter((r) => r.late).reduce((a, r) => a + r.premium, 0),
+      oldestDays: issuance.rows.reduce((m, r) => Math.max(m, r.late ? r.ageDays : 0), 0) || null, owner: null,
       definition: `Proposed or in underwriting for more than ${w.t.insIssuanceSlaDays} days.`, href: hrefs.pending, tone: "bad" },
-    { key: "sla", label: "Claims past SLA", count: claims.all.pastSla, amount: null, oldestDays: null, owner: null,
+    { key: "oldclaims", label: `Claims open ${w.t.claimSlaDays}+ days`, count: claims.all.openLong, amount: null, oldestDays: null, owner: null,
       definition: `Open more than ${w.t.claimSlaDays} days from intimation.`, href: hrefs.escalations, tone: "bad" },
     { key: "fnr", label: "Claim file not received", count: claims.all.fnr, amount: null, oldestDays: null, owner: null,
       definition: "Claim intimated, file awaited.", href: hrefs.fnr, tone: "bad" },

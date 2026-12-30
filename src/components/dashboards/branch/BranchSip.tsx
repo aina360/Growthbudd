@@ -7,8 +7,8 @@
  * side comes from the ledger rather than the register).
  *
  * The exception centre mirrors the branch / RM rejection sheet a branch head
- * reviews by hand: rejected, repurchased, still pending, without remarks, past
- * SLA — per RM, every figure a link into the rejection register.
+ * reviews by hand: rejected, repurchased, still pending, without remarks,
+ * pending too long — per RM, every figure a link into the rejection register.
  */
 
 import Link from "next/link";
@@ -124,14 +124,14 @@ export function BranchSipPerformance({
 const PENDING = "pending,client_contacted,bank_issue,mandate_issue";
 
 export function BranchSipExceptions({
-  ledger, rmHref, periodLabel, slaDays, showSla = true, book, period,
+  ledger, rmHref, periodLabel, lateDays, showLate = true, book, period,
 }: {
   ledger: RmLedgerRow[];
   rmHref: (id: string) => string;
   periodLabel: string;
-  slaDays: number;
-  /** False hides "Pending beyond SLA" and the Past SLA column (We Care, 2026-11-27). */
-  showSla?: boolean;
+  lateDays: number;
+  /** False hides the "Pending over N days" tile and column (We Care, 2026-11-27). */
+  showLate?: boolean;
   /** The view — narrows the rejection register to the same clients. */
   book: { branchId: string; rmId: string | null };
   /** The selected period, applied to the register as rej_from / rej_to. */
@@ -149,6 +149,7 @@ export function BranchSipExceptions({
   const rows = rmRows(ledger).filter((r) => r.sipRejections > 0 || r.kind === "person");
   const n = (k: keyof RmLedgerRow) => sumLedger(ledger, k);
   const rmOf = (r: RmLedgerRow) => (r.kind === "person" ? r.id : undefined);
+  const over = `Pending over ${lateDays} day${lateDays === 1 ? "" : "s"}`;
   const cell = (extra?: string) => (r: RmLedgerRow) => (r.kind === "person" ? list(extra, r.id) : null);
 
   return (
@@ -157,9 +158,9 @@ export function BranchSipExceptions({
       subtitle={`Every bounced SIP debit in ${periodLabel}, and whether it has been won back.`}
       icon={<AlertTriangle className="size-4" />}
       action={<SectionLink href={list()}>Open SIP rejections</SectionLink>}
-      note={`Rejections are read from the transaction ledger with the rejection register's recovery status joined on.${showSla ? ` "Past SLA" means still pending more than ${slaDays} day${slaDays === 1 ? "" : "s"} after the debit bounced — the SLA is set in Settings → Dashboard thresholds.` : ""}`}
+      note={`Rejections are read from the transaction ledger with the rejection register's recovery status joined on.${showLate ? ` The ${over.toLowerCase()} figure counts rejections still pending that long after the debit bounced; the number of days is set in Settings → Dashboard thresholds.` : ""}`}
     >
-      <StatGrid cols={showSla ? 5 : 4}>
+      <StatGrid cols={showLate ? 5 : 4}>
         <Stat label="SIP rejections" value={n("sipRejections")} tone={n("sipRejections") > 0 ? "warn" : "neutral"}
               hint={`${formatMoney(n("sipRejectionValue"))} monthly value`} href={list()} />
         <Stat label="Repurchase done" value={n("sipRepurchased")} tone={n("sipRepurchased") > 0 ? "good" : "neutral"}
@@ -168,9 +169,9 @@ export function BranchSipExceptions({
               hint={formatMoney(n("sipPendingValue"))} href={list(`recovery=${PENDING}`)} />
         <Stat label="Without remarks" value={n("sipNoRemarks")} tone={n("sipNoRemarks") > 0 ? "warn" : "neutral"}
               hint="no context recorded" href={list()} />
-        {showSla && (
-          <Stat label="Pending beyond SLA" value={n("sipPastSla")} tone={n("sipPastSla") > 0 ? "bad" : "neutral"}
-                hint={`over ${slaDays} day${slaDays === 1 ? "" : "s"}`} href={list(`recovery=${PENDING}`)} />
+        {showLate && (
+          <Stat label={over} value={n("sipPendingLate")} tone={n("sipPendingLate") > 0 ? "bad" : "neutral"}
+                href={list(`recovery=${PENDING}`)} />
         )}
       </StatGrid>
       <div className="mt-4">
@@ -187,8 +188,8 @@ export function BranchSipExceptions({
               tone: (v) => (v ? "bad" : "neutral") },
             { key: "pv", label: "Pending value", get: (r) => r.sipPendingValue, format: "currency" },
             { key: "nr", label: "Without remarks", get: (r) => r.sipNoRemarks, tone: (v) => (v ? "warn" : "neutral") },
-            ...(showSla
-              ? [{ key: "sla", label: "Past SLA", get: (r: RmLedgerRow) => r.sipPastSla, tone: (v: number | null) => (v ? ("bad" as const) : ("neutral" as const)),
+            ...(showLate
+              ? [{ key: "late", label: over, get: (r: RmLedgerRow) => r.sipPendingLate, tone: (v: number | null) => (v ? ("bad" as const) : ("neutral" as const)),
                   href: (r: RmLedgerRow) => (rmOf(r) ? list(`recovery=${PENDING}`, rmOf(r)) : null) }]
               : []),
           ]}

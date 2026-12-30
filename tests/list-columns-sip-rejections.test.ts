@@ -95,7 +95,7 @@ describe.skipIf(!TEST_DB)("loadSipRejectionExtra against the database", () => {
     expect(v.reason_category).toBe("Insufficient Balance");
     expect(v.reason_text).toBe("Insufficient funds");
     expect(v.days_since).toMatch(/^\d+$/);
-    expect(v.sla_breached).toBe("Yes");
+    expect(v.sla_breached).toBe("Yes"); // "Pending over 2 days"; the key is saved in people's column choices
     expect(v.sip_status).toBe("Active");
     expect(v.sip_amount).toMatch(/25,000/);
     expect(v.sip_frequency).toBe("Monthly");

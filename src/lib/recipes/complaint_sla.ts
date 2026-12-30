@@ -3,24 +3,24 @@ import type { RecipeDef } from ".";
 
 export const complaintSlaRecipe: RecipeDef = {
   key: "complaint_sla_breach",
-  name: "Complaint SLA breach escalation",
-  description: "When a complaint's SLA due is within 24h and not resolved, alert compliance. If breached, alert owner.",
+  name: "Overdue complaint escalation",
+  description: "When a complaint is due within 24 hours and not resolved, alert compliance. Once its date has passed, alert the owner.",
   category: "compliance",
-  tags: ["complaint", "sla"],
+  tags: ["complaint", "overdue"],
   graph: graph({
     start: "trigger",
     nodes: [
       n("trigger", "trigger", {}),
       n("alert_compliance", "raise_alert", {
         severity: "warning",
-        title: "Complaint SLA at risk: {{event.ticket_no}}",
+        title: "Complaint due soon: {{event.ticket_no}}",
         audience: { roles: ["compliance"], users: [] },
         channels: ["inapp", "email"],
       }),
       n("delay", "delay", { duration: { amount: 24, unit: "hour" } }),
       n("alert_owner", "raise_alert", {
         severity: "critical",
-        title: "Complaint SLA BREACHED: {{event.ticket_no}}",
+        title: "Complaint overdue: {{event.ticket_no}}",
         audience: { roles: ["owner", "compliance"], users: [] },
         channels: ["inapp", "email", "whatsapp"],
       }),

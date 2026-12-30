@@ -24,7 +24,7 @@ export function PrioritiesPanel({ items, dateLabel }: { items: Priority[]; dateL
         <span className="text-2xs text-muted-foreground">{dateLabel}</span>
       </div>
       {live.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Nothing needs the Insurance Head this morning: no renewal due today or overdue, no delayed issuance, no claim past SLA.</p>
+        <p className="text-xs text-muted-foreground">Nothing needs the Insurance Head this morning: no renewal due today or overdue, no delayed issuance, no claim open too long.</p>
       ) : (
         <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {live.map((p, i) => (

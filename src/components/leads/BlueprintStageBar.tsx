@@ -7,7 +7,7 @@
  *
  *   - Horizontal stepper (15 dots) with done / current / upcoming styling.
  *   - "Next required action" tile beneath the bar — shows owner role,
- *     allowed actions, SLA badge ("Due in 2d" / "Overdue by 1d").
+ *     allowed actions.
  *   - "Advance to" picker for valid forward transitions with optional remarks.
  *   - Inline stage history dropdown for the audit trail.
  *
@@ -236,15 +236,6 @@ export function BlueprintStageBar({
   const leadStillInProgress =
     phase === "client" && (currentPhase === "lead" || !convertedInvestorId);
 
-  const slaTone =
-    current.slaRemainingDays == null
-      ? "neutral"
-      : current.slaRemainingDays < 0
-        ? "overdue"
-        : current.slaRemainingDays < 1
-          ? "due-soon"
-          : "ok";
-
   return (
     <div className="card-surface p-4 space-y-4">
       {/* Header */}
@@ -261,24 +252,6 @@ export function BlueprintStageBar({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {slaTone === "overdue" && (
-            <span className="chip bg-destructive/10 text-destructive inline-flex items-center gap-1 text-2xs">
-              <AlertTriangle className="size-3" />
-              Overdue by {Math.abs(Math.ceil(current.slaRemainingDays!))}d
-            </span>
-          )}
-          {slaTone === "due-soon" && (
-            <span className="chip bg-warning/10 text-warning-foreground inline-flex items-center gap-1 text-2xs">
-              <Clock className="size-3" />
-              Due in {Math.max(0, Math.floor((current.slaRemainingDays ?? 0) * 24))}h
-            </span>
-          )}
-          {slaTone === "ok" && current.slaDays != null && (
-            <span className="chip bg-success/10 text-success inline-flex items-center gap-1 text-2xs">
-              <Clock className="size-3" />
-              Due in {Math.ceil(current.slaRemainingDays!)}d
-            </span>
-          )}
           {current.ownerRole && !quiet && (
             <span className="chip bg-secondary text-2xs capitalize">
               Owner: {current.ownerRole.replace(/_/g, " ")}
@@ -508,11 +481,6 @@ export function BlueprintStageBar({
                           <span className="ml-1">({humaniseDuration(h.durationSeconds)})</span>
                         )}
                       </>
-                    )}
-                    {h.breachedSla && (
-                      <span className="text-rose-600 ml-1 inline-flex items-center gap-0.5">
-                        <AlertTriangle className="size-3" /> SLA breached
-                      </span>
                     )}
                   </div>
                 </div>

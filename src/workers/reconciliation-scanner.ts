@@ -37,7 +37,7 @@ export interface ReconResult {
   redemptionEvents: number;
   /** New sip_rejections recovery rows created from transaction-feed bounces. */
   sipRejectionRows: number;
-  /** SIP rejections that breached the 2-day SLA and were escalated this run. */
+  /** SIP rejections unrecovered for over 2 days and escalated this run. */
   slaEscalations: number;
   aumDriftCount: number;
   durationMs: number;
@@ -147,9 +147,9 @@ export async function reconcileTenant(
       // two-day look-back lost every bounce a missed day or a new firm skipped.
       result.sipRejectionRows = await materialiseSipRejectionRows(tx, Math.max(days, SIP_REJECTION_LOOKBACK_DAYS));
 
-      // ── 2c. SLA escalation — rejections unrecovered > 2 days ─────────────
-      // The page flags "SLA breached" passively; this makes it act. For each
-      // open rejection past the 2-day SLA that hasn't been escalated yet, ping
+      // ── 2c. Escalation — rejections unrecovered > 2 days ─────────────────
+      // The page flags "Pending over 2 days" passively; this makes it act. For
+      // each open rejection that old that hasn't been escalated yet, ping
       // the owner / branch-head + assigned RM, bump the linked open task(s) to
       // urgent, emit an event, and stamp escalated_at so we notify once.
       const overdue = await tx.execute(sql`

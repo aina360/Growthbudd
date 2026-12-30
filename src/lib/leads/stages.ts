@@ -15,7 +15,6 @@
  * while the kanban said "New" and "Won Lead").
  */
 
-import { LEAD_TO_CLIENT_STAGES } from "@/lib/blueprints/lead_to_client";
 import { LEAD_STAGE_ALIASES } from "@/lib/leads/normalize";
 
 export type StageTone = "blue" | "cyan" | "amber" | "indigo" | "purple" | "teal" | "emerald" | "rose" | "slate";
@@ -113,15 +112,6 @@ export function leadStageDisplay(stage: string | null | undefined): string {
   return column ? column.label : stageLabel(stage);
 }
 
-/**
- * How many days a lead may sit in its stage, from the blueprint's `slaDays`
- * (null = no SLA). The same numbers the dashboard counts "past stage SLA" with.
- */
-export function leadStageSlaDays(stage: string | null | undefined): number | null {
-  if (!stage) return null;
-  const key = LEAD_STAGE_ALIASES[stage] ?? stage;
-  return LEAD_TO_CLIENT_STAGES.find((s) => s.key === key)?.slaDays ?? null;
-}
 
 const TONE_CLASS: Record<StageTone, string> = {
   blue: "bg-blue-50 text-blue-700 border-blue-200",

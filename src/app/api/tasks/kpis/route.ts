@@ -1,6 +1,6 @@
 /**
  * GET /api/tasks/kpis — the 4-card Tasks stats ribbon (mobile parity with the web
- * page): Open / Due today / Overdue / SLA-at-risk. Honours the SAME scope as the
+ * page): Open / Due today / Overdue. Honours the SAME scope as the
  * list (view tab + search + priority/department/assignee + created range) so the
  * numbers move with the filters; each card pins status='open', or — with
  * `unfinished=1` (the mobile app) — any unfinished status, matching its list.

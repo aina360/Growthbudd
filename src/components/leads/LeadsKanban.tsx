@@ -31,7 +31,7 @@ import { Loader2, CalendarClock, PhoneCall, ShieldCheck } from "lucide-react";
 import { boardColumnKey, countByColumn } from "@/lib/leads/board-counts";
 import { RowActions } from "@/components/common/RowActions";
 import { leadTemperature, stageAgingDays } from "@/lib/leads/scoring";
-import { LEAD_STAGE_TAG, leadPipelineColumn, leadStageSlaDays, type StageTone } from "@/lib/leads/stages";
+import { LEAD_STAGE_TAG, leadPipelineColumn, type StageTone } from "@/lib/leads/stages";
 import { wcfwColumn, wcfwStageTag, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import { ScheduleMeetingDialog } from "@/components/leads/LeadActions";
@@ -98,9 +98,9 @@ export const TONE_STYLES: Record<StageTone | "violet", ToneStyle> = {
  * Lead source is TAXONOMY — where the lead came from — not a state. It used to
  * be painted blue / emerald / purple / amber / pink / teal / violet by source,
  * with the hue chosen arbitrarily, so a card could show "referral" in the same
- * green as a success chip and "google ads" in the same amber as an SLA warning.
+ * green as a success chip and "google ads" in the same amber as a warning.
  * Colour on this card is now reserved for things that need a decision: overdue
- * (red), stuck in stage (amber), hot (brand), won (green).
+ * (red), hot (brand), won (green).
  *
  * The map is kept as a function so call sites do not change, and so a future
  * genuinely-semantic source distinction has somewhere to live.
@@ -655,29 +655,15 @@ function DraggableCard({
   );
 }
 
-/**
- * "12d in stage" — muted by default. It turns red only once the lead has sat
- * past its stage's SLA (the blueprint's slaDays, the same number the
- * dashboard's "past stage SLA" count uses). It used to go amber at 7 days and
- * red at 14 whatever the stage, so a lead parked in "Contact in future" (a
- * 30-day SLA) was red for half of its legitimate wait.
- */
+/** "12d in stage" — how long the lead has been in its stage. No limit is drawn. */
 function TimeInStage({ lead, flow }: { lead: LeadRow["lead"]; flow: LeadFlow }) {
   const days = stageAgingDays(lead);
   if (days == null) return null;
-  const sla = leadStageSlaDays(lead.stage);
-  const late = sla != null && days > sla;
   const stageName = (flow === "wcfw" ? wcfwColumn(lead.stage) : leadPipelineColumn(lead.stage))?.label ?? "this stage";
   return (
     <span
-      className={`ml-auto shrink-0 text-2xs tabular-nums ${late ? "font-semibold text-destructive" : "text-muted-foreground"}`}
-      title={
-        sla == null
-          ? `${days} days in ${stageName}. No time limit for this stage.`
-          : late
-          ? `${days} days in ${stageName}: past its ${sla}-day limit`
-          : `${days} days in ${stageName} (limit ${sla} days)`
-      }
+      className="ml-auto shrink-0 text-2xs tabular-nums text-muted-foreground"
+      title={`${days} days in ${stageName}`}
     >
       {days < 1 ? "<1d" : `${days}d`} in stage
     </span>

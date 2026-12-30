@@ -424,7 +424,7 @@ export const RUN_YOUR_BUSINESS: Track = {
         { q: "What protects you if a client later says advice was unsuitable?", options: ["A WhatsApp chat", "A risk profile confirmed by the client before the advice", "The AMC's factsheet", "Nothing"], answer: 1, why: "A signed risk profile shows suitability was assessed first." },
         { q: "An RM's EUIN lapses. The risk?", options: ["None", "Business under that EUIN is not valid", "The client's KYC lapses", "NAVs change"], answer: 1, why: "Transactions need a valid EUIN; renew before it expires." },
         { q: "A folio without a nominee or opt-out…", options: ["Is fine", "Falls short of SEBI's requirement and makes transmission hard for the family", "Earns more trail", "Is blocked immediately"], answer: 1, why: "SEBI requires a nominee or a recorded opt-out for individual folios." },
-        { q: "How long is the CRM's complaint clock?", options: ["7 days", "21 days", "90 days", "No limit"], answer: 1, why: "Complaints get a 21-day SLA, in line with SEBI's resolution timelines." },
+        { q: "How long is the CRM's complaint clock?", options: ["7 days", "21 days", "90 days", "No limit"], answer: 1, why: "Complaints get 21 days, in line with SEBI's resolution timelines." },
       ],
     },
     {

@@ -328,7 +328,7 @@ export default async function SipRejectionsPage({
         <Stat icon={Clock} label="In progress" value={data.inProgress} />
         <Stat
           icon={AlertTriangle}
-          label="SLA breached (>2d)"
+          label="Pending over 2 days"
           value={data.overdue}
           tone={data.overdue > 0 ? "rose" : "muted"}
         />
@@ -443,7 +443,7 @@ export default async function SipRejectionsPage({
               viewsKey="views:sip-rejections"
               presets={[
                 { id: "open", name: "Open (recovery pending)", params: "recovery=pending,client_contacted,bank_issue,mandate_issue" },
-                { id: "breached", name: "SLA breached (>2d)", params: "overdue=1" },
+                { id: "breached", name: "Pending over 2 days", params: "overdue=1" },
                 { id: "recovered", name: "Recovered", params: "recovery=recovered" },
                 { id: "this-month", name: "Rejected this month", params: "mtd=1" },
               ]}

@@ -414,7 +414,7 @@ export function RmOneOnOne({
               hint={row.tasksOverdueNow ? `${row.tasksOverdueNow} overdue` : "whenever raised"} href={links.tasks} />
         <Stat label="Overdue reviews" value={row.reviewsOverdue} tone={row.reviewsOverdue > 0 ? "bad" : "neutral"} />
         <Stat label="Open service requests" value={row.queriesOpen} tone={row.queriesOverdue > 0 ? "bad" : "neutral"}
-              hint={row.queriesOverdue ? `${row.queriesOverdue} past SLA` : undefined} />
+              hint={row.queriesOverdue ? `${row.queriesOverdue} complaint${row.queriesOverdue === 1 ? "" : "s"} overdue` : undefined} />
         <Stat label="SIP rejections" value={row.sipRejections} tone={row.sipPending > 0 ? "bad" : "neutral"}
               hint={row.sipRejections ? `${formatMoney(row.sipRejectionValue)} · ${row.sipPending} pending` : undefined} />
         <Stat label="Redemptions" value={row.redemption} format="currency" hint={row.redemptionClients ? `${row.redemptionClients} clients` : undefined} />

@@ -2,7 +2,7 @@
 
 /**
  * §43 Transaction detail drawer — one request with everything needed to act
- * on it, without leaving the dashboard: the request, its SLA and ageing, who
+ * on it, without leaving the dashboard: the request, its due date and ageing, who
  * holds it and what it waits on, its remarks history, attachments, the client
  * context (§44 — no portfolio, masked PAN) and, for the roles that hold the
  * audit log, who changed what and when (§49).
@@ -16,7 +16,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, MessageSquarePlus, Send, X } from "lucide-react";
 import type { OpsItemDetail } from "@/lib/dashboard/ops/detail";
-import { fmtIstDateTime, fmtIstDue, SLA_LABEL, SLA_TONE, STATUS_TONE } from "@/lib/dashboard/ops/fmt";
+import { DUE_LABEL, DUE_TONE, fmtIstDateTime, fmtIstDue, STATUS_TONE } from "@/lib/dashboard/ops/fmt";
 import { Badge } from "@/components/ui/Badge";
 import { Select } from "@/components/ui/Select";
 import { promptDialog } from "@/components/ui/ConfirmProvider";
@@ -154,8 +154,8 @@ export function OpsDrawer({
               {item.product && <Row label="Product">{item.product}</Row>}
               <Row label="Mode">{item.mode ?? <span className="text-muted-foreground">Not recorded</span>}</Row>
               <Row label="Received">{fmtIstDateTime(item.receivedAt)}{item.createdBy ? ` · by ${item.createdBy}` : ""}</Row>
-              <Row label="SLA due">
-                {item.slaDue ? <>{fmtIstDue(item.slaDue)} <Badge raw tone={SLA_TONE[item.slaState] ?? "neutral"}>{SLA_LABEL[item.slaState]}</Badge></> : "No SLA set"}
+              <Row label="Due date">
+                {item.dueAt ? <>{fmtIstDue(item.dueAt)} {item.dueState !== "none" && <Badge raw tone={DUE_TONE[item.dueState] ?? "neutral"}>{DUE_LABEL[item.dueState]}</Badge>}</> : "No due date"}
               </Row>
               <Row label="Ageing">{item.ageDays === 0 ? "Received today" : `${item.ageDays} day${item.ageDays === 1 ? "" : "s"}`}</Row>
               <Row label="Priority">{item.priorityLabel}</Row>

@@ -86,7 +86,7 @@ export default function ReportViewPage() {
     fetch("/api/imports/zoho/contacts").then((r) => r.json()).then((j) => setZohoParity(!!j?.enabled)).catch(() => {});
   }, []);
   const dateFields: Array<{ key: string; label: string }> = useMemo(
-    () => (meta?.subject ? (CATALOGS[meta.subject]?.fields ?? []).filter((f) => f.type === "date" || f.type === "datetime") : []),
+    () => (meta?.subject ? (CATALOGS[meta.subject]?.fields ?? []).filter((f) => !f.retired && (f.type === "date" || f.type === "datetime")) : []),
     [meta?.subject],
   );
   // The bar starts on the module's first date field, all time.

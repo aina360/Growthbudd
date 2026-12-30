@@ -4,7 +4,7 @@
  *
  * One read: client_opportunities joined to the client (access follows the
  * client — investorScopeSql), the owner, the journey's blueprint instance
- * (current stage, when it was entered, delayed) and the next follow-up — the
+ * (current stage and when it was entered) and the next follow-up — the
  * opportunity's earliest open task (journey.ts, "Follow-ups ARE tasks").
  *
  * The board's columns group the journey's stages: the five people steps each
@@ -43,7 +43,6 @@ export type BoardRow = {
   stageName: string;
   column: BoardColumnKey;
   stageEnteredAt: string | null;
-  delayed: boolean;
   followUpAt: string | null;
   createdAt: string;
   closedAt: string | null;
@@ -124,7 +123,7 @@ async function baseQuery(tx: any, session: SessionUser, where: SQL[], limit: num
     SELECT o.id, o.investor_id, i.name AS investor_name, o.product, o.pipeline, o.status,
            o.expected_value, o.investment_mode, o.owner_id, u.name AS owner_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage_key, bi.stage_entered_at,
-           COALESCE(bi.is_delayed, false) AS delayed, fu.due AS follow_up_at,
+           fu.due AS follow_up_at,
            o.created_at, COALESCE(o.won_at, o.lost_at) AS closed_at, o.lost_reason,
            o.parked_at, o.revisit_on::text AS revisit_on, o.parked_reason
       FROM ${BOARD_TABLES}
@@ -191,7 +190,6 @@ function toRow(r: any): BoardRow {
     stageName: stageName(r.stage_key),
     column: r.status === "open" && r.parked_at ? "later" : columnOf(r.stage_key),
     stageEnteredAt: iso(r.stage_entered_at),
-    delayed: !!r.delayed,
     followUpAt: r.status === "open" ? iso(r.follow_up_at) : null,
     createdAt: iso(r.created_at)!,
     closedAt: iso(r.closed_at),

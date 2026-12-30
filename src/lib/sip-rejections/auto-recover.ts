@@ -98,7 +98,6 @@ export async function autoRecoverRejection(
       priority: "high",
       status: "open",
       dueAt,
-      slaDueAt: dueAt,
       meta: { sipRejectionId: rej.id, autoRecover: true },
     });
     taskCreated = true;

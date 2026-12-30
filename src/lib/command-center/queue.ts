@@ -29,7 +29,7 @@ export type ActionItem = {
   detail?: string;
   href: string;
   /** The item's relevant date (yyyy-mm-dd) for date-range filtering. Null/absent
-   *  = an always-current item (e.g. an SLA breach) that a date range never hides. */
+   *  = an always-current item (e.g. an overdue request) that a date range never hides. */
   date?: string | null;
   /** ₹ at stake (SIP amount, AUM, proposal/mandate value) — drives prioritisation. */
   amount?: number | null;
@@ -135,10 +135,11 @@ export async function buildCommandQueue(
   // (leave approvals, your own clock-in, lead follow-ups) are skipped entirely.
   const cscope = (col: string) => (clientId ? sql` AND ${sql.raw(col)} = ${clientId}` : sql``);
 
-  // ── 1. Service-request SLA breaches (firefight) ──────────────────────
+  // ── 1. Service requests left open too long (firefight) ───────────────
   {
     const r = await tx.execute(sql`
-      SELECT id, ticket_no, subject, sla_resolution_at, count(*) OVER() AS total
+      SELECT id, ticket_no, subject, created_at,
+             EXTRACT(DAY FROM now() - created_at)::int AS open_days, count(*) OVER() AS total
       FROM service_requests
       WHERE status IN ('open','in_progress','waiting_customer','escalated')
         AND sla_resolution_at IS NOT NULL
@@ -150,7 +151,7 @@ export async function buildCommandQueue(
     if (r.rows.length) {
       groups.push({
         key: "sla_breach",
-        label: "SLA breached — service requests",
+        label: "Pending too long — service requests",
         icon: "LifeBuoy",
         severity: "now",
         tone: "rose",
@@ -159,9 +160,9 @@ export async function buildCommandQueue(
         items: r.rows.map((x: any) => ({
           id: x.id,
           title: x.subject ?? `Ticket #${x.ticket_no}`,
-          detail: `#${x.ticket_no} · SLA passed`,
+          detail: `#${x.ticket_no} · open ${x.open_days} day${Number(x.open_days) === 1 ? "" : "s"}`,
           href: `/dashboard/service-requests/${x.id}`,
-          date: ymd(x.sla_resolution_at),
+          date: ymd(x.created_at),
         })),
       });
     }

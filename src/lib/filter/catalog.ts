@@ -61,6 +61,8 @@ export interface FieldDef {
   ordered?: true;
   /** Offered only where the page's loaded pick-lists include it — a field behind a firm flag. */
   firmOnly?: true;
+  /** No longer offered. A saved filter that already uses it still compiles. */
+  retired?: true;
 }
 
 export interface SubjectCatalog {
@@ -470,7 +472,8 @@ export const taskCatalog: SubjectCatalog = {
     { key: "created_by_id", label: "Assigned By", type: "uuid", sql: "tk.created_by_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "entry_at", label: "Entry date & time", type: "datetime", sql: "tk.entry_at", ops: COMMON_DATE_OPS },
     { key: "due_at", label: "Due date & time", type: "datetime", sql: "tk.due_at", ops: COMMON_DATE_OPS },
-    { key: "sla_due_at", label: "SLA due date & time", type: "datetime", sql: "tk.sla_due_at", ops: COMMON_DATE_OPS },
+    // Removed from tasks (2026-12-29). Kept so a saved filter that used it still opens; it reads the due date.
+    { key: "sla_due_at", label: "Due date & time", type: "datetime", sql: "tk.due_at", ops: COMMON_DATE_OPS, retired: true },
     {
       key: "days_overdue",
       label: "Days overdue",

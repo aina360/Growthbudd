@@ -2,7 +2,7 @@
  * §15 my tasks and §16 my query tracker.
  *
  * Tasks are split financial / non-financial because in an MFD office they are
- * genuinely different work with different SLAs — a redemption instruction and
+ * genuinely different work with different urgency — a redemption instruction and
  * a nominee update do not belong in one number. The split comes from the task
  * TYPE, not the department; see FINANCIAL_TASK_TYPES for why.
  *
@@ -170,7 +170,7 @@ export function MyQueryPanel({ data, periodLabel }: { data: MyQueries; periodLab
         <Stat label="Waiting on client" value={data.waitingClient} hint="ball not in our court" />
         <Stat label="Received" value={data.received} hint={periodLabel} />
         <Stat label="Solved" value={data.solved} hint={periodLabel} tone={data.solved > 0 ? "good" : "neutral"} />
-        <Stat label="Past SLA" value={data.overdue} tone={data.overdue > 0 ? "bad" : "good"} />
+        <Stat label="Complaints overdue" value={data.overdue} tone={data.overdue > 0 ? "bad" : "good"} />
         <Stat
           label="Avg resolution"
           display={

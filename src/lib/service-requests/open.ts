@@ -4,7 +4,7 @@
  * complaint form (POST /api/public/complaints/[token]) and the investor
  * portal (POST /api/portal/[token]/service-requests).
  *
- * It owns the ticket number, both SLA clocks, the complaint.created /
+ * It owns the ticket number, both internal clocks, the complaint.created /
  * service_request.created event the workflow engine listens for, and the
  * client's instant acknowledgement. A second copy of any of these is how a
  * website complaint would end up with a different ticket series or no clock.
@@ -17,10 +17,11 @@ import { eventsOutbox, serviceRequests } from "@/db/schema";
 import { acknowledgeServiceRequest } from "@/lib/service/acknowledge";
 
 /**
- * Default SLAs in hours per service type — spec § Module 13.
- * Tunable later via masters; AINA-recommended starting points below.
+ * Hours before a request left open is escalated to the owner (the nightly
+ * scan), per service type. Internal: no screen shows a deadline from it except a
+ * complaint's 21 days, which SEBI sets.
  */
-export const SLA_HOURS_BY_TYPE: Record<string, number> = {
+export const ESCALATE_AFTER_HOURS: Record<string, number> = {
   // Spec-canonical 13
   nominee_update: 24 * 14,
   bank_update: 24 * 7,
@@ -78,10 +79,10 @@ export async function openServiceRequest(
 ): Promise<{ id: string; ticketNo: string; slaResolutionAt: Date }> {
   const id = uuid();
   const priority = input.priority ?? "normal";
-  const slaHours = SLA_HOURS_BY_TYPE[input.type] ?? 24 * 7;
-  const slaResolutionAt = new Date(Date.now() + slaHours * 60 * 60 * 1000);
-  // First-response SLA is 25% of resolution time (rule of thumb)
-  const slaResponseAt = new Date(Date.now() + slaHours * 60 * 60 * 1000 * 0.25);
+  const hours = ESCALATE_AFTER_HOURS[input.type] ?? 24 * 7;
+  const slaResolutionAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+  // The first reply is expected within a quarter of that.
+  const slaResponseAt = new Date(Date.now() + hours * 60 * 60 * 1000 * 0.25);
 
   // Ticket number: per-tenant per-year counter
   const seqRes = await tx.execute(sql`
@@ -131,7 +132,7 @@ export async function openServiceRequest(
     meta: (input.eventMeta ?? {}) as any,
   } as any);
 
-  // Instant client acknowledgement with a promised resolution ETA.
+  // Instant client acknowledgement (a date only on a complaint).
   if (input.acknowledge !== false) {
     await acknowledgeServiceRequest(tx, {
       tenantId: input.tenantId,

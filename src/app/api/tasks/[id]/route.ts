@@ -73,7 +73,6 @@ const Patch = z.object({
   entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** The moment of entry (ISO instant). entry_date follows it — a trigger, migration 0376. */
   entryAt: z.string().datetime({ offset: true }).optional(),
-  slaDueAt: z.string().nullable().optional(),
   // Module 18 — explicit related entity + department + remarks
   // null unlinks (the task page's Related section).
   relatedInvestorId: z.string().uuid().nullable().optional(),
@@ -209,13 +208,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Drizzle timestamp columns require Date objects — coerce the ISO strings
     // the client sends (passing a raw string makes Drizzle call .toISOString()
     // on it and throw a 500). An invalid/null string clears the value.
-    for (const k of ["dueAt", "slaDueAt", "remindAt", "entryAt"] as const) {
+    for (const k of ["dueAt", "remindAt", "entryAt"] as const) {
       const v = patch[k];
-      if (v === null) continue; // explicit clear (slaDueAt/remindAt are nullable)
+      if (v === null) continue; // explicit clear (remindAt is nullable)
       if (typeof v === "string") {
         const d = new Date(v);
         if (isNaN(d.getTime())) {
-          if (k === "slaDueAt" || k === "remindAt") patch[k] = null;
+          if (k === "remindAt") patch[k] = null;
           else delete patch[k];
         } else {
           patch[k] = d;

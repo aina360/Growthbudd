@@ -5,7 +5,7 @@
  * communication log and the audit trail.
  *
  * The claim is loaded THROUGH the claim set, so an id outside the viewer's
- * scope is simply not found, and every derived field (pending with, SLA,
+ * scope is simply not found, and every derived field (pending with, ageing,
  * documents) reads exactly as it does on the dashboard.
  */
 

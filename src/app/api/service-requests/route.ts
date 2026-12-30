@@ -4,7 +4,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *   GET  /api/service-requests
  *   POST /api/service-requests
  *
- * Complaints are routed through the SEBI-format register. SLA clocks are
+ * Complaints are routed through the SEBI-format register. The internal clocks are
  * computed from the type: complaints = 30 days max, KYC updates = 7 days, etc.
  */
 
@@ -24,7 +24,7 @@ import { serviceRequestForFamilyEnabled } from "@/lib/service-requests/for-famil
 
 export const dynamic = "force-dynamic";
 
-// SLA clocks, the ticket number, the event and the acknowledgement live in
+// The internal clocks, the ticket number, the event and the acknowledgement live in
 // lib/service-requests/open.ts — shared with the public complaint form.
 
 const CreateBody = z.object({

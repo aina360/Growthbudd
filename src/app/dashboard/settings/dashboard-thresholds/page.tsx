@@ -16,8 +16,8 @@ export const dynamic = "force-dynamic";
  * Settings → Dashboard thresholds.
  *
  * The lines the dashboards draw — the RM target matrix's amber band, target
- * phasing, when a lead is stale, when a proposal needs attention, the SLAs the
- * attention centre escalates on. The branch brief forbids hard-coding them, so
+ * phasing, when a lead is stale, when a proposal needs attention, the days after
+ * which work is flagged. The branch brief forbids hard-coding them, so
  * they are firm settings with the code defaults underneath.
  */
 export default async function DashboardThresholdsPage() {

@@ -61,7 +61,7 @@ export function itemMeta(detail?: string): string {
   return cap(text.split(" · ").filter((part) => !/\s—$/.test(part.trim())).join(" · "));
 }
 
-/** "SLA breached — service requests" → "SLA breached": a tile has room for the gist. */
+/** "Pending too long — service requests" → "Pending too long": a tile has room for the gist. */
 const tileLabel = (label: string) => label.split(" — ")[0];
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);

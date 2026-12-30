@@ -55,7 +55,7 @@ export const serviceRequestsSpec: SheetSpec = {
     { key: "clientName", header: "Client Name", kind: "client", aliases: ["Client"], help: "Used when there is no PAN. It must match one client exactly." },
     { key: "requesterName", header: "Requester Name", kind: "text", aliases: ["Complainant"], help: "Who asked, when there is no client record to link." },
     { key: "assignedTo", header: "Assigned To", kind: "user", aliases: ["Assignee", "Owner", "Handled By"], help: "The team member handling it — email (best) or name. Blank = you, the person importing." },
-    { key: "createdDate", header: "Created Date", kind: "datetime", aliases: ["Created On", "Raised On", "Date"], help: "When it was raised. Blank = now. The clocks (SLA) run from this date." },
+    { key: "createdDate", header: "Created Date", kind: "datetime", aliases: ["Created On", "Raised On", "Date"], help: "When it was raised. Blank = now. Days open count from this date." },
     { key: "resolvedDate", header: "Resolved Date", kind: "datetime", aliases: ["Resolved On", "Closed Date"], help: "For a Resolved or Closed request. Blank = the day you import." },
     { key: "resolutionNotes", header: "Resolution Notes", kind: "longtext", aliases: ["Resolution"], help: "How it was resolved." },
     { key: "remarks", header: "Remarks", kind: "longtext", help: "Internal remarks." },
@@ -85,7 +85,7 @@ export const serviceRequestsSpec: SheetSpec = {
     "Columns marked * must be filled. Link a client by PAN or exact name, or write a Requester Name when there is no client record.",
     "Dates are read day first: 24-11-2026, 24/11/2026 or 24 Nov 2026.",
     "Imported requests send no acknowledgement to the client and start no automations — they are records, not new requests.",
-    "The response and resolution clocks (SLA) run from the Created Date, by the service type.",
+    "A complaint's 21 days run from the Created Date.",
     "Importing the same file twice creates the requests twice, unless you gave Ticket Nos, which are refused the second time.",
   ],
 };

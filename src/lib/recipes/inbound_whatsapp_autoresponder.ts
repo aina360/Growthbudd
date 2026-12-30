@@ -5,7 +5,7 @@ import type { RecipeDef } from ".";
  * Inbound WhatsApp auto-responder & router. Nothing else in the library reacts
  * to an inbound client message — this closes that gap: the moment a client
  * WhatsApps in, acknowledge instantly (so they're never left hanging),
- * notify + task the owning RM to reply within SLA.
+ * notify + task the owning RM to reply the same day.
  */
 export const inboundWhatsappAutoresponderRecipe: RecipeDef = {
   key: "inbound_whatsapp_autoresponder",
@@ -13,7 +13,7 @@ export const inboundWhatsappAutoresponderRecipe: RecipeDef = {
   description:
     "When a client sends a WhatsApp message, instantly acknowledge it, notify the owning RM, and create a follow-up task so no inbound query is missed.",
   category: "service",
-  tags: ["whatsapp", "inbound", "service", "sla"],
+  tags: ["whatsapp", "inbound", "service"],
   graph: graph({
     start: "trigger",
     nodes: [

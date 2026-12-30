@@ -3,7 +3,7 @@
  * Communication Checklist".
  *
  * The firm's standard touchpoint policy: what gets communicated, how
- * often, on which channel — plus response-time SLAs and the compliance
+ * often, on which channel — plus response times and the compliance
  * rule. This is the SOP the firm's workflows/automations should honour
  * and the artifact a DDQ reviewer wants to see.
  *
@@ -71,12 +71,12 @@ export const COMMUNICATION_MATRIX: CadenceRow[] = [
   },
 ];
 
-export type ResponseSla = {
+export type ResponseTimeline = {
   trigger: string;
   target: string;
 };
 
-export const RESPONSE_TIMELINES: ResponseSla[] = [
+export const RESPONSE_TIMELINES: ResponseTimeline[] = [
   { trigger: "Acknowledge client emails / requests", target: "within 24 hours" },
   { trigger: "Resolve client complaints / issues", target: "within 3–5 working days" },
   { trigger: "Proactive update during significant market events", target: "within 48 hours" },

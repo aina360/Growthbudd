@@ -522,12 +522,12 @@ async function SipExceptionBand({
   ledgerP: Promise<RmLedgerRow[]>; t: DashboardThresholds; rmHref: (id: string) => string; periodLabel: string;
   book: { branchId: string; rmId: string | null }; period: { from: string; to: string }; tenantId: string;
 }) {
-  // We Care (2026-11-27): "Pending beyond SLA" is not wanted for now — their flag hides it.
-  const [ledger, noSla] = await Promise.all([ledgerP, zohoImportEnabled(tenantId).catch(() => false)]);
+  // We Care (2026-11-27): "Pending over N days" is not wanted for now — their flag hides it.
+  const [ledger, hideLate] = await Promise.all([ledgerP, zohoImportEnabled(tenantId).catch(() => false)]);
   return (
     <Cell order="sipx">
       <BranchSipExceptions ledger={ledger} rmHref={rmHref} periodLabel={periodLabel}
-        slaDays={t.sipRejectionSlaDays} showSla={!noSla} book={book} period={period} />
+        lateDays={t.sipRejectionSlaDays} showLate={!hideLate} book={book} period={period} />
     </Cell>
   );
 }

@@ -60,10 +60,7 @@ export function OpportunityBoard({ columns, rows }: {
                     <li key={r.id}>
                       <Link
                         href={`/dashboard/opportunities/${r.id}`}
-                        className={cn(
-                          "block rounded-lg border bg-card p-3 text-sm shadow-sm transition-colors hover:border-primary/40",
-                          r.delayed ? "border-warning/50" : "border-border/70",
-                        )}
+                        className="block rounded-lg border border-border/70 bg-card p-3 text-sm shadow-sm transition-colors hover:border-primary/40"
                       >
                         <div className="truncate font-medium text-foreground">{r.investorName}</div>
                         <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
@@ -93,7 +90,7 @@ export function OpportunityBoard({ columns, rows }: {
                             </span>
                           )}
                           {r.status === "open" && days != null && (
-                            <span className={cn("inline-flex items-center gap-1", r.delayed ? "font-medium text-warning-foreground" : "text-muted-foreground")}>
+                            <span className="inline-flex items-center gap-1 text-muted-foreground">
                               <Clock className="size-3" aria-hidden /> {days === 0 ? "today" : `${days}d`}
                             </span>
                           )}

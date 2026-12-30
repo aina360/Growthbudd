@@ -60,6 +60,8 @@ export interface ModuleField {
   writable?: boolean;
   /** Allowed as the trigger-anchor for date-based rules */
   dateAnchor?: boolean;
+  /** No longer offered. A saved rule that uses it still runs. */
+  retired?: boolean;
   /** Allowed as the score field for score-based rules */
   scoreField?: boolean;
   /** Enum values (for type='enum') */
@@ -297,7 +299,8 @@ export const MODULES: Record<ModuleKey, ModuleCatalog> = {
       },
       { key: "assignee_id", label: "Assignee", type: "uuid", writable: true },
       { key: "due_at", label: "Due Date", type: "datetime", dateAnchor: true },
-      { key: "sla_due_at", label: "SLA Due", type: "datetime", dateAnchor: true },
+      // Removed from tasks (2026-12-29): a rule that used it runs on the due date.
+      { key: "sla_due_at", label: "Due Date", type: "datetime", dateAnchor: true, column: "due_at", retired: true },
       CREATED(),
       UPDATED(),
     ],
@@ -422,7 +425,7 @@ export const MODULES: Record<ModuleKey, ModuleCatalog> = {
         enumValues: ["open", "in_progress", "waiting_customer", "escalated", "resolved", "closed"],
       },
       { key: "assigned_to_user_id", label: "Assignee", type: "uuid", writable: true },
-      { key: "sla_resolution_at", label: "SLA Deadline", type: "datetime", dateAnchor: true },
+      { key: "sla_resolution_at", label: "Resolve By", type: "datetime", dateAnchor: true },
       CREATED(),
       UPDATED(),
     ],
@@ -453,7 +456,7 @@ export const MODULES: Record<ModuleKey, ModuleCatalog> = {
         writable: true,
         enumValues: ["open", "in_progress", "waiting_customer", "escalated", "resolved", "closed"],
       },
-      { key: "sla_resolution_at", label: "SLA Deadline", type: "datetime", dateAnchor: true },
+      { key: "sla_resolution_at", label: "Resolve By", type: "datetime", dateAnchor: true },
       CREATED(),
     ],
   },

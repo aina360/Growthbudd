@@ -161,14 +161,6 @@ const Body = z.object({
   proposalId: z.string().uuid().optional(),
 });
 
-/**
- * Default SLA window by priority (hours from creation). The SLA stat + badges
- * were dead because nothing set slaDueAt on manual tasks — this gives every task
- * an internal response target so "SLA at risk" / breach surfacing actually works.
- * A workflow or the editor can still override slaDueAt explicitly.
- */
-const SLA_HOURS_BY_PRIORITY: Record<string, number> = { urgent: 4, high: 24, normal: 72, low: 168 };
-
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
@@ -186,11 +178,13 @@ export async function GET(req: NextRequest) {
     const assigneeFilter = csv(g("assignee"));
     /** Who gave the task (the list page's "Assigned By"). */
     const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
-    const due = g("due"); // today | overdue | sla_risk
+    const due = g("due"); // today | overdue | upcoming
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
     const isKanban = view === "kanban";
-    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "sla", "smart"] as const).includes(g("sort") as any) ? g("sort") : "created";
+    // "sla" is what an older app version asks for: the overdue-first order replaced it.
+    const askedSort = g("sort") === "sla" ? "smart" : g("sort");
+    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "smart"] as const).includes(askedSort as any) ? askedSort : "created";
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -237,7 +231,6 @@ export async function GET(req: NextRequest) {
         else if (due === "overdue") conds.push(sql`due_at < ${TASK_TODAY_START}`);
         // Upcoming — due after today (India day), the web page's Upcoming tab.
         else if (due === "upcoming") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date > (now() AT TIME ZONE 'Asia/Kolkata')::date`);
-        else if (due === "sla_risk") conds.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
         const where = and(...conds);
@@ -254,11 +247,6 @@ export async function GET(req: NextRequest) {
             : sortKey === "created" ? sql`${tasks.createdAt} desc`
             : sortKey === "created_asc" ? sql`${tasks.createdAt} asc`
             : sortKey === "due_desc" ? sql`${tasks.dueAt} desc nulls last, ${tasks.createdAt} desc`
-            // The ops queue: SLA breached first, then due today (India day), then
-            // the rest — each by its nearest deadline (SLA, else due date).
-            : sortKey === "sla" ? sql`case when ${tasks.slaDueAt} < now() then 0
-                when (coalesce(${tasks.slaDueAt}, ${tasks.dueAt}) AT TIME ZONE 'Asia/Kolkata')::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date then 1
-                else 2 end asc, coalesce(${tasks.slaDueAt}, ${tasks.dueAt}) asc nulls last, ${tasks.createdAt} desc`
             : sql`${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`;
 
         // A task of mine about a client / lead outside my scope keeps its own
@@ -378,10 +366,6 @@ export async function POST(req: NextRequest) {
         : null;
       const proposal = body.proposalId ? await loadViewableProposal(tx, session, body.proposalId) : null;
 
-      // Internal SLA target derived from priority (overridable later in the editor).
-      const slaHours = SLA_HOURS_BY_PRIORITY[body.priority] ?? 72;
-      const slaDueAt = new Date(Date.now() + slaHours * 60 * 60 * 1000);
-
       // A financial request with a business mapping books its Business entry
       // (draft, the client's RM) from the same scheme rows — Operations never
       // keys it twice. lib/tasks/book-business.
@@ -437,7 +421,6 @@ export async function POST(req: NextRequest) {
         entryDate: body.entryDate ?? null, // null → the database sets today (India)
         entryAt: body.entryAt ? new Date(body.entryAt) : null, // null → the database sets now (or 10:00 on entryDate)
         dueAt: body.dueAt ? new Date(body.dueAt) : null,
-        slaDueAt,
         recurrence: body.recurrence ?? null,
         recurrenceUntil: body.recurrenceUntil ?? null,
         // Chain root = this task itself when recurring.

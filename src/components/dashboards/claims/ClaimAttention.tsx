@@ -1,11 +1,10 @@
 /**
- * §3 claims requiring attention · §39 escalation levels · §40 management
- * escalation centre. Each card opens the worklist focused on its claims.
+ * §3 claims requiring attention · §40 management escalation centre. Each card opens the worklist focused on its claims.
  */
 
 import Link from "next/link";
 import { AlertTriangle, Siren } from "lucide-react";
-import type { AttentionCard, levels } from "@/lib/dashboard/claims/analysis";
+import type { AttentionCard } from "@/lib/dashboard/claims/analysis";
 import type { WorklistFocus } from "@/lib/dashboard/claims/params";
 import { balancedColumns, Section } from "@/components/dashboards/my/Shared";
 import { formatCount, formatMoney } from "@/lib/format";
@@ -43,32 +42,13 @@ export function CardGrid({ cards, names, focusHref }: { cards: AttentionCard[]; 
   );
 }
 
-export function AttentionPanel({ cards, names, focusHref, lv, t }: {
-  cards: AttentionCard[]; names: Names; focusHref: (k: WorklistFocus) => string; lv: ReturnType<typeof levels>;
-  t: { sla: number; warn: number; escalate: number };
+export function AttentionPanel({ cards, names, focusHref }: {
+  cards: AttentionCard[]; names: Names; focusHref: (k: WorklistFocus) => string;
 }) {
-  const lvl = (n: number) => lv.find((x) => x.level === n)!;
   return (
     <Section title="Claims requiring attention" subtitle="What needs someone today." icon={<AlertTriangle className="size-4" />}
       note="Approved-but-unpaid claims are not shown: the CRM has no approval step. Insurer and TPA queries are one card — the claim does not record which it is.">
       <CardGrid cards={cards} names={names} focusHref={focusHref} />
-      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3" aria-label="Escalation levels">
-        {[
-          { n: 1, label: "Attention", rule: `SLA falls due within ${t.warn} days, or the follow-up is due today`, key: "approaching" as const, tone: "warn" },
-          { n: 2, label: "Overdue", rule: `Past the ${t.sla}-day SLA, or the follow-up date has passed`, key: "sla" as const, tone: "bad" },
-          { n: 3, label: "Escalation", rule: `Past SLA by more than ${t.escalate} days, or high value and past SLA`, key: "escalated" as const, tone: "bad" },
-        ].map((x) => (
-          <Link key={x.n} href={focusHref(x.key)} className={cn("block rounded-lg border px-3 py-2.5 transition-colors hover:border-primary/25 hover:bg-accent",
-            // A level with nothing in it is a quiet tile; only a live level carries its colour.
-            !lvl(x.n).n ? "border-transparent bg-secondary/70" : x.tone === "bad" ? "border-destructive/30 bg-destructive/5" : "border-warning/50 bg-warning/5")}>
-            <div className="flex items-baseline justify-between">
-              <span className="text-xs font-semibold text-foreground">Level {x.n} · {x.label}</span>
-              <span className={cn("text-lg tabular-nums", lvl(x.n).n ? cn("font-semibold", x.tone === "bad" ? "text-destructive" : "text-warning-foreground") : "font-medium text-muted-foreground/60")}>{formatCount(lvl(x.n).n)}</span>
-            </div>
-            <div className="text-2xs text-muted-foreground">{formatMoney(lvl(x.n).amount)} · {x.rule}</div>
-          </Link>
-        ))}
-      </div>
     </Section>
   );
 }

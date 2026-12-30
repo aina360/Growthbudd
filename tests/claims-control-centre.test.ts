@@ -1,6 +1,6 @@
 /**
  * The Insurance Claims Control Centre's definitions (lib/dashboard/claims):
- * how a claim's SLA, escalation level and pending-with are read, and the
+ * how a claim's ageing and pending-with are read, and the
  * figures the brief is strict about — pending vs file-not-received,
  * outstanding, the settlement ratio's denominator, grievance claims kept out
  * of TAT, and the backlog adding up month by month. Pure functions: no DB.
@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_DASHBOARD_THRESHOLDS } from "../src/lib/dashboard/thresholds";
 import { deriveClaim, openAt, type ClaimRec } from "../src/lib/dashboard/claims/set";
 import type { ClaimWindow } from "../src/lib/dashboard/claims/window";
-import { kpiStrip, settlement, slaTat, valueSummary, worklist } from "../src/lib/dashboard/claims/analysis";
+import { kpiStrip, settlement, turnaround, valueSummary, worklist } from "../src/lib/dashboard/claims/analysis";
 import { monthlyTrend, weeklyReview } from "../src/lib/dashboard/claims/review";
 
 const TODAY = "2026-09-29";
@@ -41,21 +41,15 @@ function claim(o: Partial<Record<string, unknown>> & { status: string; opened: s
 }
 
 describe("a claim's state today", () => {
-  it("reads SLA from the intimation date and the firm's claim SLA", () => {
-    expect(claim({ status: "under_process", opened: "2026-09-20" }).sla).toBe("within");
-    expect(claim({ status: "under_process", opened: "2026-09-02" }).sla).toBe("approaching"); // due 2 Oct, within 5 days
-    const late = claim({ status: "under_process", opened: "2026-08-20" }); // due 19 Sept
-    expect(late.sla).toBe("breached");
-    expect(late.breachDays).toBe(10);
-    expect(claim({ status: "settled_fully", opened: "2026-08-01", settledOn: "2026-09-01" }).sla).toBeNull();
+  it("counts days open from the intimation date, and none once closed", () => {
+    expect(claim({ status: "under_process", opened: "2026-08-20" }).ageDays).toBe(40);
+    expect(claim({ status: "settled_fully", opened: "2026-08-01", settledOn: "2026-09-01" }).ageDays).toBeNull();
   });
 
-  it("escalates past the threshold, or high value and past SLA; overdue otherwise", () => {
-    expect(claim({ status: "query", opened: "2026-08-20" }).level).toBe(2); // breached by 10, under 15
-    expect(claim({ status: "query", opened: "2026-08-10" }).level).toBe(3); // breached by 20
-    expect(claim({ status: "query", opened: "2026-08-27", claimed: 600_000 }).level).toBe(3); // high value, breached by 3
-    expect(claim({ status: "query", opened: "2026-09-25", actionDue: "2026-09-27T12:30:00Z" }).level).toBe(2); // follow-up overdue
-    expect(claim({ status: "query", opened: "2026-09-25", actionDue: "2026-09-29T12:30:00Z" }).level).toBe(1); // follow-up due today
+  it("reads a follow-up as overdue, due today or missing", () => {
+    expect(claim({ status: "query", opened: "2026-09-25", actionDue: "2026-09-27T12:30:00Z" }).actionState).toBe("overdue");
+    expect(claim({ status: "query", opened: "2026-09-25", actionDue: "2026-09-29T12:30:00Z" }).actionState).toBe("today");
+    expect(claim({ status: "query", opened: "2026-09-25" }).actionState).toBe("none");
   });
 
   it("derives pending with from the status — the CRM has no such field", () => {
@@ -113,20 +107,19 @@ describe("the figures", () => {
   });
 
   it("leaves grievance claims out of TAT", () => {
-    const t = slaTat(set, w);
+    const t = turnaround(set, w);
     expect(t.closedN).toBe(3); // two settled + one rejected; the grievance settlement is excluded
     expect(t.avgTat).toBeCloseTo((14 + 31 + 40) / 3);
   });
 
-  it("orders the worklist SLA breached first, then high value, then oldest", () => {
+  it("orders the worklist high value first, then oldest", () => {
     const list = worklist([
       claim({ status: "query", opened: "2026-09-20", claimed: 900_000 }),
       claim({ status: "query", opened: "2026-08-15" }),
       claim({ status: "query", opened: "2026-09-01" }),
     ], w, null);
-    // breached (15 Aug) → high value (20 Sept, ₹9 L) → oldest of the rest (1 Sept)
-    expect(list.map((c) => c.openedOn)).toEqual(["2026-08-15", "2026-09-20", "2026-09-01"]);
-    expect(list.map((c) => c.sla)).toEqual(["breached", "within", "approaching"]);
+    // high value (20 Sept, ₹9 L) → oldest of the rest (15 Aug, then 1 Sept)
+    expect(list.map((c) => c.openedOn)).toEqual(["2026-09-20", "2026-08-15", "2026-09-01"]);
   });
 
   it("knows whether a claim was open on a past day", () => {

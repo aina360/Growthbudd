@@ -5,7 +5,7 @@
  *   Opportunity pipeline  the Opportunities board's columns (lib/opportunities/
  *                         board-columns.ts) counted over the same clients
  *                         (lib/metrics getOpportunityPipeline)
- *   Service requests      the Service Requests page's tabs, past SLA, what was
+ *   Service requests      the Service Requests page's tabs, overdue complaints, what was
  *                         raised and closed in the period, and the open ones by
  *                         request type (lib/metrics getServiceRequestBreakdown)
  */
@@ -111,7 +111,7 @@ async function serviceRequests(tx: Tx, ctx: WidgetCtx) {
           <Tile label="Open" value={s.open} href={serviceRequestsHref(ctx, { tab: "open" })} />
           <Tile label="Escalated" value={s.escalated} href={serviceRequestsHref(ctx, { tab: "escalated" })} alarm />
           <Tile label="Waiting on client" value={s.waiting} href={serviceRequestsHref(ctx, { tab: "waiting" })} />
-          <Tile label="Past SLA" value={s.pastSla} href={serviceRequestsHref(ctx, { breached: "1" })} alarm />
+          <Tile label="Complaints overdue" value={s.overdue} href={serviceRequestsHref(ctx, { breached: "1" })} alarm />
         </div>
         {s.byType.length > 0 && (
           <ul className="space-y-0.5">
@@ -136,7 +136,7 @@ async function serviceRequests(tx: Tx, ctx: WidgetCtx) {
     ),
     subtitle: `${formatCount(s.onUs + s.waiting)} not yet closed`,
     info:
-      "Open, Escalated and Waiting on client are today's backlog, the same tabs as the Service Requests page; Past SLA is any not-closed request past its resolution time. " +
+      "Open, Escalated and Waiting on client are today's backlog, the same tabs as the Service Requests page; Complaints overdue are not-closed complaints past their resolve-by date. " +
       "Raised and closed count the period. The types are the not-yet-closed requests.",
     href: serviceRequestsHref(ctx),
     hrefLabel: "All requests",

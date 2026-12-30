@@ -823,7 +823,7 @@ export async function loadMyQueries(tx: Tx, w: MyWindow): Promise<MyQueries> {
       COUNT(*) FILTER (WHERE resolved_at IS NOT NULL
                          AND resolved_at >= ${w.from}::date
                          AND resolved_at < (${w.to}::date + 1))::int                AS solved_n,
-      COUNT(*) FILTER (WHERE status IN (${OPEN}) AND sla_resolution_at IS NOT NULL
+      COUNT(*) FILTER (WHERE status IN (${OPEN}) AND type = 'complaint'
                          AND sla_resolution_at < now())::int                        AS overdue_n,
       AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 86400.0)
         FILTER (WHERE resolved_at IS NOT NULL
@@ -838,8 +838,8 @@ export async function loadMyQueries(tx: Tx, w: MyWindow): Promise<MyQueries> {
     SELECT sr.id, i.name AS client, sr.type, sr.created_at, sr.status, sr.remarks,
            u.name AS assigned_to, ru.name AS rm_name,
            EXTRACT(EPOCH FROM (now() - sr.created_at))::bigint / 86400 AS age_days,
-           (sr.sla_resolution_at IS NOT NULL AND sr.sla_resolution_at < now()
-            AND sr.resolved_at IS NULL) AS breached
+           COALESCE(sr.type = 'complaint' AND sr.sla_resolution_at < now()
+            AND sr.resolved_at IS NULL, false) AS breached
       FROM service_requests sr
       JOIN investors i ON i.id = sr.investor_id
       LEFT JOIN users u ON u.id = sr.assigned_to_user_id

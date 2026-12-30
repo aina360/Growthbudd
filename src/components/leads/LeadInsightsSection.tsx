@@ -23,7 +23,7 @@ import type { SessionUser } from "@/lib/auth/session";
  *   2. Source conversion ROI (MTD)
  *   3. Lost reasons Pareto (last 90d)
  *   4. Aging-by-stage (median + stuck count)
- *   5. First-response SLA hit rate (created → first comm or first stage move)
+ *   5. First-response speed (created → first comm or first stage move)
  *   6. RM load (open leads per owner, oldest-touched flag)
  */
 const LEAD_PHASE_STAGES = [
@@ -138,7 +138,7 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
           LIMIT 6
         `),
 
-        // 5. First-response SLA — % of new leads (last 30d) with stage advance
+        // 5. First response — % of new leads (last 30d) with stage advance
         //    OR first communication within 24 hours of creation
         tx.execute(sql`
           WITH new_leads AS (
@@ -314,13 +314,13 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
         </div>
       </div>
 
-      {/* SLA + Aging */}
+      {/* First response + Aging */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="card-surface p-5">
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-semibold flex items-center gap-2 text-sm tracking-tight text-foreground/90">
               <Flame className="size-4 text-muted-foreground" />
-              First-response SLA (last 30d)
+              First response (last 30 days)
             </h2>
             <span className="text-xs text-muted-foreground">
               {data.sla.total} new leads
@@ -332,8 +332,8 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
             </p>
           ) : (
             <div className="space-y-3">
-              <SlaBar label="Responded within 1 hour" pct={data.sla.sla1Pct} target={50} />
-              <SlaBar label="Responded within 24 hours" pct={data.sla.sla24Pct} target={90} />
+              <ResponseBar label="Responded within 1 hour" pct={data.sla.sla1Pct} target={50} />
+              <ResponseBar label="Responded within 24 hours" pct={data.sla.sla24Pct} target={90} />
               <div className="flex items-center justify-between text-xs pt-2 border-t border-border/40">
                 <span className="text-muted-foreground">No response yet</span>
                 <span
@@ -564,7 +564,7 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
   );
 }
 
-function SlaBar({
+function ResponseBar({
   label,
   pct,
   target,

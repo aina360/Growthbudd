@@ -19,6 +19,8 @@ import {
   AGE_BUCKETS, clientScope, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
   PRIORITY_LABEL, selfOnly, STATUS_LABEL, str, tasksHref, type OpsWindow, type Row, type Tx,
 } from "./window";
+import { dueEndSql } from "@/lib/tasks/due-sql";
+import { srOverdueSql } from "@/lib/metrics/service";
 
 const OPEN_SR = sql`('open', 'in_progress', 'escalated', 'waiting_customer')`;
 const SIP_OPEN = sql`('pending', 'client_contacted', 'bank_issue', 'mandate_issue')`;
@@ -57,9 +59,9 @@ export async function loadCommandStrip(tx: Tx, w: OpsWindow): Promise<CommandStr
       COUNT(*) FILTER (WHERE is_open)::int                                                               AS open_n,
       COALESCE(SUM(value) FILTER (WHERE is_open), 0)                                                     AS open_v,
       COUNT(value) FILTER (WHERE is_open)::int                                                           AS open_valued,
-      COUNT(*) FILTER (WHERE is_open AND sla_state = 'breached')::int                                    AS br_n,
-      COALESCE(SUM(value) FILTER (WHERE is_open AND sla_state = 'breached'), 0)                          AS br_v,
-      COUNT(value) FILTER (WHERE is_open AND sla_state = 'breached')::int                                AS br_valued,
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'overdue')::int                                     AS br_n,
+      COALESCE(SUM(value) FILTER (WHERE is_open AND due_state = 'overdue'), 0)                           AS br_v,
+      COUNT(value) FILTER (WHERE is_open AND due_state = 'overdue')::int                                 AS br_valued,
       COUNT(*) FILTER (WHERE is_open AND pending_with = 'rm')::int                                       AS aw_rm,
       COUNT(*) FILTER (WHERE is_open AND pending_with = 'approval')::int                                 AS aw_appr,
       COUNT(*) FILTER (WHERE is_open AND kind = 'documentation')::int                                    AS docs,
@@ -141,19 +143,19 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
   const ops = (await tx.execute(sql`
     WITH ops AS (${opsBase(w)}), f AS (SELECT * FROM ops WHERE ${opsFilter(w)} AND is_open)
     SELECT 'breached' AS k, COUNT(*)::int AS n, SUM(value) AS v, MAX(age_days)::int AS oldest,
-           (SELECT assignee FROM f f2 WHERE f2.sla_state = 'breached' AND f2.assignee IS NOT NULL
+           (SELECT assignee FROM f f2 WHERE f2.due_state = 'overdue' AND f2.assignee IS NOT NULL
              GROUP BY assignee ORDER BY COUNT(*) DESC LIMIT 1) AS owner
-      FROM f WHERE sla_state = 'breached'
+      FROM f WHERE due_state = 'overdue'
     UNION ALL
     SELECT 'high_value', COUNT(*)::int, SUM(value), MAX(age_days)::int,
            (SELECT assignee FROM f f2 WHERE f2.value >= ${highValue} AND f2.assignee IS NOT NULL
              GROUP BY assignee ORDER BY COUNT(*) DESC LIMIT 1)
       FROM f WHERE value >= ${highValue}
     UNION ALL
-    SELECT 'docs_sla', COUNT(*)::int, NULL, MAX(age_days)::int,
-           (SELECT assignee FROM f f2 WHERE f2.kind = 'documentation' AND f2.sla_state = 'breached'
+    SELECT 'docs_overdue', COUNT(*)::int, NULL, MAX(age_days)::int,
+           (SELECT assignee FROM f f2 WHERE f2.kind = 'documentation' AND f2.due_state = 'overdue'
              AND f2.assignee IS NOT NULL GROUP BY assignee ORDER BY COUNT(*) DESC LIMIT 1)
-      FROM f WHERE kind = 'documentation' AND sla_state = 'breached'
+      FROM f WHERE kind = 'documentation' AND due_state = 'overdue'
     UNION ALL
     SELECT 'no_update', COUNT(*)::int, SUM(value),
            MAX((${w.today}::date - ${istDay(sql`last_touch`)}))::int,
@@ -178,7 +180,7 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
   const sip = (await tx.execute(sql`
     SELECT COUNT(*)::int AS n, COALESCE(SUM(s.rejection_amount::numeric), 0) AS v,
            MAX(${w.today}::date - s.rejection_date::date)::int AS oldest,
-           COUNT(*) FILTER (WHERE COALESCE(s.status_changed_at, s.created_at) < now() - (${t.sipRejectionSlaDays} || ' days')::interval)::int AS past_sla,
+           COUNT(*) FILTER (WHERE COALESCE(s.status_changed_at, s.created_at) < now() - (${t.sipRejectionSlaDays} || ' days')::interval)::int AS past_wait,
            (SELECT u.name FROM sip_rejections s2 JOIN investors i2 ON i2.id = s2.investor_id JOIN users u ON u.id = s2.assigned_rm_id
              WHERE s2.tenant_id = ${w.tenantId}::uuid AND s2.recovery_status IN ${SIP_OPEN} AND ${clientScope(w, "i2")}
              GROUP BY u.name ORDER BY COUNT(*) DESC LIMIT 1) AS owner
@@ -210,11 +212,11 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
            (SELECT u.name FROM service_requests s2 LEFT JOIN investors i2 ON i2.id = s2.investor_id
               JOIN users u ON u.id = s2.assigned_to_user_id
              WHERE s2.tenant_id = ${w.tenantId}::uuid AND s2.status IN ${OPEN_SR}
-               AND s2.sla_resolution_at < now() AND ${clientScope(w, "i2")}
+               AND ${srOverdueSql("s2")} AND ${clientScope(w, "i2")}
              GROUP BY u.name ORDER BY COUNT(*) DESC LIMIT 1) AS owner
       FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
      WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR}
-       AND sr.sla_resolution_at < now() AND ${clientScope(w)}
+       AND ${srOverdueSql("sr")} AND ${clientScope(w)}
        ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
   `)).rows[0] as Row | undefined;
 
@@ -232,13 +234,13 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
   };
 
   return [
-    opsCard("breached", "SLA breached", "Open requests past their SLA due time.", tasksHref({ due: "sla_risk" }), () => "critical"),
+    opsCard("breached", "Overdue", "Open requests past their due date.", tasksHref({ due: "overdue" }), () => "critical"),
     opsCard("high_value", "High-value pending", `Open requests with a recorded value of ${fmtLakh(highValue)} or more.`,
       "#high-value", () => "attention"),
     {
-      key: "sip", label: "SIP rejection pending", rule: `Bounced SIPs not yet recovered. Past SLA after ${t.sipRejectionSlaDays} days in one state.`,
+      key: "sip", label: "SIP rejection pending", rule: `Bounced SIPs not yet recovered. Critical after ${t.sipRejectionSlaDays} days in one state.`,
       count: num(sip?.n), value: num(sip?.v), oldestDays: numOrNull(sip?.oldest), owner: str(sip?.owner),
-      severity: num(sip?.past_sla) > 0 ? "critical" : num(sip?.n) > 0 ? "attention" : "normal",
+      severity: num(sip?.past_wait) > 0 ? "critical" : num(sip?.n) > 0 ? "attention" : "normal",
       href: "/dashboard/sip-rejections?recovery=pending,client_contacted,bank_issue,mandate_issue",
     },
     {
@@ -246,10 +248,10 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
       count: num(feed?.rej_n), value: num(feed?.rej_v), oldestDays: numOrNull(feed?.rej_old), owner: null,
       severity: num(feed?.rej_n) > 0 ? "critical" : "normal", href: "#rejected",
     },
-    opsCard("docs_sla", "Documents pending beyond SLA", "Document-collection requests past their SLA.",
-      tasksHref({ type: "collect_document", due: "sla_risk" }), () => "critical", false),
+    opsCard("docs_overdue", "Documents overdue", "Document-collection requests past their due date.",
+      tasksHref({ type: "collect_document", due: "overdue" }), () => "critical", false),
     {
-      key: "queries", label: "Service request overdue", rule: "Open service requests past their resolution SLA.",
+      key: "queries", label: "Complaint overdue", rule: "Open complaints past their 21-day date.",
       count: num(q?.n), value: null, oldestDays: numOrNull(q?.oldest), owner: str(q?.owner),
       severity: num(q?.n) > 0 ? "critical" : "normal", href: "/dashboard/service-requests?breached=1",
     },
@@ -293,8 +295,8 @@ export type QueueItem = {
   statusLabel: string;
   pendingWith: string | null;
   pendingLabel: string | null;
-  slaDue: string | null;
-  slaState: string;
+  dueAt: string | null;
+  dueState: string;
   ageDays: number;
   priority: string;
   priorityLabel: string;
@@ -313,16 +315,13 @@ export async function loadQueue(
     SELECT f.*, rmu.name AS rm_name, b.name AS branch_name,
            (SELECT COALESCE(NULLIF(btrim(c.body), ''), NULL) FROM task_comments c
              WHERE c.task_id = f.id AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 1) AS last_comment,
-           (f.sla_due_at < now() - (${esc} || ' hours')::interval) AS esc_breach,
-           (f.due_at IS NOT NULL AND ${istDay(sql`f.due_at`)} = ${w.today}::date)
-             OR (f.sla_due_at IS NOT NULL AND ${istDay(sql`f.sla_due_at`)} = ${w.today}::date) AS due_today,
+           (${dueEndSql(sql`f.due_at`)} < now() - (${esc} || ' hours')::interval) AS esc_breach,
            COUNT(*) OVER () AS total
       FROM f
       LEFT JOIN users rmu ON rmu.id = f.rm_id
       LEFT JOIN branches b ON b.id = f.branch_id
-     ORDER BY (f.sla_state = 'breached') DESC,
-              ((f.due_at IS NOT NULL AND ${istDay(sql`f.due_at`)} <= ${w.today}::date)
-                OR (f.sla_due_at IS NOT NULL AND ${istDay(sql`f.sla_due_at`)} <= ${w.today}::date)) DESC,
+     ORDER BY (f.due_state = 'overdue') DESC,
+              (f.due_state = 'today') DESC,
               (f.priority IN ('urgent', 'high')) DESC,
               f.created_at ASC
      LIMIT ${limit}
@@ -330,17 +329,17 @@ export async function loadQueue(
 
   const items = rows.map((r): QueueItem => {
     const value = numOrNull(r.value);
-    const breached = r.sla_state === "breached";
+    const overdue = r.due_state === "overdue";
     const high = value != null && value >= highValue;
     let level: QueueItem["level"] = 0;
-    let why = "Within SLA";
-    if (breached && (r.esc_breach === true || high)) {
+    let why = "Not due yet";
+    if (overdue && (r.esc_breach === true || high)) {
       level = 3;
-      why = r.esc_breach === true ? `SLA breached by more than ${esc} hours` : "High-value request past SLA";
-    } else if (breached) { level = 2; why = "SLA breached"; }
-    else if (r.sla_state === "approaching" || (high && r.priority === "urgent")) {
-      level = 1; why = r.sla_state === "approaching" ? `SLA due within ${w.t.opsSlaWarnHours} hours` : "High-value, critical priority";
-    } else if (r.sla_state === "none") { why = "No SLA set"; }
+      why = r.esc_breach === true ? `Overdue by more than ${esc} hours` : "High-value request past its due date";
+    } else if (overdue) { level = 2; why = "Past its due date"; }
+    else if (r.due_state === "today" || (high && r.priority === "urgent")) {
+      level = 1; why = r.due_state === "today" ? "Due today" : "High-value, critical priority";
+    } else if (r.due_state === "none") { why = "No due date"; }
     const status = r.approval_status === "pending" ? "awaiting_approval" : String(r.status);
     return {
       id: String(r.id),
@@ -360,8 +359,8 @@ export async function loadQueue(
       statusLabel: STATUS_LABEL[status] ?? status,
       pendingWith: str(r.pending_with),
       pendingLabel: r.pending_with ? PENDING_LABEL[String(r.pending_with)] ?? String(r.pending_with) : null,
-      slaDue: str(r.sla_due_at),
-      slaState: String(r.sla_state),
+      dueAt: str(r.due_at),
+      dueState: String(r.due_state ?? "none"),
       ageDays: num(r.age_days),
       priority: String(r.priority ?? "normal"),
       priorityLabel: PRIORITY_LABEL[String(r.priority ?? "normal")] ?? String(r.priority),
@@ -402,7 +401,7 @@ export async function loadDayCounts(tx: Tx, w: OpsWindow, highValue: number): Pr
       COUNT(*) FILTER (WHERE ${V.received_today.cond(w)})::int                                      AS rec,
       COUNT(*) FILTER (WHERE ${V.completed_today.cond(w)})::int                                     AS done,
       COUNT(*) FILTER (WHERE ${V.open.cond()})::int                                                 AS open_n,
-      COUNT(*) FILTER (WHERE is_open AND sla_state = 'breached')::int                               AS breached,
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'overdue')::int                                AS breached,
       COUNT(*) FILTER (WHERE ${V.due_today.cond(w)})::int                                           AS due_today,
       COUNT(*) FILTER (WHERE ${V.high_value.cond(w, highValue)})::int                               AS high_value,
       COUNT(*) FILTER (WHERE is_open AND assignee_id IS NULL)::int                                  AS unassigned,
@@ -423,7 +422,7 @@ export async function loadDayCounts(tx: Tx, w: OpsWindow, highValue: number): Pr
         WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${clientScope(w)}
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_open,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND sr.sla_resolution_at < now()
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srOverdueSql("sr")}
           AND ${clientScope(w)} ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_over
   `)).rows[0] as Row | undefined;
 

@@ -22,7 +22,7 @@
  *              logged contact, on the day or the day either side.
  *   query      service requests (not complaints — those have their own 21-day
  *              clock) raised in the last 90 days resolved within querySlaHours.
- *              A request still open inside the SLA is not judged yet.
+ *              A request still open inside those hours is not judged yet.
  *
  * "No data is not zero": an item the firm has never recorded at all (no review,
  * no contact, no statement or no outbound message / logged contact ever) reads
@@ -56,7 +56,7 @@ export type ResolvedPromise = {
   querySlaHours: number | null;
 };
 
-/** Window the query SLA looks back over. */
+/** Window the query promise looks back over. */
 export const QUERY_WINDOW_DAYS = 90;
 
 /* ──────────────────────────── pure helpers ──────────────────────────── */
@@ -128,7 +128,7 @@ export type ClientFacts = {
   /** Days since the last birthday, null when it does not apply (no date of birth, or before they were a client). */
   birthdayDays: number | null;
   birthdayWished: boolean;
-  /** Service requests in the window whose SLA can be judged (resolved, or open past the SLA). */
+  /** Service requests in the window that can be judged (resolved, or open past the promised hours). */
   queriesJudged: number;
   queriesLate: number;
 };

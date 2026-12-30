@@ -6,7 +6,7 @@ import type { RecipeDef } from ".";
  *
  * Daily scan. For service requests where:
  *   - status NOT IN ('resolved','closed')
- *   - sla_resolution_at < now() — i.e. TAT breached
+ *   - sla_resolution_at < now() — i.e. open past its expected closing date
  *   - escalated_at IS NULL — not already escalated
  *
  * The recipe:
@@ -15,17 +15,17 @@ import type { RecipeDef } from ".";
  *   3. Sends a WhatsApp / email to the firm owner with the ticket link.
  *   4. Optional: creates a high-priority task for the owner to intervene.
  *
- * Pairs with the existing `complaint_sla` recipe (complaint-specific) — this
+ * Pairs with the overdue-complaint recipe (complaint_sla.ts) — this
  * one covers all 13 service types from the spec.
  */
 export const serviceRequestEscalationRecipe: RecipeDef = {
   key: "service_request_escalation",
-  name: "Service Request — escalate to owner on TAT breach",
+  name: "Service Request — escalate to owner when overdue",
   description:
     "Daily scan. Any open service request whose expected closure date has passed gets escalated to " +
     "the firm owner — in-app alert + task + WhatsApp + email.",
   category: "service",
-  tags: ["service_request", "sla", "escalation", "tat"],
+  tags: ["service_request", "escalation", "overdue"],
   graph: graph({
     start: "trigger",
     nodes: [
@@ -40,7 +40,7 @@ export const serviceRequestEscalationRecipe: RecipeDef = {
       n("notify_owner", "create_notification", {
         kind: "service_request.escalated",
         title: "SR escalation: {{subject.ticket_no}} — {{subject.type}}",
-        body: "TAT breached. Original SLA: {{subject.sla_resolution_at}}. Investor: {{subject.investor_name}}.",
+        body: "Not closed by {{subject.sla_resolution_at}}. Investor: {{subject.investor_name}}.",
         linkUrl: "/dashboard/service-requests",
         severity: "critical",
         audience: { roles: ["owner", "branch_head"], users: [], subjectRm: false },
@@ -55,7 +55,7 @@ export const serviceRequestEscalationRecipe: RecipeDef = {
       }),
       n("owner_task", "create_task", {
         title: "Resolve escalated SR {{subject.ticket_no}}",
-        description: "TAT breached. Investor: {{subject.investor_name}}. Type: {{subject.type}}.",
+        description: "Not closed on time. Investor: {{subject.investor_name}}. Type: {{subject.type}}.",
         type: "service_request_escalation",
         priority: "urgent",
         assignee: "fixed:owner_role", // create_task handler resolves "owner_role" via RBAC
@@ -77,7 +77,7 @@ export const serviceRequestEscalationRecipe: RecipeDef = {
           name: "subject.investor_name",
           ticket: "subject.ticket_no",
           type: "subject.type",
-          sla: "subject.sla_resolution_at",
+          due: "subject.sla_resolution_at",
         },
         category: "transactional",
       }),
@@ -102,7 +102,7 @@ export const serviceRequestEscalationRecipe: RecipeDef = {
       body: {
         type: "wa_template",
         text:
-          "Service Request {{ticket}} ({{type}}) for {{name}} has breached its TAT and is now escalated. " +
+          "Service Request {{ticket}} ({{type}}) for {{name}} was not closed on time and is now escalated. " +
           "Please review on the dashboard.",
       },
       variables: [
@@ -118,17 +118,17 @@ export const serviceRequestEscalationRecipe: RecipeDef = {
       name: "SR escalation — Owner Email",
       body: {
         type: "email",
-        subject: "Escalated: Service Request {{ticket}} — TAT breached",
+        subject: "Escalated: Service Request {{ticket}} — overdue",
         text:
-          "A service request has breached its TAT and is now escalated to you.\n\n" +
-          "Ticket: {{ticket}}\nClient: {{name}}\nType: {{type}}\nOriginal SLA: {{sla}}\n\n" +
+          "A service request was not closed on time and is now escalated to you.\n\n" +
+          "Ticket: {{ticket}}\nClient: {{name}}\nType: {{type}}\nWas due on: {{due}}\n\n" +
           "Please review and intervene on the dashboard.",
       },
       variables: [
         { key: "ticket", required: true },
         { key: "name", required: true },
         { key: "type", required: true },
-        { key: "sla", required: true },
+        { key: "due", required: true },
       ],
     },
   ],

@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     }
     // A status change does what it does on the ticket itself
     // (service-requests/[id] PATCH): the resolved date is stamped the FIRST
-    // time only (a re-close must not move it — TAT, SLA-met and the DDQ read
+    // time only (a re-close must not move it — TAT, resolved-in-time and the DDQ read
     // it), moving off "open" is the first response (else the nightly scan
     // escalates the ticket as a missed response), and the change is on the
     // ticket's timeline.
