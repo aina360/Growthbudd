@@ -7,8 +7,9 @@
  *   flags         every feature flag the firm has (package + its overrides)
  *   navBlocked    sidebar modules this person cannot open — the CRM layout's
  *                 gates: platform Module Controls, the firm's nav grant, the
- *                 person's own module grant (an owner gets the firm's set), and
- *                 the money and insurance permissions (lib/auth/money-access)
+ *                 person's own module grant (an owner gets the firm's set),
+ *                 the money and insurance permissions (lib/auth/money-access),
+ *                 and, for a role limited to its own menu, all the rest
  *   hiddenSections the sections the firm took off its client and lead pages
  *                 (Customize page → save for the firm); keys as on the web page
  *   amounts       may this person see clients' investment amounts
@@ -30,7 +31,10 @@ import type { SessionUser } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { insurancePageRefused, isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
 import { loadModuleControls } from "@/lib/platform/module-controls";
-import { ALL_NAV_ITEMS, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
+import { ALL_NAV_ITEMS, gatedNavKeyForPath, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
+import { loadFirmMenu } from "@/lib/nav/firm-menu";
+import { onlyTheirModules, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
 import {
   EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, requestTypesFor, type RequestType,
 } from "@/lib/tasks/request-types";
@@ -76,12 +80,16 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
   const isOwner = session.roles.includes("owner");
   const userModules = me?.enabledModules ?? null;
   const amounts = seesAmounts(session);
+  // A role the firm limits to its own menu ("only these modules") opens nothing else.
+  const menu = withInsuranceDesk(isOwner ? null : await loadFirmMenu(tx, session.tenantId), flags[INSURANCE_DESK_FLAG] === true);
+  const menuHrefs = onlyTheirModules(session.roles, menu) ? shortMenuFor(session.roles, menu) : null;
+  const onlyKeys = menuHrefs && new Set([...menuHrefs].flatMap((h) => [h, gatedNavKeyForPath(h) ?? h]));
   const navBlocked = ALL_NAV_ITEMS.map((i) => i.key).filter((key) => {
     if (controls[key] === "disabled") return true;
     // The middleware refuses these pages and their routes; the app must not offer them.
     if ((!amounts && isMoneyPath(key)) || insurancePageRefused(key, session)) return true;
     if (!isGatableNav(key)) return false;
-    if (!firmSet.has(key)) return true;
+    if (!firmSet.has(key) || (onlyKeys && !onlyKeys.has(key))) return true;
     return !isOwner && userModules !== null && !userModules.includes(key);
   });
 

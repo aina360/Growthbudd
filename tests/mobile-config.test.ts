@@ -83,6 +83,18 @@ describe("GET /api/mobile/config — the CRM's settings for the app", () => {
     expect((await loadMobileConfig(tx, session)).navBlocked).not.toContain("/dashboard/sips");
   });
 
+  it("a team limited to its own menu gets those modules and no others", async () => {
+    const tx = fakeTx(new Map<unknown, unknown[]>([[users, [{ enabledModules: null }]]]));
+    const desk = { ...session, roles: ["insurance_team"] };
+    expect((await loadMobileConfig(tx, desk)).navBlocked).not.toContain("/dashboard/activities");
+    state.license = { ...state.license, featureFlags: { insuranceDesk: true } };
+    const blocked = (await loadMobileConfig(tx, desk)).navBlocked;
+    for (const href of ["/dashboard/activities", "/dashboard/sips", "/dashboard/calculators"]) expect(blocked).toContain(href);
+    for (const href of ["/dashboard/leads", "/dashboard/investors", "/dashboard/review-meetings", "/dashboard/attendance", "/dashboard/insurance-claims"]) expect(blocked).not.toContain(href);
+    // Someone who also holds another role keeps the full menu.
+    expect((await loadMobileConfig(tx, { ...session, roles: ["insurance_team", "rm"] })).navBlocked).not.toContain("/dashboard/activities");
+  });
+
   it("carries the page sections the firm hides for everyone, and nothing odd in that setting", async () => {
     const tx = fakeTx(new Map<unknown, unknown[]>([
       [users, [{ enabledModules: null }]],

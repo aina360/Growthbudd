@@ -54,6 +54,7 @@ export async function loadFirmSync(tx: Tx, tenantId: string): Promise<FirmSync> 
       (SELECT concat(count(*), '/', max(updated_at)) FROM family_relationship_types WHERE tenant_id = ${tenantId}::uuid),
       (SELECT concat(count(*), '/', max(updated_at)) FROM custom_field_defs WHERE tenant_id = ${tenantId}::uuid),
       (SELECT concat(count(*), '/', max(updated_at)) FROM tenant_ui_layouts WHERE tenant_id = ${tenantId}::uuid),
+      (SELECT concat_ws('/', enabled, menus, only_roles) FROM firm_menu_settings WHERE tenant_id = ${tenantId}::uuid LIMIT 1),
       (SELECT md5(value::text) FROM platform_settings WHERE key = 'modules')
     )) AS stamp`)).rows as Array<{ stamp: string | null }>;
   return { marks, settings: stamp?.stamp ?? "" };
