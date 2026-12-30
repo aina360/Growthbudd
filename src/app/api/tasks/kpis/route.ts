@@ -21,6 +21,8 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileTaskScope } from "@/lib/mobile/access";
 import { taskSearchSql } from "@/lib/tasks/search";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { timeRangeCond } from "@/lib/filters/date-range";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -63,6 +65,12 @@ export async function GET(req: NextRequest) {
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
         if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
+        conds.push(...taskFlagConds(csv(g("flag")), session.userId));
+        // Entry and due ranges take a day or a day and time, India time (the page's filters).
+        for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
+          const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);
+          if (range) conds.push(range);
+        }
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
 

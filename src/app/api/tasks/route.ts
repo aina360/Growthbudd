@@ -33,6 +33,8 @@ import { MAX_COLLABORATORS, cleanCollaborators } from "@/lib/tasks/collaborators
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
 import { taskSearchSql } from "@/lib/tasks/search";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { timeRangeCond } from "@/lib/filters/date-range";
 import { assertPerson } from "@/lib/company-master/link";
 
 export const dynamic = "force-dynamic";
@@ -178,13 +180,15 @@ export async function GET(req: NextRequest) {
     const assigneeFilter = csv(g("assignee"));
     /** Who gave the task (the list page's "Assigned By"). */
     const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+    /** The list page's Flags (lib/tasks/flag-filter). */
+    const flagFilter = csv(g("flag"));
     const due = g("due"); // today | overdue | upcoming
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
     const isKanban = view === "kanban";
     // "sla" is what an older app version asks for: the overdue-first order replaced it.
     const askedSort = g("sort") === "sla" ? "smart" : g("sort");
-    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "smart"] as const).includes(askedSort as any) ? askedSort : "created";
+    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "smart", "title_asc", "title_desc"] as const).includes(askedSort as any) ? askedSort : "created";
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -225,6 +229,12 @@ export async function GET(req: NextRequest) {
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
         if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
+        conds.push(...taskFlagConds(flagFilter, session.userId));
+        // Entry and due ranges take a day or a day and time, India time (the page's filters).
+        for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
+          const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);
+          if (range) conds.push(range);
+        }
         // The India day — the database session runs in UTC, so due_at::date =
         // current_date was off between 00:00 and 05:30 IST.
         if (due === "today") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
@@ -247,6 +257,8 @@ export async function GET(req: NextRequest) {
             : sortKey === "created" ? sql`${tasks.createdAt} desc`
             : sortKey === "created_asc" ? sql`${tasks.createdAt} asc`
             : sortKey === "due_desc" ? sql`${tasks.dueAt} desc nulls last, ${tasks.createdAt} desc`
+            : sortKey === "title_asc" ? sql`lower(${tasks.title}) asc`
+            : sortKey === "title_desc" ? sql`lower(${tasks.title}) desc`
             : sql`${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`;
 
         // A task of mine about a client / lead outside my scope keeps its own

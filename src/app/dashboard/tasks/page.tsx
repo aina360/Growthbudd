@@ -29,6 +29,7 @@ import { stepToMeSql } from "@/lib/tasks/own-step-server";
 import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
@@ -233,14 +234,7 @@ export default async function TasksPage({
       conds.push(staffWhere({ tenantId: session.tenantId, branchIds: branchFilter }, sql`${tasks.assigneeId}`));
     }
     if (tagsFilter.length) conds.push(sql`tasks.tags ?| ARRAY[${sql.join(tagsFilter.map((t) => sql`${t}`), sql`, `)}]::text[]`);
-    if (flagFilter.includes("requires_approval")) conds.push(eq(tasks.requiresApproval, true));
-    // "Need information" (lib/tasks/info-request): waiting on me / waiting on anyone.
-    if (flagFilter.includes("awaiting_my_reply")) conds.push(sql`${tasks.meta}->'infoRequest'->>'askedToId' = ${session.userId}`);
-    if (flagFilter.includes("escalated_to_me")) conds.push(escalatedToSql("tasks", session.userId));
-    if (flagFilter.includes("awaiting_info")) conds.push(sql`${tasks.meta} ? 'infoRequest'`);
-    if (flagFilter.includes("recurring")) conds.push(sql`tasks.recurrence is not null`);
-    if (flagFilter.includes("has_attachments"))
-      conds.push(sql`EXISTS (SELECT 1 FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL)`);
+    conds.push(...taskFlagConds(flagFilter, session.userId));
     // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
     // number of catalog-field conditions, AND/OR'd together.
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "task", tasks.id));
