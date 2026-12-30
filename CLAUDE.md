@@ -834,6 +834,37 @@ every existing custom list (and signs those people in again once), so nobody los
   itself; the same test checks every `bulk` route.
 - **Screens** hide the control with `useCanDelete()` (`components/common/CanDelete.tsx`). A new delete button must use it.
 
+## Investment amounts and insurance — separate permissions (2026-12-30, every firm)
+
+One firm, two teams: `investor.amounts.view` (AUM, SIP, transactions, holdings, valuations) is its own permission, and
+insurance is split into `insurance.view/write`, `insurance.claims.view/write`, `insurance.papers.view` (medical papers),
+`insurance.commission.view` and `insurance.quotes.view/write`. By role nobody lost anything: each follows the permission it
+was split from, and migration 0432 added them to every custom list. An owner always has them all.
+
+- **A screen or route that is all money** goes in `lib/auth/money-access.ts` (`PAGES` / `ROUTES` / `NESTED`): the middleware
+  then answers 403 (API) or shows `/dashboard/no-access`, and the sidebar hides it. Edge-safe, no imports from the database.
+- **A screen that is part money** calls `seesAmounts(session)`; a response is blanked with `maskAmounts` (`lib/investors/amounts.ts`).
+  Add a new amount's key to `MONEY_KEYS` there, and a new list of transactions to `MONEY_ROWS`.
+- **A dashboard widget** with an amount goes in `MONEY_WIDGETS`; a system dashboard built on amounts gets `money: true`.
+- **An export column** with an amount or a claim carries `cap`.
+- Claims and policies leave the server through `claimForViewer` / `policyForViewer` (`lib/insurance/privacy.ts`): papers,
+  diagnosis and commission are dropped for people without the permission. Someone with none of insurance sees only policy,
+  renewal date and status on the client page (`loadInsuranceBrief`).
+- **An insurance page** is refused in the middleware too (`INSURANCE_PAGES` in `money-access.ts`), so an old link says "no access".
+- Guard: `tests/insurance-permissions.test.ts`.
+
+## WCA CRM import — We Care's insurance CRM (2026-12-30, flag `wcaImport`)
+
+Clients → Import → "From WCA CRM" (`lib/imports/wca/`): one JSON file (WCA's `server/export-aina.js`) → a preview with its
+totals beside Aina's → import. `map.ts` is pure (types, insurers, status, client matching), `run.ts` writes, in one transaction.
+
+- Clients match by PAN, then by exact name with mobile, date of birth or email agreeing. Never by mobile alone.
+- `details.wcaId` marks a row: a second run adds only what is new and brings WCA's changes forward, except on a row
+  edited here (`updated_at` moved). A policy the firm had already entered (same client and number) is left as it is.
+- WCA keeps one payment's premium; `annual_premium` is annualised. A renewed policy is `matured`, never `lapsed`.
+- One number and period can be two records (cancelled, then issued again): only a full copy counts as a repeat.
+- Guard: `tests/wca-import.test.ts`.
+
 ## Blueprints — a Sidebar Access item (2026-12-12)
 
 Aina Admin > firm > Sidebar Access has **Blueprints** (key `/dashboard/settings/blueprints`, group Clients): off for a firm

@@ -35,8 +35,10 @@ export default function ImportPage() {
   const [progress, setProgress] = useState<{ done: number; total: number; rows: number } | null>(null);
   // A firm moving off Zoho CRM gets a guided import (flag "zohoImport", lib/imports/zoho).
   const [zohoOn, setZohoOn] = useState(false);
+  const [wcaOn, setWcaOn] = useState(false); // flag "wcaImport", lib/imports/wca
   useEffect(() => {
     fetch("/api/imports/zoho/contacts").then((r) => (r.ok ? r.json() : null)).then((j) => setZohoOn(!!j?.enabled)).catch(() => {});
+    fetch("/api/imports/wca").then((r) => (r.ok ? r.json() : null)).then((j) => setWcaOn(!!j?.enabled)).catch(() => {});
   }, []);
 
   // How the file's rows are processed (mirrors Zoho's import dialog).
@@ -147,7 +149,12 @@ export default function ImportPage() {
     <div className="space-y-4 max-w-4xl">
 <PageHeaderCard
   title={<>Import clients from Excel</>}
-  actions={zohoOn ? <Link href="/dashboard/imports/zoho" className={buttonClass("secondary", "sm")}>From Zoho CRM</Link> : undefined}
+  actions={zohoOn || wcaOn ? (
+    <>
+      {zohoOn && <Link href="/dashboard/imports/zoho" className={buttonClass("secondary", "sm")}>From Zoho CRM</Link>}
+      {wcaOn && <Link href="/dashboard/imports/wca" className={buttonClass("secondary", "sm")}>From WCA CRM</Link>}
+    </>
+  ) : undefined}
 />
 <ol className="flex items-center gap-4 text-xs">
         <Step label="Upload file" active={step === "upload"} done={step !== "upload"} />
