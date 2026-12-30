@@ -841,7 +841,7 @@ every existing custom list (and signs those people in again once), so nobody los
 One firm, two teams: `investor.amounts.view` (AUM, SIP, transactions, holdings, valuations) is its own permission, and
 insurance is split into `insurance.view/write`, `insurance.claims.view/write`, `insurance.papers.view` (medical papers),
 `insurance.commission.view` and `insurance.quotes.view/write`. By role nobody lost anything: each follows the permission it
-was split from, and migration 0432 added them to every custom list. An owner always has them all.
+was split from, and migration 0433 added them to every custom list. An owner always has them all.
 
 - **A screen or route that is all money** goes in `lib/auth/money-access.ts` (`PAGES` / `ROUTES` / `NESTED`): the middleware
   then answers 403 (API) or shows `/dashboard/no-access`, and the sidebar hides it. Edge-safe, no imports from the database.

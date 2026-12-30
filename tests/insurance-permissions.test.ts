@@ -47,7 +47,7 @@ describe("who holds the new permissions", () => {
   });
 
   it("the migration hands customised people what their old permissions covered", () => {
-    const sql = readFileSync(join(process.cwd(), "drizzle", "migrations", "0432_insurance_and_amounts_permissions.sql"), "utf8");
+    const sql = readFileSync(join(process.cwd(), "drizzle", "migrations", "0433_insurance_and_amounts_permissions.sql"), "utf8");
     for (const c of NEW) expect(sql).toContain(`'${c}'`);
     expect(sql).toContain("sessions_invalid_after = now()");
   });
