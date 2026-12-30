@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { customFieldDefs, masterValues, users } from "@/db/schema";
+import { customFieldDefs, masterValues, tenantUiLayouts, users } from "@/db/schema";
 
 const state = vi.hoisted(() => ({
   license: {} as Record<string, unknown>,
@@ -69,6 +69,29 @@ describe("GET /api/mobile/config — the CRM's settings for the app", () => {
     // The owner gets the firm's whole set, whatever their own grant says.
     const own = await loadMobileConfig(tx, { ...session, roles: ["owner"] });
     expect(own.navBlocked).not.toContain("/dashboard/investors");
+  });
+
+  it("blocks the money modules for someone who may not see clients' amounts", async () => {
+    const tx = fakeTx(new Map<unknown, unknown[]>([[users, [{ enabledModules: null }]]]));
+    const { ALL_CAPABILITIES, can } = await import("@/lib/auth/rbac");
+    const without = ALL_CAPABILITIES.filter((c) => can(["rm"], c, null) && c !== "investor.amounts.view");
+    const blocked = (await loadMobileConfig(tx, { ...session, permissions: without })).navBlocked;
+    for (const href of ["/dashboard/sips", "/dashboard/goals", "/dashboard/proposals", "/dashboard/fixed-deposits"]) expect(blocked).toContain(href);
+    expect(blocked).not.toContain("/dashboard/investors");
+    expect((await loadMobileConfig(tx, { ...session, permissions: without })).amounts).toBe(false);
+    expect((await loadMobileConfig(tx, session)).amounts).toBe(true);
+    expect((await loadMobileConfig(tx, session)).navBlocked).not.toContain("/dashboard/sips");
+  });
+
+  it("carries the page sections the firm hides for everyone, and nothing odd in that setting", async () => {
+    const tx = fakeTx(new Map<unknown, unknown[]>([
+      [users, [{ enabledModules: null }]],
+      [tenantUiLayouts, [
+        { moduleKey: "investors-detail", data: { order: ["notes"], hidden: ["gifts", 7, "referrals"] } },
+        { moduleKey: "leads-detail", data: null },
+      ]],
+    ]));
+    expect((await loadMobileConfig(tx, session)).hiddenSections).toEqual({ client: ["gifts", "referrals"], lead: [] });
   });
 
   it("changes its version when the CRM changes", async () => {
