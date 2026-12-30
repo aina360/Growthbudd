@@ -36,6 +36,8 @@ import { leadFieldFilterConds } from "@/lib/leads/field-filters";
 import { fieldDefs } from "@/lib/mobile/list-filters";
 import { leadWhere } from "@/lib/metrics";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { leadTeamStripEnabled } from "@/lib/leads/team-strip";
+import { teamCountChips } from "@/lib/mobile/team-counts";
 
 export const dynamic = "force-dynamic";
 
@@ -110,6 +112,9 @@ export async function GET(req: NextRequest) {
     const dirSql = sql.raw(g("dir") === "asc" ? "ASC" : "DESC");
     const page = Math.max(1, Number(g("page") || "1") || 1);
     const limit = Math.min(400, Math.max(1, Number(g("limit") || "50") || 50));
+    // ?team=1 — not the list but each person's count of it (the web's "Leads by team member").
+    const wantTeam = g("team") === "1";
+    if (wantTeam && !(await leadTeamStripEnabled(session))) return NextResponse.json({ team: [] });
 
     const result = await withTenant(
       session.tenantId,
@@ -125,7 +130,7 @@ export async function GET(req: NextRequest) {
         if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
         if (stageFilter.length) conds.push(sql`leads.stage IN (${sql.join(stageFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (sourceFilter.length) conds.push(sql`leads.source IN (${sql.join(sourceFilter.map((v) => sql`${v}`), sql`, `)})`);
-        if (ownerFilter.length) conds.push(sql`leads.owner_id IN (${sql.join(ownerFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
+        if (ownerFilter.length && !wantTeam) conds.push(sql`leads.owner_id IN (${sql.join(ownerFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
         if (qf.mine) conds.push(sql`leads.owner_id = ${session.userId}::uuid`);
         if (qf.unassigned) conds.push(sql`leads.owner_id IS NULL`);
         if (qf.hot) conds.push(sql`leads.score_band = 'hot'`);
@@ -141,6 +146,11 @@ export async function GET(req: NextRequest) {
         if (branchIds.length) conds.push(leadWhere({ tenantId: session.tenantId, branchIds }, "leads"));
         conds.push(...leadFieldFilterConds(sp, Object.keys(sp).some((k) => k.startsWith("cf_")) ? await fieldDefs(tx, session.tenantId, "lead") : []));
         const whereClause = sql.join(conds, sql` AND `);
+        if (wantTeam) {
+          const perPerson = await tx.select({ id: leads.ownerId, n: sql<number>`count(*)::int` }).from(leads)
+            .leftJoin(users, eq(users.id, leads.ownerId)).where(whereClause).groupBy(leads.ownerId);
+          return { team: await teamCountChips(tx, session.tenantId, perPerson), rows: [], total: 0 };
+        }
 
         const orderBy = sortKey === "recent" ? sql`leads.updated_at ${dirSql}` : sql`leads.lead_score ${dirSql}, leads.updated_at DESC`;
 
@@ -159,6 +169,7 @@ export async function GET(req: NextRequest) {
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
 
+    if (wantTeam) return NextResponse.json({ team: result.team ?? [] });
     return NextResponse.json({ leads: result.rows, total: result.total, page, limit });
   } catch (err: any) {
     return handleApiError(err);
