@@ -3,6 +3,7 @@
 import { notFound, redirect } from "next/navigation";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { amountFields } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
@@ -80,9 +81,7 @@ export default async function EditClientDetailsPage({ params }: { params: Promis
     showBank: allowed("bank_account_number_masked", "bank"),
     showStatus: allowed("status"),
     showRm: allowed("rm_id", "rm"),
-    showAum: allowed("aum"),
-    showSip: allowed("active_sip_amount", "sip"),
-    showInflow: allowed("lifetime_inflow"),
+    ...(({ showAum, showSip, showInflow }) => ({ showAum, showSip, showInflow }))(amountFields(license, session)),
   };
 
   return (

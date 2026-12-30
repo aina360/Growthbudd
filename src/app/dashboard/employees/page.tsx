@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { Plus, UserCog, AlertTriangle, Target, IndianRupee, ShieldCheck, Network, Upload } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { ROLE_LABELS } from "@/lib/auth/rbac";
 import { formatDate, formatINR } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
@@ -76,7 +77,7 @@ export default async function EmployeesPage({
              u.reporting_manager_id, mgr.name AS manager_name,
              u.euin, u.nism_expiry_at, u.last_login_at, u.created_at,
              (SELECT COUNT(*)::int FROM investors i WHERE i.rm_id = u.id AND i.status = 'active') AS assigned_clients,
-             (SELECT COALESCE(SUM(i.aum::numeric), 0)::numeric FROM investors i WHERE i.rm_id = u.id AND i.status = 'active') AS my_aum
+             ${seesAmounts(session) ? sql`(SELECT COALESCE(SUM(i.aum::numeric), 0)::numeric FROM investors i WHERE i.rm_id = u.id AND i.status = 'active')` : sql`NULL::numeric`} AS my_aum
       FROM users u
       LEFT JOIN users mgr ON mgr.id = u.reporting_manager_id
       ${whereSql}

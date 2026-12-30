@@ -6,6 +6,7 @@ import { ChevronLeft, UserCog, Briefcase, Users, IndianRupee, CheckCircle2, Aler
 import { withTenant } from "@/db/client";
 import { users, branches, complianceDocuments, tasks, reviewMeetings } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { tenantAccessibleNavKeys } from "@/config/nav-access";
@@ -174,7 +175,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     };
   });
   if (!data) notFound();
-  const { emp, teammates, stats, manager } = data;
+  const { emp, teammates, manager } = data;
+  const stats = maskAmounts(session, data.stats);
   const tenantNavKeys = tenantAccessibleNavKeys({
     allowedNav: license.allowedNav,
     enabledModules: license.enabledModules,

@@ -614,7 +614,7 @@ export default async function InvestorsPage({
             : []),
           ...(showAum ? [{ type: "amount_range" as const, key: "aum", label: "AUM", presets: AUM_PRESETS }] : []),
           dateRangeFilter("created", "Added"),
-          ...investorFieldFilterDefs(fieldFilterOptions, customDefs, (f) => isFieldAllowed(license, "investor", f)),
+          ...investorFieldFilterDefs(fieldFilterOptions, customDefs, (f) => (f === "active_sip_amount" ? showSip : isFieldAllowed(license, "investor", f))),
         ]}
         rightSlot={
           <div className="flex items-center gap-2">

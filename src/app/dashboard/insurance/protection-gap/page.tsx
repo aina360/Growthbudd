@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { ShieldAlert, HeartPulse, Umbrella, IndianRupee, Users, FileText } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { formatINR } from "@/lib/utils";
@@ -44,7 +45,7 @@ export default async function ProtectionGapPage({ searchParams }: { searchParams
                OR (i.family_id IS NOT NULL AND p.investor_id IN (SELECT fm.id FROM investors fm WHERE fm.family_id = i.family_id)))
       )`;
       const base = sql`
-        SELECT i.id, i.name, i.phone, i.whatsapp_phone, i.email, COALESCE(i.aum,0)::numeric AS aum, i.segment_tag,
+        SELECT i.id, i.name, i.phone, i.whatsapp_phone, i.email, ${seesAmounts(session) ? sql`COALESCE(i.aum,0)::numeric` : sql`NULL::numeric`} AS aum, i.segment_tag,
           NOT ${covers(sql`('term','ulip','endowment','money_back','life_other')`)} AS life_gap,
           NOT ${covers(sql`('health','critical_illness')`)} AS health_gap,
           CASE i.segment_tag WHEN 'HNI' THEN 4 WHEN 'Corporate' THEN 4 WHEN 'NRI' THEN 3 WHEN 'Affluent' THEN 3 ELSE 1 END AS seg_rank

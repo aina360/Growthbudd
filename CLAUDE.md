@@ -851,7 +851,9 @@ was split from, and migration 0432 added them to every custom list. An owner alw
   diagnosis and commission are dropped for people without the permission. Someone with none of insurance sees only policy,
   renewal date and status on the client page (`loadInsuranceBrief`).
 - **An insurance page** is refused in the middleware too (`INSURANCE_PAGES` in `money-access.ts`), so an old link says "no access".
-- Guard: `tests/insurance-permissions.test.ts`.
+  Protection gap stays open to anyone who may see the client, as before; its AUM column follows the amounts rule.
+- A proposal and a discovery form are money pages: one carries the client's holdings, the other their income and assets.
+- Guard: `tests/insurance-permissions.test.ts`. It fails when a page or route selects a client's AUM and never asks the rule.
 
 ## WCA CRM import — We Care's insurance CRM (2026-12-30, flag `wcaImport`)
 

@@ -25,12 +25,12 @@ export type HeadCandidate = {
   email: string | null;
   phone: string | null;
   city: string | null;
-  aum: number;
+  aum: number | null;
   folios: number;
 };
 
-const inr = (n: number) =>
-  n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
+const inr = (n: number | null) =>
+  n == null ? "—" : n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 export function FamilyHeadPicker({
   value,

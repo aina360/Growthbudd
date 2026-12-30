@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { Copy, ShieldCheck, Info } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { canMergeClients, MERGE_FORBIDDEN } from "@/lib/investors/merge-access";
 import { DuplicateGroup, FamilyDuplicateGroup, SharedContactGroup, UndoMergeButton } from "@/components/investors/DuplicateMerge";
 import { DuplicateSearch } from "@/components/investors/DuplicateSearch";
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 type Tab = "duplicates" | "shared" | "families";
 
-type FamRow = { gkey: string; id: string; name: string; member_count: number; family_aum: number };
+type FamRow = { gkey: string; id: string; name: string; member_count: number; family_aum: number | null };
 type RecentMerge = {
   id: string; created_at: string; reversible: boolean; source: string;
   survivor_id: string; survivor_name: string; loser_name: string; by_name: string | null;
@@ -81,8 +82,8 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
     `);
 
     return {
-      dupe,
-      fam: famRes.rows as FamRow[],
+      dupe: maskAmounts(session, dupe),
+      fam: maskAmounts(session, famRes.rows as FamRow[]),
       ignoredList: ignored,
       recent: recentRes.rows as RecentMerge[],
     };
@@ -255,7 +256,7 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
                 <FamilyDuplicateGroup
                   key={c.gkey}
                   gkey={c.gkey}
-                  members={c.members.map((m) => ({ ...m, member_count: Number(m.member_count), family_aum: Number(m.family_aum) }))}
+                  members={c.members.map((m) => ({ ...m, member_count: Number(m.member_count), family_aum: m.family_aum == null ? null : Number(m.family_aum) }))}
                 />
               ))}
             </div>

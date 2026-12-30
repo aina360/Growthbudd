@@ -9,6 +9,7 @@ import { companyMasterEnabled } from "@/lib/company-master/access";
 import { findPerson } from "@/lib/company-master/link";
 import { reviewMeetings, investors, leads, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { formatINR, formatRelative } from "@/lib/utils";
 import { ReviewMeetingDetailEditor } from "@/components/review-meetings/ReviewMeetingDetailEditor";
 import { MeetingPrepButton } from "@/components/review-meetings/MeetingPrepButton";
@@ -149,8 +150,8 @@ export default async function ReviewMeetingDetailPage({
             </Link>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <Prep icon={Wallet} label="AUM" value={formatINR(Number(data.prep.aum ?? 0))} />
-            <Prep icon={Repeat} label="Monthly SIP" value={formatINR(Number(data.prep.active_sip_amount ?? 0))} />
+            {seesAmounts(session) && <Prep icon={Wallet} label="AUM" value={formatINR(Number(data.prep.aum ?? 0))} />}
+            {seesAmounts(session) && <Prep icon={Repeat} label="Monthly SIP" value={formatINR(Number(data.prep.active_sip_amount ?? 0))} />}
             <Prep
               icon={CalendarClock}
               label="Last review"

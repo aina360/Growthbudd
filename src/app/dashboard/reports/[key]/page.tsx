@@ -5,6 +5,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
 import { type ReportPeriodKey } from "@/lib/reports/period";
 import { StandardReportFilterBar } from "@/components/reports/StandardReportFilterBar";
@@ -1433,6 +1434,8 @@ const LINKS = {
   ticket: { base: "/dashboard/service-requests/", idKey: "__ticket" },
 } as const;
 
+const FIRM_COSTS = new Set(["campaign_cost", "cost", "cost_per_conversion", "cost_per_lead", "spend"]);
+
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<SP> }) {
   const { key } = await params;
   const sp = await searchParams;
@@ -1457,8 +1460,11 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const { rows, ctx } = result;
   const { period } = ctx.filters;
   const capped = rows.length >= LIST_LIMIT;
-  const plainRows = JSON.parse(JSON.stringify(rows)) as Record<string, unknown>[];
-  const columns: ReportColumn[] = report.columns.map((c) => ({ key: c.key, label: c.label, format: c.format, link: c.link ? LINKS[c.link] : undefined }));
+  // Clients' money leaves the report for a person who may not see it; what the firm spends stays.
+  const hidden = new Set(seesAmounts(session) ? [] : report.columns.filter((c) => c.format === "inr" && !FIRM_COSTS.has(c.key)).map((c) => c.key));
+  const plainRows = (JSON.parse(JSON.stringify(rows)) as Record<string, unknown>[]).map((r) => (hidden.size ? Object.fromEntries(Object.entries(r).filter(([k]) => !hidden.has(k))) : r));
+  const shownColumns = report.columns.filter((c) => !hidden.has(c.key));
+  const columns: ReportColumn[] = shownColumns.map((c) => ({ key: c.key, label: c.label, format: c.format, link: c.link ? LINKS[c.link] : undefined }));
 
   return (
     <div className="space-y-6 max-w-7xl">
@@ -1470,7 +1476,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           <span className="text-xs text-muted-foreground">{capped ? `First ${LIST_LIMIT.toLocaleString("en-IN")} rows` : `${rows.length} rows`}</span>
           <ReportExportButtons
             rows={plainRows}
-            columns={report.columns.map((c) => ({ key: c.key, label: c.label }))}
+            columns={shownColumns.map((c) => ({ key: c.key, label: c.label }))}
             filename={key}
           />
         </div></>} />
@@ -1493,7 +1499,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         </p>
       )}
 
-      {report.chart && (
+      {report.chart && !report.chart.series.some((k) => hidden.has(k)) && (
         <ReportRowsChart
           rows={plainRows}
           x={report.chart.x}

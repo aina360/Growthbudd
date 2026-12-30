@@ -22,6 +22,7 @@ import { sql } from "drizzle-orm";
 import { GitMerge, HeartHandshake, Search, ShieldCheck, Copy } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { canMergeClients, MERGE_FORBIDDEN } from "@/lib/investors/merge-access";
 import { investorScopeSql } from "@/lib/investors/access";
 import { loadMergeCounts, loadMergedClients, type MergedClient } from "@/lib/investors/merged";
@@ -71,7 +72,7 @@ export default async function MergeClientsPage({
       if (tab === "history") rows = await loadMergedClients(tx, { source: systemOnly ? "system" : "all", q, scope: survivorScope });
       const dupe = await loadClientDuplicateClusters(tx, session.tenantId, await scopeOn("i"));
       const clusters: DuplicateCluster[] = tab === "suggestions" ? dupe.clusters : [];
-      return { counts, rows, clusters, ruleCounts: dupe.ruleCounts, suggestionCount: dupe.clusters.length, panGroups: dupe.ruleCounts.PAN ?? 0 };
+      return { counts, rows: maskAmounts(session, rows), clusters: maskAmounts(session, clusters), ruleCounts: dupe.ruleCounts, suggestionCount: dupe.clusters.length, panGroups: dupe.ruleCounts.PAN ?? 0 };
     },
     { userId: session.userId, branchId: session.branchId, roles: session.roles }
   );
@@ -228,7 +229,7 @@ function MergedTable({ rows, q, canMerge }: { rows: MergedClient[]; q: string; c
                     {r.reason && <span className="ml-2 text-2xs text-muted-foreground">{r.reason}</span>}
                   </td>
                   <td className="py-2.5 px-4 text-xs text-muted-foreground">{r.mergedByName ?? (r.source === "manual" ? "—" : "System")}</td>
-                  <td className="py-2.5 px-4 text-right tabular-nums">{inr(r.survivorAum)}</td>
+                  <td className="py-2.5 px-4 text-right tabular-nums">{r.survivorAum == null ? "—" : inr(r.survivorAum)}</td>
                   <td className="py-2.5 px-4 text-right text-xs text-muted-foreground whitespace-nowrap">{fmtDate(r.mergedAt)}</td>
                   <td className="py-2.5 px-4 text-right whitespace-nowrap">
                     {canMerge && r.mergeId ? (

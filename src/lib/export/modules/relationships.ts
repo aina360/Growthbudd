@@ -272,7 +272,7 @@ export const familiesExport: ExportModule = {
     { key: "name", label: "Family", group: "Family", sql: sql`COALESCE(NULLIF(f.family_name, ''), f.head_name)`, default: true },
     { key: "code", label: "Family code", group: "Family", sql: f("family_code") },
     { key: "category", label: "Family category", group: "Family", sql: f("family_category") },
-    { key: "wealth_band", label: "Wealth band", group: "Family", sql: labelCase(sql.raw(`(${bandCaseSql("fa.aum")})`), WEALTH_LABELS) },
+    { key: "wealth_band", label: "Wealth band", group: "Family", sql: labelCase(sql.raw(`(${bandCaseSql("fa.aum")})`), WEALTH_LABELS), cap: "investor.amounts.view" },
     { key: "head", label: "Head of family", group: "Family", sql: sql`fh.name`, default: true },
     { key: "rm", label: "Relationship manager", group: "Family", sql: userName(f("rm_id")), default: true },
     { key: "branch", label: "Branch", group: "Family", sql: sql`(SELECT b.name FROM branches b WHERE b.id = f.branch_id)` },

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
@@ -105,6 +105,8 @@ describe("the middleware", () => {
     for (const p of ["/dashboard/insurance", "/dashboard/insurance/x", "/dashboard/insurance-claims/x"]) {
       expect((await call(p, investments)).headers.get("location"), p).toContain("/dashboard/no-access");
     }
+    // Who has no cover is not a policy record: open as before, without the AUM.
+    expect((await call("/dashboard/insurance/protection-gap", investments)).headers.get("location")).toBeNull();
     // This person has claims and policies, not commission.
     expect((await call("/dashboard/insurance-claims", insurance)).headers.get("location")).toBeNull();
     expect((await call("/dashboard/insurance/commission", insurance)).headers.get("location")).toContain("/dashboard/no-access");
@@ -122,6 +124,34 @@ describe("a record that also carries money", () => {
     expect(seen.tasks).toEqual(body.tasks);
     expect(maskAmounts(INVESTMENTS, body)).toBe(body);
     expect(body.investor.aum).toBe("500000");
+  });
+
+  it("blanks a figure by its name, whatever the route called it", () => {
+    expect(maskAmounts(INSURANCE, { combined_sip: "86421.00", avgAum: 5, active_sip_count: 2, sip_date: "5", sip_id: "7", sipStatus: "active", members: 4 }))
+      .toEqual({ combined_sip: null, avgAum: null, active_sip_count: 2, sip_date: "5", sip_id: "7", sipStatus: "active", members: 4 });
+  });
+
+  it("keeps a count, blanks a list", () => {
+    expect(maskAmounts(INSURANCE, { folios: 3, sips: [1] })).toEqual({ folios: 3, sips: [] });
+  });
+
+  // A new screen that reads a client's AUM must be refused by path, or ask the rule.
+  it("every page and route that reads clients' AUM applies the rule", () => {
+    const NO_FIGURE_SHOWN = [
+      "api/leads/check-duplicate/route.ts", "api/mobile/reviews-cleanup/route.ts", // sort by it only
+      "api/investors/unmerge/route.ts", // puts back what the merge took
+    ];
+    const READS = /\b(i|inv|investors|c|cl|e|s)\.(aum|activeSipAmount|active_sip_amount)\b|SUM\((i\.|inv\.)?aum/;
+    const RULE = /seesAmounts|maskAmounts|amountFields|requireAmounts/;
+    const walk = (dir: string): string[] => readdirSync(join(process.cwd(), dir), { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /^(page|route)\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+    const missing = [...walk("src/app/dashboard"), ...walk("src/app/api")].filter((file) => {
+      const path = file.replace("src/app", "").replace(/\/(page|route)\.tsx?$/, "").replace(/\[[^\]]+\]/g, "x");
+      if (/^\/api\/(super-admin|admin|public|webhooks|cron|internal|client)\//.test(path) || isMoneyPath(path)) return false;
+      const text = readFileSync(join(process.cwd(), file), "utf8");
+      return READS.test(text) && !RULE.test(text) && !NO_FIGURE_SHOWN.some((x) => file.endsWith(x));
+    });
+    expect(missing).toEqual([]);
   });
 
   it("keeps dates as dates", () => {

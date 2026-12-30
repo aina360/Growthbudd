@@ -16,6 +16,7 @@ import { z } from "zod";
 import { withTenant, type Tx } from "@/db/client";
 import { users, branches } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap, areAssignableRoles, areKnownCapabilities } from "@/lib/auth/rbac";
 import { knownNavKeys } from "@/config/nav-access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -119,7 +120,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return { user: u, stats: stats.rows[0] };
   });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(data);
+  return NextResponse.json({ ...data, stats: maskAmounts(session, data.stats) });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

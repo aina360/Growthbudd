@@ -6,6 +6,7 @@
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadFamilySettings } from "@/lib/families/master";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
@@ -37,7 +38,7 @@ export default async function NewFamilyPage({ searchParams }: { searchParams: Pr
       email: inv.email ?? null,
       phone: inv.phone ?? null,
       city: inv.address?.city ?? null,
-      aum: Number(inv.aum ?? 0),
+      aum: seesAmounts(session) ? Number(inv.aum ?? 0) : null,
       folios: Number((folios.rows[0] as { n?: number } | undefined)?.n ?? 0),
     };
     return { namePattern: settings.familyNamePattern, head };

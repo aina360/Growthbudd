@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { ShieldCheck, AlertTriangle, UserX, IndianRupee } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { formatINR } from "@/lib/utils";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
 import { canNominate } from "@/lib/investors/client-types";
@@ -63,6 +64,8 @@ const EXPORT_COLUMNS = [
  */
 export default async function NominationTrackerPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
+  const amounts = seesAmounts(session);
+  const withAmounts = <T extends { key: string }>(cols: T[]) => (amounts ? cols : cols.filter((c) => c.key !== "aum"));
   if (!session.roles.some((r) => ALLOWED.includes(r))) {
     return (
       <div className="max-w-2xl mx-auto mt-12 card-surface p-8 text-center">
@@ -113,7 +116,7 @@ export default async function NominationTrackerPage({ searchParams }: { searchPa
       segment: r.segment_tag,
       kyc: r.kyc_status,
       rm: r.rm_id ? rmName.get(r.rm_id) ?? "Unknown RM" : "Unassigned",
-      aum: Number(r.aum ?? 0),
+      aum: amounts ? Number(r.aum ?? 0) : 0,
     }))
     .sort((a, b) => b.aum - a.aum);
 
@@ -151,7 +154,7 @@ export default async function NominationTrackerPage({ searchParams }: { searchPa
         <h1 className="page-title">
           <ShieldCheck className="size-6 text-muted-foreground" /> Nomination Compliance
         </h1>
-        {missingCount > 0 && <ReportExportButtons rows={exportRows} columns={EXPORT_COLUMNS} filename="nomination-missing" />}
+        {missingCount > 0 && <ReportExportButtons rows={exportRows} columns={withAmounts(EXPORT_COLUMNS)} filename="nomination-missing" />}
       </div>
 
       <WorklistFilterBar reportKey="nomination-tracker" reportTitle="Nomination Compliance" options={data.options} rmId={data.wl.filters.rmId} branchId={data.wl.filters.branchId} />
@@ -179,7 +182,7 @@ export default async function NominationTrackerPage({ searchParams }: { searchPa
           <div className="text-2xs uppercase tracking-wider font-semibold text-muted-foreground flex items-center gap-1.5">
             <IndianRupee className="size-4" /> AUM exposed
           </div>
-          <div className="text-2xl font-bold mt-1.5 tabular-nums">{formatCr(aumMissing)}</div>
+          <div className="text-2xl font-bold mt-1.5 tabular-nums">{amounts ? formatCr(aumMissing) : "—"}</div>
           <div className="text-2xs mt-0.5 text-muted-foreground">no nominee on record</div>
         </div>
       </div>
@@ -196,7 +199,7 @@ export default async function NominationTrackerPage({ searchParams }: { searchPa
             <span>Missing nominee — by AUM</span>
             <span className="text-xs font-normal text-muted-foreground">{countLabel(shown.length, missingCount, "client")}</span>
           </div>
-          <WorklistTable columns={COLUMNS} rows={tableRows} />
+          <WorklistTable columns={withAmounts(COLUMNS)} rows={tableRows} />
         </div>
       )}
     </div>

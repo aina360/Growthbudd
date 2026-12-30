@@ -12,7 +12,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { useRelationshipOptions } from "./useRelationshipOptions";
 
-type Person = { id: string; name: string; pan: string; aum: number; activeSipAmount: number };
+type Person = { id: string; name: string; pan: string; aum: number | null; activeSipAmount: number | null };
 
 type Suggestion = {
   type: "add_to_family" | "create_family";
@@ -174,7 +174,7 @@ export function FamilySuggestionsPanel({ onCountChange }: { onCountChange?: (n: 
                     {s.investor.name}
                   </Link>
                   <div className="mt-0.5 text-2xs text-muted-foreground">
-                    {s.investor.pan ? <span className="font-mono">{s.investor.pan}</span> : "No PAN"} · AUM {formatINR(s.investor.aum)}
+                    {s.investor.pan ? <span className="font-mono">{s.investor.pan}</span> : "No PAN"}{s.investor.aum == null ? "" : ` · AUM ${formatINR(s.investor.aum)}`}
                   </div>
                 </div>
                 <Badge raw tone={s.confidence === "high" ? "info" : "neutral"}>

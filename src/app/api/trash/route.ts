@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import { and, desc, eq, isNotNull, or } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { investors, tasks } from "@/db/schema";
 import { DEFAULT_SOFT_DELETE_RETENTION_DAYS } from "@/lib/platform/retention";
@@ -65,7 +66,7 @@ export async function GET() {
         name: r.name,
         contact: r.email || r.phone || null,
         pan: r.pan || null,
-        aum: r.aum != null ? Number(r.aum) : null,
+        aum: seesAmounts(session) && r.aum != null ? Number(r.aum) : null,
         deletedAt: deletedAt ? deletedAt.toISOString() : null,
         daysLeft,
       };

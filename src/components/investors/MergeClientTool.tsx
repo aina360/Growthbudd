@@ -27,12 +27,14 @@ type Candidate = {
   phone: string | null;
   city: string | null;
   address?: string | null;
-  aum: number;
+  aum: number | null;
   folios: number;
 };
 
 const inr = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
+
+const aumText = (n: number | null) => (n == null ? "—" : n > 0 ? inr(n) : "No AUM");
 
 const toMember = (c: Candidate): Member => ({
   id: c.id,
@@ -170,7 +172,7 @@ function ClientPicker({
             <div className="text-sm font-medium truncate">{picked.name}</div>
             <div className="text-2xs text-muted-foreground truncate tabular-nums">{identifiers(picked)}</div>
             <div className="text-2xs text-muted-foreground tabular-nums">
-              {picked.aum > 0 ? inr(picked.aum) : "No AUM"} · {picked.folios} folio{picked.folios === 1 ? "" : "s"}
+              {aumText(picked.aum)} · {picked.folios} folio{picked.folios === 1 ? "" : "s"}
             </div>
           </div>
           <button type="button" onClick={() => { onPick(null); setQ(""); }} className={buttonClass("ghost", "sm")}>
@@ -208,7 +210,7 @@ function ClientPicker({
                       <span className="block text-2xs text-muted-foreground truncate tabular-nums">{identifiers(c)}</span>
                     </span>
                     <span className="text-right shrink-0">
-                      <span className="block text-xs font-medium tabular-nums">{c.aum > 0 ? inr(c.aum) : "No AUM"}</span>
+                      <span className="block text-xs font-medium tabular-nums">{aumText(c.aum)}</span>
                       <span className="block text-2xs text-muted-foreground">{c.folios} folio{c.folios === 1 ? "" : "s"}</span>
                     </span>
                   </button>
@@ -229,7 +231,7 @@ function ChosenCard({ label, c, highlight }: { label: string; c: Candidate; high
       <div className="mt-1 text-sm font-semibold truncate">{c.name}</div>
       <div className="text-2xs text-muted-foreground truncate tabular-nums">{identifiers(c)}</div>
       <div className="text-2xs text-muted-foreground tabular-nums">
-        {c.aum > 0 ? inr(c.aum) : "No AUM"} · {c.folios} folio{c.folios === 1 ? "" : "s"}
+        {aumText(c.aum)} · {c.folios} folio{c.folios === 1 ? "" : "s"}
       </div>
     </div>
   );

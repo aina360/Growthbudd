@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { Users, TrendingUp, Heart, CheckCircle2, Clock, Sparkles, Phone } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { formatINR, formatDate } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
@@ -112,7 +113,7 @@ export default async function ReferralsPage({
         AND EXISTS (SELECT 1 FROM leads rl WHERE rl.referred_by_investor_id = i.id)`,
     );
 
-    return { rows: rows.rows as any[], summary: summary.rows[0] as any, advocates: advocates.rows as any[], advancedOptions };
+    return { ...maskAmounts(session, { rows: rows.rows as any[], summary: summary.rows[0] as any, advocates: advocates.rows as any[] }), advancedOptions };
   });
 
   return (

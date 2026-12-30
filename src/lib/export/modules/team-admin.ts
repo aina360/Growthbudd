@@ -116,7 +116,7 @@ export const teamMembersExport: ExportModule = {
     { key: "territory_cities", label: "Territory — cities", group: "Licensing", sql: jsonbList(sql`(u.territory->'cities')`) },
 
     { key: "clients", label: "Active clients", group: "Targets & book", sql: sql`(SELECT COUNT(*)::int FROM investors i WHERE i.rm_id = u.id AND i.status = 'active')`, kind: "number" },
-    { key: "aum", label: "AUM of active clients", group: "Targets & book", sql: sql`(SELECT COALESCE(SUM(i.aum::numeric), 0) FROM investors i WHERE i.rm_id = u.id AND i.status = 'active')`, kind: "money" },
+    { key: "aum", label: "AUM of active clients", group: "Targets & book", sql: sql`(SELECT COALESCE(SUM(i.aum::numeric), 0) FROM investors i WHERE i.rm_id = u.id AND i.status = 'active')`, kind: "money", cap: "investor.amounts.view" },
     { key: "annual_target", label: "Annual target", group: "Targets & book", sql: u("annual_target"), kind: "money" },
     { key: "sip_target", label: "Monthly SIP target", group: "Targets & book", sql: u("sip_monthly_target"), kind: "money" },
     { key: "new_meetings_target", label: "New meetings target (monthly)", group: "Targets & book", sql: u("new_meetings_monthly_target"), kind: "number" },

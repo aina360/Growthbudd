@@ -26,6 +26,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -106,7 +107,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const m = data.meeting;
     return NextResponse.json({
       ...m,
-      prep: data.prep,
+      prep: maskAmounts(session, data.prep),
       subject_name: m.investor_name ?? m.lead_name ?? "Subject",
       subject_kind: m.lead_id ? "lead" : m.investor_id ? "client" : "other",
     });

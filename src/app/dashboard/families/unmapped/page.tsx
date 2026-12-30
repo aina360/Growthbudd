@@ -18,6 +18,7 @@ import { and, desc, sql } from "drizzle-orm";
 import { HeartHandshake, Users2 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { investors, users } from "@/db/schema";
 import { buildInvestorWhere } from "@/lib/investors/list-filters";
@@ -166,7 +167,7 @@ export default async function UnmappedClientsPage({
           />
         ) : (
           <UnmappedClientsTable
-            rows={rows.map((r) => ({ ...r, aum: r.aum == null ? null : String(r.aum) }))}
+            rows={rows.map((r) => ({ ...r, aum: seesAmounts(session) ? String(r.aum ?? 0) : null }))}
             canMap={canMap}
             canDelete={canDelete}
           />

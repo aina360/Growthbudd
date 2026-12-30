@@ -16,6 +16,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { searchMergeCandidates } from "@/lib/investors/merged";
 import { investorScopeSql } from "@/lib/investors/access";
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
       async (tx) => searchMergeCandidates(tx, q, 25, await investorScopeSql(tx, session, "i")),
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
-    return NextResponse.json({ results });
+    return NextResponse.json({ results: maskAmounts(session, results) });
   } catch (e) {
     return handleApiError(e);
   }
