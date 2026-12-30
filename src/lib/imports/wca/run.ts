@@ -152,9 +152,9 @@ export async function importWca(
          WHERE tenant_id = ${T}::uuid AND id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND merged_into_id IS NULL
       `);
       await tx.insert(auditLog).values(ids.map((id) => ({
-        id: uuid(), tenantId: T, actorUserId: actor.userId, actorType: "user", action: "investor.restore", entityType: "investor", entityId: id,
+        id: uuid(), tenantId: T, actorUserId: actor.userId, actorType: "user" as const, action: "investor.restore", entityType: "investor", entityId: id,
         after: { name: back.get(id)!.client.name, reason: "insurance_in_wca", matchedBy: back.get(id)!.how },
-      })) as any);
+      })));
     }
 
     // WCA left some policies and claims without a client: the insured's name decides, when only one client has it.
