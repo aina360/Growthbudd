@@ -22,6 +22,8 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { OpportunityDetailsCard, OpportunityJourney } from "@/components/opportunities/OpportunityWorkspace";
+import { RfqPanel } from "@/components/opportunities/RfqPanel";
+import { rfqEnabled } from "@/lib/insurance/rfq/service";
 import { DeleteOpportunityButton } from "@/components/opportunities/DeleteOpportunityButton";
 import { OpportunityTimelineButton } from "@/components/opportunities/OpportunityTimelineButton";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -82,6 +84,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
   if (!data) notFound();
   const { view: o, client, history, tasks, staff, assignees } = data;
   const nowMs = Date.now();
+  const asksInsurers = o.pipeline === "insurance" && (await rfqEnabled(session));
 
   return (
     <div className="space-y-5">
@@ -104,6 +107,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <OpportunityJourney o={o} canWork={canWork} staff={staff} />
+          {asksInsurers && <RfqPanel opportunityId={id} product={o.product} journey={o.journey} stage={o.current.key} canWork={canWork && o.status === "open"} />}
 
           <section className="card-surface p-5">
             <h2 className="section-title">History</h2>
