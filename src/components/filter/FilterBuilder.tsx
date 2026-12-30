@@ -15,6 +15,7 @@ import { DateField } from "@/components/ui/DateField";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { REPORT_PERIOD_KEYS, REPORT_PERIOD_NAMES } from "@/lib/reports/period";
 import { optionLabel } from "@/lib/filter/option-label";
+import { customFilterField, customFilterFields, isCustomFilterKey, type CustomFilterSource } from "@/lib/filter/custom-fields";
 
 type Opt = { value: string; label: string };
 /** Per-field pick-lists (lib/filter/options.ts), keyed by catalog field key. */
@@ -48,6 +49,8 @@ const TeamLookup = createContext(false);
 
 /** The field's dropdown values: loaded for this book, else the catalog's enum. */
 function pickList(field: FieldDef, options?: FieldOptions): Opt[] | null {
+  // A firm's own choices are shown as the firm wrote them.
+  if (isCustomFilterKey(field.key)) return field.enumValues?.length ? field.enumValues.map((v) => ({ value: v, label: v })) : null;
   const loaded = options?.[field.key];
   if (loaded?.length) return loaded;
   if (field.type === "enum" && field.enumValues?.length) {
@@ -95,12 +98,31 @@ export function FilterBuilder({
   fieldOptions?: FieldOptions;
   teamLookup?: boolean;
 }) {
-  const cat = CATALOGS[subject] ?? CATALOGS.investor;
+  const base = CATALOGS[subject] ?? CATALOGS.investor;
+  const custom = useCustomFields(subject);
+  const cat = custom.length ? { ...base, fields: [...base.fields, ...customFilterFields(custom, base.fields)] } : base;
   return (
     <TeamLookup.Provider value={teamLookup}>
       <GroupEditor cat={cat} options={fieldOptions} group={value} onChange={onChange} depth={0} />
     </TeamLookup.Provider>
   );
+}
+
+/** The firm's own client or lead fields; other subjects have none. Read when the builder opens. */
+function useCustomFields(subject: string): CustomFilterSource[] {
+  const [fields, setFields] = useState<{ subject: string; rows: CustomFilterSource[] }>({ subject: "", rows: [] });
+  useEffect(() => {
+    if (subject !== "investor" && subject !== "lead") return;
+    let live = true;
+    fetch(`/api/settings/custom-fields?entity=${subject}`)
+      .then((r) => (r.ok ? r.json() : { fields: [] }))
+      .then((j: { fields?: CustomFilterSource[] }) => live && setFields({ subject, rows: j.fields ?? [] }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [subject]);
+  return fields.subject === subject ? fields.rows : [];
 }
 
 function GroupEditor({ cat, options, group, onChange, depth }: { cat: SubjectCatalog; options?: FieldOptions; group: Group; onChange: (g: Group) => void; depth: number }) {
@@ -173,7 +195,10 @@ function GroupEditor({ cat, options, group, onChange, depth }: { cat: SubjectCat
 }
 
 function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat: SubjectCatalog; options?: FieldOptions; predicate: Predicate; onChange: (p: Predicate) => void; onRemove: () => void }) {
-  const field = cat.fields.find((f) => f.key === predicate.field.path) ?? cat.fields[0];
+  // A saved condition on a custom field reads as one while the fields load, and after it is deleted.
+  const field = cat.fields.find((f) => f.key === predicate.field.path)
+    ?? customFilterField("x", predicate.field.path)
+    ?? cat.fields[0];
   const list = pickList(field, options);
   // A dropdown field offers "is" / "is not" (any of the ticked values) and the
   // blank checks; the condition's own operator stays listed if it is another.
@@ -196,6 +221,7 @@ function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat:
         searchPlaceholder="Search fields…"
         aria-label="Field"
       >
+        {!cat.fields.some((f) => f.key === field.key) && <option value={field.key}>{field.label}</option>}
         {offeredFields(cat, options, field.key).map((f) => (
           <option key={f.key} value={f.key}>{fieldLabel(f, options)}</option>
         ))}

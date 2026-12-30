@@ -190,6 +190,11 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
   `loadAdvancedFilterOptions` (`options.ts`) fills the dropdowns under the same
   access scope. It joins users and branches, so qualify every column in the
   scope SQL with its table.
+- **A firm's custom fields are conditions too** (clients and leads, `lib/filter/custom-fields.ts`): the field
+  key carries the type (`cfs_<key>` choice, `cfm_` several, `cfa_` number, `cfd_` date, `cfb_` tick box, `cft_`
+  text), so `getField` builds the definition from the key and no page, export or `ids` route loads anything.
+  `FilterBuilder` fetches the firm's definitions for the menu, so custom reports and campaign audiences offer
+  them as well. Not the segment builder, and not event-time (in-memory) criteria, which refuse them.
 - **Export and "Select all" must use the same conditions as the list.** When a
   page gains a filter, the export module and its `ids` route gain it too.
 - **A default that hides rows** (exited clients, closed tasks) steps aside when

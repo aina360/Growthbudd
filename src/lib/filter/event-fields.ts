@@ -1,6 +1,7 @@
 import type { FieldDef } from "./catalog";
 import { getField } from "./catalog";
 import type { FilterAST } from "./ast";
+import { isCustomFilterKey } from "./custom-fields";
 
 /** Runtime-only fields. Never passed to the SQL compiler. */
 const eventTypes: Record<string, FieldDef["type"]> = {
@@ -17,7 +18,10 @@ export function getRuntimeField(subject: string, key: string): FieldDef {
       ? ["eq", "ne", "gt", "gte", "lt", "lte", "between", "in", "is_null", "is_not_null"]
       : ["eq", "ne", "in", "not_in", "contains", "is_empty", "is_not_empty", "is_null", "is_not_null"] };
   }
-  return getField(subject, key.replace(/^subject\./, ""));
+  const name = key.replace(/^subject\./, "");
+  // Event-time matching reads a row in memory, which carries no custom fields: refuse rather than never match.
+  if (isCustomFilterKey(name)) throw new Error(`Unknown field ${subject}.${name}`);
+  return getField(subject, name);
 }
 export function validateRuntimeFilter(ast: FilterAST, subject: string): void {
   if ("children" in ast) { ast.children.forEach((child) => validateRuntimeFilter(child, subject)); return; }

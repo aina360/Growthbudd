@@ -18,6 +18,7 @@ import type { FilterOperator } from "./ast";
 import { CLIENT_TYPE_KEYS, clientTypeDef } from "@/lib/investors/client-types";
 import { COMMON_NUMBER_OPS, COMMON_STRING_OPS, COMMON_DATE_OPS, COMMON_ENUM_OPS } from "./field-ops";
 import { LIST_PAGE_CATALOGS } from "./catalogs";
+import { customFilterField } from "./custom-fields";
 
 export type FieldType =
   | "string"
@@ -973,7 +974,8 @@ export function getCatalog(subject: string): SubjectCatalog {
 
 export function getField(subject: string, key: string): FieldDef {
   const cat = getCatalog(subject);
-  const f = cat.fields.find((x) => x.key === key);
+  // Clients and leads also carry the firm's own fields (lib/filter/custom-fields).
+  const f = cat.fields.find((x) => x.key === key) ?? (subject === "investor" || subject === "lead" ? customFilterField(cat.alias, key) : null);
   if (!f) throw new Error(`Unknown field ${subject}.${key}`);
   return f;
 }
