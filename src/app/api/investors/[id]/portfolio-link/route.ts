@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireAmounts } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { investors, tenants } from "@/db/schema";
 import { createShareToken } from "@/lib/share-tokens";
@@ -29,6 +30,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   try {
     const session = await requireSession();
+    requireAmounts(session);
     await assertInvestorAccess(session, (await params).id);
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
 

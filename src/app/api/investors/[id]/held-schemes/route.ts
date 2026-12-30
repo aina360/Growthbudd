@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireAmounts } from "@/lib/investors/amounts";
 import { handleApiError } from "@/lib/api/error-handler";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadHeldSchemes } from "@/lib/tasks/held-schemes-server";
@@ -20,6 +21,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireSession();
+    requireAmounts(session);
     const { id } = await params;
     if (!UUID_RE.test(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
     const out = await withTenant(

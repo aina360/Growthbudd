@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const p = await prepareDashboard(session, id, sp);
     if ("notFound" in p || "centre" in p) return NextResponse.json({ error: "not found" }, { status: 404 });
     const item = p.layout.find((i) => i.id === instanceId);
-    const impl = item ? widgetRegistry(`/dashboard/${p.id}`)[item.widgetKey] : undefined;
+    const impl = item ? widgetRegistry(`/dashboard/${p.id}`, session)[item.widgetKey] : undefined;
     if (!item || !impl?.csv) return NextResponse.json({ error: "This card has no export" }, { status: 404 });
 
     const { ctx: wctx } = widgetCtx(p, item);

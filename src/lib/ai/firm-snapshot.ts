@@ -9,6 +9,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { buildAiScope } from "@/lib/ai/scope";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -127,7 +128,7 @@ export async function firmSnapshot(tx: Tx, tenantId: string, session?: SessionUs
   const activeClients = Number(inv.active_clients);
   const totalAum = Number(inv.total_aum);
 
-  return {
+  const out: FirmSnapshot = {
     active_clients: Number(inv.active_clients),
     total_aum_inr: Math.round(Number(inv.total_aum)),
     monthly_sip_book_inr: Math.round(Number(inv.monthly_sip_book)),
@@ -150,6 +151,10 @@ export async function firmSnapshot(tx: Tx, tenantId: string, session?: SessionUs
     aum_by_rm: byRm.map((r) => ({ rm: r.name, aum_inr: Math.round(Number(r.aum)), clients: Number(r.clients) })),
     kyc_status_breakdown: kyc.map((k) => ({ status: k.status, clients: Number(k.n) })),
   };
+  if (session && !seesAmounts(session)) {
+    for (const k of ["total_aum_inr", "monthly_sip_book_inr", "active_sips", "avg_aum_per_client_inr", "top_clients_by_aum", "aum_by_rm"] as const) delete (out as Partial<FirmSnapshot>)[k];
+  }
+  return out;
 }
 
 /** The system prompt shared by the ask + chat endpoints: CRM-only, read-only,

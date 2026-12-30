@@ -222,6 +222,8 @@ function NewInsuranceForm() {
   const [err, setErr] = useState<string | null>(null);
   /** The firm's insuranceExtraFields flag: the per-line fields Zoho kept (lib/insurance/extra-fields.ts). */
   const [extraFields, setExtraFields] = useState(false);
+  // "Commission: see" (rbac.ts): without it the field is not asked.
+  const [askCommission, setAskCommission] = useState(false);
   useEffect(() => {
     (async () => {
       try {
@@ -229,6 +231,7 @@ function NewInsuranceForm() {
         if (!r.ok) return;
         const j = await r.json();
         setExtraFields(j?.license?.featureFlags?.[INSURANCE_EXTRA_FIELDS_FLAG] === true);
+        setAskCommission((j?.capabilities ?? []).includes("insurance.commission.view"));
       } catch {
         /* the flag is optional — the ordinary form still works */
       }
@@ -1163,13 +1166,15 @@ function NewInsuranceForm() {
             value={form.premiumAmount}
             setValue={(v) => set("premiumAmount", v)}
           />
-          <Field
-            label="Commission (₹)"
-            type="number"
-            placeholder="e.g. 5400"
-            value={form.commission}
-            setValue={(v) => set("commission", v)}
-          />
+          {askCommission && (
+            <Field
+              label="Commission (₹)"
+              type="number"
+              placeholder="e.g. 5400"
+              value={form.commission}
+              setValue={(v) => set("commission", v)}
+            />
+          )}
         </div>
         {annualPremium != null && (
           <div className="rounded-lg bg-brand-cyan-light/30 border border-brand-cyan/20 px-3 py-2 text-xs flex items-center gap-2">

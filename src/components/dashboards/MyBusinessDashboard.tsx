@@ -384,7 +384,7 @@ export async function MyBusinessDashboard({
 
         {/* Row 13 · §23 insurance + §26 risk; Row 14 · §27 data */}
         <Suspense fallback={<Loading order="rest" />}>
-          <RelationshipBand run={run} w={w} tenantId={session.tenantId} />
+          <RelationshipBand run={run} w={w} tenantId={session.tenantId} claims={can(session.roles, "insurance.claims.view", session.permissions)} />
         </Suspense>
 
         {/* §28 onboarding */}
@@ -599,7 +599,7 @@ async function TasksBand({
   );
 }
 
-async function RelationshipBand({ run, w, tenantId }: { run: Run; w: MyWindow; tenantId: string }) {
+async function RelationshipBand({ run, w, tenantId, claims }: { run: Run; w: MyWindow; tenantId: string; claims: boolean }) {
   // We Care (2026-12-04): Category / Profession / Company gaps count heads and individuals only — their flag.
   const headsOnly = await zohoImportEnabled(tenantId).catch(() => false);
   const [insurance, risk, quality] = await run(async (tx) => [
@@ -610,7 +610,7 @@ async function RelationshipBand({ run, w, tenantId }: { run: Run; w: MyWindow; t
   return (
     <>
       <Cell order="rest" wide={false} id="insurance">
-        <MyInsurance data={insurance} />
+        <MyInsurance data={insurance} claims={claims} />
       </Cell>
       <Cell order="rest" wide={false}>
         <MyRiskDesk data={risk} voice={MY_VOICE} />

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const { id } = await params;
     const session = await requireSession();
-    requireCap(session.roles, "insurance.write", session.permissions);
+    requireCap(session.roles, "insurance.claims.write", session.permissions);
     requireAny(session.roles, ["task.edit.all", "task.edit.assigned"], session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parse = Body.safeParse(await req.json().catch(() => ({})));

@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
 import { requireSession } from "@/lib/auth/session";
+import { can } from "@/lib/auth/rbac";
 import { loadDashboardThresholds } from "@/lib/dashboard/thresholds";
 import { insuranceAccess } from "@/lib/dashboard/insurance/access";
 import { loadClientInsurance } from "@/lib/dashboard/insurance/detail";
@@ -43,7 +44,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           tenantId: session.tenantId, userId: session.userId, scope: access.scope, filter: {},
           from: today, to: today, periodLabel: "Today", prevFrom: today, prevTo: today, prevLabel: "Today",
           fyStart: fy, pyFrom: yearBefore(fy), pyTo: yearBefore(today), today, t,
-        }, id, { contacts: access.contacts });
+        }, id, { contacts: access.contacts, claims: can(session.roles, "insurance.claims.view", session.permissions) });
       },
       { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles },
     );

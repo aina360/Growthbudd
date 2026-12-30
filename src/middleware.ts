@@ -26,6 +26,7 @@ import {
   sessionCookieForPath,
 } from "@/lib/auth/jwt";
 import { RECORD_DELETE_MESSAGE, canDeleteRecords, needsRecordDelete } from "@/lib/auth/record-delete";
+import { AMOUNTS_MESSAGE, insurancePageRefused, isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
 
 export const config = {
   /**
@@ -354,6 +355,17 @@ export async function middleware(req: NextRequest) {
   // module's DELETE route, so a new route cannot forget to ask.
   if (!onAdminSurface && !session.isPlatformAdmin && needsRecordDelete(req.method, pathname, req.nextUrl.searchParams) && !canDeleteRecords(session)) {
     return tag(NextResponse.json({ error: RECORD_DELETE_MESSAGE }, { status: 403 }));
+  }
+
+  // Clients' investment amounts (lib/auth/money-access.ts): a page or route that
+  // is only money is refused here, on a soft navigation as well as a typed URL.
+  if (!onAdminSurface && !session.isPlatformAdmin && isMoneyPath(pathname) && !seesAmounts(session)) {
+    return tag(pathname.startsWith("/api/")
+      ? NextResponse.json({ error: AMOUNTS_MESSAGE }, { status: 403 })
+      : NextResponse.redirect(new URL("/dashboard/no-access", req.url)));
+  }
+  if (!onAdminSurface && !session.isPlatformAdmin && insurancePageRefused(pathname, session)) {
+    return tag(NextResponse.redirect(new URL("/dashboard/no-access", req.url)));
   }
 
   // Expose the request pathname to Server Components so they can do path-aware

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { Plus, HeartHandshake } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { familyHealth, type MemberForHealth, type FamilyHealthBreakdown } from "@/lib/families/health";
 import { familyQuickFilterOptions } from "@/components/families/FamilyQuickFilters";
@@ -47,6 +48,7 @@ export default async function FamiliesPage({
   // One rule for who sees which family (lib/families/access) — the same one
   // the family page, its API, search and the PDF use.
   requireFamilyView(session);
+  const amounts = seesAmounts(session);
   const canDelete =
     can(session.roles, "family.delete", session.permissions) || can(session.roles, "investor.edit.all", session.permissions);
   const canCreate = canEditFamilies(session);
@@ -271,12 +273,12 @@ export default async function FamiliesPage({
       id: String(f.id),
       name: ((f.family_name as string) || (f.head_name as string)) ?? "",
       sub: [f.family_code, f.family_category].filter(Boolean).join(" · ") || null,
-      bandLabel: wb !== "empty" ? WEALTH_BAND_META[wb].label : null,
+      bandLabel: amounts && wb !== "empty" ? WEALTH_BAND_META[wb].label : null,
       head: (f.head_member_name as string | null) ?? null,
       rm: (f.rm_name as string | null) ?? null,
       members: Number(f.member_count),
-      aum: Number(f.family_aum ?? 0),
-      sip: Number(f.family_sip ?? 0),
+      aum: amounts ? Number(f.family_aum ?? 0) : 0,
+      sip: amounts ? Number(f.family_sip ?? 0) : 0,
       nextReviewAt: next ? next.toISOString() : null,
       overdue: !!next && next < now,
       healthOk: f._health.band === "green",
@@ -286,7 +288,7 @@ export default async function FamiliesPage({
     };
   });
   // The columns in this person's order; the name stays first, the row actions last.
-  const columns = FAMILY_COLUMNS.filter((c) => c.key !== "actions" || canDelete);
+  const columns = FAMILY_COLUMNS.filter((c) => (c.key !== "actions" || canDelete) && (amounts || (c.key !== "aum" && c.key !== "sip")));
   const colOrder = orderKeys(
     [...columns.map((c) => c.key), ...extraKeys.map((k) => EXTRA_PREFIX + k)],
     colPrefs.order,
@@ -324,7 +326,7 @@ export default async function FamiliesPage({
 
       {/* Wealth-band tiers, minus "Empty". */}
       <div className="space-y-1.5">
-        <StatusChips basePath="/dashboard/families" paramKey="band" current={band === "empty" ? "__none" : band} params={sp} chips={bandChips} />
+        {amounts && <StatusChips basePath="/dashboard/families" paramKey="band" current={band === "empty" ? "__none" : band} params={sp} chips={bandChips} />}
         {(emptyCount > 0 || memberlessCount > 0) && !(emptyAsked && !band) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             <p>

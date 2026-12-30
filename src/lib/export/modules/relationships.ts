@@ -285,8 +285,8 @@ export const familiesExport: ExportModule = {
 
     { key: "members", label: "Members", group: "Portfolio", sql: sql`fa.member_count`, kind: "number", default: true },
     { key: "minors", label: "Minor members", group: "Portfolio", sql: sql`fa.minors`, kind: "number" },
-    { key: "aum", label: "Combined AUM", group: "Portfolio", sql: sql`fa.aum`, kind: "money", default: true },
-    { key: "sip", label: "SIP / month", group: "Portfolio", sql: sql`fa.sip`, kind: "money", default: true },
+    { key: "aum", label: "Combined AUM", group: "Portfolio", sql: sql`fa.aum`, kind: "money", default: true, cap: "investor.amounts.view" },
+    { key: "sip", label: "SIP / month", group: "Portfolio", sql: sql`fa.sip`, kind: "money", default: true, cap: "investor.amounts.view" },
     { key: "nominee_gap", label: "A member has no nominee", group: "Portfolio", sql: sql`COALESCE(fa.nominee_gap, false)`, kind: "bool" },
 
     { key: "next_review", label: "Next review", group: "Reviews & health", sql: dIst(f("next_review_at")), kind: "date", default: true },

@@ -94,7 +94,7 @@ function policyColumns(defaults: string[], extra: ExportColumn[] = []): ExportCo
     { key: "frequency", label: "Premium frequency", group: "Cover & premium", sql: labelOf(raw("p.premium_frequency"), FREQ_LABEL) },
     { key: "ppt", label: "Premium paying term (years)", group: "Cover & premium", sql: raw("p.premium_paying_term_years"), kind: "number" },
     { key: "term", label: "Policy term (years)", group: "Cover & premium", sql: raw("p.policy_term_years"), kind: "number" },
-    { key: "commission", label: "Commission", group: "Cover & premium", sql: raw("p.commission_paisa"), kind: "money" },
+    { key: "commission", label: "Commission", group: "Cover & premium", sql: raw("p.commission_paisa"), kind: "money", cap: "insurance.commission.view" },
     { key: "surrender_value", label: "Surrender value", group: "Cover & premium", sql: raw("p.surrender_value"), kind: "money" },
 
     { key: "start", label: "Policy start", group: "Dates", sql: d(raw("p.policy_start_date")), kind: "date" },
@@ -286,7 +286,7 @@ export const insuranceClaimsExport: ExportModule = {
   label: "Insurance Claims",
   fileName: "insurance-claims",
   piiSubject: "investor",
-  canView: (s) => can(s.roles, "insurance.view", s.permissions),
+  canView: (s) => can(s.roles, "insurance.claims.view", s.permissions),
   from: sql`insurance_claims c
     LEFT JOIN investors i ON i.id = c.investor_id
     LEFT JOIN insurance_policies p ON p.id = c.policy_id`,

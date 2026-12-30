@@ -28,7 +28,7 @@ import { effectiveSizes } from "./sizes";
 import { CardFlow } from "./CardFlow";
 
 export async function DashboardGrid({ p }: { p: PreparedDashboard }) {
-  const registry = widgetRegistry(`/dashboard/${p.id}`);
+  const registry = widgetRegistry(`/dashboard/${p.id}`, p.base.session);
   const limit = runLimit(4);
   const exportQuery = filterStateToParams(p.state).toString();
 

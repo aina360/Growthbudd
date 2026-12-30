@@ -18,6 +18,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   try {
     const session = await requireSession();
     requireCap(session.roles, "insurance.write", session.permissions);
+    requireCap(session.roles, "insurance.commission.view", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
     const ok = await withTenant(session.tenantId, async (tx) => {

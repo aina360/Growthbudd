@@ -39,6 +39,7 @@ import {
 } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { seesAmounts } from "@/lib/auth/money-access";
 import {
   ROLE_DEFAULTS,
   SYSTEM_DASHBOARDS,
@@ -159,6 +160,8 @@ export function canView(v: ViewerFacts, d: Dashboard, shares: ShareRow[]): boole
   if (d.isSystem) {
     // A system row this build does not define (a retired key) is never shown.
     if (!sys || d.deletedAt) return false;
+    // Built from clients' investments: never opened without that permission, however it was shared.
+    if (sys.money && !seesAmounts(v.session)) return false;
     if (canManageDashboards(v.session)) return true;
     // The 'all' share is "everyone in the roles it's for"; anyone it is
     // shared with by name, role, branch or team sees it as well.

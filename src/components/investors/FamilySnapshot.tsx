@@ -5,6 +5,7 @@ import { Users2 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { formatINR } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { Badge } from "@/components/ui/Badge";
 import { roleLabel } from "@/lib/families/roles";
 import { loadViewableFamily } from "@/lib/families/access";
@@ -57,6 +58,7 @@ export async function FamilySnapshot({
 
   if (!data || data.members.length === 0) return null;
   const { members, headId } = data;
+  const amounts = seesAmounts(session);
   const live = members.filter((m) => m.status !== "closed" && m.status !== "exited");
   const totalAum = live.reduce((s, m) => s + Number(m.aum ?? 0), 0);
   const totalSip = live.reduce((s, m) => s + Number(m.active_sip ?? 0), 0);
@@ -77,8 +79,8 @@ export async function FamilySnapshot({
 
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Tile label="Members" value={String(live.length)} />
-        <Tile label="Combined AUM" value={formatINR(totalAum)} />
-        <Tile label="SIP / month" value={totalSip > 0 ? formatINR(totalSip) : "—"} />
+        {amounts && <Tile label="Combined AUM" value={formatINR(totalAum)} />}
+        {amounts && <Tile label="SIP / month" value={totalSip > 0 ? formatINR(totalSip) : "—"} />}
       </div>
 
       <ul className="divide-y">
@@ -104,12 +106,12 @@ export async function FamilySnapshot({
                   {isSelf && <Badge raw>This client</Badge>}
                 </div>
               </div>
-              <div className="text-right">
+              {amounts && <div className="text-right">
                 <div className="text-xs font-semibold tabular-nums">{formatINR(Number(m.aum))}</div>
                 {Number(m.active_sip) > 0 && (
                   <div className="text-2xs tabular-nums text-muted-foreground">SIP {formatINR(Number(m.active_sip))}</div>
                 )}
-              </div>
+              </div>}
             </li>
           );
         })}

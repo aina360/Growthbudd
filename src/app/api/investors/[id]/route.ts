@@ -23,6 +23,7 @@ import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { mergeAddress } from "@/lib/investors/form-changes";
@@ -312,7 +313,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     });
 
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(maskAmounts(session, result));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -738,7 +739,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result === "referrer_self") return NextResponse.json({ error: "A client cannot be their own referrer.", field: "referredByInvestorId" }, { status: 400 });
     if (result === "referrer_not_found") return NextResponse.json({ error: "That client was not found in your book.", field: "referredByInvestorId" }, { status: 400 });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(maskAmounts(session, result));
   } catch (err: any) {
     // The unique index is the backstop when two saves race past the check above.
     const pg = `${err?.message ?? ""} ${err?.cause?.message ?? ""} ${err?.cause?.constraint ?? ""}`;

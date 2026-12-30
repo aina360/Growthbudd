@@ -1,0 +1,146 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { can, type Capability } from "@/lib/auth/rbac";
+import { CAPABILITY_GROUPS } from "@/lib/auth/capability-catalog";
+import { isMoneyPath, MONEY_WIDGETS, seesAmounts } from "@/lib/auth/money-access";
+import { MONEY_LISTS, maskAmounts } from "@/lib/investors/amounts";
+import { claimForViewer, policyForViewer } from "@/lib/insurance/privacy";
+import { SYSTEM_WIDGETS } from "@/lib/dashboards/system/catalog";
+import { SYSTEM_DASHBOARDS } from "@/lib/dashboards/system/definitions";
+import { isRelatedListKey } from "@/lib/investors/related-lists";
+import { SESSION_COOKIE, signSession } from "@/lib/auth/jwt";
+import { middleware } from "@/middleware";
+
+/** One firm, two businesses: insurance work and clients' investment amounts are separate permissions (2026-12-30). */
+
+const NEW: Capability[] = [
+  "investor.amounts.view", "insurance.claims.view", "insurance.claims.write", "insurance.papers.view",
+  "insurance.commission.view", "insurance.quotes.view", "insurance.quotes.write",
+];
+/** Somebody who only does insurance, and somebody who only does investments. */
+const INSURANCE = { roles: ["insurance_team"], permissions: ["investor.view.assigned", "insurance.view", "insurance.write", "insurance.claims.view", "insurance.claims.write", "insurance.papers.view"] };
+const INVESTMENTS = { roles: ["rm"], permissions: ["investor.view.assigned", "investor.amounts.view", "transactions.view"] };
+
+describe("who holds the new permissions", () => {
+  it("nobody loses anything by default: they follow the permission each was split from", () => {
+    for (const r of ["owner", "rm", "branch_head", "back_office", "ops", "compliance", "marketing", "team_member", "insurance_team", "service_team"]) {
+      expect(can([r], "insurance.claims.view"), r).toBe(can([r], "insurance.view"));
+      expect(can([r], "insurance.papers.view"), r).toBe(can([r], "insurance.view"));
+      expect(can([r], "insurance.commission.view"), r).toBe(can([r], "insurance.view"));
+      expect(can([r], "insurance.claims.write"), r).toBe(can([r], "insurance.write"));
+      expect(seesAmounts({ roles: [r] }), r).toBe(true);
+    }
+  });
+
+  it("a custom list decides for that person; the owner always has them", () => {
+    expect(seesAmounts(INSURANCE)).toBe(false);
+    expect(seesAmounts(INVESTMENTS)).toBe(true);
+    expect(can(INVESTMENTS.roles, "insurance.claims.view", INVESTMENTS.permissions)).toBe(false);
+    for (const c of NEW) expect(can(["owner"], c, ["task.edit.all"]), c).toBe(true);
+  });
+
+  it("each is offered on the Team Members permissions screen", () => {
+    const keys = CAPABILITY_GROUPS.flatMap((g) => g.items.map((i) => i.key));
+    for (const c of NEW) expect(keys).toContain(c);
+  });
+
+  it("the migration hands customised people what their old permissions covered", () => {
+    const sql = readFileSync(join(process.cwd(), "drizzle", "migrations", "0432_insurance_and_amounts_permissions.sql"), "utf8");
+    for (const c of NEW) expect(sql).toContain(`'${c}'`);
+    expect(sql).toContain("sessions_invalid_after = now()");
+  });
+});
+
+describe("pages and routes that are only money", () => {
+  it("are recognised by path", () => {
+    for (const p of ["/dashboard/sips", "/dashboard/sips/abc", "/dashboard/transactions", "/dashboard/reports/net-sales", "/dashboard/portfolio-intelligence",
+      "/api/sips", "/api/transactions/export", "/api/investors/abc/valuation", "/api/investors/abc/statement/pdf", "/api/families/abc/statement/pdf", "/api/ai/chats/abc/messages"]) {
+      expect(isMoneyPath(p), p).toBe(true);
+    }
+    for (const p of ["/dashboard", "/dashboard/investors/abc", "/dashboard/insurance", "/dashboard/insurance-claims/abc", "/dashboard/families", "/dashboard/tasks",
+      "/dashboard/reports/insurance-claims", "/dashboard/no-access", "/api/investors/abc", "/api/insurance", "/api/insurance-claims/abc", "/api/search"]) {
+      expect(isMoneyPath(p), p).toBe(false);
+    }
+  });
+
+  it("every listed path exists", () => {
+    const src = readFileSync(join(process.cwd(), "src", "lib", "auth", "money-access.ts"), "utf8");
+    const list = (name: string) => [...src.split(`const ${name} = [`)[1].split("];")[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    for (const p of list("PAGES")) expect(existsSync(join(process.cwd(), "src", "app", "dashboard", p)), p).toBe(true);
+    for (const p of list("ROUTES")) expect(existsSync(join(process.cwd(), "src", "app", "api", p)), p).toBe(true);
+  });
+
+  it("the cards and role dashboards named are real ones", () => {
+    const keys = new Set(SYSTEM_WIDGETS.map((w) => w.key));
+    for (const w of MONEY_WIDGETS) expect(keys.has(w), w).toBe(true);
+    expect(SYSTEM_DASHBOARDS.filter((d) => d.money).map((d) => d.key).sort()).toEqual(["branch_head", "owner", "rm"]);
+  });
+});
+
+describe("the middleware", () => {
+  let insurance = "", investments = "";
+  const base = { userId: "00000000-0000-4000-8000-000000000001", tenantId: "00000000-0000-4000-8000-000000000002", branchId: null, name: "T", email: "t@example.com", sid: "s" };
+  beforeAll(async () => {
+    process.env.NEXTAUTH_SECRET ||= "test-secret-test-secret-test-secret-123";
+    insurance = await signSession({ ...base, ...INSURANCE } as never);
+    investments = await signSession({ ...base, ...INVESTMENTS } as never);
+  });
+  const call = (path: string, token: string) => middleware(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: `${SESSION_COOKIE}=${token}` } }));
+
+  it("refuses a money route and page to someone without the permission", async () => {
+    expect((await call("/api/sips", insurance)).status).toBe(403);
+    const page = await call("/dashboard/sips", insurance);
+    expect(page.headers.get("location")).toContain("/dashboard/no-access");
+  });
+
+  it("lets everything else through, and lets the others in", async () => {
+    expect((await call("/api/insurance", insurance)).status).toBe(200);
+    expect((await call("/dashboard/insurance", insurance)).headers.get("location")).toBeNull();
+    expect((await call("/api/sips", investments)).status).toBe(200);
+  });
+
+  it("says no access on an insurance page to someone without that part of insurance", async () => {
+    for (const p of ["/dashboard/insurance", "/dashboard/insurance/x", "/dashboard/insurance-claims/x"]) {
+      expect((await call(p, investments)).headers.get("location"), p).toContain("/dashboard/no-access");
+    }
+    // This person has claims and policies, not commission.
+    expect((await call("/dashboard/insurance-claims", insurance)).headers.get("location")).toBeNull();
+    expect((await call("/dashboard/insurance/commission", insurance)).headers.get("location")).toContain("/dashboard/no-access");
+  });
+});
+
+describe("a record that also carries money", () => {
+  const body = { investor: { id: "1", name: "A", aum: "500000", activeSipAmount: "5000", family: { familyAum: 9 } }, folios: [{ id: "f" }], sips: [{ id: "s" }], tasks: [{ id: "t", title: "Call" }] };
+
+  it("goes out blank for someone who may not read it, whole for someone who may", () => {
+    const seen = maskAmounts(INSURANCE, body);
+    expect(seen.investor).toMatchObject({ id: "1", name: "A", aum: null, activeSipAmount: null, family: { familyAum: null } });
+    expect(seen.folios).toEqual([]);
+    expect(seen.sips).toEqual([]);
+    expect(seen.tasks).toEqual(body.tasks);
+    expect(maskAmounts(INVESTMENTS, body)).toBe(body);
+    expect(body.investor.aum).toBe("500000");
+  });
+
+  it("keeps dates as dates", () => {
+    const at = new Date("2026-12-30T00:00:00Z");
+    expect(maskAmounts(INSURANCE, { at }).at).toBe(at);
+  });
+
+  it("the client page's money lists are real lists", () => {
+    for (const k of MONEY_LISTS.filter((k) => !["goals", "mutual_funds", "equity"].includes(k))) expect(isRelatedListKey(k), k).toBe(true);
+  });
+});
+
+describe("claim papers and commission", () => {
+  it("are blank for someone who may not see them", () => {
+    const claim = { id: "c", documents: [{ name: "Discharge summary" }] };
+    const policy = { id: "p", commissionPaisa: "5400", annualPremium: "20000" };
+    expect(claimForViewer(INVESTMENTS, claim).documents).toEqual([]);
+    expect(claimForViewer(INSURANCE, claim).documents).toHaveLength(1);
+    expect(policyForViewer(INSURANCE, policy)).toEqual({ ...policy, commissionPaisa: null });
+    expect(policyForViewer({ roles: ["owner"] }, policy)).toBe(policy);
+  });
+});

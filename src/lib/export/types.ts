@@ -10,6 +10,7 @@
 import type { SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
+import type { Capability } from "@/lib/auth/rbac";
 
 /** How a value is written to the sheet. */
 export type ExportKind = "text" | "number" | "money" | "date" | "datetime" | "bool";
@@ -42,6 +43,8 @@ export type ExportColumn = {
   mask?: string;
   /** A column only some firms have: the per-firm feature flag that must be on. */
   flag?: string;
+  /** A column that needs its own permission (a client's AUM, a policy's commission). */
+  cap?: Capability;
 };
 
 /** What a module adds to offer a PDF report besides Excel and CSV (lib/export/pdf.ts). */

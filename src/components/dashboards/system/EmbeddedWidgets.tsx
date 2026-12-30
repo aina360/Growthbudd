@@ -39,7 +39,7 @@ export async function EmbeddedWidgets({
   /** Said once when every card is empty. */
   emptyMessage: string;
 }) {
-  const registry = widgetRegistry("/dashboard");
+  const registry = widgetRegistry("/dashboard", session);
   const base = await withTenant(session.tenantId, async (tx) => {
     const [thresholds, branches, names] = await inOrder(
       () => loadDashboardThresholds(tx),

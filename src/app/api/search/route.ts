@@ -19,6 +19,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts, seesAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
@@ -85,9 +86,11 @@ export async function GET(req: NextRequest) {
       // savepoint (nested tx) so a bad statement can't poison the transaction
       // for the rest, and the failure is captured with the group name — this
       // route is six hand-written queries the schema guard cannot check.
+      const amounts = seesAmounts(session);
       const group = async (name: string, q: SQL): Promise<unknown[]> => {
         // The person typed on: the browser dropped this search, so stop here.
         if (req.signal.aborted || !wants(name)) return [];
+        if (!amounts && (name === "folios" || name === "sips")) return [];
         try {
           return (await tx.transaction(async (sp) => sp.execute(q))).rows;
         } catch (err) {
@@ -240,7 +243,7 @@ export async function GET(req: NextRequest) {
       return { investors: investorsOut, leads: leadsOut, families, folios, sips, policies, tasks, meetings, serviceRequests, documents };
     });
 
-    return NextResponse.json({ q, ...results });
+    return NextResponse.json({ q, ...results, investors: maskAmounts(session, results.investors) });
   } catch (err: any) {
     return handleApiError(err);
   }
