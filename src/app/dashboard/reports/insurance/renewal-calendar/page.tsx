@@ -38,9 +38,9 @@ export default async function RenewalCalendarPage({ searchParams }: { searchPara
         title="Renewal calendar"
         actions={
           <div className="flex items-center gap-2">
-            <Link href={`${HERE}?month=${shiftMonth(month, -1)}`} className={buttonClass({ variant: "secondary", size: "sm" })} aria-label="Previous month"><ChevronLeft className="size-4" /></Link>
+            <Link href={`${HERE}?month=${shiftMonth(month, -1)}`} className={buttonClass("secondary", "sm")} aria-label="Previous month"><ChevronLeft className="size-4" /></Link>
             <span className="min-w-24 text-center text-sm font-medium">{monthName(month)}</span>
-            <Link href={`${HERE}?month=${shiftMonth(month, 1)}`} className={buttonClass({ variant: "secondary", size: "sm" })} aria-label="Next month"><ChevronRight className="size-4" /></Link>
+            <Link href={`${HERE}?month=${shiftMonth(month, 1)}`} className={buttonClass("secondary", "sm")} aria-label="Next month"><ChevronRight className="size-4" /></Link>
           </div>
         }
       />

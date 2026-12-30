@@ -43,10 +43,10 @@ export default async function InsuranceTargetsPage({ searchParams }: { searchPar
         title="Targets"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={`${HERE}?month=${shiftMonth(month, -1)}`} className={buttonClass({ variant: "secondary", size: "sm" })} aria-label="Previous month"><ChevronLeft className="size-4" /></Link>
+            <Link href={`${HERE}?month=${shiftMonth(month, -1)}`} className={buttonClass("secondary", "sm")} aria-label="Previous month"><ChevronLeft className="size-4" /></Link>
             <span className="min-w-24 text-center text-sm font-medium">{monthName(month)}</span>
-            <Link href={`${HERE}?month=${shiftMonth(month, 1)}`} className={buttonClass({ variant: "secondary", size: "sm" })} aria-label="Next month"><ChevronRight className="size-4" /></Link>
-            {setsTargets && <Link href="/dashboard/settings/targets" className={buttonClass({ variant: "secondary", size: "sm" })}><Target className="size-4" /> Set targets</Link>}
+            <Link href={`${HERE}?month=${shiftMonth(month, 1)}`} className={buttonClass("secondary", "sm")} aria-label="Next month"><ChevronRight className="size-4" /></Link>
+            {setsTargets && <Link href="/dashboard/settings/targets" className={buttonClass("secondary", "sm")}><Target className="size-4" /> Set targets</Link>}
             <ReportExportButtons rows={rows} columns={COLUMNS.map((c) => ({ key: c.key, label: c.label }))} filename={`insurance-targets-${month}`} />
           </div>
         }
