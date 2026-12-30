@@ -4,6 +4,8 @@ import type { SessionUser } from "@/lib/auth/jwt";
 import { mobileFirmAccess, mobileMeetingScope, mobileTaskScope } from "./access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { TASK_ANY_BRANCH_FLAG } from "@/lib/tasks/any-branch";
 
 /** Guard parent records for ALL detail and child routes, including comments/time. */
 export async function assertMobileRecordPath(s: SessionUser, pathname: string) {
@@ -28,13 +30,16 @@ export async function assertMobileAssignee(tx: Tx, s: SessionUser, id: string) {
  * Who someone without task.edit.all may give a task to — the same rule on the
  * web and in the mobile app (2026-11-21, the user's call; the web used to allow
  * only themselves): themselves, or an active teammate in their own branch.
- * Owner, ops and back office may choose anyone in the firm.
+ * Owner, ops and back office may choose anyone in the firm. So may everyone
+ * where the firm's `taskAssignAnyBranch` switch is on (We Care: a branch of one
+ * person had nobody to give a task to).
  */
 export async function assertAssigneeInBranch(tx: Tx, s: SessionUser, id: string) {
-  const allowed = mobileFirmAccess(s) ? sql`TRUE` : sql`(id = ${s.userId}::uuid OR ${s.branchId ? sql`branch_id = ${s.branchId}::uuid` : sql`FALSE`})`;
+  const anyBranch = (await loadTenantLicense(s.tenantId)).featureFlags?.[TASK_ANY_BRANCH_FLAG] === true;
+  const allowed = anyBranch || mobileFirmAccess(s) ? sql`TRUE` : sql`(id = ${s.userId}::uuid OR ${s.branchId ? sql`branch_id = ${s.branchId}::uuid` : sql`FALSE`})`;
   const found = (await tx.execute(sql`SELECT id FROM users WHERE tenant_id = ${s.tenantId}::uuid
     AND id = ${id}::uuid AND status = 'active' AND ${allowed}`)).rows[0];
-  if (!found) throw Object.assign(new Error("You can assign a task to yourself or to an active teammate in your branch"), { status: 403 });
+  if (!found) throw Object.assign(new Error(anyBranch ? "You can assign a task to an active team member" : "You can assign a task to yourself or to an active teammate in your branch"), { status: 403 });
 }
 
 export async function assertMobileSubjects(tx: Tx, s: SessionUser, body: {

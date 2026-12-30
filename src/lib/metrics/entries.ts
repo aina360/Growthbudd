@@ -111,28 +111,34 @@ function entryWhere(scope: MetricScope, p: MetricPeriod): SQL {
 export type RejectionMode = "reverse" | "drop";
 
 /**
- * The lines as booked business: +1 on the business date and, under "reverse",
- * −1 on the rejection date for a line the RTA rejected. Under "drop" a rejected
- * line is simply absent.
+ * An entry's lines as booked business: +1 on the business date and, under
+ * "reverse", −1 on the rejection date for a line the RTA rejected. Under "drop"
+ * a rejected line is simply absent.
+ *
+ * Written per entry (LATERAL), so the database can look an entry's lines up by
+ * the entry. As a list of the firm's lines joined afterwards it was read whole
+ * once per entry whenever the planner expected few of them: one RM of a
+ * 28,000-entry firm ran past the 30-second limit and the Branch Head Dashboard
+ * failed (2026-12-30).
  */
-function signedLines(tenantId: string, mode: RejectionMode): SQL {
-  const booked = mode === "drop" ? sql` AND l.rta_status <> 'rejected'` : sql``;
-  const reversal = mode === "reverse"
-    ? sql`
-      UNION ALL
-      SELECT l.*, -1 AS sign, l.rta_status_at AS eff_date
+export function signedLines(tenantId: string, mode: RejectionMode): SQL {
+  if (mode === "drop") {
+    return sql`(
+      SELECT l.*, 1 AS sign, be.business_date AS eff_date
         FROM business_entry_lines l
-       WHERE l.tenant_id = ${tenantId}::uuid AND l.rta_status = 'rejected' AND l.rta_status_at IS NOT NULL`
-    : sql``;
+       WHERE l.entry_id = be.id AND l.tenant_id = ${tenantId}::uuid AND l.rta_status <> 'rejected'
+    )`;
+  }
   return sql`(
-      SELECT l.*, 1 AS sign, e.business_date AS eff_date
-        FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id
-       WHERE l.tenant_id = ${tenantId}::uuid${booked}${reversal}
+      SELECT l.*, s.sign, CASE WHEN s.sign = 1 THEN be.business_date ELSE l.rta_status_at END AS eff_date
+        FROM business_entry_lines l CROSS JOIN (VALUES (1), (-1)) s(sign)
+       WHERE l.entry_id = be.id AND l.tenant_id = ${tenantId}::uuid
+         AND (s.sign = 1 OR (l.rta_status = 'rejected' AND l.rta_status_at IS NOT NULL))
     )`;
 }
 
 const entryFrom = (tenantId: string, mode: RejectionMode) => sql`business_entries be
-  JOIN ${signedLines(tenantId, mode)} bel ON bel.entry_id = be.id
+  JOIN LATERAL ${signedLines(tenantId, mode)} bel ON TRUE
   LEFT JOIN investors i ON i.id = be.investor_id
   LEFT JOIN users u ON u.id = be.rm_id`;
 
