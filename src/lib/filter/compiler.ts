@@ -110,6 +110,16 @@ class Compiler {
       throw new Error(`Operator '${node.op}' not allowed for field '${def.key}'`);
     }
 
+    // A field holding several answers (a custom multi-select, a jsonb array):
+    // "is" means any of them is ticked, "is not" means none is.
+    if (def.type === "multi_enum" && (node.op === "in" || node.op === "not_in")) {
+      const arr = Array.isArray(node.value) ? node.value : [];
+      if (arr.length === 0) return node.op === "in" ? "FALSE" : "TRUE";
+      const held = `jsonb_array_elements_text(CASE WHEN jsonb_typeof(${fieldSql}) = 'array' THEN ${fieldSql} ELSE '[]'::jsonb END)`;
+      const any = `EXISTS (SELECT 1 FROM ${held} AS held(v) WHERE held.v IN (${arr.map((v) => this.bind(v)).join(",")}))`;
+      return node.op === "in" ? any : `NOT ${any}`;
+    }
+
     switch (node.op) {
       case "eq":
         return `${fieldSql} = ${this.bindFor(def, node.value)}`;
