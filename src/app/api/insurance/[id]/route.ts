@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { policyForViewer, seesCommission } from "@/lib/insurance/privacy";
 import { require as requireCap, can } from "@/lib/auth/rbac";
 import { loadViewablePolicy } from "@/lib/insurance/register-access";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -86,7 +87,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       };
     });
     if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(row);
+    return NextResponse.json(policyForViewer(session, row));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -114,6 +115,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (!before) return null;
 
       const patch: any = { ...parse.data, updatedAt: new Date() };
+      // Someone who is not shown the commission cannot change it either.
+      if (!seesCommission(session)) delete patch.commissionPaisa;
       // Coerce numerics → strings for numeric() columns
       for (const k of [
         "sumAssured",
@@ -143,7 +146,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(policyForViewer(session, result));
   } catch (err: any) {
     return handleApiError(err);
   }

@@ -47,13 +47,13 @@ const dateAt = (d: string | null) => (d ? `${d}T00:00:00+05:30` : null);
 const earliest = (xs: Array<string | null | undefined>) => (xs.filter(Boolean) as string[]).sort()[0] ?? null;
 const statusLabel = (s: unknown) => (s ? CLAIM_STATUS_LABEL[String(s)] ?? String(s) : "not set");
 
-export async function loadClaimDetail(tx: Tx, w: ClaimWindow, id: string, opts: { contacts: boolean }): Promise<ClaimDetail | null> {
+export async function loadClaimDetail(tx: Tx, w: ClaimWindow, id: string, opts: { contacts: boolean; papers: boolean }): Promise<ClaimDetail | null> {
   const [claim] = await loadClaimSet(tx, w, "1900-01-01", { id });
   if (!claim) return null;
   const t = w.tenantId;
 
   const docRow = (await tx.execute(sql`SELECT documents FROM insurance_claims WHERE id = ${id}::uuid AND tenant_id = ${t}::uuid`)).rows[0] as Row | undefined;
-  const documents = ((docRow?.documents ?? []) as Array<Record<string, unknown>>).map((d) => ({
+  const documents = (opts.papers ? (docRow?.documents ?? []) as Array<Record<string, unknown>> : []).map((d) => ({
     name: String(d.name ?? "Document"), type: str(d.docType), url: str(d.url), uploadedAt: str(d.uploadedAt),
   }));
 

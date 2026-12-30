@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { CalendarPlus, FileDown, FileText, Sparkles, Target, Users } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { canMergeClients } from "@/lib/investors/merge-access";
 import { formatINR, formatDate, formatRelative } from "@/lib/utils";
@@ -216,6 +217,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
   const openTasks = data.taskRows.filter((t) => !["completed", "cancelled"].includes(String(t.status))).length;
   const upcomingMeetings = data.meetings.filter((m) => m.status === "scheduled" && new Date(m.meetingDate).getTime() >= Date.now()).length;
 
+  const amounts = seesAmounts(session);
   const sipTotal = data.sips.reduce((s, r) => s + Number(r.monthly ?? 0), 0);
   const goalsWithProjection = data.goals.map((g: any) => ({ g, p: goalProjection(g) }));
 
@@ -231,7 +233,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
     { key: "goals", label: "Goals & next generation", sections: ["goals", "next-gen", "touchpoints"], count: data.goals.length },
     { key: "activity", label: "Activity", sections: ["timeline", "proposals"], count: timeline.length },
     { key: "details", label: "Details", sections: ["details"] },
-  ];
+  ].filter((t) => amounts || (t.key !== "portfolio" && t.key !== "goals"));
 
   return (
     <div className="max-w-6xl space-y-6">
@@ -259,9 +261,11 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
               <Link href={`/dashboard/proposals/new?familyId=${id}`} className={MENU_ITEM}>
                 <FileText className={MENU_ICON} /> New proposal for the family
               </Link>
-              <DownloadButton url={`/api/families/${id}/statement/pdf?download=1`} className={MENU_ITEM}>
-                <FileDown className={MENU_ICON} /> Household statement (PDF)
-              </DownloadButton>
+              {amounts && (
+                <DownloadButton url={`/api/families/${id}/statement/pdf?download=1`} className={MENU_ITEM}>
+                  <FileDown className={MENU_ICON} /> Household statement (PDF)
+                </DownloadButton>
+              )}
               {canEdit && (
                 <AddFamilyTaskButton
                   familyId={id}
@@ -296,8 +300,8 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
       </PageHeaderCard>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Combined AUM" value={formatINR(totals.totalAum)} />
-        <Kpi label="SIP / month" value={totals.totalSip > 0 ? formatINR(totals.totalSip) : "—"} />
+        {amounts && <Kpi label="Combined AUM" value={formatINR(totals.totalAum)} />}
+        {amounts && <Kpi label="SIP / month" value={totals.totalSip > 0 ? formatINR(totals.totalSip) : "—"} />}
         <Kpi
           label="Members"
           value={String(totals.memberCount)}
@@ -391,9 +395,9 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
                             />
                           </td>
                           <td className="py-2.5 font-mono text-xs text-muted-foreground">{m.pan ?? "—"}</td>
-                          <td className="py-2.5 text-right tabular-nums">{formatINR(Number(m.aum ?? 0))}</td>
+                          <td className="py-2.5 text-right tabular-nums">{amounts ? formatINR(Number(m.aum ?? 0)) : "—"}</td>
                           <td className="py-2.5 text-right tabular-nums text-muted-foreground">
-                            {Number(m.activeSipAmount ?? 0) > 0 ? formatINR(Number(m.activeSipAmount)) : "—"}
+                            {amounts && Number(m.activeSipAmount ?? 0) > 0 ? formatINR(Number(m.activeSipAmount)) : "—"}
                           </td>
                           <td className="py-2.5 pl-4">
                             {live && (kycGap || nomineeGap) ? (
@@ -424,6 +428,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
           <FamilyHealthCard family={family as any} members={members as any} familyId={id} />
         </RelatedListSection>
 
+        {amounts && (<>
         {/* ── Portfolio ── */}
         <RelatedListSection moduleKey={MODULE} sectionKey="allocation">
           <FamilyPortfolioAllocation session={session} memberIds={liveMembers.map((m) => m.id)} />
@@ -594,6 +599,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
         <RelatedListSection moduleKey={MODULE} sectionKey="touchpoints">
           <FamilyTouchpoints members={liveMembers as any} />
         </RelatedListSection>
+        </>)}
 
         {/* ── Activity ── */}
         <RelatedListSection moduleKey={MODULE} sectionKey="timeline">

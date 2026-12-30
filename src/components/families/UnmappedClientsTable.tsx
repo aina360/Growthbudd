@@ -143,7 +143,7 @@ export function UnmappedClientsTable({ rows, canMap, canDelete: mayDelete }: { r
                   </div>
                 </td>
                 <td className="py-3 font-mono text-xs text-muted-foreground">{i.pan ?? "—"}</td>
-                <td className="py-3 text-right tabular-nums">{formatINR(Number(i.aum ?? 0))}</td>
+                <td className="py-3 text-right tabular-nums">{i.aum == null ? "—" : formatINR(Number(i.aum))}</td>
                 <td className="pl-4 py-3 text-xs text-muted-foreground">{i.rmName ?? "—"}</td>
                 <td className="px-4 py-3">
                   {canMap ? <MapClientActions investorId={i.id} investorName={i.name} /> : null}

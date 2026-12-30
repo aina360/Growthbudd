@@ -33,7 +33,7 @@ export type ClientInsurance = {
   partial: boolean;
 };
 
-export async function loadClientInsurance(tx: Tx, w: InsWindow, investorId: string, opts: { contacts: boolean }): Promise<ClientInsurance | null> {
+export async function loadClientInsurance(tx: Tx, w: InsWindow, investorId: string, opts: { claims: boolean; contacts: boolean }): Promise<ClientInsurance | null> {
   const t = w.tenantId;
   const client = (await tx.execute(sql`
     SELECT i.id, i.name, NULLIF(upper(btrim(COALESCE(i.client_category, ''))), '') AS cat, i.investor_category, i.family_id,
@@ -61,7 +61,7 @@ export async function loadClientInsurance(tx: Tx, w: InsWindow, investorId: stri
   const shown = partial ? policies.filter((p) => p.visible === true) : policies;
   const only = (column: string) => (partial ? sql`AND ${sql.raw(column)} = ${me}::uuid` : sql``);
 
-  const claims = (await tx.execute(sql`
+  const claims = !opts.claims ? [] : (await tx.execute(sql`
     SELECT id, claim_status, claim_type, claimed_amount, settled_amount, intimation_date::text AS intimated, insurer
       FROM insurance_claims WHERE tenant_id = ${t}::uuid AND investor_id = ${investorId}::uuid
        ${partial ? sql`AND policy_id IN (${inList(shown.map((x) => String(x.id)))})` : sql``}

@@ -66,6 +66,7 @@ import { withTenant } from "@/db/client";
 import { tenants, users, tenantUiLayouts } from "@/db/schema";
 import { requireSession, requirePageSession } from "@/lib/auth/session";
 import { primaryRoleLabel, can, type Capability } from "@/lib/auth/rbac";
+import { isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
 import { loadTenantLicense, isPathAllowedWhenRestricted } from "@/lib/auth/license";
 import { isPathAllowedDuringSetup, onboardingGate } from "@/lib/legal/documents";
 import { tenantAccessibleNavKeys, isGatableNav, gatedNavKeyForPath } from "@/config/nav-access";
@@ -365,9 +366,9 @@ const INSURANCE_FOLDER: NavSection = {
     { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/renewals", label: "Insurance Renewals", icon: CalendarClock, module: "insurance", roles: INSURANCE_ROLES },
-    { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES },
+    { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.claims.view"] },
     { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
-    { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES },
+    { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.commission.view"] },
   ],
 };
 
@@ -687,6 +688,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // version also required a "dashboards" module grant, and every firm on an
   // explicit nav grant silently lost its Dashboard link.)
 
+  const amounts = seesAmounts(session);
   const canSee = (i: NavItem) => {
     const key = i.accessKey ?? i.href;
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
@@ -694,6 +696,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
     if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
+    if (!amounts && isMoneyPath(i.href)) return false;
     if (i.flag && license.featureFlags?.[i.flag] !== true) return false;
     if (isGatableNav(key)) {
       // Admin → MFD: the firm must have access to this sidebar item.

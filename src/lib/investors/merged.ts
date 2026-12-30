@@ -33,7 +33,7 @@ export type MergedClient = {
   survivorName: string;
   survivorPan: string | null;
   /** AUM the survivor carries today — the merged record's own is zeroed. */
-  survivorAum: number;
+  survivorAum: number | null;
   mergedAt: string | null;
   mergedByName: string | null;
   source: MergeSource;

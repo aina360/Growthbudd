@@ -16,6 +16,7 @@ import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
 import { canEditAllLeads, isBranchScoped } from "@/lib/leads/access";
 import type { StageTone } from "@/lib/leads/stages";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { clientCells, leadCells } from "./cells";
 import { clientSheetColumns, leadSheetColumns, type ClientColumnKey, type SheetPerson } from "./columns";
 import type { SheetColumn, SheetModule, SheetRow } from "./core";
@@ -109,7 +110,7 @@ export async function clientSheet(tx: Tx, session: SessionUser, clients: ClientR
     rows, ...(await loadPeople(tx, session.tenantId)), canAssign: editsAll,
     categories: categoryOptions(categories), categoryName: (code) => labels[code] ?? code, categoryAuto: await categoryIsAuto(tx, session.tenantId),
     occupations: occupations.map((o) => o.label),
-    allowed: (key) => LICENCE[key].some((f) => isFieldAllowed(license, "investor", f)),
+    allowed: (key) => (seesAmounts(session) || (key !== "aum" && key !== "activeSipAmount")) && LICENCE[key].some((f) => isFieldAllowed(license, "investor", f)),
   });
   // A field this firm's licence hides never leaves the server.
   const shown = new Set(columns.map((c) => c.key));

@@ -90,6 +90,10 @@ export type Capability =
   | "investor.delete"
   | "investor.merge"
   | "investor.note.add"
+  // A client's money: AUM, SIPs, folios, holdings, statements. Split from seeing
+  // the client (2026-12-30) so an insurance team member can work on a client
+  // without reading their investments.
+  | "investor.amounts.view"
   // Households (family mapping). Separate from investor.* so an owner can let
   // a team member group clients into households without granting client edits.
   | "family.view"
@@ -167,6 +171,15 @@ export type Capability =
   // and the policy register — for an Insurance Head who does not otherwise see
   // every client.
   | "insurance.view.all"
+  // Split from insurance.view / insurance.write (2026-12-30): a firm whose
+  // policy, claims and quotation teams are different people ticks each apart.
+  | "insurance.claims.view"
+  | "insurance.claims.write"
+  // The files on a claim: discharge summary, bills, reports — health records.
+  | "insurance.papers.view"
+  | "insurance.commission.view"
+  | "insurance.quotes.view"
+  | "insurance.quotes.write"
   // Orders, XSIPs and mandates on NSE MF Invest (lib/nse/), on clients the
   // user may edit — and only once the firm has switched NSE orders on.
   | "nse.transact"
@@ -242,6 +255,8 @@ const MATRIX: Record<Capability, Role[]> = {
   // was a permission, so keeps it by default. Others only when ticked (lib/investors/merge-access.ts).
   "investor.merge": ["branch_head"],
   "investor.note.add": ["rm", "back_office", "ops", "branch_head", "compliance", "insurance_team", "service_team"],
+  // Every role that can open a client had this before the split; a firm unticks it per person.
+  "investor.amounts.view": ["rm", "back_office", "ops", "marketing", "branch_head", "compliance", "team_member", "insurance_team", "service_team"],
   // Households: an RM groups their OWN book into families, so they manage.
   // Deleting unlinks every client in the household, so it stays narrower.
   "family.view": ["rm", "back_office", "ops", "branch_head", "compliance", "insurance_team", "service_team"],
@@ -345,6 +360,14 @@ const MATRIX: Record<Capability, Role[]> = {
   // by an explicit tick (owner through the hard-case in can()). Without it the
   // command centre shows the viewer's own book.
   "insurance.view.all": [],
+  // Same roles as insurance.view / insurance.write held before the split, so no
+  // one gained or lost anything; the difference is what an owner can untick.
+  "insurance.claims.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.claims.write": ["rm", "branch_head", "back_office", "ops", "insurance_team"],
+  "insurance.papers.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.commission.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.quotes.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.quotes.write": ["rm", "branch_head", "back_office", "ops", "insurance_team"],
 
   // NSE MF Invest orders — the people who already place business for a client.
   "nse.transact": ["rm", "branch_head", "back_office", "ops"],

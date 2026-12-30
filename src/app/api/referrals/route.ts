@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 
@@ -94,7 +95,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json(data);
+    return NextResponse.json(maskAmounts(session, data));
   } catch (err) {
     return handleApiError(err);
   }

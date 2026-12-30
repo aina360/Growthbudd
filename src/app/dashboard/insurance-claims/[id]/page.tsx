@@ -17,6 +17,7 @@ import {
 import { withTenant } from "@/db/client";
 import { insurancePolicies, investors, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { seesClaimPapers } from "@/lib/insurance/privacy";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { loadViewableClaim } from "@/lib/insurance/register-access";
 import { formatDate, formatINR } from "@/lib/utils";
@@ -55,7 +56,7 @@ const OPEN = OPEN_CLAIM_STATUSES as readonly string[];
 export default async function ClaimDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
-  requireCap(session.roles, "insurance.view", session.permissions);
+  requireCap(session.roles, "insurance.claims.view", session.permissions);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Only a claim whose client is in the viewer's scope (404 otherwise).
@@ -305,8 +306,8 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
         )}
       </div>
 
-      {/* Documents */}
-      <ClaimDocuments
+      {seesClaimPapers(session) && (
+        <ClaimDocuments
         claimId={c.id}
         initialDocuments={(c.documents ?? []).map((d) => ({
           name: d.name,
@@ -317,7 +318,8 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
         claimType={c.claimType ?? undefined}
         policyType={policy?.policyType ?? undefined}
         claimMode={c.claimMode ?? undefined}
-      />
+        />
+      )}
     </div>
   );
 }

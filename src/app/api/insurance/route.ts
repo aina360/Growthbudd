@@ -11,6 +11,7 @@ import { and, desc, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { policyForViewer } from "@/lib/insurance/privacy";
 import { require as requireCap, can } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
@@ -87,7 +88,7 @@ export async function GET() {
         .where(and(scope, await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`)))
         .orderBy(desc(insurancePolicies.createdAt)).limit(500)
     );
-    return NextResponse.json({ policies: rows });
+    return NextResponse.json({ policies: rows.map((p) => policyForViewer(session, p)) });
   } catch (err: any) {
     return handleApiError(err);
   }

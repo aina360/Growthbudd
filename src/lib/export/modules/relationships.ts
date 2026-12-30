@@ -272,7 +272,7 @@ export const familiesExport: ExportModule = {
     { key: "name", label: "Family", group: "Family", sql: sql`COALESCE(NULLIF(f.family_name, ''), f.head_name)`, default: true },
     { key: "code", label: "Family code", group: "Family", sql: f("family_code") },
     { key: "category", label: "Family category", group: "Family", sql: f("family_category") },
-    { key: "wealth_band", label: "Wealth band", group: "Family", sql: labelCase(sql.raw(`(${bandCaseSql("fa.aum")})`), WEALTH_LABELS) },
+    { key: "wealth_band", label: "Wealth band", group: "Family", sql: labelCase(sql.raw(`(${bandCaseSql("fa.aum")})`), WEALTH_LABELS), cap: "investor.amounts.view" },
     { key: "head", label: "Head of family", group: "Family", sql: sql`fh.name`, default: true },
     { key: "rm", label: "Relationship manager", group: "Family", sql: userName(f("rm_id")), default: true },
     { key: "branch", label: "Branch", group: "Family", sql: sql`(SELECT b.name FROM branches b WHERE b.id = f.branch_id)` },
@@ -285,8 +285,8 @@ export const familiesExport: ExportModule = {
 
     { key: "members", label: "Members", group: "Portfolio", sql: sql`fa.member_count`, kind: "number", default: true },
     { key: "minors", label: "Minor members", group: "Portfolio", sql: sql`fa.minors`, kind: "number" },
-    { key: "aum", label: "Combined AUM", group: "Portfolio", sql: sql`fa.aum`, kind: "money", default: true },
-    { key: "sip", label: "SIP / month", group: "Portfolio", sql: sql`fa.sip`, kind: "money", default: true },
+    { key: "aum", label: "Combined AUM", group: "Portfolio", sql: sql`fa.aum`, kind: "money", default: true, cap: "investor.amounts.view" },
+    { key: "sip", label: "SIP / month", group: "Portfolio", sql: sql`fa.sip`, kind: "money", default: true, cap: "investor.amounts.view" },
     { key: "nominee_gap", label: "A member has no nominee", group: "Portfolio", sql: sql`COALESCE(fa.nominee_gap, false)`, kind: "bool" },
 
     { key: "next_review", label: "Next review", group: "Reviews & health", sql: dIst(f("next_review_at")), kind: "date", default: true },

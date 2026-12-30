@@ -1,0 +1,155 @@
+/** WCA CRM → Aina: how a policy, a claim and a client are read (lib/imports/wca/map.ts), and the import itself on a database. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaInsurer, wcaPolicyType, type AinaClient, type WcaExport } from "@/lib/imports/wca/map";
+
+const TODAY = "2026-12-30";
+const policy = (o: Record<string, unknown> = {}) => ({
+  id: 1, client_id: 10, insured_name: "Asha Mehta", policy_number: "P/1", policy_status: "Completed", renewal_status: "Pending", insurance_line: "GI", insurance_type: "Health",
+  company_name: "Nive Bupa Insurance Co ltd", product_name: "ReAssure", period_from: "2026-06-01", period_to: "2027-05-31", policy_mode: "Yearly", final_premium: 11800, net_premium: 10000, gst_amount: 1800, sum_assured: 1000000, ...o,
+});
+const status = (o: Record<string, unknown>, renewed: string[] = []) => mapWcaPolicy(policy(o), TODAY, new Set(renewed)).status;
+
+describe("a WCA policy", () => {
+  it("keeps the year's premium, not one instalment", () => {
+    expect(mapWcaPolicy(policy(), TODAY).annualPremium).toBe(11800);
+    expect(mapWcaPolicy(policy({ policy_mode: "Monthly", final_premium: 1000 }), TODAY)).toMatchObject({ annualPremium: 12000, frequency: "monthly" });
+    expect(mapWcaPolicy(policy({ policy_mode: "Single", final_premium: 2092 }), TODAY).annualPremium).toBe(2092);
+  });
+
+  it("is lapsed only when it ended, past the grace days, and nothing renewed it", () => {
+    const over = { period_from: "2025-06-01", period_to: "2026-05-31" };
+    expect(status({})).toBe("active");
+    expect(status({ period_from: "2025-12-20", period_to: "2026-12-19" })).toBe("active");
+    expect(status(over)).toBe("lapsed");
+    expect(status({ ...over, renewal_status: "Renewed" })).toBe("matured");
+    expect(status(over, ["1"])).toBe("matured");
+    expect(status({ ...over, insurance_type: "Travel" })).toBe("matured");
+    expect(status({ insurance_type: "Marine Cargo", policy_mode: "Single", period_from: "2024-11-27", period_to: "2024-11-27" })).toBe("matured");
+    expect(status({ ...over, insurance_type: "Marine Cargo" })).toBe("lapsed");
+    expect(status({ policy_status: "Cancelled" })).toBe("cancelled");
+    expect(status({ renewal_status: "Lost" })).toBe("lapsed");
+  });
+
+  it("does not leave a policy active for ever, or call it lost, when WCA has no end date", () => {
+    const old = mapWcaPolicy(policy({ insurance_type: "Marine Cargo", period_from: "2024-06-10", period_to: "" }), TODAY);
+    expect(old).toMatchObject({ status: "matured", due: null, end: "assumed" });
+    expect(old.remarks).toContain("2025-06-09");
+    expect(mapWcaPolicy(policy({ period_from: "2026-06-30", period_to: "" }), TODAY)).toMatchObject({ status: "active", due: "2027-06-29" });
+    expect(mapWcaPolicy(policy({ period_from: "2026-10-01", period_to: "", policy_mode: "Quarterly" }), TODAY)).toMatchObject({ status: "active", due: "2026-12-31" });
+    expect(mapWcaPolicy(policy({ period_from: "", period_to: "" }), TODAY)).toMatchObject({ status: "active", due: null, end: "none", remarks: null });
+  });
+
+  it("names the type and the company one way", () => {
+    expect(["Super Top Up", "Householder", "SISO", "Group Health", "Liability"].map((t) => wcaPolicyType(t, "GI"))).toEqual(["health", "home", "ulip", "group_health", "general_other"]);
+    expect(wcaPolicyType("Endowment", "LI")).toBe("life_other");
+    expect(["Baja Allainz General insurance co ltd", "BAJAJ ALLIANCE LIFE INSURANCE", "ICICI PRUDENT LIFE INSURANCE", "Tata Aia life insurance co ltd", "Some New Insurer"].map(wcaInsurer))
+      .toEqual(["Bajaj Allianz General Insurance", "Bajaj Allianz Life Insurance", "ICICI Prudential Life Insurance", "Tata AIA Life Insurance", "Some New Insurer"]);
+  });
+
+  it("does not take one car's renewal for another's", () => {
+    const car = (id: number, reg_no: string, period_from: string, period_to: string) => policy({ id, insurance_type: "Motor", reg_no, period_from, period_to });
+    const ids = renewedIds([car(1, "GJ 06 AB 1111", "2024-06-01", "2025-05-31"), car(2, "GJ06AB1111", "2025-06-01", "2026-05-31"), car(3, "GJ06CD2222", "2024-06-01", "2025-05-31")]);
+    expect([...ids]).toEqual(["1"]);
+  });
+});
+
+describe("a WCA claim", () => {
+  const claim = (o: Record<string, unknown>) => mapWcaClaim({ id: 1, claim_amount: 1000, ...o });
+  it("says how it ended, and says so when WCA did not", () => {
+    expect(claim({ status: "Closed", settlement_amount: 1000 }).status).toBe("settled_fully");
+    expect(claim({ status: "Settled", settlement_amount: 900 }).status).toBe("settled_partially");
+    expect(claim({ status: "Closed", remarks: "Claim repudiated by insurer" })).toMatchObject({ status: "rejected", unclear: false });
+    expect(claim({ status: "Closed" })).toMatchObject({ status: "withdrawn", unclear: true });
+    expect(claim({ status: "Surveyor Appointed" }).status).toBe("under_process");
+    expect(claim({ status: "Intimated", claim_mode: "Pre-Post" })).toMatchObject({ status: "claim_intimated", claimMode: "reimbursement" });
+  });
+});
+
+describe("matching a client", () => {
+  const a = (id: string, name: string, o: Partial<AinaClient> = {}): AinaClient => ({ id, name, pan: null, phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
+  const w = (o: Record<string, unknown>) => ({ id: 1, client_name: "Ramesh Shah", ...o });
+  const one = (wca: Record<string, unknown>, aina: AinaClient[]) => matchWcaClients([w(wca)], aina).get("1")!;
+
+  it("goes by PAN first, whatever the name", () => {
+    expect(one({ pan_no: "abcpe 1234 f" }, [a("x", "R. K. Shah", { pan: "ABCPE1234F" }), a("y", "Ramesh Shah")])).toMatchObject({ client: { id: "x" }, how: "PAN" });
+  });
+  it("never joins two people with one name and different PANs", () => {
+    expect(one({ pan_no: "ABCPE1234F", mobile: "9825011111" }, [a("x", "Ramesh Shah", { pan: "ZZZPZ9999Z", phone: "9825011111" })])).toEqual({ why: "a client with this name has a different PAN" });
+  });
+  it("needs a second fact when the name is not enough, and never goes by a shared mobile alone", () => {
+    const two = [a("x", "MR. RAMESH SHAH", { phone: "+91 98250 11111" }), a("y", "Ramesh Shah", { dob: "1980-01-02" })];
+    expect(one({ mobile: "9825011111" }, two)).toMatchObject({ client: { id: "x" }, how: "name + mobile" });
+    expect(one({ dob: "1980-01-02" }, two)).toMatchObject({ client: { id: "y" }, how: "name + date of birth" });
+    expect(one({}, two)).toEqual({ why: "several clients have this name" });
+    expect(one({ client_name: "Sita Shah", mobile: "9825011111" }, two)).toEqual({ why: "not in Aina" });
+  });
+});
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+describe.skipIf(!TEST_DB)("the import on a database", () => {
+  const T = crypto.randomUUID(), U = crypto.randomUUID(), asha = crypto.randomUUID();
+  const actor = { tenantId: T, userId: U, branchId: null, roles: ["owner"] };
+  const data: WcaExport = {
+    source: "wca-crm", version: 1, exportedAt: "2026-12-30T00:00:00Z",
+    clients: [{ id: 10, client_name: "Asha Mehta", pan_no: "ABCPE1234F" }, { id: 11, client_name: "New Works Pvt Ltd", pan_no: "ABCCE1234F", mobile: "9825022222", address: "12 Station Road", city: "Vadodara", pincode: "390001" }, { id: 12, client_name: "No Insurance" }],
+    policies: [
+      policy(),
+      // One number and period, cancelled and issued again: two records, both kept.
+      policy({ id: 2, policy_status: "Cancelled", final_premium: 9000 }),
+      policy({ id: 3, client_id: 11, policy_number: "P/3", insurance_type: "Fire & Property", final_premium: 5000 }),
+      policy({ id: 4, client_id: null, insured_name: "ASHA MEHTA", policy_number: "P/4", final_premium: 700 }),
+      policy({ id: 5, client_id: null, insured_name: "", policy_number: "P/5", final_premium: 300 }),
+    ],
+    claims: [{ id: 1, client_id: 10, policy_id: 1, status: "Settled", claim_amount: 1000, settlement_amount: 900 }, { id: 2, client_name: "Somebody", status: "Pending", claim_amount: 50 }],
+    agencies: [{ id: 1, agency_name: "We Care", type: "General" }],
+  };
+  let mod: typeof import("@/lib/imports/wca/run"), db: typeof import("@/db/client"), sql: typeof import("drizzle-orm").sql;
+  const rows = async (q: string) => (await db.withSystem((tx) => tx.execute(sql.raw(q)))).rows as Array<Record<string, any>>;
+  const run = (dryRun: boolean, d = data) => mod.importWca(actor, d, { dryRun, createClients: true, now: new Date("2026-12-30T06:00:00Z") });
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = TEST_DB!;
+    process.env.APP_DATABASE_URL = "";
+    process.env.ALLOW_SYSTEM_TX = "1";
+    db = await import("@/db/client");
+    ({ sql } = await import("drizzle-orm"));
+    mod = await import("@/lib/imports/wca/run");
+    await rows(`INSERT INTO tenants (id, legal_name, display_name) VALUES ('${T}', 'WCA test', 'WCA test')`);
+    await rows(`INSERT INTO users (id, tenant_id, email, name) VALUES ('${U}', '${T}', 'wca@example.com', 'Owner')`);
+    await rows(`INSERT INTO investors (id, tenant_id, rm_id, name, pan) VALUES ('${asha}', '${T}', '${U}', 'ASHA K MEHTA', 'ABCPE1234F'), (gen_random_uuid(), '${T}', '${U}', 'Asha Mehta', NULL)`);
+  });
+  afterAll(async () => {
+    for (const t of ["audit_log", "insurance_claims", "insurance_policies", "insurance_agencies", "investors"]) await rows(`DELETE FROM ${t} WHERE tenant_id = '${T}'`).catch(() => {});
+  });
+
+  it("previews without saving, and every rupee is either in or left out", async () => {
+    const r = await run(true);
+    expect(r.policies).toMatchObject({ total: 5, created: 4, skipped: 1, premium: { wca: 26800, aina: 26500, skipped: 300 } });
+    expect(r.clients).toMatchObject({ total: 3, matched: 1, created: 1, left: 1 });
+    expect((await rows(`SELECT count(*)::int n FROM insurance_policies WHERE tenant_id = '${T}'`))[0].n).toBe(0);
+  });
+
+  it("imports, and a second run adds nothing", async () => {
+    const first = await run(false);
+    expect(first.claims).toMatchObject({ created: 2, noClient: 1, claimed: { wca: 1050, aina: 1050 } });
+    const again = await run(false);
+    expect(again.policies).toMatchObject({ created: 0, updated: 0, already: 4, skipped: 1 });
+    expect(again.claims).toMatchObject({ created: 0, updated: 0, already: 2 });
+    expect(again.agencies).toMatchObject({ created: 0, already: 1 });
+    expect(again.clients.created).toBe(0);
+    const saved = await rows(`SELECT p.status, i.name FROM insurance_policies p JOIN investors i ON i.id = p.investor_id WHERE p.tenant_id = '${T}' ORDER BY p.details->>'wcaId'`);
+    expect(saved.map((s) => `${s.name}: ${s.status}`)).toEqual(["ASHA K MEHTA: active", "ASHA K MEHTA: cancelled", "New Works Pvt Ltd: active", "Asha Mehta: active"]);
+    const [made] = await rows(`SELECT address, investor_category FROM investors WHERE tenant_id = '${T}' AND name = 'New Works Pvt Ltd'`);
+    expect(made).toEqual({ address: { line1: "12 Station Road", city: "Vadodara", pincode: "390001", country: "India" }, investor_category: "company" });
+    const [c] = await rows(`SELECT c.claim_status, p.policy_number FROM insurance_claims c JOIN insurance_policies p ON p.id = c.policy_id WHERE c.tenant_id = '${T}'`);
+    expect(c).toEqual({ claim_status: "settled_partially", policy_number: "P/1" });
+  });
+
+  it("brings WCA's later change forward, but not over a person's edit here", async () => {
+    await rows(`UPDATE insurance_policies SET remarks = 'Mine', updated_at = now() + interval '1 minute' WHERE tenant_id = '${T}' AND details->>'wcaId' = '1'`);
+    const later = { ...data, policies: data.policies.map((p) => (p.id === 1 || p.id === 3 ? { ...p, policy_status: "Cancelled" } : p)) };
+    expect((await run(false, later)).policies).toMatchObject({ created: 0, updated: 1, keptAsEdited: 1 });
+    const saved = await rows(`SELECT details->>'wcaId' AS id, status, remarks FROM insurance_policies WHERE tenant_id = '${T}' AND details->>'wcaId' IN ('1','3') ORDER BY 1`);
+    expect(saved).toEqual([{ id: "1", status: "active", remarks: "Mine" }, { id: "3", status: "cancelled", remarks: null }]);
+  });
+});

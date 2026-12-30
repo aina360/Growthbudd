@@ -25,6 +25,7 @@ import { sql } from "drizzle-orm";
 import { handleApiError } from "@/lib/api/error-handler";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { familyScopeSql } from "@/lib/families/access";
 import { aliveClient } from "@/lib/metrics/scope";
@@ -185,7 +186,7 @@ export async function GET() {
       return results.slice(0, MAX_RESULTS);
     });
 
-    return NextResponse.json({ suggestions });
+    return NextResponse.json({ suggestions: maskAmounts(session, suggestions) });
   } catch (err: any) {
     return handleApiError(err);
   }

@@ -26,13 +26,13 @@ type Candidate = {
   email: string | null;
   phone: string | null;
   city: string | null;
-  aum: number;
+  aum: number | null;
   status: string | null;
   folios: number;
 };
 
-const inr = (n: number) =>
-  n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
+const inr = (n: number | null) =>
+  n == null ? "—" : n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 export function MergePicker() {
   const router = useRouter();
@@ -82,7 +82,7 @@ export function MergePicker() {
         // Default the survivor to the record with more at stake — bigger book
         // first, then more folios. Still shown as a choice, never silent.
         const [a, b] = next;
-        const keep = a.aum !== b.aum ? (a.aum > b.aum ? a : b) : a.folios >= b.folios ? a : b;
+        const keep = a.aum != null && b.aum != null && a.aum !== b.aum ? (a.aum > b.aum ? a : b) : a.folios >= b.folios ? a : b;
         setSurvivorId(keep.id);
       }
       return next;

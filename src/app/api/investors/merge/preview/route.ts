@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { allInMergeScope, previewMerge } from "@/lib/investors/merge";
 
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
     );
 
     if ("error" in result) return NextResponse.json({ error: result.error }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(maskAmounts(session, result));
   } catch (err: any) {
     return handleApiError(err);
   }

@@ -492,6 +492,27 @@ export async function loadRelatedRows(tx: Tx, tenantId: string, investorId: stri
 }
 
 /**
+ * The client's insurance for a person who may not open policies
+ * (no `insurance.view`): that there is cover, and when it renews. No insurer,
+ * policy number, premium or link.
+ */
+export async function loadInsuranceBrief(tx: Tx, tenantId: string, investorId: string, limit: number, offset: number) {
+  const c = { tx, tenantId, investorId, limit, offset };
+  const r = await rows<{ id: string; policy_type: string | null; due: string | null; status: string | null }>(c, sql`
+    SELECT p.id, p.policy_type, p.next_premium_due_date::text AS due, p.status
+      FROM insurance_policies p
+     WHERE p.tenant_id = ${t(c)} AND p.investor_id = ${i(c)}
+     ORDER BY p.created_at DESC ${page(c)}`);
+  return {
+    columns: ["Policy", "Renewal", "Status"],
+    rows: r.map((x): RelatedRow => ({
+      id: x.id,
+      cells: [text(x.policy_type ? humanise(x.policy_type) : ""), date(x.due), statusCell(x.status)],
+    })),
+  };
+}
+
+/**
  * The one-line preview each closed card shows: "Next: Nominee update form ·
  * 18 Dec" — the first row's first two cells.
  */

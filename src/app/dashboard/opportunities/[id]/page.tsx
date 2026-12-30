@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import { CheckCircle2, Circle, Mail, Phone, UserRound } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { requireInvestorView } from "@/lib/investors/access";
 import { canWorkOpportunities, loadViewableOpportunity } from "@/lib/opportunities/access";
 import { listOpportunities } from "@/lib/opportunities/journey";
@@ -141,7 +142,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
               {client.rm_name && <li className="flex items-center gap-2"><UserRound className="size-3.5" aria-hidden /> RM {cleanName(client.rm_name)}</li>}
               {client.phone && <li className="flex items-center gap-2"><Phone className="size-3.5" aria-hidden /> <a {...contactLogAttrs({ type: "investor", id: String(client.id), name: String(client.name) })} href={`tel:${client.phone}`} className="hover:text-foreground">{client.phone}</a></li>}
               {client.email && <li className="flex items-center gap-2"><Mail className="size-3.5" aria-hidden /> <a {...contactLogAttrs({ type: "investor", id: String(client.id), name: String(client.name) })} href={`mailto:${client.email}`} className="truncate hover:text-foreground">{client.email}</a></li>}
-              {client.aum != null && Number(client.aum) > 0 && <li>AUM with you {formatMoney(Number(client.aum))}</li>}
+              {seesAmounts(session) && client.aum != null && Number(client.aum) > 0 && <li>AUM with you {formatMoney(Number(client.aum))}</li>}
             </ul>
           </section>
 

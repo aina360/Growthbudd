@@ -21,7 +21,7 @@ const AGING_TONE = [
 
 export default async function ClaimsScorecardPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
-  requireCap(session.roles, "insurance.view", session.permissions);
+  requireCap(session.roles, "insurance.claims.view", session.permissions);
   const segment = parseSegment((await searchParams).segment);
 
   const { aging, scorecard } = await withTenant(session.tenantId, async (tx) => {

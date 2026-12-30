@@ -12,6 +12,7 @@ import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { attendeeIs } from "@/lib/review-meetings/attendees";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { valueInvestor } from "@/lib/finance/valuation";
@@ -144,7 +145,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     );
 
     if (!data) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(data);
+    return NextResponse.json(maskAmounts(session, data));
   } catch (err) {
     return handleApiError(err);
   }

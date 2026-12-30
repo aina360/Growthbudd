@@ -14,6 +14,7 @@ import { z } from "zod";
 import { sql, and, eq, isNull } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession, type SessionUser } from "@/lib/auth/session";
+import { requireAmounts } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { investors, folios, tenants } from "@/db/schema";
 import { renderCalcPdf, type PdfBlock } from "@/lib/calculators/calc-pdf";
@@ -296,6 +297,7 @@ async function buildStoryPdf(req: NextRequest, session: SessionUser, story: Weal
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireSession();
+    requireAmounts(session);
     await assertInvestorAccess(session, (await params).id);
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
     const { id } = await params;
@@ -342,6 +344,7 @@ const PostBody = z.object({
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireSession();
+    requireAmounts(session);
     await assertInvestorAccess(session, (await params).id);
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
     const { id } = await params;

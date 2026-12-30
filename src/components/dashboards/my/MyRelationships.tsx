@@ -107,7 +107,7 @@ function Cell({ value }: { value: string }) {
   return <span className="chip bg-success/10 text-success">{value}</span>;
 }
 
-export function MyInsurance({ data }: { data: InsuranceView }) {
+export function MyInsurance({ data, claims }: { data: InsuranceView; claims: boolean }) {
   return (
     <Section
       title="Insurance relationship"
@@ -128,7 +128,7 @@ export function MyInsurance({ data }: { data: InsuranceView }) {
             <Stat label="Renewals in 30 days" value={data.renewals30} tone={data.renewals30 > 0 ? "warn" : "neutral"} href="/dashboard/insurance?due=1" />
             <Stat label="Renewals in 60 days" value={data.renewals60} />
             <Stat label="Open proposals" value={data.openProposals} />
-            <Stat label="Open claims" value={data.openClaims} tone={data.openClaims > 0 ? "warn" : "neutral"} href="/dashboard/insurance-claims" />
+            {claims && <Stat label="Open claims" value={data.openClaims} tone={data.openClaims > 0 ? "warn" : "neutral"} href="/dashboard/insurance-claims" />}
             <Stat label="New premium this month" value={data.businessMtd} format="currency" />
             <Stat label="Renewal premium this month" value={data.renewalMtd} format="currency" hint="collected on existing cover" />
           </StatGrid>
@@ -145,7 +145,7 @@ export function MyInsurance({ data }: { data: InsuranceView }) {
                   <th scope="col">Health</th>
                   <th scope="col">General</th>
                   <th scope="col">Next renewal</th>
-                  <th scope="col">Claim status</th>
+                  {claims && <th scope="col">Claim status</th>}
                 </>
               }
             >
@@ -164,13 +164,13 @@ export function MyInsurance({ data }: { data: InsuranceView }) {
                   <td className="py-2.5 text-xs">
                     {r.renewalDue ? formatDate(r.renewalDue) : <span className="text-muted-foreground">—</span>}
                   </td>
-                  <td className="py-2.5">
+                  {claims && <td className="py-2.5">
                     {r.claimStatus
                       ? <span className={r.openClaim ? "chip bg-warning/10 text-warning-foreground" : "chip bg-secondary text-secondary-foreground"}>
                           {r.claimStatus.replace(/_/g, " ")}
                         </span>
                       : <span className="text-2xs text-muted-foreground">No claim on record</span>}
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </Table>

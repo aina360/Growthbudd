@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { mobileMeetingScope, mobileMetricScope, mobileSeesAll, mobileTaskScope } from "@/lib/mobile/access";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { getActiveClients, getAUM, getOpenLeads, getReviewsDue, getSipBook } from "@/lib/metrics";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
@@ -60,7 +61,7 @@ export async function GET() {
       ]);
 
       return {
-        clients: clients.active, aum: holdings ? aum.aum : null, sipBook: sipRows ? sip.monthly : null, leadsOpen: leads.open,
+        clients: clients.active, aum: holdings && seesAmounts(session) ? aum.aum : null, sipBook: sipRows && seesAmounts(session) ? sip.monthly : null, leadsOpen: leads.open,
         followupsDue: leads.followUpDue, reviewsDue: reviews.overdue, tasksOverdue, tasksToday, meetingsToday,
       };
     }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
@@ -68,7 +69,7 @@ export async function GET() {
     return NextResponse.json({
       scope: seesAll ? "firm" : session.mobile && roles.includes("branch_head") ? "branch" : "me",
       kpis: [
-        // null = the firm has no registrar data yet; the app shows "—", never ₹0.
+        // null = the firm has no registrar data yet, or the person may not see amounts; the app shows "—", never ₹0.
         { key: "aum", label: "Total AUM", value: data.aum, format: "inr" },
         { key: "clients", label: "Active Clients", value: data.clients, format: "number" },
         { key: "sipBook", label: "Monthly SIP", value: data.sipBook, format: "inr" },

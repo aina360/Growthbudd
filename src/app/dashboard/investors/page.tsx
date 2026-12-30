@@ -12,6 +12,7 @@ import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { categoryOptions } from "@/lib/investors/client-categories";
 import { customFieldDefs, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { amountFields } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeCondition, investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { RecomputeTiersButton } from "@/components/investors/RecomputeTiersButton";
@@ -92,8 +93,7 @@ export default async function InvestorsPage({
   // so its Clients board shows only the steps after conversion.
   const wcfwBoard = license.featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const showPan = isFieldAllowed(license, "investor", "pan");
-  const showAum = isFieldAllowed(license, "investor", "aum");
-  const showSip = isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip");
+  const { showAum, showSip } = amountFields(license, session);
   const showKyc = isFieldAllowed(license, "investor", "kyc_status") || isFieldAllowed(license, "investor", "kyc");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showTier = isFieldAllowed(license, "investor", "service_tier") || isFieldAllowed(license, "investor", "tier");
@@ -614,7 +614,7 @@ export default async function InvestorsPage({
             : []),
           ...(showAum ? [{ type: "amount_range" as const, key: "aum", label: "AUM", presets: AUM_PRESETS }] : []),
           dateRangeFilter("created", "Added"),
-          ...investorFieldFilterDefs(fieldFilterOptions, customDefs, (f) => isFieldAllowed(license, "investor", f)),
+          ...investorFieldFilterDefs(fieldFilterOptions, customDefs, (f) => (f === "active_sip_amount" ? showSip : isFieldAllowed(license, "investor", f))),
         ]}
         rightSlot={
           <div className="flex items-center gap-2">

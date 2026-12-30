@@ -15,6 +15,7 @@ import { isFieldAllowed } from "@/lib/auth/field-gate";
 import type { LicenseState } from "@/lib/auth/license";
 import { investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { investorFieldFilterDefs, loadInvestorFilterOptions } from "@/lib/investors/field-filters";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { leadScopeSql } from "@/lib/leads/access";
 import { leadFieldFilterDefs, loadLeadFilterOptions } from "@/lib/leads/field-filters";
 
@@ -38,6 +39,6 @@ export async function listFilterDefs(tx: Tx, session: SessionUser, list: "leads"
   return investorFieldFilterDefs(
     await loadInvestorFilterOptions(tx, session.tenantId, book),
     await fieldDefs(tx, session.tenantId, "investor"),
-    (f) => isFieldAllowed(license, "investor", f),
+    (f) => (f !== "active_sip_amount" || seesAmounts(session)) && isFieldAllowed(license, "investor", f),
   );
 }

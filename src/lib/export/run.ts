@@ -51,7 +51,8 @@ const PII_FIELDS: Record<PiiClass, string[]> = {
 };
 
 /** The columns this person may export from this module. */
-export async function exportableColumns(session: SessionUser, mod: ExportModule): Promise<ExportColumn[]> {
+export async function exportableColumns(session: SessionUser, module: ExportModule): Promise<ExportColumn[]> {
+  const mod = { ...module, columns: module.columns.filter((c) => !c.cap || can(session.roles, c.cap, session.permissions)) };
   const piiGated = mod.piiGated !== false && mod.columns.some((c) => c.pii);
   if (!piiGated && !mod.columns.some((c) => c.flag)) return mod.columns;
   const license = await loadTenantLicense(session.tenantId, session.roles);

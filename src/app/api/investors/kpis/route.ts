@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { assertModuleEnabled } from "@/lib/auth/license";
@@ -67,8 +68,8 @@ export async function GET() {
     return NextResponse.json({
       totalActive,
       totalAll: num(data.total_all),
-      totalAum: num(data.total_aum),
-      sipBook: num(data.sip_book),
+      totalAum: seesAmounts(session) ? num(data.total_aum) : 0,
+      sipBook: seesAmounts(session) ? num(data.sip_book) : 0,
       tierA: num(data.tier_a),
       tierAPct: totalActive > 0 ? Math.round((num(data.tier_a) / totalActive) * 100) : 0,
       reviewsDue: num(data.reviews_due),

@@ -45,6 +45,8 @@ export type SystemDashboard = {
    * particular people, roles, branches or teams, or limit it to them.
    */
   visibleTo: (s: SessionUser) => boolean;
+  /** Built from clients' investments: opens only with "See clients' investment amounts". */
+  money?: true;
   /** The same audience in words, for the share dialog and Manage dashboards. */
   audience: string;
 };
@@ -62,6 +64,7 @@ function branchLocked(s: SessionUser): boolean {
 export const SYSTEM_DASHBOARDS: SystemDashboard[] = [
   {
     key: "owner",
+    money: true,
     name: "Owner Dashboard",
     description: "The whole practice: business, what needs attention, the team, the book and compliance.",
     // The order follows the firm's dashboard sheet (Owner Dashboard tab):
@@ -121,6 +124,7 @@ export const SYSTEM_DASHBOARDS: SystemDashboard[] = [
   },
   {
     key: "branch_head",
+    money: true,
     name: "Branch Head Dashboard",
     description: "One branch: its business against target, what needs the branch head, its RMs and its clients.",
     layout: [],
@@ -131,6 +135,7 @@ export const SYSTEM_DASHBOARDS: SystemDashboard[] = [
   },
   {
     key: "rm",
+    money: true,
     name: "Relationship Manager Dashboard",
     description: "Your own book: whom to contact today, what is pending, your clients, leads and targets.",
     layout: [],

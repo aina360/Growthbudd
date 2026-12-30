@@ -17,6 +17,7 @@ import { withTenant } from "@/db/client";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { applyCategoryRules, categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { assertActiveLicense, assertModuleEnabled, assertInvestorQuota, loadTenantLicense } from "@/lib/auth/license";
 import { NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
@@ -208,10 +209,10 @@ export async function GET(req: NextRequest) {
             leadId: stageMap.get(r.id)?.leadId ?? null,
             stageKey: stageMap.get(r.id)?.stageKey ?? "add_in_review_sheet",
           }));
-          return { rows: withStage, total: Number(countRes[0]?.c ?? 0), page, limit };
+          return { rows: maskAmounts(session, withStage), total: Number(countRes[0]?.c ?? 0), page, limit };
         }
 
-        return { rows, total: Number(countRes[0]?.c ?? 0), page, limit };
+        return { rows: maskAmounts(session, rows), total: Number(countRes[0]?.c ?? 0), page, limit };
       },
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
