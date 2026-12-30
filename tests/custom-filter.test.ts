@@ -53,6 +53,14 @@ describe("custom fields in the Advanced filter", () => {
     expect(() => compileToSql(p("cft_cf_city", "eq", "1"), "task")).toThrow(/Unknown field/);
   });
 
+  it("picks whole tags, whatever their capitals, in SQL and in memory", () => {
+    const out = compileToSql(p("tags", "in", [" NRI "]), "lead");
+    expect(out.sql).toContain("jsonb_array_elements_text(CASE WHEN jsonb_typeof(ld.tags)");
+    expect(out.params).toEqual(["nri"]);
+    expect(compileToPredicate(p("tags", "in", ["nri"]), "lead")({ tags: ["NRI", "HNI"] })).toBe(true);
+    expect(compileToPredicate(p("tags", "not_in", ["nri"]), "lead")({ tags: ["NRI"] })).toBe(false);
+  });
+
   it("is refused where a row is matched in memory, rather than never matching", () => {
     expect(() => compileToPredicate(p("cft_cf_city", "eq", "Pune"), "investor")).toThrow(/Unknown field/);
   });

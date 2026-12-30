@@ -55,6 +55,13 @@ describe.skipIf(!TEST_DB)("custom field filters", () => {
     expect(await found(p("cfb_cf_vip", "is_false"))).toEqual(ids(rohit, blank));
   });
 
+  it("tags: any one of those picked, whatever its capitals", async () => {
+    await q(sql`UPDATE investors SET tags = ${JSON.stringify(["NRI", "Diwali gift"])}::jsonb WHERE id = ${meera}::uuid`);
+    expect(await found(p("tags", "in", ["nri"]))).toEqual(ids(meera));
+    expect(await found(p("tags", "not_in", ["NRI"]))).toEqual(ids(rohit, blank));
+    expect(await found(p("tags", "contains", "diwali"))).toEqual(ids(meera));
+  });
+
   it("date, number and text", async () => {
     expect(await found(p("cfd_cf_joined", "between", ["2026-01-01", "2026-12-31"]))).toEqual(ids(meera));
     expect(await found(p("cfd_cf_joined", "date_before", "2025-01-01"))).toEqual(ids(rohit));
