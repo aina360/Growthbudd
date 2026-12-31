@@ -1529,11 +1529,16 @@ Entry and Due on a task, and **Request received** on a service request, are date
 ## Task times from now, typed times, no Follow-up Meeting (We Care, 2026-12-31)
 
 Two firm switches, on for ARN-249212 by migration 0448. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
-at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them, and the Entry /
+at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them (a person changing the Entry TIME never moves Due; a new Entry date takes an
+unset Due to that date), and the Entry /
 Due time boxes (New task and the task page) can be typed into as well as picked from (`DateTimeField typeableTime`,
 `parseTypedTime`). The app's New task sets the same due (`features/tasks/task-times.ts`). `noFollowUpMeeting`
 (`lib/review-meetings/type-choices.ts`): New meeting offers New Meeting and Review Meeting only; a screen that asks for a
 follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list filters and the import keep the type.
+
+**"Assign To" and the title's place** (We Care, 2026-12-31): firm switch `taskAssignToLayout` (`lib/tasks/form-layout.ts`; on for
+ARN-249212 by migration 0454). New task and the task page say **Assign To** (not Assignee), as does the app's filter, and New task
+(web and app) asks What needs doing after the type of task and its request table.
 
 ## Tasks — entry date and closed date
 

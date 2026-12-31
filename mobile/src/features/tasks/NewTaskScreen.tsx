@@ -171,6 +171,8 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const [dueDate, setDueDate] = useState(localDay(3));
   // `taskTimesFromNow`: due 15 minutes from now on the entry date, until the person picks a due.
   const fromNow = me?.license?.featureFlags?.[TASK_TIMES_FLAG] === true;
+  // `taskAssignToLayout`: "Assign To", and the title after the type of task.
+  const assignToLayout = me?.license?.featureFlags?.taskAssignToLayout === true;
   const dueTouched = useRef(false);
   const pickDue = (v: string) => { dueTouched.current = true; setDueDate(v); };
   useEffect(() => { if (fromNow && !dueTouched.current) setDueDate(dueFromNow(entryDate)); }, [fromNow, entryDate]);
@@ -483,6 +485,8 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   ].filter(Boolean).join(" · ") || "Optional";
   const subSummary = checklist.length ? `${checklist.length} sub-task${checklist.length === 1 ? "" : "s"}` : "None";
 
+  const titleField = <TextField label="What needs doing" required value={title} onChangeText={(v) => { setTitle(v); setTitleTouched(true); }} />;
+
   return (
     <View style={{ flex: 1, backgroundColor: palette.surfaceAlt }}>
       <ScreenHeader title="New task" />
@@ -501,7 +505,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
 
         <CollapsibleSection open collapsible={false} title="The task" icon="check-square" tone="brand">
           <Pick label={category === "general" ? "For client (optional)" : "For client"} value={client?.name} onPress={() => setPick("client")} onClear={client ? () => setClient(null) : undefined} />
-          <TextField label="What needs doing" required value={title} onChangeText={(v) => { setTitle(v); setTitleTouched(true); }} />
+          {!assignToLayout && titleField}
 
           <Text variant="label" tone="muted" style={{ marginBottom: spacing.xs }}>Type of task</Text>
           <CategoryPicker
@@ -536,12 +540,13 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
               {kind === "custom" ? <View style={{ marginTop: spacing.md }}><TextField label="Kind of task" value={customType} onChangeText={(v) => { typeTouched.current = true; setCustomType(v); }} placeholder="e.g. Portfolio rebalance" /></View> : null}
             </>
           )}
+          {assignToLayout ? <View style={{ marginTop: spacing.md }}>{titleField}</View> : null}
         </CollapsibleSection>
 
         <CollapsibleSection title="When & who" icon="clock" tone="info" open={whenOpen} onToggle={() => setWhenOpen((v) => !v)} summary={whenSummary}>
           <DateField label="Entry date" value={entryDate} onChange={setEntryDate} />
           <DueDateField label="Due" value={dueDate} onChange={pickDue} extraChips={[{ label: "3 days", days: 3 }, { label: "1 week", days: 7 }]} />
-          <SelectField label="Assign to" value={assigneeId} placeholder="Me" options={people} onChange={setAssigneeId} />
+          <SelectField label={assignToLayout ? "Assign To" : "Assign to"} value={assigneeId} placeholder="Me" options={people} onChange={setAssigneeId} />
           <CollaboratorPicker label="Collaborators (optional)" value={collaboratorIds} onChange={setCollaboratorIds} people={people} exclude={assigneeId || me?.user?.id} />
           <Text variant="label" tone="muted" style={{ marginBottom: spacing.xs }}>Priority</Text>
           <PriorityPicker value={priority} onChange={(v) => { prioTouched.current = true; setPriority(v); }} />
