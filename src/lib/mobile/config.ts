@@ -13,6 +13,8 @@
  *   hiddenSections the sections the firm took off its client and lead pages
  *                 (Customize page → save for the firm); keys as on the web page
  *   amounts       may this person see clients' investment amounts
+ *   blueprint     may this person see the lead / client journey (blueprintVisible,
+ *                 lib/blueprints/visibility: a role limited to its own menu keeps it)
  *   allowedFields the firm's field allow-list (null = every field)
  *   masters       the firm's own dropdown lists (Settings → Masters); a type
  *                 the firm has no active values for is left out, and the app
@@ -32,6 +34,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { insurancePageRefused, isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
 import { loadModuleControls } from "@/lib/platform/module-controls";
 import { ALL_NAV_ITEMS, gatedNavKeyForPath, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
+import { BLUEPRINT_NAV_KEY } from "@/lib/blueprints/visibility";
 import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 import { onlyTheirModules, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
@@ -53,6 +56,7 @@ export type MobileConfig = {
   navBlocked: string[];
   hiddenSections: { client: string[]; lead: string[] };
   amounts: boolean;
+  blueprint: boolean;
   allowedFields: string[] | null;
   masters: Record<string, Array<{ key: string; label: string }>>;
   customFields: Record<"investor" | "lead", Array<{
@@ -84,13 +88,14 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
   const menu = withInsuranceDesk(isOwner ? null : await loadFirmMenu(tx, session.tenantId), flags[INSURANCE_DESK_FLAG] === true);
   const menuHrefs = onlyTheirModules(session.roles, menu) ? shortMenuFor(session.roles, menu) : null;
   const onlyKeys = menuHrefs && new Set([...menuHrefs].flatMap((h) => [h, gatedNavKeyForPath(h) ?? h]));
+  /** The platform switch, the firm's grant and the person's own (navEnabledForUser's three gates). */
+  const granted = (key: string) =>
+    controls[key] !== "disabled" && (!isGatableNav(key) || (firmSet.has(key) && (isOwner || userModules === null || userModules.includes(key))));
   const navBlocked = ALL_NAV_ITEMS.map((i) => i.key).filter((key) => {
-    if (controls[key] === "disabled") return true;
+    if (!granted(key)) return true;
     // The middleware refuses these pages and their routes; the app must not offer them.
     if ((!amounts && isMoneyPath(key)) || insurancePageRefused(key, session)) return true;
-    if (!isGatableNav(key)) return false;
-    if (!firmSet.has(key) || (onlyKeys && !onlyKeys.has(key))) return true;
-    return !isOwner && userModules !== null && !userModules.includes(key);
+    return isGatableNav(key) && !!onlyKeys && !onlyKeys.has(key);
   });
 
   const layoutRows = await tx
@@ -143,7 +148,7 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
     insurance: requestTypesFor("insurance", more, own),
   };
 
-  const body = { flags, navBlocked, hiddenSections, amounts, allowedFields: license.allowedFields ?? null, masters, customFields, requestTypes };
+  const body = { flags, navBlocked, hiddenSections, amounts, blueprint: granted(BLUEPRINT_NAV_KEY), allowedFields: license.allowedFields ?? null, masters, customFields, requestTypes };
   const version = createHash("sha1").update(JSON.stringify(body)).digest("hex").slice(0, 16);
   return { version, ...body };
 }

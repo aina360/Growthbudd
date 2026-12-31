@@ -95,6 +95,20 @@ describe("GET /api/mobile/config — the CRM's settings for the app", () => {
     expect((await loadMobileConfig(tx, { ...session, roles: ["insurance_team", "rm"] })).navBlocked).not.toContain("/dashboard/activities");
   });
 
+  it("shows the journey to whoever the CRM shows it to", async () => {
+    const KEY = "/dashboard/settings/blueprints";
+    const tx = (enabledModules: string[] | null) => fakeTx(new Map<unknown, unknown[]>([[users, [{ enabledModules }]]]));
+    expect((await loadMobileConfig(tx(null), session)).blueprint).toBe(true);
+    expect((await loadMobileConfig(tx(["/dashboard/leads"]), session)).blueprint).toBe(false); // not in this person's grant
+    expect((await loadMobileConfig(tx(["/dashboard/leads"]), { ...session, roles: ["owner"] })).blueprint).toBe(true);
+    // A role limited to its own menu keeps the journey on the lead and client pages.
+    state.license = { ...state.license, featureFlags: { insuranceDesk: true } };
+    const desk = await loadMobileConfig(tx(null), { ...session, roles: ["insurance_team"] });
+    expect([desk.blueprint, desk.navBlocked.includes(KEY)]).toEqual([true, true]);
+    state.controls = { [KEY]: "disabled" }; // the platform switch
+    expect((await loadMobileConfig(tx(null), session)).blueprint).toBe(false);
+  });
+
   it("carries the page sections the firm hides for everyone, and nothing odd in that setting", async () => {
     const tx = fakeTx(new Map<unknown, unknown[]>([
       [users, [{ enabledModules: null }]],
