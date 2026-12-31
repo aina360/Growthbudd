@@ -1,15 +1,17 @@
 "use client";
 
-/** Tick policies or claims in their list and give them all one owner, or delete the ticked claims. Wraps the server-rendered table; the ticks are its cells. */
+/** Tick policies or claims in their list and give them all one owner, or delete them. Wraps the server-rendered table; the ticks are its cells. */
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useCanDelete } from "@/components/common/CanDelete";
+import { useFirmFlag } from "@/components/common/FirmFlags";
 import { Button } from "@/components/ui/Button";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { plural } from "@/lib/plural";
 import { messageOf, send } from "../commission/api";
+import { DeletePolicies } from "./DeletePolicies";
 import { changeOwners, type Owner } from "./OwnerSelect";
 
 type Picked = { chosen: Set<string>; toggle: (id: string) => void; all: boolean; toggleAll: () => void };
@@ -20,7 +22,7 @@ export const PolicySelection = (p: { ids: string[]; owners: Owner[]; children: R
 export const ClaimSelection = (p: { ids: string[]; owners: Owner[]; children: ReactNode }) => <RowSelection noun="claim" {...p} />;
 
 function RowSelection({ noun, ids, owners, children }: { noun: "policy" | "claim"; ids: string[]; owners: Owner[]; children: ReactNode }) {
-  const mayDelete = useCanDelete() && noun === "claim";
+  const mayDelete = useCanDelete() && noun === "claim", bin = useFirmFlag("insuranceBin");
   const router = useRouter();
   const toast = useToast();
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -53,10 +55,10 @@ function RowSelection({ noun, ids, owners, children }: { noun: "policy" | "claim
   });
   const remove = async () => {
     const n = chosen.size;
-    if (!(await confirmDialog({ title: `Delete ${n} ${plural(noun, n)}?`, message: `${n === 1 ? "It" : "They"} and the files on ${n === 1 ? "it" : "them"} will be removed for good.`, confirmLabel: "Delete", tone: "danger" }))) return;
+    if (!(await confirmDialog({ title: `Delete ${n} ${plural(noun, n)}?`, message: bin ? `${n === 1 ? "It" : "They"} can be restored from Trash for 180 days.` : `${n === 1 ? "It" : "They"} and the files on ${n === 1 ? "it" : "them"} will be removed for good.`, confirmLabel: "Delete", tone: "danger" }))) return;
     await run(async () => {
       const { deleted } = await send<{ deleted: number }>(CLAIMS, "POST", { do: "delete", ids: [...chosen] });
-      return `${deleted} ${plural(noun, deleted)} deleted.`;
+      return `${deleted} ${plural(noun, deleted)} ${bin ? "moved to Trash" : "deleted"}.`;
     });
   };
 
@@ -68,6 +70,7 @@ function RowSelection({ noun, ids, owners, children }: { noun: "policy" | "claim
           {owners.length > 0 && <Select ariaLabel="New owner" className="w-48" value={ownerId} onChange={setOwnerId} options={[{ value: "", label: "Choose owner…" }, ...owners.map((o) => ({ value: o.id, label: o.name }))]} />}
           {owners.length > 0 && <Button size="sm" variant="primary" disabled={!ownerId} loading={busy} onClick={save}>Change owner</Button>}
           {mayDelete && <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={remove}>Delete</Button>}
+          {noun === "policy" && <DeletePolicies ids={[...chosen]} onDone={() => setTicked(new Set())} />}
           <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
         </div>
       )}

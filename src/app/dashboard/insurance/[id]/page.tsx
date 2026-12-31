@@ -38,6 +38,7 @@ import { loadPolicyCare, PolicyEndorsements, PolicyRenewal } from "@/components/
 import { PolicyFiles } from "@/components/insurance/policy-care/PolicyFiles";
 import { careFieldsFor, filesOf, productOf } from "@/lib/insurance/policy-care/core";
 import { policyCareOn } from "@/lib/insurance/policy-care/service";
+import { DeletePolicies } from "@/components/insurance/policy-care/DeletePolicies";
 import { asksPolicyBasis, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis } from "@/lib/insurance/policy-basis";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -164,6 +165,7 @@ export default async function InsuranceDetailPage({
           >
             <Pencil className="size-3.5" /> Edit Policy
           </Link>
+          {canWrite && <DeletePolicies ids={[p.id]} back={registerHref(side)} />}
         </div>
         <RecordProvenance
           entityType="insurance_policy"

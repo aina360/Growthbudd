@@ -857,6 +857,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [COMMISSION_FLOW_FLAG]: license.featureFlags?.[COMMISSION_FLOW_FLAG] === true,
       [POLICY_CARE_FLAG]: license.featureFlags?.[POLICY_CARE_FLAG] === true,
       [INSURANCE_LEADS_FLAG]: license.featureFlags?.[INSURANCE_LEADS_FLAG] === true,
+      insuranceBin: license.featureFlags?.insuranceBin === true,
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,

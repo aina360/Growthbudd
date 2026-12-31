@@ -18,6 +18,7 @@ import { claimProcessEnabled } from "@/lib/insurance/claim-process/service";
 import { insuranceClientScopeSql, loadViewableClaim } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { binOn, putInBin } from "@/lib/insurance/bin";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insuranceClaims, insurancePolicies, investors, CLAIM_STATUSES, CLAIM_TYPES, CLAIM_MODES, INTIMATION_MODES, SUBMITTED_MODES } from "@/db/schema";
 import { policyStatusForClaim } from "@/lib/insurance/claim-status";
@@ -177,9 +178,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     requireCap(session.roles, "insurance.claims.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const bin = await binOn(session);
     const files = await withTenant(session.tenantId, async (tx) => {
       const before = await loadViewableClaim(tx, session, id);
       if (!before) return null;
+      if (bin) await putInBin(tx, session, "claim", id, before.proposerName || "Claim", [before.policyNumber, before.insurer].filter(Boolean).join(" · "));
       await tx.delete(insuranceClaims).where(and(eq(insuranceClaims.id, id), eq(insuranceClaims.tenantId, session.tenantId)));
       await recordAudit(tx, {
         tenantId: session.tenantId,
@@ -190,7 +193,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         before: { proposerName: before.proposerName, claimStatus: before.claimStatus },
         ...clientMeta,
       });
-      return uploadsOf(before.documents);
+      // In Trash the claim keeps its files, so that it comes back whole.
+      return bin ? [] : uploadsOf(before.documents);
     });
     if (!files) return NextResponse.json({ error: "not found" }, { status: 404 });
     // After the commit: a storage hiccup must not bring the claim back.

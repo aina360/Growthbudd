@@ -58,7 +58,7 @@ export function InsuranceReportFilters({ picks, period, periods, narrowed }: {
       </label>
       {picks.slice(1).map((p) => <PickField key={p.name} pick={p} go={go} />)}
       {narrowed && (
-        <Button variant="ghost" size="sm" icon={<X className="size-3.5" />} onClick={() => go({ period: null, from: null, to: null, rm: null, branch: null, line: null })}>
+        <Button variant="ghost" size="sm" icon={<X className="size-3.5" />} onClick={() => go({ period: null, from: null, to: null, rm: null, branch: null, line: null, compare: null })}>
           Clear filters
         </Button>
       )}

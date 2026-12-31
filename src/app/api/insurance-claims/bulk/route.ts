@@ -4,6 +4,7 @@ import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { requireRecordDelete } from "@/lib/auth/record-delete";
+import { binOn } from "@/lib/insurance/bin";
 import { openSettings } from "@/lib/insurance/claim-process/api";
 import { changeClaimOwner, deleteClaims } from "@/lib/insurance/claim-process/bulk";
 import { badBody } from "@/lib/insurance/policy-care/http";
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
     if (b.do === "owner") return NextResponse.json({ moved: await withTenant(session.tenantId, (tx) => changeClaimOwner(tx, session, chosen, b.ownerId), scope) });
     // Sent as a POST, so the delete permission is asked for here.
     requireRecordDelete(session);
-    const { deleted, files } = await withTenant(session.tenantId, (tx) => deleteClaims(tx, session, chosen), scope);
+    const bin = await binOn(session);
+    const { deleted, files } = await withTenant(session.tenantId, (tx) => deleteClaims(tx, session, chosen, bin), scope);
     for (const key of files) await deleteObject(key).catch(() => {});
     return NextResponse.json({ deleted });
   } catch (err) {

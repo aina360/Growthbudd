@@ -5,6 +5,7 @@ import type { Tx } from "@/db/client";
 import { insuranceClaims, users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import type { SessionUser } from "@/lib/auth/session";
+import { putInBin } from "../bin";
 import { setsOwner } from "../policy-care/service";
 import { loadViewableClaim } from "../register-access";
 import { ClaimError } from "./core";
@@ -30,19 +31,20 @@ export async function changeClaimOwner(tx: Tx, s: SessionUser, ids: string[], ow
   return moved;
 }
 
-/** Returns how many went, and the stored files to remove once this is committed. */
-export async function deleteClaims(tx: Tx, s: SessionUser, ids: string[]): Promise<{ deleted: number; files: string[] }> {
+/** Returns how many went, and the stored files to remove once this is committed. With `bin` they go to Trash and keep their files. */
+export async function deleteClaims(tx: Tx, s: SessionUser, ids: string[], bin = false): Promise<{ deleted: number; files: string[] }> {
   let deleted = 0;
   const files: string[] = [];
   for (const id of ids) {
     const c = await loadViewableClaim(tx, s, id);
     if (!c) continue;
+    if (bin) await putInBin(tx, s, "claim", id, c.proposerName || "Claim", [c.policyNumber, c.insurer].filter(Boolean).join(" · "));
     await tx.delete(insuranceClaims).where(and(eq(insuranceClaims.id, id), eq(insuranceClaims.tenantId, s.tenantId)));
     await recordAudit(tx, {
       tenantId: s.tenantId, actorUserId: s.userId, action: "insurance_claim.delete", entityType: "insurance_claim", entityId: id,
       before: { proposerName: c.proposerName, claimStatus: c.claimStatus, policyNumber: c.policyNumber, claimNo: (c.details as Record<string, unknown> | null)?.claimNo ?? null },
     });
-    files.push(...uploadsOf(c.documents).map((f) => claimFileKey(s.tenantId, id, f.fileId)));
+    if (!bin) files.push(...uploadsOf(c.documents).map((f) => claimFileKey(s.tenantId, id, f.fileId)));
     deleted++;
   }
   return { deleted, files };

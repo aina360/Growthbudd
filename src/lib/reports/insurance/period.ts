@@ -47,6 +47,32 @@ export function resolveInsPeriod(key: string | null, range: { from: string | nul
   }
 }
 
+/* ───────────── an earlier period to compare with ───────────── */
+
+export const COMPARE = { before: "Period before", year: "Same period last year" } as const;
+export type CompareKey = keyof typeof COMPARE;
+
+const lastOf = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+/** The same day some months earlier; a month's last day stays a last day. */
+function monthsBack(d: string, by: number): string {
+  const y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)) - 1, day = Number(d.slice(8, 10));
+  const end = lastOf(y, m - by);
+  return iso(y, m - by, day === lastOf(y, m) ? end : Math.min(day, end));
+}
+/** Whole months step back by months (1–31 Dec → 1–30 Nov); any other range by its own number of days. */
+export function earlierPeriod(p: Pick<InsPeriod, "from" | "to" | "unbounded">, how: CompareKey): { from: string; to: string; label: string } | null {
+  if (p.unbounded) return null;
+  const done = (from: string, to: string) => ({ from, to, label: formatRange(from, to) });
+  if (how === "year") return done(monthsBack(p.from, 12), monthsBack(p.to, 12));
+  if (p.from.endsWith("-01")) {
+    const months = (Number(p.to.slice(0, 4)) - Number(p.from.slice(0, 4))) * 12 + Number(p.to.slice(5, 7)) - Number(p.from.slice(5, 7)) + 1;
+    return done(monthsBack(p.from, months), monthsBack(p.to, months));
+  }
+  const DAY = 86_400_000, from = Date.parse(p.from), days = Math.round((Date.parse(p.to) - from) / DAY) + 1;
+  const back = (n: number) => new Date(from - n * DAY).toISOString().slice(0, 10);
+  return done(back(days), back(1));
+}
+
 /* ───────────── months ───────────── */
 
 /** "2026-12" from the address, else this month. */
