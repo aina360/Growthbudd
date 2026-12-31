@@ -11,10 +11,9 @@ import { recordAudit } from "@/lib/audit";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
-import { loadPdfBrand } from "@/lib/client-portal/pdf";
+import { insuranceSender, loadInsuranceBrand } from "../brand";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
-import { resolveEmailSender } from "@/lib/comms/sender";
 import { canWorkOpportunities, loadViewableOpportunity } from "@/lib/opportunities/access";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
 import { insuranceJourneyFor, journeyOf } from "@/lib/opportunities/stages";
@@ -254,14 +253,14 @@ export async function sendToInsurers(s: SessionUser, opportunityId: string, quot
     if (missing) throw fail(missing, 409);
     const targets = rfq.quotes.filter((q) => quoteIds.includes(q.id) && q.email);
     if (!targets.length) throw fail("Add the insurer's email first.");
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw fail(NO_MAILBOX, 409);
     const docs = fileIds.length
       ? await tx.select({ id: complianceDocuments.id, name: complianceDocuments.name, key: complianceDocuments.storageKey, size: complianceDocuments.sizeBytes }).from(complianceDocuments).where(and(
         eq(complianceDocuments.tenantId, s.tenantId), eq(complianceDocuments.relatedEntityType, "investor"), eq(complianceDocuments.relatedEntityId, opp.investorId),
         isNull(complianceDocuments.supersededById), inArray(complianceDocuments.id, fileIds)))
       : [];
-    const brand = await loadPdfBrand(tx, s.tenantId);
+    const brand = await loadInsuranceBrand(tx, s.tenantId);
     if (docs.length !== new Set(fileIds).size) throw fail("A chosen document is no longer on this client.", 404);
     return { rfq, targets, sender, docs, who: await people(tx, s, opp.investorId), head: await loadLetterhead(tx, s.tenantId), firm: firmName(brand) };
   }, scope(s));
@@ -356,11 +355,11 @@ export async function shareWithClient(s: SessionUser, opportunityId: string, ter
   return withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId), who = await people(tx, s, investorId);
     if (!who.client_email) throw fail("This client has no email. Download the PDF and send it yourself.", 409);
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw fail("No mailbox is connected. Download the PDF and send it yourself.", 409);
-    const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadPdfBrand(tx, s.tenantId)), sender: who.sender, originals: own.files.length });
+    const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadInsuranceBrand(tx, s.tenantId)), sender: who.sender, originals: own.files.length });
     const out = await composeAndSendEmail(tx, {
-      tenantId: s.tenantId, subject: mail.subject, body: mail.text, category: "transactional", recipient: who.client_email, recipientName: who.client,
+      tenantId: s.tenantId, subject: mail.subject, body: mail.text, about: "insurance", category: "transactional", recipient: who.client_email, recipientName: who.client,
       investorId, actorUserId: s.userId, attachments: [{ filename: name, content: pdf }, ...own.files],
     });
     if (out.status !== "sent" && out.status !== "queued") return { to: "", why: out.reason ?? out.status };

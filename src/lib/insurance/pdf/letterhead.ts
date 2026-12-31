@@ -14,12 +14,12 @@ export const LOGO_MAX_BYTES = 300 * 1024;
 
 type Firm = { displayName: string | null; legalName: string | null; phone: string | null; email: string | null; logoUrl: string | null; address?: { line1?: string; line2?: string; city?: string; state?: string; pincode?: string } | null };
 
-/** The firm's insurance details, each falling back to its own profile. */
-export function letterheadOf(firm: Firm, saved: LetterheadSettings): Letterhead {
+/** The firm's insurance details, each falling back to its own profile. Under another name nothing of the profile comes along (as in ../brand.ts). */
+export function letterheadOf(row: Firm, saved: LetterheadSettings): Letterhead {
+  const firm: Firm = saved.name && saved.name !== row.displayName ? { displayName: null, legalName: null, phone: null, email: null, logoUrl: null } : row;
   const a = firm.address, own = a ? [a.line1, a.line2, [a.city, a.state].filter(Boolean).join(", "), a.pincode].filter(Boolean).join(", ") : "";
   return {
     name: saved.name || firm.displayName || firm.legalName || "", address: saved.address || own, phone: saved.phone || firm.phone || "", email: saved.email || firm.email || "",
-    // Another name never goes under the firm's own logo.
-    logo: saved.logo || null, firmLogoUrl: saved.name && saved.name !== firm.displayName ? null : firm.logoUrl, team: saved.team ?? [], points: saved.points?.length ? saved.points : MOTOR_POINTS,
+    logo: saved.logo || null, firmLogoUrl: firm.logoUrl, team: saved.team ?? [], points: saved.points?.length ? saved.points : MOTOR_POINTS,
   };
 }

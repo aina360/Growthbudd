@@ -12,13 +12,12 @@ import { recordAudit } from "@/lib/audit";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
-import { loadPdfBrand } from "@/lib/client-portal/pdf";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
-import { resolveEmailSender } from "@/lib/comms/sender";
 import { billSheetDocument } from "../pdf/bill-sheet";
 import { loadLetterhead } from "../pdf/letterhead-server";
 import { deleteObject, getObjectBytes, putObject } from "@/lib/storage/s3";
+import { insuranceSender, loadInsuranceBrand } from "../brand";
 import { policyStatusForClaim } from "../claim-status";
 import { loadViewableClaim } from "../register-access";
 import {
@@ -249,7 +248,7 @@ async function mailParts(tx: Tx, s: SessionUser, id: string, kind: MailKind, que
   if (kind === "query" && !query) throw new ClaimError("That query is no longer there.", 404);
   const [inv] = o.claim.investorId
     ? await tx.select({ email: investors.email, phone: investors.phone }).from(investors).where(and(eq(investors.id, o.claim.investorId), eq(investors.tenantId, s.tenantId))).limit(1) : [];
-  const brand = await loadPdfBrand(tx, s.tenantId), formName = kind === "query" ? null : o.insurer?.formName ?? null;
+  const brand = await loadInsuranceBrand(tx, s.tenantId), formName = kind === "query" ? null : o.insurer?.formName ?? null;
   const draft = mailDraft(kind, {
     client: o.claim.proposerName, insurer: o.insurerName ?? "the insurer", policyNo: o.claim.policyNumber, admissionDate: o.facts.admissionDate, details: o.facts.details,
     formName, sender: s.name ?? "", firm: brand.displayName || brand.legalName || "", query,
@@ -269,7 +268,7 @@ export async function sendClaimMail(s: SessionUser, id: string, m: { kind: MailK
   if (/_{5,}/.test(`${m.subject}\n${m.body}`)) throw new ClaimError("Fill the blanks in the mail first.");
   const plan = await withTenant(s.tenantId, async (tx) => {
     const { o } = await mailParts(tx, s, id, m.kind, m.queryId);
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw new ClaimError("No mailbox is connected. Connect one in Settings, or tell them another way and mark the step done.", 409);
     const form = m.attachForm && m.kind !== "query" && o.insurer?.formName ? await formOfInsurer(tx, s.tenantId, o.insurer.id) : null;
     const [me] = await tx.select({ email: users.email }).from(users).where(and(eq(users.id, s.userId), eq(users.tenantId, s.tenantId))).limit(1);
@@ -292,7 +291,7 @@ export async function sendClaimMail(s: SessionUser, id: string, m: { kind: MailK
       } else {
         // To the client: with the consent and compliance checks every client mail gets.
         const r = await withTenant(s.tenantId, (tx) => composeAndSendEmail(tx, {
-          tenantId: s.tenantId, subject: m.subject, body: m.body, category: "transactional", recipient, recipientName: plan.client, investorId: plan.investorId, actorUserId: s.userId,
+          tenantId: s.tenantId, subject: m.subject, body: m.body, about: "insurance", category: "transactional", recipient, recipientName: plan.client, investorId: plan.investorId, actorUserId: s.userId,
           replyTo: plan.myEmail, attachments,
         }), scope(s));
         if (r.status !== "sent" && r.status !== "queued") throw new Error((r.reason ?? r.status).replace(/_/g, " "));
