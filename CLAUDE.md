@@ -1561,6 +1561,15 @@ follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list f
 ARN-249212 by migration 0454). New task and the task page say **Assign To** (not Assignee), as does the app's filter, and New task
 (web and app) asks What needs doing after the type of task and its request table.
 
+## Clone — a task or a meeting again (2026-12-31, every firm)
+
+The two lists' actions offer **Clone**. A **task** is copied at once and opened on its page: `POST /api/tasks/[id]/clone` builds
+the body (`lib/tasks/clone.ts`) and runs the create route, so a financial copy books its own draft Business Entry. It starts Open,
+with no sub-task done, no row Completed / Rejected, no repeat, comments, files or history. A **meeting** is not saved: Clone opens
+New meeting filled from it (`lib/review-meetings/clone.ts`, `?clone=<id>`), because the meeting page cannot change who it is with,
+its type or length, and a saved copy would book the RM and could message the client with the old date. A new task or meeting field
+that a copy should keep must be added to those two files.
+
 ## Tasks — entry date and closed date
 
 2026-10-30. `tasks.entry_date` (migration 0254) is the day the task was ENTERED:
