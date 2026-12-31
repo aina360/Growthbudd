@@ -20,6 +20,7 @@ import { ASSIGNABLE_ROLES } from "@/lib/auth/rbac";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { startingPermissions } from "@/lib/auth/insurance-desk";
 import { autoEnrol } from "@/lib/induction/engine";
+import { giveWaitingWorkAfterLogin } from "@/lib/imports/waiting-owners";
 
 const ASSIGNABLE = new Set<string>(ASSIGNABLE_ROLES);
 
@@ -121,6 +122,8 @@ export async function POST(req: NextRequest) {
     } catch {
       /* non-fatal — see above */
     }
+
+    await giveWaitingWorkAfterLogin(result.tenantId);
 
     const tokenJwt = await issueSessionToken({
       userId: result.userId,

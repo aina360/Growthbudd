@@ -25,6 +25,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { passwordProblem } from "@/lib/auth/password-gen";
 import { loginLabel, usernameAddress, usernameProblem } from "@/lib/auth/username-login";
 import { autoEnrol } from "@/lib/induction/engine";
+import { giveWaitingWorkAfterLogin } from "@/lib/imports/waiting-owners";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +121,8 @@ export async function POST(req: NextRequest) {
     } catch {
       /* an admin can enrol them by hand */
     }
+
+    await giveWaitingWorkAfterLogin(session.tenantId);
 
     return NextResponse.json({ id: userId, username: b.username.toLowerCase() }, { status: 201 });
   } catch (err) {
