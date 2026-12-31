@@ -2003,11 +2003,11 @@ a:hover > .dash-tile {
    colour sits under the headings' own tint, which is see-through. A table
    inside another table's row (the records under a group) is left alone. */
 @media screen {
-  .report-heads :is(.overflow-x-auto, .overflow-auto, .overflow-hidden, .table-scroll):has(> table):not(table *) {
+  .report-heads :is(.overflow-x-auto, .overflow-auto, .overflow-hidden, .table-scroll):has(> table):not(table *, [role="dialog"] *) {
     overflow: auto;
     max-height: calc(100dvh - 8rem);
   }
-  .report-heads :is(.overflow-x-auto, .overflow-auto, .overflow-hidden, .table-scroll):not(table *) > table > thead {
+  .report-heads :is(.overflow-x-auto, .overflow-auto, .overflow-hidden, .table-scroll):not(table *, [role="dialog"] *) > table > thead {
     position: sticky;
     top: 0;
     z-index: 5;

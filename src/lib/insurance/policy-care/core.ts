@@ -92,12 +92,23 @@ export const saysNo = (v: unknown): boolean => /^(no|false)$/i.test(text(v));
 type PolicyBits = { details: Record<string, unknown> | null | undefined; renewalOutcome?: string | null };
 export const renewsHere = (p: PolicyBits): boolean => !p.renewalOutcome && !saysNo(p.details?.withUs) && !saysNo(p.details?.renewable);
 
-/** What the form asks and the page shows on top of the schedule, all in `details`; `on` says for which policy types. */
-export type CareField = { key: string; label: string; money?: boolean; on?: (type: string) => boolean };
+/** What the form asks and the page shows on top of the schedule, all in `details`; `on` says for which policy types, `when` for which cover. */
+export type CareField = {
+  key: string; label: string; money?: boolean; count?: boolean; options?: readonly string[];
+  on?: (type: string) => boolean; when?: (details: Record<string, unknown>) => boolean;
+};
+const onGroupHealth = (t: string) => t === "group_health";
+const coversEmployee = (d: Record<string, unknown>) => d.coverFor === "Employee", coversOthers = (d: Record<string, unknown>) => d.coverFor === "Not an employee";
 const HEALTH = ["health", "critical_illness", "group_health"];
 const HAS_NOMINEE = ["personal_accident", "group_personal_accident", "travel"];
 export const CARE_FIELDS: readonly CareField[] = [
   { key: "planVariant", label: "Policy type" },
+  { key: "coverFor", label: "Cover for", options: ["Employee", "Not an employee"], on: onGroupHealth },
+  { key: "coversSpouse", label: "Also covers spouse", options: ["Yes", "No"], on: onGroupHealth, when: coversEmployee },
+  { key: "coversKids", label: "Also covers kids", options: ["Yes", "No"], on: onGroupHealth, when: coversEmployee },
+  { key: "spouseCount", label: "No. of spouses", count: true, on: onGroupHealth, when: coversOthers },
+  { key: "childrenCount", label: "No. of children", count: true, on: onGroupHealth, when: coversOthers },
+  { key: "parentsCount", label: "No. of parents", count: true, on: onGroupHealth, when: coversOthers },
   { key: "gstAmount", label: "GST (₹)", money: true },
   { key: "cumulativeBonus", label: "Cumulative bonus (₹)", money: true, on: (t) => HEALTH.includes(t) || segmentOfType(t) === "life" },
   { key: "roomRent", label: "Room rent", on: (t) => HEALTH.includes(t) },
@@ -105,7 +116,8 @@ export const CARE_FIELDS: readonly CareField[] = [
   { key: "addOnsText", label: "Add-ons (as written)" },
   { key: "paymentRef", label: "Payment reference" },
 ];
-export const careFieldsFor = (policyType: string) => CARE_FIELDS.filter((f) => !f.on || f.on(policyType));
+export const careFieldsFor = (policyType: string, details: Record<string, unknown> = {}) =>
+  CARE_FIELDS.filter((f) => (!f.on || f.on(policyType)) && (!f.when || f.when(details)));
 
 /* ───────────────────────────── endorsements ───────────────────────────── */
 

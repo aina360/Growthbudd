@@ -104,7 +104,7 @@ export default async function InsuranceDetailPage({
   const pd = (p.details ?? {}) as Record<string, unknown>;
   const detailLines = [
     ...(extra ? policyDetailLines(p.policyType, pd) : []),
-    ...(care ? careFieldsFor(p.policyType).filter((f) => pd[f.key] != null && pd[f.key] !== "").map((f) => ({ label: f.label, value: String(pd[f.key]) })) : []),
+    ...(care ? careFieldsFor(p.policyType, pd).filter((f) => pd[f.key] != null && pd[f.key] !== "").map((f) => ({ label: f.label, value: String(pd[f.key]) })) : []),
   ];
   const license = await loadTenantLicense(session.tenantId, session.roles);
   // "Individual / Floater Policy": an Individual policy lists each member's sum insured.

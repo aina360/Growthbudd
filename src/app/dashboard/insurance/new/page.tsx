@@ -1819,8 +1819,13 @@ function NewInsuranceForm() {
       {careFirm && (
         <Section title="More details">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {careFieldsFor(form.policyType).filter((f) => f.key !== "planVariant").map((f) => (
-              <Field key={f.key} label={f.label} type={f.money ? "number" : undefined} value={d(f.key)} setValue={(v) => setD(f.key, v)} />
+            {careFieldsFor(form.policyType, details).filter((f) => f.key !== "planVariant").map((f) => f.options ? (
+              <Select key={f.key} label={f.label} value={d(f.key)} setValue={(v) => setD(f.key, v)}>
+                <option value="">Select…</option>
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </Select>
+            ) : (
+              <Field key={f.key} label={f.label} type={f.money || f.count ? "number" : undefined} value={d(f.key)} setValue={(v) => setD(f.key, v)} />
             ))}
           </div>
         </Section>

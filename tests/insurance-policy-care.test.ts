@@ -59,6 +59,13 @@ describe("what renews here", () => {
     expect(keys("term")).not.toContain("roomRent");
     expect(keys("motor")).toEqual(["planVariant", "gstAmount", "addOnsText", "paymentRef"]);
   });
+  it("asks a group health policy whom it covers, then only what goes with the answer", () => {
+    const keys = (d?: Record<string, unknown>) => careFieldsFor("group_health", d).map((f) => f.key).filter((k) => /^cover|Count$/.test(k));
+    expect(keys()).toEqual(["coverFor"]);
+    expect(keys({ coverFor: "Employee", parentsCount: "2" })).toEqual(["coverFor", "coversSpouse", "coversKids"]);
+    expect(keys({ coverFor: "Not an employee" })).toEqual(["coverFor", "spouseCount", "childrenCount", "parentsCount"]);
+    expect(careFieldsFor("health").map((f) => f.key)).not.toContain("coverFor");
+  });
   it("needs a reason, and a policy that could renew", () => {
     expect(NotRenewedBody.safeParse({ outcome: "lost", reason: " " }).success).toBe(false);
     expect(NotRenewedBody.safeParse({ outcome: "elsewhere", reason: "Lower premium" }).success).toBe(true);
