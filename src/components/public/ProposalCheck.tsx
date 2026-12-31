@@ -37,7 +37,7 @@ export function ProposalCheck({ token, check: c }: { token: string; check: Extra
       {asking ? (
         <div className="mt-4">
           <label htmlFor="what" className="text-sm font-medium">What should be corrected?</label>
-          <textarea id="what" rows={4} className="input mt-1.5 w-full" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "check-error" : undefined} />
+          <textarea id="what" rows={4} className="input-base mt-1.5 w-full" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} aria-invalid={!!error} aria-describedby={error ? "check-error" : undefined} />
           <div className="mt-3 flex gap-2"><button type="button" className="btn-primary flex-1" disabled={busy} onClick={() => void answer(false)}>{busy ? "Sending…" : "Send"}</button><button type="button" className="btn-secondary" disabled={busy} onClick={() => { setAsking(false); setError(""); }}>Back</button></div>
         </div>
       ) : (

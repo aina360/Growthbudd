@@ -170,11 +170,11 @@ export function StepDialog({ kind, view, at, busy, onClose, onSend }: { kind: St
               return (
                 <Field key={a.k} label={a.label} required={a.req} hint={a.hint} error={error} className={cls}>
                   {(id, d) => a.type === "files" ? (
-                    <FileDrop><input id={id} aria-describedby={d} type="file" multiple={a.many} accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx" className="input w-full" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} /></FileDrop>
-                  ) : a.type === "note" ? <textarea id={id} aria-describedby={d} rows={3} className="input w-full" value={s(v[a.k]) ? String(v[a.k]) : String(v[a.k] ?? "")} onChange={(e) => set(a.k, e.target.value)} />
+                    <FileDrop><input id={id} aria-describedby={d} type="file" multiple={a.many} accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx" className="input-base w-full" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} /></FileDrop>
+                  ) : a.type === "note" ? <textarea id={id} aria-describedby={d} rows={3} className="input-base w-full" value={s(v[a.k]) ? String(v[a.k]) : String(v[a.k] ?? "")} onChange={(e) => set(a.k, e.target.value)} />
                     : a.type === "day" ? <DateField id={id} aria-describedby={d} value={String(v[a.k] ?? "")} onChange={(e) => set(a.k, e.target.value)} />
                     : a.type === "pick" ? <SelectField id={id} aria-describedby={d} className="w-full" value={String(v[a.k] ?? "")} onChange={(e) => set(a.k, e.target.value)}>{!s(v[a.k]) && <option value="">Pick one</option>}{a.options!.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</SelectField>
-                    : <><input id={id} aria-describedby={d} className="input w-full" inputMode={a.type === "money" ? "decimal" : a.type === "whole" ? "numeric" : undefined} value={String(v[a.k] ?? "")} onChange={(e) => set(a.k, e.target.value)} />{a.type === "money" && money(v[a.k]) ? <span className="text-xs tabular-nums text-muted-foreground">{formatMoneyFull(money(v[a.k]))}</span> : null}</>}
+                    : <><input id={id} aria-describedby={d} className="input-base w-full" inputMode={a.type === "money" ? "decimal" : a.type === "whole" ? "numeric" : undefined} value={String(v[a.k] ?? "")} onChange={(e) => set(a.k, e.target.value)} />{a.type === "money" && money(v[a.k]) ? <span className="text-xs tabular-nums text-muted-foreground">{formatMoneyFull(money(v[a.k]))}</span> : null}</>}
                 </Field>
               );
             })}

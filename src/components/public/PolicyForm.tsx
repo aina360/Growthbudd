@@ -181,10 +181,10 @@ function Control({ f, id, value, msg, onChange }: { f: FormField; id: string; va
       <div className="mt-1.5">
         {f.type === "yesno" ? (
           <div className="flex gap-2" role="radiogroup" id={at} aria-label={f.label}>{["Yes", "No"].map((o) => <button key={o} type="button" role="radio" aria-checked={v === o} className={cn("min-h-10 flex-1 rounded-lg border px-4 text-sm font-medium", v === o ? "border-primary bg-primary text-primary-foreground" : "bg-white hover:bg-secondary")} onClick={() => onChange(o)}>{o}</button>)}</div>
-        ) : f.type === "select" ? <select {...same} className="input w-full" value={v} onChange={(e) => onChange(e.target.value)}><option value="">Choose</option>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
-          : f.type === "textarea" ? <textarea {...same} rows={3} maxLength={4000} className="input w-full" value={v} onChange={(e) => onChange(e.target.value)} />
+        ) : f.type === "select" ? <select {...same} className="input-base w-full" value={v} onChange={(e) => onChange(e.target.value)}><option value="">Choose</option>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
+          : f.type === "textarea" ? <textarea {...same} rows={3} maxLength={4000} className="input-base w-full" value={v} onChange={(e) => onChange(e.target.value)} />
           : f.type === "date" ? <DateField id={at} aria-describedby={note} value={v} onChange={(e) => onChange(e.target.value)} />
-          : <input {...same} className="input w-full" value={v} maxLength={300} type={f.type === "email" ? "email" : f.type === "tel" ? "tel" : "text"} inputMode={f.type === "number" ? "decimal" : f.type === "tel" || f.pattern === "aadhaar" || f.pattern === "pincode" ? "numeric" : undefined}
+          : <input {...same} className="input-base w-full" value={v} maxLength={300} type={f.type === "email" ? "email" : f.type === "tel" ? "tel" : "text"} inputMode={f.type === "number" ? "decimal" : f.type === "tel" || f.pattern === "aadhaar" || f.pattern === "pincode" ? "numeric" : undefined}
               autoComplete={f.pattern ? "off" : undefined} autoCapitalize={f.pattern === "pan" || f.pattern === "gstin" ? "characters" : undefined} onChange={(e) => onChange(e.target.value)} />}
       </div>
       {f.help && <p id={`${at}-help`} className="mt-1 text-xs text-muted-foreground">{f.help}</p>}

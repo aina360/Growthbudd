@@ -594,7 +594,8 @@ export async function viewOf(tx: Tx, s: SessionUser, o: Open): Promise<IssuanceV
     } : null,
     paymentLink: /^https:/i.test(o.rfq?.paymentLink ?? "") ? o.rfq!.paymentLink! : "",
     formKey: suggestedForm(o),
-    documents, today,
+    // What came with the form goes to the insurer anyway.
+    documents: done ? documents.filter((d) => !done.files.some((x) => x.id === d.id)) : documents, today,
   };
 }
 export const loadIssuance = async (tx: Tx, s: SessionUser, id: string): Promise<IssuanceView> => viewOf(tx, s, await open(tx, s, id));
