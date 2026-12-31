@@ -196,7 +196,7 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     await rows(`INSERT INTO investors (id, tenant_id, rm_id, name, pan) VALUES ('${asha}', '${T}', '${U}', 'ASHA K MEHTA', 'ABCPE1234F'), (gen_random_uuid(), '${T}', '${U}', 'Asha Mehta', NULL)`);
   });
   afterAll(async () => {
-    for (const t of ["audit_log", "insurance_claims", "insurance_policies", "insurance_agencies", "investors"]) await rows(`DELETE FROM ${t} WHERE tenant_id = '${T}'`).catch(() => {});
+    for (const t of ["waiting_owners", "audit_log", "insurance_claims", "insurance_policies", "insurance_agencies", "investors"]) await rows(`DELETE FROM ${t} WHERE tenant_id = '${T}'`).catch(() => {});
   });
 
   it("previews without saving, and every rupee is either in or left out", async () => {
@@ -255,5 +255,28 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     expect((await run(false, later)).policies).toMatchObject({ created: 0, updated: 1, keptAsEdited: 1 });
     const saved = await rows(`SELECT details->>'wcaId' AS id, status, remarks FROM insurance_policies WHERE tenant_id = '${T}' AND details->>'wcaId' IN ('1','3') ORDER BY 1`);
     expect(saved).toEqual([{ id: "1", status: "active", remarks: "Mine" }, { id: "3", status: "cancelled", remarks: null }]);
+  });
+
+  it("gives a policy, a claim and a new client to their owner once they accept the invite", async () => {
+    const his = { ...data, clients: [data.clients[0], { id: 50, client_name: "Kavya Iyer", mobile: "9825055555", owner: "RAVI SHAH" }],
+      policies: [policy({ id: 50, client_id: 50, insured_name: "Kavya Iyer", policy_number: "P/50", assigned_to: "RAVI SHAH" }), policy({ id: 51, policy_number: "P/51", assigned_to: "RAVI SHAH" })],
+      claims: [{ id: 50, client_id: 50, policy_id: 50, status: "Pending", claim_amount: 10, owner: "RAVI SHAH" }] };
+    const r = await run(false, his);
+    expect(r.owners).toEqual([{ name: "RAVI SHAH", policies: 2, user: null }]);
+    const holders = async () => (await rows(`SELECT sold_by_user_id AS u FROM insurance_policies WHERE tenant_id = '${T}' AND policy_number IN ('P/50', 'P/51')
+      UNION ALL SELECT rm_id FROM insurance_claims WHERE tenant_id = '${T}' AND details->>'wcaId' = '50' UNION ALL SELECT rm_id FROM investors WHERE tenant_id = '${T}' AND name = 'Kavya Iyer'`)).map((x) => x.u);
+    expect(await holders()).toEqual([U, U, U, U]);
+
+    // They call themselves something shorter here: the invite's name says who they are.
+    const ravi = crypto.randomUUID();
+    await rows(`INSERT INTO users (id, tenant_id, email, name, status) VALUES ('${ravi}', '${T}', 'ravi@example.com', 'Ravi', 'active')`);
+    await rows(`INSERT INTO user_invites (tenant_id, email, name, roles_to_grant, invited_by_user_id, token_hash, expires_at, accepted_at, accepted_user_id) VALUES ('${T}', 'ravi@example.com', 'Ravi Shah', ARRAY['insurance_team'], '${U}', '${ravi}', now(), now(), '${ravi}')`);
+    const { giveWaitingWorkAfterLogin } = await import("@/lib/imports/waiting-owners");
+    await giveWaitingWorkAfterLogin(T);
+    expect(await holders()).toEqual([ravi, ravi, ravi, ravi]);
+    // The client who was here before stays with their RM, and the next run still reads these as never edited.
+    expect((await rows(`SELECT rm_id FROM investors WHERE id = '${asha}'`))[0].rm_id).toBe(U);
+    expect((await run(false, his)).policies).toMatchObject({ created: 0, keptAsEdited: 0, already: 2 });
+    expect(await holders()).toEqual([ravi, ravi, ravi, ravi]);
   });
 });
