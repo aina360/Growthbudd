@@ -172,6 +172,23 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     await off();
   }, 60_000);
 
+  it("tells the client about a policy typed in here, not one from an opportunity, a file or years ago", async () => {
+    await run((tx) => svc.setSwitch(tx, session, "ins_policy_issued", true)); await on("ins_policy_issued");
+    const typed = async (no: string, o: { ago?: number; details?: object; status?: string; client?: string; fresh?: boolean; file?: boolean } = {}) => {
+      const id = await policy(no, 360, o), saved = o.fresh ? "1 minute" : "2 hours";
+      await all(sql`UPDATE insurance_policies SET policy_start_date = ${addDays(today, -(o.ago ?? 2))}::date, created_at = now() - ${saved}::interval, updated_at = now() - ${saved}::interval WHERE id = ${id}::uuid`);
+      if (!o.file) await all(sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, entity_type, entity_id, at) VALUES (gen_random_uuid(), ${T}::uuid, 'user', 'insurance.create', 'insurance_policy', ${id}::uuid, now())`);
+    };
+    await typed("N-1");
+    await typed("N-OPP", { details: { opportunityId: "1" } }); await typed("N-WCA", { details: { wcaId: "1" } }); await typed("N-FILE", { file: true }); await typed("N-OLD", { ago: 60 });
+    await typed("N-NOW", { fresh: true }); await typed("N-PROP", { status: "proposed" }); await typed("N-ELSE", { details: { withUs: "No" } }); await typed("", {}); await typed("N-LATE", { client: LATE });
+    const r = await go();
+    expect(r.mails.map((m) => m.rendered.subject)).toEqual(["Your policy N-1 is issued"]);
+    expect(r.mails[0].rendered.text).toContain("Bajaj"); expect(r.mails[0].rendered.text).not.toMatch(/\{\{|undefined|null/);
+    expect((await go()).mails).toEqual([]);
+    await off();
+  }, 60_000);
+
   it("alerts the person looking after it, once at each mark", async () => {
     await all(sql`DELETE FROM insurance_policies WHERE tenant_id = ${T}::uuid`); await all(sql`DELETE FROM insurance_claims WHERE tenant_id = ${T}::uuid`);
     for (const k of ["bell_renewal_week", "bell_renewal_overdue", "bell_claim_open"]) await on(k);

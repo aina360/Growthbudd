@@ -12,6 +12,8 @@ export const MAILS_PATH = "/dashboard/settings/insurance-mails";
 
 export const RENEWAL_LEAD_DAYS = 30;
 export const CLAIM_MARKS = [30, 60, 90] as const;
+/** A policy typed in long after it began is a record being filled, not news to the client. */
+export const ISSUED_WITHIN_DAYS = 45;
 /** A record saved a moment ago may still be corrected: its mail waits this long. */
 export const SETTLE_MINUTES = 10;
 
@@ -25,6 +27,9 @@ export type MailItem = {
 export type MailGroup = { title: string; items: MailItem[] };
 
 export const MAIL_GROUPS: MailGroup[] = [
+  { title: "Policies", items: [
+    { key: "ins_policy_issued", label: "Policy issued", kind: "mail", when: "A new policy is entered with its number" },
+  ] },
   { title: "Renewals", items: [
     { key: "ins_renewal_due", label: "Renewal due", kind: "mail", when: `${RENEWAL_LEAD_DAYS} days before the policy expires` },
     { key: "bell_renewal_week", label: "Renewal in 7 days", kind: "bell", when: "7 days before the policy expires" },

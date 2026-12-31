@@ -18,7 +18,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { createNotification } from "@/lib/notifications/create";
 import { CLAIM_OPEN, CLAIM_SETTLED, inList, lineSql, ownerSql, policyTypeLabel, STATUS_IN_FORCE } from "../book";
 import { istToday, RENEWABLE_TYPES } from "../rfq/renewal-core";
-import { claimMark, mailHours, MAILS_FLAG, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, type MailSettings } from "./core";
+import { claimMark, ISSUED_WITHIN_DAYS, mailHours, MAILS_FLAG, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, type MailSettings } from "./core";
 import { loadSettings, loadSwitches } from "./service";
 
 const SYS = { roles: ["system"] };
@@ -65,6 +65,29 @@ async function renewalsDue(tx: Tx, tenantId: string, since: Date): Promise<Due[]
   }));
 }
 
+/**
+ * Entered by a person on the policy form, begun lately and placed through this
+ * firm. A policy that came out of an opportunity is left out: that client had
+ * the policy mail from there.
+ */
+async function policiesIssued(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const from = sql`COALESCE(p.risk_cover_start_date, p.policy_start_date)`;
+  const rows = (await tx.execute(sql`
+    SELECT p.id, p.investor_id, p.policy_number, p.insurer, p.policy_type, p.plan_name, ${from}::text AS starts, i.name AS client, i.email, ${lineSql("p")} AS line, ow.id AS owner_id
+      FROM ${POLICIES}
+     WHERE p.tenant_id = ${tenantId}::uuid AND p.status = 'active' AND NULLIF(btrim(p.policy_number), '') IS NOT NULL AND i.email LIKE '%_@_%'
+       AND p.created_at >= ${since.toISOString()}::timestamptz AND p.updated_at < now() - make_interval(mins => ${SETTLE_MINUTES}::int)
+       AND ${from} >= ${istToday()}::date - ${ISSUED_WITHIN_DAYS}::int
+       AND lower(btrim(COALESCE(p.details->>'withUs', ''))) NOT IN ('no', 'false') AND NOT (COALESCE(p.details, '{}'::jsonb) ?| ARRAY['wcaId', 'zohoId', 'opportunityId'])
+       AND EXISTS (SELECT 1 FROM audit_log a WHERE a.tenant_id = p.tenant_id AND a.entity_type = 'insurance_policy' AND a.entity_id = p.id AND a.action = 'insurance.create')
+       AND ${notLogged(tenantId, "ins_policy_issued", sql`p.id`, sql`''`)}
+     ORDER BY p.created_at, p.id LIMIT ${PER_RUN}::int`)).rows as Row[];
+  return rows.map((r) => ({
+    entityType: "policy", entityId: r.id, stamp: "", investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+    variables: { client_name: r.client, policy_number: said(r.policy_number), insurer: said(r.insurer, "the insurer"), product: policyTypeLabel(r.policy_type), plan: said(r.plan_name), starts_on: formatDate(r.starts) },
+  }));
+}
+
 async function claimRows(tx: Tx, tenantId: string, key: string, cond: SQL): Promise<Row[]> {
   return (await tx.execute(sql`
     SELECT c.id, c.investor_id, ${CLAIM_NO} AS claim_no, COALESCE(NULLIF(btrim(c.policy_number), ''), p.policy_number) AS policy_number, COALESCE(NULLIF(btrim(c.insurer), ''), p.insurer) AS insurer,
@@ -98,7 +121,7 @@ async function claimsSettled(tx: Tx, tenantId: string, since: Date): Promise<Due
 }
 
 const DUE: Record<string, (tx: Tx, tenantId: string, since: Date) => Promise<Due[]>> = {
-  ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled,
+  ins_policy_issued: policiesIssued, ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled,
 };
 
 /** Who each mail leaves from, looked up once a run. A person with no mailbox, in a firm with none, holds the mail back. */
