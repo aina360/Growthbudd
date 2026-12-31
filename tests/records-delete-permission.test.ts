@@ -69,6 +69,7 @@ describe("which requests need it", () => {
     "/api/proposals/abc",
     "/api/review-meetings/abc",
     "/api/risk-profiles/draft",
+    "/api/saved-filters/abc",
     "/api/service-requests/abc",
     "/api/settings/dashboard-thresholds",
     "/api/settings/email-sender",

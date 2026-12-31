@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pager } from "@/components/common/Pager";
 import { useToast } from "@/components/ui/Toast";
 import { DeleteMeetingButton } from "./DeleteMeetingButton";
+import { RowActions } from "@/components/common/RowActions";
 import { MEETING_STATUS_CHOICES, statusOptions } from "@/lib/review-meetings/status-choices";
 
 /** Upcoming and Past share one choice; the page reads it with the same list key and default. */
@@ -147,13 +148,14 @@ function actionsFor(rmOptions: { value: string; label: string }[]): BulkAction[]
 }
 
 const cancelColumn: BulkColumn<Row> = {
-  key: "cancel", header: "", thClass: "text-right py-2 w-20", tdClass: "py-2.5 pr-3 text-right",
+  key: "cancel", header: "", thClass: "text-right py-2 w-28", tdClass: "py-2.5 pr-3 text-right whitespace-nowrap",
   // Cancel a meeting that was called off; delete one keyed by mistake (a
   // completed meeting is a record and keeps only Cancel's slot).
   render: (m) => (
     <span className="inline-flex items-center justify-end gap-0.5">
       <CancelMeetingButton id={m.id} disabled={!CANCELLABLE.has(m.status)} />
       {m.status !== "completed" && <DeleteMeetingButton id={m.id} />}
+      <RowActions itemLabel="meeting" items={[{ label: "Clone", href: `/dashboard/review-meetings/new?clone=${m.id}` }]} />
     </span>
   ),
 };

@@ -71,7 +71,7 @@ const Body = z.object({
   /** A person at an outside company (Company Master, lib/company-master). */
   companyContactId: z.string().uuid().optional(),
   department: z.enum(DEPARTMENTS).optional(),
-  remarks: z.string().max(1000).optional(),
+  remarks: z.string().max(20000).optional(),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
   /** Initial status — lets the Kanban quick-add drop a card straight into a
    *  column. Defaults to 'open' for the normal create flow. */

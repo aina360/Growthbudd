@@ -213,6 +213,18 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
 - `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
   links. Do not bring it back.
 
+## Saved filters on lists (2026-12-31, every firm)
+
+Each person's named filter combinations, per list, kept on the server (`saved_filters`, migration 0464; `lib/saved-filters/`,
+`/api/saved-filters`). A list is known by its address and a filter is its query string without page numbers.
+
+- **Where it shows**: `SavedFiltersSection` sits at the top of the `CompactFilterBar` Filters panel and of the Advanced filter
+  panel, so a list with either has it with nothing to add. A list filtered only by chips drops in `<CustomViews viewsKey>`.
+  Ready-made views go through `<CustomViews presets>`. Views a browser had kept are moved to the server once.
+- **The count comes from the Export module** (`COUNT_SOURCES`, `counts.ts`), so an export must read the page's filters. When a
+  page gains a filter, add it to its export; if the export cannot read it (a dashboard drill-down), list it in that source's
+  `skip`, and use `countable` where someone's export holds less than their list. No number is better than a wrong one.
+
 ## Reports — Zoho-style (2026-11-19)
 
 The firm asked for Zoho CRM's Reports; what that became:
@@ -1570,6 +1582,15 @@ follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list f
 **"Assign To" and the title's place** (We Care, 2026-12-31): firm switch `taskAssignToLayout` (`lib/tasks/form-layout.ts`; on for
 ARN-249212 by migration 0454). New task and the task page say **Assign To** (not Assignee), as does the app's filter, and New task
 (web and app) asks What needs doing after the type of task and its request table.
+
+## Clone — a task or a meeting again (2026-12-31, every firm)
+
+The two lists' actions offer **Clone**. A **task** is copied at once and opened on its page: `POST /api/tasks/[id]/clone` builds
+the body (`lib/tasks/clone.ts`) and runs the create route, so a financial copy books its own draft Business Entry. It starts Open,
+with no sub-task done, no row Completed / Rejected, no repeat, comments, files or history. A **meeting** is not saved: Clone opens
+New meeting filled from it (`lib/review-meetings/clone.ts`, `?clone=<id>`), because the meeting page cannot change who it is with,
+its type or length, and a saved copy would book the RM and could message the client with the old date. A new task or meeting field
+that a copy should keep must be added to those two files.
 
 ## Tasks — entry date and closed date
 

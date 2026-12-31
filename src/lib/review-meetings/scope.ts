@@ -93,7 +93,7 @@ export async function loadMeetingSubjects(
   }
   if (opts.only?.investorId) {
     const r = await tx.execute(sql`SELECT id, name, pan, segment_tag, last_review_at, next_review_at FROM investors WHERE id = ${opts.only.investorId}::uuid AND tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND ${invScope} LIMIT 1`);
-    return { investors: r.rows as any[], leads: [] as any[] };
+    return { investors: maskPans(r.rows as Row[]) as any[], leads: [] as any[] };
   }
 
   if (opts.search) {

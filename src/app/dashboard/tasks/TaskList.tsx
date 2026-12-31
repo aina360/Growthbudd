@@ -132,6 +132,25 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
   // small for the description, checklist, comments and time log.
   const openTask = (id: string) => router.push(`/dashboard/tasks/${id}`);
 
+  // Clone: the same task again (lib/tasks/clone), opened on its page to be changed.
+  const cloning = useRef(false);
+  async function cloneTask(id: string) {
+    if (cloning.current) return;
+    cloning.current = true;
+    try {
+      const res = await fetch(`/api/tasks/${id}/clone`, { method: "POST" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? "Couldn't clone the task");
+      const booked = j.businessEntryIds?.length || j.businessEntryId;
+      toast.success(booked ? "Task cloned, with its own draft Business Entry" : "Task cloned");
+      openTask(j.id);
+    } catch (err: any) {
+      toast.error(err?.message ?? "Couldn't clone the task", "Clone failed");
+    } finally {
+      cloning.current = false;
+    }
+  }
+
   // Old ?task=<id> deep-links (notifications, emails) go to that page.
   useEffect(() => {
     if (initialOpenTaskId) router.replace(`/dashboard/tasks/${initialOpenTaskId}`);
@@ -767,7 +786,14 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
                     <Pencil className="size-4" />
                   </button>
                   {/* Delete lives behind the ⋯ menu — not one accidental click away. */}
-                  <RowActions deleteUrl={`/api/tasks/${t.id}`} itemLabel="task" itemName={t.title} verb="Delete" />
+                  <RowActions
+                    deleteUrl={`/api/tasks/${t.id}`}
+                    itemLabel="task"
+                    itemName={t.title}
+                    verb="Delete"
+                    // A row shown only for the viewer's own sub-task is not theirs to clone.
+                    items={mySteps.length && !canManageAll ? undefined : [{ label: "Clone", onSelect: () => cloneTask(t.id) }]}
+                  />
                 </div>
               </li>
             );
