@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { loadEditableLead, requireLeadEdit } from "@/lib/leads/access";
 import { createShareToken } from "@/lib/share-tokens";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { eq } from "drizzle-orm";
@@ -39,12 +39,14 @@ const KIND_TO_LEAD_STAGE: Record<string, string> = {
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    requireCap(session.roles, "lead.edit.assigned", session.permissions);
+    requireLeadEdit(session);
 
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
+    const { subjectType, subjectId } = parsed.data;
+    if (subjectType === "lead") await withTenant(session.tenantId, (tx) => loadEditableLead(tx, session, subjectId));
     const res = await createShareToken({
       tenantId: session.tenantId,
       kind: parsed.data.kind,

@@ -27,6 +27,7 @@ import {
 } from "@/lib/leads/normalize";
 import { leads, eventsOutbox, tasks } from "@/db/schema";
 import { scoreFields } from "@/lib/leads/score";
+import { leadAmountInput } from "@/lib/leads/amount";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
 import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
@@ -276,7 +277,7 @@ export async function POST(req: NextRequest) {
       // Canonical pipeline value wins; keep intended_amount populated (from it)
       // so legacy scoring + old readers keep working.
       const intendedAmount =
-        body.intendedAmount ??
+        leadAmountInput(body.intendedAmount) ??
         (body.expectedBusinessAmount != null ? String(body.expectedBusinessAmount) : null);
       const followUpAt =
         body.followUpDate && body.followUpDate !== "" ? new Date(body.followUpDate) : null;

@@ -70,7 +70,7 @@ import { isMinorClient } from "@/lib/investors/type-rules";
 import { createNotification } from "@/lib/notifications/create";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
-  isCrossSellProduct, productLabel, productPipeline, proposalTypesFor, type OpportunityPipeline, type OpportunitySource,
+  isCrossSellProduct, productLabel, productPipeline, proposalAnswers, proposalTypesFor, type OpportunityPipeline, type OpportunitySource,
 } from "./products";
 import {
   AFTER_ACCEPTED, INSURANCE_JOURNEYS_FLAG, insuranceJourneyFor, isClosedStage, journeyOf, nextFor, pathOf, previousFor, stageName,
@@ -142,8 +142,8 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
 
   const since = sql`${opp.createdAt.toISOString()}::timestamptz - interval '7 days'`;
   const types = proposalTypesFor(opp.product);
-  const proposal = (await tx.execute(sql`
-    SELECT id, status, type FROM proposals
+  const proposals = (await tx.execute(sql`
+    SELECT id, status, type, products, (opportunity_id IS NOT NULL) AS linked FROM proposals
      WHERE tenant_id = ${opp.tenantId}::uuid
        AND (opportunity_id = ${opp.id}::uuid
             OR (opportunity_id IS NULL AND investor_id = ${opp.investorId}::uuid
@@ -153,8 +153,10 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
      ORDER BY (opportunity_id = ${opp.id}::uuid) DESC NULLS LAST,
               CASE WHEN status IN ('accepted', 'partially_approved', 'executed') THEN 0 ELSE 1 END,
               created_at DESC
-     LIMIT 1
-  `)).rows[0] as { id: string; status: string; type: string } | undefined;
+     LIMIT 25
+  `)).rows as Array<{ id: string; status: string; type: string; products: unknown; linked: boolean }>;
+  const found = proposals.find((p) => p.linked || proposalAnswers(opp.product, p));
+  const proposal = found && { id: found.id, status: found.status, type: found.type };
 
   let policy: Facts["policy"] = null;
   if (opp.pipeline === "insurance") {
@@ -829,8 +831,8 @@ export async function onProposalEvent(
   tx: Tx, tenantId: string, proposalId: string, event: "sent" | "accepted" | "declined", actorUserId?: string,
 ) {
   const p = (await tx.execute(sql`
-    SELECT id, investor_id, type, opportunity_id FROM proposals WHERE id = ${proposalId}::uuid AND tenant_id = ${tenantId}::uuid
-  `)).rows[0] as { id: string; investor_id: string | null; type: string; opportunity_id: string | null } | undefined;
+    SELECT id, investor_id, type, products, opportunity_id FROM proposals WHERE id = ${proposalId}::uuid AND tenant_id = ${tenantId}::uuid
+  `)).rows[0] as { id: string; investor_id: string | null; type: string; products: unknown; opportunity_id: string | null } | undefined;
   if (!p) return null;
 
   let opp: ClientOpportunity | null = p.opportunity_id ? await loadOpp(tx, tenantId, p.opportunity_id) : null;
@@ -839,7 +841,7 @@ export async function onProposalEvent(
       eq(clientOpportunities.tenantId, tenantId), eq(clientOpportunities.investorId, p.investor_id),
       eq(clientOpportunities.status, "open"),
     )).orderBy(desc(clientOpportunities.createdAt));
-    opp = open.find((o) => proposalTypesFor(o.product).includes(p.type)) ?? null;
+    opp = open.find((o) => proposalAnswers(o.product, p)) ?? null;
   }
   if (!opp || opp.status !== "open") return null;
   const actor: Actor = { tenantId, userId: actorUserId ?? opp.ownerId ?? opp.createdBy ?? "" };

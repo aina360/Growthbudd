@@ -28,6 +28,7 @@ import { transitionTo } from "@/lib/blueprints/engine";
 import { leads, tasks } from "@/db/schema";
 import { v4 as uuid } from "uuid";
 import { loadEditableLead } from "@/lib/leads/access";
+import { leadAmountInput } from "@/lib/leads/amount";
 import { CLOSED_STAGES } from "@/lib/insurance/leads/core";
 import { assertInsuranceStage } from "@/lib/insurance/leads/service";
 import {
@@ -431,7 +432,7 @@ function sanitizeLeadFields(fields?: Record<string, any>) {
   if (typeof fields.city === "string") out.city = fields.city.trim() || null;
   if (typeof fields.pincode === "string") out.pincode = fields.pincode.trim() || null;
   if (typeof fields.intendedAmount === "string" || typeof fields.intendedAmount === "number") {
-    out.intendedAmount = String(fields.intendedAmount).trim() || null;
+    out.intendedAmount = leadAmountInput(fields.intendedAmount);
   }
   if (typeof fields.source === "string") out.source = normalizeLeadSource(fields.source);
   if (typeof fields.nextFollowUpAt === "string") out.nextFollowUpAt = new Date(fields.nextFollowUpAt);

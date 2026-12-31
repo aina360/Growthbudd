@@ -1,8 +1,9 @@
 /**
  * Against the database: what testing the app with every login turned up.
  * A branch head logs a call on an RM's client, a phone number is found however
- * it is typed, SIP Health counts SIPs (a daily one by the month), and a lost
- * lead that moves on is no longer lost.
+ * it is typed, SIP Health counts SIPs (a daily one by the month), a lost lead
+ * that moves on is no longer lost, a lead's amount is a number, and what is in
+ * Trash does not open.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -108,6 +109,53 @@ describe.skipIf(!TEST_DB)("the app, login by login", () => {
     const { investorId } = await res.json();
     const [row] = (await q(sql`SELECT related_investor_id, related_lead_id, subject_type FROM tasks WHERE id = ${task}::uuid`)).rows;
     expect(row).toEqual({ related_investor_id: investorId, related_lead_id: asked, subject_type: "lead" });
+  });
+
+  it("keeps a lead's amount a number, and the pipeline follows it", async () => {
+    as(rm, "rm", here);
+    const asked = id();
+    await q(sql`INSERT INTO leads (id, tenant_id, branch_id, name, phone, stage, source, owner_id, intended_amount, expected_business_amount) VALUES (${asked}::uuid, ${tenant}::uuid, ${here}::uuid, 'Amit Dave', '9825033330', 'new', 'other', ${rm}::uuid, '1.2.3', 100000)`);
+    const { PATCH } = await import("@/app/api/leads/[id]/route");
+    const save = (body: object) => PATCH(new NextRequest("http://localhost/x", { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id: asked }) });
+    // Old text on file never blocks another edit, and no total fails over it.
+    expect((await save({ city: "Surat", intendedAmount: "1.2.3" })).status).toBe(200);
+    const { leadAmountSql } = await import("@/lib/leads/amount");
+    const total = async () => Number((await q(sql`SELECT SUM(${leadAmountSql()}) AS n FROM leads WHERE id = ${asked}::uuid`)).rows[0].n);
+    expect(await total()).toBe(0);
+    for (const bad of ["abc", "-500", "1.2.4"]) expect([bad, (await save({ intendedAmount: bad })).status]).toEqual([bad, 400]);
+    expect((await save({ intendedAmount: "2,50,000" })).status).toBe(200);
+    const [row] = (await q(sql`SELECT intended_amount, expected_business_amount::int AS expected FROM leads WHERE id = ${asked}::uuid`)).rows;
+    expect(row).toEqual({ intended_amount: "250000", expected: 250000 });
+    expect(await total()).toBe(250000);
+  });
+
+  it("does not open a deleted lead or task until it is restored", async () => {
+    as(rm, "rm", here);
+    const gone = id(), task = id();
+    await q(sql`INSERT INTO leads (id, tenant_id, branch_id, name, phone, stage, source, owner_id, lost_reason, lost_at) VALUES (${gone}::uuid, ${tenant}::uuid, ${here}::uuid, 'Deleted Lead', '9825044440', 'not_qualified', 'other', ${rm}::uuid, '__deleted__', now())`);
+    await q(sql`INSERT INTO tasks (id, tenant_id, title, type, status, assignee_id, subject_type, subject_id, deleted_at) VALUES (${task}::uuid, ${tenant}::uuid, 'Gone', 'other', 'open', ${rm}::uuid, 'investor', ${client}::uuid, now())`);
+    const lead = await import("@/app/api/leads/[id]/route"), tasks = await import("@/app/api/tasks/[id]/route");
+    const at = (i: string) => ({ params: Promise.resolve({ id: i }) });
+    const get = () => new NextRequest("http://localhost/x"), patch = (b: object) => new NextRequest("http://localhost/x", { method: "PATCH", body: JSON.stringify(b) });
+    expect((await lead.GET(get(), at(gone))).status).toBe(404);
+    expect((await lead.PATCH(patch({ city: "Surat" }), at(gone))).status).toBe(404);
+    expect((await tasks.GET(get(), at(task))).status).toBe(404);
+    expect((await tasks.PATCH(patch({ status: "completed" }), at(task))).status).toBe(404);
+    const { withTenant } = await import("@/db/client");
+    const { restoreLead } = await import("@/lib/leads/restore");
+    await withTenant(tenant, (tx) => restoreLead(tx, state.session, gone));
+    expect((await lead.GET(get(), at(gone))).status).toBe(200);
+  });
+
+  it("lets a branch head send a lead's risk profile link, for their own branch only", async () => {
+    const asked = id();
+    await q(sql`INSERT INTO leads (id, tenant_id, branch_id, name, phone, stage, source, owner_id) VALUES (${asked}::uuid, ${tenant}::uuid, ${here}::uuid, 'Meera Joshi', '9825055550', 'new', 'other', ${rm}::uuid)`);
+    const { POST } = await import("@/app/api/share-tokens/route");
+    const link = async () => (await POST(new NextRequest("http://localhost/x", { method: "POST", body: JSON.stringify({ kind: "risk_profile", subjectType: "lead", subjectId: asked }) }))).status;
+    as(head, "branch_head", here);
+    expect(await link()).toBeLessThan(300);
+    as(other, "rm", away);
+    expect(await link()).toBe(403);
   });
 
   it("clears the lost reason when a lost lead moves on", async () => {

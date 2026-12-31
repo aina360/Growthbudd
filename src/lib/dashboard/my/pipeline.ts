@@ -13,6 +13,7 @@
 
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
+import { leadAmountSql } from "@/lib/leads/amount";
 
 /** A raw SQL result row. Postgres hands numerics back as strings, so every
  *  field goes through num() / numOrNull() before it is used. */
@@ -169,15 +170,15 @@ const CLOSED_STAGES = [...LEAD_CLOSED_STAGES];
  * `intended_amount` is the older free-text field and is still the only value
  * on imported books.
  *
- * The strip-then-cast is load-bearing, not defensive dressing: a plain
+ * leadAmountSql is load-bearing, not defensive dressing: a plain
  * `intended_amount::numeric` throws on the first row where somebody typed
- * "5 lakh" or "₹3,00,000" into a web form, and one such row takes the entire
+ * "5 lakh" or "1.2.3" into a web form, and one such row takes the entire
  * funnel down with a 500. Non-numeric junk becomes NULL and drops out of the
  * SUM, which is the right answer for a value nobody actually recorded.
  */
 export const LEAD_VALUE = sql`COALESCE(
   expected_business_amount,
-  NULLIF(regexp_replace(COALESCE(intended_amount, ''), '[^0-9.]', '', 'g'), '')::numeric
+  ${leadAmountSql()}
 )`;
 
 export type FunnelStep = {

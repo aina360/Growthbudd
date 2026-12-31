@@ -9,7 +9,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 
 import { NextRequest, NextResponse } from "next/server";
 import { openInfoRequest } from "@/lib/tasks/info-request";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
@@ -154,10 +154,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const row = await withTenant(session.tenantId, async (tx) => {
       // Own, or its client / lead in the viewer's scope (lib/tasks/scope.ts).
       if (!(await taskInScope(tx, session, id))) return null;
+      // One in Trash opens only once it is restored.
       return (await tx
         .select()
         .from(tasks)
-        .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
+        .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId), isNull(tasks.deletedAt)))
         .limit(1))[0] ?? null;
     });
     if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -261,7 +262,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         .from(tasks)
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1))[0];
-      if (!before) return null;
+      if (!before || before.deletedAt) return null;
       // Assigned-only editors may only touch their own tasks, tasks shared with
       // them, or a task where a sub-task is delegated to them.
       if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId) && !isSubtaskAssignee(before, session.userId)) {
