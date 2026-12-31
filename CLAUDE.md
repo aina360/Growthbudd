@@ -3471,7 +3471,7 @@ and `tests/rta-sip-register-import.test.ts`:
   (`reopensOnRegister`) — never by an OLD register run again after a newer one. One a person stopped stays stopped.
 - **Daily SIPs** are `frequency = 'daily'`: 21 debits a month (`SIP_PER_MONTH`). They were stored as monthly.
 - **`completeExpiredSips` counts its 120 quiet days back from the last day the registrar's ledger REACHES**, not from today: a firm
-  whose transaction file is refused has no instalments for anybody. Migration 0448 reopened what the old count closed.
+  whose transaction file is refused has no instalments for anybody. Migration 0460 reopened what the old count closed.
 - **A daily mailback register is only that day's changes** (1–2 rows, or empty). It imports correctly and cannot bring the book to
   the registrar's figure; a full one (ALL registrations) must be requested once. The import says so (`partialRegisterNote`) and
   the SIP Book page compares with the newest WHOLE register.
