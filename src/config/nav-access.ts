@@ -257,9 +257,13 @@ export function coarseModulesFromFeatures(features: string[]): string[] {
  * from every firm and team member whose sidebar list was saved before it
  * existed (2026-10-03): an explicit list only ever shows what it names. The
  * sidebar item carries the same key as its `accessKey` (dashboard layout).
+ *
+ * Insurance Reports is part of Insurance: under Reports, an insurance desk
+ * limited to its own modules saw it in the menu and was refused the page.
  */
 export const NAV_PATH_ALIASES: Record<string, string> = {
   "/dashboard/opportunities": "/dashboard/investors",
+  "/dashboard/reports/insurance": "/dashboard/insurance",
 };
 
 /**
