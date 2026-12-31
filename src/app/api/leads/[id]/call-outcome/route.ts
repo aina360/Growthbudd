@@ -1,3 +1,4 @@
+import { dropTeamsLink, prepareTeamsLink } from "@/lib/integrations/teams/links";
 import { autoTasksOn } from "@/lib/tasks/auto";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
@@ -46,6 +47,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!parsed.success) return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     const body = parsed.data;
     const now = new Date();
+
+    // An online appointment with no link gets a Teams one (firm flag), before anything is written.
+    const teams = body.outcome === "appointment_booked" && body.meeting
+      ? await prepareTeamsLink(session.tenantId, session.userId, {
+          meetingMode: body.meeting.mode, status: "scheduled", locationOrLink: body.meeting.location,
+          meetingDate: `${body.meeting.date}T${body.meeting.time}:00+05:30`, durationMinutes: 30, meetingType: "discovery_call", leadId: id,
+        })
+      : {};
+    if (teams.link && body.meeting) body.meeting.location = teams.link.url;
 
     const out = await withTenant(session.tenantId, async (tx) => {
       const lead = await loadEditableLead(tx, session, id);
@@ -137,6 +147,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           durationMinutes: "30",
           meetingMode: body.meeting.mode as any,
           locationOrLink: body.meeting.location ?? null,
+          teamsMeetingId: teams.link?.id ?? null,
           discussionPoints: body.meeting.agenda ?? null,
           status: "scheduled" as any,
           rmId,
@@ -236,9 +247,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       } as any);
 
       return { outcome: body.outcome, transition };
+    }).catch(async (err) => {
+      if (teams.link) await dropTeamsLink(session.tenantId, teams.link.id);
+      throw err;
     });
 
-    return NextResponse.json(out, { status: 201 });
+    return NextResponse.json({ ...out, teamsError: teams.error }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
   }

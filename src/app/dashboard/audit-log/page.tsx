@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { desc, and, eq, gte, sql } from "drizzle-orm";
 import { Download } from "lucide-react";
 import { withTenant } from "@/db/client";
+import { stripSecrets } from "@/lib/strip-secrets";
 import { auditLog, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { formatRelative } from "@/lib/utils";
@@ -97,9 +98,9 @@ export default async function AuditLogPage({
       piiFields,
       ip: r.log.ipAddress ?? null,
       userAgent: r.log.userAgent ?? null,
-      before: (r.log.before as Record<string, unknown> | null) ?? null,
-      after: (r.log.after as Record<string, unknown> | null) ?? null,
-      meta: (r.log.meta as Record<string, unknown> | null) ?? null,
+      before: stripSecrets(r.log.before as Record<string, unknown> | null) ?? null,
+      after: stripSecrets(r.log.after as Record<string, unknown> | null) ?? null,
+      meta: stripSecrets(r.log.meta as Record<string, unknown> | null) ?? null,
     };
   });
 

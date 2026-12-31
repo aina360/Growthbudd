@@ -30,6 +30,7 @@ import { startRtaImportWorker, enqueueRerunsForAllFirms, enqueueRescansForAllFir
 import { startDailyBriefingWorker } from "./daily-briefing";
 import { startDailyTaskReportWorker } from "./daily-task-report";
 import { startWeeklyDigestWorker } from "./weekly-digest";
+import { startDailyBusinessMessageWorker } from "./daily-business-message";
 import { runDailyOpsScan } from "./daily-ops-scanner";
 import { runKycRefresh } from "@/lib/kyc/refresh";
 import { runNseSchemeSync, runNseStatusSync } from "@/lib/nse/service";
@@ -205,6 +206,8 @@ if (groups.includes("briefing")) {
   stops.push(startDailyBriefingWorker());
   // Yesterday's task report by email, for the firms with the switch on.
   stops.push(startDailyTaskReportWorker());
+  // The day's MF business to Microsoft Teams, for the firms that set it up.
+  stops.push(startDailyBusinessMessageWorker());
   // Monday "your firm this week" digest for owners/branch heads (9 AM IST).
   stops.push(startWeeklyDigestWorker());
 }
