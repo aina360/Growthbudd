@@ -97,7 +97,7 @@ async function renewalRows(tx: Tx, ctx: WidgetCtx, limit: number) {
   return (await tx.execute(sql`
     SELECT p.id, p.policy_type, p.next_premium_due_date AS due, p.annual_premium, i.name AS client
       FROM ${POLICY_FROM}
-     WHERE ${policyWhere(insScope(ctx))} AND p.status IN (${inList(STATUS_IN_FORCE)})
+     WHERE ${policyWhere(insScope(ctx))} AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.renews_here
        AND COALESCE(p.premium_frequency, 'annual') <> 'single'
        AND p.next_premium_due_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date + 90
      ORDER BY p.next_premium_due_date ASC

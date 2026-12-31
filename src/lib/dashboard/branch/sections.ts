@@ -427,7 +427,7 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
         WHERE ${sql.raw(POLICY_BOOKED_ON)} < ${w.from}::date
           AND last_premium_date BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS renew_p,
       COUNT(*) FILTER (WHERE status IN (${IN_FORCE}))::int                                       AS policies,
-      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 30))::int        AS due30,
       COUNT(*)::int                                                                        AS any_ever
       FROM insurance_policies
@@ -661,7 +661,7 @@ export async function loadAttention(
           LEFT JOIN investors i ON i.id = p.investor_id
           LEFT JOIN users u ON u.id = COALESCE(p.sold_by_user_id, i.rm_id)
          WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-           AND p.next_premium_due_date IS NOT NULL
+           AND p.renews_here AND p.next_premium_due_date IS NOT NULL
            AND p.next_premium_due_date <= (${w.today}::date + 30)`),
       () => q(sql`
         SELECT c.rm_id::text AS oid, u.name AS oname, c.claimed_amount AS v,

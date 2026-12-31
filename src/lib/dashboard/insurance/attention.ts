@@ -37,7 +37,7 @@ export async function loadRenewalAttention(tx: Tx, w: InsWindow): Promise<Renewa
                   ) AS last_contact
              FROM pol
             WHERE ${polWhere(w, { nature: false, status: false }, "pol")} AND pol.status IN (${inList(STATUS_IN_FORCE)})
-              AND pol.freq <> 'single' AND pol.due IS NOT NULL AND pol.due <= ${w.today}::date + 30
+              AND pol.renews AND pol.freq <> 'single' AND pol.due IS NOT NULL AND pol.due <= ${w.today}::date + 30
          )
     SELECT COUNT(*) FILTER (WHERE due BETWEEN ${w.today}::date AND ${w.today}::date + 7)::int AS d7_n,
            COALESCE(SUM(inst) FILTER (WHERE due BETWEEN ${w.today}::date AND ${w.today}::date + 7), 0) AS d7_p,

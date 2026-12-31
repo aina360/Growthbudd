@@ -254,7 +254,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       FROM insurance_policies
      WHERE investor_id IN ${MINE}
        AND status IN (${IN_FORCE})
-       AND next_premium_due_date IS NOT NULL
+       AND renews_here AND next_premium_due_date IS NOT NULL
        AND next_premium_due_date >= ${w.today}::date
   `)).rows[0] as Row | undefined;
   const renewalNames = (await tx.execute(sql`
@@ -262,7 +262,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       FROM insurance_policies p
       JOIN investors i ON i.id = p.investor_id
      WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-       AND p.next_premium_due_date BETWEEN ${w.today}::date AND (${w.today}::date + 30)
+       AND p.renews_here AND p.next_premium_due_date BETWEEN ${w.today}::date AND (${w.today}::date + 30)
      ORDER BY p.next_premium_due_date ASC
      LIMIT 6
   `)).rows as Array<Record<string, unknown>>;

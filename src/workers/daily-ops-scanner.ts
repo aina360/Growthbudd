@@ -69,6 +69,7 @@ import { holdsMoneySql, restoreTrashedHolders } from "@/lib/investors/holds-mone
 import { syncRtaJourneys } from "@/lib/blueprints/rta-route";
 import { completeExpiredSips } from "@/lib/finance/sip-lifecycle";
 import { alertOverdue } from "@/lib/insurance/commission/service";
+import { lapseNotRenewed } from "@/lib/insurance/policy-care/service";
 import { eventsOutbox, investors, folios, suitabilityMatrixEntries } from "@/db/schema";
 
 interface ScanResult {
@@ -107,6 +108,7 @@ interface ScanResult {
   policyLapsed: number;
   /** Insurance commissions newly past their due date (one bell alert each). */
   commissionOverdue: number;
+  policyNotRenewed: number;
   /** `sip.expiring` events emitted (one per investor at a milestone). */
   sipExpiring: number;
   /** SIPs closed because their end_date passed (plus grace). */
@@ -185,6 +187,7 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
     premiumDue: 0,
     policyLapsed: 0,
     commissionOverdue: 0,
+    policyNotRenewed: 0,
     sipExpiring: 0,
     sipsCompleted: 0,
     mandateExpiring: 0,
@@ -860,6 +863,7 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
         FROM insurance_policies p
         JOIN investors i ON i.id = p.investor_id AND i.status NOT IN ('closed', 'exited') AND i.deleted_at IS NULL
         WHERE p.status = 'active'
+          AND p.renews_here
           AND p.next_premium_due_date IS NOT NULL
           AND (p.next_premium_due_date - current_date) IN (15, 7, 1)
         ORDER BY p.investor_id, p.next_premium_due_date ASC
@@ -888,6 +892,9 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
           .onConflictDoNothing();
       }
 
+      // A policy the client is not renewing with the firm lapses when its period ends.
+      result.policyNotRenewed = await lapseNotRenewed(tx, tenantId);
+
       // ── Insurance lapse — an active policy past next_premium_due_date + grace
       // with no payment is lapsed. Alert ONCE (lapse_alerted_at marker) and let
       // the RM confirm/reinstate, rather than re-firing every day or silently
@@ -899,6 +906,7 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
         JOIN investors i ON i.id = p.investor_id AND i.status NOT IN ('closed', 'exited') AND i.deleted_at IS NULL
         WHERE p.status = 'active'
           AND p.lapse_alerted_at IS NULL
+          AND p.renews_here
           AND p.next_premium_due_date IS NOT NULL
           AND p.next_premium_due_date + (COALESCE(p.grace_period_days, 30) || ' days')::interval < current_date
       `);
@@ -1465,6 +1473,7 @@ export async function runDailyOpsScan(): Promise<{
     premiumDue: 0,
     policyLapsed: 0,
     commissionOverdue: 0,
+    policyNotRenewed: 0,
     sipExpiring: 0,
     sipsCompleted: 0,
     mandateExpiring: 0,
@@ -1510,6 +1519,7 @@ export async function runDailyOpsScan(): Promise<{
       totals.premiumDue += r.premiumDue;
       totals.policyLapsed += r.policyLapsed;
       totals.commissionOverdue += r.commissionOverdue;
+      totals.policyNotRenewed += r.policyNotRenewed;
       totals.sipExpiring += r.sipExpiring;
       totals.mandateExpiring += r.mandateExpiring;
       totals.srEscalated += r.srEscalated;
