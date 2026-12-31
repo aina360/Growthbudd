@@ -15,6 +15,7 @@ import { FunnelBars } from "@/components/dashboards/my/MyPipeline";
 import type { Voice } from "@/components/dashboards/my/voice";
 import { formatDate, formatMoney, formatPercent, humanise, pluralDays } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { indiaToday } from "@/lib/dashboards/system/period";
 import { RmTable, rmRows, type RmCol } from "./RmTable";
 
 const sumOf = (f: (r: RmLedgerRow) => number | null) => (rs: RmLedgerRow[]) => rs.reduce((s, r) => s + (f(r) ?? 0), 0);
@@ -85,13 +86,15 @@ export function BranchFunnel({
 /* ─────────────────────────── §12 proposals ─────────────────────────── */
 
 export function BranchProposals({
-  desk, ledger, voice, rmHref, periodLabel, ageingDays,
+  desk, ledger, voice, rmHref, periodLabel, preparers, ageingDays,
 }: {
   desk: ProposalDesk;
   ledger: RmLedgerRow[];
   voice: Voice;
   rmHref: (id: string) => string;
   periodLabel: string;
+  /** Whose proposals these are — user ids, comma-separated. */
+  preparers: string;
   ageingDays: number;
 }) {
   const people = ledger.filter((r) => r.kind === "person" && ((r.proposals ?? 0) > 0 || (r.proposalsLive ?? 0) > 0 || r.isRm));
@@ -113,7 +116,7 @@ export function BranchProposals({
             <Stat label="Proposal amount" value={desk.amount} format="currency" />
             <Stat label="Shared" value={desk.shared} />
             <Stat label="Follow-up pending" value={desk.followUpPending} tone={desk.followUpPending > 0 ? "warn" : "neutral"}
-                  href="/dashboard/proposals?status=sent" />
+                  href={`/dashboard/proposals?status=sent,viewed&preparer=${preparers}`} />
             <Stat label="Converted" value={desk.converted} tone={desk.converted > 0 ? "good" : "neutral"} />
             <Stat label="Lost / not proceeding" value={desk.lost} />
           </StatGrid>
@@ -315,7 +318,7 @@ export function BranchReviews({
     >
       <div id="reviews" className="scroll-mt-40" />
       <StatGrid cols={6}>
-        <Stat label="Due today" value={data.dueToday} tone={data.dueToday > 0 ? "warn" : "neutral"} href={voice.clients("review=due")} />
+        <Stat label="Due today" value={data.dueToday} tone={data.dueToday > 0 ? "warn" : "neutral"} href={voice.clients(`review_on=${indiaToday()}`)} />
         <Stat label="Due this week" value={data.dueThisWeek} />
         <Stat label="Due this month" value={data.dueThisMonth} />
         <Stat label="Overdue" value={data.overdue} tone={data.overdue > 0 ? "bad" : "neutral"} href={voice.clients("review=overdue")} />

@@ -117,7 +117,7 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
-import { onlyTheirModules, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
 import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
@@ -148,7 +148,7 @@ type NavItem = {
   movedFrom?: string;
   /** The item this one took over from: a saved sidebar or pin that holds it
    *  shows this one in its place (CustomizableNav expandReplaced). */
-  replaces?: string;
+  replaces?: string | string[];
 };
 
 type NavSection = { title: string; items: NavItem[] };
@@ -377,12 +377,20 @@ const INSURANCE_FOLDER: NavSection = {
   ],
 };
 
+/** One item for every policy, where a firm keeps one list (lib/insurance/one-policy-list.ts). */
+const POLICIES_ITEM: NavItem = {
+  href: POLICIES_HREF, accessKey: INSURANCE_NAV_KEY, replaces: POLICY_SIDES, label: "Policies", icon: Shield, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools",
+};
+
 /** NAV with the Insurance folder in place of the two items under Planning Tools. */
-function navWithInsuranceFolder(nav: NavSection[]): NavSection[] {
+function navWithInsuranceFolder(nav: NavSection[], oneList: boolean): NavSection[] {
+  const folder = oneList
+    ? { ...INSURANCE_FOLDER, items: [POLICIES_ITEM, ...INSURANCE_FOLDER.items.filter((i) => !POLICY_SIDES.includes(i.href))] }
+    : INSURANCE_FOLDER;
   const out: NavSection[] = [];
   for (const section of nav) {
     out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
-    if (section.title === "Business") out.push(INSURANCE_FOLDER);
+    if (section.title === "Business") out.push(folder);
   }
   return out;
 }
@@ -668,9 +676,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // The short menu (lib/nav/short-menu.ts): items outside this person's role
   // list wait under "All modules". null = the full menu (the owner). A role set
   // to "only these modules" has no "All modules", and the rest does not open.
-  const menuSettings = withInsuranceDesk(firmMenu, license.featureFlags?.[INSURANCE_DESK_FLAG] === true);
+  const deskOn = license.featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const menuSettings = withInsuranceDesk(firmMenu, deskOn);
   const shortSet = shortMenuFor(session.roles, menuSettings);
-  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV) : NAV;
+  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV, deskOn) : NAV;
   const onlyKeys = shortSet && onlyTheirModules(session.roles, menuSettings)
     ? new Set(navSections.flatMap((s) => s.items).filter((i) => shortSet.has(i.href)).map((i) => i.accessKey ?? i.href))
     : null;

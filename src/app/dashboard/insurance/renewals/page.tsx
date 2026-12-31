@@ -14,6 +14,10 @@ import { RenewAction } from "@/components/insurance/RenewAction";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle } from "@/lib/insurance/segment";
 import { segmentTypeSql } from "@/lib/insurance/segment-sql";
+import { lineChips, parseLine, policyLineSql } from "@/lib/insurance/line-filter";
+import { lineSql } from "@/lib/insurance/book";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -41,7 +45,10 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const bucket = (BUCKETS as readonly string[]).includes(sp.bucket ?? "") ? (sp.bucket as Bucket) : "this_week";
   const segment = parseSegment(sp.segment);
-  const onSide = segmentTypeSql(sql`p.policy_type`, segment);
+  const line = parseLine(sp.line);
+  const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const bothLines = segmentTypeSql(sql`p.policy_type`, segment);
+  const onSide = sql`${bothLines} AND ${policyLineSql(sql`p.policy_type`, line)}`;
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
   const data = await withTenant(session.tenantId, async (tx) => {
@@ -67,6 +74,13 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}${advanced}
     `)).rows[0] as any;
 
+    // The line chips count the bucket that is open, both lines.
+    const byLine = !lineChipsOn ? [] : (await tx.execute(sql`
+      SELECT ${lineSql("p")} AS line, COUNT(*)::int AS c FROM insurance_policies p
+      WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND (${BUCKET_SQL[bucket]})${countScope} AND ${clientScope} AND ${bothLines}${advanced}
+      GROUP BY 1
+    `)).rows as Array<{ line: string | null; c: number }>;
+
     const rows = (await tx.execute(sql`
       SELECT p.id, p.plan_name, p.insurer, p.policy_number, p.next_premium_due_date, p.annual_premium::numeric AS annual_premium,
              p.premium_frequency, p.grace_period_days, i.name AS client, i.phone, i.whatsapp_phone, i.email
@@ -79,7 +93,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       tx, "insurance", "p",
       sql`p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}`,
     );
-    return { counts, rows, advancedOptions };
+    return { counts, rows, byLine, advancedOptions };
   });
 
   const c = data.counts ?? {};
@@ -103,6 +117,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       <ModuleTabs tabs={insuranceTabs(segment)} />
 
       <StatusChips basePath="/dashboard/insurance/renewals" paramKey="bucket" current={bucket} params={sp} chips={chips} />
+      {lineChipsOn && <StatusChips basePath="/dashboard/insurance/renewals" paramKey="line" current={line ?? ""} params={sp} chips={lineChips(data.byLine)} />}
 
       <AdvancedFilterButton subject="insurance" fieldOptions={data.advancedOptions} />
 

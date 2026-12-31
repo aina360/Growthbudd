@@ -1,4 +1,5 @@
 import { PolicyRegister } from "@/components/insurance/PolicyRegister";
+import { toOnePolicyList } from "@/lib/insurance/one-policy-list";
 
 export const dynamic = "force-dynamic";
 
@@ -8,5 +9,7 @@ export default async function GeneralInsurancePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  return <PolicyRegister sp={await searchParams} segment="general" />;
+  const sp = await searchParams;
+  await toOnePolicyList("general", sp);
+  return <PolicyRegister sp={sp} segment="general" />;
 }

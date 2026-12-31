@@ -41,7 +41,7 @@ export function DeskMeetings({
         </Unavailable>
       ) : (
         <StatGrid cols={6}>
-          <Stat label="Meetings today" value={desk.today} href={`/dashboard/review-meetings?rm=${staffIds}&status=scheduled`} />
+          <Stat label="Meetings today" value={desk.today} href={`/dashboard/review-meetings?rm=${staffIds}&meeting_from=${today}&meeting_to=${today}`} />
           <Stat label="This week" value={desk.thisWeek} hint="next 7 days" />
           <Stat label="New meetings" value={desk.newMeetings} hint={periodLabel} />
           <Stat label="Review meetings" value={desk.reviewMeetings} hint={periodLabel} />

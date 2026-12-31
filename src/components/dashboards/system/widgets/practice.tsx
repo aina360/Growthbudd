@@ -17,7 +17,7 @@ import { formatCount, formatDate, formatMoney, formatPercent, pickMoneyScale } f
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isDashboardWidgetVisible } from "@/config/dashboard-widgets";
 import type { WidgetCtx, WidgetImpl } from "../types";
-import { clientsHref, newClientsHref, sipsHref } from "../links";
+import { clientsHref, newClientsHref, sipRejectionsHref, sipsHref } from "../links";
 import { Drill } from "../Drill";
 import { StockTrendChart, type StockTrendPoint } from "../StockTrendChart";
 import { WaterfallChart, waterfallLayout, type WaterfallStep } from "../../charts/WaterfallChart";
@@ -90,7 +90,7 @@ async function businessTrend(tx: Tx, ctx: WidgetCtx) {
     () => getAumBridge(tx, ctx.scope, ctx.period),
   );
   const aumBridge = bridge ? bridgeSteps(bridge, `AUM ${bridgeEnds(bridge).open}`, `AUM ${bridgeEnds(bridge).close}`) : null;
-  const thisMonth = ctx.period.to.slice(0, 7);
+  const thisMonth = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 7);
   // Recorded month ends, then today's live figure as the current month.
   const points: StockTrendPoint[] = history
     .filter((h) => h.month < thisMonth)
@@ -159,7 +159,7 @@ async function sipHealth(tx: Tx, ctx: WidgetCtx) {
         </div>
         {h.rejections > 0 && (
           <div className="text-sm">
-            <Link href="/dashboard/sip-rejections" className="font-medium text-rose-700 hover:underline">
+            <Link href={sipRejectionsHref(ctx)} className="font-medium text-rose-700 hover:underline">
               {formatCount(h.rejections)} SIP rejection{h.rejections === 1 ? "" : "s"} in the period
             </Link>
             <span className="text-muted-foreground"> · {h.topReasons.map((r) => `${r.reason} (${r.count})`).join(", ")}</span>

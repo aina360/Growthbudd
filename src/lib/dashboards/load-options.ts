@@ -6,8 +6,7 @@
 
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { LEAD_SOURCE_VALUES } from "@/lib/leads/normalize";
-import { humanise } from "@/lib/format";
+import { LEAD_SOURCE_OPTIONS } from "@/lib/leads/sources";
 import type { DataAccess } from "./system/access";
 import { CATEGORY_OPTIONS, PRODUCT_OPTIONS, SEGMENT_OPTIONS, type FilterOptions, type Option } from "./system/options";
 import type { FilterKey } from "./system/filters";
@@ -54,7 +53,7 @@ export async function loadFilterOptions(
   if (want.has("segment")) out.segment = SEGMENT_OPTIONS;
   if (want.has("category")) out.category = CATEGORY_OPTIONS;
   if (want.has("product")) out.product = PRODUCT_OPTIONS;
-  if (want.has("leadSource")) out.leadSource = LEAD_SOURCE_VALUES.map((v) => ({ value: v, label: humanise(v) }));
+  if (want.has("leadSource")) out.leadSource = LEAD_SOURCE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
   if (want.has("amc")) {
     const rows = (await tx.execute(sql`
       SELECT DISTINCT amc_name FROM (

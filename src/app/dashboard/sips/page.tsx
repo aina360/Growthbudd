@@ -10,7 +10,7 @@ import { require as requireCap, can } from "@/lib/auth/rbac";
 import { formatINR, formatDate } from "@/lib/utils";
 import { summaryHeadline, summaryNotes } from "@/lib/rta/sip-register-summary";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { Pager } from "@/components/common/Pager";
@@ -30,6 +30,7 @@ import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { SIP_BOOK_REJECTIONS_FLAG, loadBookRejections, type BookRejection } from "@/lib/sip-rejections/book";
 import { SipBookRejections } from "@/components/sips/SipBookRejections";
+import { listClientScope } from "@/lib/metrics/list-scope";
 
 const SIPS_COLUMNS = [
   { key: "investor", label: "Investor", required: true },
@@ -112,18 +113,7 @@ export default async function SipsPage({
   // lib/metrics clientWhere counts the book, and amc (sips.amc_name). They
   // narrow the totals AND the rows, so "Monthly SIP book" is the card's figure
   // and the row count is its SIP count. The own-book slice still applies.
-  const csvParam = (k: string) => (sp[k] ?? "").split(",").map((v) => v.trim()).filter(Boolean);
-  const bookScope: MetricScope = {
-    tenantId: session.tenantId,
-    rmIds: csvParam("rm"),
-    branchIds: csvParam("branch"),
-    segments: csvParam("segment"),
-    categories: csvParam("category"),
-    familyIds: csvParam("fam"),
-    tags: csvParam("tag"),
-    leadSources: csvParam("src"),
-    amcs: csvParam("amc"),
-  };
+  const bookScope: MetricScope = listClientScope(session.tenantId, sp);
   const amcs = bookScope.amcs ?? [];
 
   // Column choices: the saved order and the fields this person added. Personal
@@ -187,7 +177,7 @@ export default async function SipsPage({
     // import records; lib/rta/sip-registrar-status), whatever their status here.
     if (sp.reg === "ended") conds.push(sql`${sips.remarks} ~ '^(CAMS|KFintech|Registrar): '`);
     if (freqFilter.length) conds.push(inArray(sips.frequency, freqFilter as any));
-    const dr = dateRangeCond(sp, "created", "sips.created_at");
+    const dr = timeRangeCond(sp, "created", "sips.created_at");
     if (dr) conds.push(dr);
     // end_from / end_to — the dashboard's Expiries card: SIPs whose end date
     // falls in a 30-day bucket (lib/metrics/compliance.ts getExpiryPipeline).

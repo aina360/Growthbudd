@@ -42,14 +42,15 @@ export async function loadLost(tx: Tx, w: InsWindow, from: string, to: string, l
            ev.lost_on::text AS lost_on, ev.lost_status, ev.from_status
       FROM ev JOIN pol ON pol.id = ev.policy_id
      WHERE ${polWhere(w, { nature: false, status: false }, "pol")}
+       -- A policy lost and since revived is not lost business.
+       AND pol.status IN (${inList(STATUS_LOST)})
      ORDER BY ev.lost_on DESC, pol.premium DESC
   `)).rows as Row[];
   const undated = (await tx.execute(sql`
     WITH pol AS (${polBase(w)})
     SELECT COUNT(*)::int AS n, COALESCE(SUM(premium), 0) AS p FROM pol
      WHERE ${polWhere(w, { nature: false, status: false }, "pol")} AND pol.status IN (${inList(STATUS_LOST)})
-       AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.tenant_id = ${w.tenantId}::uuid AND a.entity_type = 'insurance_policy'
-                         AND a.entity_id = pol.id AND a.action IN ('insurance.update', 'insurance.delete'))
+       AND pol.id NOT IN (SELECT le.policy_id FROM (${lostEvents(w, "2000-01-01", w.today)}) le WHERE le.policy_id IS NOT NULL)
   `)).rows[0] as Row | undefined;
 
   const all: LostRow[] = rows.map((r) => ({

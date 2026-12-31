@@ -18,14 +18,14 @@ import {
 } from "@/lib/list-columns/service-request-fields";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
-import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
+import { timeRangeCond } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { MoreMenu } from "@/components/common/MoreMenu";
 import { ServiceFormShareButton } from "@/components/service-requests/ServiceFormShareButton";
 import { CloseEmailRequestsButton } from "@/components/service-requests/CloseEmailRequestsButton";
 import { buttonClass } from "@/components/ui/button-class";
-import { srOverdueSql, srWhere } from "@/lib/metrics";
+import { listClientScope, srOverdueSql, srWhere } from "@/lib/metrics";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
@@ -121,17 +121,20 @@ export default async function ServiceRequestsPage({
   const srType = (sp.srtype ?? "").split(",").filter(Boolean);
   const mine = sp.mine === "1";
   const assigneeFilter = (sp.assignee ?? "").split(",").filter(Boolean);
-  // rm / branch — the dashboard's service-request counts follow the CLIENT:
+  // rm / branch and the client filters — the dashboard's service-request counts follow the CLIENT:
   // the ticket's client's RM / branch (lib/metrics/service.ts srWhere; a ticket
   // with no client then drops out). With neither, every ticket of the firm.
-  const rmFilter = (sp.rm ?? "").split(",").filter(Boolean);
-  const branchFilter = (sp.branch ?? "").split(",").filter(Boolean);
+  const clientScope = listClientScope(session.tenantId, sp);
 
   // Build WHERE conditions
-  const conds: any[] = [srWhere({ tenantId: session.tenantId, rmIds: rmFilter, branchIds: branchFilter }), notFeedbackSql("sr")];
+  const conds: any[] = [srWhere(clientScope), notFeedbackSql("sr")];
   if (mine) conds.push(sql`sr.assigned_to_user_id = ${session.userId}::uuid`);
-  if (assigneeFilter.length)
-    conds.push(sql`sr.assigned_to_user_id IN (${sql.join(assigneeFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
+  // "none" = nobody assigned (the Operations Dashboard's links).
+  if (assigneeFilter.length) {
+    const ids = assigneeFilter.filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+    conds.push(sql`(${ids.length ? sql`sr.assigned_to_user_id IN (${sql.join(ids.map((v) => sql`${v}::uuid`), sql`, `)})` : sql`FALSE`}
+      ${assigneeFilter.includes("none") ? sql`OR sr.assigned_to_user_id IS NULL` : sql``})`);
+  }
   if (q) {
     conds.push(
       sql`(sr.ticket_no ILIKE ${`%${q}%`} OR sr.subject ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`})`
@@ -148,7 +151,7 @@ export default async function ServiceRequestsPage({
   // Request received: a day or a day and time, India time (lib/filters/date-range).
   const received = timeRangeCond(sp, "received", "COALESCE(sr.received_at, sr.created_at)");
   if (received) conds.push(received);
-  const dr = dateRangeCond(sp, "created", "sr.created_at");
+  const dr = timeRangeCond(sp, "created", "sr.created_at");
   if (dr) conds.push(dr);
   // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
   // number of catalog-field conditions, AND/OR'd together.
