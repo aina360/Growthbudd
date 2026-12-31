@@ -27,7 +27,7 @@ import { formatDate } from "@/lib/format";
 import { onOpportunityMeetingCompleted } from "@/lib/opportunities/steps";
 import { reviewMeetings, investors, tasks, families } from "@/db/schema";
 import { nextFamilyReview } from "@/lib/families/cadence";
-import type { ActionItemIn } from "./sync";
+import { actionItemDue, type ActionItemIn } from "./sync";
 import { meetingTaskSubject } from "./subject";
 import { getClientHealth } from "@/lib/metrics/health";
 import { autoTasksOn } from "@/lib/tasks/auto";
@@ -179,7 +179,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
       title: it.title,
       priority: "normal",
       status: "open",
-      dueAt: it.dueAt ? new Date(it.dueAt) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      dueAt: it.dueAt ? actionItemDue(it.dueAt) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       workflowRunId: null,
     });
     return { ...it, taskId };

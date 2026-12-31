@@ -18,6 +18,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { formatDate } from "@/lib/format";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { attendanceRegularizations, users, notifications, ATTENDANCE_STATUSES } from "@/db/schema";
 
@@ -124,7 +125,7 @@ export async function POST(req: NextRequest) {
           userId: a.id,
           kind: "attendance.regularization.requested",
           title: `Attendance correction — ${emp.name}`,
-          body: `${attendanceDate} · requested ${body.requestedStatus.replace(/_/g, " ")}`,
+          body: `${formatDate(attendanceDate)} · requested ${body.requestedStatus.replace(/_/g, " ")}`,
           linkUrl: "/dashboard/attendance/regularizations?status=requested",
           severity: "info",
           meta: { regularization_id: id, employee_user_id: employeeUserId } as any,

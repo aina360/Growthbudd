@@ -25,6 +25,14 @@ export type ActionItemIn = { title: string; assigneeId?: string; dueAt?: string;
 
 const DONE = ["completed", "cancelled"];
 
+/**
+ * When an action item's task falls due. The row stores a DAY; read as UTC that
+ * day is 5:30 am in India, so the task was overdue before the office opened.
+ * A picked day means 10:00 am India time, as other follow-up tasks use.
+ */
+export const actionItemDue = (dueAt: string): Date =>
+  new Date(/^\d{4}-\d{2}-\d{2}$/.test(dueAt) ? `${dueAt}T10:00:00+05:30` : dueAt);
+
 /** Drop references that are not this firm's records; fill role / isExternal from the kind. */
 export async function cleanAttendees(tx: Tx, tenantId: string, list: MeetingAttendee[]): Promise<MeetingAttendee[]> {
   const ids = (kind: string) => [...new Set(list.filter((a) => a.kind === kind && a.refId).map((a) => a.refId!))];
@@ -114,7 +122,7 @@ export async function syncActionItemTasks(tx: Tx, args: {
   const assigneeOf = (i: ActionItemIn) => (i.assigneeId && validAssignees.has(i.assigneeId) ? i.assigneeId : fallback);
   // An undated item is due a week after it is FIRST saved; that date is stored
   // on the item, and a later save without a date leaves the task's due date be.
-  const dueOf = (i: ActionItemIn) => (i.dueAt ? new Date(i.dueAt) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+  const dueOf = (i: ActionItemIn) => (i.dueAt ? actionItemDue(i.dueAt) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
 
   // Rows removed from the meeting: their still-open tasks are cancelled.
   const kept = new Set(args.items.map((i) => i.taskId).filter(Boolean) as string[]);
@@ -139,10 +147,14 @@ export async function syncActionItemTasks(tx: Tx, args: {
     if (it.taskId && prevById.has(it.taskId)) {
       // Edit the task only while it is still open, and only the three things
       // this row controls. related_meeting_id pins it to THIS meeting's tasks.
-      const due = it.dueAt ? new Date(it.dueAt) : null;
+      // The row holds a day, not a time: the same day leaves the task's time be.
+      const due = it.dueAt ? actionItemDue(it.dueAt) : null;
       await tx.execute(sql`
         UPDATE tasks SET title = ${title}, assignee_id = ${assigneeId}::uuid,
-               due_at = COALESCE(${due}::timestamptz, due_at), updated_at = now()
+               due_at = CASE WHEN ${due}::timestamptz IS NULL
+                               OR (due_at AT TIME ZONE 'Asia/Kolkata')::date = (${due}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date
+                             THEN due_at ELSE ${due}::timestamptz END,
+               updated_at = now()
          WHERE tenant_id = ${tenantId}::uuid AND id = ${it.taskId}::uuid AND related_meeting_id = ${meeting.id}::uuid
            AND status NOT IN (${sql.join(DONE.map((s) => sql`${s}`), sql`, `)})
       `);
