@@ -1751,6 +1751,38 @@ and `…/import/sample`.
   back (central directory, CRC of every part, headings, dropdown ranges); open a regenerated sample in Excel
   after any change to the writer.
 
+## Claims — the claim process (2026-12-31, flag `insuranceClaimProcess`)
+
+On for We Care only (migration 0449; the firm's rule of 2026-12-31: no other
+firm). It adds to the claims register, never replaces it. Code:
+`src/lib/insurance/claim-process/` (`core.ts` pure and tested, `service.ts`,
+`scan.ts`), UI `src/components/insurance/claims/`, page
+`/dashboard/insurance-claims/guide`.
+
+- **One row per claim** in `insurance_claim_process`: the route (cashless ·
+  reimbursement · pre / post hospitalisation), the steps done, the insurer's
+  queries, the papers and the bills. A claim that is not a health claim has no
+  route, only the details its kind of policy needs (`fields.ts`), which live in
+  `insurance_claims.details`.
+- **A step writes the claim's own dates and status**, so the register, the
+  Claims Dashboard and the reports keep reading `insurance_claims`. Never read
+  a status from the process.
+- **Whose turn it is** (`clockOf`) comes from the steps and an open query. Say
+  "Reply due", never SLA.
+- **"File checked"** is for the owner and the people chosen in the claim guide.
+- **Mails go only when a person presses Send.** To a client through
+  `composeAndSendEmail` (consent and compliance), to an insurer from the
+  sender's own mailbox.
+
+## Reviews — heads only, and no self-booking (2026-12-31, per firm)
+
+- `dashboard_settings.reviewClients` = `heads` (We Care, migration 0453) counts
+  a review as due only for a family head, a client with no family, or a family
+  whose head is not live. Every review-due count and list goes through
+  `lib/investors/review-clients.ts`; a new one must too.
+- `tenants.feature_flags.autoNextReview` = false (We Care) stops a completed
+  review from booking the next one. Settings, Task templates holds the switch.
+
 ## Daily habits — the cues that bring people back (2026-10-08)
 
 Built from an Atomic Habits review of adoption: make the cue obvious, the

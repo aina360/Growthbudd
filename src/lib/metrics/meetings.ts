@@ -23,6 +23,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { clientWhere, staffWhere, type MetricPeriod, type MetricScope } from "./scope";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 export const MEETING_KINDS = [
   { key: "new", label: "New meetings" },
@@ -87,12 +88,12 @@ export async function getReviewsDue(tx: Tx, scope: MetricScope, limit = 8): Prom
       COUNT(*) FILTER (WHERE ${nextReview} BETWEEN ${today} AND ${monthEnd})::int AS month,
       COUNT(*) FILTER (WHERE ${nextReview} BETWEEN ${today} AND ${today} + 30)::int AS d30,
       COUNT(*) FILTER (WHERE i.next_review_at IS NULL)::int AS unscheduled
-      FROM investors i WHERE ${clientWhere(scope, "i")}
+      FROM investors i WHERE ${clientWhere(scope, "i")} AND ${reviewCountedSql("i")}
   `)).rows[0] as Record<string, number> | undefined;
   const rows = limit > 0 ? (await tx.execute(sql`
     SELECT i.id, i.name, i.rm_id, to_char(${nextReview}, 'YYYY-MM-DD') AS next_review, (${nextReview} < ${today}) AS overdue
       FROM investors i
-     WHERE ${clientWhere(scope, "i")} AND i.next_review_at IS NOT NULL AND ${nextReview} <= ${today} + 30
+     WHERE ${clientWhere(scope, "i")} AND i.next_review_at IS NOT NULL AND ${nextReview} <= ${today} + 30 AND ${reviewCountedSql("i")}
      ORDER BY ${nextReview} ASC
      LIMIT ${limit}
   `)).rows as Array<{ id: string; name: string; rm_id: string | null; next_review: string; overdue: boolean }> : [];

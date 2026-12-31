@@ -15,6 +15,7 @@ import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { assertModuleEnabled } from "@/lib/auth/license";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { aliveClient } from "@/lib/metrics/scope";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +42,7 @@ export async function GET() {
             COALESCE(SUM(active_sip_amount::numeric) FILTER (WHERE ${aliveClient("investors")}), 0)::numeric AS sip_book,
             COUNT(*) FILTER (WHERE status = 'active' AND service_tier = 'A')::int AS tier_a,
             COUNT(*) FILTER (
-              WHERE status = 'active' AND next_review_at IS NOT NULL AND next_review_at <= now()
+              WHERE status = 'active' AND next_review_at IS NOT NULL AND next_review_at <= now() AND ${reviewCountedSql("investors")}
             )::int AS reviews_due,
             COUNT(*) FILTER (
               WHERE status = 'active' AND (

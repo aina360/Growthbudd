@@ -46,6 +46,7 @@ import { bookedFigureColumns, readBookedFigures } from "@/lib/metrics/entries";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { sipMonthlySql } from "@/lib/metrics/sip";
 import { missingDobSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 export const OTHER_BRANCH = "__other__";
 export const NO_RM = "__none__";
@@ -197,8 +198,8 @@ export async function loadRmLedger(
       COALESCE(SUM(aum::numeric), 0)                                         AS aum,
       COALESCE(SUM(sip_live), 0)                                             AS sip_book,
       COUNT(*) FILTER (WHERE upper(COALESCE(client_category,'')) IN ('A','B'))::int AS ab,
-      COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date)::int  AS reviews_overdue,
-      COUNT(*) FILTER (WHERE next_review_at::date <= ${w.to}::date)::int     AS reviews_due,
+      COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date AND ${reviewCountedSql("x")})::int AS reviews_overdue,
+      COUNT(*) FILTER (WHERE next_review_at::date <= ${w.to}::date AND ${reviewCountedSql("x")})::int AS reviews_due,
       COUNT(*) FILTER (WHERE last_review_at IS NULL)::int                    AS never_reviewed,
       COUNT(*) FILTER (WHERE d <= 30)::int                                   AS c30,
       COUNT(*) FILTER (WHERE d > 30 AND d <= 60)::int                        AS c60,

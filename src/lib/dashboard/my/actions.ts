@@ -48,6 +48,7 @@ import { taskStaffMatch, myTasksHref,
   taskInvestor,
 } from "./window";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { bookHref, IN_FORCE, policiesHref, SR_WITH_US } from "./window";
 
 export type Severity = "critical" | "attention" | "normal";
@@ -134,7 +135,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date)::int                                          AS overdue,
       COUNT(*) FILTER (WHERE next_review_at IS NULL)::int                                                           AS unscheduled
       FROM investors
-     WHERE ${clientsWhere(w.scope)}
+     WHERE ${clientsWhere(w.scope)} AND ${reviewCountedSql("investors")}
   `)).rows[0] as Row | undefined;
   const reviewNames = (await tx.execute(sql`
     SELECT id, name, client_category, next_review_at,
@@ -143,6 +144,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
      WHERE ${clientsWhere(w.scope)}
        AND next_review_at IS NOT NULL
        AND next_review_at::date <= (${w.today}::date + 7)
+       AND ${reviewCountedSql("investors")}
      ORDER BY next_review_at ASC
      LIMIT 6
   `)).rows as Array<Record<string, unknown>>;

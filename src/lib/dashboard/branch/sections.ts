@@ -34,6 +34,7 @@ import { NO_RM, OTHER_BRANCH, type RmLedgerRow } from "./rm-ledger";
 import { inOrder } from "@/lib/metrics/in-order";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { missingDobSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 // Every loader here runs inside ONE transaction: queries go one after
 // another (inOrder, lib/metrics/in-order.ts), never Promise.all.
@@ -631,7 +632,7 @@ export async function loadAttention(
           FROM investors i LEFT JOIN users u ON u.id = i.rm_id
          WHERE ${clientsWhereOn("i", w.scope)}
            AND upper(COALESCE(i.client_category, '')) IN ('A','B')
-           AND i.next_review_at::date < ${w.today}::date`),
+           AND i.next_review_at::date < ${w.today}::date AND ${reviewCountedSql("i")}`),
       () => q(sql`
         SELECT i.rm_id::text AS oid, u.name AS oname, NULL AS v,
                (EXTRACT(EPOCH FROM (now() - sr.created_at)) / 86400)::int AS d
