@@ -131,6 +131,7 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     const health = r.mails.find((m) => m.rendered.subject.includes("HEALTH-1"))!, fire = r.mails.find((m) => m.rendered.subject.includes("FIRE-1"))!;
     expect(health).toMatchObject({ recipient: "asha@c.test", cc: ["office@firm.test"], fromOverride: `${RM}@box.test`, rendered: { subject: `Your policy HEALTH-1 expires on ${formatDate(addDays(today, 30))}` } });
     expect(health.rendered.text).toContain("Dear Asha,"); expect(health.rendered.text).toContain("Ravi"); expect(health.rendered.text).not.toMatch(/\{\{|undefined|null/);
+    expect(health.rendered.text).toContain("Insurance is the subject matter of solicitation"); expect(health.rendered.text).not.toMatch(/mutual fund|ARN-/i);
     expect(fire.fromOverride).toBe(`${COMM}@box.test`); expect(fire.rendered.text).toContain("Nisha");
     expect((await go()).mails).toEqual([]);
     // Next year's due date is a new renewal.

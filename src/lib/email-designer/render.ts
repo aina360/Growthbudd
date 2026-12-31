@@ -583,6 +583,11 @@ function arnDisplay(arn?: string | null): string {
   return `ARN-${String(arn).replace(/^arn[\s-]*/i, "")}`;
 }
 
+/** The regulator's line at the foot of a mail: insurance on insurance mails, mutual funds on every other. */
+const riskLine = (footer: EmailFooter): string => footer.about === "insurance"
+  ? "Insurance is the subject matter of solicitation. For more details on risk factors, terms and conditions, please read the policy document carefully."
+  : "Mutual fund investments are subject to market risks. Please read the scheme information document carefully before investing.";
+
 /**
  * Plain-text version of the footer (firm · ARN · EUIN + the mandatory MF risk
  * line). Mirrors renderFooter so the TEXT body carries the same ARN/disclaimer
@@ -600,7 +605,7 @@ export function footerToText(footer: EmailFooter | undefined, ctx: RenderContext
     lines.push(`${t.displayName ?? t.legalName ?? ""}${arn ? ` · ${arn}` : ""}${euin}`.trim());
   }
   if (footer.includeAddress && t.address) lines.push(String(t.address));
-  lines.push("Mutual fund investments are subject to market risks. Please read the scheme information document carefully before investing.");
+  lines.push(riskLine(footer));
   lines.push(privacyLineText(t));
   return lines.filter(Boolean).join("\n");
 }
@@ -628,7 +633,7 @@ function renderFooter(footer: EmailFooter, theme: EmailTheme, ctx: RenderContext
   const privacy = t.privacyUrl
     ? `<div style="margin-top:6px;">How we use your personal data: <a href="${escape(t.privacyUrl)}" style="color:${theme.mutedColor};text-decoration:underline;">privacy notice</a>${t.privacyContact ? ` · Privacy questions: ${escape(t.privacyContact)}` : ""}</div>`
     : "";
-  return `<tr><td${ctx.editable ? ` data-eb-footer="1"` : ""} style="padding:18px 28px 28px;background:#fafbfd;border-top:1px solid #eef0f4;font-size:11px;color:${theme.mutedColor};text-align:center;line-height:1.6;">${lines.map((l) => `<div>${l}</div>`).join("")}<div style="margin-top:6px;">Mutual fund investments are subject to market risks. Please read the scheme information document carefully before investing.</div>${privacy}${unsubscribe}</td></tr>`;
+  return `<tr><td${ctx.editable ? ` data-eb-footer="1"` : ""} style="padding:18px 28px 28px;background:#fafbfd;border-top:1px solid #eef0f4;font-size:11px;color:${theme.mutedColor};text-align:center;line-height:1.6;">${lines.map((l) => `<div>${l}</div>`).join("")}<div style="margin-top:6px;">${riskLine(footer)}</div>${privacy}${unsubscribe}</td></tr>`;
 }
 
 // ---------------------------------------------------------------------------

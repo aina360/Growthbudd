@@ -13,7 +13,9 @@ function mail(key: string, name: string, description: string, subject: string, p
   const html = ["Dear {{client_name}},", ...paragraphs, "Regards,<br>{{signed_by}}<br>{{tenant.displayName}}"].map((p) => `<p>${p}</p>`).join("");
   return {
     key, channel: "email", category: "transactional", name, description,
-    body: { mode: "designer", subject, blocks: [{ id: `${key}_1`, type: "logo" }, { id: `${key}_2`, type: "text", html, align: "left" }] },
+    body: { mode: "designer", subject, blocks: [{ id: `${key}_1`, type: "logo" }, { id: `${key}_2`, type: "text", html, align: "left" }],
+      // The ARN is a mutual fund number, so it stays off.
+      footer: { includeArn: false, includeAddress: true, includeUnsubscribe: true, about: "insurance" } },
     variables: vars(...keys),
   };
 }

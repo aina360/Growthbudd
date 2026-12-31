@@ -70,7 +70,7 @@ export function InsuranceMailsForm({ groups, people, settings, alsoBy }: {
           ))}
           <div className="space-y-1.5">
             <label htmlFor="copyTo" className="text-sm font-medium">Office copy (CC)</label>
-            <input id="copyTo" type="email" className="input w-full" value={form.copyTo} onChange={(e) => setForm({ ...form, copyTo: e.target.value })} />
+            <input id="copyTo" type="email" className="input-base w-full" value={form.copyTo} onChange={(e) => setForm({ ...form, copyTo: e.target.value })} />
           </div>
         </div>
         {dirty && <FormActions className="px-5 pb-5"><Button variant="primary" onClick={save} loading={busy === "settings"}>Save</Button></FormActions>}
@@ -94,7 +94,7 @@ export function InsuranceMailsForm({ groups, people, settings, alsoBy }: {
                   )}
                   {m.key === "ins_renewal_due" && alsoBy && <div className="text-xs text-destructive">The automation &quot;{alsoBy}&quot; also writes to clients about renewals.</div>}
                 </div>
-                {m.kind === "mail" && <Button variant="ghost" size="sm" onClick={() => wording(m)} loading={busy === `${m.key}:wording`}>Edit wording</Button>}
+                {m.kind === "mail" && <Button variant="ghost" size="sm" className="max-sm:order-last max-sm:w-full max-sm:justify-start max-sm:pl-8" onClick={() => wording(m)} loading={busy === `${m.key}:wording`}>Edit wording</Button>}
                 <button
                   type="button" role="switch" aria-checked={m.on} aria-label={m.label} disabled={busy !== null} onClick={() => toggle(m)}
                   className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${m.on ? "bg-primary" : "bg-secondary"}`}
