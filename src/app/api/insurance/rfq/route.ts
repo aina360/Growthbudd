@@ -2,6 +2,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api/error-handler";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { createRfq } from "@/lib/insurance/rfq/create";
 import { RfqCreate, rfqInputError } from "@/lib/insurance/rfq/input";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
+    requireCap(session.roles, "insurance.quotes.write", session.permissions);
     if (!(await mayRaiseRfq(session))) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const parsed = RfqCreate.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: rfqInputError(parsed.error.issues) }, { status: 400 });

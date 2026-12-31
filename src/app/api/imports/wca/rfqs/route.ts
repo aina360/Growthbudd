@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api/error-handler";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { mayImportWca } from "@/lib/imports/wca/access";
 import { importWcaRfqs } from "@/lib/imports/wca/rfq-run";
@@ -17,6 +18,7 @@ const Body = z.object({ rfqs: z.array(z.record(z.string(), z.unknown())).min(1).
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
+    requireCap(session.roles, "insurance.write", session.permissions);
     if (!(await mayImportWca(session)) || !(await mayRaiseRfq(session))) return NextResponse.json({ error: "Not found" }, { status: 404 });
     await assertActiveLicense(session.tenantId, session.roles);
     const parsed = Body.safeParse(await req.json().catch(() => null));

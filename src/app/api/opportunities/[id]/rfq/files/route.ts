@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { addRfqFile, rfqFile, unlinkRfqFile } from "@/lib/insurance/rfq/files";
 import { FILES_MAX_BYTES, loadRfq, mayRaiseRfq, quotableOpportunity, rfqEnabled, scope } from "@/lib/insurance/rfq/service";
@@ -38,6 +39,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 export async function POST(req: NextRequest, { params }: Ctx) {
   try {
     const session = await requireSession(), { id } = await params;
+    requireCap(session.roles, "insurance.quotes.write", session.permissions);
     if (!uuid.safeParse(id).success || !(await mayRaiseRfq(session))) return NOT_FOUND();
     const form = await req.formData().catch(() => null), file = form?.get("file"), slot = form?.get("slot"), quoteId = form?.get("quoteId");
     if (!file || typeof file === "string") return NextResponse.json({ error: "Choose a file." }, { status: 400 });
@@ -57,6 +59,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 export async function DELETE(req: NextRequest, { params }: Ctx) {
   try {
     const session = await requireSession(), { id } = await params, documentId = new URL(req.url).searchParams.get("documentId") ?? "";
+    requireCap(session.roles, "insurance.quotes.write", session.permissions);
     if (!uuid.safeParse(id).success || !uuid.safeParse(documentId).success || !(await mayRaiseRfq(session))) return NOT_FOUND();
     const rfq = await withTenant(session.tenantId, async (tx) => {
       await unlinkRfqFile(tx, session, await quotableOpportunity(tx, session, id), documentId);
