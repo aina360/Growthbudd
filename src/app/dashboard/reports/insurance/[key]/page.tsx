@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import { withTenant } from "@/db/client";
@@ -40,7 +40,9 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
   const sp = await searchParams;
   const session = await requireSession();
   const q = readInsQuery(key, sp);
-  if (!q || !mayOpen(session, q.report) || !(await firmReports(session))(q.report)) notFound();
+  const href = q && mayOpen(session, q.report) ? (await firmReports(session))(key, q.report) : null;
+  if (!q || !href) notFound();
+  if (q.report.elsewhere?.href === href) redirect(href);
   const r = q.report;
   const opened = q.is !== null || sp.records === "1";
   const everyone = registerSeesAll(session);

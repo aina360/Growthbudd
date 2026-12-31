@@ -12,6 +12,8 @@
  * the workflow-rules send action.
  */
 
+import { INSURANCE_MAIL_TEMPLATES } from "@/lib/insurance/mails/templates";
+
 type StarterVar = {
   key: string;
   type: "string" | "number" | "currency" | "date" | "boolean" | "url";
@@ -471,6 +473,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     },
     variables: [{ key: "client_name", type: "string", source: "investor.name", fallback: "there" }],
   },
+  ...INSURANCE_MAIL_TEMPLATES,
 ];
 
 export function getStarterTemplate(key: string): StarterTemplate | undefined {
