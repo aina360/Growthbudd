@@ -87,7 +87,7 @@ describe("reminders", () => {
     expect(keys({ waiting: [] })).toEqual(["due"]);
     expect([keys({ sharedOn: "2026-12-30" }), keys({ sharedOn: "2026-12-29" }), keys({ sharedOn: "2026-12-29", validTill: "2026-12-30" })]).toEqual([[], ["decide"], ["expired"]]);
     expect(keys({ sharedOn: "2026-12-01", stage: "gi_payment" })).toEqual([]);
-  });
+  }, 60_000); // loads the comms pipeline: 15 s on a slow machine
 });
 
 it("says what happened to the quotes in the timeline", () => {
