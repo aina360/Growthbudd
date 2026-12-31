@@ -14,13 +14,14 @@ export const INSURANCE_NAV_KEY = "/dashboard/insurance";
 /**
  * A saved sidebar (or pinned list) with each replaced item swapped, in place,
  * for the items that took over from it — so Life and General appear where the
- * person had Insurance, not at the bottom of a default group.
+ * person had Insurance, not at the bottom of a default group. Where a firm has
+ * one Policies item it takes over from both of them (lib/insurance/one-policy-list.ts).
  */
-export function expandReplaced(hrefs: string[], items: ReadonlyArray<{ href: string; replaces?: string }>): string[] {
+export function expandReplaced(hrefs: string[], items: ReadonlyArray<{ href: string; replaces?: string | string[] }>): string[] {
   const available = new Set(items.map((i) => i.href));
   const out: string[] = [];
   for (const h of hrefs) {
-    const successors = available.has(h) ? [] : items.filter((i) => i.replaces === h).map((i) => i.href);
+    const successors = available.has(h) ? [] : items.filter((i) => [i.replaces].flat().includes(h)).map((i) => i.href);
     for (const x of successors.length ? successors : [h]) if (!out.includes(x)) out.push(x);
   }
   return out;

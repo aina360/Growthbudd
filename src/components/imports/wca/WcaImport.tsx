@@ -128,6 +128,20 @@ function Report({ r }: { r: WcaResult }) {
           </tbody>
         </table>
       </div>
+      {r.lines.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr><th className="text-left">Line</th><th className="text-right">Policies</th><th className="text-right">Premium</th><th className="text-right">Claims</th><th className="text-right">Claimed</th></tr>
+            </thead>
+            <tbody>
+              {r.lines.map((l) => (
+                <tr key={l.label}><td>{l.label}</td><td className="text-right tabular-nums">{n(l.policies)}</td><td className="text-right tabular-nums">{rs(l.premium)}</td><td className="text-right tabular-nums">{n(l.claims)}</td><td className="text-right tabular-nums">{rs(l.claimed)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {r.notes.length > 0 && <ul className="list-disc pl-5 text-sm space-y-1">{r.notes.map((t) => <li key={t}>{t}</li>)}</ul>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Counts title="Policies by status" items={p.byStatus} />

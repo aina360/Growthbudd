@@ -16,6 +16,10 @@ import { Avatar } from "@/components/ui/Avatar";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle, withSegment } from "@/lib/insurance/segment";
 import { claimSegmentSql } from "@/lib/insurance/segment-sql";
+import { claimLineKeySql, claimLineSql, lineChips, parseLine } from "@/lib/insurance/line-filter";
+import { StatusChips } from "@/components/common/StatusChips";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { CLAIM_OPEN } from "@/lib/insurance/book";
 import { clientRecordWhere } from "@/lib/metrics";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -54,6 +58,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const q = (sp.q ?? "").trim();
   // Life or General (by the linked policy's type; no linked policy is General).
   const segment = parseSegment(sp.segment);
+  const line = parseLine(sp.line);
+  const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
   const af = sp[ADVANCED_FILTER_PARAM] ?? "";
   const advancedFilter = decodeAdvancedFilter(af);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
@@ -74,9 +80,11 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const scope = await claimClientScopeSql(tx, session, sql`${insuranceClaims.investorId}`, sql`${insuranceClaims.rmId}`);
     const bareClientScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
     // The chips and headline figures cover the same side as the list.
-    const bareScope = sql`${bareClientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
+    const bothLines = sql`${bareClientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
+    const bareScope = sql`${bothLines} AND ${claimLineSql("insurance_claims", session.tenantId, line)}`;
     const conds: any[] = [eq(insuranceClaims.tenantId, session.tenantId), scope,
-      claimSegmentSql(sql`${insuranceClaims.policyId}`, session.tenantId, segment)];
+      claimSegmentSql(sql`${insuranceClaims.policyId}`, session.tenantId, segment),
+      claimLineSql("insurance_claims", session.tenantId, line)];
     // status — one value, any CLAIM_STATUSES key ("empty" included): the
     // dashboard's Claims card links each of its status rows here.
     if (mode) conds.push(eq(insuranceClaims.claimMode, mode as any));
@@ -119,6 +127,11 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const modeCounts: Record<string, number> = {};
     for (const r of byMode.rows as any[]) modeCounts[r.claim_mode] = Number(r.c);
 
+    const byLine = !lineChipsOn ? [] : (await tx.execute(sql`
+      SELECT ${claimLineKeySql("insurance_claims", session.tenantId)} AS line, count(*)::int AS c
+        FROM insurance_claims WHERE insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bothLines} GROUP BY 1
+    `)).rows as Array<{ line: string | null; c: number }>;
+
     const stats = await tx.execute(sql`
       SELECT
         count(*)::int AS total,
@@ -132,7 +145,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const advancedOptions = await loadAdvancedFilterOptions(
       tx, "claim", "insurance_claims", sql`insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bareScope}`,
     );
-    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, s: stats.rows[0] as any, advancedOptions };
+    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, byLine, s: stats.rows[0] as any, advancedOptions };
   });
 
   const statusTabs = [{ key: "", label: "All", count: Number(data.s.total ?? 0) }, ...CLAIM_STATUSES.map((k) => ({ key: k, label: STATUS_META[k].label, count: data.statusCounts[k] ?? 0 }))];
@@ -144,6 +157,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const u = new URLSearchParams();
     if (q) u.set("q", q);
     if (segment) u.set("segment", segment);
+    if (line) u.set("line", line);
     if (af) u.set(ADVANCED_FILTER_PARAM, af);
     Object.entries(next).forEach(([k, v]) => (v ? u.set(k, v) : u.delete(k)));
     const s = u.toString();
@@ -177,6 +191,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         </div>
       </div>
 
+      {lineChipsOn && <StatusChips basePath="/dashboard/insurance-claims" paramKey="line" current={line ?? ""} params={{ ...sp, page: undefined }} chips={lineChips(data.byLine)} />}
+
       {openOver != null && (
         <p className="text-xs text-muted-foreground">
           Open claims intimated more than {openOver} days ago ·{" "}
@@ -188,6 +204,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       <div className="flex flex-wrap items-center gap-2">
       <form className="w-full max-w-sm">
         {segment && <input type="hidden" name="segment" value={segment} />}
+        {line && <input type="hidden" name="line" value={line} />}
         {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
         {status && <input type="hidden" name="status" value={status} />}
         {mode && <input type="hidden" name="mode" value={mode} />}

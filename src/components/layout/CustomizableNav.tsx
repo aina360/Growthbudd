@@ -92,7 +92,7 @@ export type NavItemData = {
   movedFrom?: string;
   /** The item this one took over from. A saved layout or pin that holds that
    *  item shows this one in its place (Life and General for Insurance). */
-  replaces?: string;
+  replaces?: string | string[];
   /** Outside this person's short menu (lib/nav/short-menu.ts): shown only under
    *  "All modules", or while it is the open page or carries a count. */
   more?: boolean;
