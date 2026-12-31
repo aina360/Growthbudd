@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, asc, sql } from "drizzle-orm";
-import { Briefcase, CheckCircle2, HeartPulse, ShieldCheck, Upload } from "lucide-react";
+import { Briefcase, CheckCircle2, HeartPulse, Landmark, ShieldCheck, Upload } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { insuranceAgencies } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -51,9 +51,10 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
       SELECT count(*)::int AS total,
              count(*) FILTER (WHERE is_active)::int AS active,
              count(*) FILTER (WHERE segment IN ('life', 'both'))::int AS life,
-             count(*) FILTER (WHERE segment IN ('general', 'both'))::int AS general
+             count(*) FILTER (WHERE segment IN ('general', 'both'))::int AS general,
+             count(*) FILTER (WHERE segment = 'fixed_deposits')::int AS fd
         FROM insurance_agencies WHERE tenant_id = ${session.tenantId}::uuid
-    `)).rows[0] as { total: number; active: number; life: number; general: number };
+    `)).rows[0] as { total: number; active: number; life: number; general: number; fd: number };
     const insurers = ((await tx.execute(sql`
       SELECT DISTINCT insurer FROM insurance_agencies
        WHERE tenant_id = ${session.tenantId}::uuid AND insurer IS NOT NULL ORDER BY insurer
@@ -75,16 +76,17 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
                 <Upload className="size-4" aria-hidden /> Import
               </Link>
             )}
-            {canManage && <AgencyDialog insurers={data.insurers} />}
+            {canManage && <AgencyDialog />}
           </>
         }
       />
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Stat icon={Briefcase} label="Agencies" value={data.stats.total} />
         <Stat icon={CheckCircle2} label="Active" value={data.stats.active} />
-        <Stat icon={HeartPulse} label="Life" value={data.stats.life} />
-        <Stat icon={ShieldCheck} label="General" value={data.stats.general} />
+        <Stat icon={HeartPulse} label="Life Insurance" value={data.stats.life} />
+        <Stat icon={ShieldCheck} label="GIC" value={data.stats.general} />
+        <Stat icon={Landmark} label="Fixed Deposits" value={data.stats.fd} />
       </div>
 
       <CompactFilterBar
@@ -92,7 +94,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
         filters={[
           { type: "search", key: "q", placeholder: "Search by name, code, company, contact or email…" },
           { type: "multi", key: "insurer", label: "Insurance company", options: data.insurers.map((v) => ({ value: v, label: v })) },
-          { type: "multi", key: "segment", label: "Business", options: AGENCY_SEGMENTS },
+          { type: "multi", key: "segment", label: "Type of Company", options: AGENCY_SEGMENTS },
           { type: "select", key: "status", label: "Status", options: AGENCY_STATUSES },
         ]}
         rightSlot={
@@ -102,8 +104,9 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
               viewsKey="views:agencies"
               presets={[
                 { id: "active", name: "Active", params: "status=active" },
-                { id: "life", name: "Life", params: "segment=life,both" },
-                { id: "general", name: "General", params: "segment=general,both" },
+                { id: "life", name: "Life Insurance", params: "segment=life,both" },
+                { id: "general", name: "GIC", params: "segment=general,both" },
+                { id: "fd", name: "Fixed Deposits", params: "segment=fixed_deposits" },
               ]}
             />
           </div>
@@ -113,7 +116,6 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
       <AgenciesTable
         key={data.rows.map((r) => r.id).join()}
         rows={data.rows}
-        insurers={data.insurers}
         canManage={canManage}
         empty={
           <InlineEmpty

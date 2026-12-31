@@ -10,8 +10,8 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap, can } from "@/lib/auth/rbac";
-import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
+import { require as requireCap } from "@/lib/auth/rbac";
+import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -42,9 +42,8 @@ const Body = z.object({
 export async function GET() {
   try {
     const session = await requireSession();
-    requireCap(session.roles, "insurance.view", session.permissions);
-    const seesAll =
-      can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+    requireCap(session.roles, "insurance.commission.view", session.permissions);
+    const seesAll = registerSeesAll(session);
     const rows = await withTenant(session.tenantId, async (tx) => {
       const scope = seesAll ? sql`` : sql` AND recorded_by_user_id = ${session.userId}::uuid`;
       // An entry against a client is visible only when that client is.
@@ -71,6 +70,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
     requireCap(session.roles, "insurance.write", session.permissions);
+    requireCap(session.roles, "insurance.commission.view", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });

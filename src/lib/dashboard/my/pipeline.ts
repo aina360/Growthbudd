@@ -23,8 +23,10 @@ import { taskStaffMatch,
   REDEMPTION_TYPES, SR_OPEN_ON_US, SR_WAITING_CLIENT, staffMatch, TASK_DEAD, type MyWindow,
   taskInvestor, taskIsAbout,
 } from "./window";
+import { IN_FORCE, POLICY_BOOKED_ON } from "./window";
 import { bookedLinesOnBook, loadBookedFlows } from "./booked";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { sipMonthlySql } from "@/lib/metrics/sip";
 
 /* ─────────────────────────── §9 meetings ─────────────────────────── */
 
@@ -52,8 +54,8 @@ export type MeetingDesk = {
 export async function loadMeetingDesk(tx: Tx, w: MyWindow): Promise<MeetingDesk> {
   const totals = (await tx.execute(sql`
     SELECT
-      COUNT(*) FILTER (WHERE in_window AND category = 'new')::int        AS new_n,
-      COUNT(*) FILTER (WHERE in_window AND category = 'review')::int     AS review_n,
+      COUNT(*) FILTER (WHERE in_window AND status = 'completed' AND category = 'new')::int    AS new_n,
+      COUNT(*) FILTER (WHERE in_window AND status = 'completed' AND category = 'review')::int AS review_n,
       COUNT(*) FILTER (WHERE in_window)::int                             AS total_n,
       COUNT(*) FILTER (WHERE in_window AND status = 'completed')::int    AS completed_n,
       COUNT(*) FILTER (WHERE in_window AND status IN ('cancelled','no_show'))::int AS cancelled_n,
@@ -375,7 +377,7 @@ export async function loadProposalDesk(tx: Tx, w: MyWindow): Promise<ProposalDes
     FROM (
       SELECT status, sent_at, total_investment::numeric AS total_investment,
              (created_at >= ${w.from}::date AND created_at < (${w.to}::date + 1)) AS in_window
-        FROM proposals WHERE ${staffMatch("prepared_by_user_id", w)}
+        FROM proposals WHERE ${staffMatch("prepared_by_user_id", w)} AND status <> 'superseded'
     ) p
   `)).rows[0] as Row | undefined;
 
@@ -464,7 +466,7 @@ export async function loadSipHealth(tx: Tx, w: MyWindow): Promise<SipHealth> {
   // The active book is the SIP register's balance; SIP added and stopped in
   // the period are BOOKED (lib/dashboard/my/booked.ts), like the KPI strip.
   const book = (await tx.execute(sql`
-    SELECT COALESCE(SUM(amount::numeric) FILTER (WHERE status = 'active'), 0) AS active_book,
+    SELECT COALESCE(SUM(${sipMonthlySql("sips")}) FILTER (WHERE status = 'active'), 0) AS active_book,
            COUNT(*) FILTER (WHERE status = 'active')::int                     AS active_n,
            COUNT(*) FILTER (WHERE status = 'active' AND (remarks IS NULL OR btrim(remarks) = ''))::int AS no_remarks
       FROM sips WHERE investor_id IN ${MINE}
@@ -823,7 +825,7 @@ export async function loadMyQueries(tx: Tx, w: MyWindow): Promise<MyQueries> {
       COUNT(*) FILTER (WHERE resolved_at IS NOT NULL
                          AND resolved_at >= ${w.from}::date
                          AND resolved_at < (${w.to}::date + 1))::int                AS solved_n,
-      COUNT(*) FILTER (WHERE status IN (${OPEN}) AND sla_resolution_at IS NOT NULL
+      COUNT(*) FILTER (WHERE status IN (${OPEN}) AND type = 'complaint'
                          AND sla_resolution_at < now())::int                        AS overdue_n,
       AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 86400.0)
         FILTER (WHERE resolved_at IS NOT NULL
@@ -838,8 +840,8 @@ export async function loadMyQueries(tx: Tx, w: MyWindow): Promise<MyQueries> {
     SELECT sr.id, i.name AS client, sr.type, sr.created_at, sr.status, sr.remarks,
            u.name AS assigned_to, ru.name AS rm_name,
            EXTRACT(EPOCH FROM (now() - sr.created_at))::bigint / 86400 AS age_days,
-           (sr.sla_resolution_at IS NOT NULL AND sr.sla_resolution_at < now()
-            AND sr.resolved_at IS NULL) AS breached
+           COALESCE(sr.type = 'complaint' AND sr.sla_resolution_at < now()
+            AND sr.resolved_at IS NULL, false) AS breached
       FROM service_requests sr
       JOIN investors i ON i.id = sr.investor_id
       LEFT JOIN users u ON u.id = sr.assigned_to_user_id
@@ -930,15 +932,17 @@ export async function loadInsuranceView(tx: Tx, w: MyWindow): Promise<InsuranceV
 
   const t = (await tx.execute(sql`
     SELECT
-      COUNT(DISTINCT investor_id) FILTER (WHERE status = 'active')::int AS with_cover,
-      COUNT(*) FILTER (WHERE status = 'active' AND next_premium_due_date
+      COUNT(DISTINCT investor_id) FILTER (WHERE status IN (${IN_FORCE}))::int AS with_cover,
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 30))::int AS r30,
-      COUNT(*) FILTER (WHERE status = 'active' AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 60))::int AS r60,
       COUNT(*) FILTER (WHERE status IN ('proposed','in_underwriting'))::int         AS open_proposals,
-      COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_start_date >= date_trunc('month', ${w.to}::date)
-                                                      AND policy_start_date <= ${w.to}::date), 0) AS mtd,
-      COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_start_date < date_trunc('month', ${w.to}::date)
+      COALESCE(SUM(annual_premium::numeric) FILTER (WHERE status NOT IN ('proposed','in_underwriting','cancelled')
+                                                      AND ${sql.raw(POLICY_BOOKED_ON)} >= date_trunc('month', ${w.to}::date)
+                                                      AND ${sql.raw(POLICY_BOOKED_ON)} <= ${w.to}::date), 0) AS mtd,
+      COALESCE(SUM(annual_premium::numeric) FILTER (WHERE status NOT IN ('proposed','in_underwriting','cancelled')
+                                                      AND ${sql.raw(POLICY_BOOKED_ON)} < date_trunc('month', ${w.to}::date)
                                                       AND last_premium_date >= date_trunc('month', ${w.to}::date)
                                                       AND last_premium_date <= ${w.to}::date), 0) AS renew_mtd,
       COUNT(*)::int AS any_ever
@@ -953,12 +957,12 @@ export async function loadInsuranceView(tx: Tx, w: MyWindow): Promise<InsuranceV
 
   const rows = (await tx.execute(sql`
     SELECT i.id, i.name, (i.aum::numeric > 0) AS mf,
-           COUNT(p.id) FILTER (WHERE p.policy_type IN (${LIFE}) AND p.status = 'active')::int   AS life,
-           COUNT(p.id) FILTER (WHERE p.policy_type IN (${HEALTH}) AND p.status = 'active')::int AS health,
-           COUNT(p.id) FILTER (WHERE p.status = 'active'
+           COUNT(p.id) FILTER (WHERE p.policy_type IN (${LIFE}) AND p.status IN (${IN_FORCE}))::int   AS life,
+           COUNT(p.id) FILTER (WHERE p.policy_type IN (${HEALTH}) AND p.status IN (${IN_FORCE}))::int AS health,
+           COUNT(p.id) FILTER (WHERE p.status IN (${IN_FORCE})
                                  AND p.policy_type NOT IN (${LIFE})
                                  AND p.policy_type NOT IN (${HEALTH}))::int                      AS general,
-           MIN(p.next_premium_due_date) FILTER (WHERE p.status = 'active')                       AS renewal_due,
+           MIN(p.next_premium_due_date) FILTER (WHERE p.status IN (${IN_FORCE}))                       AS renewal_due,
            EXISTS (SELECT 1 FROM insurance_claims c WHERE c.investor_id = i.id
                      AND c.claim_status NOT IN ('settled_fully','settled_partially','rejected','withdrawn')) AS open_claim,
            (SELECT c.claim_status FROM insurance_claims c WHERE c.investor_id = i.id

@@ -15,10 +15,10 @@ import { RequestTable } from "@/components/tasks/RequestTable";
 import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
-import { requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
-import { TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
-import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
-import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
+import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
+import { NO_FINANCIAL_MODE_FLAG, TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
+import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
+import { EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
 type TaskLike = {
   id: string;
@@ -55,6 +55,10 @@ export function TaskRequestEditor({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const open = opened !== null;
+  // A row's status shows as picked until the task comes back with it.
+  const [picked, setPicked] = useState<Record<number, TxnStatus>>({});
+  const [marking, setMarking] = useState(false);
+  useEffect(() => setPicked({}), [task.meta]);
 
   useEffect(() => {
     if (!open || !clientId) return;
@@ -75,6 +79,7 @@ export function TaskRequestEditor({
   // A value a row already holds is kept even where the firm's switch is off now.
   const sipStartDate = on(SIP_START_DATE_FLAG) || stored.some((l) => l.startDate);
   const bankChoice = on(PREFERRED_BANK_FLAG) || stored.some((l) => l.preferredBank);
+  const platform = on(TASK_PLATFORM_FLAG) || stored.some((l) => l.platform);
   const people: FamilyMember[] = [...members];
   for (const p of [{ id: clientId, name: task.investorName ?? "Client" }, ...stored.map((l) => ({ id: l.investorId, name: l.investorName }))]) {
     if (p.id && !people.some((m) => m.id === p.id)) people.push({ ...p, role: "", isSelf: p.id === clientId });
@@ -93,12 +98,39 @@ export function TaskRequestEditor({
     onEditing(false);
   }
 
+  async function setStatus(row: number, status: TxnStatus) {
+    const line = stored[row];
+    if (!line) return;
+    setPicked((p) => ({ ...p, [row]: status }));
+    setMarking(true);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rowStatus: { row, status, mark: rowMark(line) } }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j?.error ?? "Couldn't save the status");
+      if (j?.requestWarn) toast.warning(j.requestNote, "Status saved");
+      else toast.success(j?.requestNote ?? "Transaction status saved.", "Status saved");
+      onSaved();
+    } catch (e) {
+      setPicked((p) => {
+        const { [row]: _gone, ...rest } = p;
+        return rest;
+      });
+      toast.error((e as Error).message, "Status not saved");
+    } finally {
+      setMarking(false);
+    }
+  }
+
   async function save() {
     if (!opened) return;
     const table = tableLinesOf(
       lines,
       { clientId, clientName: task.investorName ?? "", members: people },
-      { sipStartDate, bankChoice, redemptionRoute: on("redemptionOnlineOffline") },
+      { sipStartDate, bankChoice, platform, redemptionRoute: on("redemptionOnlineOffline") },
     );
     if ("error" in table) {
       setErr(table.error);
@@ -130,7 +162,7 @@ export function TaskRequestEditor({
   if (!open) {
     return (
       <div className="space-y-2">
-        <TaskRequestSummary type={task.type} meta={task.meta} />
+        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking } : undefined} />
         {mayEdit &&
           (clientId ? (
             <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" aria-hidden />} onClick={start}>
@@ -152,11 +184,14 @@ export function TaskRequestEditor({
         category={category}
         onChange={setLines}
         transactionModes={on(TRANSACTION_MODE_FLAG)}
+        noFinancialMode={on(NO_FINANCIAL_MODE_FLAG)}
         redemptionRoute={on("redemptionOnlineOffline")}
         more={on(MORE_SERVICE_TYPES_FLAG)}
         sipStartDate={sipStartDate}
         bankChoice={bankChoice}
+        platform={platform}
         ownList={on(OWN_SERVICE_LIST_FLAG)}
+        extraFinancial={on(EXTRA_FINANCIAL_FLAG)}
       />
       {err && (
         <p role="alert" className="text-xs text-destructive">

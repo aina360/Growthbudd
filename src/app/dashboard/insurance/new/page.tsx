@@ -43,6 +43,7 @@ import {
   followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesLifeDue, usesPremiumYears, type TermDates,
 } from "@/lib/insurance/premium-years";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { PROPOSER_FROM_CLIENT_FLAG, fillProposer, proposerAfterDocument, proposerOf, type FilledProposer } from "@/lib/insurance/proposer-from-client";
 import {
   asksPolicyBasis, floaterValue, memberSumTotal, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis,
 } from "@/lib/insurance/policy-basis";
@@ -52,6 +53,8 @@ import {
 import { MemberDetailCards } from "@/components/insurance/MemberDetailCards";
 import { MemberPickerDialog } from "@/components/insurance/MemberPickerDialog";
 import { AgencyPicker } from "@/components/insurance/AgencyPicker";
+import { InsurerField } from "@/components/product-companies/InsurerField";
+import { matchCompany } from "@/lib/product-companies/entry";
 import {
   DEFAULT_TYPE, parseSegment, registerHref, SEGMENT_LABEL, SEGMENTS, segmentOfType, withSegment, type Segment,
 } from "@/lib/insurance/segment";
@@ -219,6 +222,8 @@ function NewInsuranceForm() {
   const [err, setErr] = useState<string | null>(null);
   /** The firm's insuranceExtraFields flag: the per-line fields Zoho kept (lib/insurance/extra-fields.ts). */
   const [extraFields, setExtraFields] = useState(false);
+  // "Commission: see" (rbac.ts): without it the field is not asked.
+  const [askCommission, setAskCommission] = useState(false);
   useEffect(() => {
     (async () => {
       try {
@@ -226,6 +231,7 @@ function NewInsuranceForm() {
         if (!r.ok) return;
         const j = await r.json();
         setExtraFields(j?.license?.featureFlags?.[INSURANCE_EXTRA_FIELDS_FLAG] === true);
+        setAskCommission((j?.capabilities ?? []).includes("insurance.commission.view"));
       } catch {
         /* the flag is optional — the ordinary form still works */
       }
@@ -383,6 +389,9 @@ function NewInsuranceForm() {
     setDetails((s) => ({ ...s, [k]: v }));
   }
   const d = (k: string) => (details[k] != null ? String(details[k]) : "");
+  const proposerAddress = d("addressLine1") || d("city")
+    ? [d("addressLine1"), d("city"), d("state"), d("postalCode")].filter(Boolean).join(", ")
+    : "";
   /** Rows of a table stored under details[key] (always an array). */
   const rowsOf = (k: string): Record<string, any>[] =>
     Array.isArray(details[k]) ? (details[k] as Record<string, any>[]) : [];
@@ -461,6 +470,9 @@ function NewInsuranceForm() {
   // what the previous pick filled — are written, so nothing typed or read off
   // the policy document is overwritten.
   const prefilled = useRef<Record<string, string>>({});
+  /** Fills the proposer from the client too (lib/insurance/proposer-from-client.ts). */
+  const proposerFirm = useFirmFlag(PROPOSER_FROM_CLIENT_FLAG);
+  const filledProposer = useRef<FilledProposer>({});
   /** The nominee rows the form last filled by itself; a policy document may replace them. */
   const seededNominees = useRef("");
   async function fillFromClient(id: string) {
@@ -483,19 +495,29 @@ function NewInsuranceForm() {
         postalCode: addr.pincode ?? "",
         country: addr.country || "India",
       };
+      let guardian = null;
+      if (proposerFirm && inv.investorCategory === "minor" && inv.guardianInvestorId) {
+        const g = await fetch(`/api/investors/${inv.guardianInvestorId}`, { cache: "no-store" });
+        if (g.ok) guardian = (await g.json())?.investor ?? null;
+      }
       const clientNominees = Array.isArray(inv.nominees) && inv.nominees.length
         ? inv.nominees
         : inv.nomineeName
           ? [{ name: inv.nomineeName, relation: inv.nomineeRelation ?? "", sharePct: 100, dob: inv.nomineeDob ?? "" }]
           : [];
+      // Read outside the updater: React may run that twice.
+      const last = prefilled.current;
+      const lastProposer = filledProposer.current;
       setDetails((s) => {
         const next = { ...s };
         const filled: Record<string, string> = {};
         for (const [k, v] of Object.entries(vals)) {
           const cur = s[k] == null ? "" : String(s[k]);
-          const mine = prefilled.current[k];
+          const mine = last[k];
           const free = cur === "" || (mine !== undefined && cur === mine) || (k === "country" && cur === "India");
           if (free && v) { next[k] = v; filled[k] = v; }
+          // The last client's own detail never stays under this client's name.
+          else if (proposerFirm && cur && cur === mine) next[k] = "";
         }
         if (!(Array.isArray(s.nominees) && s.nominees.some((r: any) => String(r?.name ?? "").trim())) && clientNominees.length) {
           next.nominees = clientNominees.map((n: any) => ({
@@ -508,7 +530,10 @@ function NewInsuranceForm() {
           seededNominees.current = JSON.stringify(next.nominees);
         }
         prefilled.current = filled;
-        return next;
+        if (!proposerFirm) return next;
+        const proposer = fillProposer(next, proposerOf(inv, guardian), lastProposer);
+        filledProposer.current = proposer.filled;
+        return proposer.details;
       });
     } catch {
       /* the fields simply stay as they are — the user can type them */
@@ -535,6 +560,16 @@ function NewInsuranceForm() {
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [details.proposerSameAddress, details.addressLine1, details.city, details.state, details.postalCode, details.country]);
+
+  /** A document's wording of an insurer becomes the Company master's, when one
+   *  listed company plainly is it. */
+  async function pickListedInsurer(read: string, readSide: Segment) {
+    const companies = await fetch("/api/product-companies")
+      .then(async (r) => (r.ok ? (await r.json()).companies : []))
+      .catch(() => []);
+    const listed = matchCompany(read, companies, readSide);
+    if (listed) setForm((s) => (s.insurer === read ? { ...s, insurer: listed } : s));
+  }
 
   /** Map an AI extraction onto the form — only overwrites fields the model
    *  actually found, so a partial scan never blanks what the RM already typed. */
@@ -587,7 +622,7 @@ function NewInsuranceForm() {
       const current = Array.isArray(prev.nominees) ? prev.nominees : [];
       const replace = nominees && (!current.some(hasName) || JSON.stringify(current) === seededNominees.current);
       if (nominees && replace) seededNominees.current = JSON.stringify(nominees);
-      return {
+      const merged = {
         ...prev,
         ...read,
         ...(Array.isArray(read.insuredMembers) ? { insuredMembers: keepLinks(prev.insuredMembers, read.insuredMembers) } : {}),
@@ -596,6 +631,7 @@ function NewInsuranceForm() {
         ...(x.proposerPan ? { proposerPan: x.proposerPan } : {}),
         ...(replace ? { nominees } : {}),
       };
+      return proposerFirm ? proposerAfterDocument(merged, { ...read, proposerName: x.proposerName }, filledProposer.current) : merged;
     });
   }
 
@@ -645,6 +681,7 @@ function NewInsuranceForm() {
       }
       const x = j.draft as InsuranceExtraction;
       applyDraft(x);
+      if (x.insurer) void pickListedInsurer(x.insurer, x.policyType ? segmentOfType(x.policyType) : sideRef.current);
       const topFields: Record<string, unknown> = {
         insurer: x.insurer,
         planName: x.planName,
@@ -1069,7 +1106,10 @@ function NewInsuranceForm() {
       {/* 2. Plan details */}
       <Section title="2. Plan details">
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Insurer *" placeholder="HDFC Life" value={form.insurer} setValue={(v) => set("insurer", v)} />
+          <div>
+            <label htmlFor="policy-insurer" className="block text-xs font-medium mb-1">Insurer *</label>
+            <InsurerField id="policy-insurer" value={form.insurer} onChange={(v) => set("insurer", v)} sections={[side]} />
+          </div>
           <div className="col-span-2">
             <Field
               label="Plan name *"
@@ -1126,13 +1166,15 @@ function NewInsuranceForm() {
             value={form.premiumAmount}
             setValue={(v) => set("premiumAmount", v)}
           />
-          <Field
-            label="Commission (₹)"
-            type="number"
-            placeholder="e.g. 5400"
-            value={form.commission}
-            setValue={(v) => set("commission", v)}
-          />
+          {askCommission && (
+            <Field
+              label="Commission (₹)"
+              type="number"
+              placeholder="e.g. 5400"
+              value={form.commission}
+              setValue={(v) => set("commission", v)}
+            />
+          )}
         </div>
         {annualPremium != null && (
           <div className="rounded-lg bg-brand-cyan-light/30 border border-brand-cyan/20 px-3 py-2 text-xs flex items-center gap-2">
@@ -1247,6 +1289,9 @@ function NewInsuranceForm() {
           />
           Proposer address same as policyholder
         </label>
+        {proposerFirm && details.proposerSameAddress && proposerAddress && (
+          <p className="text-sm text-muted-foreground">{proposerAddress}</p>
+        )}
         {!details.proposerSameAddress && (
           <>
             <Field label="Proposer address — line 1" value={d("proposerAddressLine1")} setValue={(v) => setD("proposerAddressLine1", v)} />
@@ -1391,7 +1436,10 @@ function NewInsuranceForm() {
               <input type="checkbox" checked={!!details.paOwnerDriver} onChange={(e) => setD("paOwnerDriver", e.target.checked)} />
               PA cover for owner-driver
             </label>
-            <Field label="Previous insurer" placeholder="" value={d("previousInsurer")} setValue={(v) => setD("previousInsurer", v)} />
+            <div>
+              <label htmlFor="previous-insurer" className="block text-xs font-medium mb-1">Previous insurer</label>
+              <InsurerField id="previous-insurer" value={d("previousInsurer")} onChange={(v) => setD("previousInsurer", v)} sections={["general"]} />
+            </div>
             <Field label="Previous policy no." placeholder="" value={d("previousPolicyNo")} setValue={(v) => setD("previousPolicyNo", v)} />
           </div>
           <div>

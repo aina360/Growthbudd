@@ -137,7 +137,7 @@ export async function loadRelatedCounts(tx: Tx, tenantId: string, investorId: st
       (SELECT count(*) FROM folios f WHERE f.tenant_id = ${t} AND f.investor_id = ${i})::int AS holdings,
       (SELECT count(*) FROM transactions x WHERE x.tenant_id = ${t} AND x.investor_id = ${i})::int AS transactions,
       (SELECT count(*) FROM sips p WHERE p.tenant_id = ${t} AND p.investor_id = ${i} AND p.status = 'active')::int AS sips,
-      (SELECT count(*) FROM business_entries b WHERE b.tenant_id = ${t} AND b.investor_id = ${i} AND b.status <> 'cancelled')::int AS business_entries,
+      (SELECT count(*) FROM business_entries b WHERE b.tenant_id = ${t} AND b.investor_id = ${i} AND b.status NOT IN ('cancelled','rejected'))::int AS business_entries,
       (SELECT count(*) FROM fixed_deposits d WHERE d.tenant_id = ${t} AND d.investor_id = ${i} AND d.deleted_at IS NULL)::int AS fixed_deposits,
       (SELECT count(*) FROM expected_inflows e WHERE e.tenant_id = ${t} AND e.investor_id = ${i})::int AS expected_inflows,
       (SELECT count(*) FROM insurance_policies p WHERE p.tenant_id = ${t} AND p.investor_id = ${i})::int AS insurance,

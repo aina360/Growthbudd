@@ -11,7 +11,10 @@ import {
   ASSET_CLASSES,
 } from "@/db/schema/business_entries";
 import { classifyAssetClass, type AssetClass } from "./asset-class";
+import { ENTRY_TRANSACTION_TYPES } from "./entry-options";
+import { LINE_REMARKS_MAX } from "./line-limits";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
+import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
 
 /** A typed SIP day is read the way a person means it: " 04 " is 4, a blank is none. Anything else is left for the rule to refuse. */
 export function cleanSipDay(v: unknown): unknown {
@@ -21,6 +24,12 @@ export function cleanSipDay(v: unknown): unknown {
   if (t === "") return null;
   return /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, "") : t;
 }
+
+/** A PAN typed on the entry (flag businessEntryPan): spaces and case are forgiven, a blank is none. */
+export const entryPanInput = z.preprocess(
+  (v) => (typeof v === "string" ? v.replace(/\s+/g, "").toUpperCase() || null : v),
+  z.string().refine((v) => panProblem(v) === null, PAN_PROBLEM).nullish(),
+);
 
 export const LineInput = z.object({
   schemeCode: z.string().max(40).nullish(),
@@ -45,13 +54,17 @@ export const LineInput = z.object({
   sipStartDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP start date must be a real date").nullish()),
   /** The SIP reminder date (firm flag sipEntryDates). Blank = none. */
   sipReminderDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("SIP reminder date must be a real date").nullish()),
+  /** A "SIP Pause" line: months paused and the date the pause begins. The start-again date is worked out from them. */
+  sipPauseMonths: z.preprocess((v) => (v === "" ? null : v), z.number().int().min(1, "SIP Pause (Months) is 1 to 12").max(12, "SIP Pause (Months) is 1 to 12").nullish()),
+  sipPauseDate: z.preprocess((v) => (v === "" ? null : v), z.string().date("Pause Date must be a real date").nullish()),
   fromSchemeCode: z.string().max(40).nullish(),
   fromSchemeName: z.string().max(250).nullish(),
   fromAssetClass: z.enum(ASSET_CLASSES).nullish(),
   folioNo: z.string().max(60).nullish(),
   /** The bank to use (firm flag preferredBankChoice). Kept on Additional purchase, Redemption and SIP lines. */
   preferredBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
-  notes: z.string().max(500).nullish(),
+  /** The row's remarks. */
+  notes: z.string().max(LINE_REMARKS_MAX).nullish(),
 });
 export type LineInputT = z.infer<typeof LineInput>;
 
@@ -62,7 +75,13 @@ export const EntryInput = z.object({
   productType: z.string().trim().min(1).max(80).default("mutual_fund"),
   platform: z.string().max(80).nullish(),
   chequeNo: z.string().trim().max(40).nullish(),
+  /** The client's bank (firm flag businessEntryBank). */
+  clientBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
+  /** A PAN typed on the entry (firm flag businessEntryPan). */
+  pan: entryPanInput,
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  /** Physical or online (firm flag entryTransactionType). */
+  transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(BUSINESS_ENTRY_STATUSES).default("draft"),
   rmId: z.string().uuid().nullish(),

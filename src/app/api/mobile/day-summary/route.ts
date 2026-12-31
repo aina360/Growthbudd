@@ -24,8 +24,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
-import { subTaskAssignedToSql } from "@/lib/tasks/scope";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw SQL rows
 type Row = Record<string, any>;
@@ -60,7 +62,8 @@ export async function GET(req: NextRequest) {
         };
         const start = sql`((${date}::date)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
         const end = sql`(((${date}::date + 1))::timestamp AT TIME ZONE 'Asia/Kolkata')`;
-        const taskScope = sql`(${worksOnSql(uid, "t")} OR ${subTaskAssignedToSql(sql`t.meta`, uid)})`;
+        const ownStep = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+        const taskScope = sql`(${worksOnSql(uid, "t")} OR ${stepToMeSql(ownStep, sql`t.meta`, sql`t.status`, uid)})`;
         const meetScope = sql`(m.rm_id = ${uid}::uuid OR COALESCE(m.attendees, '[]'::jsonb) @> ${JSON.stringify([{ kind: "user", refId: uid }])}::jsonb)`;
         const leadScope = sql`l.owner_id = ${uid}::uuid`;
         const actScope = sql`a.owner_user_id = ${uid}::uuid`;

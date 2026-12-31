@@ -7,7 +7,7 @@
  * a weighted KRA score + RAG band per person.
  *
  * V1 scoring is target-free and robust: count KPIs are scored relative to the
- * team's best (a leaderboard), %-KPIs (SLA / attendance / conversion) are scored
+ * team's best (a leaderboard), %-KPIs (attendance) are scored
  * on their own absolute value, and "lower-is-better" KPIs (overdue) invert.
  * Per-person absolute targets can layer on later.
  */
@@ -24,7 +24,7 @@ export type MemberRow = { userId: string; name: string; kraScore: number; band: 
 export type Scorecard = { sales: MemberRow[]; ops: MemberRow[]; from: string; to: string };
 
 /** Metrics that take a per-person annual target (flow KPIs). %/stock/inverse
- *  KPIs (SLA, attendance, AUM, overdue) keep their own absolute/relative score. */
+ *  KPIs (attendance, AUM, overdue) keep their own absolute/relative score. */
 export const TARGETABLE_METRICS: { key: string; label: string; team: "sales" | "ops"; unit: KpiUnit }[] = [
   // Business is split by product so owners can target each line separately.
   // MF + Other come from business_entries (by product_type); Insurance comes
@@ -146,8 +146,8 @@ export async function loadScorecard(tx: Tx, tenantId: string, from: string, to: 
   // Business is split by product. MF and "other products" come from
   // business_entries by product_type; insurance comes from the insurance module
   // (annual premium of policies that were actually issued in the period).
-  const mfBusiness = await single(tx, sql`SELECT rm_id AS uid, COALESCE(SUM(total_amount),0) AS v FROM business_entries WHERE tenant_id=${t}::uuid AND rm_id IS NOT NULL AND product_type = 'mutual_fund' AND status <> 'cancelled' AND business_date BETWEEN ${from}::date AND ${to}::date GROUP BY rm_id`);
-  const otherBusiness = await single(tx, sql`SELECT rm_id AS uid, COALESCE(SUM(total_amount),0) AS v FROM business_entries WHERE tenant_id=${t}::uuid AND rm_id IS NOT NULL AND product_type <> 'mutual_fund' AND status <> 'cancelled' AND business_date BETWEEN ${from}::date AND ${to}::date GROUP BY rm_id`);
+  const mfBusiness = await single(tx, sql`SELECT rm_id AS uid, COALESCE(SUM(total_amount),0) AS v FROM business_entries WHERE tenant_id=${t}::uuid AND rm_id IS NOT NULL AND product_type = 'mutual_fund' AND status NOT IN ('cancelled','rejected') AND business_date BETWEEN ${from}::date AND ${to}::date GROUP BY rm_id`);
+  const otherBusiness = await single(tx, sql`SELECT rm_id AS uid, COALESCE(SUM(total_amount),0) AS v FROM business_entries WHERE tenant_id=${t}::uuid AND rm_id IS NOT NULL AND product_type <> 'mutual_fund' AND status NOT IN ('cancelled','rejected') AND business_date BETWEEN ${from}::date AND ${to}::date GROUP BY rm_id`);
   const insuranceBusiness = await single(tx, sql`SELECT sold_by_user_id AS uid, COALESCE(SUM(annual_premium),0) AS v FROM insurance_policies WHERE tenant_id=${t}::uuid AND sold_by_user_id IS NOT NULL AND status NOT IN ('proposed','in_underwriting','cancelled') AND policy_start_date BETWEEN ${from}::date AND ${to}::date GROUP BY sold_by_user_id`);
   const newClients = await single(tx, sql`SELECT rm_id AS uid, count(*) AS v FROM investors WHERE tenant_id=${t}::uuid AND rm_id IS NOT NULL AND merged_into_id IS NULL AND deleted_at IS NULL AND created_at >= ${tsLo} AND created_at < ${tsHi} GROUP BY rm_id`);
   const aum = await single(tx, sql`SELECT rm_id AS uid, COALESCE(SUM(aum),0) AS v FROM investors WHERE tenant_id=${t}::uuid AND rm_id IS NOT NULL AND status='active' AND merged_into_id IS NULL AND deleted_at IS NULL GROUP BY rm_id`);
@@ -171,13 +171,11 @@ export async function loadScorecard(tx: Tx, tenantId: string, from: string, to: 
   ], targets, fraction);
 
   // ── Operations KPIs ─────────────────────────────────────────────────────
-  const sla = await ratio(tx, sql`SELECT assigned_to_user_id AS uid, count(*) FILTER (WHERE resolved_at <= sla_resolution_at) AS met, count(*) AS total FROM service_requests WHERE tenant_id=${t}::uuid AND assigned_to_user_id IS NOT NULL AND status IN ('resolved','closed') AND resolved_at >= ${tsLo} AND resolved_at < ${tsHi} AND sla_resolution_at IS NOT NULL GROUP BY assigned_to_user_id`);
   const resolved = await single(tx, sql`SELECT assigned_to_user_id AS uid, count(*) AS v FROM service_requests WHERE tenant_id=${t}::uuid AND assigned_to_user_id IS NOT NULL AND status IN ('resolved','closed') AND resolved_at >= ${tsLo} AND resolved_at < ${tsHi} GROUP BY assigned_to_user_id`);
   const overdue = await single(tx, sql`SELECT assignee_id AS uid, count(*) AS v FROM tasks WHERE tenant_id=${t}::uuid AND assignee_id IS NOT NULL AND status IN ('open','in_progress','blocked') AND due_at IS NOT NULL AND due_at < ${TASK_TODAY_START} GROUP BY assignee_id`);
   const attendance = await ratio(tx, sql`SELECT employee_user_id AS uid, count(*) FILTER (WHERE clock_in_at IS NOT NULL OR status='present') AS met, count(*) AS total FROM attendance WHERE tenant_id=${t}::uuid AND employee_user_id IS NOT NULL AND attendance_date BETWEEN ${from}::date AND ${to}::date GROUP BY employee_user_id`);
 
   const ops = assemble(opsUsers, [
-    { key: "sla", label: "SLA adherence", unit: "pct", weight: 0.35, mode: "pct", values: sla },
     { key: "resolved", label: "Tickets resolved", unit: "count", weight: 0.25, mode: "rel", values: resolved, targetable: true },
     { key: "overdue", label: "Overdue tasks", unit: "count", weight: 0.2, mode: "relInverse", values: overdue },
     { key: "attendance", label: "Attendance", unit: "pct", weight: 0.2, mode: "pct", values: attendance },

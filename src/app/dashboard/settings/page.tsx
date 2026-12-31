@@ -18,15 +18,16 @@ export const dynamic = "force-dynamic";
  * Mirror the item's `roles` / `accessKey` in PALETTE_ONLY (dashboard/layout.tsx).
  */
 const DATA_ADMIN_ROLES = ["owner", "back_office", "ops"];
-const GATED: Array<{ href: string; key?: string; roles?: string[] }> = [
+const GATED: Array<{ href: string; key?: string; roles?: string[]; orTicked?: string }> = [
   { href: "/dashboard/communications" },
   { href: "/dashboard/templates" },
   { href: "/dashboard/settings/blueprints" },
   { href: "/dashboard/automations", key: "/dashboard/workflows/rules" },
   { href: "/dashboard/employees", roles: ["owner", "branch_head"] },
-  { href: "/dashboard/schemes", roles: DATA_ADMIN_ROLES },
+  { href: "/dashboard/schemes", roles: DATA_ADMIN_ROLES, orTicked: "scheme.add" },
   // Follows the Insurance module; who may open it is checked below.
   { href: "/dashboard/agencies", key: "/dashboard/insurance" },
+  { href: "/dashboard/settings/company-master", key: "/dashboard/insurance" },
   { href: "/dashboard/amc-empanelments", roles: DATA_ADMIN_ROLES },
 ];
 
@@ -39,10 +40,12 @@ export default async function SettingsPage() {
   });
   const hidden: string[] = [];
   for (const g of GATED) {
-    const roleOk = !g.roles || session.roles.some((r) => r === "owner" || g.roles!.includes(r));
+    // A permission ticked for this person shows the page outside `roles` too.
+    const ticked = !!g.orTicked && !!session.permissions?.includes(g.orTicked);
+    const roleOk = !g.roles || ticked || session.roles.some((r) => r === "owner" || g.roles!.includes(r));
     if (!roleOk || !(await navEnabledForUser(session, userModules, g.key ?? g.href))) hidden.push(g.href);
   }
-  if (!canViewAgencies(session)) hidden.push("/dashboard/agencies");
+  if (!canViewAgencies(session)) hidden.push("/dashboard/agencies", "/dashboard/settings/company-master");
   if (!can(session.roles, "settings.users", session.permissions)) hidden.push("/dashboard/settings/menu-by-role");
   return (
     <div className="space-y-6 max-w-6xl">

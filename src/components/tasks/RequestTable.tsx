@@ -20,13 +20,14 @@ import { Select } from "@/components/ui/Select";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { HeldSchemeCell, useHeldSchemes } from "@/components/tasks/HeldSchemeCell";
 import { useBankChoices } from "@/components/investors/useBankChoices";
+import { usePlatforms } from "@/components/tasks/usePlatforms";
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { clearedHeld, heldColumnOf, heldKindOf } from "@/lib/tasks/held-schemes";
 import { formatMoney } from "@/lib/format";
 import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
-import { lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
-import { INSURANCE_TYPE_GROUPS, asksInsuranceType, asksOldNewDetails, asksStartDate, oldNewLabels } from "@/lib/tasks/request-table-rules";
+import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
+import { INSURANCE_TYPE_GROUPS, TXN_STATUSES, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -48,8 +49,11 @@ export function RequestTable({
   more = false,
   sipStartDate = false,
   bankChoice = false,
+  platform = false,
   ownList = false,
+  extraFinancial = false,
   transactionModes = false,
+  noFinancialMode = false,
 }: {
   /** The firm's moreServiceTypes flag. */
   more?: boolean;
@@ -65,30 +69,39 @@ export function RequestTable({
   sipStartDate?: boolean;
   /** The firm's `preferredBankChoice` flag: pick which of the member's banks to use. */
   bankChoice?: boolean;
+  /** The firm's `taskPlatform` flag: a Financial row picks its platform. */
+  platform?: boolean;
   /** The firm's `ownServiceList` flag: its own non-financial list, searchable. */
   ownList?: boolean;
+  /** The firm's `extraFinancialRequests` flag: its own financial requests too, searchable. */
+  extraFinancial?: boolean;
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   transactionModes?: boolean;
+  /** The firm's `taskNoFinancialMode` flag: a Financial row has no Mode column. */
+  noFinancialMode?: boolean;
 }) {
   const modes: ModeChoices = { transactionModes };
+  const modeAsked = (r: RequestType | undefined) => asksMode(r, { noFinancialMode, redemptionRoute });
   const family = members.length > 1;
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const offered = requestTypesFor(category, more, ownList);
+  const offered = requestTypesFor(category, more, ownList, extraFinancial);
   // A saved task may hold a request the firm's list no longer offers: it stays on the list.
   const options = [
     ...offered,
     ...[...new Set(lines.map((l) => l.requestKey))].map((k) => REQUEST_TYPE_BY_KEY[k]).filter((r): r is RequestType => !!r && !offered.some((o) => o.key === r.key)),
   ];
-  const searchable = ownList && category === "non_financial";
+  const searchable = (ownList && category === "non_financial") || (extraFinancial && category === "financial");
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
 
-  // The banks of each member a row asks one for; offered only when there is a choice.
+  // The banks of each member a row asks one for; offered when they have any, even just one.
   const banks = useBankChoices(bankChoice ? lines.filter((l) => requestAsksBank(l.requestKey)).map((l) => l.investorId || defaultMember) : []);
   const banksOf = (l: LineValues) => banks[l.investorId || defaultMember] ?? [];
-  const offersBank = (l: LineValues) => bankChoice && requestAsksBank(l.requestKey) && banksOf(l).length > 1;
+  const offersBank = (l: LineValues) => bankChoice && requestAsksBank(l.requestKey) && banksOf(l).length > 0;
+
+  const platforms = usePlatforms(platform);
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
@@ -100,9 +113,12 @@ export function RequestTable({
     amount: used.has("amount") || used.has("units"),
     day: used.has("sipDay") || used.has("frequency"),
     folio: used.has("folio"),
-    mode: used.has("mode"),
+    mode: picked.some(modeAsked),
     startDate: sipStartDate && picked.some((r) => asksStartDate(r.key)),
     bank: lines.some(offersBank),
+    platform: platform && picked.some((r) => asksPlatform(r.key)),
+    payment: picked.some((r) => asksPaymentMode(r.key)),
+    status: category === "financial",
   };
   /** One request's own label when every row using the column agrees, else the general one. */
   const head = (c: LineColumn, general: string) => {
@@ -112,10 +128,10 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0) + (show.payment ? 150 : 0) + (show.status ? 140 : 0);
   /** Columns left of Amount, and right of it, for the total row. */
   const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
-  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0);
+  const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0) + (show.platform ? 1 : 0) + (show.payment ? 1 : 0) + (show.status ? 1 : 0);
 
   /** A new request keeps the row's member and drops what the request does not use. */
   const changeRequest = (i: number, key: string) => {
@@ -129,6 +145,9 @@ export function RequestTable({
       ...(asksInsuranceType(key) ? {} : { insuranceType: "" }),
       ...(asksStartDate(key) ? {} : { startDate: "" }),
       ...(requestAsksBank(key) ? {} : { preferredBank: "" }),
+      ...(asksPlatform(key) ? {} : { platform: "" }),
+      ...(asksPaymentMode(key) ? {} : { paymentMode: "" as const }),
+      ...(hasTxnStatus(key, category) ? {} : { txnStatus: "" as const }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
@@ -179,8 +198,11 @@ export function RequestTable({
               {show.folio && <th className="w-32 px-2 py-2 font-medium">{head("folio", category === "insurance" ? "Policy no." : "Folio")}</th>}
               {show.bank && <th className="w-56 px-2 py-2 font-medium">Preferred bank</th>}
               {show.mode && <th className="w-32 px-2 py-2 font-medium">{head("mode", "Mode")}</th>}
+              {show.platform && <th className="w-40 px-2 py-2 font-medium">Platform</th>}
+              {show.payment && <th className="w-36 px-2 py-2 font-medium">Mode of Payment</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
+              {show.status && <th className="w-32 px-2 py-2 font-medium">Status</th>}
               <th className="w-44 px-2 py-2 font-medium">Note</th>
               {/* Stays in view while a wide row scrolls: Copy and Remove are never hidden. */}
               <th className="sticky right-0 w-16 bg-secondary px-2 py-2"><span className="sr-only">Row actions</span></th>
@@ -381,7 +403,7 @@ export function RequestTable({
                     )}
                   </td>}
                   {show.mode && <td className="px-2 py-1.5">
-                    {cols.has("mode") ? (
+                    {modeAsked(req) ? (
                       <ThemeSelect value={l.mode} onChange={(v) => setLine(i, { mode: v as LineValues["mode"] })} className={CELL} aria-label={`Row ${i + 1} ${lineColumnLabel("mode", req, modes)}`}>
                         <option value="">{req?.key === "kyc_renewal" ? "Which KYC?" : redemptionRoute && req?.key === "redemption" ? "Choose…" : "Not set"}</option>
                         {/* A choice the row already holds stays on offer, even one this firm no longer lists. */}
@@ -389,6 +411,35 @@ export function RequestTable({
                           ...modeOptions(l.requestKey, modes),
                           ...(l.mode && !modeOptions(l.requestKey, modes).some(([k]) => k === l.mode) ? [[l.mode, modeLabel(l.requestKey, l.mode)] as const] : []),
                         ].map(([k, label]) => (
+                          <option key={k} value={k}>
+                            {label}
+                          </option>
+                        ))}
+                      </ThemeSelect>
+                    ) : (
+                      NA
+                    )}
+                  </td>}
+                  {show.platform && <td className="px-2 py-1.5">
+                    {asksPlatform(l.requestKey) ? (
+                      <ThemeSelect value={l.platform} onChange={(v) => setLine(i, { platform: v })} className={CELL} aria-label={`Row ${i + 1} platform`}>
+                        <option value="">Not set</option>
+                        {/* One the row already holds stays on offer, listed or not. */}
+                        {[...platforms, ...(l.platform && !platforms.includes(l.platform) ? [l.platform] : [])].map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </ThemeSelect>
+                    ) : (
+                      NA
+                    )}
+                  </td>}
+                  {show.payment && <td className="px-2 py-1.5">
+                    {asksPaymentMode(l.requestKey) ? (
+                      <ThemeSelect value={l.paymentMode} onChange={(v) => setLine(i, { paymentMode: v as LineValues["paymentMode"] })} className={CELL} aria-label={`Row ${i + 1} mode of payment`}>
+                        <option value="">Select…</option>
+                        {PAYMENT_MODE_OPTIONS.map(([k, label]) => (
                           <option key={k} value={k}>
                             {label}
                           </option>
@@ -419,6 +470,19 @@ export function RequestTable({
                         </td>
                       );
                     })}
+                  {show.status && <td className="px-2 py-1.5">
+                    {hasTxnStatus(l.requestKey, category) ? (
+                      <ThemeSelect
+                        value={l.txnStatus || "pending"}
+                        onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
+                        options={TXN_STATUSES}
+                        className={CELL}
+                        aria-label={`Row ${i + 1} transaction status`}
+                      />
+                    ) : (
+                      NA
+                    )}
+                  </td>}
                   <td className="px-2 py-1.5">
                     <input
                       value={l.note}
@@ -436,7 +500,7 @@ export function RequestTable({
                         className="btn-icon text-muted-foreground"
                         title="Copy this row"
                         aria-label={`Copy row ${i + 1}`}
-                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key }, ...lines.slice(i + 1)])}
+                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key, txnStatus: "" }, ...lines.slice(i + 1)])}
                       >
                         <Copy className="size-3.5" />
                       </button>
@@ -503,7 +567,7 @@ function SchemeCell({
         value={name}
         onChange={(e) => onChange({ schemeName: e.target.value, schemeCode: "" })}
         maxLength={250}
-        placeholder={req.key === "aif" ? "AIF name" : "PMS strategy / provider"}
+        placeholder={req.business?.productType === "sif" ? "SIF strategy" : req.key === "aif" ? "AIF name" : "PMS strategy / provider"}
         aria-label={`Row ${row + 1} ${label}`}
         className={`input-base ${CELL}`}
       />

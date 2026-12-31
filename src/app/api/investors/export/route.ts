@@ -17,6 +17,7 @@ import { and, desc, eq } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { amountFields } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { investors, users } from "@/db/schema";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -82,10 +83,9 @@ export async function GET(req: NextRequest) {
       pan: isFieldAllowed(license, "investor", "pan"),
       phone: isFieldAllowed(license, "investor", "phone"),
       email: isFieldAllowed(license, "investor", "email"),
-      aum: isFieldAllowed(license, "investor", "aum"),
+      aum: amountFields(license, session).showAum,
       sip:
-        isFieldAllowed(license, "investor", "active_sip_amount") ||
-        isFieldAllowed(license, "investor", "sip"),
+        amountFields(license, session).showSip,
       inflow: isFieldAllowed(license, "investor", "lifetime_inflow"),
       kyc:
         isFieldAllowed(license, "investor", "kyc_status") ||

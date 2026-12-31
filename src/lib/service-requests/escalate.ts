@@ -1,6 +1,6 @@
 /**
- * Telling people a service request has escalated. The nightly SLA scan
- * (workers/daily-ops-scanner.ts) escalates a breached ticket; a person can
+ * Telling people a service request has escalated. The nightly scan
+ * (workers/daily-ops-scanner.ts) escalates a ticket left too long; a person can
  * also choose "Escalated" on the ticket. Either way the same people hear of it
  * the same way: the owner / branch heads and the assignee get a critical
  * notification, and service_request.escalated goes on the outbox so any

@@ -39,6 +39,6 @@ export function insuranceAccess(session: SessionUser) {
     canMeeting: can(roles, "review_meeting.manage.assigned", permissions) || can(roles, "review_meeting.manage.all", permissions),
     canProposal: can(roles, "proposal.write", permissions),
     canTask: can(roles, "task.edit.all", permissions) || can(roles, "task.edit.assigned", permissions),
-    canClaims: can(roles, "insurance.view", permissions),
+    canClaims: can(roles, "insurance.claims.view", permissions),
   };
 }

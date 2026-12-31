@@ -10,7 +10,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *
  * Tenant isolation is enforced by RLS (withTenant sets app.tenant_id) — we scope
  * by id only, exactly like the single-record route and the investors/leads bulk
- * routes. A status change stamps status_changed_at so the 2-day SLA clock moves.
+ * routes. A status change stamps status_changed_at so the 2-day clock moves.
  * Audited as a single bulk action.
  */
 

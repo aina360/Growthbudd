@@ -28,7 +28,7 @@ vi.mock("@/lib/auth/session", () => ({
     roles: ["rm"], permissions: null, email: "x@t.in", name: "X", branchId: null,
   }),
 }));
-vi.mock("@/lib/auth/license", () => ({ assertActiveLicense: async () => {} }));
+vi.mock("@/lib/auth/license", () => ({ loadTenantLicense: async () => ({ featureFlags: {} }), assertActiveLicense: async () => {} }));
 vi.mock("@/lib/tasks/scope", () => ({ taskInScope: async () => true }));
 vi.mock("@/lib/audit", () => ({ recordAudit: async () => {}, clientMetaFromHeaders: () => ({}) }));
 vi.mock("@/lib/tasks/watchers", () => ({ notifyWatchers: async () => {} }));

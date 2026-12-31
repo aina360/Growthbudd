@@ -53,7 +53,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { cleanIds, clientRecordWhere, hasClientFilter, textList, uuidList, type MetricPeriod, type MetricScope } from "./scope";
+import { aliveClient, cleanIds, clientRecordWhere, hasClientFilter, textList, uuidList, type MetricPeriod, type MetricScope } from "./scope";
 import { sipMonthlySql } from "./sip";
 import type { FlowFigures } from "./business";
 import { loadDashboardThresholds } from "@/lib/dashboard/thresholds";
@@ -105,34 +105,42 @@ function entryWhere(scope: MetricScope, p: MetricPeriod): SQL {
     parts.push(sql`i.id IS NOT NULL AND ${clientRecordWhere({ ...scope, rmIds: undefined, branchIds: undefined }, "i")}`);
   }
   if (scope.amcs?.length) parts.push(sql`COALESCE(bel.amc_name, be.amc_name) IN (${textList(scope.amcs)})`);
+  // A value that is no booked product (an old link's "insurance") matches nothing.
+  if (scope.products?.length) parts.push(sql`${productSql} IN (${textList(scope.products)})`);
   return sql.join(parts, sql` AND `);
 }
 
 export type RejectionMode = "reverse" | "drop";
 
 /**
- * The lines as booked business: +1 on the business date and, under "reverse",
- * −1 on the rejection date for a line the RTA rejected. Under "drop" a rejected
- * line is simply absent.
+ * An entry's lines as booked business: +1 on the business date and, under
+ * "reverse", −1 on the rejection date for a line the RTA rejected. Under "drop"
+ * a rejected line is simply absent.
+ *
+ * Written per entry (LATERAL), so the database can look an entry's lines up by
+ * the entry. As a list of the firm's lines joined afterwards it was read whole
+ * once per entry whenever the planner expected few of them: one RM of a
+ * 28,000-entry firm ran past the 30-second limit and the Branch Head Dashboard
+ * failed (2026-12-30).
  */
-function signedLines(tenantId: string, mode: RejectionMode): SQL {
-  const booked = mode === "drop" ? sql` AND l.rta_status <> 'rejected'` : sql``;
-  const reversal = mode === "reverse"
-    ? sql`
-      UNION ALL
-      SELECT l.*, -1 AS sign, l.rta_status_at AS eff_date
+export function signedLines(tenantId: string, mode: RejectionMode): SQL {
+  if (mode === "drop") {
+    return sql`(
+      SELECT l.*, 1 AS sign, be.business_date AS eff_date
         FROM business_entry_lines l
-       WHERE l.tenant_id = ${tenantId}::uuid AND l.rta_status = 'rejected' AND l.rta_status_at IS NOT NULL`
-    : sql``;
+       WHERE l.entry_id = be.id AND l.tenant_id = ${tenantId}::uuid AND l.rta_status <> 'rejected'
+    )`;
+  }
   return sql`(
-      SELECT l.*, 1 AS sign, e.business_date AS eff_date
-        FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id
-       WHERE l.tenant_id = ${tenantId}::uuid${booked}${reversal}
+      SELECT l.*, s.sign, CASE WHEN s.sign = 1 THEN be.business_date ELSE l.rta_status_at END AS eff_date
+        FROM business_entry_lines l CROSS JOIN (VALUES (1), (-1)) s(sign)
+       WHERE l.entry_id = be.id AND l.tenant_id = ${tenantId}::uuid
+         AND (s.sign = 1 OR (l.rta_status = 'rejected' AND l.rta_status_at IS NOT NULL))
     )`;
 }
 
 const entryFrom = (tenantId: string, mode: RejectionMode) => sql`business_entries be
-  JOIN ${signedLines(tenantId, mode)} bel ON bel.entry_id = be.id
+  JOIN LATERAL ${signedLines(tenantId, mode)} bel ON TRUE
   LEFT JOIN investors i ON i.id = be.investor_id
   LEFT JOIN users u ON u.id = be.rm_id`;
 
@@ -348,6 +356,15 @@ export async function getBookedNetByRm(
   return { hasData: true, byRm: new Map(rows.map((r) => [(r.k as string | null) ?? null, readBookedFigures(r, "f").net])) };
 }
 
+/**
+ * The entries behind a booked figure: every entry with a line counted in the
+ * period under this scope, reversals included. The Business Entries list opens
+ * on it (?booked=1), so a card's figure and its rows are the same query.
+ */
+export async function bookedEntryIdsSql(tx: Tx, scope: MetricScope, period: MetricPeriod): Promise<SQL> {
+  return sql`(SELECT be.id FROM ${entryFrom(scope.tenantId, await rejectionMode(tx))} WHERE ${entryWhere(scope, period)})`;
+}
+
 /** Booked net business per branch — the client's branch, else the booking RM's. */
 export async function getBookedNetByBranch(
   tx: Tx, scope: MetricScope, period: MetricPeriod,
@@ -376,4 +393,42 @@ export async function getBookedMonthlyFlows(
     const f = readBookedFigures(r, "f");
     return { month: String(r.month), gross: f.gross, redemption: f.redemption, net: f.net };
   });
+}
+
+/** Zoho's "Total Purchase" on a mutual fund entry, for a firm that came from it: a switch in is part of it, an STP is not. */
+const DAY_LUMPSUM = ["lumpsum", "additional_purchase", "switch"] as const;
+
+/**
+ * One day's mutual fund business per person, for the evening message to the
+ * firm's Teams (lib/business/daily-message). It says what the team ENTERED that
+ * day, so unlike the dashboards it counts an entry still in Draft (the form's
+ * default) as well as a confirmed one; cancelled and rejected ones are left out.
+ * SIP is the amount as booked, not its monthly equivalent. Listed: every active
+ * RM with a live client, and anyone else with business that day.
+ */
+export async function getDayMfBusiness(tx: Tx, tenantId: string, day: string): Promise<Array<{ name: string; lumpsum: number; sip: number }>> {
+  const r = await tx.execute(sql`
+    WITH biz AS (
+      SELECT COALESCE(i.rm_id, be.rm_id) AS uid,
+             SUM(l.amount) FILTER (WHERE l.txn_type IN (${inList(DAY_LUMPSUM)})) AS lumpsum,
+             SUM(l.amount) FILTER (WHERE l.txn_type IN (${inList(ENTRY_SIP_ADD)})) AS sip
+        FROM business_entries be
+        JOIN business_entry_lines l ON l.entry_id = be.id AND l.tenant_id = be.tenant_id
+        LEFT JOIN investors i ON i.id = be.investor_id
+       WHERE be.tenant_id = ${tenantId}::uuid AND be.business_date = ${day}::date
+         AND be.product_type = 'mutual_fund' AND be.status NOT IN ('cancelled', 'rejected')
+         AND l.rta_status <> 'rejected' AND (i.id IS NULL OR i.deleted_at IS NULL)
+       GROUP BY 1
+    ), people AS (
+      SELECT u.id FROM users u
+       WHERE u.tenant_id = ${tenantId}::uuid AND u.status = 'active' AND 'rm' = ANY(u.roles)
+         AND EXISTS (SELECT 1 FROM investors c WHERE c.tenant_id = u.tenant_id AND c.rm_id = u.id AND ${aliveClient("c")})
+    )
+    SELECT COALESCE(u.name, 'No RM') AS name, COALESCE(b.lumpsum, 0)::float8 AS lumpsum, COALESCE(b.sip, 0)::float8 AS sip
+      FROM people p
+      FULL JOIN biz b ON b.uid = p.id
+      LEFT JOIN users u ON u.id = COALESCE(p.id, b.uid)
+     WHERE p.id IS NOT NULL OR COALESCE(b.lumpsum, 0) + COALESCE(b.sip, 0) <> 0
+  `);
+  return (r.rows as Array<{ name: string; lumpsum: number; sip: number }>).map((x) => ({ name: x.name, lumpsum: Number(x.lumpsum), sip: Number(x.sip) }));
 }

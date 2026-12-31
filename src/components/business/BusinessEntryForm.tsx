@@ -18,13 +18,22 @@ import { DateField } from "@/components/ui/DateField";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { useToast } from "@/components/ui/Toast";
 import { classifyAssetClass } from "@/lib/business/asset-class";
-import { ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
+import { COB_TYPE, ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
-import { PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investors/bank-choice";
+import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
+import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
+import { ENTRY_BANK_FLAG, PREFERRED_BANK_FLAG, txnAsksBank } from "@/lib/investors/bank-choice";
 import { useBankChoices } from "@/components/investors/useBankChoices";
 import { CLIENT_PICKER_IDS_FLAG, clientPickerIds, type ClientPickerIds } from "@/lib/investors/picker-ids";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { formatDate } from "@/lib/format";
+import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
+import {
+  ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
+  TRANSACTION_TYPE_LABEL, isSipLine, takesUnits,
+} from "@/lib/business/entry-options";
+import { LINE_REMARKS_MAX } from "@/lib/business/line-limits";
 
 /**
  * Per-product-type behaviour for each Schemes line. Only Mutual Fund uses the
@@ -85,7 +94,9 @@ const FREQ_OPTS: [string, string][] = [
 const CLASS_OPTS: [string, string][] = [
   ["equity", "Equity"], ["hybrid", "Hybrid"], ["debt", "Debt"], ["liquid", "Liquid"], ["gold", "Gold"], ["other", "Other"],
 ];
-const STATUS_OPTS: [string, string][] = [["draft", "Draft"], ["confirmed", "Confirmed"]];
+const STATUS_OPTS = ["draft", "confirmed"];
+/** With the firm's switch: None first, and Reject. */
+const MORE_STATUS_OPTS = ["none", "draft", "confirmed", "rejected"];
 const NEEDS_FREQ = new Set(["sip", "sip_stop", "stp", "swp"]);
 const NEEDS_FROM = new Set(["switch", "stp", "swp"]);
 /** Recurring installments (amount is per-installment, not a one-time figure). */
@@ -105,7 +116,7 @@ type Line = {
   /** A firm's own label for the type (Zoho picklist, lib/business/zoho-types.ts); "" = standard. */
   typeLabel: string;
   amount: string;
-  /** Units redeemed (Redemption lines), and "every unit held" instead of a number. */
+  /** Units redeemed or switched (Redemption and Switch lines), and "every unit held" instead of a number. */
   units: string;
   allUnits: boolean;
   frequency: string;
@@ -114,18 +125,23 @@ type Line = {
   sipStartDate: string;
   /** The SIP reminder date, YYYY-MM-DD (flag sipEntryDates). */
   sipReminderDate: string;
+  /** A "SIP Pause" line: months paused ("1".."12") and the date it begins. */
+  sipPauseMonths: string;
+  sipPauseDate: string;
   /** The bank to use, as a label (flag preferredBankChoice). */
   preferredBank: string;
   fromSchemeCode: string;
   fromSchemeName: string;
   fromAssetClass: string;
   folioNo: string;
+  /** This row's own remarks (the line's `notes`). */
+  notes: string;
 };
 
 let _k = 0;
 const blankLine = (): Line => ({
   key: `l${++_k}`, schemeCode: "", schemeName: "", amcName: "", assetCategory: "", assetClass: "equity",
-  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", preferredBank: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "",
+  txnType: "lumpsum", typeLabel: "", amount: "", units: "", allUnits: false, frequency: "", sipDate: "", sipStartDate: "", sipReminderDate: "", sipPauseMonths: "", sipPauseDate: "", preferredBank: "", fromSchemeCode: "", fromSchemeName: "", fromAssetClass: "", folioNo: "", notes: "",
 });
 /** A blank line already set to the product's first type and default class. */
 function blankLineFor(pt: string): Line {
@@ -137,9 +153,9 @@ function blankLineFor(pt: string): Line {
 }
 /** Has the person typed anything into this line? */
 const lineTouched = (l: Line) => !!(l.schemeName.trim() || l.amount.trim());
-/** A redemption can be given as units (or all units) instead of an amount. */
-const byUnits = (l: Line) => l.txnType === "redemption" && (l.allUnits || Number(l.units) > 0);
-/** A line is ready to save: a scheme, and an amount (or, for a redemption, its units). */
+/** A redemption or switch can be given as units (or all units) instead of an amount. */
+const byUnits = (l: Line) => takesUnits(l.txnType) && (l.allUnits || Number(l.units) > 0);
+/** A line is ready to save: a scheme, and an amount (or, for a redemption or switch, its units). */
 const lineReady = (l: Line) => !!l.schemeName.trim() && (Number(l.amount) > 0 || byUnits(l));
 
 function inr(n: number): string {
@@ -154,7 +170,11 @@ type InitialEntry = {
   productType: string;
   platform?: string | null;
   chequeNo?: string | null;
+  clientBank?: string | null;
+  /** The PAN typed on this entry; null = the client's own. */
+  pan?: string | null;
   chequeDate?: string | null;
+  transactionType?: string | null;
   businessDate: string;
   status: string;
   rmId: string | null;
@@ -203,8 +223,22 @@ export function BusinessEntryForm({
   const [startDateOn, setStartDateOn] = useState(false);
   // The SIP reminder date (flag sipEntryDates), which also asks the start date.
   const [reminderDateOn, setReminderDateOn] = useState(false);
+  // None / Reject statuses, the Transaction Type field, no Asset class on a SIP line.
+  const [moreStatuses, setMoreStatuses] = useState(false);
+  const [txnTypeOn, setTxnTypeOn] = useState(false);
+  const [noSipClass, setNoSipClass] = useState(false);
+  const [transactionType, setTransactionType] = useState(initial?.transactionType ?? "");
   // Pick which of the client's banks a purchase, redemption or SIP uses (flag preferredBankChoice).
   const [bankOn, setBankOn] = useState(false);
+  // One bank for the entry, from the client's profile (flag businessEntryBank).
+  const [entryBankOn, setEntryBankOn] = useState(false);
+  const [clientBank, setClientBank] = useState(initial?.clientBank ?? "");
+  // The PAN box (flag businessEntryPan): filled from the client's profile, or
+  // typed. null = as on the profile; a string = what the person typed.
+  const [panOn, setPanOn] = useState(false);
+  const [typedPan, setTypedPan] = useState<string | null>(initial?.pan ?? null);
+  // An edit sends the PAN only when the box or the client changed.
+  const [panChanged, setPanChanged] = useState(false);
   // The client search shows PAN and CAN under each name (flag clientPickerIds);
   // the PAN only where the firm's licence shows PAN at all.
   const [pickerIds, setPickerIds] = useState<{ on: boolean; pan: boolean }>({ on: false, pan: false });
@@ -216,13 +250,18 @@ export function BusinessEntryForm({
         setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true || entryDates);
         setReminderDateOn(entryDates);
         setBankOn(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
+        setMoreStatuses(j?.license?.featureFlags?.[ENTRY_STATUS_FLAG] === true);
+        setTxnTypeOn(j?.license?.featureFlags?.[ENTRY_TXN_TYPE_FLAG] === true);
+        setNoSipClass(j?.license?.featureFlags?.[SIP_NO_ASSET_CLASS_FLAG] === true);
+        setEntryBankOn(j?.license?.featureFlags?.[ENTRY_BANK_FLAG] === true);
+        setPanOn(j?.license?.featureFlags?.[ENTRY_PAN_FLAG] === true && isFieldAllowed(j?.license, "investor", "pan"));
         const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
         setPickerIds({ on: idsOn, pan: idsOn && isFieldAllowed(j?.license, "investor", "pan") });
       }).catch(() => {});
   }, []);
   const isPhysical = physicalOn && /physical/i.test(platform);
   const [businessDate, setBusinessDate] = useState(initial?.businessDate ?? new Date().toISOString().slice(0, 10));
-  const [status, setStatus] = useState(initial?.status === "draft" || initial?.status === "confirmed" ? initial.status : "draft");
+  const [status, setStatus] = useState(initial && MORE_STATUS_OPTS.includes(initial.status) ? initial.status : "draft");
   const [rmId, setRmId] = useState(initial?.rmId ?? currentUserId);
   // AMC and Folio are not entry-level fields — each scheme row carries its own
   // (the AMC from the MF catalog), since one entry can mix AMCs and folios. The
@@ -240,9 +279,11 @@ export function BusinessEntryForm({
             txnType: l.txnType ?? "lumpsum", typeLabel: l.typeLabel ?? "", amount: l.amount != null ? String(l.amount) : "",
             units: l.units != null ? String(Number(l.units)) : "", allUnits: l.allUnits === true,
             frequency: l.frequency ?? "", sipDate: l.sipDate ?? "", sipStartDate: l.sipStartDate ?? "", sipReminderDate: l.sipReminderDate ?? "", preferredBank: l.preferredBank ?? "", fromSchemeCode: l.fromSchemeCode ?? "", fromSchemeName: l.fromSchemeName ?? "",
+            sipPauseMonths: l.sipPauseMonths != null ? String(l.sipPauseMonths) : "", sipPauseDate: l.sipPauseDate ?? "",
             fromAssetClass: l.fromAssetClass ?? "",
             // An entry saved before Folio moved to the rows keeps its one folio, on every row without its own.
             folioNo: l.folioNo ?? initial?.folioNo ?? "",
+            notes: l.notes ?? "",
           }))
         : [blankLine()],
   }));
@@ -255,11 +296,20 @@ export function BusinessEntryForm({
   const platforms = platformOptions(dropdowns.platforms, initial?.platform);
   const productLabel = (pt: string) => products.find((o) => o.value === pt)?.label ?? pt;
   const multi = productTypes.length > 1;
-  const bankLists = useBankChoices(bankOn && investorId ? [investorId] : []);
+  const bankLists = useBankChoices((bankOn || entryBankOn) && investorId ? [investorId] : []);
+  const clientBanks = bankLists[investorId];
+  const onlyBank = !isEdit && clientBanks?.length === 1 ? clientBanks[0] : "";
+  // A client with one bank: it is that one, still changeable to "Not set".
+  useEffect(() => {
+    if (entryBankOn && onlyBank) setClientBank(onlyBank);
+  }, [entryBankOn, onlyBank, investorId]);
   const banks = (bankOn && bankLists[investorId]) || [];
 
   /** Another client has other banks: the rows forget the one picked. */
   function changeClient(id: string, name: string) {
+    if (id !== investorId) setClientBank("");
+    // A PAN typed for one person is not carried to another.
+    if (id !== investorId) { setTypedPan(null); setPanChanged(true); }
     if (id !== investorId) setLinesBy((m) => Object.fromEntries(Object.entries(m).map(([pt, ls]) => [pt, ls.map((l) => ({ ...l, preferredBank: "" }))])));
     setInvestorId(id);
     setClientName(name);
@@ -277,7 +327,7 @@ export function BusinessEntryForm({
       [pt]: (m[from] ?? []).map((l) => ({
         ...l,
         txnType: c.txnTypes.includes(l.txnType) ? l.txnType : c.txnTypes[0],
-        typeLabel: c.txnTypes.includes(l.txnType) ? l.typeLabel : "",
+        typeLabel: c.txnTypes.includes(l.txnType) && !(l.typeLabel === COB_TYPE.label && pt !== "mutual_fund") ? l.typeLabel : "",
         assetClass: c.lockAssetClass && c.defaultAssetClass
           ? c.defaultAssetClass // fixed for this product (e.g. Bond/NCD = Debt)
           : !c.catalog && c.defaultAssetClass && (!l.assetClass || l.assetClass === "equity")
@@ -314,6 +364,7 @@ export function BusinessEntryForm({
 
   async function save() {
     if (!clientName.trim()) { toast.error("Pick or enter a client", "Missing client"); return; }
+    if (panOn && panChanged && panProblem(typedPan)) { toast.error(PAN_PROBLEM, "PAN Card"); return; }
     const parts = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter(lineReady) }));
     const empty = parts.find((p) => p.cleaned.length === 0);
     if (empty) {
@@ -335,11 +386,14 @@ export function BusinessEntryForm({
           sipDate: l.txnType === "sip" ? l.sipDate || null : null,
           sipStartDate: l.txnType === "sip" ? l.sipStartDate || null : null,
           sipReminderDate: l.txnType === "sip" ? l.sipReminderDate || null : null,
+          sipPauseMonths: isSipPause(l.typeLabel) ? Number(l.sipPauseMonths) || null : null,
+          sipPauseDate: isSipPause(l.typeLabel) ? l.sipPauseDate || null : null,
           preferredBank: txnAsksBank(l.txnType) ? l.preferredBank || null : null,
           fromSchemeCode: NEEDS_FROM.has(l.txnType) ? l.fromSchemeCode || null : null,
           fromSchemeName: NEEDS_FROM.has(l.txnType) ? l.fromSchemeName || null : null,
           fromAssetClass: NEEDS_FROM.has(l.txnType) ? l.fromAssetClass || null : null,
           folioNo: l.folioNo || null,
+          notes: l.notes.trim() || null,
         }));
       const first = parts[0];
       const body = {
@@ -347,6 +401,9 @@ export function BusinessEntryForm({
         clientName: clientName.trim(),
         productType: first.pt, platform: platform.trim() || null, businessDate, status, rmId: rmId || null,
         ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
+        ...(entryBankOn ? { clientBank: clientBank || null } : {}),
+        ...(txnTypeOn ? { transactionType: transactionType || null } : {}),
+        ...(panOn && panChanged ? { pan: typedPan || null } : {}),
         amcName: headerAmc(first.cleaned),
         // One product: the first row's folio stands for the entry. Several products: each row carries its own.
         folioNo: multi ? null : first.cleaned.find((l) => l.folioNo.trim())?.folioNo.trim() || null,
@@ -383,6 +440,7 @@ export function BusinessEntryForm({
           <Label>Client</Label>
           <ClientField ids={pickerIds} value={clientName} onPick={(c) => changeClient(c.id, c.name)} onText={(v) => changeClient("", v)} />
         </div>
+        {panOn && <ClientPanField investorId={investorId} typed={typedPan} onType={(v) => { setTypedPan(v); setPanChanged(true); }} />}
         <div>
           <Label>Product type</Label>
           {isEdit ? (
@@ -406,6 +464,26 @@ export function BusinessEntryForm({
             {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
           </SelectField>
         </div>
+        {txnTypeOn && (
+          <div>
+            <Label>Transaction Type</Label>
+            <SelectField value={transactionType} onChange={(e) => setTransactionType(e.target.value)} className="w-full">
+              <option value="">Not set</option>
+              {ENTRY_TRANSACTION_TYPES.map((v) => <option key={v} value={v}>{TRANSACTION_TYPE_LABEL[v]}</option>)}
+            </SelectField>
+          </div>
+        )}
+        {entryBankOn && (
+          <div>
+            <Label>Bank</Label>
+            <SelectField value={clientBank} onChange={(e) => setClientBank(e.target.value)} disabled={!clientBank && !clientBanks?.length} className="w-full">
+              <option value="">
+                {!investorId ? "Pick the client first" : !clientBanks ? "Loading…" : clientBanks.length ? "Not set" : "No bank on the client's profile"}
+              </option>
+              {[...(clientBanks ?? []), ...(clientBank && !clientBanks?.includes(clientBank) ? [clientBank] : [])].map((b) => <option key={b} value={b}>{b}</option>)}
+            </SelectField>
+          </div>
+        )}
         {isPhysical && (
           <>
             <div>
@@ -437,7 +515,8 @@ export function BusinessEntryForm({
         <div>
           <Label>Status</Label>
           <SelectField value={status} onChange={(e) => setStatus(e.target.value)} className="w-full">
-            {STATUS_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {/* A status the entry holds stays on offer, listed or not. */}
+            {[...new Set([...(moreStatuses ? MORE_STATUS_OPTS : STATUS_OPTS), status])].map((v) => <option key={v} value={v}>{ENTRY_STATUS_LABEL[v] ?? v}</option>)}
           </SelectField>
         </div>
         <div className="sm:col-span-2 lg:col-span-3">
@@ -459,6 +538,7 @@ export function BusinessEntryForm({
           startDateOn={startDateOn}
           reminderDateOn={reminderDateOn}
           banks={banks}
+          noSipClass={noSipClass}
         />
       ))}
 
@@ -483,6 +563,7 @@ function ProductLines({
   startDateOn,
   reminderDateOn,
   banks,
+  noSipClass,
 }: {
   productType: string;
   /** The product's name, shown when the entry books several products. */
@@ -494,6 +575,8 @@ function ProductLines({
   reminderDateOn: boolean;
   /** The client's banks; empty when the firm does not choose one. */
   banks: string[];
+  /** The firm does not ask a SIP line its asset class; it follows the scheme. */
+  noSipClass: boolean;
 }) {
   const cfg = productCfg(productType);
 
@@ -536,10 +619,12 @@ function ProductLines({
       </div>
 
       <div className="space-y-3">
-        {lines.map((l, i) => (
+        {lines.map((l, i) => {
+          const hideClass = noSipClass && isSipLine(l.txnType, l.typeLabel);
+          return (
           <div key={l.key} className="rounded-lg border border-border p-3 bg-secondary/20">
             <div className="grid lg:grid-cols-12 gap-2.5">
-              <div className="lg:col-span-5">
+              <div className={hideClass ? "lg:col-span-7" : "lg:col-span-5"}>
                 <Label sm>{cfg.schemeLabel}</Label>
                 {cfg.catalog ? (
                   <SchemeAutocomplete
@@ -581,15 +666,16 @@ function ProductLines({
                   className="w-full"
                 >
                   {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v)).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
-                  {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
+                  {productType === "mutual_fund" && <option value={zohoValue(COB_TYPE.label)}>{COB_TYPE.label}</option>}
+                  {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && l.typeLabel !== COB_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
                     <optgroup label="Zoho">
                       {zohoTypes && productType === "mutual_fund" && ZOHO_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
-                      {l.typeLabel && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
+                      {l.typeLabel && l.typeLabel !== COB_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
                     </optgroup>
                   ) : null}
                 </SelectField>
               </div>
-              <div className="lg:col-span-2">
+              {!hideClass && <div className="lg:col-span-2">
                 <Label sm>Asset class</Label>
                 <SelectField
                   size="sm"
@@ -600,9 +686,9 @@ function ProductLines({
                 >
                   {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                 </SelectField>
-              </div>
+              </div>}
               <div className="lg:col-span-2">
-                <Label sm>Amount (₹){l.txnType === "redemption" ? <span className="text-muted-foreground"> · or units</span> : null}</Label>
+                <Label sm>Amount (₹){takesUnits(l.txnType) ? <span className="text-muted-foreground"> · or units</span> : null}</Label>
                 <input type="number" min={0} inputMode="numeric" value={l.amount} onChange={(e) => patchLine(i, { amount: e.target.value })}
                   className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15" />
               </div>
@@ -613,7 +699,7 @@ function ProductLines({
                 </button>
               </div>
 
-              {/* Second row: the scheme's folio, a redemption's units, frequency + from-scheme */}
+              {/* Second row: the scheme's folio, units, frequency + from-scheme, then the row's remarks */}
               <div className="lg:col-span-12 grid lg:grid-cols-12 gap-2.5 pt-1">
                   <div className="lg:col-span-3">
                     <Label sm>Folio no. <span className="text-muted-foreground">(optional)</span></Label>
@@ -625,7 +711,7 @@ function ProductLines({
                       className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
                     />
                   </div>
-                  {(l.txnType === "redemption" || l.allUnits || l.units.trim() !== "") && (
+                  {(takesUnits(l.txnType) || l.allUnits || l.units.trim() !== "") && (
                     <div className="lg:col-span-3">
                       <Label sm>Units <span className="text-muted-foreground">(optional)</span></Label>
                       <div className="flex items-center gap-2">
@@ -638,7 +724,7 @@ function ProductLines({
                           aria-label={`Row ${i + 1} units`}
                           className="min-w-0 flex-1 h-8 rounded-lg border border-border bg-card px-2.5 text-xs tabular-nums text-right focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15 disabled:opacity-60"
                         />
-                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-2xs" title="Redeem every unit held">
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-2xs" title={l.txnType === "switch" ? "Switch every unit held" : "Redeem every unit held"}>
                           <input type="checkbox" checked={l.allUnits} onChange={(e) => patchLine(i, { allUnits: e.target.checked, units: e.target.checked ? "" : l.units })} />
                           All units
                         </label>
@@ -653,6 +739,33 @@ function ProductLines({
                         {FREQ_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                       </SelectField>
                     </div>
+                  )}
+                  {isSipPause(l.typeLabel) && (
+                    <>
+                      <div className="lg:col-span-3">
+                        <Label sm>SIP Pause (Months)</Label>
+                        <SelectField size="sm" value={l.sipPauseMonths} onChange={(e) => patchLine(i, { sipPauseMonths: e.target.value })} className="w-full">
+                          <option value="">Select…</option>
+                          {SIP_PAUSE_MONTHS.map((n) => <option key={n} value={String(n)}>{n}</option>)}
+                        </SelectField>
+                      </div>
+                      <div className="lg:col-span-3">
+                        <Label sm>Pause Date</Label>
+                        <DateField value={l.sipPauseDate} onChange={(e) => patchLine(i, { sipPauseDate: e.target.value })} className="w-full" />
+                      </div>
+                      <div className="lg:col-span-3">
+                        <Label sm>Start Date</Label>
+                        <input
+                          readOnly
+                          tabIndex={-1}
+                          aria-label={`Row ${i + 1} start date`}
+                          value={sipResumeDate(l.sipPauseDate, l.sipPauseMonths) ? formatDate(sipResumeDate(l.sipPauseDate, l.sipPauseMonths)) : ""}
+                          placeholder="Worked out"
+                          className="w-full h-8 rounded-lg border border-border bg-secondary px-2.5 text-xs text-muted-foreground focus:outline-none"
+                        />
+                        <div className="text-2xs text-muted-foreground mt-0.5">Pause Date + months.</div>
+                      </div>
+                    </>
                   )}
                   {l.txnType === "sip" && (
                     <div className="lg:col-span-3">
@@ -717,10 +830,22 @@ function ProductLines({
                       </div>
                     </>
                   )}
+                  <div className="lg:col-span-12">
+                    <Label sm>Remarks <span className="text-muted-foreground">(optional)</span></Label>
+                    <textarea
+                      value={l.notes}
+                      onChange={(e) => patchLine(i, { notes: e.target.value })}
+                      rows={1}
+                      maxLength={LINE_REMARKS_MAX}
+                      aria-label={`Row ${i + 1} remarks`}
+                      className="block w-full min-h-8 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
+                    />
+                  </div>
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Totals */}
@@ -759,6 +884,48 @@ function ProductLines({
 
 function Label({ children, sm }: { children: React.ReactNode; sm?: boolean }) {
   return <span className={`block font-medium text-muted-foreground ${sm ? "text-2xs mb-0.5" : "text-xs mb-1"}`}>{children}</span>;
+}
+
+/** The PAN box: the picked client's PAN from their profile, and open to typing. The profile is not changed. */
+function ClientPanField({ investorId, typed, onType }: { investorId: string; typed: string | null; onType: (v: string) => void }) {
+  const [loaded, setLoaded] = useState<{ id: string; pan: string | null; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!investorId) return;
+    let live = true;
+    fetch(`/api/business-entries/client-pan?investorId=${investorId}`)
+      .then(async (r) => {
+        if (!r.ok) throw new Error();
+        const j = await r.json();
+        if (live) setLoaded({ id: investorId, pan: j.pan ?? null, failed: false });
+      })
+      .catch(() => { if (live) setLoaded({ id: investorId, pan: null, failed: true }); });
+    return () => { live = false; };
+  }, [investorId]);
+  // Another client's PAN is never shown while the picked one is loading.
+  const now = investorId && loaded?.id === investorId ? loaded : null;
+  const profile = now?.pan ?? "";
+  const value = typed ?? profile;
+  // Said once a whole PAN's worth is in the box, not at the first letter.
+  const wrong = !!typed && typed.length === 10 && !!panProblem(typed);
+  const note = wrong ? PAN_PROBLEM
+    : typed === "" && profile ? "Left empty, the client's PAN is used."
+    : typed && typed !== profile && investorId ? `Saved on this entry only. The client's profile ${profile ? `has ${profile}` : "is not changed"}.`
+    : "";
+  return (
+    <div>
+      <Label>PAN Card</Label>
+      <input
+        value={value}
+        onChange={(e) => onType(e.target.value.replace(/\s+/g, "").toUpperCase().slice(0, 10))}
+        aria-label="PAN Card"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={!investorId ? "Type it, or pick a client" : !now ? "Loading…" : now.failed ? "Could not load it. Type it here" : "None on the profile. Type it here"}
+        className="w-full h-9 rounded-lg border border-border bg-card px-3 text-sm tabular-nums focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
+      />
+      {note && <div className={`text-2xs mt-0.5 ${wrong ? "text-rose-600" : "text-muted-foreground"}`}>{note}</div>}
+    </div>
+  );
 }
 
 /** Inline client search over /api/investors (free-text allowed for prospects). */

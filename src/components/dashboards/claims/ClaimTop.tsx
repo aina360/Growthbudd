@@ -17,11 +17,11 @@ import { ClaimSearch } from "./ClaimSearch";
 
 export function ClaimQuickActions({ can, hrefs }: {
   can: { write: boolean };
-  hrefs: { focusFnr: string; focusSla: string; focusHv: string };
+  hrefs: { focusFnr: string; focusOld: string; focusHv: string };
 }) {
   const more = [
     { href: hrefs.focusFnr, label: "Pending documents" },
-    { href: hrefs.focusSla, label: "SLA breaches" },
+    { href: hrefs.focusOld, label: "Open 90+ days" },
     { href: hrefs.focusHv, label: "High-value claims" },
     { href: "/dashboard/insurance-claims", label: "Claims register" },
     { href: "/dashboard/insurance-claims/scorecard", label: "Settlement scorecard" },

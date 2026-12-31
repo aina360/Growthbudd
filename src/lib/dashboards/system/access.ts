@@ -91,6 +91,21 @@ export function scopeFor(tenantId: string, session: SessionUser, access: DataAcc
   if (v.family?.length) scope.familyIds = v.family;
   if (v.tags?.length) scope.tags = v.tags;
   if (v.amc?.length) scope.amcs = v.amc;
+  if (v.product?.length) scope.products = v.product;
   if (v.leadSource?.length) scope.leadSources = v.leadSource;
   return scope;
+}
+
+/**
+ * The filter state one widget counts with: only the filters it supports. A
+ * filter it does not support is reported on the card ("Filter not applied")
+ * and must then really not be applied, or the card says one thing and counts
+ * another. The viewer's record access is not a filter — scopeFor always adds it.
+ */
+export function stateForWidget(state: FilterState, supports: readonly string[]): FilterState {
+  const values: FilterState["values"] = {};
+  for (const k of Object.keys(state.values) as Array<keyof FilterState["values"]>) {
+    if (supports.includes(k)) values[k] = state.values[k];
+  }
+  return { ...state, values };
 }

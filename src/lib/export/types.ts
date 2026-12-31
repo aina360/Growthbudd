@@ -10,6 +10,7 @@
 import type { SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
+import type { Capability } from "@/lib/auth/rbac";
 
 /** How a value is written to the sheet. */
 export type ExportKind = "text" | "number" | "money" | "date" | "datetime" | "bool";
@@ -40,6 +41,24 @@ export type ExportColumn = {
    * them about a colleague's client), as the list page blanks it.
    */
   mask?: string;
+  /** A column only some firms have: the per-firm feature flag that must be on. */
+  flag?: string;
+  /** A column that needs its own permission (a client's AUM, a policy's commission). */
+  cap?: Capability;
+};
+
+/** What a module adds to offer a PDF report besides Excel and CSV (lib/export/pdf.ts). */
+export type ExportPdf = {
+  /** The report's heading, e.g. "BUSINESS ENTRIES REPORT". */
+  title: string;
+  /** Counted once each in the heading: a row per line, an entry per id. */
+  record: { id: SQL; one: string; many: string };
+  /** A total of the amount column by this, when that column is picked. */
+  breakdown?: { label: string; by: SQL; amountKey: string };
+  /** Columns that read differently in the report than their spreadsheet value. */
+  sql?: Record<string, SQL>;
+  /** The period and filters the file was made under. */
+  describe: (params: URLSearchParams) => { period: string; filters: string[] };
 };
 
 export type ExportModule = {
@@ -81,4 +100,5 @@ export type ExportModule = {
   masks?: (tx: Tx, session: SessionUser) => Promise<Record<string, SQL>>;
   orderBy?: SQL;
   columns: ExportColumn[];
+  pdf?: ExportPdf;
 };

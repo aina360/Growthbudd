@@ -16,9 +16,10 @@ export async function GET(req: Request) {
     const s = await requireSession();
     if (!s.roles.some(r => ["owner", "branch_head", "rm", "ops", "back_office"].includes(r))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const params = new URL(req.url).searchParams;
-    const parsed = z.object({ q: z.string().max(100).default(""), product: z.enum(["", "mutual_fund", "other", "life", "health", "motor"]).default(""), rmId: z.union([z.string().uuid(), z.literal("")]).default(""), from: z.union([z.string().date(), z.literal("")]).default(""), to: z.union([z.string().date(), z.literal("")]).default(""), page: z.coerce.number().int().min(0).max(100000).default(0) }).safeParse(Object.fromEntries(params));
+    const parsed = z.object({ q: z.string().max(100).default(""), product: z.enum(["", "mutual_fund", "other", "life", "health", "motor"]).default(""), rmId: z.union([z.string().uuid(), z.literal("")]).default(""), from: z.union([z.string().date(), z.literal("")]).default(""), to: z.union([z.string().date(), z.literal("")]).default(""), status: z.string().max(200).default(""), page: z.coerce.number().int().min(0).max(100000).default(0) }).safeParse(Object.fromEntries(params));
     if (!parsed.success) return NextResponse.json({ error: "Invalid history filters" }, { status: 400 });
     const f = parsed.data, pageSize = 50;
+    const statuses = f.status.split(",").map((v) => v.trim()).filter(Boolean).slice(0, 20);
     // Firm for owner / ops / back office or a ticked business report / "View all clients"; a branch head their branch; else own.
     const firm = mobileSeesAll(s, "reports.business") || mobileStepUp(s, "investor.view.all");
     const branch = !firm && s.roles.includes("branch_head") && s.branchId ? s.branchId : null;
@@ -40,6 +41,7 @@ export async function GET(req: Request) {
         ${f.q ? sql`client ILIKE ${`%${f.q}%`}` : sql`TRUE`}
         AND ${f.product === "life" ? sql`(product LIKE 'life%' OR product IN ('term','ulip','endowment','whole_life'))` : f.product ? sql`product = ${f.product}` : sql`TRUE`}
         AND ${f.rmId ? sql`rm_id = ${f.rmId}::uuid` : sql`TRUE`}
+        AND ${statuses.length ? sql`status::text IN (${sql.join(statuses.map((v) => sql`${v}`), sql`, `)})` : sql`TRUE`}
         AND ${f.from ? sql`date >= ${f.from}` : sql`TRUE`}
         AND ${f.to ? sql`date <= ${f.to}` : sql`TRUE`}
         ORDER BY date DESC NULLS LAST, id, kind LIMIT ${pageSize + 1} OFFSET ${f.page * pageSize}`);

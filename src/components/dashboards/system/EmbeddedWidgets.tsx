@@ -16,7 +16,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { runLimit } from "@/lib/dashboard/run-limit";
 import { loadDashboardThresholds, type DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { realBranches } from "@/lib/dashboards/load-options";
-import { scopeFor, type DataAccess } from "@/lib/dashboards/system/access";
+import { scopeFor, stateForWidget, type DataAccess } from "@/lib/dashboards/system/access";
 import { SYSTEM_WIDGETS_BY_KEY, type WidgetSize } from "@/lib/dashboards/system/catalog";
 import type { FilterState } from "@/lib/dashboards/system/filters";
 import { resolvePeriod } from "@/lib/dashboards/system/period";
@@ -39,7 +39,7 @@ export async function EmbeddedWidgets({
   /** Said once when every card is empty. */
   emptyMessage: string;
 }) {
-  const registry = widgetRegistry("/dashboard");
+  const registry = widgetRegistry("/dashboard", session);
   const base = await withTenant(session.tenantId, async (tx) => {
     const [thresholds, branches, names] = await inOrder(
       () => loadDashboardThresholds(tx),
@@ -70,7 +70,8 @@ export async function EmbeddedWidgets({
     const meta = SYSTEM_WIDGETS_BY_KEY[it.key];
     if (!impl || !meta) return null;
     try {
-      const result: WidgetResult = await withTenant(session.tenantId, (tx) => impl.render(tx, ctx));
+      const own = { ...ctx, scope: scopeFor(session.tenantId, session, access, stateForWidget(state, meta.supports)) };
+      const result: WidgetResult = await withTenant(session.tenantId, (tx) => impl.render(tx, own));
       return result.body ? { it, meta, result, error: false } : null;
     } catch (e) {
       console.error(`[dashboard] embedded widget ${it.key} failed`, e);

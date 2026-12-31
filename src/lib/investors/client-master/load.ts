@@ -18,6 +18,7 @@
 
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { loadDirectReferrals } from "@/lib/investors/referred-by";
+import { amountFields, seesAmounts } from "@/lib/investors/amounts";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import {
@@ -94,7 +95,7 @@ function availableSections(session: SessionUser, license: Awaited<ReturnType<typ
   const has = (cap: Parameters<typeof can>[1]) => can(session.roles, cap, session.permissions);
   const show = (f: string) => isFieldAllowed(license, "investor", f);
   return {
-    portfolio: show("aum") || show("active_sip_amount") || show("sip"),
+    portfolio: seesAmounts(session) && (show("aum") || show("active_sip_amount") || show("sip")),
     meetings: has("review_meeting.manage.all") || has("review_meeting.manage.assigned"),
     serviceRequests: has("service_request.view.all") || has("service_request.view.assigned") || has("service_request.manage"),
     tasks: has("task.view.all") || has("task.view.assigned"),
@@ -123,8 +124,7 @@ export async function loadClientMaster(
   const showRisk = show("risk_profile") || show("risk");
   const showNominee = show("nominee_name") || show("nominee");
   const showBank = show("bank_account_number_masked") || show("bank");
-  const showAum = show("aum");
-  const showSip = show("active_sip_amount") || show("sip");
+  const { showAum, showSip } = amountFields(license, session);
 
   const available = availableSections(session, license);
   const want = (k: OptionalKey) => include.includes(k) && available[k];

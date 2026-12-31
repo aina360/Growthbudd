@@ -22,7 +22,7 @@ export const HOME_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How does AINA CRM help with AMFI DDQ compliance?",
-    a: "Every WhatsApp, email and SMS passes a compliance check before it is sent, consent is recorded per channel, clients can confirm their risk profile by OTP, complaints are logged with their SLA, and changes are kept in an audit trail — the records a due diligence review asks about.",
+    a: "Every WhatsApp, email and SMS passes a compliance check before it is sent, consent is recorded per channel, clients can confirm their risk profile by OTP, complaints are logged with their due date, and changes are kept in an audit trail — the records a due diligence review asks about.",
   },
   {
     q: "How do I track SIP bounces and rejections?",

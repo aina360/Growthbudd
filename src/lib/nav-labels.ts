@@ -126,6 +126,7 @@ export const NAV_LABELS: Record<string, string> = {
   "/dashboard/reports/sip-health": "SIP Health & Efforts",
   "/dashboard/reports/sip-rejection": "SIP Rejection / Pending / Repurchase",
   "/dashboard/reports/suitability-matrix": "MF suitability matrix",
+  "/dashboard/reports/task-mis": "Task MIS",
   "/dashboard/reports/tax": "Tax Package",
   "/dashboard/reports/tax-harvesting": "Tax-harvesting",
   "/dashboard/reports/trail-forecast": "Trail Forecast",

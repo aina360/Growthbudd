@@ -11,6 +11,7 @@ import { z } from "zod";
 import { mergeClaimDetails } from "@/lib/insurance/extra-fields";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { claimForViewer, seesClaimPapers } from "@/lib/insurance/privacy";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql, loadViewableClaim } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
@@ -65,7 +66,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   try {
     const session = await requireSession();
-    requireCap(session.roles, "insurance.view", session.permissions);
+    requireCap(session.roles, "insurance.claims.view", session.permissions);
     const row = await withTenant(session.tenantId, async (tx) => {
       // Only a claim whose client is in the viewer's scope (404 otherwise).
       const c = await loadViewableClaim(tx, session, id);
@@ -76,7 +77,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       return { ...c, investorName: inv?.name ?? null };
     });
     if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(row);
+    return NextResponse.json(claimForViewer(session, row));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -86,10 +87,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   try {
     const session = await requireSession();
-    requireCap(session.roles, "insurance.write", session.permissions);
+    requireCap(session.roles, "insurance.claims.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parse = Patch.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
+    // The papers of a claim are changed only by someone who can see them.
+    if (parse.data.documents && !seesClaimPapers(session)) {
+      return NextResponse.json({ error: "Your access does not include claim papers." }, { status: 403 });
+    }
     const clientMeta = clientMetaFromHeaders(req.headers);
 
     const result = await withTenant(session.tenantId, async (tx) => {
@@ -151,7 +156,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(claimForViewer(session, result));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -161,7 +166,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const { id } = await params;
   try {
     const session = await requireSession();
-    requireCap(session.roles, "insurance.write", session.permissions);
+    requireCap(session.roles, "insurance.claims.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
     const ok = await withTenant(session.tenantId, async (tx) => {

@@ -6,6 +6,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { Repeat, ArrowDownToLine, TrendingUp, AlertCircle, FileUp } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { transactions, investors, users } from "@/db/schema";
+import { NO_DATE, TRANSACTIONS_PAGING_FLAG, pageOf, parseCursor } from "@/lib/transactions/page-cursor";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { dataWallApplies, hasCustomPermissions } from "@/lib/investors/access";
@@ -146,7 +147,14 @@ export default async function TransactionsPage({
   const needsInvestors = transactionFiltersNeedInvestors(sp);
   const conds = [...baseConds];
 
-  if (cursor) {
+  // Both ways, to the microsecond (lib/transactions/page-cursor); else Next only, as before.
+  const paging = license.featureFlags?.[TRANSACTIONS_PAGING_FLAG] === true;
+  const at = paging ? parseCursor(cursor) : null;
+  const dayKey = sql`COALESCE(${transactions.orderDate}, ${NO_DATE}::date)`;
+  if (at) {
+    const row = sql`(${at.date}::date, ${at.created}::timestamptz, ${at.id}::uuid)`;
+    conds.push(sql`(${dayKey}, ${transactions.createdAt}, ${transactions.id}) ${at.dir === "prev" ? sql`>` : sql`<`} ${row}`);
+  } else if (cursor && !paging) {
     const [cursorOrderDate, cursorCreatedMs, cursorId] = cursor.split(":");
     if (cursorCreatedMs && cursorId) {
       conds.push(
@@ -197,11 +205,20 @@ export default async function TransactionsPage({
     const s = statRows[0] as any;
 
     const baseQ = tx
-      .select({ tx: transactions, investorName: investors.name, rmName: users.name })
+      .select({
+        tx: transactions, investorName: investors.name, rmName: users.name,
+        createdUs: sql<string>`to_char(${transactions.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      })
       .from(transactions)
       .leftJoin(investors, eq(investors.id, transactions.investorId))
       .leftJoin(users, eq(users.id, transactions.executedByUserId));
-    const rows = conds.length
+    const dirSql = at?.dir === "prev" ? sql`ASC` : sql`DESC`;
+    const rows = paging
+      ? await baseQ
+        .where(sql.join(conds, sql` AND `) as any)
+        .orderBy(sql`${dayKey} ${dirSql}`, sql`${transactions.createdAt} ${dirSql}`, sql`${transactions.id} ${dirSql}`)
+        .limit(51)
+      : conds.length
       ? await baseQ
         .where(sql.join(conds, sql` AND `) as any)
         .orderBy(desc(transactions.orderDate), desc(transactions.createdAt), desc(transactions.id))
@@ -210,10 +227,11 @@ export default async function TransactionsPage({
         .orderBy(desc(transactions.orderDate), desc(transactions.createdAt), desc(transactions.id))
         .limit(51);
 
-    const hasMore = rows.length > 50;
-    const displayRows = hasMore ? rows.slice(0, 50) : rows;
+    const page = paging ? pageOf(rows.map((r) => ({ ...r, date: r.tx.orderDate, created: r.createdUs, id: r.tx.id })), 50, at) : null;
+    const hasMore = page ? page.next !== "" : rows.length > 50;
+    const displayRows = page ? page.rows : hasMore ? rows.slice(0, 50) : rows;
     const lastRow = displayRows[displayRows.length - 1];
-    const nextCursor = lastRow
+    const nextCursor = page ? page.next : lastRow
       ? `${lastRow.tx.orderDate ?? "null"}:${lastRow.tx.createdAt.getTime()}:${lastRow.tx.id}`
       : "";
 
@@ -238,6 +256,7 @@ export default async function TransactionsPage({
       displayRows,
       hasMore,
       nextCursor,
+      prevCursor: page?.prev ?? "",
       rms: rmRows.rows as any[],
       amcs: amcRows.rows as any[],
       advancedOptions,
@@ -540,9 +559,17 @@ export default async function TransactionsPage({
                 </tfoot>
               </table>
             </div>
-            {data.hasMore && (
-              <div className="p-4 border-t flex justify-end">
-                <Link
+            {(data.hasMore || data.prevCursor) && (
+              <div className="p-4 border-t flex items-center justify-end gap-2">
+                {data.prevCursor && (
+                  <Link
+                    href={{ pathname: "/dashboard/transactions", query: { ...Object.fromEntries(filterEntries), cursor: data.prevCursor } }}
+                    className="rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+                  >
+                    ← Previous Page
+                  </Link>
+                )}
+                {data.hasMore && <Link
                   href={{
                     pathname: "/dashboard/transactions",
                     query: {
@@ -553,7 +580,7 @@ export default async function TransactionsPage({
                   className="rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
                 >
                   Next Page →
-                </Link>
+                </Link>}
               </div>
             )}
           </>

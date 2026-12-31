@@ -28,7 +28,7 @@ export type BoardRow = {
   prepared_by: string | null;
 };
 
-/** The Proposal Sent stage's follow-up window (blueprint SLA). */
+/** The Proposal Sent stage's follow-up window. */
 const DECISION_SLA_DAYS = 3;
 
 const COLUMNS: Array<{ key: string; label: string; statuses: string[] }> = [

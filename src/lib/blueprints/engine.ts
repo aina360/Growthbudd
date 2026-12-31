@@ -19,7 +19,7 @@
  *     Returns { current, all, history, isDelayed } for the lead-detail UI.
  *
  *   markDelayedInstances(tx)
- *     Worker — sets is_delayed=true on instances whose stage SLA has elapsed.
+ *     Worker — sets is_delayed=true on instances left in a stage longer than its "Remind after (days)".
  */
 
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
@@ -547,7 +547,7 @@ export interface StageView {
     requiredFields: string[];
     /** Seconds since the lead entered this stage. */
     secondsInStage: number;
-    /** Days remaining (negative = overdue). null if no SLA. */
+    /** Days remaining (negative = overdue). null if the stage has no limit. */
     slaRemainingDays: number | null;
     isDelayed: boolean;
   };

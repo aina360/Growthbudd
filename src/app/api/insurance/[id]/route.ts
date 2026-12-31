@@ -11,8 +11,9 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap, can } from "@/lib/auth/rbac";
-import { loadViewablePolicy } from "@/lib/insurance/register-access";
+import { policyForViewer, seesCommission } from "@/lib/insurance/privacy";
+import { require as requireCap } from "@/lib/auth/rbac";
+import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
@@ -63,7 +64,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const session = await requireSession();
     requireCap(session.roles, "insurance.view", session.permissions);
-    const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+    const seesAll = registerSeesAll(session);
     const row = await withTenant(session.tenantId, async (tx) => {
       // Own book unless a manager, and the client in scope (404 otherwise).
       const p = await loadViewablePolicy(tx, session, id);
@@ -86,7 +87,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       };
     });
     if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(row);
+    return NextResponse.json(policyForViewer(session, row));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -114,6 +115,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (!before) return null;
 
       const patch: any = { ...parse.data, updatedAt: new Date() };
+      // Someone who is not shown the commission cannot change it either.
+      if (!seesCommission(session)) delete patch.commissionPaisa;
       // Coerce numerics → strings for numeric() columns
       for (const k of [
         "sumAssured",
@@ -143,7 +146,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(policyForViewer(session, result));
   } catch (err: any) {
     return handleApiError(err);
   }

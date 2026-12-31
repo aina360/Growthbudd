@@ -2,7 +2,7 @@
  * §15 my tasks and §16 my query tracker.
  *
  * Tasks are split financial / non-financial because in an MFD office they are
- * genuinely different work with different SLAs — a redemption instruction and
+ * genuinely different work with different urgency — a redemption instruction and
  * a nominee update do not belong in one number. The split comes from the task
  * TYPE, not the department; see FINANCIAL_TASK_TYPES for why.
  *
@@ -156,21 +156,25 @@ export function MyTaskPanel({ data, periodLabel, staffIds }: {
   );
 }
 
-export function MyQueryPanel({ data, periodLabel }: { data: MyQueries; periodLabel: string }) {
+export function MyQueryPanel({ data, periodLabel, listHref }: {
+  data: MyQueries; periodLabel: string;
+  /** The Service Requests list on this desk's clients and filters. */
+  listHref: (extra?: string) => string;
+}) {
   return (
     <Section
       title="My clients' service requests"
       subtitle="What my clients are waiting on, however it is being handled."
       icon={<Headset className="size-4" />}
-      action={<SectionLink href="/dashboard/service-requests?mine=1">All service requests</SectionLink>}
+      action={<SectionLink href={listHref()}>All service requests</SectionLink>}
       note="Service requests are scoped to my clients, not to what is assigned to me — a ticket sitting with ops is still my client waiting. Waiting-on-client is counted separately so an RM is not charged for a delay at the other end."
     >
       <StatGrid cols={6}>
-        <Stat label="Open with us" value={data.open} tone={data.open > 0 ? "warn" : "good"} />
-        <Stat label="Waiting on client" value={data.waitingClient} hint="ball not in our court" />
+        <Stat label="Open with us" value={data.open} href={listHref("status=open,in_progress,escalated")} tone={data.open > 0 ? "warn" : "good"} />
+        <Stat label="Waiting on client" value={data.waitingClient} href={listHref("status=waiting_customer")} hint="ball not in our court" />
         <Stat label="Received" value={data.received} hint={periodLabel} />
         <Stat label="Solved" value={data.solved} hint={periodLabel} tone={data.solved > 0 ? "good" : "neutral"} />
-        <Stat label="Past SLA" value={data.overdue} tone={data.overdue > 0 ? "bad" : "good"} />
+        <Stat label="Complaints overdue" value={data.overdue} href={listHref("breached=1&status=open,in_progress,escalated")} tone={data.overdue > 0 ? "bad" : "good"} />
         <Stat
           label="Avg resolution"
           display={

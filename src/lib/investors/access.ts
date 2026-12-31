@@ -88,6 +88,43 @@ async function ownBookSql(tx: any, session: SessionUser, alias: string) {
 }
 
 /** Throws 403 when the caller has no client visibility at all. */
+/**
+ * `investors <alias>` is a client of the insurance desk: their RM is on the
+ * insurance team, or they hold a policy, a claim or an insurance opportunity.
+ */
+export function insuranceClientSql(alias: string) {
+  const id = sql.raw(`${alias}.id`), tenant = sql.raw(`${alias}.tenant_id`), rm = sql.raw(`${alias}.rm_id`);
+  return sql`(
+    ${rm} IN (SELECT desk_u.id FROM users desk_u WHERE desk_u.tenant_id = ${tenant} AND 'insurance_team' = ANY(desk_u.roles))
+    OR EXISTS (SELECT 1 FROM insurance_policies desk_p WHERE desk_p.tenant_id = ${tenant} AND desk_p.investor_id = ${id})
+    OR EXISTS (SELECT 1 FROM insurance_claims desk_c WHERE desk_c.tenant_id = ${tenant} AND desk_c.investor_id = ${id})
+    OR EXISTS (SELECT 1 FROM client_opportunities desk_o WHERE desk_o.tenant_id = ${tenant} AND desk_o.investor_id = ${id} AND desk_o.pipeline = 'insurance')
+  )`;
+}
+
+export function seesInsuranceClients(session: SessionUser): boolean {
+  return can(session.roles, "investor.view.insurance", session.permissions);
+}
+
+/** An assigned-only viewer's clients: their own book, and the insurance desk's when they work for it. */
+async function assignedSql(tx: any, session: SessionUser, alias: string) {
+  const own = await ownBookSql(tx, session, alias);
+  return seesInsuranceClients(session) ? sql`(${own} OR ${insuranceClientSql(alias)})` : own;
+}
+
+/**
+ * May an assigned-only editor change this client as if it were their own? The
+ * insurance team shares the clients its people look after; a client of an
+ * investment RM who also holds a policy stays that RM's to edit.
+ */
+export async function isInsuranceTeamClient(tx: any, session: SessionUser, rmId: string | null | undefined): Promise<boolean> {
+  if (!rmId || !seesInsuranceClients(session)) return false;
+  const r = await tx.execute(sql`
+    SELECT 1 FROM users WHERE id = ${rmId}::uuid AND tenant_id = ${session.tenantId}::uuid AND 'insurance_team' = ANY(roles) LIMIT 1
+  `);
+  return r.rows.length > 0;
+}
+
 export function requireInvestorView(session: SessionUser) {
   requireAny(
     session.roles,
@@ -179,7 +216,7 @@ export async function investorScopeCondition(tx: any, session: SessionUser) {
   if (!(await isDataScopeRestricted(tx, session.tenantId, session))) return undefined;
   if (isClientBranchScoped(session)) return eq(investors.branchId, session.branchId!);
   if (canViewAllInvestors(session)) return undefined;
-  return ownBookSql(tx, session, "investors");
+  return assignedSql(tx, session, "investors");
 }
 
 /**
@@ -198,7 +235,7 @@ export async function investorScopeSql(tx: any, session: SessionUser, alias = "i
     return sql`${sql.raw(`${alias}.branch_id`)} = ${session.branchId}::uuid`;
   }
   if (canViewAllInvestors(session)) return sql`TRUE`;
-  return ownBookSql(tx, session, alias);
+  return assignedSql(tx, session, alias);
 }
 
 /** Authorize the parent before returning any child records or private files. */

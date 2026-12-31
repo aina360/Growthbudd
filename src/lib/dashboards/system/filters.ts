@@ -18,7 +18,7 @@ import { isPeriodKey, type PeriodKey } from "./period";
 export const FILTER_KEYS = [
   "rm", "branch", "segment", "category", "amc", "product", "leadSource", "tags", "family",
   // Operations only.
-  "status", "executive", "requestType", "priority", "slaState", "pendingWith", "ageing", "mode",
+  "status", "executive", "requestType", "priority", "dueState", "pendingWith", "ageing", "mode",
 ] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 
@@ -43,7 +43,7 @@ export const FILTER_FIELDS: Record<FilterKey, FilterField> = {
   executive: { key: "executive", label: "Executive", param: "exec" },
   requestType: { key: "requestType", label: "Request type", param: "kind" },
   priority: { key: "priority", label: "Priority", param: "prio" },
-  slaState: { key: "slaState", label: "SLA state", param: "sla" },
+  dueState: { key: "dueState", label: "Due date", param: "due" },
   pendingWith: { key: "pendingWith", label: "Pending with", param: "pw" },
   ageing: { key: "ageing", label: "Ageing", param: "age" },
   mode: { key: "mode", label: "Processing mode", param: "mode" },
@@ -83,9 +83,11 @@ const one = (sp: Params, k: string) => {
   return Array.isArray(v) ? v[0] : v;
 };
 
+const isDate = (v: string | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "");
+
 /** True when the URL sets any dashboard filter (so a saved filter is not applied over it). */
 export function hasFilterParams(sp: Params): boolean {
-  if (one(sp, "period")) return true;
+  if (one(sp, "period") || isDate(one(sp, "from"))) return true;
   return FILTER_KEYS.some((k) => !!one(sp, FILTER_FIELDS[k].param));
 }
 
@@ -101,7 +103,8 @@ export function parseFilterState(sp: Params, base?: Partial<FilterState> | null)
       else delete values[k];
     }
   }
-  const periodKey = isPeriodKey(period) ? period : base?.period && isPeriodKey(base.period) ? base.period : "fy";
+  // Dates with no period named are a custom range, never silently dropped.
+  const periodKey = isPeriodKey(period) ? period : !period && isDate(one(sp, "from")) ? "custom" : base?.period && isPeriodKey(base.period) ? base.period : "fy";
   return {
     period: periodKey,
     from: one(sp, "from") ?? (periodKey === "custom" ? base?.from : undefined),

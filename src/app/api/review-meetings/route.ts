@@ -10,6 +10,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *   2. Outbox event so any subscribed workflow can hook in (WA reminder, etc.)
  */
 
+import { dropTeamsLink, prepareTeamsLink } from "@/lib/integrations/teams/links";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
@@ -18,7 +19,7 @@ import { requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { mobileMeetingScope } from "@/lib/mobile/access";
-import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
+import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { MeetingCreateBody, createMeeting } from "@/lib/review-meetings/create";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 
@@ -46,6 +47,12 @@ export async function GET(req: NextRequest) {
     // popup to load only this lead's meetings.
     const leadIdRaw = g("leadId");
     const leadId = /^[0-9a-f-]{36}$/i.test(leadIdRaw) ? leadIdRaw : null;
+    // The meetings held with one client or lead, attending included — the New
+    // task form's "Related meeting". `held` leaves out the ones still to come.
+    const uuidParam = (k: string) => (/^[0-9a-f-]{36}$/i.test(g(k)) ? g(k) : null);
+    const withClient = uuidParam("withClient");
+    const withLead = uuidParam("withLead");
+    const heldOnly = g("held") === "1";
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
     const mFrom = g("meeting_from") || g("meeting");
     const mTo = g("meeting_to") || g("meeting_end");
@@ -60,6 +67,9 @@ export async function GET(req: NextRequest) {
         // lead the viewer may see (lib/review-meetings/scope.ts).
         filters.push(await meetingScopeSql(tx, session, "m"));
         if (leadId) filters.push(sql`m.lead_id = ${leadId}::uuid`);
+        if (withClient) filters.push(sql`(m.investor_id = ${withClient}::uuid OR ${attendeeIs("client", withClient)})`);
+        if (withLead) filters.push(sql`(m.lead_id = ${withLead}::uuid OR ${attendeeIs("lead", withLead)})`);
+        if (heldOnly) filters.push(sql`(m.status = 'completed' OR (m.meeting_date <= now() AND m.status NOT IN ('cancelled','no_show')))`);
         if (q) filters.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
         if (categoryFilter.length) filters.push(sql`m.category IN (${sql.join(categoryFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (statusFilter.length) filters.push(sql`m.status IN (${sql.join(statusFilter.map((v) => sql`${v}`), sql`, `)})`);
@@ -121,14 +131,22 @@ export async function POST(req: NextRequest) {
     const body = parse.data;
     const clientMeta = clientMetaFromHeaders(req.headers);
 
-    const result = await withTenant(session.tenantId, (tx) => createMeeting(tx, session, body, { clientMeta }));
+    // An online meeting with no link gets a Teams one (firm flag), before anything is written.
+    const teams = await prepareTeamsLink(session.tenantId, session.userId, body);
+    if (teams.link) body.locationOrLink = teams.link.url;
+    const dropLink = async () => { if (teams.link) await dropTeamsLink(session.tenantId, teams.link.id); };
+
+    const result = await withTenant(session.tenantId, (tx) =>
+      createMeeting(tx, session, body, { clientMeta, teamsMeetingId: teams.link?.id }),
+    ).catch(async (err) => { await dropLink(); throw err; });
 
     // Double-booking: surface the clash so the UI can offer "Schedule anyway".
     if (result && "conflicts" in result) {
+      await dropLink();
       return NextResponse.json({ error: "rm_conflict", conflicts: result.conflicts }, { status: 409 });
     }
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json({ ...result, locationOrLink: body.locationOrLink ?? null, teamsError: teams.error }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
   }

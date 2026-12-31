@@ -50,6 +50,10 @@ export const masterValues = pgTable(
         "relationship",
         "business_product_type",
         "business_platform",
+        // Settings → Company master (lib/product-companies).
+        "company_life",
+        "company_general",
+        "company_fixed_deposit",
       ],
     }).notNull(),
     key: text("key").notNull(),

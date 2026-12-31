@@ -59,7 +59,7 @@ export function SelectField({
   name,
   size = "md",
   placeholder,
-  searchable = false,
+  searchable,
   searchPlaceholder,
   "aria-label": ariaLabel,
 }: {
@@ -73,7 +73,7 @@ export function SelectField({
   name?: string;
   size?: "sm" | "md";
   placeholder?: string;
-  /** Show a filter box at the top of the menu — handy for long option lists. */
+  /** A filter box at the top of the menu; left out, long lists have one (see Select). */
   searchable?: boolean;
   searchPlaceholder?: string;
   "aria-label"?: string;

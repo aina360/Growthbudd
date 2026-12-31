@@ -2,6 +2,9 @@
  * The policy register: Life Insurance (/dashboard/insurance/life), General
  * Insurance (/dashboard/insurance/general), and the combined register the two
  * add up to (/dashboard/insurance), which the dashboards' links open.
+ *
+ * A firm with one policy list (lib/insurance/one-policy-list.ts) has only the
+ * combined register: the side is a chip there (?segment=), beside the lines.
  */
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ClientFilterNote, clientFilterId } from "@/components/investors/ClientFilterNote";
@@ -36,17 +39,19 @@ import { Pager } from "@/components/common/Pager";
 import { StatusChips, type StatusChip as FilterChip } from "@/components/common/StatusChips";
 import { StatusChip, type Tone } from "@/components/common/StatusChip";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
-import { insuranceTabs, registerHref, SEGMENT_LABEL, segmentOfType, typesOfSegment, withSegment, type Segment } from "@/lib/insurance/segment";
+import { insuranceTabs, parseSegment, registerHref, SEGMENT_LABEL, segmentOfType, typesOfSegment, withSegment, type Segment } from "@/lib/insurance/segment";
 import { segmentTypeSql } from "@/lib/insurance/segment-sql";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { lineChips, lineOfType, parseLine, policyLineSql } from "@/lib/insurance/line-filter";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import {
-  branchSql, bookedOnSql, inList, natureSql, ownerSql, POLICY_TYPE_LABEL, PRODUCT_GROUPS, STATUS_IN_FORCE, typesOfGroups, typesOfLine,
-  STATUS_ISSUED_EXCLUDED, type Line,
+  branchSql, bookedOnSql, inList, LINE_LABEL, natureSql, ownerSql, POLICY_TYPE_LABEL, PRODUCT_GROUPS, STATUS_IN_FORCE, typesOfGroups, typesOfLine,
+  STATUS_ISSUED_EXCLUDED,
 } from "@/lib/insurance/book";
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
 import { eachPeriod, installmentOf } from "@/lib/insurance/premium";
-import { uuidList } from "@/lib/metrics";
+import { cleanIds, clientRecordWhere, hasClientFilter, listClientScope, uuidList } from "@/lib/metrics";
 
 // The policy form's labels, commercial lines included (lib/insurance/book.ts).
 const TYPE_LABEL: Record<string, string> = POLICY_TYPE_LABEL;
@@ -107,6 +112,10 @@ export async function PolicyRegister({
   const insuranceFolder = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true;
   // Type chips above the list (Investment Options, 2026-11-30): Health, Motor, Term …
   const typeChipsOn = license.featureFlags?.[INSURANCE_TYPE_CHIPS_FLAG] === true;
+  // One list for every policy: chips for Life / General and for the two lines.
+  const oneList = license.featureFlags?.[INSURANCE_DESK_FLAG] === true && !segment;
+  // The side the rows are on: the page's own, or the chip chosen on the one list.
+  const side = segment ?? (oneList ? parseSegment(sp.segment) : null);
   // Policies carry nominee PII, client PAN, premium + commission — require the
   // view capability (the page had NO gate) and scope non-managers to their own
   // book (a client they manage OR a policy they sold).
@@ -116,15 +125,15 @@ export async function PolicyRegister({
   const seesAll = seesWholeInsuranceBook(session);
   const basePath = registerHref(segment);
   // What differs by side. The combined register keeps the Life wording.
-  const general = segment === "general";
+  const general = side === "general";
   const sumLabel = general ? "Sum insured" : "Sum assured";
   const endLabel = general ? "Expiry" : "Maturity";
   const dueLabel = general ? "Renewal due" : "Next due";
   const typeOptions = Object.entries(POLICY_TYPE_LABEL)
-    .filter(([value]) => !segment || segmentOfType(value) === segment)
+    .filter(([value]) => !side || segmentOfType(value) === side)
     .map(([value, label]) => ({ value, label }));
   const groupOptions = PRODUCT_GROUPS
-    .filter((g) => !segment || segmentOfType(g.types[0]) === segment)
+    .filter((g) => !side || segmentOfType(g.types[0]) === side)
     .map((g) => ({ value: g.key, label: g.label }));
   const q = (sp.q ?? "").trim();
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
@@ -133,7 +142,7 @@ export async function PolicyRegister({
   // Drill-down params from the Insurance Business Command Centre — the same
   // definitions (lib/insurance/book.ts), so the rows are the tile's rows.
   const cc = {
-    line: (sp.line === "personal" || sp.line === "commercial" ? sp.line : null) as Line | null,
+    line: parseLine(sp.line),
     groups: (sp.grp ?? "").split(",").filter((g) => PRODUCT_GROUPS.some((x) => x.key === g)),
     nature: sp.nature === "new" || sp.nature === "renewal" ? sp.nature : null,
     // branch / owner — one id or several, comma-separated: the system
@@ -149,9 +158,20 @@ export async function PolicyRegister({
     dueFrom: ISO.test(sp.due_from ?? "") ? sp.due_from! : null,
     dueTo: ISO.test(sp.due_to ?? "") ? sp.due_to! : null,
     gap: sp.gap && GAP_LABEL[sp.gap] ? sp.gap : null,
+    // The Insurance dashboard's client type, lead source, industry and loss reason (its polWhere).
+    ctype: ["corporate", "individual", "family", "head", "member"].includes(sp.ctype ?? "") ? sp.ctype! : null,
+    source: (sp.lsrc ?? "").trim().slice(0, 80) || null,
+    industry: (sp.ind ?? "").trim().slice(0, 120) || null,
+    loss: (sp.loss ?? "").trim().slice(0, 200) || null,
   };
   const ccActive = !!(cc.line || cc.groups.length || cc.nature || cc.branch.length || cc.owner.length || cc.insurer || cc.cats.length || cc.mf
-    || cc.bookedFrom || cc.bookedTo || cc.dueFrom || cc.dueTo || cc.gap);
+    || cc.bookedFrom || cc.bookedTo || cc.dueFrom || cc.dueTo || cc.gap || cc.ctype || cc.source || cc.industry || cc.loss);
+  // A line alone is already said by its chip on the one list.
+  const ccOnlyLine = !!cc.line && !(cc.groups.length || cc.nature || cc.branch.length || cc.owner.length || cc.insurer || cc.cats.length || cc.mf
+    || cc.bookedFrom || cc.bookedTo || cc.dueFrom || cc.dueTo || cc.gap || cc.ctype || cc.source || cc.industry || cc.loss);
+  // The Owner Dashboard's client filters, on the policy's client. `segment`
+  // is Life / General here, so segment and category have names of their own.
+  const clientScope = listClientScope(session.tenantId, sp, { rm: "crm", branch: "cbranch", segment: "cseg", category: "ccat" });
   const freqFilter = (sp.frequency ?? "").split(",").filter(Boolean);
   // Ranges from the Filters panel: maturity date, sum assured, annual premium (₹).
   const maturityFrom = ISO.test(sp.maturity_from ?? "") ? sp.maturity_from! : null;
@@ -168,7 +188,7 @@ export async function PolicyRegister({
     // RLS), never one of a client in the Trash — lib/metrics policyWhere, so
     // the register holds the policies every dashboard count is taken over.
     const filters: any[] = [sql`p.tenant_id = ${session.tenantId}::uuid`, sql`(i.id IS NULL OR i.deleted_at IS NULL)`];
-    filters.push(segmentTypeSql(sql`p.policy_type`, segment));
+    filters.push(segmentTypeSql(sql`p.policy_type`, side));
     // Owner slice for non-managers. The joined queries (rows/count) reference
     // the investor alias `i`; the bare aggregates (stats/statusCounts) use a
     // sub-select on investor_id.
@@ -210,10 +230,10 @@ export async function PolicyRegister({
     }
     if (dueSoonOnly) {
       filters.push(
-        sql`(p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`
+        sql`(p.status IN (${inList(STATUS_IN_FORCE)}) AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`
       );
     }
-    const dr = dateRangeCond(sp, "created", "p.created_at");
+    const dr = timeRangeCond(sp, "created", "p.created_at");
     if (dr) filters.push(dr);
     if (maturityFrom) filters.push(sql`p.maturity_date >= ${maturityFrom}::date`);
     if (maturityTo) filters.push(sql`p.maturity_date <= ${maturityTo}::date`);
@@ -221,6 +241,7 @@ export async function PolicyRegister({
     if (sa.max != null) filters.push(sql`p.sum_assured::numeric < ${sa.max}`);
     if (prem.min != null) filters.push(sql`p.annual_premium::numeric >= ${prem.min}`);
     if (prem.max != null) filters.push(sql`p.annual_premium::numeric < ${prem.max}`);
+    if (hasClientFilter(clientScope) || sp.crm || sp.cbranch) filters.push(sql`i.id IS NOT NULL AND ${clientRecordWhere(clientScope, "i")}`);
     if (ccActive) {
       filters.push(sql`i.deleted_at IS NULL`);
       if (cc.line) filters.push(sql`p.policy_type IN (${inList(typesOfLine(cc.line))})`);
@@ -237,6 +258,19 @@ export async function PolicyRegister({
         filters.push(sql`(${letters.length ? sql`upper(btrim(COALESCE(i.client_category, ''))) IN (${inList(letters)})` : sql`FALSE`}
                          ${cc.cats.includes("none") ? sql`OR COALESCE(btrim(i.client_category), '') = ''` : sql``})`);
       }
+      if (cc.ctype) {
+        const corporate = sql`i.investor_category IN ('corporate', 'company', 'llp', 'partnership', 'aop_boi')`;
+        const head = sql`i.id IN (SELECT f.primary_investor_id FROM families f WHERE f.tenant_id = ${session.tenantId}::uuid AND f.primary_investor_id IS NOT NULL)`;
+        const kind = sql`CASE WHEN ${corporate} THEN 'corporate' WHEN ${head} THEN 'head' WHEN i.family_id IS NOT NULL THEN 'member' ELSE 'individual' END`;
+        filters.push(cc.ctype === "family" ? sql`${kind} IN ('head', 'member')` : sql`${kind} = ${cc.ctype}`);
+      }
+      if (cc.source) {
+        const src = sql`(SELECT l.source FROM leads l WHERE l.tenant_id = ${session.tenantId}::uuid AND l.converted_investor_id = i.id
+                          ORDER BY l.converted_at DESC NULLS LAST LIMIT 1)`;
+        filters.push(cc.source === "none" ? sql`${src} IS NULL` : sql`${src} = ${cc.source}`);
+      }
+      if (cc.industry) filters.push(cc.industry === "none" ? sql`NULLIF(btrim(i.occupation), '') IS NULL` : sql`lower(btrim(i.occupation)) = ${cc.industry.toLowerCase()}`);
+      if (cc.loss) filters.push(cc.loss === "none" ? sql`NULLIF(btrim(p.lapse_reason), '') IS NULL` : sql`lower(btrim(p.lapse_reason)) = ${cc.loss.toLowerCase()}`);
       if (cc.mf === "yes") filters.push(sql`COALESCE(i.aum, 0)::numeric > 0`);
       if (cc.mf === "no") filters.push(sql`COALESCE(i.aum, 0)::numeric = 0`);
       if (cc.bookedFrom) filters.push(sql`${bookedOnSql("p")} >= ${cc.bookedFrom}::date`);
@@ -318,11 +352,13 @@ export async function PolicyRegister({
         )::int AS life_count
       FROM insurance_policies${bareScope}
     `);
+    // On the one list the status chips count the side and the line chosen.
+    const chosen = oneList ? sql` AND ${segmentTypeSql(sql`policy_type`, side)} AND ${policyLineSql(sql`policy_type`, cc.line)}` : sql``;
     const statusCounts = await tx.execute(sql`
-      SELECT status, COUNT(*)::int AS c FROM insurance_policies${bareScope} GROUP BY status
+      SELECT status, COUNT(*)::int AS c FROM insurance_policies${bareScope}${chosen} GROUP BY status
     `);
-    // The type chips count the same book as the status chips.
-    const typeCounts = typeChipsOn
+    // Every chip about the kind of policy counts from this, over the whole book.
+    const typeCounts = typeChipsOn || oneList
       ? ((await tx.execute(sql`
           SELECT COALESCE(policy_type, '') AS t, COUNT(*)::int AS c FROM insurance_policies${bareScope} GROUP BY 1
         `)).rows as Array<{ t: string; c: number }>)
@@ -375,14 +411,20 @@ export async function PolicyRegister({
   ];
 
   // Type chips: each type the book holds, in the form's order; on the combined
-  // register the five life types are one "Life" chip. A chip sets ?type=, the
+  // register the five life types are one "Life" chip (the one list has a Life
+  // chip already, so it names each type). A chip sets ?type=, the
   // same filter as the Filters panel's Type.
-  const typeCount = (t: string) => data.typeCounts.find((r) => r.t === t)?.c ?? 0;
+  const kinds = data.typeCounts.map((r) => ({ t: r.t, c: Number(r.c), side: segmentOfType(r.t), line: lineOfType(r.t) }));
+  const ofLine = kinds.filter((k) => !cc.line || k.line === cc.line);
+  const ofSide = kinds.filter((k) => !oneList || !side || k.side === side);
+  const both = ofSide.filter((k) => !oneList || !cc.line || k.line === cc.line);
+  const total = (list: typeof kinds) => list.reduce((a, k) => a + k.c, 0);
+  const typeCount = (t: string) => both.find((k) => k.t === t)?.c ?? 0;
   const lifeTypes: readonly string[] = typesOfSegment("life");
   const typeChips: FilterChip[] = !typeChipsOn ? [] : [
-    { value: "", label: "All types", count: data.typeCounts.reduce((a, r) => a + Number(r.c), 0), tone: "slate" },
-    ...(segment
-      ? typesOfSegment(segment).map((t) => ({ value: t, label: POLICY_TYPE_LABEL[t] ?? t, count: typeCount(t), tone: "violet" as const }))
+    { value: "", label: "All types", count: total(both), tone: "slate" },
+    ...(side || oneList
+      ? (side ? typesOfSegment(side) : [...lifeTypes, ...typesOfSegment("general")]).map((t) => ({ value: t, label: POLICY_TYPE_LABEL[t] ?? t, count: typeCount(t), tone: "violet" as const }))
       : [
           { value: lifeTypes.join(","), label: "Life", count: lifeTypes.reduce((a, t) => a + typeCount(t), 0), tone: "violet" as const },
           ...typesOfSegment("general").map((t) => ({ value: t, label: POLICY_TYPE_LABEL[t] ?? t, count: typeCount(t), tone: "violet" as const })),
@@ -391,10 +433,12 @@ export async function PolicyRegister({
   ];
   // A chip starts the list from its first page.
   const { page: _page, ...chipParams } = sp;
+  // Another side or line has other types: a chosen type does not carry over.
+  const { type: _type, grp: _grp, ...kindParams } = chipParams;
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Shield className="size-6 text-muted-foreground" /> {segment ? SEGMENT_LABEL[segment] : insuranceFolder ? "Insurance Policies" : "Insurance"}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
+      <PageHeaderCard title={<><Shield className="size-6 text-muted-foreground" /> {segment ? SEGMENT_LABEL[segment] : oneList ? "Policies" : insuranceFolder ? "Insurance Policies" : "Insurance"}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance" params={segment ? { segment } : undefined} />
           <Link href={withSegment("/dashboard/insurance/import", segment)} className="btn-secondary"><FileUp className="size-4" /> Import</Link>
           <Link href={withSegment("/dashboard/insurance/new", segment)} className="btn-primary">
@@ -405,7 +449,7 @@ export async function PolicyRegister({
 
       <ModuleTabs tabs={insuranceTabs(segment)} />
 
-      {ccActive && (
+      {ccActive && !(oneList && ccOnlyLine) && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-accent px-3 py-2 text-xs text-foreground">
           <span className="font-medium">Showing:</span>
           <span className="text-muted-foreground">
@@ -428,6 +472,16 @@ export async function PolicyRegister({
       )}
 
       <StatusChips basePath={basePath} paramKey="status" current={sp.status ?? ""} params={sp} chips={statusChips} />
+      {oneList && (
+        <div className="flex flex-wrap gap-x-8 gap-y-3">
+          <StatusChips basePath={basePath} paramKey="segment" current={side ?? ""} params={kindParams} chips={[
+            { value: "", label: "Life & General", count: total(ofLine), tone: "slate" },
+            { value: "life", label: "Life", count: total(ofLine.filter((k) => k.side === "life")), tone: "violet" },
+            { value: "general", label: "General", count: total(ofLine.filter((k) => k.side === "general")), tone: "violet" },
+          ]} />
+          <StatusChips basePath={basePath} paramKey="line" current={cc.line ?? ""} params={kindParams} chips={lineChips(ofSide)} />
+        </div>
+      )}
       {typeChips.length > 2 && (
         <StatusChips basePath={basePath} paramKey="type" current={sp.type ?? ""} params={chipParams} chips={typeChips} />
       )}
@@ -605,9 +659,9 @@ export async function PolicyRegister({
                           <Icon className="size-3.5 text-muted-foreground" />
                           <span>{TYPE_LABEL[p.policy_type] ?? p.policy_type}</span>
                         </div>
-                        {p.lives_covered > 1 && (
-                          <div className="text-2xs text-muted-foreground">
-                            {p.lives_covered} lives
+                        {(oneList || p.lives_covered > 1) && (
+                          <div className="text-2xs text-muted-foreground whitespace-nowrap">
+                            {[oneList && LINE_LABEL[lineOfType(p.policy_type) ?? "unclassified"], p.lives_covered > 1 && `${p.lives_covered} lives`].filter(Boolean).join(" · ")}
                           </div>
                         )}
                       </td>

@@ -1,6 +1,6 @@
 /**
  * GET /api/tasks/kpis — the 4-card Tasks stats ribbon (mobile parity with the web
- * page): Open / Due today / Overdue / SLA-at-risk. Honours the SAME scope as the
+ * page): Open / Due today / Overdue. Honours the SAME scope as the
  * list (view tab + search + priority/department/assignee + created range) so the
  * numbers move with the filters; each card pins status='open', or — with
  * `unfinished=1` (the mobile app) — any unfinished status, matching its list.
@@ -15,9 +15,15 @@ import { can, requireAny } from "@/lib/auth/rbac";
 import { tasks, users } from "@/db/schema";
 import { taskKpiSelect, taskKpiSelectUnfinished, normalizeTaskKpis } from "@/lib/tasks/kpis";
 import { subTaskAssignedToSql, taskScopeSql } from "@/lib/tasks/scope";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileTaskScope } from "@/lib/mobile/access";
 import { taskSearchSql } from "@/lib/tasks/search";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { taskTagConds } from "@/lib/tasks/tags-filter";
+import { timeRangeCond } from "@/lib/filters/date-range";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,6 +42,7 @@ export async function GET(req: NextRequest) {
     const priorityFilter = csv(g("priority"));
     const deptFilter = csv(g("department"));
     const assigneeFilter = csv(g("assignee"));
+    const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -49,12 +56,23 @@ export async function GET(req: NextRequest) {
         if (!canViewAll) conds.push(or(worksOnSql(session.userId), eq(tasks.createdById, session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
         // view.all reaches other people's tasks only when their client / lead is in scope.
         else conds.push(await taskScopeSql(tx, session, "tasks"));
-        if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
+        if (view === "to_me") {
+          const ownStep = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+          conds.push(or(worksOnSql(session.userId), stepToMeSql(ownStep, sql`${tasks.meta}`, sql`${tasks.status}`, session.userId))!);
+        }
         else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
         if (q) conds.push(await taskSearchSql(tx, session, q, sql`${users.name}`));
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
         if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
+        conds.push(...taskFlagConds(csv(g("flag")), session.userId));
+        conds.push(...taskTagConds(csv(g("tags"))));
+        // Entry and due ranges take a day or a day and time, India time (the page's filters).
+        for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
+          const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);
+          if (range) conds.push(range);
+        }
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
 

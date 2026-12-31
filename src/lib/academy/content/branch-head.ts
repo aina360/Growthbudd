@@ -104,24 +104,24 @@ export const BRANCH_HEAD: Track = {
       video: { version: 1, seconds: 52 },
       hook: "Clear what is waiting on you, the same day.",
       what:
-        "Escalations reach the branch head in two places on the dashboard: **Service request health → Escalation — past SLA** and **Task management → Oldest pending**. Team approvals, such as leave, are under **Team → Leave**, where **Pending** requests can be approved or rejected.",
+        "Escalations reach the branch head in two places on the dashboard: **Service request health → Complaints overdue** and **Task management → Oldest pending**. Team approvals, such as leave, are under **Team → Leave**, where **Pending** requests can be approved or rejected.",
       why: [
-        "A request past SLA is a client already waiting too long.",
+        "An overdue complaint is a client already waiting too long.",
         "Late work sits with a person — the list says who and for how long.",
         "A quick decision on leave lets the team plan cover for clients.",
       ],
       example: {
-        title: "A complaint past SLA",
+        title: "An overdue complaint",
         body: [
-          "A client's bank-change request is past SLA. Vikram sees it under Escalation, calls Operations, and the request is done that afternoon. He then approves Pooja's two days of leave and asks Ravi to cover her meetings.",
+          "A client's complaint about a late bank change is past its date. Vikram sees it under Complaints overdue, calls Operations, and it is settled that afternoon. He then approves Pooja's two days of leave and asks Ravi to cover her meetings.",
         ],
       },
       scenarios: [
-        { situation: "A service request is past SLA.", action: "Find who has it, unblock it today and tell the client." },
+        { situation: "A complaint is overdue.", action: "Find who has it, unblock it today and tell the client." },
         { situation: "A leave request is pending.", action: "Check the dates against meetings, then approve or reject the same day." },
       ],
       steps: [
-        "On the dashboard, read **Escalation — past SLA** and **Oldest pending**.",
+        "On the dashboard, read **Complaints overdue** and **Oldest pending**.",
         "Open **Team → Leave** from the sidebar.",
         "Under **Pending**, **Approve** or **Reject** each request.",
       ],
@@ -131,12 +131,12 @@ export const BRANCH_HEAD: Track = {
       ],
       openIn: { href: "/dashboard/leave-applications", label: "Open Leave" },
       terms: [
-        { term: "Past SLA", meaning: "Work not finished within its promised time." },
+        { term: "Overdue", meaning: "Work not finished by its due date." },
         { term: "Escalation", meaning: "Late work brought to a manager's attention." },
         { term: "Pending", meaning: "A request waiting for your decision." },
       ],
       quiz: [
-        { q: "Where do service requests past SLA show?", options: ["Service request health → Escalation", "Lead funnel", "AUM tile", "Insurance snapshot"], answer: 0, why: "The escalation table lists requests past their SLA." },
+        { q: "Where do overdue complaints show?", options: ["Service request health → Complaints overdue", "Lead funnel", "AUM tile", "Insurance snapshot"], answer: 0, why: "The table lists complaints past their resolve-by date." },
         { q: "Where do you approve leave?", options: ["Team → Leave", "Reports", "Settings → Branding", "Clients"], answer: 0, why: "Leave requests wait under Pending on the Leave page." },
         { q: "When should a pending approval be decided?", options: ["The same day", "At month end", "When the person reminds you", "Never"], answer: 0, why: "Quick decisions let the team plan." },
       ],

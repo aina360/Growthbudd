@@ -19,7 +19,6 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { createNotification } from "@/lib/notifications/create";
 import { isPastDue } from "@/lib/tasks/due";
 import { actAs } from "@/lib/tasks/history";
-import { SLA_HOURS_BY_PRIORITY } from "@/lib/tasks/recurrence";
 
 export const SUB_TASK_CARRY_FLAG = "subTasksBecomeTasks";
 
@@ -93,7 +92,6 @@ export async function openSubTasksAsTasks(
         item.text.trim().length > title.length ? item.text.trim() : "",
         item.remark?.trim() ? `Remark: ${item.remark.trim()}` : "",
       ].filter(Boolean).join("\n\n");
-      const slaHours = SLA_HOURS_BY_PRIORITY[task.priority] ?? 72;
 
       const inserted = await tx
         .insert(tasks)
@@ -116,7 +114,6 @@ export async function openSubTasksAsTasks(
           assigneeId,
           createdById: from,
           dueAt: carriedDue(item.actionDate, task.dueAt),
-          slaDueAt: new Date(Date.now() + slaHours * 3_600_000),
           meta: { fromSubTask: { taskId: task.id, subTaskId: item.id } },
         })
         .onConflictDoNothing({ target: tasks.id })

@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowLeft, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { DateField } from "@/components/ui/DateField";
@@ -17,7 +17,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { formatDate } from "@/lib/format";
 import { addMonthsIso } from "@/lib/nse/payloads";
 import { FREQ_LABEL, PLAN_FREQS, cutOff, instalmentsFor, sipHelp, sipProblem, type PlanFreq } from "@/lib/nse/order-form";
-import { isPlan, post, rupees, todayIso } from "./nse-ui";
+import { orderJourney } from "@/lib/nse/journey";
+import { JourneyBar, KindIcon, MoneyInput, SchemeName, amounts, focusChosen, isPlan, post, rupees, todayIso } from "./nse-ui";
 import { mandateLabel, type Holding, type Mandate, type Order, type OrderKind, type Scheme } from "./nse-types";
 
 const KINDS: Array<[OrderKind, string]> = [["purchase", "Buy"], ["xsip", "SIP"], ["redemption", "Redeem"], ["switch", "Switch"], ["stp", "STP"], ["swp", "SWP"]];
@@ -75,7 +76,9 @@ function SchemePicker({ purpose, amc, value, held, onPick }: { purpose: "purchas
     return (
       <div className="flex items-center justify-between gap-2 rounded-md bg-secondary/70 py-1.5 pl-3 pr-1.5">
         <div className="min-w-0">
-          <div className="font-medium">{value.schemeName}</div>
+          <div className="font-medium">
+            <SchemeName name={value.schemeName} />
+          </div>
           <div className="font-mono text-xs text-muted-foreground">{value.schemeCode}</div>
         </div>
         <button type="button" className="btn-icon shrink-0" aria-label={`Change ${value.schemeName}`} onClick={() => onPick(null)}>
@@ -86,15 +89,20 @@ function SchemePicker({ purpose, amc, value, held, onPick }: { purpose: "purchas
   const suggestions = !q && held?.length ? held.filter((h) => h.nseSchemeCode).slice(0, 5) : [];
   return (
     <div>
-      <input className="input-base w-full" placeholder="Fund name, NSE code or ISIN" aria-label="Search schemes" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <input type="search" className="input-base w-full pl-9" placeholder="Fund name, NSE code or ISIN" aria-label="Search schemes" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+      </div>
       {suggestions.length > 0 && (
         <div className="mt-2">
           <div className="mb-1 text-xs text-muted-foreground">Already held</div>
-          <ul className="space-y-1">
+          <ul className="divide-y overflow-hidden rounded-md border">
             {suggestions.map((h) => (
               <li key={h.key}>
-                <button type="button" disabled={!!busy} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-secondary disabled:opacity-50" onClick={() => pickHeld(h)}>
-                  <span className="min-w-0 truncate">{h.schemeName}</span>
+                <button type="button" disabled={!!busy} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-secondary disabled:opacity-50" onClick={() => pickHeld(h)}>
+                  <span className="min-w-0 truncate">
+                    <SchemeName name={h.schemeName} />
+                  </span>
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{busy === h.key ? "Opening…" : h.value != null ? rupees(Math.round(h.value)) : ""}</span>
                 </button>
               </li>
@@ -107,7 +115,9 @@ function SchemePicker({ purpose, amc, value, held, onPick }: { purpose: "purchas
           {list.map((s) => (
             <li key={s.schemeCode}>
               <button type="button" className="w-full px-3 py-2 text-left hover:bg-secondary" onClick={() => onPick(s)}>
-                <div>{s.schemeName}</div>
+                <div>
+                  <SchemeName name={s.schemeName} />
+                </div>
                 <div className="text-xs text-muted-foreground">
                   <span className="font-mono">{s.schemeCode}</span>
                   {purpose === "purchase" && Number(s.minPurchase) > 0 && ` · from ${rupees(s.minPurchase)}`}
@@ -141,7 +151,9 @@ function HoldingPicker({ holdings, value, onPick }: { holdings: Holding[]; value
         <label key={h.key} className={`flex items-start gap-2.5 px-3 py-2 ${h.nseSchemeCode ? "cursor-pointer hover:bg-secondary/60" : "opacity-60"} ${value === h.key ? "bg-accent/60" : ""}`}>
           <input type="radio" name={name} className="mt-0.5" checked={value === h.key} disabled={!h.nseSchemeCode} onChange={() => onPick(h.key)} />
           <span className="min-w-0 flex-1">
-            <span className="block">{h.schemeName}</span>
+            <span className="block">
+              <SchemeName name={h.schemeName} />
+            </span>
             <span className="text-xs text-muted-foreground">
               Folio <span className="font-mono">{h.folioNo}</span>
               {h.nseSchemeCode ? "" : " · not redeemable on NSE"}
@@ -387,7 +399,6 @@ export function NseOrderDialog({
       : kind === "xsip"
         ? [
             ["Scheme", scheme?.schemeName],
-            ["Instalment", rupees(amount)],
             ["Schedule", `${schedule}, ${count} instalments`],
             ["Debited from", mandate ? `${mandateLabel(mandate)} (mandate ${mandate.mandateId})` : `Mandate ${f.mandateId}`],
             ["Folio", inFolio ?? "New folio"],
@@ -397,7 +408,6 @@ export function NseOrderDialog({
         : [
             [twoSchemes ? "From" : "Scheme", fromName],
             ...(twoSchemes ? ([["Into", toScheme?.schemeName]] as Array<[string, ReactNode]>) : []),
-            [plan ? "Each time" : "How much", howText],
             ...(plan ? ([["Schedule", `${schedule}, ${count} instalments`]] as Array<[string, ReactNode]>) : []),
             ["Folio", outFolio ?? "—"],
             ...(kind === "redemption" || kind === "swp" ? ([["Paid into", "The client's default bank on NSE"]] as Array<[string, ReactNode]>) : []),
@@ -405,11 +415,18 @@ export function NseOrderDialog({
   const total = lines.reduce((a, l) => a + l.amount, 0);
   const cut = cutOff(kind, kind === "purchase" ? lines.map((l) => l.scheme.schemeName).find((n) => /liquid|overnight/i.test(n)) ?? null : fromName);
 
+  const min = kind === "xsip" ? help.minAmount ?? 0 : Number((inFolio ? scheme?.additionalMinPurchase : scheme?.minPurchase) ?? 0);
+  const presets = outgoing
+    ? !plan && holding?.value
+      ? [25, 50, 75].map((x) => ({ label: `${x}%`, value: Math.floor((holding.value! * x) / 10_000) * 100 })).filter((x) => x.value > 0)
+      : []
+    : amounts(kind === "xsip" ? [1_000, 2_500, 5_000, 10_000, 25_000] : [5_000, 10_000, 25_000, 50_000, 1_00_000], min);
   const amountField = (label: string, hint?: string) => (
-    <Field label={label} required hint={hint}>
-      {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full tabular-nums" value={f.amount} onChange={(e) => set({ amount: decimals(e.target.value) })} />}
+    <Field label={label} required hint={hint} className="sm:col-span-2">
+      {(id, d) => <MoneyInput id={id} describedBy={d} value={f.amount} onChange={(v) => set({ amount: v })} presets={presets} />}
     </Field>
   );
+  const allTold = plan && amount > 0 && count > 0 && f.by === "amount" && !f.stepUp ? ` · ${rupees(amount * count)} in all` : "";
   const folioField = target && (
     <Field label="Folio">
       {(id) => (
@@ -467,7 +484,7 @@ export function NseOrderDialog({
           />
         )}
       </Field>
-      <Field label="For" hint={f.years === "count" ? undefined : `${count} instalments`}>
+      <Field label="For" hint={f.years === "count" ? undefined : `${count} instalments${allTold}`}>
         {(id, d) => (
           <select id={id} aria-describedby={d} className="input-base w-full" value={f.years} onChange={(e) => set({ years: e.target.value })}>
             {[1, 2, 3, 5, 10, 15, 20, 25, 30].map((y) => (
@@ -509,17 +526,21 @@ export function NseOrderDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
-      <DialogContent className="max-w-xl" onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent
+        className="max-w-2xl"
+        onOpenAutoFocus={focusChosen}
+        onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>{step === "review" ? `Check the ${kind === "purchase" ? "order" : title === "SIP" ? "SIP" : title.toLowerCase()}` : "New order on NSE"}</DialogTitle>
+          <DialogTitle>{step === "review" ? `Check the ${kind === "purchase" ? "order" : kind === "redemption" ? "redemption" : kind === "switch" ? "switch" : title}` : "New order on NSE"}</DialogTitle>
         </DialogHeader>
 
         {step === "form" && (
           <>
-            <div className="mt-3 max-w-full">
-              <div className="dash-seg" role="group" aria-label="Kind of order">
+            <div className="nse-list mt-4">
+              <div className="nse-quick" role="group" aria-label="Kind of order">
                 {KINDS.map(([k, l]) => (
                   <button key={k} type="button" aria-pressed={kind === k} onClick={() => switchKind(k)}>
+                    <KindIcon kind={k} />
                     {l}
                   </button>
                 ))}
@@ -534,7 +555,9 @@ export function NseOrderDialog({
                       {cart.map((l, i) => (
                         <li key={`${l.scheme.schemeCode}-${i}`} className="flex items-center justify-between gap-2 py-1.5">
                           <span className="min-w-0">
-                            <span className="block truncate">{l.scheme.schemeName}</span>
+                            <span className="block truncate">
+                              <SchemeName name={l.scheme.schemeName} />
+                            </span>
                             <span className="text-xs text-muted-foreground">{l.folioNo ? `Folio ${l.folioNo}` : "New folio"}</span>
                           </span>
                           <span className="flex shrink-0 items-center gap-1 tabular-nums">
@@ -555,7 +578,7 @@ export function NseOrderDialog({
 
               {scheme && kind === "purchase" && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {amountField("Amount (₹)", Number((inFolio ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0) > 0 ? `From ${rupees((inFolio ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0)}` : undefined)}
+                  {amountField("Amount", Number((inFolio ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0) > 0 ? `From ${rupees((inFolio ? scheme.additionalMinPurchase : scheme.minPurchase) ?? 0)}` : undefined)}
                   {folioField}
                   {f.folio === "typed" && typedFolioField(true)}
                   <div className="sm:col-span-2">
@@ -568,7 +591,7 @@ export function NseOrderDialog({
 
               {scheme && kind === "xsip" && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {amountField("Instalment (₹)", help.minAmount ? `From ${rupees(help.minAmount)}` : undefined)}
+                  {amountField("Instalment", help.minAmount ? `From ${rupees(help.minAmount)}` : undefined)}
                   {mandates.length ? (
                     <Field label="Mandate" required hint={mandate && mandate.status !== "approved" ? "Still with the bank, so the SIP starts later" : undefined}>
                       {(id, d) => (
@@ -659,7 +682,7 @@ export function NseOrderDialog({
                     {f.by !== "all" && (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {f.by === "amount" ? (
-                          amountField(plan ? "Each time (₹)" : "Amount (₹)", holding?.value != null ? `Worth ${rupees(Math.round(holding.value))}` : undefined)
+                          amountField(plan ? "Each time" : "Amount", holding?.value != null ? `Worth ${rupees(Math.round(holding.value))}` : undefined)
                         ) : (
                           <Field label="Units" required hint={holding?.units != null ? `Holds ${holding.units.toLocaleString("en-IN", { maximumFractionDigits: 3 })}` : undefined}>
                             {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full tabular-nums" value={f.units} onChange={(e) => set({ units: decimals(e.target.value) })} />}
@@ -698,24 +721,30 @@ export function NseOrderDialog({
         {step === "review" && (
           <>
             <div className="mt-4 space-y-3 text-sm">
+              {(kind !== "purchase" || lines.length > 0) && (
+                <div className="nse-total">
+                  <div className="flex items-center gap-3">
+                    <KindIcon kind={kind} />
+                    <div>
+                      <div className="font-medium">{title}</div>
+                      <div className="text-xs text-muted-foreground">{plan ? FREQ_LABEL[f.frequency] : lines.length > 1 && kind === "purchase" ? `${lines.length} schemes` : "One time"}</div>
+                    </div>
+                  </div>
+                  <div className="nse-total-value">{kind === "purchase" ? rupees(total) : howText}</div>
+                </div>
+              )}
               {kind === "purchase" ? (
                 lines.length > 0 && (
                   <ul className="divide-y rounded-md bg-secondary/60 px-3">
                     {lines.map((l, i) => (
                       <li key={`${l.scheme.schemeCode}-${i}`} className="flex justify-between gap-3 py-2">
                         <span>
-                          {l.scheme.schemeName}
+                          <SchemeName name={l.scheme.schemeName} />
                           <span className="block text-xs text-muted-foreground">{l.folioNo ? `Folio ${l.folioNo}` : "New folio"}</span>
                         </span>
                         <span className="shrink-0 font-medium tabular-nums">{rupees(l.amount)}</span>
                       </li>
                     ))}
-                    {lines.length > 1 && (
-                      <li className="flex justify-between gap-3 py-2 font-medium">
-                        <span>Total</span>
-                        <span className="tabular-nums">{rupees(total)}</span>
-                      </li>
-                    )}
                   </ul>
                 )
               ) : (
@@ -741,7 +770,10 @@ export function NseOrderDialog({
               )}
               {partial && <p>{doneSoFar.length === 1 ? "One order was" : `${doneSoFar.length} orders were`} placed on NSE.</p>}
               {!result && (
-                <div className="space-y-1 text-muted-foreground">
+                <div className="space-y-2 pt-1 text-muted-foreground">
+                  <div className="nse-list">
+                    <JourneyBar steps={orderJourney({ kind, status: "submitting", exchangeRef: null }).steps} />
+                  </div>
                   <p>{kind === "purchase" ? "Next, you choose how the client pays. They approve and pay on one NSE link." : "Next, the client approves it on NSE's link with a one-time password."}</p>
                   {cut && <p>{cut}</p>}
                 </div>

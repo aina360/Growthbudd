@@ -4,7 +4,7 @@ import { IndianRupee, TrendingUp, FileText, Repeat, Shield, Wallet } from "lucid
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, can } from "@/lib/auth/rbac";
-import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
+import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { formatINR } from "@/lib/utils";
 import { AddCommissionEntry } from "@/components/insurance/AddCommissionEntry";
 import { CommissionLedger } from "@/components/insurance/CommissionLedger";
@@ -24,8 +24,8 @@ export default async function InsuranceCommissionPage({ searchParams }: { search
   // Commission is advisor/firm economics — the page had NO gate and showed the
   // WHOLE firm's earnings to any role. Require the view capability and scope
   // non-managers to their own book.
-  requireCap(session.roles, "insurance.view", session.permissions);
-  const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+  requireCap(session.roles, "insurance.commission.view", session.permissions);
+  const seesAll = registerSeesAll(session);
   const canWrite = can(session.roles, "insurance.write", session.permissions);
 
   const data = await withTenant(session.tenantId, async (tx) => {

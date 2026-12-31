@@ -8,8 +8,6 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 
@@ -57,7 +55,7 @@ export function NseAutomationsPanel() {
         published = false;
         if (!id) {
           await load();
-          return toast.info("Added — press Turn on again");
+          return toast.info("Added — switch it on again");
         }
       }
       const enc = encodeURIComponent(id);
@@ -85,26 +83,31 @@ export function NseAutomationsPanel() {
   if (!recipes) return null;
   return (
     <div className="space-y-3 border-t pt-4">
-      <div className="font-medium">Automations</div>
-      <ul className="divide-y rounded-md bg-secondary/60">
+      <div className="flex items-center justify-between gap-2">
+        <div className="font-medium">Automations</div>
+        <div className="text-xs tabular-nums text-muted-foreground">
+          {recipes.filter((r) => r.enabled).length} of {recipes.length} on
+        </div>
+      </div>
+      <ul className="divide-y overflow-hidden rounded-md border">
         {recipes.map((r) => (
-          <li key={r.key} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <li key={r.key} className="flex items-start justify-between gap-4 px-3 py-2.5">
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 font-medium">
-                {r.name}
-                {r.enabled ? <Badge tone="success">On</Badge> : r.workflowId ? <Badge tone="neutral">Off</Badge> : null}
-              </div>
+              <div className="font-medium">{r.name}</div>
               <div className="text-xs text-muted-foreground">{r.description}</div>
             </div>
-            {r.enabled ? (
-              <Button size="sm" variant="ghost" loading={busy === r.key} onClick={() => turnOff(r)}>
-                Turn off
-              </Button>
-            ) : (
-              <Button size="sm" loading={busy === r.key} onClick={() => turnOn(r)}>
-                Turn on
-              </Button>
-            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={r.enabled}
+              aria-label={r.name}
+              aria-busy={busy === r.key}
+              disabled={busy !== null}
+              onClick={() => void (r.enabled ? turnOff(r) : turnOn(r))}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 ${r.enabled ? "border-primary bg-primary" : "border-transparent bg-muted-foreground/30"}`}
+            >
+              <span className={`inline-block size-5 rounded-full bg-white shadow transition-transform ${r.enabled ? "translate-x-5" : "translate-x-0"}`} aria-hidden />
+            </button>
           </li>
         ))}
       </ul>

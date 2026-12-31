@@ -20,7 +20,7 @@ import { formatDate, formatINR } from "@/lib/utils";
 import { RowActions } from "@/components/common/RowActions";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { Pager } from "@/components/common/Pager";
 import { Avatar } from "@/components/ui/Avatar";
 import { PdfRow } from "@/components/common/ClickableRow";
@@ -63,7 +63,7 @@ export default async function FinancialPlansPage({
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // The "Advanced filter" popover (AdvancedFilterButton).
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
-  const hasFilters = !!q || statusFilter.length > 0 || !!dateRangeCond(sp, "created", "financial_plans.created_at") || !!advancedFilter;
+  const hasFilters = !!q || statusFilter.length > 0 || !!timeRangeCond(sp, "created", "financial_plans.created_at") || !!advancedFilter;
   // Opening a fact-find needs a client or lead view (the discovery API's gate).
   const canUseFactFinds = FACT_FIND_VIEW_CAPS.some((c) => can(session.roles, c, session.permissions));
 
@@ -76,7 +76,7 @@ export default async function FinancialPlansPage({
     conds.push(planScope);
     if (q) conds.push(or(ilike(financialPlans.planNumber, `%${q}%`), ilike(investors.name, `%${q}%`), ilike(leads.name, `%${q}%`)));
     if (statusFilter.length) conds.push(inArray(financialPlans.status, statusFilter as any));
-    const dr = dateRangeCond(sp, "created", "financial_plans.created_at");
+    const dr = timeRangeCond(sp, "created", "financial_plans.created_at");
     if (dr) conds.push(dr);
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "financial_plan", financialPlans.id));
     const where = conds.length ? and(...conds) : undefined;

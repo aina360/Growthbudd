@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { sql, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { ignoredDuplicates } from "@/db/schema";
 import { investorScopeSql } from "@/lib/investors/access";
 import { familyScopeSql } from "@/lib/families/access";
@@ -123,7 +124,7 @@ export async function GET() {
       {} as Record<string, number>
     );
 
-    return NextResponse.json({ clientClusters, familyClusters, ruleCounts });
+    return NextResponse.json({ ...maskAmounts(session, { clientClusters, familyClusters }), ruleCounts });
   } catch (err) {
     return handleApiError(err);
   }

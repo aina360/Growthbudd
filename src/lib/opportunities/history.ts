@@ -1,11 +1,12 @@
 /**
- * The opportunity Timeline, for GET /api/opportunities/[id]/history. Three
+ * The opportunity Timeline, for GET /api/opportunities/[id]/history. Its
  * records, merged newest first:
  *   - the opportunity's own creation and edits (`opportunity_history`, written
  *     by the trigger of migration 0312);
  *   - its journey: every stage move with its remark (`blueprint_stage_history`);
  *   - its tasks — follow-ups, hand-offs, the RTA check, refunds — created,
- *     moved, completed (`task_history`).
+ *     moved, completed (`task_history`);
+ *   - on an insurance one, the quotes asked from insurers (`audit_log`).
  * The wording is history-format.ts. The caller has already checked that the
  * viewer may see the opportunity.
  */
@@ -13,7 +14,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { ChangeLine, RawChange } from "@/lib/tasks/history-format";
 import {
-  describeOpportunityChanges, describeStageMove, describeTaskChanges, describeTaskCreated, type OpportunityLookups,
+  describeOpportunityChanges, describeRfqEvent, describeStageMove, describeTaskChanges, describeTaskCreated, type OpportunityLookups,
 } from "./history-format";
 import { OPPORTUNITY_SOURCE_LABELS, type OpportunitySource } from "./products";
 
@@ -45,9 +46,9 @@ const cleanName = (n: string) => n.replace(/\s*\([^)]*\)\s*$/, "") || n;
 
 export async function loadOpportunityTimeline(tx: Tx, tenantId: string, id: string): Promise<OpportunityTimeline | null> {
   const opp = (await tx.execute(sql`
-    SELECT created_at, updated_at, created_by, source FROM client_opportunities
+    SELECT created_at, updated_at, created_by, source, pipeline FROM client_opportunities
      WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid
-  `)).rows[0] as { created_at: string | Date; updated_at: string | Date; created_by: string | null; source: string } | undefined;
+  `)).rows[0] as { created_at: string | Date; updated_at: string | Date; created_by: string | null; source: string; pipeline: string } | undefined;
   if (!opp) return null;
 
   const own = (await tx.execute(sql`
@@ -80,12 +81,21 @@ export async function loadOpportunityTimeline(tx: Tx, tenantId: string, id: stri
       `)).rows as unknown as TaskHistoryRow[])
     : [];
 
+  const quotes = opp.pipeline === "insurance"
+    ? ((await tx.execute(sql`
+        SELECT id::text AS id, actor_user_id::text AS actor_user_id, action, after, at FROM audit_log
+         WHERE tenant_id = ${tenantId}::uuid AND entity_type = 'opportunity' AND entity_id = ${id}::uuid AND action LIKE 'insurance_rfq.%'
+         ORDER BY at ASC LIMIT 200
+      `)).rows as Array<{ id: string; actor_user_id: string | null; action: string; after: Record<string, unknown> | null; at: string | Date }>)
+    : [];
+
   // Names behind the ids, fetched once.
   const userIds = new Set<string>();
   const meetingIds = new Set<string>();
   const take = (set: Set<string>, v: unknown) => { if (typeof v === "string" && v) set.add(v); };
   take(userIds, opp.created_by);
   for (const r of [...own, ...taskRows]) take(userIds, r.actor_user_id);
+  for (const r of quotes) take(userIds, r.actor_user_id);
   for (const s of stages) take(userIds, s.completed_by);
   for (const t of tasks) { take(userIds, t.assignee_id); take(userIds, t.created_by_id); }
   for (const r of own) {
@@ -176,6 +186,9 @@ export async function loadOpportunityTimeline(tx: Tx, tenantId: string, id: stri
       entries.push({ id: r.id, at: iso(r.at), actorName: nameOf(r.actor_user_id), event: "updated", changes: describeTaskChanges(t.id, t.title, r.changes, lookups) });
     }
   }
+
+  // Insurer quotes asked, answered and sent to the client (lib/insurance/rfq).
+  for (const r of quotes) entries.push({ id: `rfq-${r.id}`, at: iso(r.at), actorName: r.actor_user_id ? nameOf(r.actor_user_id) : null, event: "updated", changes: describeRfqEvent(r.action, r.after) });
 
   const shown = entries.filter((e) => e.event === "created" || e.changes.length > 0);
   // Newest first; the creation stays at the bottom when instants tie.

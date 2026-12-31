@@ -19,19 +19,23 @@ import { can } from "@/lib/auth/rbac";
  */
 export default async function ReportsLayout({ children }: { children: React.ReactNode }) {
   const session = await requirePageSession();
+  const path = (await headers()).get("x-pathname") ?? "";
+  const flags = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags ?? {};
+  // Insurance Reports, a module of its own (per-firm switch "insuranceReports").
+  const insurance = flags.insuranceReports === true && /^\/dashboard\/reports\/insurance(\/|$)/.test(path);
   const allowed =
     can(session.roles, "reports.business", session.permissions) ||
     can(session.roles, "reports.manage", session.permissions) ||
     can(session.roles, "reports.team", session.permissions) ||
+    (insurance && can(session.roles, "reports.insurance", session.permissions)) ||
     can(session.roles, "investor.view.all", session.permissions) ||
     can(session.roles, "investor.view.assigned", session.permissions);
   if (!allowed) redirect("/dashboard");
   // A firm with "reportsOwnOnly" (We Care) keeps only its own custom reports:
-  // the built-in library and every built-in report page lead there instead.
-  const path = (await headers()).get("x-pathname") ?? "";
-  if (path.startsWith("/dashboard/reports") && !path.startsWith("/dashboard/reports/custom")) {
-    const license = await loadTenantLicense(session.tenantId, session.roles);
-    if (license.featureFlags?.reportsOwnOnly === true) redirect("/dashboard/reports/custom");
+  // the built-in library and every built-in report page lead there instead,
+  // except the insurance reports, which are a module of their own.
+  if (path.startsWith("/dashboard/reports") && !path.startsWith("/dashboard/reports/custom") && !insurance && flags.reportsOwnOnly === true) {
+    redirect("/dashboard/reports/custom");
   }
   return <>{children}</>;
 }

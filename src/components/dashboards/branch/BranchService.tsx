@@ -14,12 +14,18 @@ import { Figure, Section, SectionLink, Stat, StatGrid, Unavailable } from "@/com
 import { formatCount, formatMoney, pluralDays } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RmTable, rmRows } from "./RmTable";
+import { addDaysISO } from "@/lib/dashboard/my/desk";
+import { IN_FORCE_PARAM } from "@/lib/dashboard/my/window";
 
 /* ─────────────────────────── §20 insurance ─────────────────────────── */
 
 export function BranchInsurance({
-  data, ledger, rmHref, periodLabel, showRm,
+  data, ledger, rmHref, periodLabel, showRm, policies, claimsHref, today,
 }: {
+  /** The policy register on this branch's clients (and the chosen RM's). */
+  policies: (extra?: string) => string;
+  claimsHref: string;
+  today: string;
   data: InsuranceSnapshot;
   ledger: RmLedgerRow[];
   rmHref: (id: string) => string;
@@ -32,7 +38,7 @@ export function BranchInsurance({
       title="Insurance — branch snapshot"
       subtitle={`Premium booked through the branch in ${periodLabel}, and what is due.`}
       icon={<Shield className="size-4" />}
-      action={<SectionLink href="/dashboard/insurance">Open insurance</SectionLink>}
+      action={<SectionLink href={policies()}>Open insurance</SectionLink>}
       note="New premium is cover that started in the period; renewal premium is premium collected in the period on cover that started earlier. Premium is attributed to the branch the policy was booked in and to the person who sold it."
     >
       {data.totalPremium == null ? (
@@ -43,11 +49,11 @@ export function BranchInsurance({
             <Stat label="New premium" value={data.newPremium} format="currency" />
             <Stat label="Renewal premium" value={data.renewalPremium} format="currency" />
             <Stat label="Total premium" value={data.totalPremium} format="currency" />
-            <Stat label="Active policies" value={data.policies} href="/dashboard/insurance?status=active" />
+            <Stat label="Active policies" value={data.policies} href={policies(IN_FORCE_PARAM)} />
             <Stat label="Renewals due (30d)" value={data.renewalsDue30} tone={data.renewalsDue30 > 0 ? "warn" : "neutral"}
-                  href="/dashboard/insurance?due=1" />
+                  href={policies(`${IN_FORCE_PARAM}&due_from=${today}&due_to=${addDaysISO(today, 30)}`)} />
             <Stat label="Open claims" value={data.openClaims} tone={data.openClaims > 0 ? "warn" : "neutral"}
-                  href="/dashboard/insurance-claims" />
+                  href={claimsHref} />
           </StatGrid>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {data.byLine.map((l) => (
@@ -82,8 +88,10 @@ export function BranchInsurance({
 /* ─────────────────────────── §24 operations ─────────────────────────── */
 
 export function BranchOps({
-  data, ledger, rmHref, showRm, opsHref, period,
+  data, ledger, rmHref, showRm, opsHref, period, listHref,
 }: {
+  /** A list page on this branch's clients (and the chosen RM's). */
+  listHref: (path: string, extra?: string) => string;
   data: OpsSnapshot;
   /** The selected period — rejected transactions are counted over it. */
   period: { from: string; to: string };
@@ -98,16 +106,17 @@ export function BranchOps({
       subtitle="Only the service work that concerns this branch's clients and people."
       icon={<Wrench className="size-4" />}
       action={opsHref ? <SectionLink href={opsHref}>Operations view</SectionLink> : undefined}
-      note="Cases beyond SLA counts service requests past their resolution SLA plus the branch's tasks past theirs (or past their due date where no SLA is set). Documents pending are open document-collection tasks — the CRM has no separate document queue."
+      note="Overdue work counts complaints past their resolve-by date plus the branch's tasks past their due date. Documents pending are open document-collection tasks — the CRM has no separate document queue."
     >
       <StatGrid cols={6}>
         <Stat label="Transactions pending" value={data.transactionsPending} tone={data.transactionsPending > 0 ? "warn" : "neutral"}
-              href="/dashboard/transactions?status=pending" />
+              href={listHref("/dashboard/transactions", "status=pending")} />
         <Stat label="Transactions rejected" value={data.transactionsRejected} tone={data.transactionsRejected > 0 ? "warn" : "neutral"}
-              hint="in the period" href={`/dashboard/transactions?status=rejected&date_from=${period.from}&date_to=${period.to}`} />
-        <Stat label="Cases beyond SLA" value={data.casesBeyondSla} tone={data.casesBeyondSla > 0 ? "bad" : "neutral"} />
+              hint="in the period" href={listHref("/dashboard/transactions", `status=rejected&date_from=${period.from}&date_to=${period.to}`)} />
+        <Stat label="Overdue work" value={data.overdueWork} tone={data.overdueWork > 0 ? "bad" : "neutral"} />
         <Stat label="Documents pending" value={data.documentsPending} />
-        <Stat label="Service requests pending" value={data.queriesPending} />
+        <Stat label="Service requests pending" value={data.queriesPending}
+              href={listHref("/dashboard/service-requests", "status=open,in_progress,escalated,waiting_customer")} />
         <Stat
           label="Oldest pending case"
           display={data.oldestPendingDays == null ? <span className="text-muted-foreground" title="Nothing is pending.">—</span> : pluralDays(data.oldestPendingDays)}
@@ -124,7 +133,7 @@ export function BranchOps({
               { key: "to", label: "Tasks open", get: (r) => r.tasksOpenNow },
               { key: "td", label: "Tasks overdue", get: (r) => r.tasksOverdueNow, tone: (v) => (v ? "bad" : "neutral") },
               { key: "qo", label: "Service requests open", get: (r) => r.queriesOpen },
-              { key: "qs", label: "Service requests past SLA", get: (r) => r.queriesOverdue, tone: (v) => (v ? "bad" : "neutral") },
+              { key: "qs", label: "Complaints overdue", get: (r) => r.queriesOverdue, tone: (v) => (v ? "bad" : "neutral") },
               { key: "sp", label: "SIP rejections pending", get: (r) => r.sipPending, tone: (v) => (v ? "warn" : "neutral") },
             ]}
           />
@@ -151,7 +160,7 @@ export function AttentionCentre({
         ? "Nothing needs escalation right now."
         : `${items.length} exception type${items.length === 1 ? "" : "s"} — ${critical} critical.`}
       icon={<AlertOctagon className="size-4" />}
-      note={`Critical: SLA breaches, unworked SIP rejections, large redemptions (${formatMoney(highValue)}+) with no follow-up, badly overdue A/B reviews, renewals past due and claims past their service window. Attention: target gaps and ageing. Every threshold is set in Settings → Dashboard thresholds.`}
+      note={`Critical: overdue complaints and tasks, unworked SIP rejections, large redemptions (${formatMoney(highValue)}+) with no follow-up, badly overdue A/B reviews, renewals past due and claims past their service window. Attention: target gaps and ageing. Every threshold is set in Settings → Dashboard thresholds.`}
     >
       <div id="attention" className="scroll-mt-40" />
       {items.length === 0 ? (

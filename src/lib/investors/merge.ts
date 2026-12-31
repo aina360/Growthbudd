@@ -332,6 +332,9 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   // Special columns the generic pass misses.
   await tx.execute(sql`UPDATE leads SET referred_by_investor_id = ${survivorId}::uuid WHERE referred_by_investor_id = ${loserId}::uuid${tf("leads")}`);
   await tx.execute(sql`UPDATE leads SET converted_investor_id = ${survivorId}::uuid WHERE converted_investor_id = ${loserId}::uuid${tf("leads")}`);
+  for (const col of ["sender_investor_id", "recipient_investor_id"]) {
+    await tx.execute(sql`UPDATE courier_entries SET ${sql.raw(col)} = ${survivorId}::uuid WHERE ${sql.raw(col)} = ${loserId}::uuid${tf("courier_entries")}`);
+  }
   // A family headed by the loser is headed by the survivor only if the
   // survivor is IN that family; otherwise it has no head until someone picks
   // one (it used to point at a person who belonged to another family).

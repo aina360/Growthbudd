@@ -792,7 +792,7 @@ async function processSipRejectionReport(
 
     const reasonCode = classifyRejectionReason(r.reason, r.reasonCode);
     // 2-day follow-up from the rejection date — mirrors the manual create API so
-    // imported rejections land in the tracker with an RM owner + an SLA clock,
+    // imported rejections land in the tracker with an RM owner + a follow-up date,
     // not a blank "RM" column. The `transaction.failed.sip_rejection` event
     // (emitted below) still drives task/WhatsApp via the recipe — we don't
     // double-create a task here.

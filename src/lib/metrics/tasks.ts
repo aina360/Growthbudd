@@ -42,6 +42,17 @@ export async function getOverdueTasks(
   return Number(r?.n ?? 0);
 }
 
+/** Overdue tasks per branch of their assignee, in scope. Key null = a person with no branch. */
+export async function getOverdueTasksByBranch(tx: Tx, scope: MetricScope): Promise<Map<string | null, number>> {
+  const rows = (await tx.execute(sql`
+    SELECT u.branch_id, COUNT(*)::int AS n FROM tasks t JOIN users u ON u.id = t.assignee_id
+     WHERE t.tenant_id = ${scope.tenantId}::uuid AND ${overdueTaskSql("t")}
+       AND ${staffWhere(scope, sql`t.assignee_id`)}
+     GROUP BY u.branch_id
+  `)).rows as Array<{ branch_id: string | null; n: number }>;
+  return new Map(rows.map((r) => [r.branch_id, Number(r.n)]));
+}
+
 /** Overdue tasks per assignee in scope. Key null = unassigned. */
 export async function getOverdueTasksByAssignee(tx: Tx, scope: MetricScope): Promise<Map<string | null, number>> {
   const rows = (await tx.execute(sql`

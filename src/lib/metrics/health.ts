@@ -4,7 +4,7 @@
  *
  * The scoring rules live in lib/investors/health.ts (`clientHealth`, pure).
  * This module is the only place that feeds them: the investor row PLUS
- * whether the client has a service request past its SLA. The stored columns
+ * whether the client has a service request left open too long. The stored columns
  * (`health_score`, `health_band`) are a cache of exactly that result.
  *
  * Why the list said 100 while the page said 57: the page scored live (with the
@@ -27,7 +27,7 @@ import type { Tx } from "@/db/client";
 import { investors } from "@/db/schema";
 import { clientHealth, type HealthBreakdown, type InvestorForHealth } from "@/lib/investors/health";
 
-/** The client has a service request past its resolution SLA (the SR page's `breached`). */
+/** The client has a service request left open too long (past the point it escalates to the owner). */
 export function srBreachExistsSql(investorId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM service_requests sr
     WHERE sr.investor_id = ${investorId} AND sr.status NOT IN ('resolved', 'closed')

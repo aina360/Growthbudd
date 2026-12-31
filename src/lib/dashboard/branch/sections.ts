@@ -24,7 +24,7 @@ import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import {
   asInList, clientIds, clientsWhere, clientsWhereOn, clientRecordsWhereOn, FINANCIAL_TASK_TYPES, leadsMatch, num,
   onboardedInSql,
-  premiumMatch, PROPOSAL_LIVE, REDEMPTION_TYPES, SR_OPEN_ON_US, staffMatch,
+  IN_FORCE, POLICY_BOOKED_ON, premiumMatch, PROPOSAL_LIVE, REDEMPTION_TYPES, SR_OPEN_ON_US, staffMatch,
   TASK_DEAD, type MyWindow, type TargetKey,
   taskIsAbout,
 } from "../my/window";
@@ -33,6 +33,7 @@ import { bookedLinesOnBook, loadBookedFlows } from "../my/booked";
 import { NO_RM, OTHER_BRANCH, type RmLedgerRow } from "./rm-ledger";
 import { inOrder } from "@/lib/metrics/in-order";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { missingDobSql } from "@/lib/investors/type-rules";
 
 // Every loader here runs inside ONE transaction: queries go one after
 // another (inOrder, lib/metrics/in-order.ts), never Promise.all.
@@ -104,14 +105,14 @@ export async function loadWindowMetrics(
         WHERE ${clientsWhere(w.scope)} AND COALESCE(risk_profile_provisional, false) = false
           AND risk_profile_signed_at >= ${from}::date AND risk_profile_signed_at < (${to}::date + 1)) AS risk_profiles,
       (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_type IN (${LIFE})), 0)
-         FROM insurance_policies WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date BETWEEN ${from}::date AND ${to}::date) AS life,
+         FROM insurance_policies WHERE ${premiumMatch(w)}
+          AND ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${from}::date AND ${to}::date) AS life,
       (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_type IN (${HEALTH})), 0)
-         FROM insurance_policies WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date BETWEEN ${from}::date AND ${to}::date) AS health,
+         FROM insurance_policies WHERE ${premiumMatch(w)}
+          AND ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${from}::date AND ${to}::date) AS health,
       (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_type NOT IN (${LIFE}) AND policy_type NOT IN (${HEALTH})), 0)
-         FROM insurance_policies WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date BETWEEN ${from}::date AND ${to}::date) AS general,
+         FROM insurance_policies WHERE ${premiumMatch(w)}
+          AND ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${from}::date AND ${to}::date) AS general,
       (SELECT COUNT(*)::int FROM tasks
         WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL AND status = 'completed'
           AND completed_at >= ${from}::date AND completed_at < (${to}::date + 1)) AS tasks_done,
@@ -344,15 +345,16 @@ export type Acquisition = {
 export async function loadAcquisition(
   tx: Tx, w: MyWindow, ledger: RmLedgerRow[], fyTarget: number | null, phasing: "linear" | "none",
 ): Promise<Acquisition> {
-  const monthStart = `${w.today.slice(0, 8)}01`;
+  // The month before the period's own, so "last month" follows the filter.
+  const monthStart = `${w.to.slice(0, 8)}01`;
   const prevStart = (() => { const d = parse(monthStart); d.setMonth(d.getMonth() - 1); return ymd(d); })();
   const prevEnd = addDays(monthStart, -1);
   const r = (await tx.execute(sql`
     SELECT
-      COUNT(*) FILTER (WHERE created_at >= ${w.from}::date AND created_at < (${w.to}::date + 1))::int AS cur,
-      COUNT(*) FILTER (WHERE created_at >= ${prevStart}::date AND created_at < (${prevEnd}::date + 1))::int AS prev,
-      COUNT(*) FILTER (WHERE created_at >= ${w.fyStart}::date AND created_at < (${w.today}::date + 1))::int AS fy
-      FROM investors WHERE ${clientsWhere(w.scope)}
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.from, to: w.to }, "i")})::int AS cur,
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: prevStart, to: prevEnd }, "i")})::int AS prev,
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.fyStart, to: w.today }, "i")})::int AS fy
+      FROM investors i WHERE ${clientRecordsWhereOn("i", w.scope)}
   `)).rows[0] as Record<string, unknown>;
 
   const src = (await tx.execute(sql`
@@ -361,8 +363,8 @@ export async function loadAcquisition(
       LEFT JOIN LATERAL (
         SELECT source FROM leads WHERE converted_investor_id = i.id ORDER BY converted_at DESC NULLS LAST LIMIT 1
       ) l ON TRUE
-     WHERE ${clientsWhereOn("i", w.scope)}
-       AND i.created_at >= ${w.from}::date AND i.created_at < (${w.to}::date + 1)
+     WHERE ${clientRecordsWhereOn("i", w.scope)}
+       AND ${onboardedInSql({ from: w.from, to: w.to }, "i")}
      GROUP BY 1 ORDER BY 2 DESC
   `)).rows as Array<{ source: string; n: number }>;
 
@@ -419,16 +421,16 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
   const t = (await tx.execute(sql`
     SELECT
       COALESCE(SUM(annual_premium::numeric) FILTER (
-        WHERE policy_start_date BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS new_p,
+        WHERE ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS new_p,
       COALESCE(SUM(annual_premium::numeric) FILTER (
-        WHERE policy_start_date < ${w.from}::date
+        WHERE ${sql.raw(POLICY_BOOKED_ON)} < ${w.from}::date
           AND last_premium_date BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS renew_p,
-      COUNT(*) FILTER (WHERE status = 'active')::int                                       AS policies,
-      COUNT(*) FILTER (WHERE status = 'active' AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}))::int                                       AS policies,
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 30))::int        AS due30,
       COUNT(*)::int                                                                        AS any_ever
       FROM insurance_policies
-     WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
+     WHERE ${premiumMatch(w)}
   `)).rows[0] as Record<string, unknown>;
 
   const claims = (await tx.execute(sql`
@@ -443,10 +445,10 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
                 ELSE 'general' END AS line,
            (policy_type IN (${COMMERCIAL})) AS commercial,
            COALESCE(SUM(annual_premium::numeric) FILTER (
-             WHERE policy_start_date BETWEEN ${w.from}::date AND ${w.to}::date), 0) AS premium,
-           COUNT(*) FILTER (WHERE status = 'active')::int AS policies
+             WHERE ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${w.from}::date AND ${w.to}::date), 0) AS premium,
+           COUNT(*) FILTER (WHERE status IN (${IN_FORCE}))::int AS policies
       FROM insurance_policies
-     WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
+     WHERE ${premiumMatch(w)}
      GROUP BY 1, 2
   `)).rows as Array<{ line: string; commercial: boolean; premium: string; policies: number }>;
 
@@ -482,7 +484,7 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
 export type OpsSnapshot = {
   transactionsPending: number;
   transactionsRejected: number;
-  casesBeyondSla: number;
+  overdueWork: number;
   documentsPending: number;
   queriesPending: number;
   /** Age in days of the oldest open case of any kind; null when none is open. */
@@ -491,10 +493,9 @@ export type OpsSnapshot = {
 
 /**
  * The branch-relevant slice of operations — not the operations dashboard.
- * "Cases beyond SLA" counts client queries past their resolution SLA plus the
- * branch's tasks past their SLA — or past their due date where no SLA is set,
- * the same rule as the attention centre's "Tasks beyond SLA" card, so the two
- * cannot disagree. To a branch head both are work that has kept a client
+ * "Overdue work" counts complaints past their resolve-by date plus the branch's
+ * tasks past their due date, the same rules as the attention centre's cards, so
+ * the two cannot disagree. To a branch head both are work that has kept a client
  * waiting too long. Documents pending are open
  * document-collection tasks; the CRM has no separate document queue.
  */
@@ -511,10 +512,10 @@ export async function loadOpsSnapshot(tx: Tx, w: MyWindow): Promise<OpsSnapshot>
           AND order_date BETWEEN ${w.from}::date AND ${w.to}::date)                 AS txn_rejected,
       (SELECT COUNT(*)::int FROM service_requests
         WHERE investor_id IN ${MINE} AND status IN (${OPEN})
-          AND sla_resolution_at IS NOT NULL AND sla_resolution_at < now())          AS sr_sla,
+          AND type = 'complaint' AND sla_resolution_at < now())                     AS sr_over,
       (SELECT COUNT(*)::int FROM tasks
         WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
-          AND status NOT IN (${DEAD}) AND (sla_due_at < now() OR (sla_due_at IS NULL AND due_at < ${TASK_TODAY_START}))) AS task_sla,
+          AND status NOT IN (${DEAD}) AND due_at < ${TASK_TODAY_START}) AS task_over,
       (SELECT COUNT(*)::int FROM tasks
         WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL
           AND status NOT IN (${DEAD}) AND type IN ('collect_document','document','documents')) AS docs,
@@ -532,7 +533,7 @@ export async function loadOpsSnapshot(tx: Tx, w: MyWindow): Promise<OpsSnapshot>
   return {
     transactionsPending: num(r?.txn_pending),
     transactionsRejected: num(r?.txn_rejected),
-    casesBeyondSla: num(r?.sr_sla) + num(r?.task_sla),
+    overdueWork: num(r?.sr_over) + num(r?.task_over),
     documentsPending: num(r?.docs),
     queriesPending: num(r?.sr_open),
     oldestPendingDays: r?.oldest == null ? null : Math.floor(num(r.oldest)),
@@ -562,7 +563,7 @@ export type AttentionItem = {
  * count, the money involved, WHO has most of it, and how old the worst one is.
  * Those four are what turn a count into a conversation.
  *
- * Severity follows the brief: CRITICAL for SLA breaches, unresolved major
+ * Severity follows the brief: CRITICAL for overdue complaints and tasks, unresolved major
  * rejections, large redemptions nobody has followed up, A/B reviews badly
  * overdue, renewals past due and claims past their service window; ATTENTION
  * for target gaps and ageing. Cards with nothing in them are dropped — an
@@ -592,7 +593,7 @@ export async function loadAttention(
   type Row = { oid: string | null; oname: string | null; v: string | null; d: number | null };
   const q = async (s: SQL) => (await tx.execute(s)).rows as Row[];
 
-  const [largeRed, rejUnworked, rejRepurchase, oldProposals, abReviews, sla, tasksSla, incomplete, renewals, claims] =
+  const [largeRed, rejUnworked, rejRepurchase, oldProposals, abReviews, lateComplaints, lateTasks, incomplete, renewals, claims] =
     await inOrder(
       () => q(sql`
         SELECT i.rm_id::text AS oid, u.name AS oname, t.amount AS v,
@@ -636,18 +637,18 @@ export async function loadAttention(
                (EXTRACT(EPOCH FROM (now() - sr.created_at)) / 86400)::int AS d
           FROM service_requests sr JOIN investors i ON i.id = sr.investor_id LEFT JOIN users u ON u.id = i.rm_id
          WHERE sr.investor_id IN ${MINE} AND sr.status IN (${OPEN})
-           AND sr.sla_resolution_at IS NOT NULL AND sr.sla_resolution_at < now()`),
+           AND sr.type = 'complaint' AND sr.sla_resolution_at < now()`),
       () => q(sql`
         SELECT t.assignee_id::text AS oid, u.name AS oname, NULL AS v,
-               (EXTRACT(EPOCH FROM (now() - COALESCE(t.sla_due_at, t.due_at))) / 86400)::int AS d
+               (EXTRACT(EPOCH FROM (now() - t.due_at)) / 86400)::int AS d
           FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
          WHERE ${staffMatch("assignee_id", w, "t")} AND t.deleted_at IS NULL AND t.status NOT IN (${DEAD})
-           AND (t.sla_due_at < now() OR (t.sla_due_at IS NULL AND t.due_at < ${TASK_TODAY_START}))`),
+           AND t.due_at < ${TASK_TODAY_START}`),
       () => q(sql`
         SELECT i.rm_id::text AS oid, u.name AS oname, NULL AS v, NULL::int AS d
           FROM investors i LEFT JOIN users u ON u.id = i.rm_id
          WHERE ${clientsWhereOn("i", w.scope)}
-           AND NOT ((i.pan IS NOT NULL AND btrim(i.pan) <> '') AND i.dob IS NOT NULL
+           AND NOT ((i.pan IS NOT NULL AND btrim(i.pan) <> '') AND NOT ${missingDobSql("i")}
                 AND (i.email IS NOT NULL AND btrim(i.email) <> '')
                 AND (i.phone IS NOT NULL AND btrim(i.phone) <> '')
                 AND (i.client_category IS NOT NULL AND btrim(i.client_category) <> ''))`),
@@ -658,7 +659,7 @@ export async function loadAttention(
           FROM insurance_policies p
           LEFT JOIN investors i ON i.id = p.investor_id
           LEFT JOIN users u ON u.id = COALESCE(p.sold_by_user_id, i.rm_id)
-         WHERE p.investor_id IN ${MINE} AND p.status = 'active'
+         WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
            AND p.next_premium_due_date IS NOT NULL
            AND p.next_premium_due_date <= (${w.today}::date + 30)`),
       () => q(sql`
@@ -714,7 +715,7 @@ export async function loadAttention(
   const renewalsPastDue = renewals.filter((r) => num(r.d) < 0).map((r) => ({ ...r, d: -num(r.d) }));
 
   const cards: AttentionItem[] = [
-    item("sla_queries", "Service requests beyond SLA", "critical", sla, "/dashboard/service-requests?breached=1",
+    item("complaints_overdue", "Complaints overdue", "critical", lateComplaints, "/dashboard/service-requests?breached=1",
       { age: "max", ageLabel: "oldest" }),
     item("large_redemption", "Large redemptions, no follow-up", "critical", largeRed, "/dashboard/reports/redemption",
       { value: true, age: "max", ageLabel: "days since" }),
@@ -728,7 +729,7 @@ export async function loadAttention(
     item("ab_reviews_due", "A/B reviews overdue", "attention",
       abReviews.filter((r) => num(r.d) < t.reviewSevereOverdueDays), "/dashboard/investors?sort=review&dir=asc",
       { value: true, age: "max", ageLabel: "worst" }),
-    item("tasks_sla", "Tasks beyond SLA", "critical", tasksSla, `/dashboard/tasks?due=overdue`,
+    item("tasks_overdue", "Tasks overdue", "critical", lateTasks, `/dashboard/tasks?due=overdue`,
       { age: "max", ageLabel: "oldest" }),
     item("renewals_past_due", "Insurance renewals past due", "critical", renewalsPastDue, "/dashboard/insurance?due=1",
       { value: true, age: "max", ageLabel: "most overdue" }),

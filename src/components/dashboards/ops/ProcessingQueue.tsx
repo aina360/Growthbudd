@@ -2,7 +2,7 @@
 
 /**
  * §3 Today's processing queue — every open operations request, in the brief's
- * order: SLA breached, then due today, then high priority, then oldest.
+ * order: overdue, then due today, then high priority, then oldest.
  *
  * A row opens the detail drawer (§43), where the full set of actions lives —
  * assign, change status, request information, remark, complete — beside the
@@ -16,7 +16,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Download, ListChecks, MessageSquarePlus, PanelRightOpen } from "lucide-react";
 import type { QueueItem } from "@/lib/dashboard/ops/queue";
-import { fmtIstShort, SLA_LABEL, SLA_TONE, STATUS_TONE } from "@/lib/dashboard/ops/fmt";
+import { DUE_LABEL, DUE_TONE, fmtIstShort, STATUS_TONE } from "@/lib/dashboard/ops/fmt";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { Badge } from "@/components/ui/Badge";
 import { promptDialog } from "@/components/ui/ConfirmProvider";
@@ -81,7 +81,7 @@ export function ProcessingQueue({
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3">
         <h2 className="section-title flex min-w-0 items-center gap-2"><ListChecks className="size-4 shrink-0 text-muted-foreground" aria-hidden /> Today&apos;s processing queue</h2>
         <div className="flex items-center gap-2">
-          <DownloadButton url={`/api/ops/export?kind=pending&${exportQuery}`} filename="operations-pending.csv"
+          <DownloadButton url={`/api/ops/export?export=pending&${exportQuery}`} filename="operations-pending.csv"
             className={buttonClass("secondary", "sm")} ariaLabel="Export the pending queue as CSV">
             <Download className="size-3.5" aria-hidden /> Export
           </DownloadButton>
@@ -109,7 +109,7 @@ export function ProcessingQueue({
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-2xs">
                     <Badge raw tone={STATUS_TONE[i.status] ?? "neutral"}>{i.statusLabel}</Badge>
-                    <Badge raw tone={SLA_TONE[i.slaState] ?? "neutral"}>{SLA_LABEL[i.slaState] ?? i.slaState}</Badge>
+                    <Badge raw tone={DUE_TONE[i.dueState] ?? "neutral"}>{DUE_LABEL[i.dueState] ?? i.dueState}</Badge>
                     <span className="text-muted-foreground">{i.assignee ?? "Not assigned"} · {i.ageDays}d</span>
                   </div>
                 </button>
@@ -175,11 +175,11 @@ export function ProcessingQueue({
                     <td className="py-2.5">
                       <div className="flex flex-wrap items-center gap-1">
                         <Badge raw tone={STATUS_TONE[i.status] ?? "neutral"}>{i.statusLabel}</Badge>
-                        {i.slaState !== "none" && <Badge raw tone={SLA_TONE[i.slaState] ?? "neutral"}>{SLA_LABEL[i.slaState]}</Badge>}
+                        {i.dueState === "today" && <Badge raw tone={DUE_TONE.today}>{DUE_LABEL.today}</Badge>}
                         {LEVEL[i.level] && <span title={i.levelWhy}><Badge raw tone={LEVEL[i.level]!.tone}>{LEVEL[i.level]!.label}</Badge></span>}
                       </div>
                       <div className="mt-1 w-52 whitespace-normal text-2xs text-muted-foreground">
-                        {i.slaDue ? <>due <span className="tabular-nums text-foreground">{fmtIstShort(i.slaDue)}</span></> : "No SLA set"}
+                        {i.dueAt ? <>due <span className="tabular-nums text-foreground">{fmtIstShort(i.dueAt)}</span></> : "No due date"}
                         {" · "}{i.ageDays === 0 ? "today" : `${i.ageDays} d old`}{" · "}
                         <span className={cn(i.priority === "urgent" ? "font-semibold text-destructive" : i.priority === "high" ? "text-warning-foreground" : "")}>
                           {i.priorityLabel}

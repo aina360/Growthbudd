@@ -23,22 +23,26 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
+import { OWN_STEP_FLAG, isStepOnly, mergeOwnSteps } from "@/lib/tasks/own-step";
+import { notifyStepsDone } from "@/lib/tasks/own-step-server";
 import { notifyWatchers } from "@/lib/tasks/watchers";
 import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
 import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
-import { applyRequestLines, requestAllowed, requestClientId, requestMark, storedLines } from "@/lib/tasks/request-edit";
-import { RequestEdit } from "@/lib/tasks/request-line-input";
+import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMark, setRowStatus, storedLines } from "@/lib/tasks/request-edit";
+import { bookableLines, hasTxnStatus, txnStatusOf, type TableLine } from "@/lib/tasks/request-table-rules";
+import { categoryOfType } from "@/lib/tasks/request-types";
+import { RequestEdit, RowStatus } from "@/lib/tasks/request-line-input";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { lineProblem } from "@/lib/tasks/request-lines";
-import { rebookBusinessFromLines } from "@/lib/tasks/book-business";
+import { bookingKeyOf, rebookBusinessFromLines } from "@/lib/tasks/book-business";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
 import { formatDate } from "@/lib/format";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { resolveTaskOwner } from "@/lib/tasks/owner-server";
-import { tasks, users, taskChecklist } from "@/db/schema";
+import { tasks, users, taskChecklist, type TaskChecklistItem } from "@/db/schema";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, sameMembers, worksOnTask } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
@@ -69,7 +73,6 @@ const Patch = z.object({
   entryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** The moment of entry (ISO instant). entry_date follows it — a trigger, migration 0376. */
   entryAt: z.string().datetime({ offset: true }).optional(),
-  slaDueAt: z.string().nullable().optional(),
   // Module 18 — explicit related entity + department + remarks
   // null unlinks (the task page's Related section).
   relatedInvestorId: z.string().uuid().nullable().optional(),
@@ -128,6 +131,8 @@ const Patch = z.object({
     .optional(),
   /** The task's requests after an edit: rows added, changed or removed — lib/tasks/request-edit. */
   requestEdit: RequestEdit.optional(),
+  /** How one Financial row's transaction went: completed, pending or rejected. */
+  rowStatus: RowStatus.optional(),
   /** A Financial task's work step (flag taskFinancialWorkStatus) — lib/tasks/work-status.
    *  Sets the task's status from the step; three steps need a reason. */
   workStatus: z.enum(WORK_STATUS_KEYS).optional(),
@@ -195,20 +200,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       parse.data.status = statusForWorkStatus(workStatus);
     }
-    const { checklist, approvalAction, approvalNote, requestEdit, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
+    const { checklist: sentChecklist, approvalAction, approvalNote, requestEdit, rowStatus, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
+    let checklist = sentChecklist;
     const patch: any = { ...rest, updatedAt: new Date() };
     // The closed date is written by the database when the status BECOMES completed
     // (migration 0254), so re-saving a task that is already completed keeps it.
     // Drizzle timestamp columns require Date objects — coerce the ISO strings
     // the client sends (passing a raw string makes Drizzle call .toISOString()
     // on it and throw a 500). An invalid/null string clears the value.
-    for (const k of ["dueAt", "slaDueAt", "remindAt", "entryAt"] as const) {
+    for (const k of ["dueAt", "remindAt", "entryAt"] as const) {
       const v = patch[k];
-      if (v === null) continue; // explicit clear (slaDueAt/remindAt are nullable)
+      if (v === null) continue; // explicit clear (remindAt is nullable)
       if (typeof v === "string") {
         const d = new Date(v);
         if (isNaN(d.getTime())) {
-          if (k === "slaDueAt" || k === "remindAt") patch[k] = null;
+          if (k === "remindAt") patch[k] = null;
           else delete patch[k];
         } else {
           patch[k] = d;
@@ -241,7 +247,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       for (const item of checklist ?? []) if (item.assigneeId) await assertMobileAssignee(tx, session, item.assigneeId);
       // meta is read, changed and written whole: two saves of it at once take turns,
       // so ticking a sub-task never writes back the requests as they were.
-      if (requestEdit || checklist !== undefined || workStatus) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
+      if (requestEdit || rowStatus || checklist !== undefined || workStatus) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
       const before = (await tx
         .select()
         .from(tasks)
@@ -260,6 +266,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (patch.dueAt instanceof Date && patch.dueAt.getTime() !== (before.dueAt ? new Date(before.dueAt).getTime() : null)) {
         patch.overdueNotifiedAt = null;
       }
+      // On the task only through a sub-task: their own steps are theirs to move,
+      // the task is not (lib/tasks/own-step).
+      const ownStepFirm = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+      if (ownStepFirm && !canEditAll && isStepOnly(before, session.userId)) {
+        if (Object.entries(parse.data).some(([k, v]) => v !== undefined && k !== "checklist")) return { stepOnly: true as const };
+        if (checklist !== undefined) checklist = mergeOwnSteps(taskChecklist(before.meta), checklist as TaskChecklistItem[], session.userId) as typeof checklist;
+      }
       // Merge the action-point checklist into meta (read-modify-write inside the
       // tx so we keep any other meta keys the task already carries).
       if (checklist !== undefined) {
@@ -271,6 +284,37 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       let requestNote: string | undefined;
       let requestWarn = false; // the person has something to check
       let requestBefore: unknown;
+      // The draft Business entry of a task still being worked follows its rows;
+      // a rejected transaction is left out of it.
+      const follow = async (was: TableLine[], now: TableLine[]) => {
+        const m = (before.meta ?? {}) as Record<string, unknown>;
+        const entryIds = [...new Set([m.businessEntryId, ...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : [])].filter((x): x is string => typeof x === "string"))];
+        if (before.status === "completed" || before.status === "cancelled") {
+          requestWarn = entryIds.length > 0;
+          if (entryIds.length) requestNote = `This task is ${before.status}, so its Business entry was not changed. Correct it in Business Entries.`;
+          return;
+        }
+        const r = await rebookBusinessFromLines(
+          tx,
+          { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta },
+          { taskId: id, title: before.title, entryIds, before: bookableLines(was), after: bookableLines(now) },
+        );
+        const meta = patch.meta as Record<string, unknown>;
+        meta.businessEntryId = r.entryIds[0];
+        meta.businessEntryIds = r.entryIds;
+        if (!r.entryIds.length) {
+          delete meta.businessEntryId;
+          delete meta.businessEntryIds;
+        }
+        // So that taking the rejection back can book the row again.
+        if (r.cancelled) meta.businessEntryDropped = true;
+        if (r.left) {
+          requestWarn = true;
+          requestNote = entryIds.length
+            ? "A Business entry for these requests was not changed: it is confirmed, was edited by hand, or is not yours to edit. Check it in Business Entries."
+            : "No Business entry is linked to this task, so none was changed.";
+        } else if (r.updated + r.added + r.cancelled) requestNote = "The draft Business entry was updated to match.";
+      };
       if (requestEdit) {
         if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
         const clientId = requestClientId(before);
@@ -293,30 +337,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         patch.meta = next.meta;
         requestBefore = held;
 
-        const m = (before.meta ?? {}) as Record<string, unknown>;
-        const entryIds = [...new Set([m.businessEntryId, ...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : [])].filter((x): x is string => typeof x === "string"))];
-        if (before.status === "completed" || before.status === "cancelled") {
-          requestWarn = entryIds.length > 0;
-          if (entryIds.length) requestNote = `This task is ${before.status}, so its Business entry was not changed. Correct it in Business Entries.`;
-        } else {
-          const r = await rebookBusinessFromLines(
-            tx,
-            { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta },
-            { taskId: id, title: before.title, entryIds, before: held, after: lines },
-          );
-          patch.meta.businessEntryId = r.entryIds[0];
-          patch.meta.businessEntryIds = r.entryIds;
-          if (!r.entryIds.length) {
-            delete patch.meta.businessEntryId;
-            delete patch.meta.businessEntryIds;
-          }
-          if (r.left) {
-            requestWarn = true;
-            requestNote = entryIds.length
-              ? "A Business entry for these requests was not changed: it is confirmed, was edited by hand, or is not yours to edit. Check it in Business Entries."
-              : "No Business entry is linked to this task, so none was changed.";
-          } else if (r.updated + r.added + r.cancelled) requestNote = "The draft Business entry was updated to match.";
+        await follow(held, lines);
+      } else if (rowStatus) {
+        // One row's transaction status. Nothing else on the row changes.
+        if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
+        const held = storedLines(before.type, before.meta, { id: requestClientId(before) ?? "", name: "" });
+        const row = held[rowStatus.row];
+        if (!row || rowMark(row) !== rowStatus.mark) {
+          throw Object.assign(new Error("Someone changed these requests meanwhile. Reopen the task and try again."), { status: 409 });
         }
+        if (!hasTxnStatus(row.requestKey, categoryOfType(before.type))) {
+          throw Object.assign(new Error("Only a Financial request has a transaction status."), { status: 400 });
+        }
+        patch.meta = setRowStatus(patch.meta ?? before.meta, rowStatus.row, rowStatus.status);
+        requestBefore = { row: rowStatus.row, status: txnStatusOf(row) };
+        // Rejected or no longer rejected: the draft Business entry drops or takes the row.
+        const lines = held.map((l, i) => (i === rowStatus.row ? { ...l, txnStatus: rowStatus.status === "pending" ? undefined : rowStatus.status } : l));
+        const m = (before.meta ?? {}) as Record<string, unknown>;
+        const booked = !!(m.businessEntryId || (m.businessEntryIds as unknown[] | undefined)?.length || m.businessEntryDropped);
+        if (booked && bookingKeyOf(row) && (txnStatusOf(row) === "rejected") !== (rowStatus.status === "rejected")) await follow(held, lines);
       }
       // The work step: only on a Financial task. The reason is kept on the task
       // and logged at the top of the remarks (which Zoho receives as Reason).
@@ -477,7 +516,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "task.update",
         entityType: "task",
         entityId: id,
-        before: { status: before.status, assigneeId: before.assigneeId, ...(ownerId !== undefined ? { ownerId: before.createdById } : {}), ...(requestEdit ? { type: before.type, requests: requestBefore } : {}) } as any,
+        before: { status: before.status, assigneeId: before.assigneeId, ...(ownerId !== undefined ? { ownerId: before.createdById } : {}), ...(requestEdit ? { type: before.type, requests: requestBefore } : {}), ...(rowStatus ? { rowStatus: requestBefore } : {}) } as any,
         after: parse.data as any,
         ...clientMeta,
       });
@@ -559,6 +598,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         });
       }
 
+      // (2c) Sub-tasks just finished → the task's assignee and creator.
+      if (ownStepFirm && checklist !== undefined) {
+        await notifyStepsDone(tx, {
+          tenantId: session.tenantId, actorId: session.userId, actorName, task: before,
+          before: taskChecklist(before.meta), after: checklist as TaskChecklistItem[],
+        });
+      }
+
       // (3) Sub-task delegated to a teammate → notify each NEWLY-assigned
       //     delegate (they can now open + edit this task). Only real members of
       //     this tenant are notified; re-saving an unchanged assignee is silent.
@@ -622,6 +669,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return { ...after[0], spawnedNextId: spawnedId, ...(requestNote ? { requestNote, requestWarn } : {}) } as any;
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if ("stepOnly" in result) return NextResponse.json({ error: "Only your own sub-task is yours to update. The task is completed by the person it is assigned to." }, { status: 403 });
     if ("forbidden" in result) return NextResponse.json({ error: "you can only edit tasks assigned to you" }, { status: 403 });
     if ("workersForbidden" in result) {
       return NextResponse.json({ error: "Only the assigned person or the task's creator can change who works on it." }, { status: 403 });

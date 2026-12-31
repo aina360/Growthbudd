@@ -48,7 +48,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     return NextResponse.json(
       {
         ok: true,
-        requests: opened.map((o) => ({ serviceId: o.ticketNo, service: o.label, respondBy: o.respondBy.toISOString(), alreadyOpen: o.alreadyOpen })),
+        requests: opened.map((o) => ({ serviceId: o.ticketNo, service: o.label, alreadyOpen: o.alreadyOpen })),
       },
       { status: 201 },
     );

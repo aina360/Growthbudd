@@ -8,6 +8,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { CATALOGS, type FieldDef, type SubjectCatalog } from "@/lib/filter/catalog";
+import { isAmountField } from "@/lib/filter/amount-fields";
+import { useSeesAmounts } from "@/components/common/SeesAmounts";
 import type { FilterOperator } from "@/lib/filter/ast";
 import { SelectField } from "@/components/ui/SelectField";
 import { MultiSelectField } from "@/components/ui/MultiSelectField";
@@ -15,6 +17,9 @@ import { DateField } from "@/components/ui/DateField";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { REPORT_PERIOD_KEYS, REPORT_PERIOD_NAMES } from "@/lib/reports/period";
 import { optionLabel } from "@/lib/filter/option-label";
+import { loadFirmTagList } from "@/components/tags/TagInput";
+import { tagKey } from "@/lib/tags/core";
+import { customFilterField, customFilterFields, isCustomFilterKey, type CustomFilterSource } from "@/lib/filter/custom-fields";
 
 type Opt = { value: string; label: string };
 /** Per-field pick-lists (lib/filter/options.ts), keyed by catalog field key. */
@@ -48,6 +53,10 @@ const TeamLookup = createContext(false);
 
 /** The field's dropdown values: loaded for this book, else the catalog's enum. */
 function pickList(field: FieldDef, options?: FieldOptions): Opt[] | null {
+  // Tags: the firm's list, empty until it has loaded (or has none).
+  if (field.listSql) return (field.enumValues ?? []).map((v) => ({ value: v, label: v }));
+  // A firm's own choices are shown as the firm wrote them.
+  if (isCustomFilterKey(field.key)) return field.enumValues?.length ? field.enumValues.map((v) => ({ value: v, label: v })) : null;
   const loaded = options?.[field.key];
   if (loaded?.length) return loaded;
   if (field.type === "enum" && field.enumValues?.length) {
@@ -63,12 +72,13 @@ function pickList(field: FieldDef, options?: FieldOptions): Opt[] | null {
  * read the same ("RM" by name and by id) is enough.
  */
 function offeredFields(cat: SubjectCatalog, options?: FieldOptions, current?: string): FieldDef[] {
-  if (!options) return cat.fields;
+  if (!options) return cat.fields.filter((f) => (!f.firmOnly && !f.retired) || f.key === current);
   const seen = new Set<string>();
   return cat.fields.filter((f) => {
     if (f.key === current) return true;
+    if (f.retired) return false;
     const label = fieldLabel(f, options);
-    if ((f.type === "uuid" && !options[f.key]?.length) || seen.has(label)) return false;
+    if (((f.type === "uuid" || f.firmOnly) && !options[f.key]?.length) || seen.has(label)) return false;
     seen.add(label);
     return true;
   });
@@ -94,12 +104,56 @@ export function FilterBuilder({
   fieldOptions?: FieldOptions;
   teamLookup?: boolean;
 }) {
-  const cat = CATALOGS[subject] ?? CATALOGS.investor;
+  const all = CATALOGS[subject] ?? CATALOGS.investor;
+  const amounts = useSeesAmounts();
+  const base = amounts ? all : { ...all, fields: all.fields.filter((f) => !isAmountField(f.key)) };
+  const custom = useCustomFields(subject);
+  const tags = useFirmTags(base.fields.some((f) => f.listSql));
+  const cat = {
+    ...base,
+    fields: [...base.fields.map((f) => (f.listSql ? { ...f, enumValues: tags } : f)), ...customFilterFields(custom, base.fields)],
+  };
   return (
     <TeamLookup.Provider value={teamLookup}>
       <GroupEditor cat={cat} options={fieldOptions} group={value} onChange={onChange} depth={0} />
     </TeamLookup.Provider>
   );
+}
+
+/** The firm's own client or lead fields; other subjects have none. Read when the builder opens. */
+function useCustomFields(subject: string): CustomFilterSource[] {
+  const [fields, setFields] = useState<{ subject: string; rows: CustomFilterSource[] }>({ subject: "", rows: [] });
+  useEffect(() => {
+    if (subject !== "investor" && subject !== "lead") return;
+    let live = true;
+    fetch(`/api/settings/custom-fields?entity=${subject}`)
+      .then((r) => (r.ok ? r.json() : { fields: [] }))
+      .then((j: { fields?: CustomFilterSource[] }) => live && setFields({ subject, rows: j.fields ?? [] }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [subject]);
+  return fields.subject === subject ? fields.rows : [];
+}
+
+/** The firm's tags (one list for leads and clients), one spelling of each, A to Z. */
+function useFirmTags(wanted: boolean): string[] {
+  const [tags, setTags] = useState<string[]>([]);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    void loadFirmTagList().then((firm) => {
+      if (!live) return;
+      const byKey = new Map<string, string>();
+      for (const t of firm.tags) if (!byKey.has(tagKey(t))) byKey.set(tagKey(t), t);
+      setTags([...byKey.values()].sort((a, b) => a.localeCompare(b)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return tags;
 }
 
 function GroupEditor({ cat, options, group, onChange, depth }: { cat: SubjectCatalog; options?: FieldOptions; group: Group; onChange: (g: Group) => void; depth: number }) {
@@ -172,12 +226,16 @@ function GroupEditor({ cat, options, group, onChange, depth }: { cat: SubjectCat
 }
 
 function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat: SubjectCatalog; options?: FieldOptions; predicate: Predicate; onChange: (p: Predicate) => void; onRemove: () => void }) {
-  const field = cat.fields.find((f) => f.key === predicate.field.path) ?? cat.fields[0];
+  // A saved condition on a custom field reads as one while the fields load, and after it is deleted.
+  const field = cat.fields.find((f) => f.key === predicate.field.path)
+    ?? customFilterField("x", predicate.field.path)
+    ?? cat.fields[0];
   const list = pickList(field, options);
   // A dropdown field offers "is" / "is not" (any of the ticked values) and the
   // blank checks; the condition's own operator stays listed if it is another.
+  // Tags also keep "contains", to match part of a tag ("Diwali" in every year's).
   const ops = list && field.ops.includes("in")
-    ? field.ops.filter((op) => PICK_OPS.includes(op) || op === predicate.op)
+    ? field.ops.filter((op) => PICK_OPS.includes(op) || op === predicate.op || (field.listSql && (op === "contains" || op === "not_contains")))
     : field.ops;
   const opLabel = (op: FilterOperator) =>
     list && op === "in" ? "is" : list && op === "not_in" ? "is not" : OP_LABELS[op] ?? op;
@@ -195,6 +253,7 @@ function PredicateEditor({ cat, options, predicate, onChange, onRemove }: { cat:
         searchPlaceholder="Search fields…"
         aria-label="Field"
       >
+        {!cat.fields.some((f) => f.key === field.key) && <option value={field.key}>{field.label}</option>}
         {offeredFields(cat, options, field.key).map((f) => (
           <option key={f.key} value={f.key}>{fieldLabel(f, options)}</option>
         ))}
@@ -272,7 +331,7 @@ function UserValue({ predicate, onChange, byId }: { predicate: Predicate; onChan
             </button>
           </span>
         ))}
-        <SelectField value="" onChange={(e) => e.target.value && set([...chosen, e.target.value])} size="sm" className="shrink-0" disabled={names == null}>
+        <SelectField value="" onChange={(e) => e.target.value && set([...chosen, e.target.value])} size="sm" className="shrink-0" disabled={names == null} searchable>
           <option value="">{names == null ? "Loading team…" : chosen.length ? "Add another…" : "Pick people…"}</option>
           {left.map((n) => <option key={n} value={n}>{labelOf(n)}</option>)}
         </SelectField>
@@ -284,7 +343,7 @@ function UserValue({ predicate, onChange, byId }: { predicate: Predicate; onChan
   // A value saved before the dropdown (or a person who has left) stays selectable.
   const options = current && !list.includes(current) ? [current, ...list] : list;
   return (
-    <SelectField value={current} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0" disabled={names == null}>
+    <SelectField value={current} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0" disabled={names == null} searchable>
       <option value="">{names == null ? "Loading team…" : "Select a person…"}</option>
       {options.map((n) => <option key={n} value={n}>{labelOf(n)}</option>)}
     </SelectField>
@@ -304,20 +363,21 @@ function ValueInput({ field, list, predicate, onChange }: { field: FieldDef; lis
 
   if (list && LIST_OPS.has(op)) {
     const picked = Array.isArray(predicate.value) ? predicate.value.map(String) : [];
+    // A tag already chosen stays ticked in view while the list loads, or after the tag is deleted.
+    const gone = field.listSql ? picked.filter((v) => !list.some((o) => o.value === v)) : [];
     return (
       <MultiSelectField
         values={picked}
         onChange={set}
-        options={list}
+        options={[...list, ...gone.map((v) => ({ value: v, label: v }))]}
         placeholder="Select one or more…"
-        searchable={list.length > 8}
         className="min-w-[200px] max-w-[300px] flex-1"
       />
     );
   }
   if (list && (op === "eq" || op === "ne")) {
     return (
-      <SelectField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0">
+      <SelectField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0" searchable>
         <option value="">Select…</option>
         {list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </SelectField>
@@ -389,7 +449,7 @@ function ValueInput({ field, list, predicate, onChange }: { field: FieldDef; lis
 
   if (field.type === "enum" && field.enumValues?.length) {
     return (
-      <SelectField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0">
+      <SelectField value={String(predicate.value ?? "")} onChange={(e) => set(e.target.value)} size="sm" className="shrink-0" searchable>
         <option value="">Select…</option>
         {field.enumValues.map((v) => <option key={v} value={v}>{v}</option>)}
       </SelectField>

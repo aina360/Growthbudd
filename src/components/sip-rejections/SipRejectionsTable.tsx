@@ -273,7 +273,7 @@ export function SipRejectionsTable({
           <td data-col="follow_up" className="py-3 text-xs whitespace-nowrap">
             {r.follow_up_date ? formatDate(r.follow_up_date) : "—"}
             {r.escalation_overdue && (
-              <div className="text-2xs text-rose-600 font-semibold">SLA breached</div>
+              <div className="text-2xs text-rose-600 font-semibold">Over 2 days</div>
             )}
           </td>
         );
@@ -502,7 +502,7 @@ export function SipRejectionsTable({
                   {CAT_LABEL[detail.reason_category] ?? detail.reason_category}
                 </span>
               )}
-              {detail.escalation_overdue && <span className="text-xs font-semibold text-rose-600">SLA breached</span>}
+              {detail.escalation_overdue && <span className="text-xs font-semibold text-rose-600">Pending over 2 days</span>}
             </div>
 
             <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">

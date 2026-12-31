@@ -545,7 +545,7 @@ function StageCard({
                 ))}
               </select>
             </Field>
-            <Field label="SLA (days)">
+            <Field label="Remind after (days)">
               <input
                 type="number"
                 min={0}

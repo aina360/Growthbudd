@@ -6,14 +6,21 @@ import { CalendarClock, AlertTriangle, IndianRupee, ShieldAlert, Shield } from "
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, can } from "@/lib/auth/rbac";
-import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
+import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { formatDate, formatINR } from "@/lib/utils";
 import { StatusChips, type StatusChip } from "@/components/common/StatusChips";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
 import { RenewAction } from "@/components/insurance/RenewAction";
+import { RaiseRenewalRfq } from "@/components/insurance/RaiseRenewalRfq";
+import { renewalRfqsOf, whyNotRenewable } from "@/lib/insurance/rfq/renewal";
+import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle } from "@/lib/insurance/segment";
 import { segmentTypeSql } from "@/lib/insurance/segment-sql";
+import { lineChips, parseLine, policyLineSql } from "@/lib/insurance/line-filter";
+import { lineSql } from "@/lib/insurance/book";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -34,15 +41,20 @@ const BUCKET_LABEL: Record<Bucket, string> = { overdue: "Overdue (in grace)", th
 export default async function RenewalsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
   requireCap(session.roles, "insurance.view", session.permissions);
-  const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+  const seesAll = registerSeesAll(session);
   // Marking a policy renewed is a write — gate it honestly (was `… || true`,
   // which made everyone a "manager").
   const canManage = can(session.roles, "insurance.write", session.permissions);
   const sp = await searchParams;
   const bucket = (BUCKETS as readonly string[]).includes(sp.bucket ?? "") ? (sp.bucket as Bucket) : "this_week";
   const segment = parseSegment(sp.segment);
-  const onSide = segmentTypeSql(sql`p.policy_type`, segment);
+  const line = parseLine(sp.line);
+  const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const bothLines = segmentTypeSql(sql`p.policy_type`, segment);
+  const onSide = sql`${bothLines} AND ${policyLineSql(sql`p.policy_type`, line)}`;
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
+
+  const canRfq = await mayRaiseRfq(session);
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Own-book slice for non-managers. The counts query has no investor join
@@ -67,9 +79,16 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}${advanced}
     `)).rows[0] as any;
 
+    // The line chips count the bucket that is open, both lines.
+    const byLine = !lineChipsOn ? [] : (await tx.execute(sql`
+      SELECT ${lineSql("p")} AS line, COUNT(*)::int AS c FROM insurance_policies p
+      WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND (${BUCKET_SQL[bucket]})${countScope} AND ${clientScope} AND ${bothLines}${advanced}
+      GROUP BY 1
+    `)).rows as Array<{ line: string | null; c: number }>;
+
     const rows = (await tx.execute(sql`
       SELECT p.id, p.plan_name, p.insurer, p.policy_number, p.next_premium_due_date, p.annual_premium::numeric AS annual_premium,
-             p.premium_frequency, p.grace_period_days, i.name AS client, i.phone, i.whatsapp_phone, i.email
+             p.premium_frequency, p.grace_period_days, p.status, p.policy_type, p.next_premium_due_date::text AS due_on, i.name AS client, i.phone, i.whatsapp_phone, i.email
       FROM insurance_policies p LEFT JOIN investors i ON i.id = p.investor_id
       WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND (${BUCKET_SQL[bucket]})${rowScope} AND ${clientScope} AND ${onSide}${advanced}
       ORDER BY p.next_premium_due_date ASC
@@ -79,7 +98,8 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       tx, "insurance", "p",
       sql`p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}`,
     );
-    return { counts, rows, advancedOptions };
+    const rfqs = canRfq ? await renewalRfqsOf(tx, session.tenantId, rows.map((r) => r.id)) : null;
+    return { counts, rows, byLine, advancedOptions, rfqs };
   });
 
   const c = data.counts ?? {};
@@ -103,6 +123,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       <ModuleTabs tabs={insuranceTabs(segment)} />
 
       <StatusChips basePath="/dashboard/insurance/renewals" paramKey="bucket" current={bucket} params={sp} chips={chips} />
+      {lineChipsOn && <StatusChips basePath="/dashboard/insurance/renewals" paramKey="line" current={line ?? ""} params={sp} chips={lineChips(data.byLine)} />}
 
       <AdvancedFilterButton subject="insurance" fieldOptions={data.advancedOptions} />
 
@@ -135,6 +156,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
                     <td className="py-2.5 pr-4">
                       <div className="flex items-center justify-end gap-1.5">
                         <ContactQuickActions phone={p.whatsapp_phone || p.phone} email={p.email} message={`Dear ${first}, a gentle reminder that your ${p.insurer} policy premium is due on ${p.next_premium_due_date ? formatDate(p.next_premium_due_date) : "soon"}. Happy to help you pay it on time.`} subject="Premium renewal reminder" show={["whatsapp", "call"]} />
+                        {data.rfqs && (data.rfqs.has(p.id) || !whyNotRenewable({ status: p.status, policyType: p.policy_type, nextPremiumDueDate: p.due_on })) && <RaiseRenewalRfq policyId={p.id} raised={data.rfqs.get(p.id) ?? null} />}
                         <RenewAction policyId={p.id} frequency={p.premium_frequency} nextDue={p.next_premium_due_date} />
                       </div>
                     </td>

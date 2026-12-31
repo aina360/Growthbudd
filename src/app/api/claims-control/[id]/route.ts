@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
 import { requireSession } from "@/lib/auth/session";
+import { seesClaimPapers } from "@/lib/insurance/privacy";
 import { loadDashboardThresholds } from "@/lib/dashboard/thresholds";
 import { claimsAccess } from "@/lib/dashboard/claims/access";
 import { loadClaimDetail } from "@/lib/dashboard/claims/detail";
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           from: today, to: today, periodLabel: "Today", prevFrom: today, prevTo: today, prevLabel: "Today",
           fyStart: fyStartOf(today), today, t,
           highValue: view.highValue, noUpdateDays: view.noUpdateDays, clientUpdateDays: view.clientUpdateDays,
-        }, id, { contacts: access.canClient360 });
+        }, id, { contacts: access.canClient360, papers: seesClaimPapers(session) });
       },
       { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles },
     );

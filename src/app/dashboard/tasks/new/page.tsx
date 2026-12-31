@@ -37,8 +37,10 @@ import {
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
-import { MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
-import { SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
+import { EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG } from "@/lib/tasks/request-table-rules";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { notify } from "@/components/ui/Toast";
 import { RmSelector } from "@/components/common/RmSelector";
@@ -53,16 +55,18 @@ import type { TableLine } from "@/lib/tasks/request-table-rules";
 import { emptyLine, lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import {
   TRANSACTION_MODE_FLAG,
+  NO_FINANCIAL_MODE_FLAG,
   channelOfLines,
   checklistForLines,
   taskTypeForLines,
   titleForLines,
   totalOfLines,
 } from "@/lib/tasks/request-lines";
-import { reminderInstant } from "@/lib/tasks/due";
+import { customReminder, reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { MAX_COLLABORATORS } from "@/lib/tasks/collaborators";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
+import { formatDate, humanise } from "@/lib/format";
 
 type TaskTemplate = {
   id: string;
@@ -101,7 +105,8 @@ export default function NewTaskPage() {
     collaboratorIds: [] as string[],
     remarks: "",
     requiresApproval: false,
-    reminder: "none", // none | at_due | 1h | 3h | 1d | 2d | 1w  (relative to due)
+    reminder: "none", // none | at_due | 1h | 3h | 1d | 2d | 1w (relative to due) | custom
+    reminderAt: "", // date and time, India — when reminder === "custom"
     recurrence: "", // "" = one-off
     recurrenceUntil: "",
     relatedInvestorId: "",
@@ -115,6 +120,11 @@ export default function NewTaskPage() {
   const [forKind, setForKind] = useState<"client" | "lead">("client");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A picked meeting belongs to one client or lead: changing who drops it.
+  const forId = forKind === "client" ? form.relatedInvestorId : form.relatedLeadId;
+  useEffect(() => {
+    setForm((s) => (s.relatedMeetingId ? { ...s, relatedMeetingId: "", relatedMeetingLabel: "" } : s));
+  }, [forId]);
 
   // ── Financial / non-financial / insurance requests ──
   // The category picks the list; each row of the table is one request, and the
@@ -129,10 +139,17 @@ export default function NewTaskPage() {
   const [sipStartDate, setSipStartDate] = useState(false);
   /** The firm's `preferredBankChoice` flag: pick the bank on a purchase, redemption or SIP row. */
   const [bankChoice, setBankChoice] = useState(false);
+  /** The firm's `taskPlatform` flag: a Financial row picks its platform. */
+  const [platformOn, setPlatformOn] = useState(false);
+  /** The firm's `manualSubTasks` flag: a request brings no sub-tasks. */
+  const manualSubTasks = useFirmFlag(MANUAL_SUB_TASKS_FLAG);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
   const [ownList, setOwnList] = useState(false);
+  const [extraMoney, setExtraMoney] = useState(false);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   const [transactionModes, setTransactionModes] = useState(false);
+  /** The firm's `taskNoFinancialMode` flag: a Financial row asks no Mode. */
+  const [noFinancialMode, setNoFinancialMode] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
   /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
@@ -160,8 +177,11 @@ export default function NewTaskPage() {
         setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
         setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
         setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
+        setPlatformOn(j?.license?.featureFlags?.[TASK_PLATFORM_FLAG] === true);
         setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
+        setNoFinancialMode(j?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
+        setExtraMoney(j?.license?.featureFlags?.[EXTRA_FINANCIAL_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
@@ -407,7 +427,7 @@ export default function NewTaskPage() {
       return { ...s, title };
     });
     if (checklist.length === 0 || autoChecklistKey) {
-      const items = checklistForLines(picked, { redemptionRoute });
+      const items = manualSubTasks ? [] : checklistForLines(picked, { redemptionRoute });
       setChecklist(items.map((text) => ({ id: crypto.randomUUID(), text, done: false })));
       setAutoChecklistKey(items.length ? "table" : null);
     }
@@ -434,11 +454,16 @@ export default function NewTaskPage() {
       ? tableLinesOf(
           lines,
           { clientId: form.relatedInvestorId, clientName: form.relatedInvestorName, members },
-          { sipStartDate, bankChoice, redemptionRoute },
+          { sipStartDate, bankChoice, redemptionRoute, platform: platformOn },
         )
       : null;
     if (table && "error" in table) {
       setErr(table.error);
+      return;
+    }
+    const picked = form.reminder === "custom" ? customReminder(form.reminderAt) : null;
+    if (picked && "error" in picked) {
+      setErr(picked.error);
       return;
     }
     setBusy(true);
@@ -459,9 +484,11 @@ export default function NewTaskPage() {
         remarks: form.remarks || undefined,
         requiresApproval: form.requiresApproval || undefined,
       };
-      // Reminder — computed relative to the due date.
+      // Reminder — the time picked, or one worked out from the due date.
       const dueInstant = fromIstInput(form.dueDate);
-      if (form.reminder !== "none" && dueInstant) {
+      if (picked) {
+        payload.remindAt = picked.at;
+      } else if (form.reminder !== "none" && dueInstant) {
         const offsetMin: Record<string, number> = { at_due: 0, "1h": 60, "3h": 180, "1d": 1440, "2d": 2880, "1w": 10080 };
         payload.remindAt = reminderInstant(dueInstant, offsetMin[form.reminder] ?? 0).toISOString();
       }
@@ -506,9 +533,11 @@ export default function NewTaskPage() {
       }
       // Say what happened to the Business entry a financial request books.
       if (Array.isArray(j.businessEntryIds) && j.businessEntryIds.length > 1) {
-        notify.success(`Booked ${j.businessEntryIds.length} Business entries as drafts (one per client) — confirmed when the task is completed.`, "Task created");
+        const then = j.businessStaysDraft ? "confirm them in Business Entries" : "confirmed when the task is completed";
+        notify.success(`Booked ${j.businessEntryIds.length} Business entries as drafts (one per client) — ${then}.`, "Task created");
       } else if (j.businessEntryId) {
-        notify.success("Booked in Business entries as a draft — it is confirmed when the task is completed.", "Task created");
+        const then = j.businessStaysDraft ? "confirm it in Business Entries" : "it is confirmed when the task is completed";
+        notify.success(`Booked in Business entries as a draft — ${then}.`, "Task created");
       } else if (j.businessNotBooked === "not_allowed") {
         notify.warning("Task created, but your role cannot book Business entries — ask Operations to add it.", "Not booked");
       }
@@ -709,8 +738,11 @@ export default function NewTaskPage() {
               more={moreServices}
               sipStartDate={sipStartDate}
               bankChoice={bankChoice}
+              platform={platformOn}
               ownList={ownList}
+              extraFinancial={extraMoney}
               transactionModes={transactionModes}
+              noFinancialMode={noFinancialMode}
             />
           )}
         </div>
@@ -873,25 +905,36 @@ export default function NewTaskPage() {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block">
-                <div className="text-xs font-medium mb-1 flex items-center gap-1">
-                  <Bell className="size-3.5 text-brand-cyan" /> Reminder
-                </div>
-                <SelectField
-                  value={form.reminder}
-                  onChange={(e) => set("reminder", e.target.value)}
-                  className="w-full"
-                  disabled={!form.dueDate}
-                >
-                  <option value="none">None</option>
-                  <option value="at_due">At the due time</option>
-                  <option value="1h">1 hour before</option>
-                  <option value="3h">3 hours before</option>
-                  <option value="1d">1 day before</option>
-                  <option value="2d">2 days before</option>
-                  <option value="1w">1 week before</option>
-                </SelectField>
-              </label>
+              <div className="min-w-0">
+                <label className="block">
+                  <div className="text-xs font-medium mb-1 flex items-center gap-1">
+                    <Bell className="size-3.5 text-brand-cyan" /> Reminder
+                  </div>
+                  <SelectField
+                    value={form.reminder}
+                    onChange={(e) => set("reminder", e.target.value)}
+                    className="w-full"
+                  >
+                    <option value="none">None</option>
+                    <option value="at_due" disabled={!form.dueDate}>At the due time</option>
+                    <option value="1h" disabled={!form.dueDate}>1 hour before</option>
+                    <option value="3h" disabled={!form.dueDate}>3 hours before</option>
+                    <option value="1d" disabled={!form.dueDate}>1 day before</option>
+                    <option value="2d" disabled={!form.dueDate}>2 days before</option>
+                    <option value="1w" disabled={!form.dueDate}>1 week before</option>
+                    <option value="custom">Custom date &amp; time…</option>
+                  </SelectField>
+                </label>
+                {form.reminder === "custom" && (
+                  <DateTimeField
+                    value={form.reminderAt}
+                    onChange={(e) => set("reminderAt", e.target.value)}
+                    min={istNowInput()}
+                    aria-label="Reminder"
+                    className="mt-2 w-full"
+                  />
+                )}
+              </div>
               <label className="flex items-start gap-2 sm:pt-6 cursor-pointer">
                 <input
                   type="checkbox"
@@ -950,6 +993,8 @@ export default function NewTaskPage() {
             <div className="space-y-3">
               <div className="text-xs font-medium">Also link to</div>
               <MeetingPicker
+                forKind={forKind}
+                forId={forId}
                 pickedId={form.relatedMeetingId}
                 pickedLabel={form.relatedMeetingLabel}
                 onPick={(id, label) =>
@@ -1174,31 +1219,70 @@ function RelatedSearch({
   );
 }
 
-/* ─────────────── Meeting picker (loads recent meetings) ─────────────── */
+/* ─────────────── Meeting picker (the chosen client's or lead's) ─────────────── */
+
+type PickableMeeting = {
+  id: string;
+  meeting_date: string;
+  status: string;
+  category: string | null;
+  subject: string | null;
+  investor_id: string | null;
+  lead_id: string | null;
+  investor_name: string | null;
+};
 
 function MeetingPicker({
+  forKind,
+  forId,
   pickedId,
   pickedLabel,
   onPick,
   onClear,
 }: {
+  forKind: "client" | "lead";
+  /** The client or lead chosen at the top; blank until one is. */
+  forId: string;
   pickedId: string;
   pickedLabel: string;
   onPick: (id: string, label: string) => void;
   onClear: () => void;
 }) {
-  const [meetings, setMeetings] = useState<any[]>([]);
+  // null while loading. Newest first, as the list API returns them.
+  const [meetings, setMeetings] = useState<PickableMeeting[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!forId) return;
+    let gone = false;
+    setMeetings(null);
+    setFailed(false);
     (async () => {
       try {
-        const r = await fetch("/api/review-meetings");
+        const r = await fetch(`/api/review-meetings?${forKind === "client" ? "withClient" : "withLead"}=${forId}&held=1`);
+        if (!r.ok) throw new Error();
         const j = await r.json();
-        setMeetings(j.meetings ?? []);
+        if (!gone) setMeetings(j.meetings ?? []);
       } catch {
-        setMeetings([]);
+        if (!gone) setFailed(true);
       }
     })();
-  }, []);
+    return () => {
+      gone = true;
+    };
+  }, [forKind, forId]);
+
+  /** "12 Dec 2026 · Portfolio review", saying when it is not marked completed, or is someone else's. */
+  function labelOf(m: PickableMeeting): string {
+    const theirs = (forKind === "client" ? m.investor_id : m.lead_id) === forId;
+    return [
+      formatDate(m.meeting_date),
+      m.subject || humanise(m.category ?? "meeting"),
+      m.status === "completed" ? null : humanise(m.status),
+      theirs || !m.investor_name ? null : `with ${m.investor_name}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
 
   if (pickedId) {
     return (
@@ -1217,44 +1301,42 @@ function MeetingPicker({
     );
   }
 
+  const note = !forId
+    ? `Choose the ${forKind} above to see their meetings.`
+    : failed
+      ? "The meetings could not be loaded."
+      : meetings === null
+        ? "Loading meetings…"
+        : meetings.length === 0
+          ? `No meetings held with this ${forKind} yet.`
+          : null;
+  if (note || !meetings) {
+    return (
+      <div>
+        <div className="text-xs font-medium mb-1">Related meeting</div>
+        <p role="status" className="text-xs text-muted-foreground">{note}</p>
+      </div>
+    );
+  }
+
   return (
     <label className="block">
       <div className="text-xs font-medium mb-1">Related meeting</div>
       <SelectField
         value=""
-        placeholder="Pick a recent meeting (optional)"
+        placeholder="Pick a meeting (optional)"
         onChange={(e) => {
-          const id = e.target.value;
-          if (!id) return;
-          const m = meetings.find((x) => x.id === id);
-          if (!m) return;
-          const date = new Date(m.meeting_date).toLocaleString("en-IN", {
-            day: "numeric",
-            month: "short",
-          });
-          onPick(
-            id,
-            `${date} · ${m.investor_name ?? "—"} · ${String(m.category ?? "review").replace(
-              /_/g,
-              " "
-            )}`
-          );
+          const m = meetings.find((x) => x.id === e.target.value);
+          if (m) onPick(m.id, labelOf(m));
         }}
         className="w-full"
       >
-        <option value="">Pick a recent meeting (optional)</option>
-        {meetings.slice(0, 50).map((m) => {
-          const date = new Date(m.meeting_date).toLocaleString("en-IN", {
-            day: "numeric",
-            month: "short",
-          });
-          return (
-            <option key={m.id} value={m.id}>
-              {date} — {m.investor_name ?? "—"}
-              {m.category ? ` · ${String(m.category).replace(/_/g, " ")}` : ""}
-            </option>
-          );
-        })}
+        <option value="">Pick a meeting (optional)</option>
+        {meetings.map((m) => (
+          <option key={m.id} value={m.id}>
+            {labelOf(m)}
+          </option>
+        ))}
       </SelectField>
     </label>
   );

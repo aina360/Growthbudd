@@ -19,6 +19,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications/create";
 import { tasks, taskComments, users } from "@/db/schema";
 import { taskInScope } from "@/lib/tasks/scope";
+import { onThreadByStep } from "@/lib/tasks/own-step-server";
 import { actAs } from "@/lib/tasks/history";
 import { ownsTaskThread } from "@/lib/tasks/comment-access";
 
@@ -49,7 +50,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
       if (!task) return "not_found" as const;
-      if (!canViewAll && !ownsTaskThread(task, session.userId)) return "not_found" as const;
+      if (!canViewAll && !ownsTaskThread(task, session.userId) && !(await onThreadByStep(session, task.meta))) return "not_found" as const;
       if (!(await taskInScope(tx, session, id))) return "not_found" as const;
 
       const here = and(

@@ -31,7 +31,7 @@ import { AllocationBars } from "@/components/proposals/AllocationBars";
 import { ModelPortfolioPicker } from "./ModelPortfolioPicker";
 import type { FirmVerdict, SchemeFacts, TaxEstimate } from "@/db/schema/proposals";
 import { equityAfter, lineFit } from "@/lib/proposals/fit";
-import { buysNothing, goesInto, isLeaving, isPortfolioChange, isUnnamed, itemKindLabel, recommendationType, RT_LABEL, totals } from "@/lib/proposals/items";
+import { aboutSip, buysNothing, goesInto, isLeaving, isPortfolioChange, isUnnamed, itemKindLabel, itemSipRaised, itemSipReduced, recommendationType, RT_LABEL, totals } from "@/lib/proposals/items";
 import { riskometerLevel } from "@/lib/mf/scheme-risk";
 import { performanceText, reName, sipText } from "@/lib/mf/scheme-performance-core";
 import { formatDate } from "@/lib/format";
@@ -57,6 +57,7 @@ const ADD: Array<{ label: string; make: () => Item; needs?: "holdings" | "sips";
   { label: "Switch", make: () => ({ kind: "mf", schemeName: "", recommendationType: "switch", planType: "regular" }), needs: "holdings" },
   { label: "Redeem & repurchase", make: () => ({ kind: "mf", schemeName: "", recommendationType: "redeem_repurchase", planType: "regular" }), needs: "holdings", portfolio: true },
   { label: "Redeem", make: () => ({ kind: "mf", schemeName: "", recommendationType: "redeem", planType: "regular" }), needs: "holdings" },
+  { label: "Change SIP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "sip_change", planType: "regular" }), needs: "sips", portfolio: true },
   { label: "Stop SIP", make: () => ({ kind: "mf", schemeName: "", recommendationType: "sip_stop", planType: "regular" }), needs: "sips", portfolio: true },
   { label: "Insurance", make: () => ({ kind: "insurance", policyName: "" }) },
   { label: "PMS", make: () => ({ kind: "pms", strategyName: "" }) },
@@ -98,6 +99,7 @@ export function RecommendStep({
   // Whose holdings the portfolio shows, and who a new line is for.
   const active = activeMember ? snapshotFor({ memberId: activeMember }, people) : main;
   const t = useMemo(() => totals(items), [items]);
+  const netSip = t.monthly + t.sipRaised - t.sipReduced - t.sipStopped;
   // Each person's own book against their own band.
   const equity = useMemo(
     () => peopleOnLines(items, people).map((s) => ({ s, eq: equityAfter(items.filter((it) => snapshotFor(it, people) === s), s) })),
@@ -128,7 +130,7 @@ export function RecommendStep({
       memberId: id,
       memberName: nameOf(id),
       ...(it.kind === "mf" ? { goalId: undefined, goal: undefined } : {}),
-      ...(held ? { schemeName: "", schemeCode: undefined, folioNumber: undefined, amcName: undefined, category: undefined, sipId: undefined, sipAmount: undefined, sipFrequency: undefined, amount: undefined, allUnits: undefined } : {}),
+      ...(held ? { schemeName: "", schemeCode: undefined, folioNumber: undefined, amcName: undefined, category: undefined, sipId: undefined, sipAmount: undefined, sipFrequency: undefined, sipDayNow: undefined, newSipAmount: undefined, amount: undefined, allUnits: undefined } : {}),
     } as Partial<Item>);
   };
 
@@ -277,11 +279,11 @@ export function RecommendStep({
           {t.redemptions > 0 && (
             <span className="text-muted-foreground">Redeemed <b className="text-foreground tabular-nums">{inr(t.redemptions)}</b></span>
           )}
-          {t.sipStopped > 0 && (
-            <>
-              <span className="text-muted-foreground">SIP stopped <b className="text-foreground tabular-nums">{inr(t.sipStopped)}/month</b></span>
-              <span className="text-muted-foreground">Net SIP <b className="text-foreground tabular-nums">{t.monthly >= t.sipStopped ? "+" : "−"}{inr(Math.abs(t.monthly - t.sipStopped))}/month</b></span>
-            </>
+          {([["SIP raised by", t.sipRaised], ["SIP reduced by", t.sipReduced], ["SIP stopped", t.sipStopped]] as const).map(([label, v]) => v > 0 && (
+            <span key={label} className="text-muted-foreground">{label} <b className="text-foreground tabular-nums">{inr(v)}/month</b></span>
+          ))}
+          {t.sipRaised + t.sipReduced + t.sipStopped > 0 && (
+            <span className="text-muted-foreground">Net SIP <b className="text-foreground tabular-nums">{netSip >= 0 ? "+" : "−"}{inr(Math.abs(netSip))}/month</b></span>
           )}
           {eq && <span className="text-muted-foreground">
             Equity after{" "}
@@ -396,7 +398,8 @@ function LineChecks({
   onPatch: (p: Partial<MF>) => void;
 }) {
   const rt = recommendationType(item);
-  const leaving = isPortfolioChange(rt);
+  // A SIP that goes up puts more into its scheme, so the firm's review of it counts.
+  const leaving = isPortfolioChange(rt) && !itemSipRaised(item);
   const verdict = leaving ? null : server?.firmVerdict ?? null;
   const toVerdict = goesInto(rt) ? server?.toFirmVerdict ?? null : null;
   const reject = verdict === "reject" || toVerdict === "reject";
@@ -519,17 +522,18 @@ function mapSchemeCategory(raw?: string | null): string | undefined {
 /** Fields that belong to each MF type. Switching type clears the rest, so a
  *  SIP's monthly amount can't linger on a Lumpsum line and inflate totals. */
 const TYPE_FIELDS: Record<RecommendationType, Array<keyof MF>> = {
-  sip: ["monthlyAmount", "stepUpPct", "lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
+  sip: ["sipDay", "monthlyAmount", "stepUpPct", "lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus"],
   lumpsum: ["lumpsum", "sipTermYears", "expectedReturn", "projectedCorpus", "folioNumber"],
-  swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths", "folioNumber"],
-  stp: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "monthlyTransfer", "numInstallments", "folioNumber"],
+  swp: ["corpusRequired", "monthlyWithdrawal", "swpPeriodMonths", "sipDay", "folioNumber"],
+  stp: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "monthlyTransfer", "numInstallments", "sipDay", "folioNumber"],
   switch: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "amount", "allUnits", "folioNumber"],
   redeem: ["amount", "allUnits", "folioNumber"],
   redeem_repurchase: ["toSchemeName", "toSchemeCode", "toCategory", "toAmcName", "amount", "allUnits", "folioNumber"],
-  sip_stop: ["sipId", "sipAmount", "sipFrequency", "folioNumber"],
+  sip_stop: ["sipId", "sipAmount", "sipFrequency", "sipDayNow", "folioNumber"],
+  sip_change: ["sipId", "sipAmount", "sipFrequency", "sipDayNow", "newSipAmount", "sipDay", "folioNumber"],
 };
 /** Where a line's scheme comes from: the scheme master, a holding, or a running SIP. */
-const sourceOf = (rt: RecommendationType) => (rt === "sip_stop" ? "sip" : isLeaving(rt) ? "held" : "master");
+const sourceOf = (rt: RecommendationType) => (aboutSip(rt) ? "sip" : isLeaving(rt) ? "held" : "master");
 const ALL_TYPE_FIELDS = [...new Set(Object.values(TYPE_FIELDS).flat())];
 
 /** Future value: lumpsum compounded annually (as before) + a monthly SIP
@@ -567,11 +571,20 @@ function MFRow({
     "sip", "lumpsum", "swp", "stp",
     ...(held.length || leaving ? (["switch", "redeem"] as const) : []),
     ...((portfolio && held.length) || rt === "redeem_repurchase" ? (["redeem_repurchase"] as const) : []),
-    ...((portfolio && sips.length) || rt === "sip_stop" ? (["sip_stop"] as const) : []),
+    ...((portfolio && sips.length) || aboutSip(rt) ? (["sip_change", "sip_stop"] as const) : []),
   ];
   const cap = returnCapFor(settings, item);
   const overCap = !!cap && item.expectedReturn != null && item.expectedReturn > cap.cap;
   const capHint = cap ? `Firm cap ${cap.cap}% for ${CAP_LABELS[cap.cls].toLowerCase()}` : undefined;
+
+  const day = portfolio || item.sipDay ? (
+    <DayField
+      label={rt === "swp" ? "SWP day" : rt === "stp" ? "STP day" : rt === "sip_change" ? "New SIP day" : "SIP day"}
+      value={item.sipDay}
+      empty={rt === "sip_change" ? (item.sipDayNow ? `Same day (${item.sipDayNow})` : "Same day") : "Not decided"}
+      onChange={(d) => onPatch({ sipDay: d })}
+    />
+  ) : null;
 
   // Keep the projection current for SIP and Lumpsum lines.
   useEffect(() => {
@@ -621,8 +634,8 @@ function MFRow({
         </div>
       </div>
 
-      {rt === "sip_stop" ? (
-        <SipPicker item={item} sips={sips} onPatch={onPatch} />
+      {aboutSip(rt) ? (
+        <SipPicker item={item} sips={sips} onPatch={onPatch} label={rt === "sip_stop" ? "SIP to stop" : "SIP to change"} />
       ) : leaving ? (
         <HoldingPicker item={item} held={held} onPatch={onPatch} label={rt === "switch" ? "Switch out of" : "Redeem from"} />
       ) : (
@@ -701,7 +714,7 @@ function MFRow({
       </label>
       )}
 
-      {!buysNothing(rt) && (
+      {!buysNothing(item) && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">{leaving ? "Riskometer (new scheme)" : "Riskometer"}</span>
         <SelectField value={item.riskRating ?? ""} onChange={(e) => onPatch({ riskRating: (e.target.value || undefined) as any })} className="input-base text-sm mt-1">
@@ -716,7 +729,7 @@ function MFRow({
       </label>
       )}
 
-      {rt !== "sip_stop" && (
+      {!aboutSip(rt) && (
       <label className="block">
         <span className="text-2xs font-medium text-muted-foreground">Plan</span>
         <SelectField value={item.planType === "direct" ? "direct" : "regular"} onChange={(e) => onPatch({ planType: e.target.value as any })} className="input-base text-sm mt-1">
@@ -735,6 +748,7 @@ function MFRow({
           <Num label="Starting lumpsum" unit="₹, optional" value={item.lumpsum} onChange={(n) => onPatch({ lumpsum: n })} />
           <Num label="Term" unit="yrs" value={item.sipTermYears} onChange={(n) => onPatch({ sipTermYears: n })} />
           <Num label="Expected return" unit="% p.a." value={item.expectedReturn} onChange={(n) => onPatch({ expectedReturn: n })} step="0.1" hint={capHint} invalid={overCap} max={cap?.cap} />
+          {day}
           <Num label="Projected corpus" unit="₹" value={item.projectedCorpus} onChange={(n) => onPatch({ projectedCorpus: n })} />
         </>
       )}
@@ -751,6 +765,7 @@ function MFRow({
           <Num label="Corpus" unit="₹" value={item.corpusRequired} onChange={(n) => onPatch({ corpusRequired: n })} />
           <Num label="Monthly withdrawal" unit="₹/mo" value={item.monthlyWithdrawal} onChange={(n) => onPatch({ monthlyWithdrawal: n })} />
           <Num label="Period" unit="months" value={item.swpPeriodMonths} onChange={(n) => onPatch({ swpPeriodMonths: n })} />
+          {day}
         </>
       )}
       {rt === "stp" && (
@@ -770,6 +785,20 @@ function MFRow({
           </div>
           <Num label="Monthly transfer" unit="₹/mo" value={item.monthlyTransfer} onChange={(n) => onPatch({ monthlyTransfer: n })} />
           <Num label="Instalments" value={item.numInstallments} onChange={(n) => onPatch({ numInstallments: n })} />
+          {day}
+        </>
+      )}
+
+      {rt === "sip_change" && (
+        <>
+          <Num
+            label="New SIP amount"
+            unit={`₹${sipFrequencyText(item.sipFrequency)}`}
+            value={item.newSipAmount}
+            onChange={(n) => onPatch({ newSipAmount: n })}
+            hint={itemSipRaised(item) ? `Up by ${inr(itemSipRaised(item)!)}/month` : itemSipReduced(item) ? `Down by ${inr(itemSipReduced(item)!)}/month` : item.sipAmount ? `Now ${inr(item.sipAmount)}${sipFrequencyText(item.sipFrequency)}` : undefined}
+          />
+          {day}
         </>
       )}
 
@@ -861,11 +890,24 @@ function HoldingPicker({ item, held, onPatch, label }: { item: MF; held: HeldSch
   );
 }
 
-/** The running SIP to stop — from the client's own SIPs. */
-function SipPicker({ item, sips, onPatch }: { item: MF; sips: HeldSip[]; onPatch: (p: Partial<MF>) => void }) {
+/** The day of the month it runs on: 1 to 28, what the platforms accept. */
+function DayField({ label, value, empty, onChange }: { label: string; value?: number; empty: string; onChange: (d: number | undefined) => void }) {
+  return (
+    <label className="block">
+      <span className="text-2xs font-medium text-muted-foreground">{label}</span>
+      <SelectField value={value ? String(value) : ""} onChange={(e) => onChange(Number(e.target.value) || undefined)} className="input-base text-sm mt-1">
+        <option value="">{empty}</option>
+        {Array.from({ length: 28 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{i + 1}</option>)}
+      </SelectField>
+    </label>
+  );
+}
+
+/** The running SIP to stop or change — from the client's own SIPs. */
+function SipPicker({ item, sips, onPatch, label }: { item: MF; sips: HeldSip[]; onPatch: (p: Partial<MF>) => void; label: string }) {
   return (
     <label className="block sm:col-span-3">
-      <span className="text-2xs font-medium text-muted-foreground">SIP to stop <span className="text-rose-500">*</span></span>
+      <span className="text-2xs font-medium text-muted-foreground">{label} <span className="text-rose-500">*</span></span>
       <SelectField
         value={sips.some((s) => s.id === item.sipId) ? item.sipId! : ""}
         onChange={(e) => {
@@ -878,6 +920,7 @@ function SipPicker({ item, sips, onPatch }: { item: MF; sips: HeldSip[]; onPatch
             sipId: s?.id,
             sipAmount: s?.amount,
             sipFrequency: s?.frequency,
+            sipDayNow: Number(s?.day) || undefined,
           });
         }}
         className="input-base text-sm mt-1"

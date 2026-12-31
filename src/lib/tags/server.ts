@@ -17,6 +17,11 @@ export type TagSubject = "lead" | "investor";
 
 /** The firm's tags, most used first. One list for leads and clients, so both use the same words. */
 export async function loadFirmTags(tx: Tx, tenantId: string): Promise<string[]> {
+  return (await loadTagUse(tx, tenantId)).map((x) => x.tag);
+}
+
+/** The same list with how many leads and clients carry each. */
+export async function loadTagUse(tx: Tx, tenantId: string): Promise<{ tag: string; n: number }[]> {
   const r = await tx.execute(sql`
     SELECT btrim(t) AS tag, count(*) AS n FROM (
       SELECT jsonb_array_elements_text(tags) AS t FROM investors
@@ -25,7 +30,38 @@ export async function loadFirmTags(tx: Tx, tenantId: string): Promise<string[]> 
       SELECT jsonb_array_elements_text(tags) FROM leads
        WHERE tenant_id = ${tenantId}::uuid AND jsonb_typeof(tags) = 'array' AND tags <> '[]'::jsonb
     ) x WHERE btrim(t) <> '' GROUP BY 1 ORDER BY n DESC, 1 LIMIT 300`);
-  return (r.rows as { tag: string }[]).map((x) => x.tag);
+  return (r.rows as { tag: string; n: string | number }[]).map((x) => ({ tag: x.tag, n: Number(x.n) }));
+}
+
+/**
+ * Delete a tag from the firm: take it off every lead and client, trashed ones
+ * included so restoring one does not bring the tag back. Any capitals match.
+ * The caller checks mayDeleteTags. Returns what each changed record had.
+ */
+export async function deleteTag(
+  tx: Tx,
+  tenantId: string,
+  tag: string,
+): Promise<Record<TagSubject, { id: string; before: string[] }[]>> {
+  const from = async (name: "leads" | "investors") => {
+    const table = sql.raw(name);
+    const r = await tx.execute(sql`
+      WITH cur AS (
+        SELECT id, tags AS was FROM ${table}
+         WHERE tenant_id = ${tenantId}::uuid
+           AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(tags) = 'array' THEN tags ELSE '[]'::jsonb END) e
+                        WHERE lower(btrim(e)) = lower(btrim(${tag}::text)))
+         FOR UPDATE
+      )
+      UPDATE ${table} t SET tags = COALESCE((
+               SELECT jsonb_agg(e ORDER BY o) FROM jsonb_array_elements_text(cur.was) WITH ORDINALITY x(e, o)
+                WHERE lower(btrim(e)) <> lower(btrim(${tag}::text))), '[]'::jsonb),
+             updated_at = now()
+        FROM cur WHERE t.id = cur.id
+      RETURNING t.id, cur.was AS before`);
+    return r.rows as { id: string; before: string[] }[];
+  };
+  return { lead: await from("leads"), investor: await from("investors") };
 }
 
 export function mayEditTags(session: SessionUser, subject: TagSubject): boolean {

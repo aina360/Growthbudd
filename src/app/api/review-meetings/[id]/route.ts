@@ -26,9 +26,11 @@ import { eq, and, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { syncTeamsMeeting } from "@/lib/integrations/teams/links";
 import type { FamilyPropagationResult } from "@/lib/reviews/family-propagation";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { ATTENDEE_KINDS, hasUserAttendee } from "@/lib/review-meetings/attendees";
@@ -106,7 +108,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const m = data.meeting;
     return NextResponse.json({
       ...m,
-      prep: data.prep,
+      prep: maskAmounts(session, data.prep),
       subject_name: m.investor_name ?? m.lead_name ?? "Subject",
       subject_kind: m.lead_id ? "lead" : m.investor_id ? "client" : "other",
     });
@@ -165,6 +167,11 @@ const Patch = z.object({
   /** Reason captured when the meeting date is moved. */
   rescheduleReason: z.string().max(500).optional(),
 });
+
+/** The team members on a meeting, as one comparable value. */
+const teamIds = (attendees: unknown) =>
+  (Array.isArray(attendees) ? (attendees as Array<{ kind?: string; refId?: string }>) : [])
+    .filter((a) => a.kind === "user").map((a) => a.refId).sort().join();
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -349,11 +356,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         attendees: cleanedAttendees ?? undefined,
         familyAlsoReviewed: familyPropagation?.updated ?? 0,
         familyMembers: familyPropagation?.members.map((m) => m.name) ?? [],
+        /** Its time, title or team changed: the Teams meeting follows. */
+        teamsMoved: dateMoved || (!!body.subject && body.subject !== before.subject) || (!!cleanedAttendees && teamIds(cleanedAttendees) !== teamIds(before.attendees)),
       };
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
     if ("forbidden" in result) return NextResponse.json({ error: "you can only manage your own meetings" }, { status: 403 });
-    return NextResponse.json(result);
+    const { teamsMoved, ...saved } = result;
+    const teams = await syncTeamsMeeting(session.tenantId, id, teamsMoved);
+    return NextResponse.json({ ...saved, ...("link" in teams ? { locationOrLink: teams.link } : {}), teamsError: teams.error });
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -398,6 +409,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     });
     if (outcome === "not_found") return NextResponse.json({ error: "not found" }, { status: 404 });
     if (outcome === "forbidden") return NextResponse.json({ error: "you can only manage your own meetings" }, { status: 403 });
+    await syncTeamsMeeting(session.tenantId, id, false);
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     return handleApiError(err);

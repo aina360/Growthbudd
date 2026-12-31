@@ -1,9 +1,9 @@
 /**
  * Shared service-request creation + WhatsApp intent detection.
  *
- * createServiceRequest() centralises the ticket-number, SLA, timeline, event,
+ * createServiceRequest() centralises the ticket-number, clocks, timeline, event,
  * and client-acknowledgement so both the manual API and the WhatsApp intake can
- * open a fully-formed, ETA-acknowledged ticket.
+ * open a fully-formed, acknowledged ticket.
  *
  * detectServiceIntent() turns a free-text client message ("please pause my
  * SIP", "send me my statement") into a structured (type, subject) using simple
@@ -16,7 +16,7 @@ import type { Tx } from "@/db/client";
 import { serviceRequests, eventsOutbox } from "@/db/schema";
 import { acknowledgeServiceRequest } from "./acknowledge";
 
-export const SLA_HOURS_BY_TYPE: Record<string, number> = {
+const ESCALATE_AFTER_HOURS: Record<string, number> = {
   nominee_update: 24 * 14,
   bank_update: 24 * 7,
   mobile_update: 24 * 2,
@@ -54,9 +54,9 @@ export async function createServiceRequest(
   args: CreateSrArgs
 ): Promise<{ id: string; ticketNo: string; slaResolutionAt: Date }> {
   const id = uuid();
-  const slaHours = SLA_HOURS_BY_TYPE[args.type] ?? 24 * 7;
-  const slaResolutionAt = new Date(Date.now() + slaHours * 60 * 60 * 1000);
-  const slaResponseAt = new Date(Date.now() + slaHours * 60 * 60 * 1000 * 0.25);
+  const hours = ESCALATE_AFTER_HOURS[args.type] ?? 24 * 7;
+  const slaResolutionAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+  const slaResponseAt = new Date(Date.now() + hours * 60 * 60 * 1000 * 0.25);
 
   const seq = await tx.execute(sql`
     SELECT COUNT(*)::int + 1 AS n FROM service_requests

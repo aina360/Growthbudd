@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireAmounts } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { sendInvestorStatement } from "@/lib/finance/send-statement";
 
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   try {
     const session = await requireSession();
+    requireAmounts(session);
     await assertInvestorAccess(session, (await params).id);
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
     const parse = Body.safeParse(await req.json().catch(() => ({})));

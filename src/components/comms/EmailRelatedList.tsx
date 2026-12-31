@@ -9,13 +9,15 @@
  * Every send routes through the comms pipeline (consent + compliance + audit).
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Mail, Send, Loader2, X, ChevronDown, RefreshCw, Inbox, ArrowDownLeft, ArrowUpRight, Reply, PenLine, ShieldCheck } from "lucide-react";
+import { Mail, Send, Loader2, Paperclip, X, ChevronDown, RefreshCw, Inbox, ArrowDownLeft, ArrowUpRight, Reply, PenLine, ShieldCheck } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { Select } from "@/components/ui/Select";
 import { formatDate } from "@/lib/format";
 import { SuitabilityDetailsDialog, useManualSuitability } from "@/components/comms/SuitabilityDetailsDialog";
+import { FileDrop } from "@/components/ui/FileDrop";
+import { attachmentsProblem } from "@/lib/comms/attachment-limits";
 
 type EmailRow = {
   id: string;
@@ -24,6 +26,8 @@ type EmailRow = {
   statusReason: string | null;
   subject: string;
   text: string;
+  /** Names of the files sent with a written email. */
+  attachments?: string[];
   from: string | null;
   templateKey: string | null;
   externalId: string | null;
@@ -290,6 +294,12 @@ export function EmailRelatedList({
                     <div className="rounded-lg bg-secondary/40 border border-border p-3 text-xs whitespace-pre-wrap break-words text-foreground/80 max-h-72 overflow-y-auto scrollbar-thin">
                       {e.text || <span className="text-muted-foreground italic">No content captured for this message.</span>}
                     </div>
+                    {!!e.attachments?.length && (
+                      <div className="mt-2 flex items-start gap-1.5 text-2xs text-muted-foreground">
+                        <Paperclip className="size-3 shrink-0 mt-0.5" aria-hidden />
+                        <span className="break-all">Attached: {e.attachments.join(", ")}</span>
+                      </div>
+                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-muted-foreground">
                       <span>Status: <span className="font-medium text-foreground">{e.status}</span></span>
                       {e.deliveredAt && <span>Delivered: {fmtWhen(e.deliveredAt)}</span>}
@@ -348,6 +358,18 @@ export function EmailRelatedList({
 
 /* ───────────────────────── free-form compose / reply ───────────────────────── */
 
+const fileSize = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
 function FreeComposeModal({
   entityType,
   entityId,
@@ -370,8 +392,17 @@ function FreeComposeModal({
   const isReply = !!seed.inReplyTo || !!seed.threadId;
   const [subject, setSubject] = useState(seed.subject ? (isReply ? `Re: ${seed.subject}` : seed.subject) : "");
   const [body, setBody] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  function addFiles(picked: File[]) {
+    const next = [...files, ...picked];
+    const problem = attachmentsProblem(next);
+    setErr(problem);
+    if (!problem) setFiles(next);
+  }
 
   async function send() {
     if (!subject.trim() || !body.trim()) { setErr("Subject and message are required."); return; }
@@ -389,11 +420,15 @@ function FreeComposeModal({
           body,
           threadId: seed.threadId ?? undefined,
           inReplyTo: seed.inReplyTo ?? undefined,
+          attachments: files.length
+            ? await Promise.all(files.map(async (f) => ({ filename: f.name, contentBase64: await readBase64(f) })))
+            : undefined,
         }),
       });
       const j = await res.json();
       if (!res.ok) { setErr(res.status === 403 ? NO_SEND_PERMISSION : (j.error ?? "Failed to send")); return; }
       if (j.status === "skipped") { onSkipped(`Email blocked: ${j.skipped?.detail ?? j.reason ?? "compliance/consent check"}`, j.skipped?.reason ?? j.reason); return; }
+      if (j.status === "failed") { setErr(`Email not sent: ${j.reason ?? "the mail server refused it."}`); return; }
       onSent(j.status === "queued" ? "Email queued." : "Email sent.");
     } catch (e: any) {
       setErr(e?.message ?? "Network error");
@@ -411,7 +446,8 @@ function FreeComposeModal({
           </h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-secondary text-muted-foreground" aria-label="Close"><X className="size-4" /></button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5 space-y-3 scrollbar-thin">
+        <div className="flex-1 overflow-y-auto p-5 scrollbar-thin">
+          <FileDrop target={fileInput} className="space-y-3">
           <div className="text-xs text-muted-foreground">
             To: <span className="font-medium text-foreground">{entityEmail || "— no email on file —"}</span>
           </div>
@@ -423,8 +459,48 @@ function FreeComposeModal({
             <div className="text-xs font-medium mb-1">Message</div>
             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={8} className="input-base resize-y" placeholder="Write your message…" />
           </label>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} className="btn-secondary text-xs px-2.5 py-1.5">
+                <Paperclip className="size-3.5" /> Attach files
+              </button>
+              <span className="text-2xs text-muted-foreground">Up to 5 files, 10 MB together</span>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                className="hidden"
+                aria-label="Attach files"
+                disabled={busy}
+                // Read before clearing: the same file can then be picked again.
+                onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; addFiles(picked); }}
+              />
+            </div>
+            {files.length > 0 && (
+              <ul className="space-y-1">
+                {files.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1 text-xs">
+                    <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate" title={f.name}>{f.name}</span>
+                    <span className="shrink-0 text-2xs text-muted-foreground">{fileSize(f.size)}</span>
+                    <button
+                      type="button"
+                      onClick={() => { setFiles((s) => s.filter((_, at) => at !== i)); setErr(null); }}
+                      disabled={busy}
+                      aria-label={`Remove ${f.name}`}
+                      title="Remove"
+                      className="btn-icon size-6 shrink-0"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <p className="text-2xs text-muted-foreground">The mandatory MF risk disclaimer + your ARN signature are added automatically, and the message passes the compliance + consent gate before sending.</p>
           {err && <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs px-3 py-2">{err}</div>}
+          </FileDrop>
         </div>
         <div className="border-t border-border px-5 py-3 flex justify-end gap-2">
           <button onClick={onClose} className="btn-secondary text-sm">Cancel</button>

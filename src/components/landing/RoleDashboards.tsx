@@ -49,7 +49,7 @@ const AUDIENCES: Audience[] = [
       { label: "Open requests", value: "34", note: "In the queue" },
       { label: "Due today", value: "11", note: "Assigned work" },
       { label: "SIP exceptions", value: "5", note: "To follow up" },
-      { label: "Past SLA", value: "3", note: "Escalated", alarm: true },
+      { label: "Overdue", value: "3", note: "Escalated", alarm: true },
     ],
   },
 ];

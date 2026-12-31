@@ -24,6 +24,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { communications, templates, templateVersions, investors, leads, users } from "@/db/schema";
 import { dispatch } from "@/lib/comms/pipeline";
 import { composeAndSendEmail } from "@/lib/comms/compose";
+import { AttachmentsInput, readAttachments } from "@/lib/comms/attachments";
 import { findUndeclaredPlaceholders } from "@/lib/comms/tokens";
 import { assertThreadAccess } from "@/lib/comms/inbox-scope";
 import { quotesEquityExposure, RETIRED_TEMPLATE_KEY } from "@/lib/comms/suitability-email";
@@ -134,6 +135,7 @@ export async function GET(req: NextRequest) {
         statusReason: r.statusReason ?? null,
         subject: rendered.subject ?? p.subject ?? "(no subject)",
         text: rendered.text ?? p.text ?? "",
+        attachments: Array.isArray(p.attachments) ? p.attachments.map((a: { filename?: string }) => String(a.filename ?? "file")) : [],
         from: null,
         templateKey: r.templateKey ?? null,
         externalId: r.externalId ?? null,
@@ -196,6 +198,8 @@ const PostBody = z.discriminatedUnion("mode", [
     /** Thread + parent message this is a reply to. */
     threadId: z.string().uuid().optional(),
     inReplyTo: z.string().optional(),
+    /** Files to send with the mail, base64-encoded. */
+    attachments: AttachmentsInput,
   }),
 ]);
 
@@ -216,6 +220,8 @@ export async function POST(req: NextRequest) {
 
     // ── Free-form reply / forward ──────────────────────────────────────────
     if (data.mode === "compose") {
+      const attached = readAttachments(data.attachments);
+      if (attached.problem) return NextResponse.json({ error: attached.problem }, { status: 400 });
       const result = await withTenant(session.tenantId, async (tx) => {
         // Only a client / lead the caller may see (lib/comms/inbox-scope.ts).
         await assertThreadAccess(tx, session, type, id);
@@ -251,6 +257,7 @@ export async function POST(req: NextRequest) {
           threadId: data.threadId ?? null,
           inReplyTo: data.inReplyTo ?? null,
           replyTo: realEmail(me?.email),
+          attachments: attached.files,
         });
       });
       if (type === "investor" && sendCounts((result as { status?: unknown })?.status)) await markClientContacted(session.tenantId, id);

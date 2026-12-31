@@ -15,7 +15,7 @@ This is the repeatable product story for investors, partners and serious MFD pro
 | Time | Screen | Business point |
 |---|---|---|
 | 0:00 | My Day | One prioritized operating queue replaces WhatsApp notes and spreadsheets. |
-| 1:30 | Lead-to-client lifecycle | Every handoff has a stage owner, SLA and next action. |
+| 1:30 | Lead-to-client lifecycle | Every handoff has a stage owner and a next action. |
 | 3:00 | Lead detail | Discovery, communication history and blueprint evidence stay on one record. |
 | 4:00 | Calculator meeting pack | Turn an abstract goal into an investor-ready illustration and save it to the client. |
 | 5:30 | Proposal and onboarding | Move from advice to documentation, approval and first transaction without re-keying. |
@@ -28,7 +28,7 @@ This is the repeatable product story for investors, partners and serious MFD pro
 
 Use numbers from the product, not unsupported claims:
 
-- Open work, SLA breaches and handled actions from **My Day**.
+- Open work, overdue work and handled actions from **My Day**.
 - Lead value and overdue stages from **Lead-to-client lifecycle**.
 - Freshness and exception percentage from **RTA file imports**.
 - Delivery, consent and compliance outcomes from **Communications**.

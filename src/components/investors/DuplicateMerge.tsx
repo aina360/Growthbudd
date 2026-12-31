@@ -30,12 +30,15 @@ export type Member = {
   phone: string | null;
   email: string | null;
   dob?: string | null;
-  aum: number;
+  /** null: the viewer may not see investment amounts. */
+  aum: number | null;
   folios?: number;
   rm_name: string | null;
 };
 
 const fmtINR = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : `₹${Math.round(n).toLocaleString("en-IN")}`);
+
+const aumText = (n: number | null) => (n == null ? "" : n > 0 ? fmtINR(n) : "No AUM");
 
 const KIND_LABEL: Record<string, string> = {
   PAN: "Same PAN",
@@ -56,7 +59,7 @@ const panRank = (m: Member) => (/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(m.pan?.trim() ??
  *  book, then most folios — the record with the most to lose. */
 const defaultSurvivor = (members: Member[]) =>
   [...members].sort(
-    (a, b) => panRank(b) - panRank(a) || b.aum - a.aum || (b.folios ?? 0) - (a.folios ?? 0),
+    (a, b) => panRank(b) - panRank(a) || (b.aum ?? 0) - (a.aum ?? 0) || (b.folios ?? 0) - (a.folios ?? 0),
   )[0]?.id ?? members[0]?.id;
 
 const distinctValidPans = (members: Member[]) =>
@@ -182,7 +185,7 @@ function MemberList({ members }: { members: Member[] }) {
             </div>
           </div>
           <div className="shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-            {m.aum > 0 ? fmtINR(m.aum) : "No AUM"}
+            {aumText(m.aum)}
             {typeof m.folios === "number" && <div className="text-2xs">{m.folios} folio{m.folios === 1 ? "" : "s"}</div>}
           </div>
         </li>
@@ -379,7 +382,7 @@ export function MergeCompareDialog({
                     <div className="text-sm font-medium">{m.name}</div>
                     <div className="text-2xs text-muted-foreground">
                       {m.pan ? <span className="font-mono">{m.pan}</span> : "no PAN"}
-                      {m.rm_name ? ` · RM ${m.rm_name}` : ""} · {m.aum > 0 ? fmtINR(m.aum) : "No AUM"}
+                      {m.rm_name ? ` · RM ${m.rm_name}` : ""} {m.aum == null ? "" : ` · ${aumText(m.aum)}`}
                       {typeof m.folios === "number" ? ` · ${m.folios} folio${m.folios === 1 ? "" : "s"}` : ""}
                     </div>
                   </div>
@@ -668,12 +671,12 @@ export function UndoMergeButton({ mergeId, label }: { mergeId: string; label: st
 
 /* ───────────────────────────── Families ───────────────────────────── */
 
-type FamMember = { id: string; name: string; member_count: number; family_aum: number };
+type FamMember = { id: string; name: string; member_count: number; family_aum: number | null };
 
 /** Duplicate family groupings → /api/families/merge. */
 export function FamilyDuplicateGroup({ gkey, members }: { gkey: string; members: FamMember[] }) {
   const router = useRouter();
-  const [survivor, setSurvivor] = useState<string>(() => [...members].sort((a, b) => b.family_aum - a.family_aum || b.member_count - a.member_count)[0]?.id ?? members[0]?.id);
+  const [survivor, setSurvivor] = useState<string>(() => [...members].sort((a, b) => (b.family_aum ?? 0) - (a.family_aum ?? 0) || b.member_count - a.member_count)[0]?.id ?? members[0]?.id);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -720,7 +723,7 @@ export function FamilyDuplicateGroup({ gkey, members }: { gkey: string; members:
               <div className="font-medium text-sm truncate">{m.name} {survivor === m.id && <span className="text-2xs text-muted-foreground font-semibold">· keep</span>}</div>
               <div className="text-2xs text-muted-foreground">{m.member_count} member{m.member_count === 1 ? "" : "s"}</div>
             </div>
-            <div className="text-xs tabular-nums text-muted-foreground shrink-0">{m.family_aum > 0 ? fmtINR(m.family_aum) : "No AUM"}</div>
+            <div className="text-xs tabular-nums text-muted-foreground shrink-0">{aumText(m.family_aum)}</div>
           </label>
         ))}
       </div>

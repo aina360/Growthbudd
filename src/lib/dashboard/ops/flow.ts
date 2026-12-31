@@ -1,5 +1,5 @@
 /**
- * Volume, value, funnel, SLA, ageing, TAT and the backlog's history (§4–8,
+ * Volume, value, funnel, due dates, ageing, TAT and the backlog's history (§4–8,
  * §33, §36–40).
  *
  * Two sources, never blended into one number:
@@ -15,9 +15,10 @@
 import { sql } from "drizzle-orm";
 import { formatDate } from "@/lib/format";
 import {
-  AGE_BUCKETS, clientScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_KINDS,
+  AGE_BUCKETS, clientScope, srScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_KINDS,
   opsBase, opsFilter, selfOnly, str, type OpsWindow, type Row, type Tx,
 } from "./window";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
 const CLOSED_DAY = sql`CASE WHEN status IN ('completed', 'cancelled') THEN ${istDay(sql`COALESCE(completed_at, updated_at)`)} END`;
 
@@ -196,22 +197,22 @@ export async function loadFunnel(tx: Tx, w: OpsWindow): Promise<Funnel> {
   };
 }
 
-/* ───────────────────────────── §7 SLA · §8 ageing ───────────────────────────── */
+/* ───────────────────────────── §7 due dates · §8 ageing ───────────────────────────── */
 
-export type SlaView = {
-  within: number; approaching: number; breached: number; noSla: number;
+export type DueView = {
+  later: number; today: number; overdue: number; noDue: number;
   avgTat: number | null; medianTat: number | null; measured: number;
   oldest: { id: string; title: string; client: string | null; assignee: string | null; days: number } | null;
 };
 
-export async function loadSla(tx: Tx, w: OpsWindow): Promise<SlaView> {
+export async function loadDueView(tx: Tx, w: OpsWindow): Promise<DueView> {
   const r = (await tx.execute(sql`
     WITH ops AS (${opsBase(w)}), f AS (SELECT * FROM ops WHERE ${opsFilter(w)})
     SELECT
-      COUNT(*) FILTER (WHERE is_open AND sla_state = 'within')::int AS within,
-      COUNT(*) FILTER (WHERE is_open AND sla_state = 'approaching')::int AS near,
-      COUNT(*) FILTER (WHERE is_open AND sla_state = 'breached')::int AS breached,
-      COUNT(*) FILTER (WHERE is_open AND sla_state = 'none')::int AS none,
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'later')::int AS later,
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'today')::int AS today,
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'overdue')::int AS overdue,
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'none')::int AS none,
       AVG(tat_hours) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${w.from}::date AND ${w.to}::date AND completed_at >= created_at) AS avg_h,
       percentile_cont(0.5) WITHIN GROUP (ORDER BY tat_hours) FILTER (WHERE status = 'completed'
          AND completed_day BETWEEN ${w.from}::date AND ${w.to}::date AND completed_at >= created_at) AS med_h,
@@ -224,7 +225,7 @@ export async function loadSla(tx: Tx, w: OpsWindow): Promise<SlaView> {
      ORDER BY created_at ASC LIMIT 1
   `)).rows[0] as Row | undefined;
   return {
-    within: num(r?.within), approaching: num(r?.near), breached: num(r?.breached), noSla: num(r?.none),
+    later: num(r?.later), today: num(r?.today), overdue: num(r?.overdue), noDue: num(r?.none),
     avgTat: numOrNull(r?.avg_h), medianTat: numOrNull(r?.med_h), measured: num(r?.measured),
     oldest: o ? { id: String(o.id), title: String(o.title), client: str(o.client), assignee: str(o.assignee), days: num(o.age_days) } : null,
   };
@@ -257,7 +258,7 @@ export async function loadAgeing(tx: Tx, w: OpsWindow): Promise<AgeRow[]> {
 
 /* ───────────────────────────── §33 TAT by request type ───────────────────────────── */
 
-export type TatRow = { kind: string; label: string; count: number; avgHours: number | null; medianHours: number | null; slaPct: number | null; withSla: number };
+export type TatRow = { kind: string; label: string; count: number; avgHours: number | null; medianHours: number | null };
 
 /** Over requests completed in the last 90 days — long enough to mean something whatever the page's period. */
 export async function loadTatByKind(tx: Tx, w: OpsWindow): Promise<TatRow[]> {
@@ -267,18 +268,14 @@ export async function loadTatByKind(tx: Tx, w: OpsWindow): Promise<TatRow[]> {
                  AND completed_at IS NOT NULL AND completed_at >= created_at
                  AND completed_day > ${w.today}::date - 90)
     SELECT kind, COUNT(*)::int AS n, AVG(tat_hours) AS avg_h,
-           percentile_cont(0.5) WITHIN GROUP (ORDER BY tat_hours) AS med_h,
-           COUNT(*) FILTER (WHERE sla_due_at IS NOT NULL)::int AS with_sla,
-           COUNT(*) FILTER (WHERE sla_due_at IS NOT NULL AND completed_at <= sla_due_at)::int AS in_sla
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY tat_hours) AS med_h
       FROM f GROUP BY kind
   `)).rows as Row[];
   return OPS_KINDS.flatMap((k): TatRow[] => {
     const r = rows.find((x) => x.kind === k.key);
     if (!r) return [];
-    const withSla = num(r.with_sla);
     return [{
       kind: k.key, label: k.label, count: num(r.n), avgHours: numOrNull(r.avg_h), medianHours: numOrNull(r.med_h),
-      withSla, slaPct: withSla > 0 ? num(r.in_sla) / withSla : null,
     }];
   });
 }
@@ -324,17 +321,14 @@ async function spanMetrics(tx: Tx, w: OpsWindow, s: Span) {
       COUNT(*) FILTER (WHERE received_day <= ${s.to}::date AND (closed_day IS NULL OR closed_day > ${s.to}::date))::int AS closing,
       COUNT(*) FILTER (WHERE kind = 'documentation' AND received_day <= ${s.to}::date
                          AND (closed_day IS NULL OR closed_day > ${s.to}::date))::int AS docs_closing,
-      COUNT(*) FILTER (WHERE sla_due_at IS NOT NULL AND ${istDay(sql`sla_due_at`)} BETWEEN ${s.from}::date AND ${s.to}::date
-                         AND (completed_at IS NULL OR completed_at > sla_due_at) AND status <> 'cancelled')::int AS breached,
+      COUNT(*) FILTER (WHERE due_at < ${TASK_TODAY_START} AND ${istDay(sql`due_at`)} BETWEEN ${s.from}::date AND ${s.to}::date
+                         AND (completed_day IS NULL OR completed_day > ${istDay(sql`due_at`)}) AND status <> 'cancelled')::int AS breached,
       COUNT(*) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${s.from}::date AND ${s.to}::date
                          AND kind IN (${inList(FINANCIAL_KINDS)}))::int AS fin_done,
       COUNT(*) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${s.from}::date AND ${s.to}::date
                          AND kind NOT IN (${inList(FINANCIAL_KINDS)}))::int AS nonfin_done,
       COUNT(*) FILTER (WHERE type = 'back_office_work' AND received_day BETWEEN ${s.from}::date AND ${s.to}::date)::int AS bo,
-      AVG(tat_hours) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${s.from}::date AND ${s.to}::date AND completed_at >= created_at) AS tat,
-      COUNT(*) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${s.from}::date AND ${s.to}::date AND sla_due_at IS NOT NULL)::int AS sla_base,
-      COUNT(*) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${s.from}::date AND ${s.to}::date AND sla_due_at IS NOT NULL
-                         AND completed_at <= sla_due_at)::int AS sla_in
+      AVG(tat_hours) FILTER (WHERE status = 'completed' AND completed_day BETWEEN ${s.from}::date AND ${s.to}::date AND completed_at >= created_at) AS tat
     FROM f
   `)).rows[0] as Row | undefined;
   const x = (await tx.execute(sql`
@@ -351,19 +345,18 @@ async function spanMetrics(tx: Tx, w: OpsWindow, s: Span) {
           AND ${istDay(sql`COALESCE(s.recovery_date::timestamptz, s.status_changed_at, s.updated_at)`)} BETWEEN ${s.from}::date AND ${s.to}::date
           ${self ? sql`AND s.assigned_rm_id = ${self}::uuid` : sql``})::int AS repurchased,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)} AND sr.resolved_at IS NOT NULL
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)} AND sr.resolved_at IS NOT NULL
           AND ${istDay(sql`sr.resolved_at`)} BETWEEN ${s.from}::date AND ${s.to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_resolved,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)}
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)}
           AND ${istDay(sql`sr.created_at`)} BETWEEN ${s.from}::date AND ${s.to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_received
   `)).rows[0] as Row | undefined;
-  const slaBase = num(r?.sla_base);
   return {
     opening: num(r?.opening), received: num(r?.received), completed: num(r?.completed), closing: num(r?.closing),
     docsClosing: num(r?.docs_closing), breached: num(r?.breached), finDone: num(r?.fin_done), nonFinDone: num(r?.nonfin_done), bo: num(r?.bo),
-    tat: numOrNull(r?.tat), slaPct: slaBase > 0 ? num(r?.sla_in) / slaBase : null,
+    tat: numOrNull(r?.tat),
     rejected: num(x?.rejected), sipRej: num(x?.sip_rej), repurchased: num(x?.repurchased),
     qResolved: num(x?.q_resolved), qReceived: num(x?.q_received),
   };
@@ -403,7 +396,7 @@ export async function loadReview(tx: Tx, w: OpsWindow, mode: "weekly" | "monthly
     row("completed", "Completed", (m) => m.completed),
     row("closing", "Closing pending", (m) => m.closing, "count", true),
     row("rejected", "Rejected on the feed", (m) => m.rejected, "count", true),
-    row("breached", "SLA breached", (m) => m.breached, "count", true, "SLA fell due in the period and was missed"),
+    row("breached", "Missed the due date", (m) => m.breached, "count", true, "due in the period and not finished by then"),
     row("sip_rej", "SIP rejections", (m) => m.sipRej, "count", true),
     row("repurchased", "SIP repurchase completed", (m) => m.repurchased),
     row("q_resolved", "Service requests resolved", (m) => m.qResolved),
@@ -416,7 +409,6 @@ export async function loadReview(tx: Tx, w: OpsWindow, mode: "weekly" | "monthly
     ...common,
     row("q_received", "Service requests received", (m) => m.qReceived),
     row("tat", "Average TAT", (m) => m.tat, "hours", true),
-    row("sla", "SLA compliance", (m) => m.slaPct, "percent", false, "completed within SLA ÷ completed with an SLA"),
     row("fin", "Financial requests completed", (m) => m.finDone),
     row("nonfin", "Non-financial requests completed", (m) => m.nonFinDone),
     row("docs", "Documentation pending at close", (m) => m.docsClosing, "count", true, "documentation requests still open on the last day of the span"),
@@ -446,9 +438,8 @@ export async function loadTrend(tx: Tx, w: OpsWindow, fyStart: string): Promise<
            (SELECT COUNT(*) FROM f WHERE f.status = 'completed' AND f.completed_day BETWEEN m.m0 AND m.m1)::int AS completed,
            (SELECT COUNT(*) FROM f WHERE f.received_day <= LEAST(m.m1, ${w.today}::date)
               AND (f.closed_day IS NULL OR f.closed_day > LEAST(m.m1, ${w.today}::date)))::int AS closing,
-           (SELECT COUNT(*) FROM f WHERE f.sla_due_at IS NOT NULL AND ${istDay(sql`f.sla_due_at`)} BETWEEN m.m0 AND m.m1
-              AND (f.completed_at IS NULL OR f.completed_at > f.sla_due_at) AND f.status <> 'cancelled'
-              AND ${istDay(sql`f.sla_due_at`)} <= ${w.today}::date)::int AS breached,
+           (SELECT COUNT(*) FROM f WHERE f.due_at < ${TASK_TODAY_START} AND ${istDay(sql`f.due_at`)} BETWEEN m.m0 AND m.m1
+              AND (f.completed_day IS NULL OR f.completed_day > ${istDay(sql`f.due_at`)}) AND f.status <> 'cancelled')::int AS breached,
            ${self ? sql`0` : sql`(SELECT COUNT(*) FROM transactions t JOIN investors i ON i.id = t.investor_id
               WHERE t.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)} AND t.status IN ('rejected', 'failed')
                 AND t.order_date BETWEEN m.m0 AND m.m1)`}::int AS rejected

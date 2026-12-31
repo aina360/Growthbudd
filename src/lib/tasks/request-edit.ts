@@ -11,7 +11,7 @@
 
 import { REQUEST_TYPE_BY_KEY, categoryOfType, type RequestDetails } from "./request-types";
 import { channelOfLines, lineColumns, taskTypeForLines, totalOfLines, type LineMode } from "./request-lines";
-import type { TableLine } from "./request-table-rules";
+import type { TableLine, TxnStatus } from "./request-table-rules";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -51,6 +51,7 @@ export function storedLines(type: string | null | undefined, meta: unknown, clie
       allUnits: r.allUnits,
       folio: r.folio,
       frequency: r.frequency,
+      txnStatus: (r as { txnStatus?: unknown }).txnStatus,
     }),
   ];
 }
@@ -61,10 +62,36 @@ export function storedLines(type: string | null | undefined, meta: unknown, clie
  */
 export function requestMark(type: string | null | undefined, meta: unknown): string {
   const m = obj(meta);
+  return markOf([type ?? "", m.request ?? null, m.boValue ?? null, m.boChannel ?? null]);
+}
+
+/**
+ * One row's mark, without its status and member name: marking one row leaves the
+ * others' marks as they were.
+ */
+export function rowMark(line: TableLine): string {
+  const { txnStatus: _s, investorName: _n, ...rest } = line;
+  return markOf(rest);
+}
+
+/** The task's meta with one row's status set, in whichever shape the task stores its rows. */
+export function setRowStatus(meta: unknown, index: number, status: TxnStatus): Obj {
+  const m: Obj = { ...obj(meta) };
+  const r = obj(m.request);
+  const put = (x: Obj): Obj => {
+    const { txnStatus: _s, ...rest } = x;
+    return status === "pending" ? rest : { ...rest, txnStatus: status };
+  };
+  const list = (["lines", "rows"] as const).find((k) => Array.isArray(r[k]) && (r[k] as unknown[]).length);
+  m.request = list ? { ...r, [list]: (r[list] as Obj[]).map((x, i) => (i === index ? put(x) : x)) } : put(r);
+  return m;
+}
+
+function markOf(value: unknown): string {
   // Keys in one order: Postgres and the browser may hold the same object differently.
   const flat = (v: unknown): unknown =>
     Array.isArray(v) ? v.map(flat) : v && typeof v === "object" ? Object.entries(v as Obj).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, flat(x)]) : v;
-  const s = JSON.stringify([type ?? "", flat(m.request ?? null), m.boValue ?? null, m.boChannel ?? null]);
+  const s = JSON.stringify(flat(value));
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return `${s.length}.${h.toString(36)}`;
@@ -84,7 +111,7 @@ export function applyRequestLines(
 ): { type: string; meta: Obj } {
   const meta: Obj = { ...obj(task.meta) };
   // What the older shapes held is in the rows now; anything else on the request stays.
-  const { rows: _r, scheme: _s, toScheme: _t, folio: _f, sipDate: _d, frequency: _q, units: _u, allUnits: _a, kycMode: _k, ...kept } = obj(meta.request);
+  const { rows: _r, scheme: _s, toScheme: _t, folio: _f, sipDate: _d, frequency: _q, units: _u, allUnits: _a, kycMode: _k, txnStatus: _x, ...kept } = obj(meta.request);
   // The instalment date of a 2026-10-01 task has no column in the table.
   meta.request = { ...kept, ...(_d ? { sipDate: _d } : {}), lines };
 

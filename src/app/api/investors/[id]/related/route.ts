@@ -19,11 +19,14 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import {
   isRelatedListKey,
+  loadInsuranceBrief,
   loadRelatedPreviews,
   loadRelatedRows,
   type RelatedListKey,
   type RelatedRow,
 } from "@/lib/investors/related-lists";
+import { can } from "@/lib/auth/rbac";
+import { amountFields, MONEY_LISTS } from "@/lib/investors/amounts";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +38,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const session = await requireSession();
     const license = await loadTenantLicense(session.tenantId, session.roles);
-    const showAum = isFieldAllowed(license, "investor", "aum");
+    const { amounts, showAum, showSip } = amountFields(license, session);
     const hidden = new Set<RelatedListKey>();
+    if (!amounts) for (const k of MONEY_LISTS) if (isRelatedListKey(k)) hidden.add(k);
+    if (!can(session.roles, "insurance.claims.view", session.permissions)) hidden.add("claims");
     if (!(isFieldAllowed(license, "investor", "risk_profile") || isFieldAllowed(license, "investor", "risk"))) hidden.add("risk_profiles");
-    if (!(isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip"))) hidden.add("sips");
+    if (!showSip) hidden.add("sips");
     if (!(isFieldAllowed(license, "investor", "nominee_name") || isFieldAllowed(license, "investor", "nominee"))) hidden.add("nominees");
+
+    const seesPolicies = can(session.roles, "insurance.view", session.permissions);
 
     const url = new URL(req.url);
     const previews = url.searchParams.get("previews");
@@ -58,7 +65,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (previews != null) {
         const keys = previews.split(",").filter(isRelatedListKey).filter((k) => !hidden.has(k));
         // A preview is a row's first two cells; no list puts AUM there.
-        const out = await loadRelatedPreviews(tx, session.tenantId, id, keys);
+        const out = await loadRelatedPreviews(tx, session.tenantId, id, seesPolicies ? keys : keys.filter((k) => k !== "insurance"));
         return NextResponse.json({ previews: out });
       }
 
@@ -67,6 +74,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       }
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 5, 1), 50);
       const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0);
+      // Without "View insurance policies": that there is cover, and when it renews.
+      if (list === "insurance" && !seesPolicies) return NextResponse.json(await loadInsuranceBrief(tx, session.tenantId, id, limit, offset));
       const { columns, rows } = await loadRelatedRows(tx, session.tenantId, id, list, limit, offset);
       return NextResponse.json({ columns, rows: gate(list, rows) });
     });

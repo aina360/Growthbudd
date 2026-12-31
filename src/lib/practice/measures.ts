@@ -278,28 +278,28 @@ const reviewOnTime: MeasureFn = async (tx, tenantId) => {
 const DONE_AT = sql`COALESCE(sr.resolved_at, CASE WHEN sr.status IN ('resolved', 'closed') THEN sr.updated_at END)`;
 
 /**
- * Service requests (not complaints) whose resolution SLA fell due in the last
- * 90 days, or that were resolved in them: resolved by the SLA.
+ * Service requests (not complaints) whose seventh day fell in the last 90 days,
+ * or that were resolved in them: resolved within 7 days of being raised.
  */
 const srWithinSla: MeasureFn = async (tx, tenantId) => {
+  const deadline = sql`(sr.created_at + interval '7 days')`;
   const r = (await tx.execute(sql`
     SELECT COUNT(*)::int AS total,
-           COUNT(*) FILTER (WHERE ${DONE_AT} IS NOT NULL AND ${DONE_AT} <= sr.sla_resolution_at)::int AS within,
+           COUNT(*) FILTER (WHERE ${DONE_AT} IS NOT NULL AND ${DONE_AT} <= ${deadline})::int AS within,
            COUNT(*) FILTER (WHERE ${DONE_AT} IS NULL)::int AS open_late
       FROM service_requests sr
      WHERE sr.tenant_id = ${tenantId}::uuid AND sr.type <> 'complaint'
-       AND sr.sla_resolution_at IS NOT NULL
-       AND ((sr.sla_resolution_at >= ${SINCE_TS} AND sr.sla_resolution_at <= now())
+       AND ((sr.created_at >= ${SINCE_TS} - interval '7 days' AND sr.created_at <= now() - interval '7 days')
             OR sr.resolved_at >= ${SINCE_TS})
   `)).rows[0] as Record<string, unknown> | undefined;
   const total = n(r?.total);
-  const label = "Requests resolved within SLA";
-  if (!total) return noData("%", label, "No service request with an SLA fell due or was resolved in the last 90 days.");
+  const label = "Requests resolved within 7 days";
+  if (!total) return noData("%", label, "No service request reached its seventh day, and none was resolved, in the last 90 days.");
   return {
     value: pct(n(r?.within), total),
     unit: "%",
     label,
-    detail: `${n(r?.within)} of ${plural(total, "request")} resolved on time; ${n(r?.open_late)} still open past the SLA.`,
+    detail: `${n(r?.within)} of ${plural(total, "request")} resolved within 7 days; ${n(r?.open_late)} still open past it.`,
     hasData: true,
   };
 };

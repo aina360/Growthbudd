@@ -23,7 +23,7 @@ const FEED: Item[] = [
   { icon: ShieldCheck, event: "Message drafted", who: "Diwali campaign", action: "Compliance · 11 of 11 passed", tone: "mint" },
   { icon: Landmark, event: "FD matures in 15 days", who: "₹5,00,000 · SBI", action: "Reminder task to the RM", tone: "gold" },
   { icon: BadgeCheck, event: "Proposal approved", who: "Neha Iyer · new SIP", action: "Journey moves to KYC", tone: "mint" },
-  { icon: MessageSquareWarning, event: "Complaint from website", who: "Ticket SR-2026-00412", action: "Routed to compliance · 21-day SLA", tone: "rose" },
+  { icon: MessageSquareWarning, event: "Complaint from website", who: "Ticket SR-2026-00412", action: "Routed to compliance · due in 21 days", tone: "rose" },
 ];
 
 const VISIBLE = 4;

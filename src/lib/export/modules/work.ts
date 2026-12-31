@@ -14,17 +14,20 @@ import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
-import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
+import { taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
-import { overdueTaskSql, srPastSlaSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
+import { overdueTaskSql, srOverdueSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
+import { PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 import { POLICY_TYPE_LABEL } from "@/lib/insurance/book";
 import { INFLOW_SOURCE_LABELS } from "@/db/schema";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
 import type { ExportModule } from "../types";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { escalatedToSql } from "@/lib/tasks/escalation-ladder";
@@ -59,6 +62,7 @@ const TASK_TYPE_LABEL: Record<string, string> = Object.fromEntries(REQUEST_TYPES
 const OPEN_TASK = sql`tasks.status IN ('open', 'in_progress', 'blocked')`;
 const IST_TODAY = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const DUE_DAY = sql`(tasks.due_at AT TIME ZONE 'Asia/Kolkata')::date`;
+const FINANCIAL_KEYS = REQUEST_TYPES.filter((r) => r.category === "financial").map((r) => r.key);
 // The request table stores `lines`; a single-request task stores `rows`.
 const reqRows = jarr(sql`COALESCE(tasks.meta->'request'->'lines', tasks.meta->'request'->'rows')`);
 
@@ -95,7 +99,7 @@ export const tasksExport: ExportModule = {
       : sp.view ?? (firmFlags.tasksDefaultMine === true ? "to_me" : "");
     const isKanban = rawView === "kanban" || sp.layout === "kanban";
     const view = rawView === "kanban" ? "" : rawView;
-    if (view === "to_me") conds.push(sql`(${worksOnSql(session.userId)} OR ${subTaskAssignedToSql(sql`tasks.meta`, session.userId)})`);
+    if (view === "to_me") conds.push(sql`(${worksOnSql(session.userId)} OR ${stepToMeSql(firmFlags[OWN_STEP_FLAG] === true, sql`tasks.meta`, sql`tasks.status`, session.userId)})`);
     else if (view === "by_me") conds.push(sql`tasks.created_by_id = ${session.userId}::uuid`);
 
     const statusFilter = csv(params, "status");
@@ -141,8 +145,8 @@ export const tasksExport: ExportModule = {
     if (flags.includes("awaiting_info")) conds.push(sql`tasks.meta ? 'infoRequest'`);
     if (flags.includes("has_attachments"))
       conds.push(sql`EXISTS (SELECT 1 FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL)`);
-    // Same as the Tasks list: entry, due and SLA, by day or day and time (India time).
-    for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"], ["sla", "tasks.sla_due_at"]] as const) {
+    // Same as the Tasks list: entry and due, by day or day and time (India time).
+    for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
       const range = timeRangeCond(sp, key, col);
       if (range) conds.push(range);
     }
@@ -150,7 +154,6 @@ export const tasksExport: ExportModule = {
     const dueConds: SQL[] = [];
     if (due.includes("today")) dueConds.push(sql`tasks.due_at::date = current_date`);
     if (due.includes("overdue")) dueConds.push(sql`tasks.due_at < ${TASK_TODAY_START}`);
-    if (due.includes("sla_risk")) dueConds.push(sql`(tasks.sla_due_at IS NOT NULL AND tasks.sla_due_at < now() + interval '24 hours')`);
     if (dueConds.length) conds.push(sql`(${sql.join(dueConds, sql` OR `)})`);
     const createdDr = dateRangeCond(sp, "created", "(tasks.created_at AT TIME ZONE 'Asia/Kolkata')::date");
     if (createdDr) conds.push(createdDr);
@@ -182,15 +185,17 @@ export const tasksExport: ExportModule = {
     { key: "created", label: "Created on", group: "Dates", sql: dt(t("created_at")), kind: "datetime" },
     { key: "entry", label: "Entry date & time", group: "Dates", sql: dt(t("entry_at")), kind: "datetime" },
     { key: "due", label: "Due", group: "Dates", sql: dt(t("due_at")), kind: "datetime", default: true },
-    { key: "sla_due", label: "SLA due", group: "Dates", sql: dt(t("sla_due_at")), kind: "datetime" },
     { key: "remind", label: "Reminder", group: "Dates", sql: dt(t("remind_at")), kind: "datetime" },
     { key: "completed", label: "Completed on", group: "Dates", sql: dt(t("completed_at")), kind: "datetime" },
 
     { key: "req_schemes", label: "Schemes", group: "Request details", sql: sql`COALESCE((SELECT string_agg(r->>'schemeName', '; ') FROM jsonb_array_elements(${reqRows}) r), tasks.meta->'request'->>'scheme')` },
     { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
+    // In the order of "Schemes"; a row with nothing marked is Pending.
+    { key: "req_txn_status", label: "Transaction status", group: "Request details", sql: sql`(SELECT string_agg(initcap(COALESCE(NULLIF(r->>'txnStatus', ''), 'pending')), '; ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(NULLIF(r->>'requestKey', ''), tasks.type) IN (${sql.join(FINANCIAL_KEYS.map((k) => sql`${k}`), sql`, `)}))` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT ${labelled(sql`r->>'mode'`, { nse: "NSE", cams: "CAMS" })}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'mode', '') <> ''), ${human(sql`tasks.meta->>'boChannel'`)})` },
+    { key: "req_payment_mode", label: "Mode of Payment", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'paymentMode'`, Object.fromEntries(PAYMENT_MODE_OPTIONS))}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'paymentMode', '') <> '')` },
     { key: "req_folio", label: "Folio", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT r->>'folio', ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'folio', '') <> ''), tasks.meta->'request'->>'folio')` },
     { key: "req_sip_day", label: "SIP day", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT r->>'sipDay', ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'sipDay', '') <> ''), tasks.meta->'request'->>'sipDate')` },
 
@@ -251,7 +256,7 @@ export const meetingsExport: ExportModule = {
     conds.push(...inFilter(params.get("type"), sql`m.meeting_type`));
     const rms = csv(params, "rm").filter((v) => UUID.test(v));
     if (rms.length) conds.push(sql`(m.rm_id IN (${uuidList(rms)}) OR ${attendeeIsAnyUser(rms)})`);
-    const dr = dateRangeCond(sp, "meeting", "m.meeting_date");
+    const dr = timeRangeCond(sp, "meeting", "m.meeting_date");
     if (dr) conds.push(dr);
     conds.push(...advancedFilterConds(params, "review_meeting", "m.id"));
     return conds;
@@ -357,10 +362,10 @@ export const serviceRequestsExport: ExportModule = {
     conds.push(...inFilter(params.get("priority"), sql`sr.priority`));
     conds.push(...inFilter(params.get("srtype"), sql`sr.type`));
     const breached = sp.breached === "1";
-    if (breached) conds.push(srPastSlaSql("sr"));
+    if (breached) conds.push(srOverdueSql("sr"));
     const received = timeRangeCond(sp, "received", "COALESCE(sr.received_at, sr.created_at)");
     if (received) conds.push(received);
-    const dr = dateRangeCond(sp, "created", "sr.created_at");
+    const dr = timeRangeCond(sp, "created", "sr.created_at");
     if (dr) conds.push(dr);
     // Status tab — Open by default, unless ?status= or breached=1 without a tab.
     const tab = status.length ? null : (sp.tab && SR_TABS[sp.tab] ? sp.tab : breached || filterMentions(decodeAdvancedFilter(sp.af), "status") ? null : "open");
@@ -390,15 +395,14 @@ export const serviceRequestsExport: ExportModule = {
     { key: "remarks", label: "Remarks", group: "Handling", sql: s("remarks") },
     { key: "resolution", label: "Resolution notes", group: "Handling", sql: s("resolution_notes") },
 
-    { key: "received", label: "Request received on", group: "SLA", sql: dt(sql`COALESCE(sr.received_at, sr.created_at)`), kind: "datetime" },
-    { key: "raised", label: "Raised on", group: "SLA", sql: dt(s("created_at")), kind: "datetime", default: true },
-    { key: "response_due", label: "Response due", group: "SLA", sql: dt(s("sla_response_at")), kind: "datetime" },
-    { key: "resolution_due", label: "Resolution due (SLA)", group: "SLA", sql: dt(s("sla_resolution_at")), kind: "datetime", default: true },
-    { key: "responded", label: "Responded on", group: "SLA", sql: dt(s("responded_at")), kind: "datetime" },
-    { key: "resolved", label: "Resolved on", group: "SLA", sql: dt(s("resolved_at")), kind: "datetime" },
-    { key: "escalated", label: "Escalated on", group: "SLA", sql: dt(s("escalated_at")), kind: "datetime" },
-    { key: "age", label: "Age (days)", group: "SLA", sql: sql`EXTRACT(DAY FROM COALESCE(sr.resolved_at, now()) - sr.created_at)::int`, kind: "number" },
-    { key: "breached", label: "Past SLA", group: "SLA", sql: sql`(${srPastSlaSql("sr")})`, kind: "bool" },
+    { key: "received", label: "Request received on", group: "Dates", sql: dt(sql`COALESCE(sr.received_at, sr.created_at)`), kind: "datetime" },
+    { key: "raised", label: "Raised on", group: "Dates", sql: dt(s("created_at")), kind: "datetime", default: true },
+    { key: "resolution_due", label: "Resolve by (complaints)", group: "Dates", sql: sql`CASE WHEN sr.type = 'complaint' THEN ${dt(s("sla_resolution_at"))} END`, kind: "datetime" },
+    { key: "responded", label: "Responded on", group: "Dates", sql: dt(s("responded_at")), kind: "datetime" },
+    { key: "resolved", label: "Resolved on", group: "Dates", sql: dt(s("resolved_at")), kind: "datetime" },
+    { key: "escalated", label: "Escalated on", group: "Dates", sql: dt(s("escalated_at")), kind: "datetime" },
+    { key: "age", label: "Age (days)", group: "Dates", default: true, sql: sql`EXTRACT(DAY FROM COALESCE(sr.resolved_at, now()) - sr.created_at)::int`, kind: "number" },
+    { key: "breached", label: "Complaint overdue", group: "Dates", sql: sql`(${srOverdueSql("sr")})`, kind: "bool" },
 
     { key: "sebi_category", label: "SEBI category", group: "Complaint", sql: s("sebi_category") },
     { key: "sebi_sub", label: "SEBI sub-category", group: "Complaint", sql: s("sebi_sub_category") },
@@ -433,7 +437,7 @@ export const activitiesExport: ExportModule = {
     const q = (sp.q ?? "").trim();
     if (q) conds.push(sql`(a.subject_name ILIKE ${`%${q}%`} OR a.subject ILIKE ${`%${q}%`} OR a.notes ILIKE ${`%${q}%`})`);
     conds.push(...inFilter(params.get("kind"), sql`a.kind`));
-    const dr = dateRangeCond(sp, "created", "a.occurred_at");
+    const dr = timeRangeCond(sp, "created", "a.occurred_at");
     if (dr) conds.push(dr);
     conds.push(...advancedFilterConds(params, "activity", "a.id"));
     return conds;

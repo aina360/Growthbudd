@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { withTenant } from "@/db/client";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
@@ -31,6 +32,10 @@ function shown(c: CourierRow, field: CourierField): string {
   return c[field] || "—";
 }
 
+/** The client a name was picked from, so the name can open their record. */
+const linkedClient = (c: CourierRow, field: CourierField): string | null =>
+  field === "senderName" ? c.senderInvestorId : field === "recipientName" ? c.recipientInvestorId : null;
+
 function Details({ courier, title, fields }: { courier: CourierRow; title: string; fields: readonly CourierField[] }) {
   return (
     <Card>
@@ -39,7 +44,11 @@ function Details({ courier, title, fields }: { courier: CourierRow; title: strin
         {fields.map((f) => (
           <div key={f} className={WIDE.includes(f) ? "sm:col-span-2" : undefined}>
             <dt className="text-xs text-muted-foreground">{COURIER_LABELS[f]}</dt>
-            <dd className="mt-0.5 whitespace-pre-line break-words text-sm font-medium">{shown(courier, f)}</dd>
+            <dd className="mt-0.5 whitespace-pre-line break-words text-sm font-medium">
+              {linkedClient(courier, f)
+                ? <Link href={`/dashboard/investors/${linkedClient(courier, f)}`} className="text-brand-cyan-deep hover:underline">{shown(courier, f)}</Link>
+                : shown(courier, f)}
+            </dd>
           </div>
         ))}
       </dl>

@@ -4,21 +4,22 @@
  * Settings → Menu by role. For each role, tick the sidebar items its people see
  * first; everything else waits under "All modules" in their sidebar. The owner
  * always sees the full menu. Ticking only SHOWS an item to someone who may
- * already open it — access is still Team & roles.
+ * already open it — access is still Team & roles. "Only these modules"
+ * leaves out "All modules" for the role and closes the rest.
  */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
+import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { FormActions } from "@/components/ui/FormActions";
 import { notify } from "@/components/ui/Toast";
-import { DEFAULT_ROLE_MENUS, MENU_CHOICES, MENU_ROLES, type MenuRole } from "@/lib/nav/short-menu";
+import { DEFAULT_ROLE_MENUS, menuChoices, MENU_ROLES, onePolicyItem, type MenuRole } from "@/lib/nav/short-menu";
 
-type State = { enabled: boolean; menus: Record<MenuRole, string[]> };
+type State = { enabled: boolean; menus: Record<MenuRole, string[]>; only: MenuRole[] };
 
-export function MenuByRoleForm({ initial }: { initial: State }) {
+export function MenuByRoleForm({ initial, onePolicyList, rfq }: { initial: State; onePolicyList: boolean; rfq: boolean }) {
   const router = useRouter();
   const [state, setState] = useState<State>(initial);
   const [role, setRole] = useState<MenuRole>("rm");
@@ -35,7 +36,8 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
     update({ ...state, menus: { ...state.menus, [role]: list } });
   }
   function resetRole() {
-    update({ ...state, menus: { ...state.menus, [role]: [...DEFAULT_ROLE_MENUS[role]] } });
+    const list = DEFAULT_ROLE_MENUS[role];
+    update({ ...state, menus: { ...state.menus, [role]: onePolicyList ? onePolicyItem(list) : [...list] } });
   }
 
   async function save() {
@@ -58,11 +60,16 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
     }
   }
 
+  const onlyThese = state.only.includes(role);
+  function toggleOnly() {
+    update({ ...state, only: onlyThese ? state.only.filter((r) => r !== role) : [...state.only, role] });
+  }
+
   const roleLabel = MENU_ROLES.find((r) => r.key === role)?.label ?? role;
 
   return (
     <div className="space-y-4">
-      <Card>
+      <Card className="px-5 py-4">
         <label className="flex items-start gap-3 cursor-pointer">
           <input
             type="checkbox"
@@ -90,6 +97,7 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
               </Button>
             }
           />
+          <CardBody>
           <div className="flex flex-wrap gap-1.5 mb-4" role="tablist" aria-label="Role">
             {MENU_ROLES.map((r) => (
               <Button
@@ -103,8 +111,15 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
               </Button>
             ))}
           </div>
+          <label className="flex items-start gap-2 text-sm cursor-pointer mb-4">
+            <input type="checkbox" className="mt-0.5" checked={onlyThese} onChange={toggleOnly} />
+            <span>
+              Only these modules
+              <span className="block text-xs text-muted-foreground">No &ldquo;All modules&rdquo;, and the other modules do not open.</span>
+            </span>
+          </label>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {MENU_CHOICES.map((g) => (
+            {menuChoices(onePolicyList, rfq).map((g) => (
               <fieldset key={g.title} className="space-y-1.5">
                 <legend className="text-2xs font-bold uppercase tracking-wide text-muted-foreground mb-1">{g.title}</legend>
                 {g.items.map((it) => (
@@ -116,6 +131,7 @@ export function MenuByRoleForm({ initial }: { initial: State }) {
               </fieldset>
             ))}
           </div>
+          </CardBody>
         </Card>
       )}
 

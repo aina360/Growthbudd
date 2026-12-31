@@ -5,7 +5,7 @@
  * sends a client or puts on its website. The client chooses the services they
  * want and gives their details; EACH service opens its own service request,
  * channel "form", through the same openServiceRequest as the CRM's own form —
- * the same ticket series (the service ID, SR-YYYY-NNNNN), the same SLA clock and
+ * the same ticket series (the service ID, SR-YYYY-NNNNN), the same clock and
  * the same service_request.created event. The client is shown the service IDs
  * on the page.
  *
@@ -140,7 +140,7 @@ async function firmOwner(tx: Tx, tenantId: string): Promise<string | null> {
   return (r.rows[0] as { id: string } | undefined)?.id ?? null;
 }
 
-export type OpenedService = { type: string; label: string; id: string; ticketNo: string; respondBy: Date; alreadyOpen: boolean };
+export type OpenedService = { type: string; label: string; id: string; ticketNo: string; alreadyOpen: boolean };
 
 /** Open one service request per service chosen, and tell whoever owns them. */
 export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: ServiceSubmission): Promise<OpenedService[]> {
@@ -163,16 +163,16 @@ export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: Servi
     if (client) {
       const dup = (
         await tx.execute(sql`
-          SELECT id::text AS id, ticket_no AS "ticketNo", sla_resolution_at AS "respondBy" FROM service_requests
+          SELECT id::text AS id, ticket_no AS "ticketNo" FROM service_requests
           WHERE tenant_id = ${tenantId}::uuid AND investor_id = ${client.id}::uuid AND type = ${type}
             AND channel = 'form' AND status IN ('open', 'in_progress', 'waiting_customer', 'escalated')
             AND created_at > now() - interval '1 day'
             ${client.nameOnly ? sql`AND description = ${description}` : sql``}
           ORDER BY created_at DESC LIMIT 1
         `)
-      ).rows[0] as { id: string; ticketNo: string; respondBy: string | Date } | undefined;
+      ).rows[0] as { id: string; ticketNo: string } | undefined;
       if (dup) {
-        opened.push({ type, label, id: dup.id, ticketNo: dup.ticketNo, respondBy: new Date(dup.respondBy), alreadyOpen: true });
+        opened.push({ type, label, id: dup.id, ticketNo: dup.ticketNo, alreadyOpen: true });
         continue;
       }
     }
@@ -195,7 +195,7 @@ export async function submitWebServiceRequest(tx: Tx, tenantId: string, s: Servi
       eventMeta: { source: "public_service_form" },
       acknowledge: client?.byEmail === true,
     });
-    opened.push({ type, label, id: sr.id, ticketNo: sr.ticketNo, respondBy: sr.slaResolutionAt, alreadyOpen: false });
+    opened.push({ type, label, id: sr.id, ticketNo: sr.ticketNo, alreadyOpen: false });
 
     if (ownerId) {
       await createNotification(tx, {

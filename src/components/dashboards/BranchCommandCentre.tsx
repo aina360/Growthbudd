@@ -72,7 +72,7 @@ import {
   buildFyScorecard, loadAcquisition, loadInsuranceSnapshot, loadInvestmentFlow,
   loadOpsSnapshot, loadWindowMetrics,
 } from "@/lib/dashboard/branch/sections";
-import { runLimit } from "@/lib/dashboard/run-limit";
+import { onIndiaTime, runLimit } from "@/lib/dashboard/run-limit";
 import { cn } from "@/lib/utils";
 
 import {
@@ -87,6 +87,8 @@ import {
   ContactByRm, DataQualityByRm, FyScorecard, ParamSelect, RiskByRm,
   RmOneOnOne, type Horizon,
 } from "./branch";
+import { bookHref, newClientsHref, policiesHref, staffParam } from "@/lib/dashboard/my/window";
+import { minusYear } from "@/lib/dashboards/system/period";
 
 /* ─────────────────────────────── layout cells ─────────────────────────────── */
 
@@ -165,7 +167,7 @@ export async function BranchCommandCentre({
   // Four transactions at a time for this render — see lib/dashboard/run-limit.ts.
   const limit = runLimit(4);
   const run: Run = (fn) =>
-    limit(() => withTenant(session.tenantId, fn, {
+    limit(() => withTenant(session.tenantId, onIndiaTime(fn), {
       userId: session.userId,
       branchId: session.branchId ?? undefined,
       roles: session.roles,
@@ -429,11 +431,10 @@ async function FlowBand({
   flowHrefs: Record<"mtd" | "fytd", string>; ledgerP: Promise<RmLedgerRow[]>; oneRm: boolean;
 }) {
   // Each RM's booked net business in the period against the same dates last year.
-  const lastYear = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
   const [flow, cur, prev, ledger] = await Promise.all([
     run((tx) => loadInvestmentFlow(tx, w, flowH)),
     oneRm ? null : run((tx) => loadBookedByRm(tx, w.scope, w.from, w.to)),
-    oneRm ? null : run((tx) => loadBookedByRm(tx, w.scope, lastYear(w.from), lastYear(w.to))),
+    oneRm ? null : run((tx) => loadBookedByRm(tx, w.scope, minusYear(w.from), minusYear(w.to))),
     ledgerP,
   ]);
   const growth = cur?.ever && prev?.ever
@@ -478,7 +479,7 @@ async function AcquisitionBand({
     <>
       <Cell order="rest" wide={false}>
         <BranchAcquisition data={acq} periodLabel={periodLabel} rmHref={rmHref}
-          newClientsHref={voice.clients(`created_from=${w.from}&created_to=${w.to}&sort=created&dir=desc`)} />
+          newClientsHref={newClientsHref(w.scope, w.from, w.to)} />
       </Cell>
       <Cell order="rest" wide={false}>
         <BranchFunnel funnel={funnel} ledger={ledger} voice={voice} rmHref={rmHref} />
@@ -510,7 +511,7 @@ async function MeetingsBand({
       </Cell>
       <Cell order="rest">
         <BranchProposals desk={proposals} ledger={ledger} voice={voice} rmHref={rmHref} periodLabel={periodLabel}
-          ageingDays={ageingDays} />
+          ageingDays={ageingDays} preparers={staffParam(w)} />
       </Cell>
     </>
   );
@@ -522,12 +523,12 @@ async function SipExceptionBand({
   ledgerP: Promise<RmLedgerRow[]>; t: DashboardThresholds; rmHref: (id: string) => string; periodLabel: string;
   book: { branchId: string; rmId: string | null }; period: { from: string; to: string }; tenantId: string;
 }) {
-  // We Care (2026-11-27): "Pending beyond SLA" is not wanted for now — their flag hides it.
-  const [ledger, noSla] = await Promise.all([ledgerP, zohoImportEnabled(tenantId).catch(() => false)]);
+  // We Care (2026-11-27): "Pending over N days" is not wanted for now — their flag hides it.
+  const [ledger, hideLate] = await Promise.all([ledgerP, zohoImportEnabled(tenantId).catch(() => false)]);
   return (
     <Cell order="sipx">
       <BranchSipExceptions ledger={ledger} rmHref={rmHref} periodLabel={periodLabel}
-        slaDays={t.sipRejectionSlaDays} showSla={!noSla} book={book} period={period} />
+        lateDays={t.sipRejectionSlaDays} showLate={!hideLate} book={book} period={period} />
     </Cell>
   );
 }
@@ -580,10 +581,11 @@ async function WorkBand({
   return (
     <>
       <Cell order="work" wide={false} id="tasks">
-        <BranchTasks data={tasks} ledger={ledger} rmHref={rmHref} periodLabel={periodLabel} staffIds={w.staff.join(",")} />
+        <BranchTasks data={tasks} ledger={ledger} rmHref={rmHref} periodLabel={periodLabel} staffIds={w.staff.join(",")} from={w.from} to={w.to} />
       </Cell>
       <Cell order="work" wide={false}>
-        <BranchQueries data={queries} ledger={ledger} rmHref={rmHref} periodLabel={periodLabel} canOpen={canQueries} showRm={showRm} />
+        <BranchQueries data={queries} ledger={ledger} rmHref={rmHref} periodLabel={periodLabel} canOpen={canQueries} showRm={showRm}
+          listHref={(extra) => bookHref(w.scope, "/dashboard/service-requests", extra)} />
       </Cell>
     </>
   );
@@ -603,10 +605,13 @@ async function ServiceBand({
   return (
     <>
       <Cell order="rest" wide={false} id="insurance">
-        <BranchInsurance data={ins} ledger={ledger} rmHref={rmHref} periodLabel={periodLabel} showRm={showRm} />
+        <BranchInsurance data={ins} ledger={ledger} rmHref={rmHref} periodLabel={periodLabel} showRm={showRm}
+          policies={(extra) => policiesHref(w.scope, extra)} today={w.today}
+          claimsHref={bookHref(w.scope, "/dashboard/insurance-claims", "status=open")} />
       </Cell>
       <Cell order="rest" wide={false}>
-        <BranchOps data={ops} ledger={ledger} rmHref={rmHref} showRm={showRm} opsHref={opsHref} period={{ from: w.from, to: w.to }} />
+        <BranchOps data={ops} ledger={ledger} rmHref={rmHref} showRm={showRm} opsHref={opsHref} period={{ from: w.from, to: w.to }}
+          listHref={(path, extra) => bookHref(w.scope, path, extra)} />
       </Cell>
     </>
   );

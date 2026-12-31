@@ -513,7 +513,7 @@ export const STARTER_SOPS: StarterSop[] = [
     appliesTo: [P("service_requests"), POS("service_desk"), SR("other"), SR("transaction_query"), SR("feedback")],
     extraRoles: ["service_team"],
     markdown: sopMd({
-      purpose: "Every client request is logged, owned, acknowledged and resolved within its SLA — whoever happens to receive it.",
+      purpose: "Every client request is logged, owned, acknowledged and resolved without delay — whoever happens to receive it.",
       when: "Any client request by phone, WhatsApp, email, the portal or in person.",
       who: "Service Desk owns it end to end; whoever receives the request logs it.",
       steps: [
@@ -524,9 +524,9 @@ export const STARTER_SOPS: StarterSop[] = [
         "Update the ticket at every step; set it to Waiting on client when you are waiting on them.",
         "Confirm the outcome to the client in writing, then resolve the ticket; ask for feedback.",
       ],
-      done: ["The ticket is resolved within its SLA, the client was told the outcome in writing, and the trail is on the ticket."],
+      done: ["The ticket is resolved, the client was told the outcome in writing, and the trail is on the ticket."],
       mistakes: [
-        "Handling a request on WhatsApp and never logging it — it then has no SLA and no owner.",
+        "Handling a request on WhatsApp and never logging it — it then has no ticket and no owner.",
         "Acting on an instruction from an unregistered number or email.",
         "Closing the ticket before the RTA has actually processed the change.",
       ],

@@ -11,6 +11,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { requireFamilyView } from "@/lib/families/access";
 import { loadFamilyDetail } from "@/lib/families/detail";
 
@@ -36,7 +37,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       dob: m.dob, kycStatus: m.kycStatus, status: m.status,
     });
 
-    return NextResponse.json({
+    return NextResponse.json(maskAmounts(session, {
       family: data.family,
       members: data.members.map(pick),
       rm: data.rm,
@@ -44,7 +45,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       familyGoals: data.goals,
       totals: data.totals,
       nextGen: data.nextGen.map(pick),
-    });
+    }));
   } catch (err: any) {
     return handleApiError(err);
   }

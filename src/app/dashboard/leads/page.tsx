@@ -288,10 +288,14 @@ export default async function LeadsPage({
       );
     }
     if (qf.followup_today) {
-      conds.push(sql`leads.next_follow_up_at::date = current_date`);
+      conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
     }
     if (qf.followup_overdue) {
-      conds.push(sql`leads.next_follow_up_at IS NOT NULL AND leads.next_follow_up_at < now()`);
+      conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date < (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    }
+    // followup_on=<day> — the dashboards' "tomorrow" switch.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sp.followup_on ?? "")) {
+      conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = ${sp.followup_on}::date`);
     }
     if (qf.new_week) {
       conds.push(sql`leads.created_at >= now() - interval '7 days'`);
@@ -574,17 +578,6 @@ export default async function LeadsPage({
                 <ChartBar className="size-3.5" /> Chart
               </Link>
             </div>
-            {view === "table" && (
-              <ColumnManager
-                compact
-                moduleKey="leads"
-                columns={columnDefs}
-                extraFields={data.extraOptions}
-                prefs={colPrefs}
-                pinFirst={LEADS_PIN_FIRST}
-                pinLast={LEADS_PIN_LAST}
-              />
-            )}
             <CustomViews
               compact
               viewsKey="views:leads"
@@ -706,7 +699,25 @@ export default async function LeadsPage({
         </div>
       ) : (
         <div>
-          <LeadsTable rows={tableRows} extraColumns={extraColumns} sort={sortKey} dir={dir} colOrder={colOrder} addedCols={addedCols} />
+          <LeadsTable
+            rows={tableRows}
+            extraColumns={extraColumns}
+            sort={sortKey}
+            dir={dir}
+            colOrder={colOrder}
+            addedCols={addedCols}
+            toolbar={
+              <ColumnManager
+                dialog
+                moduleKey="leads"
+                columns={columnDefs}
+                extraFields={data.extraOptions}
+                prefs={colPrefs}
+                pinFirst={LEADS_PIN_FIRST}
+                pinLast={LEADS_PIN_LAST}
+              />
+            }
+          />
           <Pager page={page} totalPages={Math.ceil(data.total / PAGE_SIZE)} total={data.total} pageSize={PAGE_SIZE} />
         </div>
       )}

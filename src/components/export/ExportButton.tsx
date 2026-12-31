@@ -2,6 +2,7 @@
 
 /**
  * The Export button on a module's list. Click → choose the fields → download.
+ * A PDF opens a print preview first, to print or download from.
  *
  * - Shown only to people allowed to export this module ("Export data", or
  *   "Bulk export clients" for clients) — asked once per session.
@@ -11,10 +12,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { notify } from "@/components/ui/Toast";
+import { PdfPrintPreview } from "./PdfPrintPreview";
 
 type Col = { key: string; label: string; group: string; default: boolean };
 
@@ -71,8 +73,10 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
   const [cols, setCols] = useState<Col[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [format, setFormat] = useState<"xlsx" | "csv">("xlsx");
+  const [format, setFormat] = useState<"xlsx" | "csv" | "pdf">("xlsx");
+  const [hasPdf, setHasPdf] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ blob: Blob; fileName: string; rows: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -86,6 +90,7 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
         if (!live) return;
         const list: Col[] = j.columns ?? [];
         setTitle(j.label ?? "");
+        setHasPdf(j.pdf === true);
         setCols(list);
         const saved = readSaved(module);
         const keys = new Set(list.map((c) => c.key));
@@ -132,6 +137,11 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
       }
       const blob = await res.blob();
       const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? `${module}.${format}`;
+      const n = Number(res.headers.get("x-export-rows") ?? "0");
+      if (format === "pdf") {
+        setPreview({ blob, fileName: name, rows: n });
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -140,7 +150,6 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
-      const n = Number(res.headers.get("x-export-rows") ?? "0");
       notify.success(`Exported ${n.toLocaleString("en-IN")} ${n === 1 ? "row" : "rows"}`);
       onClose();
     } catch (e: any) {
@@ -152,70 +161,82 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Export {title || "data"}</DialogTitle>
-          <DialogDescription>
-            Choose the fields to include. {filtered ? "The file has the filters applied on this page." : "The file has every record you can see in this list."}
-          </DialogDescription>
-        </DialogHeader>
+      {preview ? (
+        <PdfPrintPreview {...preview} onBack={() => setPreview(null)} />
+      ) : (
+        <DialogContent key="fields" className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Export {title || "data"}</DialogTitle>
+            <DialogDescription>
+              Choose the fields to include. {filtered ? "The file has the filters applied on this page." : "The file has every record you can see in this list."}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="mt-4 space-y-4">
-          {err && <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{err}</p>}
-          {cols === null && !err ? (
-            <div className="h-40 animate-pulse rounded-lg bg-secondary/60" aria-label="Loading fields" />
-          ) : cols && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="text-muted-foreground">{picked.size} of {cols.length} fields</span>
-                <span className="flex gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => setPicked(new Set(cols.map((c) => c.key)))}>Select all</Button>
-                  <Button variant="ghost" size="sm" onClick={() => setPicked(new Set())}>Clear</Button>
-                  <Button variant="ghost" size="sm" onClick={() => setPicked(new Set(cols.filter((c) => c.default).map((c) => c.key)))}>Default</Button>
-                </span>
-              </div>
-              <div className="max-h-[50vh] space-y-4 overflow-y-auto pr-1">
-                {groups.map(([g, list]) => {
-                  const all = list.every((c) => picked.has(c.key));
-                  return (
-                    <fieldset key={g} className="space-y-2">
-                      <legend className="flex w-full items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        {g}
-                        <button type="button" className="text-2xs font-medium normal-case tracking-normal text-foreground underline-offset-2 hover:underline" onClick={() => setGroup(list, !all)}>
-                          {all ? "none" : "all"}
-                        </button>
-                      </legend>
-                      <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                        {list.map((c) => (
-                          <label key={c.key} className="flex cursor-pointer items-center gap-2 text-sm">
-                            <input type="checkbox" checked={picked.has(c.key)} onChange={() => toggle(c.key)} />
-                            <span className="truncate">{c.label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted-foreground">Format</span>
-                <div className="dash-seg" role="group" aria-label="File format">
-                  <button type="button" aria-pressed={format === "xlsx"} onClick={() => setFormat("xlsx")}>Excel (.xlsx)</button>
-                  <button type="button" aria-pressed={format === "csv"} onClick={() => setFormat("csv")}>CSV</button>
+          <div className="mt-4 space-y-4">
+            {err && <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{err}</p>}
+            {cols === null && !err ? (
+              <div className="h-40 animate-pulse rounded-lg bg-secondary/60" aria-label="Loading fields" />
+            ) : cols && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="text-muted-foreground">{picked.size} of {cols.length} fields</span>
+                  <span className="flex gap-1">
+                    <Button variant="ghost" size="sm" onClick={() => setPicked(new Set(cols.map((c) => c.key)))}>Select all</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setPicked(new Set())}>Clear</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setPicked(new Set(cols.filter((c) => c.default).map((c) => c.key)))}>Default</Button>
+                  </span>
                 </div>
-              </div>
-            </>
-          )}
-        </div>
+                <div className="max-h-[50vh] space-y-4 overflow-y-auto pr-1">
+                  {groups.map(([g, list]) => {
+                    const all = list.every((c) => picked.has(c.key));
+                    return (
+                      <fieldset key={g} className="space-y-2">
+                        <legend className="flex w-full items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          {g}
+                          <button type="button" className="text-2xs font-medium normal-case tracking-normal text-foreground underline-offset-2 hover:underline" onClick={() => setGroup(list, !all)}>
+                            {all ? "none" : "all"}
+                          </button>
+                        </legend>
+                        <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {list.map((c) => (
+                            <label key={c.key} className="flex cursor-pointer items-center gap-2 text-sm">
+                              <input type="checkbox" checked={picked.has(c.key)} onChange={() => toggle(c.key)} />
+                              <span className="truncate">{c.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Format</span>
+                  <div className="dash-seg" role="group" aria-label="File format">
+                    <button type="button" aria-pressed={format === "xlsx"} onClick={() => setFormat("xlsx")}>Excel (.xlsx)</button>
+                    <button type="button" aria-pressed={format === "csv"} onClick={() => setFormat("csv")}>CSV</button>
+                    {hasPdf && <button type="button" aria-pressed={format === "pdf"} onClick={() => setFormat("pdf")}>Print PDF</button>}
+                  </div>
+                  {format === "pdf" && (
+                    <span className="w-full text-xs text-muted-foreground">
+                      A4 landscape report, shown as a print preview first. With many fields, each record prints as a block instead of a table row.
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={run} disabled={busy || !cols || !picked.size}
-            icon={busy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}>
-            {busy ? "Exporting…" : `Export ${picked.size} field${picked.size === 1 ? "" : "s"}`}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          <DialogFooter>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="primary" onClick={run} disabled={busy || !cols || !picked.size}
+              icon={busy ? <Loader2 className="size-4 animate-spin" /> : format === "pdf" ? <Printer className="size-4" /> : <Download className="size-4" />}>
+              {busy
+                ? format === "pdf" ? "Preparing…" : "Exporting…"
+                : format === "pdf" ? "Print preview" : `Export ${picked.size} field${picked.size === 1 ? "" : "s"}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
     </Dialog>
   );
 }

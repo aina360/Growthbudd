@@ -205,7 +205,7 @@ export function strip<T extends Record<string, any>>(it: T): T {
 }
 
 /** The line's own scheme is being left (or its SIP stopped): its past returns are not a recommendation. */
-const NOT_BOUGHT = new Set(["switch", "redeem", "redeem_repurchase", "sip_stop"]);
+const NOT_BOUGHT = new Set(["switch", "redeem", "redeem_repurchase", "sip_stop", "sip_change"]);
 /** The second scheme is where the money goes. */
 const BOUGHT_INTO = new Set(["stp", "switch", "redeem_repurchase"]);
 

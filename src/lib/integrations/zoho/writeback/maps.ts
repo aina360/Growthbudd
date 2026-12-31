@@ -26,6 +26,7 @@ import { classifyAssetClass } from "@/lib/business/asset-class";
 import { REQUEST_TYPE_BY_KEY, categoryOfType } from "@/lib/tasks/request-types";
 import type { ZohoRecord } from "./api";
 import { isBlank, longText, mmss, norm, pick, splitName, text, zDate, zDateTime, zNum } from "./values";
+import { COB_TYPE } from "@/lib/business/zoho-types";
 
 export type MapCtx = {
   /** Aina user → Zoho user id (by email, then name). */
@@ -419,6 +420,8 @@ const DEPT_TO_ZOHO: Record<string, string> = {
 const REQUEST_TO_ZOHO: Record<string, string> = {
   sip_registration: "SIP",
   sip_modification: "SIP",
+  // Zoho's list has no Daily SIP of its own.
+  fn_daily_sip: "SIP",
   sip_stop: "SIP Stop",
   switch: "Switch",
   stp: "STP",
@@ -594,6 +597,7 @@ export type EntryRow = {
   product_type: string;
   platform: string | null;
   cheque_no: string | null;
+  transaction_type?: string | null;
   business_date: string;
   rm_id: string | null;
   investor_id: string | null;
@@ -665,6 +669,7 @@ export function mftSubforms(lines: EntryLineRow[], ctx: MapCtx): MftSub {
       product === "sif" ? (redemption ? "SIF Redemption" : "SIF")
       : product === "pms" ? "PMS"
       : product === "aif" ? "AIF"
+      : label === COB_TYPE.label ? "Broker Code Change in Our Code"
       : pick(["Broker Code Change in Our Code", "Red. Done by Client", "Switch In Our Code", "Transfer Out from Our Code"], l.source_kind) ??
         (redemption ? "Redemption" : "Purchase");
     const liquidToEquity = l.from_asset_class === "liquid" && l.asset_class === "equity";
@@ -791,7 +796,8 @@ export function mapMft(entries: EntryRow[], lines: EntryLineRow[], ctx: MapCtx):
   return {
     data: compact({
       ...mftHead(main, ctx),
-      Transaction_Type: physical ? "Physical" : platform ? "Online" : undefined,
+      // What was picked on the entry; else what the platform and cheque say.
+      Transaction_Type: main.transaction_type === "physical" ? "Physical" : main.transaction_type === "online" ? "Online" : physical ? "Physical" : platform ? "Online" : undefined,
       Transact_Through: through,
       Remarks: longText(remarks),
       SIP_and_SIP_Stop_C: sub.sip,

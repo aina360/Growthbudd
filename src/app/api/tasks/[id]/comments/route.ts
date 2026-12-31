@@ -20,6 +20,7 @@ import { createNotification } from "@/lib/notifications/create";
 import { tasks, taskComments, users } from "@/db/schema";
 import { notifyWatchers } from "@/lib/tasks/watchers";
 import { taskInScope } from "@/lib/tasks/scope";
+import { onThreadByStep } from "@/lib/tasks/own-step-server";
 import { actAs } from "@/lib/tasks/history";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 
@@ -39,7 +40,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
       if (!task) return null;
-      if (!canViewAll && !ownsTaskThread(task, session.userId)) return null;
+      if (!canViewAll && !ownsTaskThread(task, session.userId) && !(await onThreadByStep(session, task.meta))) return null;
       if (!(await taskInScope(tx, session, id))) return null;
       return tx
         .select({ c: taskComments, authorName: users.name, authorAvatarUrl: users.avatarUrl })
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .where(and(eq(tasks.id, id), eq(tasks.tenantId, session.tenantId)))
         .limit(1);
       if (!task) return "not_found" as const;
-      if (!canViewAll && !ownsTaskThread(task, session.userId)) return "not_found" as const;
+      if (!canViewAll && !ownsTaskThread(task, session.userId) && !(await onThreadByStep(session, task.meta))) return "not_found" as const;
       if (!(await taskInScope(tx, session, id))) return "not_found" as const;
 
       // Keep only mention ids that are real users in this tenant.

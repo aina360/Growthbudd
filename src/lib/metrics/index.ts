@@ -18,7 +18,7 @@
  *   getClientHealth(id)     health.ts       live score, cache kept equal
  *   getOpenLeads            leads.ts        open now + follow-ups due
  *   getLeadStageCounts      leads.ts        board columns + conversion
- *   getOpenServiceRequests  service.ts      the SR page's tabs + past SLA
+ *   getOpenServiceRequests  service.ts      the SR page's tabs + overdue complaints
  *   getOverdueTasks         tasks.ts        per person (badge) or scope
  *   getRiskProfileCounts    risk.ts         the Risk Profiles page's tabs
  *   getStockHistory         practice.ts     AUM / SIP book month by month (recorded)
@@ -43,6 +43,7 @@
  */
 
 export * from "./scope";
+export * from "./list-scope";
 export * from "./clients";
 export * from "./sip";
 export * from "./business";

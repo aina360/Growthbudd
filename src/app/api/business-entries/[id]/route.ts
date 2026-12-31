@@ -7,10 +7,12 @@ import { handleApiError } from "@/lib/api/error-handler";
  *                                       — delete: remove it for good (cascades lines)
  */
 
+import { loadTenantLicense } from "@/lib/auth/license";
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
+import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 import { requireSession } from "@/lib/auth/session";
 import { can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { isClientVisible } from "@/lib/transactions/client-scope";
@@ -19,7 +21,10 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, businessEntryLines, eventsOutbox } from "@/db/schema";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { assertProductType } from "@/lib/business/dropdowns-server";
-import { LineInput } from "@/lib/business/entry-input";
+import { entryPanInput, LineInput } from "@/lib/business/entry-input";
+import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server";
+import { maskPan } from "@/lib/investors/pan-display";
+import { ENTRY_STATUS_FLAG, ENTRY_TRANSACTION_TYPES, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { entryEventSnapshot, onEntryCounted, replaceEntryLines } from "@/lib/business/create-entry";
 
@@ -37,7 +42,10 @@ const PatchInput = z.object({
   productType: z.string().trim().min(1).max(80).optional(),
   platform: z.string().max(80).nullish(),
   chequeNo: z.string().trim().max(40).nullish(),
+  clientBank: z.string().trim().max(PREFERRED_BANK_MAX).nullish(),
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  pan: entryPanInput,
+  transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.enum(BUSINESS_ENTRY_STATUSES).optional(),
   rmId: z.string().uuid().nullish(),
@@ -68,7 +76,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .from(businessEntryLines)
         .where(eq(businessEntryLines.entryId, id))
         .orderBy(asc(businessEntryLines.sortOrder));
-      return { entry, lines };
+      // A typed PAN is shown by the entry's page and the export, which check who may see it.
+      return { entry: { ...entry, pan: undefined }, lines };
     });
     if (!data) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(data);
@@ -87,6 +96,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const b = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
+    const panShown = b.pan !== undefined ? await entryPanShown(session) : false;
+    if (isExtraStatus(b.status) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_STATUS_FLAG] !== true) {
+      return NextResponse.json({ error: EXTRA_STATUS_REFUSAL }, { status: 400 });
+    }
 
     const outcome = await withTenant(session.tenantId, async (tx) => {
       const [before] = await tx
@@ -110,13 +123,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.productType !== undefined) set.productType = b.productType;
       if (b.platform !== undefined) set.platform = b.platform ?? null;
       if (b.chequeNo !== undefined) set.chequeNo = b.chequeNo || null;
+      if (b.clientBank !== undefined) set.clientBank = b.clientBank || null;
       if (b.chequeDate !== undefined) set.chequeDate = b.chequeDate || null;
+      if (b.transactionType !== undefined) set.transactionType = b.transactionType;
       if (b.businessDate !== undefined) set.businessDate = b.businessDate;
       if (b.status !== undefined) set.status = b.status;
       if (b.rmId !== undefined) set.rmId = b.rmId;
       if (b.amcName !== undefined) set.amcName = b.amcName;
       if (b.folioNo !== undefined) set.folioNo = b.folioNo;
       if (b.notes !== undefined) set.notes = b.notes;
+      // A typed PAN belongs to the client it was typed for: moving the entry drops it.
+      if (b.pan !== undefined && panShown) {
+        set.pan = await entryPanToStore(tx, session.tenantId, b.investorId !== undefined ? b.investorId : before.investorId, b.pan);
+      } else if (b.investorId !== undefined && (b.investorId ?? null) !== before.investorId) {
+        set.pan = null;
+      }
 
       // If a new line set is supplied, replace all lines + recompute totals.
       if (b.lines) Object.assign(set, await replaceEntryLines(tx, session.tenantId, id, b.lines));
@@ -155,7 +176,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         entityType: "business_entry",
         entityId: id,
         before: { status: before.status, total: before.totalAmount } as any,
-        after: { ...b, lines: b.lines?.length } as any,
+        after: { ...b, pan: b.pan ? maskPan(b.pan) : b.pan, lines: b.lines?.length } as any,
         ...meta,
       });
       return "ok" as const;

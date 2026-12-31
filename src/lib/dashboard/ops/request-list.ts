@@ -10,8 +10,8 @@
  * (queue.ts) and the period views those of `loadCommandStrip`, which read them
  * from here — one definition each.
  *
- * Everything finer (SLA breached, documentation, unassigned, a request type)
- * is a filter param the URL carries (`sla`, `kind`, `exec` …), read by
+ * Everything finer (overdue, documentation, unassigned, a request type)
+ * is a filter param the URL carries (`due`, `kind`, `exec` …), read by
  * `opsFilter` like any dashboard filter.
  */
 
@@ -25,8 +25,7 @@ export const openAtStartOf = (day: string): SQL => sql`(received_day < ${day}::d
        OR ${istDay(sql`COALESCE(completed_at, updated_at)`)} >= ${day}::date))`;
 
 const dueBy = (op: "=" | "<=", day: string): SQL =>
-  sql`(is_open AND ((due_at IS NOT NULL AND ${istDay(sql`due_at`)} ${sql.raw(op)} ${day}::date)
-       OR (sla_due_at IS NOT NULL AND ${istDay(sql`sla_due_at`)} ${sql.raw(op)} ${day}::date)))`;
+  sql`(is_open AND due_at IS NOT NULL AND ${istDay(sql`due_at`)} ${sql.raw(op)} ${day}::date)`;
 
 export const OPS_LIST_VIEWS = {
   open: { label: "Pending requests", cond: () => sql`is_open` },
@@ -42,6 +41,7 @@ export const OPS_LIST_VIEWS = {
     label: "High-value pending",
     cond: (_w: OpsWindow, highValue: number) => sql`(is_open AND value >= ${highValue})`,
   },
+  no_remarks: { label: "Pending requests without remarks", cond: () => sql`(is_open AND NOT has_remarks)` },
   received: {
     label: "Requests received",
     cond: (w: OpsWindow) => sql`received_day BETWEEN ${w.from}::date AND ${w.to}::date`,
@@ -67,9 +67,8 @@ export type OpsRequestRow = {
   leadId: string | null;
   assignee: string | null;
   priority: string | null;
-  slaState: string;
+  dueState: string;
   dueAt: string | null;
-  slaDueAt: string | null;
   value: number | null;
   receivedAt: string;
   completedAt: string | null;
@@ -91,7 +90,7 @@ export async function loadOpsRequestList(
     SELECT f.*, COUNT(*) OVER () AS total
       FROM f
      WHERE ${cond}
-     ORDER BY is_open DESC, COALESCE(sla_due_at, due_at) ASC NULLS LAST, created_at DESC
+     ORDER BY is_open DESC, due_at ASC NULLS LAST, created_at DESC
      LIMIT ${limit}
   `);
   const rows = (r.rows as Record<string, unknown>[]).map((x) => ({
@@ -104,9 +103,8 @@ export async function loadOpsRequestList(
     leadId: (x.lead_id as string | null) ?? null,
     assignee: (x.assignee as string | null) ?? null,
     priority: (x.priority as string | null) ?? null,
-    slaState: String(x.sla_state ?? "none"),
+    dueState: String(x.due_state ?? "none"),
     dueAt: iso(x.due_at),
-    slaDueAt: iso(x.sla_due_at),
     value: x.value == null ? null : Number(x.value),
     receivedAt: iso(x.created_at) ?? "",
     completedAt: iso(x.completed_at),

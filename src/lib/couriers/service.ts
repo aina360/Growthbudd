@@ -8,13 +8,16 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL
 import type { db } from "@/db/client";
 import { courierEntries, users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import type { SessionUser } from "@/lib/auth/session";
+import { visibleClientSql } from "@/lib/transactions/client-scope";
 import {
   COURIER_LABELS, COURIER_PAGE_SIZE, CourierBody, isCourierFiltered, isUuid,
   type CourierField, type CourierFilter, type CourierInput, type CourierPatch, type CourierType,
 } from "./entry";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Actor = { tenantId: string; userId: string };
+/** The signed-in person; roles and permissions decide which clients they may link. */
+type Actor = { tenantId: string; userId: string; roles?: string[]; permissions?: string[] | null; branchId?: string | null };
 
 export type CourierRow = Omit<CourierInput, "courierType"> & {
   id: string;
@@ -33,6 +36,8 @@ const fields = Object.fromEntries(
 const columns = {
   id: courierEntries.id,
   ...fields,
+  senderInvestorId: courierEntries.senderInvestorId,
+  recipientInvestorId: courierEntries.recipientInvestorId,
   createdByName: users.name,
   createdAt: courierEntries.createdAt,
 };
@@ -127,7 +132,19 @@ const audit = (tx: Tx, actor: Actor, action: string, id: string, c: Pick<Courier
     meta: { courierType: c.courierType, courierDate: c.courierDate, trackingNumber: c.trackingNumber },
   });
 
+/** A client being linked must be one of this firm's, not in the Trash, and one this person may see. */
+async function assertClient(tx: Tx, actor: Actor, id: string): Promise<void> {
+  const who = { ...actor, roles: actor.roles ?? [] } as SessionUser;
+  const found = await tx.execute(sql`
+    SELECT 1 FROM investors c_i
+     WHERE c_i.id = ${id}::uuid AND c_i.tenant_id = ${actor.tenantId}::uuid AND c_i.deleted_at IS NULL
+       AND ${await visibleClientSql(tx, who, "c_i")}
+     LIMIT 1`);
+  if (!found.rows.length) throw refuse("That client was not found. Choose the client again.");
+}
+
 export async function createCourier(tx: Tx, actor: Actor, input: CourierInput): Promise<CourierRow> {
+  for (const id of [input.senderInvestorId, input.recipientInvestorId]) if (id) await assertClient(tx, actor, id);
   const [created] = await tx
     .insert(courierEntries)
     .values({ ...input, tenantId: actor.tenantId, createdBy: actor.userId })
@@ -144,6 +161,11 @@ export async function updateCourier(tx: Tx, actor: Actor, id: string, patch: Cou
   const sent = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
   const next = CourierBody.safeParse({ ...current, ...sent });
   if (!next.success) throw refuse(next.error.issues[0]?.message ?? "Invalid courier");
+  // Only a newly picked client is checked: a link saved earlier stays, whoever edits.
+  for (const key of ["senderInvestorId", "recipientInvestorId"] as const) {
+    const id = next.data[key];
+    if (id && id !== current[key]) await assertClient(tx, actor, id);
+  }
 
   await tx
     .update(courierEntries)

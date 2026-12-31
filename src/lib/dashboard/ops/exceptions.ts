@@ -11,9 +11,10 @@
 
 import { sql } from "drizzle-orm";
 import {
-  assigneeFilter, clientScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
+  clientScope, srScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
   selfOnly, STATUS_LABEL, str, type OpsWindow, type Row, type Tx,
 } from "./window";
+import { srOverdueSql } from "@/lib/metrics/service";
 import { missingAdultTextSql, missingDobSql } from "@/lib/investors/type-rules";
 
 const SIP_OPEN = sql`('pending', 'client_contacted', 'bank_issue', 'mandate_issue')`;
@@ -30,25 +31,25 @@ export const feedTypeLabel = (t: string) => FEED_TYPE_LABEL[t] ?? SR_TYPE_LABEL(
 /* ───────────────────────────── §13 documentation ───────────────────────────── */
 
 export type DocRow = { id: string; client: string | null; investorId: string | null; document: string; requested: string; pendingFrom: string | null; ageDays: number; assignee: string | null; breached: boolean };
-export type DocDesk = { pending: number; receivedToday: number; beyondSla: number; rows: DocRow[]; more: number };
+export type DocDesk = { pending: number; receivedToday: number; overdue: number; rows: DocRow[]; more: number };
 
 export async function loadDocs(tx: Tx, w: OpsWindow, limit = 20): Promise<DocDesk> {
   const c = (await tx.execute(sql`
     WITH ops AS (${opsBase(w)}), f AS (SELECT * FROM ops WHERE ${opsFilter(w)} AND kind = 'documentation')
     SELECT COUNT(*) FILTER (WHERE is_open)::int AS pending,
            COUNT(*) FILTER (WHERE status = 'completed' AND completed_day = ${w.today}::date)::int AS rec_today,
-           COUNT(*) FILTER (WHERE is_open AND sla_state = 'breached')::int AS beyond
+           COUNT(*) FILTER (WHERE is_open AND due_state = 'overdue')::int AS beyond
       FROM f
   `)).rows[0] as Row | undefined;
   const rows = (await tx.execute(sql`
     WITH ops AS (${opsBase(w)})
-    SELECT id, client, investor_id, title, created_at, pending_with, age_days, assignee, (sla_state = 'breached') AS breached,
+    SELECT id, client, investor_id, title, created_at, pending_with, age_days, assignee, (due_state = 'overdue') AS breached,
            COUNT(*) OVER () AS total
       FROM ops WHERE ${opsFilter(w)} AND kind = 'documentation' AND is_open
-     ORDER BY (sla_state = 'breached') DESC, created_at ASC LIMIT ${limit}
+     ORDER BY (due_state = 'overdue') DESC, created_at ASC LIMIT ${limit}
   `)).rows as Row[];
   return {
-    pending: num(c?.pending), receivedToday: num(c?.rec_today), beyondSla: num(c?.beyond),
+    pending: num(c?.pending), receivedToday: num(c?.rec_today), overdue: num(c?.beyond),
     rows: rows.map((r) => ({
       id: String(r.id), client: str(r.client), investorId: str(r.investor_id), document: String(r.title ?? "Document"),
       requested: String(r.created_at), pendingFrom: r.pending_with ? PENDING_LABEL[String(r.pending_with)] ?? null : null,
@@ -73,7 +74,7 @@ export async function loadPendingWith(tx: Tx, w: OpsWindow): Promise<PendingRow[
     SELECT (sr.status = 'waiting_customer') AS client, COUNT(*)::int AS n,
            AVG(${w.today}::date - ${istDay(sql`sr.created_at`)}) AS age
       FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${clientScope(w)}
+     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${srScope(w)}
        ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
      GROUP BY 1
   `)).rows as Row[];
@@ -324,7 +325,7 @@ export async function loadHighValue(tx: Tx, w: OpsWindow, threshold: number): Pr
 
 /* ───────────────────────────── §23–24 service requests (client queries) ───────────────────────────── */
 
-export type QueryRow = { id: string; ticket: string | null; client: string | null; investorId: string | null; rm: string | null; type: string; created: string; assignee: string | null; ageDays: number; status: string; slaDue: string | null; breached: boolean; remarks: string | null };
+export type QueryRow = { id: string; ticket: string | null; client: string | null; investorId: string | null; rm: string | null; type: string; created: string; assignee: string | null; ageDays: number; status: string; resolveBy: string | null; breached: boolean; remarks: string | null };
 export type QueryDesk = {
   receivedToday: number; open: number; solvedToday: number; overdue: number; avgResolutionDays: number | null; oldestDays: number | null;
   rows: QueryRow[]; more: number;
@@ -333,17 +334,14 @@ export type QueryDesk = {
 
 export async function loadQueries(tx: Tx, w: OpsWindow, limit = 25): Promise<QueryDesk> {
   const self = selfOnly(w);
-  // The executive filter and RM "Me" reach this register too: it records who a request is assigned to.
-  const assignee = assigneeFilter(w.filter, sql`sr.assigned_to_user_id`);
-  const where = sql`sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)}
-                    ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
-                    ${assignee ? sql`AND ${assignee}` : sql``}`;
+  const where = sql`sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)}
+                    ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}`;
   const c = (await tx.execute(sql`
     SELECT
       COUNT(*) FILTER (WHERE ${istDay(sql`sr.created_at`)} = ${w.today}::date)::int AS rec_today,
       COUNT(*) FILTER (WHERE sr.status IN ${OPEN_SR})::int AS open_n,
       COUNT(*) FILTER (WHERE sr.resolved_at IS NOT NULL AND ${istDay(sql`sr.resolved_at`)} = ${w.today}::date)::int AS solved_today,
-      COUNT(*) FILTER (WHERE sr.status IN ${OPEN_SR} AND sr.sla_resolution_at < now())::int AS overdue,
+      COUNT(*) FILTER (WHERE ${srOverdueSql("sr")})::int AS overdue,
       AVG(EXTRACT(EPOCH FROM (sr.resolved_at - sr.created_at)) / 86400.0)
         FILTER (WHERE sr.resolved_at IS NOT NULL AND ${istDay(sql`sr.resolved_at`)} BETWEEN ${w.from}::date AND ${w.to}::date) AS avg_days,
       MAX(${w.today}::date - ${istDay(sql`sr.created_at`)}) FILTER (WHERE sr.status IN ${OPEN_SR})::int AS oldest
@@ -351,15 +349,16 @@ export async function loadQueries(tx: Tx, w: OpsWindow, limit = 25): Promise<Que
   `)).rows[0] as Row | undefined;
   const rows = (await tx.execute(sql`
     SELECT sr.id, sr.ticket_no, i.name AS client, sr.investor_id, rmu.name AS rm, sr.type, sr.created_at, au.name AS assignee,
-           (${w.today}::date - ${istDay(sql`sr.created_at`)})::int AS age, sr.status, sr.sla_resolution_at,
-           (sr.sla_resolution_at < now()) AS breached, NULLIF(btrim(COALESCE(sr.remarks, '')), '') AS remarks,
+           (${w.today}::date - ${istDay(sql`sr.created_at`)})::int AS age, sr.status,
+           CASE WHEN sr.type = 'complaint' THEN sr.sla_resolution_at END AS resolve_by,
+           (${srOverdueSql("sr")}) AS breached, NULLIF(btrim(COALESCE(sr.remarks, '')), '') AS remarks,
            COUNT(*) OVER () AS total
       FROM service_requests sr
       LEFT JOIN investors i ON i.id = sr.investor_id
       LEFT JOIN users rmu ON rmu.id = i.rm_id
       LEFT JOIN users au ON au.id = sr.assigned_to_user_id
      WHERE ${where} AND sr.status IN ${OPEN_SR}
-     ORDER BY (sr.sla_resolution_at < now()) DESC, sr.created_at ASC LIMIT ${limit}
+     ORDER BY (${srOverdueSql("sr")}) DESC NULLS LAST, sr.created_at ASC LIMIT ${limit}
   `)).rows as Row[];
   const age = (await tx.execute(sql`
     SELECT CASE WHEN a <= 0 THEN 'q0' WHEN a <= 2 THEN 'q1' WHEN a <= 5 THEN 'q3' WHEN a <= 7 THEN 'q6' WHEN a <= 15 THEN 'q8' ELSE 'q16' END AS b,
@@ -381,7 +380,7 @@ export async function loadQueries(tx: Tx, w: OpsWindow, limit = 25): Promise<Que
     rows: rows.map((r) => ({
       id: String(r.id), ticket: str(r.ticket_no), client: str(r.client), investorId: str(r.investor_id), rm: str(r.rm),
       type: SR_TYPE_LABEL(String(r.type ?? "other")), created: String(r.created_at), assignee: str(r.assignee),
-      ageDays: num(r.age), status: STATUS[String(r.status)] ?? String(r.status), slaDue: str(r.sla_resolution_at),
+      ageDays: num(r.age), status: STATUS[String(r.status)] ?? String(r.status), resolveBy: str(r.resolve_by),
       breached: r.breached === true, remarks: str(r.remarks),
     })),
     more: Math.max(0, (rows.length ? num(rows[0].total) : 0) - rows.length),
@@ -426,7 +425,7 @@ export async function loadOpsDataQuality(tx: Tx, w: OpsWindow): Promise<QualityC
          HAVING COUNT(*) > 1) d)::int AS dupes
   `)).rows[0] as Row | undefined;
   return [
-    { key: "no_remarks", label: "Remarks missing", count: num(r?.no_remarks), note: "Open requests with no remark and no comment.", href: "#queue" },
+    { key: "no_remarks", label: "Remarks missing", count: num(r?.no_remarks), note: "Open requests with no remark and no comment.", href: "#no-remarks" },
     { key: "no_reason", label: "Rejection reason missing", count: x ? num(x.no_reason) : null, note: "Feed rejections and SIP bounces with no reason recorded.", href: "#rejected" },
     { key: "unassigned", label: "Assigned to missing", count: num(r?.unassigned), note: "Open requests with nobody assigned.", href: "#unassigned" },
     { key: "no_date", label: "Transaction date missing", count: x ? num(x.no_date) : null, note: "Feed transactions with no order date." },
@@ -493,7 +492,7 @@ export async function loadUnassigned(tx: Tx, w: OpsWindow): Promise<Unassigned> 
   const x = self ? undefined : (await tx.execute(sql`
     SELECT
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND sr.assigned_to_user_id IS NULL AND ${clientScope(w)})::int AS q,
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND sr.assigned_to_user_id IS NULL AND ${srScope(w)})::int AS q,
       (SELECT COUNT(*) FROM sip_rejections s JOIN investors i ON i.id = s.investor_id
         WHERE s.tenant_id = ${w.tenantId}::uuid AND s.recovery_status IN ${SIP_OPEN} AND s.assigned_rm_id IS NULL AND ${clientScope(w)})::int AS sip
   `)).rows[0] as Row | undefined;
@@ -523,7 +522,7 @@ export async function loadNoUpdate(tx: Tx, w: OpsWindow, days: number): Promise<
     SELECT sr.id, COALESCE(sr.ticket_no, 'Service request') || ' — ' || replace(sr.type, '_', ' ') AS title, i.name AS client, au.name AS assignee,
            sr.status, sr.updated_at, (${w.today}::date - ${istDay(sql`sr.updated_at`)})::int AS d
       FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id LEFT JOIN users au ON au.id = sr.assigned_to_user_id
-     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${clientScope(w)}
+     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${srScope(w)}
        AND sr.updated_at < now() - (${days} || ' days')::interval
        ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
   `)).rows as Row[];
@@ -572,9 +571,6 @@ export async function loadRework(tx: Tx, w: OpsWindow): Promise<{ rework: Rework
       COUNT(*) FILTER (WHERE status = 'completed' AND requires_approval AND completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS appr_done,
       COUNT(*) FILTER (WHERE status = 'completed' AND requires_approval AND approval_note IS NULL
                          AND completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS first_time,
-      COUNT(*) FILTER (WHERE status = 'completed' AND sla_due_at IS NOT NULL AND completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS sla_base,
-      COUNT(*) FILTER (WHERE status = 'completed' AND sla_due_at IS NOT NULL AND completed_at <= sla_due_at
-                         AND completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS sla_in,
       COUNT(*) FILTER (WHERE is_open)::int AS open_n,
       COUNT(*) FILTER (WHERE is_open AND has_remarks)::int AS with_remarks
     FROM f
@@ -601,8 +597,6 @@ export async function loadRework(tx: Tx, w: OpsWindow): Promise<{ rework: Rework
     indicators: [
       { key: "first_time", label: "First-time processing", value: pct(r?.first_time, r?.appr_done), base: num(r?.appr_done),
         definition: "Requests completed through approval without once being returned for correction ÷ all completed through approval." },
-      { key: "sla", label: "SLA compliance", value: pct(r?.sla_in, r?.sla_base), base: num(r?.sla_base),
-        definition: "Completed on or before the SLA due time ÷ completed requests that had an SLA." },
       { key: "rework", label: "Rework", value: pct(r?.returned, r?.submitted), base: num(r?.submitted),
         definition: "Returned for correction ÷ submitted for approval, among requests received in the period." },
       { key: "remarks", label: "Records with remarks", value: pct(r?.with_remarks, r?.open_n), base: num(r?.open_n),

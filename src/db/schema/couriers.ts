@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { users } from "./users";
+import { investors } from "./investors";
 
 export const courierEntries = pgTable(
   "courier_entries",
@@ -33,6 +34,8 @@ export const courierEntries = pgTable(
     senderEmail: text("sender_email"),
     senderAddress: text("sender_address"),
     receivedDate: date("received_date"),
+    /** The sender when picked from Clients (migration 0424); NULL = typed by hand. */
+    senderInvestorId: uuid("sender_investor_id").references(() => investors.id, { onDelete: "set null" }),
     // Outward only.
     recipientName: text("recipient_name"),
     recipientCompany: text("recipient_company"),
@@ -43,6 +46,8 @@ export const courierEntries = pgTable(
     courierCharges: numeric("courier_charges", { precision: 12, scale: 2 }),
     paymentMode: text("payment_mode"),
     deliveredDate: date("delivered_date"),
+    /** The recipient when picked from Clients (migration 0424); NULL = typed by hand. */
+    recipientInvestorId: uuid("recipient_investor_id").references(() => investors.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => users.id),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,

@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * Body: { tenantId: string, weekStart?: ISOString }
  *
  * Returns a rolled-up snapshot of the firm's open task pipeline:
- *   - open_total / overdue_count / sla_at_risk / completed_last_week
+ *   - open_total / overdue_count / due_soon (next 24 hours) / completed_last_week
+ *     (sla_at_risk repeats due_soon: automations installed before 2026-12-29 read it)
  *   - by_department: { sales: 12, operations: 4, … }
  *   - by_rm: [{ rm_id, rm_name, open_count }]  (top 5)
  *   - wow_delta: % change vs previous week's open count
@@ -46,10 +47,9 @@ export async function POST(req: NextRequest) {
         )::int AS overdue_count,
         COUNT(*) FILTER (
           WHERE status IN ('open','in_progress')
-            AND sla_due_at IS NOT NULL
-            AND sla_due_at >= now()
-            AND sla_due_at < now() + interval '24 hours'
-        )::int AS sla_at_risk,
+            AND due_at >= ${TASK_TODAY_START}
+            AND due_at < now() + interval '24 hours'
+        )::int AS due_soon,
         COUNT(*) FILTER (
           WHERE status = 'completed'
             AND completed_at >= ${weekStart.toISOString()}::timestamptz - interval '7 days'
@@ -100,7 +100,8 @@ export async function POST(req: NextRequest) {
       week_end: weekEnd.toISOString().slice(0, 10),
       open_total: Number(c?.open_total ?? 0),
       overdue_count: Number(c?.overdue_count ?? 0),
-      sla_at_risk: Number(c?.sla_at_risk ?? 0),
+      due_soon: Number(c?.due_soon ?? 0),
+      sla_at_risk: Number(c?.due_soon ?? 0),
       completed_last_week: Number(c?.completed_last_week ?? 0),
       avg_age_days: Number(c?.avg_age_days ?? 0),
       by_department: Object.fromEntries(byDept.rows.map((r: any) => [r.department, Number(r.n)])),

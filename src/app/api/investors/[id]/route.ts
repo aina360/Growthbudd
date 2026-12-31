@@ -1,6 +1,6 @@
 import { clientCells } from "@/lib/sheet/cells";
 import { clashBody, findSheetClash, type SheetClash } from "@/lib/sheet/conflict-server";
-import { assertInvestorAccess, investorScopeCondition } from "@/lib/investors/access";
+import { assertInvestorAccess, investorScopeCondition, isInsuranceTeamClient, seesInsuranceClients } from "@/lib/investors/access";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
  * Single investor endpoints.
@@ -23,6 +23,7 @@ import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { cleanUccCodes } from "@/lib/investors/ucc";
 import { mergeAddress } from "@/lib/investors/form-changes";
@@ -254,7 +255,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         if (inv.branchId !== session.branchId) {
           throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
         }
-      } else if (!seesAll && seesAssigned && inv.rmId !== session.userId) {
+      } else if (!seesAll && seesAssigned && inv.rmId !== session.userId && !seesInsuranceClients(session)) {
         throw Object.assign(new Error("forbidden: client not assigned to you"), { status: 403 });
       }
 
@@ -312,7 +313,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     });
 
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(maskAmounts(session, result));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -372,7 +373,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           if (before.branchId !== session.branchId) {
             throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
           }
-        } else if (before.rmId !== session.userId) {
+        } else if (before.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, before.rmId))) {
           throw Object.assign(new Error("forbidden: client is not assigned to you"), { status: 403 });
         }
       }
@@ -738,7 +739,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result === "referrer_self") return NextResponse.json({ error: "A client cannot be their own referrer.", field: "referredByInvestorId" }, { status: 400 });
     if (result === "referrer_not_found") return NextResponse.json({ error: "That client was not found in your book.", field: "referredByInvestorId" }, { status: 400 });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json(result);
+    return NextResponse.json(maskAmounts(session, result));
   } catch (err: any) {
     // The unique index is the backstop when two saves race past the check above.
     const pg = `${err?.message ?? ""} ${err?.cause?.message ?? ""} ${err?.cause?.constraint ?? ""}`;

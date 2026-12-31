@@ -15,6 +15,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlarmClock, UserRound } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 
 const CHIP = "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors";
 const OFF = "border-border bg-card text-foreground/80 hover:bg-secondary";
@@ -81,20 +82,18 @@ export function LeadQuickFilters({
         ))}
       </select>
       {rms.length > 1 && (
-        <select
-          aria-label="RM"
+        <Select
+          ariaLabel="RM"
+          size="sm"
+          className="w-48"
           value={owner}
-          onChange={(e) => set({ owner: e.target.value || null })}
-          className={`${CHIP} ${owner ? ON : OFF} cursor-pointer pr-8`}
-        >
-          <option value="">RM: all</option>
-          {owner.includes(",") && <option value={owner}>RM: several</option>}
-          {rms.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => set({ owner: v || null })}
+          options={[
+            { value: "", label: "RM: all" },
+            ...(owner.includes(",") ? [{ value: owner, label: "RM: several" }] : []),
+            ...rms,
+          ]}
+        />
       )}
     </div>
   );

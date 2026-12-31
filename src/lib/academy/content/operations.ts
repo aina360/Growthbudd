@@ -1,12 +1,12 @@
 import type { Track } from "../types";
 
-/** Track — Operations / back office: the queue, SLAs, registrar data and the checks that keep every number true. */
+/** Track — Operations / back office: the queue, due dates, registrar data and the checks that keep every number true. */
 export const OPERATIONS: Track = {
   key: "operations",
   title: "Operations / Back office",
   audience: "Operations, back office and service",
   roles: ["back_office", "ops", "service_team"],
-  summary: "The queue, SLAs, registrar data and reconciliations that keep every number in the CRM true.",
+  summary: "The queue, due dates, registrar data and reconciliations that keep every number in the CRM true.",
   icon: "Cog",
   lessons: [
     {
@@ -16,53 +16,53 @@ export const OPERATIONS: Track = {
       video: { version: 1, seconds: 53 },
       hook: "Where Operations starts every morning.",
       what:
-        "The **Operations Dashboard** is the back office's control room: SLA breaches, work due today, high-value pending, SIP rejections and service requests on one screen, with tabs for **Queue**, **SLA & escalations**, **Team load**, **Rejections** and **Compliance**.",
+        "The **Operations Dashboard** is the back office's control room: overdue work, work due today, high-value pending, SIP rejections and service requests on one screen, with tabs for **Queue**, **Overdue & escalations**, **Team load**, **Rejections** and **Compliance**.",
       why: [
         "Every request the RMs raise lands here, so nothing waits unseen.",
-        "**SLA breached** and **Due today** tell you what to do first.",
+        "**Overdue** and **Due today** tell you what to do first.",
         "**Team load** shows who is overloaded before work starts slipping.",
       ],
       example: {
         title: "9:15 am stand-up",
         body: [
-          "Sneha opens the dashboard: 2 SLA breaches, 2 due today. She clears the overdue redemption first, then moves a switch to a colleague with a lighter load.",
+          "Sneha opens the dashboard: 2 overdue, 2 due today. She clears the overdue redemption first, then moves a switch to a colleague with a lighter load.",
         ],
       },
       scenarios: [
-        { situation: "SLA breached shows a number.", action: "Open it first, finish it or record why it is stuck." },
+        { situation: "Overdue shows a number.", action: "Open it first, finish it or record why it is stuck." },
         { situation: "One person has twice the pending work.", action: "Reassign from Team load before the day starts." },
       ],
       steps: [
         "Click the dashboard's name and choose **Operations Dashboard**.",
-        "Read **Morning stand-up**: SLA breached, due today, high-value, SIP rejections.",
-        "Use **SLA & escalations** and **Team load** to plan the day.",
+        "Read **Morning stand-up**: overdue, due today, high-value, SIP rejections.",
+        "Use **Overdue & escalations** and **Team load** to plan the day.",
       ],
-      tip: "Give the morning stand-up ten minutes every day: SLA breaches first, then today's due, then the rest.",
+      tip: "Give the morning stand-up ten minutes every day: overdue first, then today's due, then the rest.",
       mistakes: [
         { mistake: "Working the queue oldest-created first.", cost: "A request due today slips while an old low-priority one gets done." },
       ],
       openIn: { href: "/dashboard", label: "Open Dashboard" },
       terms: [
-        { term: "SLA", meaning: "Service-level agreement \u2014 the time within which a request must be done." },
+        { term: "Overdue", meaning: "Work not finished by its due date." },
         { term: "Escalation", meaning: "Moving late work up to a manager's attention." },
         { term: "Back office", meaning: "The team that processes transactions and service work." },
       ],
       quiz: [
-        { q: "What should you open first in the morning?", options: ["SLA breached work", "Completed tasks", "Reports", "Settings"], answer: 0, why: "Breached work is already late — it comes first." },
+        { q: "What should you open first in the morning?", options: ["Overdue work", "Completed tasks", "Reports", "Settings"], answer: 0, why: "Overdue work is already late — it comes first." },
         { q: "Which tab shows who has too much pending?", options: ["Team load", "Compliance", "Rejections", "Queue"], answer: 0, why: "Team load shows pending work per person." },
         { q: "Where do RM requests for Operations show up?", options: ["On the Operations Dashboard", "Only in email", "Nowhere", "In Settings"], answer: 0, why: "Every ops request is a task, and the dashboard reads them all." },
       ],
     },
     {
       slug: "tasks-sla",
-      title: "Tasks, SLAs and the escalation ladder",
+      title: "Tasks, due dates and the escalation ladder",
       minutes: 3,
       video: { version: 1, seconds: 58 },
       hook: "Every request is a task with a clock.",
       what:
-        "In the CRM every Operations request — a purchase, redemption, SIP, bank change — is a **task** with a due date and an **SLA due date**. **Work → Tasks** lists them; a task's page holds the client, status, comments and files.",
+        "In the CRM every Operations request — a purchase, redemption, SIP, bank change — is a **task** with a **due date**. **Work → Tasks** lists them; a task's page holds the client, status, comments and files.",
       why: [
-        "The SLA due date is the promise made to the client.",
+        "The due date is the promise made to the client.",
         "Status and comments let the RM see progress without calling you.",
         "Overdue work escalates to the manager, so stuck work is never hidden.",
       ],
@@ -78,7 +78,7 @@ export const OPERATIONS: Track = {
       ],
       steps: [
         "Open **Work → Tasks** and click **Overdue**.",
-        "Click a task to open it; check the **SLA Due Date**.",
+        "Click a task to open it; check the **Due Date**.",
         "Change the status (In progress → Completed) and click **Save Changes**; add a comment if stuck.",
       ],
       tip: "Update every task the same day. Overdue work escalates to the manager, so flag stuck work early, with the reason.",
@@ -88,11 +88,11 @@ export const OPERATIONS: Track = {
       openIn: { href: "/dashboard/tasks", label: "Open Tasks" },
       terms: [
         { term: "Task", meaning: "One piece of work with an owner, a due date and a status." },
-        { term: "SLA due date", meaning: "The deadline promised for a request." },
+        { term: "Due date", meaning: "The date by which a request must be done." },
         { term: "Escalation ladder", meaning: "The steps by which overdue work reaches the manager." },
       ],
       quiz: [
-        { q: "What does the SLA due date mean?", options: ["When the work must be done", "When the task was created", "The client's birthday", "Nothing"], answer: 0, why: "It is the deadline promised for the request." },
+        { q: "What does the due date mean?", options: ["When the work must be done", "When the task was created", "The client's birthday", "Nothing"], answer: 0, why: "It is the deadline promised for the request." },
         { q: "Work is stuck on the client's documents. What do you do?", options: ["Comment the reason the same day", "Leave it", "Delete the task", "Mark it completed"], answer: 0, why: "A visible reason lets the RM act." },
         { q: "What happens to overdue work?", options: ["It escalates to the manager", "It disappears", "It closes itself", "Nothing"], answer: 0, why: "The escalation ladder brings late work to the manager." },
       ],
@@ -104,7 +104,7 @@ export const OPERATIONS: Track = {
       video: { version: 1, seconds: 67 },
       hook: "From the client's request to a closed ticket.",
       what:
-        "**Work → Service Requests** holds every client request and complaint as a numbered ticket with status, priority, an owner and an SLA. A ticket's page records the first response, notes and the resolution.",
+        "**Work → Service Requests** holds every client request and complaint as a numbered ticket with status, priority and an owner. A ticket's page records the first response, notes and the resolution.",
       why: [
         "A ticket number gives the client and the firm one reference.",
         "The first-response and resolution times are what regulators ask about.",
@@ -117,7 +117,7 @@ export const OPERATIONS: Track = {
         ],
       },
       scenarios: [
-        { situation: "The client hasn't sent what you need.", action: "Set the status to Waiting on client, so the SLA view is honest." },
+        { situation: "The client hasn't sent what you need.", action: "Set the status to Waiting on client, so the list is honest." },
         { situation: "It is a complaint.", action: "Treat it as urgent: first response today, closed within 21 days." },
       ],
       steps: [
@@ -138,7 +138,7 @@ export const OPERATIONS: Track = {
       ],
       quiz: [
         { q: "When should the first response go out?", options: ["The same day", "After a week", "Only when resolved", "Never"], answer: 0, why: "A same-day reply is the standard." },
-        { q: "Within how many days must a complaint close?", options: ["21", "60", "90", "365"], answer: 0, why: "The CRM's complaint SLA is 21 days." },
+        { q: "Within how many days must a complaint close?", options: ["21", "60", "90", "365"], answer: 0, why: "SEBI gives 21 days, and the CRM shows the resolve-by date." },
         { q: "The client hasn't sent a document. Which status?", options: ["Waiting on client", "Closed", "Escalated", "Resolved"], answer: 0, why: "It shows the ticket is waiting on the client, not on you." },
       ],
     },
@@ -359,7 +359,7 @@ export const OPERATIONS: Track = {
       ],
       quiz: [
         { q: "What does holdings reconciliation compare?", options: ["CRM units with the registrar's", "Two RMs' targets", "Leads and clients", "Birthdays"], answer: 0, why: "It matches units folio by folio." },
-        { q: "What does brokerage reconciliation check?", options: ["Whether AMCs paid what they owe", "Client KYC", "Task SLAs", "Lead sources"], answer: 0, why: "It compares expected and received brokerage." },
+        { q: "What does brokerage reconciliation check?", options: ["Whether AMCs paid what they owe", "Client KYC", "Task due dates", "Lead sources"], answer: 0, why: "It compares expected and received brokerage." },
         { q: "How often should you reconcile?", options: ["Monthly, on a fixed day", "Never", "Once a decade", "Only at audit"], answer: 0, why: "A habit catches problems early." },
       ],
     },

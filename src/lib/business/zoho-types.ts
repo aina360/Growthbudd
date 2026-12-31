@@ -27,13 +27,24 @@ export const ZOHO_TYPES: ZohoType[] = [
   { label: "SIP Pause", txnType: "other" },
 ];
 
+/**
+ * Change of Broker: units the client already holds move to the firm's ARN.
+ * Offered to every firm on mutual fund lines, kept the same way as a Zoho type
+ * (a lumpsum with its own label), so it counts in business and targets like one
+ * (the firm's choice, 2026-12-28).
+ */
+export const COB_TYPE: ZohoType = { label: "COB", txnType: "lumpsum" };
+
+/** Labels of a broker change: the registrar records no purchase for one. */
+export const BROKER_CHANGE_LABELS: readonly string[] = [COB_TYPE.label, "Broker Code Change in Our Code"];
+
 /** Picklist value for a Zoho type: "zoho:<label>". */
 export const zohoValue = (label: string) => `zoho:${label}`;
 
 export function zohoTypeFromValue(v: string): ZohoType | null {
   if (!v.startsWith("zoho:")) return null;
   const label = v.slice(5);
-  return ZOHO_TYPES.find((t) => t.label === label) ?? null;
+  return [COB_TYPE, ...ZOHO_TYPES].find((t) => t.label === label) ?? null;
 }
 
 /** What a line's type reads as: its own label, else the standard one. */

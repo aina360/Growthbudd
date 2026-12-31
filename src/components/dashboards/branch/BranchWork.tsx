@@ -60,13 +60,15 @@ export function BranchActivity({
 /* ─────────────────────────── §18 tasks ─────────────────────────── */
 
 export function BranchTasks({
-  data, ledger, rmHref, periodLabel, staffIds,
+  data, ledger, rmHref, periodLabel, staffIds, from, to,
 }: {
   data: MyTasks;
   ledger: RmLedgerRow[];
   rmHref: (id: string) => string;
   periodLabel: string;
   staffIds: string;
+  from: string;
+  to: string;
 }) {
   const rows = peopleRows(ledger, (r) => (r.tasksAssigned ?? 0) > 0 || (r.tasksOpenNow ?? 0) > 0 || r.isRm);
   const oldest = [...data.overdue].sort((a, b) => b.daysOver - a.daysOver);
@@ -90,7 +92,7 @@ export function BranchTasks({
           empty="No tasks were raised for anyone in this view in the period."
           cols={[
             { key: "a", label: "Raised in period", get: (r) => r.tasksAssigned,
-              href: (r) => (r.kind === "person" ? `/dashboard/tasks?assignee=${r.id}` : null) },
+              href: (r) => (r.kind === "person" ? `/dashboard/tasks?assignee=${r.id}&state=all&created_from=${from}&created_to=${to}` : null) },
             { key: "d", label: "Completed", title: "Of the tasks raised in the period.", get: (r) => r.tasksDone },
             { key: "pct", label: "Completion", get: (r) => ratio(r.tasksDone, r.tasksAssigned), format: "percent",
               total: (rs) => ratio(sumOf((r) => r.tasksDone)(rs), sumOf((r) => r.tasksAssigned)(rs)) },
@@ -163,9 +165,11 @@ function Breakdown({ title, items }: { title: string; items: Array<{ label: stri
 }
 
 export function BranchQueries({
-  data, ledger, rmHref, periodLabel, canOpen, showRm,
+  data, ledger, rmHref, periodLabel, canOpen, showRm, listHref,
 }: {
   data: MyQueries;
+  /** The Service Requests list on this branch's clients (and the chosen RM's). */
+  listHref: (extra?: string) => string;
   ledger: RmLedgerRow[];
   rmHref: (id: string) => string;
   periodLabel: string;
@@ -173,23 +177,23 @@ export function BranchQueries({
   canOpen: boolean;
   showRm: boolean;
 }) {
-  // Past SLA AND with us. A query waiting on the client is not an escalation —
-  // the "Overdue" count above excludes it too, so the two agree.
-  const escalation = data.rows.filter((r) => r.breached && r.status !== "waiting_customer");
+  // Complaints past their resolve-by date AND with us. One waiting on the client
+  // is left out — the count above excludes it too, so the two agree.
+  const overdue = data.rows.filter((r) => r.breached && r.status !== "waiting_customer");
   const link = (id: string) => (canOpen ? `/dashboard/service-requests/${id}` : null);
   return (
     <Section
       title="Service request health"
       subtitle="What the branch's clients are waiting on, however it is being handled."
       icon={<Headset className="size-4" />}
-      action={canOpen ? <SectionLink href="/dashboard/service-requests?breached=1">Overdue service requests</SectionLink> : undefined}
+      action={canOpen ? <SectionLink href={listHref("breached=1")}>Overdue complaints</SectionLink> : undefined}
       note="Service requests follow the client — a ticket sitting with operations is still this branch's client waiting. Waiting-on-client is counted apart so an RM is not charged for a delay at the other end."
     >
       <StatGrid cols={6}>
         <Stat label="Received" value={data.received} hint={periodLabel} />
         <Stat label="Solved" value={data.solved} hint={periodLabel} tone={data.solved > 0 ? "good" : "neutral"} />
         <Stat label="Open" value={data.open} tone={data.open > 0 ? "warn" : "neutral"} hint={`${data.waitingClient} waiting on client`} />
-        <Stat label="Overdue" value={data.overdue} tone={data.overdue > 0 ? "bad" : "neutral"} hint="past SLA, with us" />
+        <Stat label="Complaints overdue" value={data.overdue} tone={data.overdue > 0 ? "bad" : "neutral"} hint="with us" />
         <Stat
           label="Avg resolution"
           display={data.avgResolutionDays == null
@@ -221,20 +225,20 @@ export function BranchQueries({
             cols={[
               { key: "o", label: "Open with us", get: (r) => r.queriesOpen, tone: (v) => (v ? "warn" : "neutral") },
               { key: "w", label: "Waiting on client", get: (r) => r.queriesWaiting },
-              { key: "s", label: "Past SLA", get: (r) => r.queriesOverdue, tone: (v) => (v ? "bad" : "neutral") },
+              { key: "s", label: "Complaints overdue", get: (r) => r.queriesOverdue, tone: (v) => (v ? "bad" : "neutral") },
             ]}
           />
         </div>
       )}
 
       <div className="mt-4">
-        <h3 className="mb-2 text-2xs font-semibold text-muted-foreground">Escalation — past SLA</h3>
-        {escalation.length === 0 && data.overdue > 0 ? (
-          <Unavailable>{data.overdue} service requests are past SLA; open the register to see them all.</Unavailable>
+        <h3 className="mb-2 text-2xs font-semibold text-muted-foreground">Complaints overdue</h3>
+        {overdue.length === 0 && data.overdue > 0 ? (
+          <Unavailable>{data.overdue} complaints are overdue; open the register to see them all.</Unavailable>
         ) : (
           <Table
-            rows={escalation.length}
-            empty="No service request is past its SLA."
+            rows={overdue.length}
+            empty="No complaint is past its resolve-by date."
             head={
               <>
                 <th scope="col">Client</th>
@@ -247,7 +251,7 @@ export function BranchQueries({
               </>
             }
           >
-            {escalation.map((r) => {
+            {overdue.map((r) => {
               const href = link(r.id);
               return (
                 <tr key={r.id}>

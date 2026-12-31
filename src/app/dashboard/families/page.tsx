@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { Plus, HeartHandshake } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { familyHealth, type MemberForHealth, type FamilyHealthBreakdown } from "@/lib/families/health";
 import { familyQuickFilterOptions } from "@/components/families/FamilyQuickFilters";
@@ -26,6 +27,14 @@ import { buildFamilyListFilter, FAMILY_CATEGORIES, parseFamilyListParams } from 
 import { FamiliesTable, type FamilyTableRow } from "@/components/families/FamiliesTable";
 import type { MassUpdateOptions } from "@/components/investors/MassUpdateDialog";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
+import { ColumnManager } from "@/components/common/ColumnManager";
+import { readColumnPrefs } from "@/lib/list-columns/server";
+import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
+import { FAMILY_COLUMNS } from "@/lib/list-columns/family-columns";
+import { familyExtraOptions, loadFamilyExtra } from "@/lib/list-columns/family-fields";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { FAMILY_DETAILS_FLAG } from "@/lib/families/member-details";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
@@ -39,11 +48,22 @@ export default async function FamiliesPage({
   // One rule for who sees which family (lib/families/access) — the same one
   // the family page, its API, search and the PDF use.
   requireFamilyView(session);
+  const amounts = seesAmounts(session);
   const canDelete =
     can(session.roles, "family.delete", session.permissions) || can(session.roles, "investor.edit.all", session.permissions);
   const canCreate = canEditFamilies(session);
   const hasClientView =
     can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "investor.view.assigned", session.permissions);
+  const license = await loadTenantLicense(session.tenantId, session.roles);
+  const colPrefs = await readColumnPrefs("families");
+  // The fields this person may add as columns (Manage columns).
+  const extraOptions = familyExtraOptions({
+    allowed: (f) => isFieldAllowed(license, "investor", f),
+    clientView: hasClientView,
+    residency: license.featureFlags?.[FAMILY_DETAILS_FLAG] === true,
+  });
+  const extraAllowed = new Set(extraOptions.map((o) => o.key));
+  const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
   const sp = await searchParams;
   const userId = session.userId;
   const parsed = parseFamilyListParams(sp);
@@ -51,7 +71,7 @@ export default async function FamiliesPage({
   const PAGE_SIZE = 50;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
-  const { rows, total, bandCounts, memberlessCount, quickFilterOptions, coverage, bulkOptions, advancedOptions } = await withTenant(session.tenantId, async (tx) => {
+  const { rows, total, bandCounts, memberlessCount, quickFilterOptions, coverage, bulkOptions, advancedOptions, extraValues } = await withTenant(session.tenantId, async (tx) => {
     const scope = await familyScopeSql(tx, session, "f");
     const quickFilterOptions = await familyQuickFilterOptions(tx, { userId, scope });
     const advancedOptions = await loadAdvancedFilterOptions(tx, "family", "f", sql`f.tenant_id = ${session.tenantId}::uuid AND ${scope}`, ["family_code"]);
@@ -199,7 +219,16 @@ export default async function FamiliesPage({
       };
     }
 
+    // Added columns: only the chosen fields, only for the rows on this page.
+    const extraValues = !extraKeys.length
+      ? {}
+      : await loadFamilyExtra(tx, pageIds, extraKeys, extraAllowed, {
+          head: hasClientView ? await investorScopeSql(tx, session, "h") : sql`FALSE`,
+          members: hasClientView ? await investorScopeSql(tx, session, "m") : sql`FALSE`,
+        });
+
     return {
+      extraValues,
       rows: scored,
       total: Number((c.rows[0] as any)?.c ?? 0),
       bandCounts: bandCounts.rows as Array<{ band: string; c: number }>,
@@ -244,19 +273,29 @@ export default async function FamiliesPage({
       id: String(f.id),
       name: ((f.family_name as string) || (f.head_name as string)) ?? "",
       sub: [f.family_code, f.family_category].filter(Boolean).join(" · ") || null,
-      bandLabel: wb !== "empty" ? WEALTH_BAND_META[wb].label : null,
+      bandLabel: amounts && wb !== "empty" ? WEALTH_BAND_META[wb].label : null,
       head: (f.head_member_name as string | null) ?? null,
       rm: (f.rm_name as string | null) ?? null,
       members: Number(f.member_count),
-      aum: Number(f.family_aum ?? 0),
-      sip: Number(f.family_sip ?? 0),
+      aum: amounts ? Number(f.family_aum ?? 0) : 0,
+      sip: amounts ? Number(f.family_sip ?? 0) : 0,
       nextReviewAt: next ? next.toISOString() : null,
       overdue: !!next && next < now,
       healthOk: f._health.band === "green",
       healthChip: healthBandClasses(f._health.band).chip,
       healthTip: reasons.length ? `Health ${f._health.score}/100. ${reasons.join(" · ")}` : `Health ${f._health.score}/100. Nothing to fix.`,
+      extra: extraValues[String(f.id)],
     };
   });
+  // The columns in this person's order; the name stays first, the row actions last.
+  const columns = FAMILY_COLUMNS.filter((c) => (c.key !== "actions" || canDelete) && (amounts || (c.key !== "aum" && c.key !== "sip")));
+  const colOrder = orderKeys(
+    [...columns.map((c) => c.key), ...extraKeys.map((k) => EXTRA_PREFIX + k)],
+    colPrefs.order,
+    ["name"],
+    ["actions"],
+  );
+  const addedCols = extraKeys.map((k) => ({ key: k, label: extraOptions.find((o) => o.key === k)?.label ?? k }));
   // The list's own filters (no page, no sort) — what "Select all N matching" asks the server for.
   const filterQuery = (() => {
     const params = new URLSearchParams();
@@ -287,7 +326,7 @@ export default async function FamiliesPage({
 
       {/* Wealth-band tiers, minus "Empty". */}
       <div className="space-y-1.5">
-        <StatusChips basePath="/dashboard/families" paramKey="band" current={band === "empty" ? "__none" : band} params={sp} chips={bandChips} />
+        {amounts && <StatusChips basePath="/dashboard/families" paramKey="band" current={band === "empty" ? "__none" : band} params={sp} chips={bandChips} />}
         {(emptyCount > 0 || memberlessCount > 0) && !(emptyAsked && !band) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             <p>
@@ -319,7 +358,14 @@ export default async function FamiliesPage({
         searchKey="q"
         searchPlaceholder="Search family name or code, member name, PAN or mobile…"
         totalCount={total}
-        rightSlot={<AdvancedFilterButton subject="family" fieldOptions={advancedOptions} />}
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <AdvancedFilterButton subject="family" fieldOptions={advancedOptions} />
+            <span className="hidden sm:contents">
+              <ColumnManager dialog moduleKey="families" columns={columns} extraFields={extraOptions} prefs={colPrefs} pinFirst={["name"]} pinLast={["actions"]} />
+            </span>
+          </div>
+        }
         filters={[
           { type: "flags", label: "Quick filters", options: quickFilterOptions },
           {
@@ -367,6 +413,8 @@ export default async function FamiliesPage({
             aumHref={hrefWith({ sort: null })}
             healthHref={hrefWith({ sort: "health" })}
             canDelete={canDelete}
+            colOrder={colOrder}
+            addedCols={addedCols}
             bulk={bulkOptions ? { options: bulkOptions, query: filterQuery, total } : undefined}
           />
         )}

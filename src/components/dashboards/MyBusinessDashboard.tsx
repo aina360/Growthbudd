@@ -63,14 +63,14 @@ import {
   type MyDay, type WorkItem,
 } from "@/lib/dashboard/my/desk";
 import { buildFyScorecard, loadWindowMetrics } from "@/lib/dashboard/branch/sections";
-import { runLimit } from "@/lib/dashboard/run-limit";
+import { onIndiaTime, runLimit } from "@/lib/dashboard/run-limit";
 import { cn } from "@/lib/utils";
 
 import {
   MyClientBook, MyDataQuality, MyInsurance, MyKpiStrip, MyMonthlySummary,
   MyQueryPanel, MyRiskDesk, MySipHealth, MyTrendChart, QuickActions,
 } from "./my";
-import { MY_VOICE } from "./my/voice";
+import { deskVoice } from "./my/voice";
 import {
   BranchFunnel, BranchProposals, BranchRedemptions, BranchReviews, BranchTargets, FyScorecard, HV_PRESETS,
   type Horizon,
@@ -80,6 +80,7 @@ import {
   NeedsMyAttention, OnboardingPipeline, UpcomingWeek,
 } from "./desk";
 import { ParamSelect } from "./branch/ParamSelect";
+import { bookHref, policiesHref, sipBookSql, staffParam } from "@/lib/dashboard/my/window";
 
 /* ─────────────────────────────── layout cells ─────────────────────────────── */
 
@@ -170,7 +171,7 @@ export async function MyBusinessDashboard({
   // Four transactions at a time for this render — see lib/dashboard/run-limit.ts.
   const limit = runLimit(4);
   const run: Run = (fn) =>
-    limit(() => withTenant(session.tenantId, fn, {
+    limit(() => withTenant(session.tenantId, onIndiaTime(fn), {
       userId: session.userId,
       branchId: session.branchId ?? undefined,
       roles: session.roles,
@@ -281,6 +282,7 @@ export async function MyBusinessDashboard({
                   allLabel="My desk"
                   options={team.map((m) => ({ value: m.id, label: m.name }))}
                   ariaLabel="Team member"
+                  clear={["fam", "city", "src"]}
                 />
               )}
               <DashboardHeaderBar period={period} currentLabel={periodLabel} variant="light" />
@@ -384,7 +386,7 @@ export async function MyBusinessDashboard({
 
         {/* Row 13 · §23 insurance + §26 risk; Row 14 · §27 data */}
         <Suspense fallback={<Loading order="rest" />}>
-          <RelationshipBand run={run} w={w} tenantId={session.tenantId} />
+          <RelationshipBand run={run} w={w} tenantId={session.tenantId} claims={can(session.roles, "insurance.claims.view", session.permissions)} />
         </Suspense>
 
         {/* §28 onboarding */}
@@ -506,7 +508,7 @@ async function MeetingsBand({
         <DeskMeetings desk={desk} prep={prep} periodLabel={periodLabel} staffIds={staffIds} target={target} today={w.today} />
       </Cell>
       <Cell order="reviews" wide={false} id="reviews">
-        <BranchReviews data={reviews} ledger={[]} voice={MY_VOICE} rmHref={() => "#"} />
+        <BranchReviews data={reviews} ledger={[]} voice={deskVoice(w)} rmHref={() => "#"} />
       </Cell>
     </>
   );
@@ -516,7 +518,7 @@ async function BookBand({ run, w }: { run: Run; w: MyWindow }) {
   const book = await run((tx) => loadClientBook(tx, w));
   return (
     <Cell order="rest" id="client-book">
-      <MyClientBook book={book} voice={MY_VOICE} />
+      <MyClientBook book={book} voice={deskVoice(w)} />
     </Cell>
   );
 }
@@ -530,14 +532,14 @@ async function LeadsBand({ run, w, t, periodLabel }: { run: Run; w: MyWindow; t:
   return (
     <>
       <Cell order="leads" wide={false} id="leads">
-        <BranchFunnel funnel={funnel} ledger={[]} voice={MY_VOICE} rmHref={() => "#"} />
+        <BranchFunnel funnel={funnel} ledger={[]} voice={deskVoice(w)} rmHref={() => "#"} />
       </Cell>
       <Cell order="leads" wide={false}>
-        <BranchProposals desk={proposals} ledger={[]} voice={MY_VOICE} rmHref={() => "#"} periodLabel={periodLabel}
-          ageingDays={t.proposalAgeingDays} />
+        <BranchProposals desk={proposals} ledger={[]} voice={deskVoice(w)} rmHref={() => "#"} periodLabel={periodLabel}
+          ageingDays={t.proposalAgeingDays} preparers={staffParam(w)} />
       </Cell>
       <Cell order="leads">
-        <LeadsNeedingAction data={actions} voice={MY_VOICE} />
+        <LeadsNeedingAction data={actions} voice={deskVoice(w)} />
       </Cell>
     </>
   );
@@ -547,7 +549,7 @@ async function SipBand({ run, w, periodLabel }: { run: Run; w: MyWindow; periodL
   const sip = await run((tx) => loadSipHealth(tx, w));
   return (
     <Cell order="sip" id="sip">
-      <MySipHealth data={sip} periodLabel={periodLabel} />
+      <MySipHealth data={sip} periodLabel={periodLabel} listHref={(path, extra) => bookHref(w.scope, path, extra)} />
     </Cell>
   );
 }
@@ -593,13 +595,13 @@ async function TasksBand({
         <DeskTasks data={tasks} periodLabel={periodLabel} allHref={myTasksHref(w)} canComplete={canComplete} />
       </Cell>
       <Cell order="tasks" wide={false}>
-        <MyQueryPanel data={queries} periodLabel={periodLabel} />
+        <MyQueryPanel data={queries} periodLabel={periodLabel} listHref={(extra) => bookHref(w.scope, "/dashboard/service-requests", extra)} />
       </Cell>
     </>
   );
 }
 
-async function RelationshipBand({ run, w, tenantId }: { run: Run; w: MyWindow; tenantId: string }) {
+async function RelationshipBand({ run, w, tenantId, claims }: { run: Run; w: MyWindow; tenantId: string; claims: boolean }) {
   // We Care (2026-12-04): Category / Profession / Company gaps count heads and individuals only — their flag.
   const headsOnly = await zohoImportEnabled(tenantId).catch(() => false);
   const [insurance, risk, quality] = await run(async (tx) => [
@@ -610,13 +612,14 @@ async function RelationshipBand({ run, w, tenantId }: { run: Run; w: MyWindow; t
   return (
     <>
       <Cell order="rest" wide={false} id="insurance">
-        <MyInsurance data={insurance} />
+        <MyInsurance data={insurance} claims={claims} policies={(extra) => policiesHref(w.scope, extra)}
+          claimsHref={bookHref(w.scope, "/dashboard/insurance-claims", "status=open")} today={w.today} monthLabel={monthLabels(w.to).monthLabel} />
       </Cell>
       <Cell order="rest" wide={false}>
-        <MyRiskDesk data={risk} voice={MY_VOICE} />
+        <MyRiskDesk data={risk} voice={deskVoice(w)} />
       </Cell>
       <Cell order="rest">
-        <MyDataQuality data={quality} voice={MY_VOICE} />
+        <MyDataQuality data={quality} voice={deskVoice(w)} />
       </Cell>
     </>
   );
@@ -647,7 +650,7 @@ async function FyBand({ run, w, t }: { run: Run; w: MyWindow; t: DashboardThresh
     await loadBookTargets(tx, w),
     // The same two sums the KPI strip shows, so the FY card cannot disagree with it.
     (await tx.execute(sql`
-      SELECT COALESCE(SUM(aum::numeric), 0) AS aum, COALESCE(SUM(active_sip_amount::numeric), 0) AS sip_book
+      SELECT COALESCE(SUM(aum::numeric), 0) AS aum, ${sipBookSql(w.scope)} AS sip_book
         FROM investors WHERE ${clientsWhere(w.scope)}
     `)).rows[0] as { aum?: unknown; sip_book?: unknown } | undefined,
   ] as const);

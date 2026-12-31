@@ -11,8 +11,8 @@ import { z } from "zod";
 import { cleanClaimDetails } from "@/lib/insurance/extra-fields";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap, can } from "@/lib/auth/rbac";
-import { claimClientScopeSql, insuranceClientScopeSql } from "@/lib/insurance/register-access";
+import { require as requireCap } from "@/lib/auth/rbac";
+import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -60,12 +60,10 @@ const ClaimBody = z.object({
 export async function GET() {
   try {
     const session = await requireSession();
-    requireCap(session.roles, "insurance.view", session.permissions);
+    requireCap(session.roles, "insurance.claims.view", session.permissions);
     // Claims carry proposer PII + settled amounts. Managers see all; everyone
     // else only claims for a client they manage OR that they own (rmId).
-    const seesAll =
-      can(session.roles, "investor.view.all", session.permissions) ||
-      can(session.roles, "compliance.view", session.permissions);
+    const seesAll = registerSeesAll(session);
     const scope = seesAll
       ? undefined
       : sql`(${insuranceClaims.rmId} = ${session.userId}::uuid OR ${insuranceClaims.investorId} IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`;
@@ -104,7 +102,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    requireCap(session.roles, "insurance.write", session.permissions);
+    requireCap(session.roles, "insurance.claims.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parse = ClaimBody.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });

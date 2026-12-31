@@ -139,8 +139,9 @@ export const leadsExport: ExportModule = {
     if (sp.unassigned === "1") conds.push(sql`leads.owner_id IS NULL`);
     if (sp.hot === "1") conds.push(sql`leads.score_band = 'hot'`);
     if (sp.stuck === "1") conds.push(sql`COALESCE(leads.stage_changed_at, leads.updated_at, leads.created_at) < now() - interval '14 days'`);
-    if (sp.followup_today === "1") conds.push(sql`leads.next_follow_up_at::date = current_date`);
-    if (sp.followup_overdue === "1") conds.push(sql`leads.next_follow_up_at IS NOT NULL AND leads.next_follow_up_at < now()`);
+    if (sp.followup_today === "1") conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (sp.followup_overdue === "1") conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date < (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (ISO_DATE.test(sp.followup_on ?? "")) conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = ${sp.followup_on}::date`);
     if (sp.new_week === "1") conds.push(sql`leads.created_at >= now() - interval '7 days'`);
 
     const from = ISO_DATE.test(sp.created_from ?? "") ? sp.created_from : "";
@@ -272,7 +273,7 @@ export const familiesExport: ExportModule = {
     { key: "name", label: "Family", group: "Family", sql: sql`COALESCE(NULLIF(f.family_name, ''), f.head_name)`, default: true },
     { key: "code", label: "Family code", group: "Family", sql: f("family_code") },
     { key: "category", label: "Family category", group: "Family", sql: f("family_category") },
-    { key: "wealth_band", label: "Wealth band", group: "Family", sql: labelCase(sql.raw(`(${bandCaseSql("fa.aum")})`), WEALTH_LABELS) },
+    { key: "wealth_band", label: "Wealth band", group: "Family", sql: labelCase(sql.raw(`(${bandCaseSql("fa.aum")})`), WEALTH_LABELS), cap: "investor.amounts.view" },
     { key: "head", label: "Head of family", group: "Family", sql: sql`fh.name`, default: true },
     { key: "rm", label: "Relationship manager", group: "Family", sql: userName(f("rm_id")), default: true },
     { key: "branch", label: "Branch", group: "Family", sql: sql`(SELECT b.name FROM branches b WHERE b.id = f.branch_id)` },
@@ -285,8 +286,8 @@ export const familiesExport: ExportModule = {
 
     { key: "members", label: "Members", group: "Portfolio", sql: sql`fa.member_count`, kind: "number", default: true },
     { key: "minors", label: "Minor members", group: "Portfolio", sql: sql`fa.minors`, kind: "number" },
-    { key: "aum", label: "Combined AUM", group: "Portfolio", sql: sql`fa.aum`, kind: "money", default: true },
-    { key: "sip", label: "SIP / month", group: "Portfolio", sql: sql`fa.sip`, kind: "money", default: true },
+    { key: "aum", label: "Combined AUM", group: "Portfolio", sql: sql`fa.aum`, kind: "money", default: true, cap: "investor.amounts.view" },
+    { key: "sip", label: "SIP / month", group: "Portfolio", sql: sql`fa.sip`, kind: "money", default: true, cap: "investor.amounts.view" },
     { key: "nominee_gap", label: "A member has no nominee", group: "Portfolio", sql: sql`COALESCE(fa.nominee_gap, false)`, kind: "bool" },
 
     { key: "next_review", label: "Next review", group: "Reviews & health", sql: dIst(f("next_review_at")), kind: "date", default: true },

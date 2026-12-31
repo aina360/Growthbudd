@@ -16,6 +16,7 @@ import { BULK_FIELDS, BULK_TEXT_MAX } from "@/lib/investors/bulk-fields";
 import { useClientCategoryOptions } from "@/lib/investors/use-client-categories";
 import { DateField } from "@/components/ui/DateField";
 import { formatDateLabel } from "@/lib/dates/typed-date";
+import { SelectField } from "@/components/ui/SelectField";
 
 export type MassUpdateOptions = {
   branches: Array<{ value: string; label: string }>;
@@ -169,20 +170,14 @@ export function MassUpdateDialog({
                 {def.kind === "tag" ? "Tag" : "New value"}
               </label>
               {def.kind === "enum" || def.kind === "branch" || def.kind === "rm" ? (
-                <select
+                <SelectField
                   id={inputId}
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   disabled={clear}
-                  className="input-base w-full"
-                >
-                  <option value="">Choose…</option>
-                  {choices.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+                  className="w-full"
+                  options={[{ value: "", label: "Choose…" }, ...choices]}
+                />
               ) : def.kind === "date" ? (
                 <DateField id={inputId} value={value} onChange={(e) => setValue(e.target.value)} disabled={clear} className="input-base w-full" />
               ) : (

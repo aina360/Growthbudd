@@ -39,6 +39,11 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import { collaboratorSql } from "@/lib/tasks/collaborators-sql";
+import { onboardedDateSql } from "@/lib/metrics/new-clients";
+import { sipMonthlySql } from "@/lib/metrics/sip";
+import { expandLeadSources } from "@/lib/leads/sources";
+import { STATUS_IN_FORCE, STATUS_ISSUED_EXCLUDED, branchSql, inList, ownerSql } from "@/lib/insurance/book";
+import { POLICY_FROM } from "@/lib/metrics/insurance";
 
 /**
  * Client filters — narrow the CLIENT spine, and with it every client fact on
@@ -54,7 +59,7 @@ export type ClientFilter = {
   /** Client category letters; "none" is the uncategorised bucket. */
   categories?: string[];
   type?: "head" | "member" | "individual";
-  /** "new" = added on or after `since` (the FY start); "existing" = before it. */
+  /** By onboarding date, like every new-client figure: "new" = onboarded on or after `since` (the FY start); "existing" = before it. */
   cohort?: { kind: "new" | "existing"; since: string };
   activity?: "active" | "inactive";
   /** Matched case-insensitively against the address city. */
@@ -158,6 +163,17 @@ function spine(scope: BookScope, alias?: string, records = false): SQL {
 /** The client filters as extra AND terms (empty when none is set). */
 function filterSql(f: ClientFilter | undefined, alias?: string): SQL {
   if (!f) return sql``;
+  const parts = clientFilterTerms(f, alias);
+  return parts.length ? sql` AND ${sql.join(parts, sql` AND `)}` : sql``;
+}
+
+/** The client filters as one condition on an investors alias — what a list page applies. */
+export function clientFilterWhere(f: ClientFilter, alias: string): SQL {
+  const parts = clientFilterTerms(f, alias);
+  return parts.length ? sql`(${sql.join(parts, sql` AND `)})` : sql`TRUE`;
+}
+
+function clientFilterTerms(f: ClientFilter, alias?: string): SQL[] {
   const parts: SQL[] = [];
   const id = col(alias, "id");
   const cats = (f.categories ?? []).map((c) => c.toUpperCase());
@@ -184,12 +200,14 @@ function filterSql(f: ClientFilter | undefined, alias?: string): SQL {
     parts.push(sql`${col(alias, "family_id")} IS NULL`);
   }
   if (f.cohort) {
+    // A client with no onboarding date was here before anyone recorded one.
+    const on = onboardedDateSql(alias ?? "");
     parts.push(f.cohort.kind === "new"
-      ? sql`${col(alias, "created_at")} >= ${f.cohort.since}::date`
-      : sql`${col(alias, "created_at")} < ${f.cohort.since}::date`);
+      ? sql`${on} >= ${f.cohort.since}::date`
+      : sql`(${on} IS NULL OR ${on} < ${f.cohort.since}::date)`);
   }
-  if (f.activity === "active") parts.push(sql`${col(alias, "status")} = 'active'`);
-  else if (f.activity === "inactive") parts.push(sql`${col(alias, "status")} <> 'active'`);
+  if (f.activity === "active") parts.push(sql`${col(alias, "status")} IN ('active', 'redemption_risk')`);
+  else if (f.activity === "inactive") parts.push(sql`${col(alias, "status")} NOT IN ('active', 'redemption_risk')`);
   if (f.city) {
     parts.push(sql`lower(btrim(COALESCE(${col(alias, "address")}->>'city', ''))) = lower(btrim(${f.city}))`);
   }
@@ -197,10 +215,54 @@ function filterSql(f: ClientFilter | undefined, alias?: string): SQL {
     parts.push(f.source === "__none__"
       ? sql`${id} NOT IN (SELECT converted_investor_id FROM leads WHERE converted_investor_id IS NOT NULL)`
       : sql`${id} IN (SELECT converted_investor_id FROM leads
-                       WHERE converted_investor_id IS NOT NULL AND source = ${f.source})`);
+                       WHERE converted_investor_id IS NOT NULL
+                         AND source IN (${sql.join(expandLeadSources([f.source]).map((x) => sql`${x}`), sql`, `)}))`);
   }
   if (f.familyId) parts.push(sql`${col(alias, "family_id")} = ${f.familyId}::uuid`);
-  return parts.length ? sql` AND ${sql.join(parts, sql` AND `)}` : sql``;
+  return parts;
+}
+
+/**
+ * The client filters as URL params (`cf_*`), so a list opened from a filtered
+ * desk shows the filtered rows. Written and read here only; the lists apply
+ * them through lib/metrics/list-scope.ts and the Clients list's own helper.
+ */
+export function clientFilterParams(f: ClientFilter | undefined): Record<string, string> {
+  if (!f) return {};
+  const out: Record<string, string> = {};
+  if (f.categories?.length) out.cf_cat = f.categories.join(",");
+  if (f.type) out.cf_type = f.type;
+  if (f.cohort) out.cf_onb = `${f.cohort.kind}:${f.cohort.since}`;
+  if (f.activity) out.cf_status = f.activity;
+  if (f.city) out.cf_city = f.city;
+  if (f.source) out.cf_src = f.source;
+  if (f.familyId) out.cf_fam = f.familyId;
+  return out;
+}
+
+export function clientFilterFromParams(sp: Record<string, string | undefined>): ClientFilter | undefined {
+  const s = (k: string) => (typeof sp[k] === "string" ? sp[k]!.trim() : "");
+  const f: ClientFilter = {};
+  const cats = s("cf_cat").split(",").filter((c) => ["A", "B", "C", "D", "none"].includes(c));
+  if (cats.length) f.categories = cats;
+  if (["head", "member", "individual"].includes(s("cf_type"))) f.type = s("cf_type") as ClientFilter["type"];
+  const onb = /^(new|existing):(\d{4}-\d{2}-\d{2})$/.exec(s("cf_onb"));
+  if (onb) f.cohort = { kind: onb[1] as "new" | "existing", since: onb[2] };
+  if (s("cf_status") === "active" || s("cf_status") === "inactive") f.activity = s("cf_status") as "active" | "inactive";
+  if (s("cf_city") && s("cf_city").length <= 80) f.city = s("cf_city");
+  if (s("cf_src") && s("cf_src").length <= 60) f.source = s("cf_src");
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s("cf_fam"))) f.familyId = s("cf_fam");
+  return Object.keys(f).length ? f : undefined;
+}
+
+/**
+ * The book's SIP book: the monthly equivalent of the active SIPs of its
+ * clients, from the SIP rows — the same figure as lib/metrics getSipBook, not
+ * the cached column on the client.
+ */
+export function sipBookSql(scope: BookScope): SQL {
+  return sql`(SELECT COALESCE(SUM(${sipMonthlySql("bs")}), 0) FROM sips bs
+     WHERE bs.status = 'active' AND bs.investor_id IN ${clientIds(scope)})`;
 }
 
 /** True when any client filter narrows the book. */
@@ -317,14 +379,34 @@ export function leadsMatch(w: MyWindow, alias?: string): SQL {
               OR (${col(alias, "branch_id")} IS NULL AND ${staffMatch("owner_id", w, alias)}))`;
 }
 
-/** Insurance premium BOOKED by the book — see the header for why this differs
- *  from "the book's clients' policies". */
+/**
+ * Insurance premium BOOKED by the book: issued policies whose business owner
+ * (the seller when they sell, else the client's RM) or whose client's branch
+ * is this book — the Owner and Insurance dashboards' own rule
+ * (lib/insurance/book.ts), so one policy never counts on one and not the other.
+ */
 export function premiumMatch(w: MyWindow, alias?: string): SQL {
   const s = w.scope;
-  if (s.kind === "rm") return sql`${col(alias, "sold_by_user_id")} = ${s.userId}::uuid`;
-  const oneRm = s.rmId ? sql` AND ${col(alias, "sold_by_user_id")} = ${s.rmId}::uuid` : sql``;
-  return sql`${col(alias, "branch_id")} = ${s.branchId}::uuid${oneRm}`;
+  const person = bookPerson(s);
+  const parts: SQL[] = [
+    // The firm, looked up once, so the tenant index is used.
+    s.kind === "rm"
+      ? sql`p.tenant_id = (SELECT tenant_id FROM users WHERE id = ${s.userId}::uuid)`
+      : sql`p.tenant_id = (SELECT tenant_id FROM branches WHERE id = ${s.branchId}::uuid)`,
+    sql`(i.id IS NULL OR i.deleted_at IS NULL)`,
+    sql`p.status NOT IN (${inList(STATUS_ISSUED_EXCLUDED)})`,
+  ];
+  if (person) parts.push(sql`${ownerSql("p", "i", "su")} = ${person}::uuid`);
+  if (s.kind === "branch") parts.push(sql`${branchSql("p", "i")} = ${s.branchId}::uuid`);
+  if (s.filter && hasClientFilter(s)) parts.push(sql`i.id IS NOT NULL AND ${clientFilterWhere(s.filter, "i")}`);
+  return sql`${col(alias, "id")} IN (SELECT p.id FROM ${POLICY_FROM} WHERE ${sql.join(parts, sql` AND `)})`;
 }
+
+/** The day a policy was booked, as every insurance figure dates it. */
+export const POLICY_BOOKED_ON = "COALESCE(risk_cover_start_date, policy_start_date)";
+/** In force: a claim moves a policy off 'active', not out of cover. */
+export const IN_FORCE = sql.raw(STATUS_IN_FORCE.map((s) => `'${s}'`).join(", "));
+export const IN_FORCE_PARAM = `status=${STATUS_IN_FORCE.join(",")}`;
 
 /** The single person a book belongs to, when it belongs to one. */
 export function bookPerson(scope: BookScope): string | null {
@@ -338,6 +420,10 @@ export function bookPerson(scope: BookScope): string | null {
  * clause with its predicate, e.g. `rm_snapshots WHERE rm_id = …`.
  */
 export function snapshotSource(scope: BookScope): SQL {
+  // The history is recorded for a whole book. A filtered one has none — nor
+  // does one RM's part of a branch, whose rows are the RM's whole book — so
+  // the comparison is "—" rather than a slice against the whole.
+  if (hasClientFilter(scope) || (scope.kind === "branch" && scope.rmId)) return sql`rm_snapshots WHERE FALSE`;
   const person = bookPerson(scope);
   if (person) return sql`rm_snapshots WHERE rm_id = ${person}::uuid`;
   return sql`branch_snapshots WHERE branch_id = ${(scope as { branchId: string }).branchId}::uuid`;
@@ -428,27 +514,54 @@ export function staffParam(w: MyWindow): string {
 
 /**
  * The query string that opens a CLIENT list on exactly this book, so a count
- * and the list behind it are taken over the same rows: `mine=1` for a person,
- * `branch=<id>` (plus `rm=<id>` when narrowed to one RM) for a branch. Both
- * are params the investors list reads (src/lib/investors/list-filters.ts).
+ * and the list behind it are taken over the same rows: `rm=<id>` for a person
+ * (never `mine=1` — a team lead opening a member's desk would get their own
+ * list), `branch=<id>` (plus `rm=<id>` when narrowed to one RM) for a branch,
+ * and the desk's client filters. The list pages read all of them.
  * A filter only ever NARROWS — the viewer's own access scope still applies on
  * top, so a link can never show more than the viewer may see.
  */
 export function clientListQs(scope: BookScope): string {
-  if (scope.kind === "rm") return "mine=1";
-  return scope.rmId ? `branch=${scope.branchId}&rm=${scope.rmId}` : `branch=${scope.branchId}`;
+  return bookQs(scope);
 }
 
-/** `/dashboard/investors?<this book>[&extra]`. */
+/** `path?<this book>[&extra]` for a list that takes rm / branch and the client filters. */
+export function bookHref(scope: BookScope, path: string, extra = ""): string {
+  return `${path}?${bookQs(scope)}${extra ? `&${extra}` : ""}`;
+}
+
+/** The insurance register on this book's CLIENTS (crm / cbranch: the client's RM and branch). */
+export function policiesHref(scope: BookScope, extra = ""): string {
+  return `/dashboard/insurance?${bookQs(scope, { rm: "crm", branch: "cbranch" })}${extra ? `&${extra}` : ""}`;
+}
+
+function bookQs(scope: BookScope, keys = { rm: "rm", branch: "branch" }): string {
+  const p = new URLSearchParams();
+  if (scope.kind === "branch") p.set(keys.branch, scope.branchId);
+  const person = scope.kind === "rm" ? scope.userId : scope.rmId;
+  if (person) p.set(keys.rm, person);
+  for (const [k, v] of Object.entries(clientFilterParams(scope.filter))) p.set(k, v);
+  return p.toString();
+}
+
+/** `/dashboard/investors?<this book>[&extra]` — live clients, as the counts are. */
 export function clientsHref(scope: BookScope, extra?: string): string {
-  return `/dashboard/investors?${clientListQs(scope)}${extra ? `&${extra}` : ""}`;
+  return bookHref(scope, "/dashboard/investors", `alive=1${extra ? `&${extra}` : ""}`);
+}
+
+/** Clients onboarded between two dates — every client record, as the New clients figure counts. */
+export function newClientsHref(scope: BookScope, from: string, to: string): string {
+  return bookHref(scope, "/dashboard/investors", `onboarded_from=${from}&onboarded_to=${to}`);
 }
 
 /** The LEADS list on this book — the leads page reads `mine`, `owner` and `branch`. */
 export function leadsHref(scope: BookScope, extra?: string): string {
-  const qs = scope.kind === "rm" ? "mine=1" : scope.rmId ? `owner=${scope.rmId}` : `branch=${scope.branchId}`;
+  const qs = scope.kind === "rm" ? `owner=${scope.userId}` : scope.rmId ? `owner=${scope.rmId}` : `branch=${scope.branchId}`;
   return `/dashboard/leads?${qs}${extra ? `&${extra}` : ""}`;
 }
+
+/** The Service Requests list's statuses that are waiting on us (lib/metrics SR_OPEN_ON_US). */
+export const SR_WITH_US = "status=open,in_progress,escalated";
 
 export type Delta = {
   abs: number;
@@ -519,7 +632,7 @@ export const MEETING_UPCOMING = ["scheduled", "confirmed"] as const;
  * FINANCIAL task types — the ones where money actually moves.
  *
  * The brief asks for tasks split financial / non-financial, which in an Indian
- * MFD office is a real operational distinction with its own SLAs: a financial
+ * MFD office is a real operational distinction with its own urgency: a financial
  * transaction hits the RTA and the client's money, a non-financial one (NFT)
  * changes a record — bank, nominee, address, KYC, contact details.
  *
@@ -528,7 +641,7 @@ export const MEETING_UPCOMING = ["scheduled", "confirmed"] as const;
  * `back_office`. `tasks.type` is the column that knows, so the split is a
  * list of types and everything not on it is non-financial. Listing the
  * financial side rather than the other way round is deliberate: a new type
- * nobody has classified should default to the side with the gentler SLA, not
+ * nobody has classified should default to the side with the gentler pace, not
  * be quietly promoted into the money queue.
  */
 export const FINANCIAL_TASK_TYPES = [
@@ -540,6 +653,9 @@ export const FINANCIAL_TASK_TYPES = [
   // SIP rejection follow-ups were already financial on the Operations
   // Dashboard (KIND sip_rejection); now they are here too.
   "financial", "additional_purchase", "sip_modification", "sip_rejection_followup", "pms", "aif",
+  // A firm's own financial requests (extraFinancialRequests).
+  "fn_equity_purchase", "fn_liquid_purchase", "fn_liquid_to_equity", "fn_sip_rejection_purchase", "fn_daily_sip",
+  "fn_sip_pause", "fn_equity_redemption", "fn_liquid_redemption", "fn_sif", "fn_sif_redemption",
   // A request table whose rows are different requests, one of them moving
   // money (lib/tasks/request-lines, flag taskRequestTable).
   "multi_financial",

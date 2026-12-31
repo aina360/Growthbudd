@@ -19,6 +19,7 @@
 import { sql } from "drizzle-orm";
 import { inList, STATUS_PENDING } from "@/lib/insurance/book";
 import { leadBase, leadWhere, num, numOrNull, polBase, polWhere, str, type InsWindow, type Row, type Tx } from "./window";
+import { todayFyStart } from "./window";
 
 export const LEAD_STAGES = [
   { key: "inquiry", label: "Inquiry" },
@@ -70,7 +71,7 @@ export async function loadPipeline(tx: Tx, w: InsWindow, limit = 25): Promise<Pi
     WITH ld AS (${leadBase(w)})
     SELECT COUNT(*)::int AS n FROM review_meetings m JOIN ld ON ld.id = m.lead_id
      WHERE m.tenant_id = ${w.tenantId}::uuid AND m.status = 'completed' AND ld.lead_type = 'corporate'
-       AND ${leadWhere(w, "ld")} AND (m.meeting_date AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${w.fyStart}::date AND ${w.today}::date
+       AND ${leadWhere(w, "ld")} AND (m.meeting_date AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${todayFyStart(w)}::date AND ${w.today}::date
   `)).rows[0] as Row | undefined;
 
   const mapped: PipeRow[] = rows.map((r) => {
@@ -121,7 +122,7 @@ export async function loadPipeline(tx: Tx, w: InsWindow, limit = 25): Promise<Pi
 
 export type PendingPolicy = {
   policyId: string; investorId: string; client: string; policyType: string; plan: string; premium: number; insurer: string | null;
-  status: string; ownerId: string | null; opsId: string | null; ageDays: number; highPremium: boolean; slaBreached: boolean;
+  status: string; ownerId: string | null; opsId: string | null; ageDays: number; highPremium: boolean; late: boolean;
 };
 export type Issuance = {
   proposed: { count: number; premium: number };
@@ -146,18 +147,18 @@ export async function loadIssuance(tx: Tx, w: InsWindow, limit = 25): Promise<Is
     plan: String(r.plan_name ?? ""), premium: num(r.premium), insurer: str(r.insurer), status: String(r.status),
     ownerId: str(r.owner_id), opsId: str(r.ops_id), ageDays: num(r.age),
     highPremium: num(r.premium) >= w.t.insHighPremium,
-    slaBreached: num(r.age) > w.t.insIssuanceSlaDays,
+    late: num(r.age) > w.t.insIssuanceSlaDays,
   }));
   const pair = (s: string) => {
     const xs = mapped.filter((x) => x.status === s);
     return { count: xs.length, premium: xs.reduce((a, x) => a + x.premium, 0) };
   };
-  // Oldest first, but an SLA breach or a high premium rises to the top.
+  // Oldest first, but a delayed policy or a high premium rises to the top.
   const sorted = [...mapped].sort((a, b) =>
-    Number(b.slaBreached) - Number(a.slaBreached) || Number(b.highPremium) - Number(a.highPremium) || b.ageDays - a.ageDays);
+    Number(b.late) - Number(a.late) || Number(b.highPremium) - Number(a.highPremium) || b.ageDays - a.ageDays);
   return {
     proposed: pair("proposed"), underwriting: pair("in_underwriting"),
-    breached: mapped.filter((x) => x.slaBreached).length,
+    breached: mapped.filter((x) => x.late).length,
     rows: sorted.slice(0, limit), more: Math.max(0, sorted.length - limit),
   };
 }
@@ -171,6 +172,8 @@ export async function loadInsuranceProposals(tx: Tx, w: InsWindow): Promise<Prop
   const scope = w.scope.kind === "firm" ? sql`TRUE`
     : w.scope.kind === "branch" ? sql`pr.branch_id = ${w.scope.branchId}::uuid`
     : sql`pr.prepared_by_user_id = ${w.scope.userId}::uuid`;
+  const f = w.filter;
+  const own = sql`${f.branchId ? sql` AND pr.branch_id = ${f.branchId}::uuid` : sql``}${f.ownerId ? sql` AND pr.prepared_by_user_id = ${f.ownerId}::uuid` : sql``}${f.execId ? sql` AND pr.prepared_by_user_id = ${f.execId}::uuid` : sql``}`;
   const r = (await tx.execute(sql`
     WITH pr AS (
       SELECT pr.*, COALESCE(pr.total_investment, 0)::numeric AS amt,
@@ -187,7 +190,7 @@ export async function loadInsuranceProposals(tx: Tx, w: InsWindow): Promise<Prop
            COUNT(*) FILTER (WHERE amt >= ${w.t.insHighPremium})::int AS large_n,
            COALESCE(SUM(amt) FILTER (WHERE amt >= ${w.t.insHighPremium}), 0) AS large_p,
            MAX(age) AS oldest
-      FROM pr WHERE ${scope}
+      FROM pr WHERE ${scope}${own}
   `)).rows[0] as Row | undefined;
   return {
     open: num(r?.n), premium: num(r?.p), aged: num(r?.aged_n), agedPremium: num(r?.aged_p),

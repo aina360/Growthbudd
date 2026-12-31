@@ -26,8 +26,11 @@ export type SessionUserInput = {
 };
 
 /** Best-effort human device label from a user-agent string. */
-function deviceNameFromUA(ua: string): string {
+export function deviceNameFromUA(ua: string): string {
   if (!ua) return "Unknown device";
+  // The mobile app's own HTTP clients, not a browser.
+  if (/^okhttp\//i.test(ua)) return "Android app";
+  if (/CFNetwork\//.test(ua) && !/Safari\//.test(ua)) return "iPhone app";
   const browser =
     /Edg\//.test(ua) ? "Edge" :
     /OPR\/|Opera/.test(ua) ? "Opera" :

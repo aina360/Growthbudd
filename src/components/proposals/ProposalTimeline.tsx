@@ -34,7 +34,7 @@ type Row = {
 
 type Step = { state: "done" | "now" | "todo" | "warn" | "bad"; title: string; detail?: string; when?: string };
 
-/** The stage the proposal sits at for an SLA of this many days. */
+/** Days a sent proposal waits before its follow-up is late. */
 const DECISION_SLA_DAYS = 3;
 
 export function proposalSteps(p: Row): Step[] {

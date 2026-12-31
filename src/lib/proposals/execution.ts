@@ -20,6 +20,9 @@
  *    SIP) is DONE when the money left the scheme, or the SIP stopped. It is
  *    never "invested": that money was already with the firm. A repurchase's
  *    purchase is `moved`, so it cannot settle a new SIP or lumpsum line twice.
+ *  - A changed SIP is done when the SIP carries the new amount (or day), or an
+ *    instalment of the new amount is debited. Only the EXTRA of a SIP that went
+ *    up is new money.
  *
  * Scheme names are compared by their significant words, tolerating the
  * registrar's spelling ("NIPPON INDIA SMALL CAP FUND-GROWTH PLAN") against the
@@ -31,7 +34,7 @@
 
 import { sql } from "drizzle-orm";
 import { normSchemeName } from "@/lib/finance/scheme-match";
-import { goesInto, isLeaving, isPortfolioChange, itemMonthly, itemOneTime, recommendationType } from "./items";
+import { goesInto, isLeaving, isPortfolioChange, itemMonthly, itemOneTime, itemSipRaised, recommendationType } from "./items";
 import { lineMemberIds } from "./members-core";
 import { PROPOSAL_PORTFOLIO_FLAG } from "./portfolio-flag";
 import { createNotification } from "@/lib/notifications/create";
@@ -63,7 +66,7 @@ export type ExecutionLine = { index: number; schemeName: string; proposed: numbe
 
 /** First-year proposed money for one accepted line. */
 function lineProposed(item: any): number {
-  return (itemOneTime(item) ?? 0) + (itemMonthly(item) ?? 0) * 12;
+  return (itemOneTime(item) ?? 0) + (itemMonthly(item) ?? itemSipRaised(item) ?? 0) * 12;
 }
 
 type Txn = {
@@ -72,9 +75,11 @@ type Txn = {
   investor_id?: string | null; outflow?: boolean; type?: string;
 };
 export type StoppedSip = { id: string; stopped_on: string | null };
+/** A SIP a "Change SIP" line names, as it runs today. */
+export type SipNow = { id: string; amount: string | number; day: string | null };
 
 /** Pure: assign each purchase to at most one accepted line. */
-export function matchLines(products: any[], acceptedItems: number[] | null, txns: Txn[], stopped: StoppedSip[] = []): ExecutionLine[] {
+export function matchLines(products: any[], acceptedItems: number[] | null, txns: Txn[], stopped: StoppedSip[] = [], sipsNow: SipNow[] = []): ExecutionLine[] {
   const accepted = acceptedItems ?? products.map((_, i) => i);
   const lines: ExecutionLine[] = [];
   const used = new Set<string>();
@@ -87,6 +92,23 @@ export function matchLines(products: any[], acceptedItems: number[] | null, txns
     if (it?.kind !== "mf" || !isPortfolioChange(rt)) continue;
     const line: ExecutionLine = { index: i, schemeName: String(it.schemeName ?? ""), proposed: 0, invested: 0, transactionIds: [], done: false };
     if (rt === "sip_stop") line.done = stopped.some((s) => s.id === it.sipId);
+    if (rt === "sip_change") {
+      const was = Number(it.sipAmount) || 0, now = Number(it.newSipAmount) || was;
+      const s = sipsNow.find((x) => x.id === it.sipId);
+      line.proposed = lineProposed(it);
+      line.done = !!s && Number(s.amount) === now && (!it.sipDay || Number(it.sipDay) === Number(it.sipDayNow) || Number(s.day) === Number(it.sipDay));
+      if (now !== was) {
+        for (const t of txns) {
+          if (t.outflow || t.type !== "sip" || used.has(t.id) || !theirs(it, t) || !schemeMatches(it.schemeName, t.scheme_name)) continue;
+          // The registrar's amount is short by the stamp duty.
+          if (Math.abs(Number(t.amount ?? 0) - now) > now * 0.001) continue;
+          used.add(t.id);
+          line.transactionIds.push(t.id);
+          if (now > was) line.invested += now - was;
+        }
+        if (line.transactionIds.length) line.done = true;
+      }
+    }
     if (isLeaving(rt)) {
       const out = txns.filter((t) => t.outflow && !used.has(t.id) && theirs(it, t) && schemeMatches(it.schemeName, t.scheme_name));
       // All units may leave as several rows; an amount as one.
@@ -178,7 +200,14 @@ export async function matchProposalExecutions(tx: Tx, tenantId: string): Promise
              AND status IN ('stopped', 'completed', 'expired')`)).rows as StoppedSip[])
       : [];
 
-    const lines = matchLines(named, p.accepted_items, txns, stopped);
+    const sipsNow = sipIds.length && products.some((it) => recommendationType(it) === "sip_change")
+      ? ((await tx.execute(sql`
+          SELECT id, amount, sip_date AS day FROM sips
+           WHERE tenant_id = ${tenantId}::uuid AND id IN (${sql.join(sipIds.map((id) => sql`${id}::uuid`), sql`, `)})
+             AND status IN ('active', 'pending', 'paused')`)).rows as SipNow[])
+      : [];
+
+    const lines = matchLines(named, p.accepted_items, txns, stopped, sipsNow);
     const invested = lines.reduce((s, l) => s + l.invested, 0);
     // A proposal that only changes the portfolio is executed once every change
     // is done (firms with the portfolio changes on); new money, once any lands.

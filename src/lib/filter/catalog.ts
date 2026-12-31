@@ -13,10 +13,12 @@
  * assistant pick it up automatically.
  */
 
+import { TASK_CATEGORIES, TASK_CATEGORY_NAME, taskCategorySql } from "@/lib/tasks/category-sql";
 import type { FilterOperator } from "./ast";
 import { CLIENT_TYPE_KEYS, clientTypeDef } from "@/lib/investors/client-types";
 import { COMMON_NUMBER_OPS, COMMON_STRING_OPS, COMMON_DATE_OPS, COMMON_ENUM_OPS } from "./field-ops";
 import { LIST_PAGE_CATALOGS } from "./catalogs";
+import { customFilterField } from "./custom-fields";
 
 export type FieldType =
   | "string"
@@ -36,6 +38,8 @@ export interface FieldDef {
   type: FieldType;
   /** Source SQL fragment — referenced unquoted in WHERE clauses. */
   sql: string;
+  /** The row's own jsonb array behind a joined-up `sql` (tags): "is" matches any one entry, whatever its capitals. */
+  listSql?: string;
   ops: FilterOperator[];
   enumValues?: string[];
   /** Whether this field can also be used in `update_field` actions. */
@@ -58,6 +62,10 @@ export interface FieldDef {
   desk?: true;
   /** A report grouped by this enum lists its rows in `enumValues` order, not A–Z (a sheet's fixed row order). */
   ordered?: true;
+  /** Offered only where the page's loaded pick-lists include it — a field behind a firm flag. */
+  firmOnly?: true;
+  /** No longer offered. A saved filter that already uses it still compiles. */
+  retired?: true;
 }
 
 export interface SubjectCatalog {
@@ -125,14 +133,15 @@ const familyRoleDef = (a: string): FieldDef => ({
   enumValues: ["head", "member", "individual"],
 });
 
-/** Tags as one readable text: "HNI, Diwali 2026". Matched by what it contains — a joined list is no pick-list.
- *  Never null, so "does not contain" finds the records with no tag at all too. */
+/** Tags: "is" picks whole tags from the firm's list (FilterBuilder loads it); "contains" reads them as one
+ *  text, "HNI, Diwali 2026", which is never null, so "does not contain" finds records with no tag too. */
 const tagsField = (a: string): FieldDef => ({
   key: "tags",
   label: "Tags",
   type: "string",
   sql: `(SELECT COALESCE(string_agg(tg.t, ', '), '') FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${a}.tags) = 'array' THEN ${a}.tags ELSE '[]'::jsonb END) AS tg(t))`,
-  ops: ["contains", "not_contains", "is_empty", "is_not_empty"],
+  listSql: `${a}.tags`,
+  ops: ["in", "not_in", "contains", "not_contains", "is_empty", "is_not_empty"],
 });
 
 export const investorCatalog: SubjectCatalog = {
@@ -445,6 +454,8 @@ export const taskCatalog: SubjectCatalog = {
   fields: [
     { key: "title", label: "Title", type: "string", sql: "tk.title", ops: COMMON_STRING_OPS },
     { key: "type", label: "Type", type: "string", sql: "tk.type", ops: COMMON_STRING_OPS },
+    // The New task form's Type of task (firm flag taskMis; Investment Options, 2026-12-26).
+    { key: "task_category", label: "Type of task", type: "enum", sql: taskCategorySql("tk.type"), ops: COMMON_ENUM_OPS, enumValues: TASK_CATEGORIES.map((c) => TASK_CATEGORY_NAME[c]), ordered: true, firmOnly: true },
     {
       key: "status",
       label: "Status",
@@ -465,7 +476,8 @@ export const taskCatalog: SubjectCatalog = {
     { key: "created_by_id", label: "Assigned By", type: "uuid", sql: "tk.created_by_id", ops: COMMON_ENUM_OPS, lookup: "user_id" },
     { key: "entry_at", label: "Entry date & time", type: "datetime", sql: "tk.entry_at", ops: COMMON_DATE_OPS },
     { key: "due_at", label: "Due date & time", type: "datetime", sql: "tk.due_at", ops: COMMON_DATE_OPS },
-    { key: "sla_due_at", label: "SLA due date & time", type: "datetime", sql: "tk.sla_due_at", ops: COMMON_DATE_OPS },
+    // Removed from tasks (2026-12-29). Kept so a saved filter that used it still opens; it reads the due date.
+    { key: "sla_due_at", label: "Due date & time", type: "datetime", sql: "tk.due_at", ops: COMMON_DATE_OPS, retired: true },
     {
       key: "days_overdue",
       label: "Days overdue",
@@ -830,8 +842,8 @@ export const newClientCatalog: SubjectCatalog = {
     { key: "source", label: "Source", type: "string", sql: "NULLIF(btrim(nci.custom_fields->>'cf_zoho_lead_source'), '')", ops: COMMON_STRING_OPS },
     { key: "referred_by", label: "Referred by (client)", type: "string", sql: "NULLIF(btrim(nci.referral_client_name), '')", ops: COMMON_STRING_OPS },
     { key: "from_whom", label: "From whom", type: "string", sql: "COALESCE(NULLIF(btrim(nci.referral_client_name), ''), NULLIF(btrim(nci.custom_fields->>'cf_zoho_lead_source'), ''))", ops: COMMON_STRING_OPS },
-    { key: "sip_first_month", label: "SIP (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(l.amount), 0) FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id WHERE e.investor_id = nci.id AND e.status <> 'cancelled' AND l.txn_type IN ('sip', 'sip_topup') AND to_char(e.business_date, 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
-    { key: "lumpsum_first_month", label: "Lumpsum (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(l.amount), 0) FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id WHERE e.investor_id = nci.id AND e.status <> 'cancelled' AND l.txn_type IN ('lumpsum', 'additional_purchase', 'switch', 'stp') AND to_char(e.business_date, 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
+    { key: "sip_first_month", label: "SIP (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(l.amount), 0) FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id WHERE e.investor_id = nci.id AND e.status NOT IN ('cancelled','rejected') AND l.txn_type IN ('sip', 'sip_topup') AND to_char(e.business_date, 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
+    { key: "lumpsum_first_month", label: "Lumpsum (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(l.amount), 0) FROM business_entry_lines l JOIN business_entries e ON e.id = l.entry_id WHERE e.investor_id = nci.id AND e.status NOT IN ('cancelled','rejected') AND l.txn_type IN ('lumpsum', 'additional_purchase', 'switch', 'stp') AND to_char(e.business_date, 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
     { key: "insurance_first_month", label: "Insurance premium (onboarding month)", type: "currency", sql: "(SELECT COALESCE(SUM(p.annual_premium), 0) FROM insurance_policies p WHERE p.investor_id = nci.id AND p.status NOT IN ('cancelled', 'proposed') AND to_char(COALESCE(p.risk_cover_start_date, p.policy_start_date), 'YYYY-MM') = to_char(nci.onboarded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))", ops: COMMON_NUMBER_OPS },
     { key: "client_status", label: "Client status", type: "string", sql: "(CASE WHEN nci.deleted_at IS NOT NULL OR nci.merged_into_id IS NOT NULL THEN 'removed' ELSE nci.status END)", ops: COMMON_STRING_OPS },
     { key: "branch_name", label: "Branch", type: "string", sql: "(SELECT b.name FROM branches b WHERE b.id = nci.branch_id)", ops: COMMON_STRING_OPS, branch: true },
@@ -965,7 +977,8 @@ export function getCatalog(subject: string): SubjectCatalog {
 
 export function getField(subject: string, key: string): FieldDef {
   const cat = getCatalog(subject);
-  const f = cat.fields.find((x) => x.key === key);
+  // Clients and leads also carry the firm's own fields (lib/filter/custom-fields).
+  const f = cat.fields.find((x) => x.key === key) ?? (subject === "investor" || subject === "lead" ? customFilterField(cat.alias, key) : null);
   if (!f) throw new Error(`Unknown field ${subject}.${key}`);
   return f;
 }

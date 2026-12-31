@@ -7,7 +7,7 @@
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { REQUEST_TYPE_BY_KEY } from "./request-types";
 import { lineColumns, lineProblem, type LineMode } from "./request-lines";
-import { asksInsuranceType, asksOldNewDetails, asksStartDate, redemptionRouteProblem, type TableLine } from "./request-table-rules";
+import { asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, redemptionRouteProblem, type PaymentMode, type TableLine } from "./request-table-rules";
 
 /** A row as edited (strings, so a half-typed number survives). */
 export type LineValues = {
@@ -30,11 +30,17 @@ export type LineValues = {
   startDate: string;
   /** The bank to use, as a label (flag preferredBankChoice). */
   preferredBank: string;
+  /** The platform it goes through, by name (flag taskPlatform). */
+  platform: string;
   frequency: string;
   mode: "" | LineMode;
+  /** How the client pays (rows that take money in). */
+  paymentMode: "" | PaymentMode;
   oldDetails: string;
   newDetails: string;
   note: string;
+  /** How the transaction went (Financial rows); "" = Pending. */
+  txnStatus: "" | "completed" | "rejected";
 };
 
 export type FamilyMember = { id: string; name: string; role: string; isSelf: boolean };
@@ -58,11 +64,14 @@ export const emptyLine = (investorId = "", requestKey = ""): LineValues => ({
   sipDay: "",
   startDate: "",
   preferredBank: "",
+  platform: "",
   frequency: "monthly",
   mode: "",
+  paymentMode: "",
   oldDetails: "",
   newDetails: "",
   note: "",
+  txnStatus: "",
 });
 
 /** Parse a typed rupee / unit figure ("5,00,000" → 500000); null when blank or bad. */
@@ -92,11 +101,14 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
     sipDay: s(l.sipDay),
     startDate: s(l.startDate),
     preferredBank: s(l.preferredBank),
+    platform: s(l.platform),
     frequency: s(l.frequency) || "monthly",
     mode: l.mode ?? "",
+    paymentMode: l.paymentMode ?? "",
     oldDetails: s(l.oldDetails),
     newDetails: s(l.newDetails),
     note: s(l.note),
+    txnStatus: l.txnStatus === "completed" || l.txnStatus === "rejected" ? l.txnStatus : "",
   };
 }
 
@@ -104,7 +116,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
 export function tableLinesOf(
   lines: LineValues[],
   who: { clientId: string; clientName: string; members: Array<Pick<FamilyMember, "id" | "name">> },
-  firm: { sipStartDate?: boolean; bankChoice?: boolean; redemptionRoute?: boolean } = {},
+  firm: { sipStartDate?: boolean; bankChoice?: boolean; redemptionRoute?: boolean; platform?: boolean } = {},
 ): { lines: TableLine[] } | { error: string } {
   if (!who.clientId) return { error: "Pick the client these requests are for." };
   const used = lines.filter((l) => l.requestKey || l.schemeName.trim() || l.amount.trim());
@@ -142,10 +154,13 @@ export function tableLinesOf(
       ...(cols.has("frequency") && l.frequency ? { frequency: l.frequency } : {}),
       ...(firm.sipStartDate && asksStartDate(l.requestKey) && l.startDate ? { startDate: l.startDate } : {}),
       ...(firm.bankChoice && requestAsksBank(l.requestKey) && l.preferredBank ? { preferredBank: l.preferredBank } : {}),
+      ...(firm.platform && asksPlatform(l.requestKey) && l.platform ? { platform: l.platform } : {}),
       ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
+      ...(asksPaymentMode(l.requestKey) && l.paymentMode ? { paymentMode: l.paymentMode } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
       ...(l.note.trim() ? { note: l.note.trim() } : {}),
+      ...(l.txnStatus && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial" ? { txnStatus: l.txnStatus } : {}),
     };
     const problem = lineProblem(line, i) ?? (firm.redemptionRoute ? redemptionRouteProblem(line, i) : null);
     if (problem) return { error: problem };

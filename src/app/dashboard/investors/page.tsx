@@ -12,6 +12,8 @@ import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { categoryOptions } from "@/lib/investors/client-categories";
 import { customFieldDefs, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { amountFields } from "@/lib/investors/amounts";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeCondition, investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { RecomputeTiersButton } from "@/components/investors/RecomputeTiersButton";
@@ -92,8 +94,7 @@ export default async function InvestorsPage({
   // so its Clients board shows only the steps after conversion.
   const wcfwBoard = license.featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const showPan = isFieldAllowed(license, "investor", "pan");
-  const showAum = isFieldAllowed(license, "investor", "aum");
-  const showSip = isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip");
+  const { showAum, showSip } = amountFields(license, session);
   const showKyc = isFieldAllowed(license, "investor", "kyc_status") || isFieldAllowed(license, "investor", "kyc");
   const showStatus = isFieldAllowed(license, "investor", "status");
   const showTier = isFieldAllowed(license, "investor", "service_tier") || isFieldAllowed(license, "investor", "tier");
@@ -165,7 +166,7 @@ export default async function InvestorsPage({
   // JS, so it can't be ordered in SQL — the page sorts the fetched rows
   // locally (worst health first, to triage at-risk clients on the visible page).
   // Default to newest-first so a just-created client appears in the first row.
-  const sortKey = ["name", "sip", "review", "health", "created", "aum"].includes(sp.sort ?? "")
+  const sortKey = ["name", "review", "health", "created", ...(seesAmounts(session) ? ["aum", "sip"] : [])].includes(sp.sort ?? "")
     ? (sp.sort as string)
     : "created";
 
@@ -397,7 +398,7 @@ export default async function InvestorsPage({
     // Every client field as a filter (lib/investors/field-filters.ts): the pick
     // lists list only what this viewer's own book holds, and each custom
     // client field gets its own filter.
-    const bookWhere = sql`investors.deleted_at IS NULL AND investors.merged_into_id IS NULL${scope ? sql` AND ${scope}` : sql``}`;
+    const bookWhere = sql`investors.tenant_id = ${session.tenantId}::uuid AND investors.deleted_at IS NULL AND investors.merged_into_id IS NULL${scope ? sql` AND ${scope}` : sql``}`;
     const fieldFilterOptions = await loadInvestorFilterOptions(tx, session.tenantId, bookWhere);
     const advancedOptions = await loadAdvancedFilterOptions(tx, "investor", "investors", bookWhere);
     const customDefs: InvestorCustomFieldDef[] = await tx
@@ -614,7 +615,7 @@ export default async function InvestorsPage({
             : []),
           ...(showAum ? [{ type: "amount_range" as const, key: "aum", label: "AUM", presets: AUM_PRESETS }] : []),
           dateRangeFilter("created", "Added"),
-          ...investorFieldFilterDefs(fieldFilterOptions, customDefs, (f) => isFieldAllowed(license, "investor", f)),
+          ...investorFieldFilterDefs(fieldFilterOptions, customDefs, (f) => (f === "active_sip_amount" ? showSip : isFieldAllowed(license, "investor", f))),
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
@@ -673,7 +674,7 @@ export default async function InvestorsPage({
                 have nothing to act on there. */}
             {view === "table" && <span className="hidden sm:contents"><TableDensitySwitch /></span>}
             {view === "table" && (
-              <span className="hidden sm:contents"><ColumnManager compact moduleKey="investors" columns={allowedColumns} extraFields={extraOptions} prefs={colPrefs} pinFirst={["name"]} pinLast={["actions"]} /></span>
+              <span className="hidden sm:contents"><ColumnManager dialog moduleKey="investors" columns={allowedColumns} extraFields={extraOptions} prefs={colPrefs} pinFirst={["name"]} pinLast={["actions"]} /></span>
             )}
             <CustomViews
               compact

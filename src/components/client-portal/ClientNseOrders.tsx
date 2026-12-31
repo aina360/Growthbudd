@@ -5,12 +5,14 @@
  * NSE's page, and place one — invest once, start a SIP, withdraw. NSE's page
  * asks for the one-time password; nothing is invested on this page alone.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { formatDate } from "@/lib/format";
-import { post, rupees } from "@/components/nse/nse-ui";
+import { Landmark, Repeat, Search, Smartphone, type LucideIcon } from "lucide-react";
+import { JourneyBar, KindIcon, MoneyInput, SchemeName, amounts, post, rupees } from "@/components/nse/nse-ui";
+import { orderJourney } from "@/lib/nse/journey";
 import { sipRuleErrors, type SipRule } from "@/lib/nse/sip-rules";
 import {
   CLIENT_NSE_KIND_LABEL,
@@ -30,18 +32,36 @@ function goToNse(link: string) {
 }
 
 function PayChoice({ mandates, amount, value, onChange }: { mandates: ClientMandate[]; amount: number; value: { mode: PayMode; vpa: string; mandateId: string }; onChange: (v: { mode: PayMode; vpa: string; mandateId: string }) => void }) {
+  const name = useId();
   const covering = mandates.filter((m) => m.amount >= amount);
+  const modes: Array<[PayMode, string, string, LucideIcon]> = [
+    ["NETBANKING", "Net banking", "On NSE's page", Landmark],
+    ["UPI", "UPI", "In your UPI app", Smartphone],
+    ...(covering.length ? [["MANDATE", "Bank mandate", "Debited for you", Repeat] as [PayMode, string, string, LucideIcon]] : []),
+  ];
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Pay by">
-        {(id) => (
-          <select id={id} className="input-base w-full" value={value.mode} onChange={(e) => onChange({ ...value, mode: e.target.value as PayMode })}>
-            <option value="NETBANKING">Net banking</option>
-            <option value="UPI">UPI</option>
-            {covering.length > 0 && <option value="MANDATE">Bank mandate</option>}
-          </select>
-        )}
-      </Field>
+      <fieldset className="sm:col-span-2">
+        <legend className="mb-1.5 text-sm font-medium">Pay by</legend>
+        <div className={`grid gap-2 ${modes.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+          {modes.map(([v, label, help, Icon]) => (
+            <label key={v} className="nse-choice">
+              <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{label}</span>
+                <span className="text-xs text-muted-foreground">{help}</span>
+              </span>
+              <input
+                type="radio"
+                name={name}
+                className="mt-0.5"
+                checked={value.mode === v}
+                onChange={() => onChange({ ...value, mode: v, mandateId: v === "MANDATE" && !covering.some((m) => m.mandateId === value.mandateId) ? covering[0].mandateId : value.mandateId })}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
       {value.mode === "UPI" && (
         <Field label="Your UPI ID" required hint="A request goes to your UPI app">
           {(id, d) => <input id={id} aria-describedby={d} className="input-base w-full" placeholder="name@bank" value={value.vpa} onChange={(e) => onChange({ ...value, vpa: e.target.value.trim() })} />}
@@ -141,7 +161,9 @@ function SchemeSearch({ purpose, value, onPick }: { purpose: "purchase" | "sip";
     return (
       <div className="flex items-start justify-between gap-2 rounded-md bg-secondary/70 px-3 py-2 text-sm">
         <div>
-          <div className="font-medium">{value.schemeName}</div>
+          <div className="font-medium">
+            <SchemeName name={value.schemeName} />
+          </div>
           {value.category && <div className="text-xs text-muted-foreground">{value.category}</div>}
         </div>
         <Button size="sm" variant="ghost" onClick={() => onPick(null)}>
@@ -151,14 +173,19 @@ function SchemeSearch({ purpose, value, onPick }: { purpose: "purchase" | "sip";
     );
   return (
     <div className="space-y-1">
-      <input className="input-base w-full" placeholder="Type the fund's name" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search funds" />
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <input type="search" className="input-base w-full pl-9" placeholder="Type the fund's name" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" aria-label="Search funds" />
+      </div>
       {loading && <p className="text-xs text-muted-foreground">Searching…</p>}
       {list.length > 0 && (
         <ul className="max-h-64 divide-y overflow-y-auto rounded-md border text-sm">
           {list.map((s) => (
             <li key={s.schemeCode}>
               <button type="button" className="w-full px-3 py-2 text-left hover:bg-secondary" onClick={() => onPick(s)}>
-                <div>{s.schemeName}</div>
+                <div>
+                  <SchemeName name={s.schemeName} />
+                </div>
                 <div className="text-xs text-muted-foreground">{[s.category, s.minPurchase ? `from ${rupees(s.minPurchase)}` : null].filter(Boolean).join(" · ")}</div>
               </button>
             </li>
@@ -201,6 +228,7 @@ export function ClientOrderForm({
   const withdrawable = holdings.filter((h) => h.nseSchemeCode);
   const [holdingKey, setHoldingKey] = useState(withdrawable[0]?.key ?? "");
   const [allUnits, setAllUnits] = useState(false);
+  const holdingName = useId();
   const [step, setStep] = useState<"details" | "review" | "done">("details");
   const [declared, setDeclared] = useState(false);
   const [riskAck, setRiskAck] = useState(false);
@@ -291,23 +319,31 @@ export function ClientOrderForm({
       kind === "redemption"
         ? [
             ["Withdraw from", `${holding?.schemeName} · folio ${holding?.folioNo}`],
-            ["Amount", allUnits ? `All units${holding?.value ? ` (about ${rupees(holding.value)})` : ""}` : rupees(amt)],
+            ...(allUnits && holding?.value ? [["Worth about", rupees(holding.value)] as [string, string]] : []),
             ["Paid into", "Your bank account registered with NSE"],
           ]
         : kind === "xsip"
           ? [
               ["Fund", scheme!.schemeName],
-              ["Every month", rupees(amt)],
               ["From", `${formatDate(startDate)} for ${years} years`],
               ["Debited by", mandates.find((m) => m.mandateId === mandateId)?.bank ?? mandateId],
             ]
           : [
               ["Fund", scheme!.schemeName],
-              ["Amount", rupees(amt)],
               ["Pay by", pay.mode === "NETBANKING" ? "Net banking" : pay.mode === "UPI" ? `UPI (${pay.vpa})` : "Bank mandate"],
             ];
     return (
       <div className="space-y-4 text-sm">
+        <div className="nse-total">
+          <div className="flex items-center gap-3">
+            <KindIcon kind={kind} />
+            <div>
+              <div className="font-medium">{CLIENT_NSE_KIND_LABEL[kind]}</div>
+              <div className="text-xs text-muted-foreground">{kind === "xsip" ? "Every month" : "One time"}</div>
+            </div>
+          </div>
+          <div className="nse-total-value">{kind === "redemption" && allUnits ? "All units" : rupees(amt)}</div>
+        </div>
         <dl className="divide-y rounded-md bg-secondary/60 px-3">
           {lines.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3 py-2">
@@ -316,6 +352,9 @@ export function ClientOrderForm({
             </div>
           ))}
         </dl>
+        <div className="nse-list">
+          <JourneyBar steps={orderJourney({ kind, status: "submitting", exchangeRef: null }).steps} />
+        </div>
         {warning && (
           <label className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/5 p-3">
             <input type="checkbox" className="mt-0.5" checked={riskAck} onChange={(e) => setRiskAck(e.target.checked)} />
@@ -343,21 +382,21 @@ export function ClientOrderForm({
   }
 
   return (
-    <div className="space-y-4 text-sm">
+    <div className="nse-list space-y-4 text-sm">
       {kinds.length > 1 && (
-        <div className="dash-seg max-w-full overflow-x-auto" role="group" aria-label="Order type">
+        <div className="nse-quick nse-quick-few" role="group" aria-label="Order type">
           {kinds.map((k) => (
             <button
               key={k}
               type="button"
               aria-pressed={kind === k}
-              className="whitespace-nowrap"
               onClick={() => {
                 setKind(k);
                 setScheme(null);
                 setErr(null);
               }}
             >
+              <KindIcon kind={k} />
               {CLIENT_NSE_KIND_LABEL[k]}
             </button>
           ))}
@@ -369,25 +408,30 @@ export function ClientOrderForm({
           <p className="text-muted-foreground">None of your holdings can be withdrawn here. Please raise a request and your relationship manager will help.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Holding" className="sm:col-span-2">
-              {(id) => (
-                <select id={id} className="input-base w-full" value={holdingKey} onChange={(e) => setHoldingKey(e.target.value)}>
-                  {withdrawable.map((h) => (
-                    <option key={h.key} value={h.key}>
-                      {h.schemeName} · folio {h.folioNo}
-                      {h.value != null ? ` · ${rupees(h.value)}` : ""}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
+            <fieldset className="sm:col-span-2">
+              <legend className="mb-1.5 text-sm font-medium">From</legend>
+              <div className="grid max-h-80 gap-2 overflow-y-auto">
+                {withdrawable.map((h) => (
+                  <label key={h.key} className="nse-choice">
+                    <input type="radio" name={holdingName} className="mt-0.5" checked={holdingKey === h.key} onChange={() => setHoldingKey(h.key)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">
+                        <SchemeName name={h.schemeName} />
+                      </span>
+                      <span className="text-xs text-muted-foreground">Folio {h.folioNo}</span>
+                    </span>
+                    {h.value != null && <span className="font-medium tabular-nums">{rupees(h.value)}</span>}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label className="flex items-center gap-2 sm:col-span-2">
               <input type="checkbox" checked={allUnits} onChange={(e) => setAllUnits(e.target.checked)} />
               Withdraw everything in this fund
             </label>
             {!allUnits && (
-              <Field label="Amount (₹)" required>
-                {(id) => <input id={id} inputMode="decimal" className="input-base w-full" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />}
+              <Field label="Amount" required className="sm:col-span-2">
+                {(id) => <MoneyInput id={id} value={amount} onChange={setAmount} />}
               </Field>
             )}
           </div>
@@ -398,8 +442,16 @@ export function ClientOrderForm({
             {() => <SchemeSearch purpose={kind === "xsip" ? "sip" : "purchase"} value={scheme} onPick={setScheme} />}
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={kind === "xsip" ? "Every month (₹)" : "Amount (₹)"} required hint={kind === "xsip" ? (sip.min ? `From ${rupees(sip.min)}` : undefined) : scheme?.minPurchase ? `From ${rupees(scheme.minPurchase)}` : undefined}>
-              {(id, d) => <input id={id} aria-describedby={d} inputMode="decimal" className="input-base w-full" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />}
+            <Field className="sm:col-span-2" label={kind === "xsip" ? "Every month" : "Amount"} required hint={kind === "xsip" ? (sip.min ? `From ${rupees(sip.min)}` : undefined) : scheme?.minPurchase ? `From ${rupees(scheme.minPurchase)}` : undefined}>
+              {(id, d) => (
+                <MoneyInput
+                  id={id}
+                  describedBy={d}
+                  value={amount}
+                  onChange={setAmount}
+                  presets={amounts(kind === "xsip" ? [1_000, 2_500, 5_000, 10_000] : [5_000, 10_000, 25_000, 50_000], (kind === "xsip" ? sip.min : scheme?.minPurchase) ?? 0).filter((p) => p.value <= maxAmount)}
+                />
+              )}
             </Field>
             {kind === "xsip" && (
               <>
@@ -442,7 +494,7 @@ export function ClientOrderForm({
           {kind === "purchase" && <PayChoice mandates={mandates} amount={amt || 0} value={pay} onChange={setPay} />}
         </>
       )}
-      {warning && <p className="rounded-md bg-warning/5 p-2 text-warning">{warning}</p>}
+      {warning && <p className="rounded-md bg-warning/5 p-2 text-warning-foreground">{warning}</p>}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">{problem ?? ""}</span>
         <Button variant="primary" disabled={!!problem} onClick={() => setStep("review")}>

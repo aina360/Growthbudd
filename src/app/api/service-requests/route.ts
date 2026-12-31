@@ -4,12 +4,12 @@ import { handleApiError } from "@/lib/api/error-handler";
  *   GET  /api/service-requests
  *   POST /api/service-requests
  *
- * Complaints are routed through the SEBI-format register. SLA clocks are
+ * Complaints are routed through the SEBI-format register. The internal clocks are
  * computed from the type: complaints = 30 days max, KYC updates = 7 days, etc.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { desc, sql } from "drizzle-orm";
+import { desc, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
@@ -17,14 +17,14 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { serviceRequests } from "@/db/schema";
 import { openServiceRequest } from "@/lib/service-requests/open";
-import { notFeedbackSql, serviceRequestScopeSql } from "@/lib/service-requests/access";
+import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { familyById } from "@/lib/families/lookup";
 import { serviceRequestForFamilyEnabled } from "@/lib/service-requests/for-family";
 
 export const dynamic = "force-dynamic";
 
-// SLA clocks, the ticket number, the event and the acknowledgement live in
+// The internal clocks, the ticket number, the event and the acknowledgement live in
 // lib/service-requests/open.ts — shared with the public complaint form.
 
 const CreateBody = z.object({
@@ -73,7 +73,12 @@ export async function GET() {
     const rows = await withTenant(session.tenantId, async (tx) => {
       // Only the tickets this viewer may see (lib/service-requests/access.ts).
       const scope = await serviceRequestScopeSql(tx, session, "service_requests");
-      return tx.select().from(serviceRequests).where(sql`${scope} AND ${notFeedbackSql("service_requests")}`).orderBy(desc(serviceRequests.createdAt));
+      // The client's name, only where the viewer may see that client (the web list's rule).
+      const visible = await srClientVisibleSql(tx, session, "service_requests");
+      return tx.select({
+        ...getTableColumns(serviceRequests),
+        investorName: sql<string | null>`CASE WHEN ${visible} THEN (SELECT i.name FROM investors i WHERE i.id = service_requests.investor_id AND i.tenant_id = ${session.tenantId}::uuid) END`,
+      }).from(serviceRequests).where(sql`${scope} AND ${notFeedbackSql("service_requests")}`).orderBy(desc(serviceRequests.createdAt));
     });
     return NextResponse.json({ serviceRequests: rows });
   } catch (err: any) {

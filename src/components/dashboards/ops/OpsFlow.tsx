@@ -1,6 +1,6 @@
 /**
  * Flow sections of the Operations page: volume and value by type
- * (§4–5), the processing funnel (§6), SLA and ageing (§7–8), TAT by type,
+ * (§4–5), the processing funnel (§6), due dates and ageing (§7–8), TAT by type,
  * rework and quality (§33–35), today's timeline and the carry-forward
  * (§36–37), and the weekly / monthly review (§38–39).
  *
@@ -14,7 +14,7 @@ import { Num, Section, Stat, StatGrid, Table, Unavailable } from "../my/Shared";
 import { formatCount, formatMoney, formatPercent } from "@/lib/format";
 import { fmtHours, fmtIstDay, inPeriod } from "@/lib/dashboard/ops/fmt";
 import type {
-  AgeRow, CarryDay, Funnel, Review, SlaView, TatRow, ValueRow, VolumeRow,
+  AgeRow, CarryDay, DueView, Funnel, Review, TatRow, ValueRow, VolumeRow,
 } from "@/lib/dashboard/ops/flow";
 import type { DayCounts } from "@/lib/dashboard/ops/queue";
 import type { QualityIndicator, Rework } from "@/lib/dashboard/ops/exceptions";
@@ -42,7 +42,7 @@ export function VolumePanel({ rows, horizon, hrefs, horizonLabel }: {
   return (
     <Section
       title="Transaction volume"
-      subtitle={`Received and completed ${horizonLabel.toLowerCase()}; pending now.`}
+      subtitle={`Received and completed: ${horizonLabel}; pending now.`}
       icon={<Layers3 className="size-4" />}
       action={<Toggle current={horizon} options={[
         { key: "today", label: "Today", href: hrefs.today }, { key: "week", label: "This week", href: hrefs.week },
@@ -81,7 +81,7 @@ export function ValuePanel({ data, horizonLabel }: { data: { rows: ValueRow[]; a
   return (
     <Section
       title="Transaction value"
-      subtitle={`On the RTA / exchange feed, ${horizonLabel.toLowerCase()}.`}
+      subtitle={`On the RTA / exchange feed, ${/^\d/.test(horizonLabel) ? horizonLabel : horizonLabel.toLowerCase()}.`}
       icon={<Activity className="size-4" />}
       note="From the transaction feed, the only place a reliable amount lives. SIF, AIF and PMS are not on the mutual-fund feed; their business is in Business Entries. Liquid funds are also inside Purchase / Redemption above — shown separately, never added twice."
     >
@@ -140,7 +140,7 @@ export function FunnelPanel({ funnel, periodLabel }: { funnel: Funnel; periodLab
               <span className="w-20 shrink-0 text-right text-2xs tabular-nums text-muted-foreground sm:w-28">
                 {s.valued ? formatMoney(s.value) : "—"}
               </span>
-              {/* The per-step average is desktop detail; "SLA and TAT" carries the average on a phone. */}
+              {/* The per-step average is desktop detail; "Due dates and TAT" carries the average on a phone. */}
               <span className="hidden w-24 shrink-0 text-right text-2xs tabular-nums text-muted-foreground sm:block" title={s.note}>
                 {s.avgHours == null ? "" : `avg ${fmtHours(s.avgHours)}`}
               </span>
@@ -161,34 +161,34 @@ export function FunnelPanel({ funnel, periodLabel }: { funnel: Funnel; periodLab
 
 /* ───────────────────────────── §7–8 ───────────────────────────── */
 
-export function SlaPanel({ sla, periodLabel, hrefs }: { sla: SlaView; periodLabel: string; hrefs: Record<string, string> }) {
-  const open = sla.within + sla.approaching + sla.breached;
+export function DuePanel({ due, periodLabel, hrefs }: { due: DueView; periodLabel: string; hrefs: Record<string, string> }) {
+  const open = due.later + due.today + due.overdue;
   const pct = (n: number) => (open > 0 ? (n / open) * 100 : 0);
   return (
     <Section
-      title="SLA and TAT"
+      title="Due dates and TAT"
       icon={<Clock className="size-4" />}
-      note="SLA is the due time the CRM sets on each request from its priority (urgent 4 h, high 24 h, normal 72 h, low 168 h) unless someone changed it. The CRM has no per-transaction-type SLA table, so none is invented here."
+      note="Counted on each open request's own due date."
     >
       <StatGrid cols={6}>
-        <Stat label="Within SLA" value={sla.within} href={hrefs.within} />
-        <Stat label="Approaching SLA" value={sla.approaching} tone={sla.approaching ? "warn" : "neutral"} href={hrefs.approaching} />
-        <Stat label="SLA breached" value={sla.breached} tone={sla.breached ? "bad" : "neutral"} href={hrefs.breached} />
-        <Stat label="Average TAT" display={fmtHours(sla.avgTat)} hint={sla.measured ? `${sla.measured} completed ${inPeriod(periodLabel)}` : "no completion in the period"} />
-        <Stat label="Median TAT" display={fmtHours(sla.medianTat)} />
-        <Stat label="Oldest pending" display={sla.oldest ? `${sla.oldest.days} d` : "—"} hint={sla.oldest ? `${sla.oldest.title}${sla.oldest.assignee ? ` · ${sla.oldest.assignee}` : ""}` : undefined} />
+        <Stat label="Not due yet" value={due.later} href={hrefs.dueLater} />
+        <Stat label="Due today" value={due.today} tone={due.today ? "warn" : "neutral"} href={hrefs.dueToday} />
+        <Stat label="Overdue" value={due.overdue} tone={due.overdue ? "bad" : "neutral"} href={hrefs.breached} />
+        <Stat label="Average TAT" display={fmtHours(due.avgTat)} hint={due.measured ? `${due.measured} completed ${inPeriod(periodLabel)}` : "no completion in the period"} />
+        <Stat label="Median TAT" display={fmtHours(due.medianTat)} />
+        <Stat label="Oldest pending" display={due.oldest ? `${due.oldest.days} d` : "—"} hint={due.oldest ? `${due.oldest.title}${due.oldest.assignee ? ` · ${due.oldest.assignee}` : ""}` : undefined} />
       </StatGrid>
       {open > 0 && (
         <div className="mt-4">
           <div className="flex h-3 overflow-hidden rounded-full bg-secondary" role="img"
-               aria-label={`Within SLA ${sla.within}, approaching ${sla.approaching}, breached ${sla.breached}`}>
-            <span className="bg-primary/40" style={{ width: `${pct(sla.within)}%` }} />
-            <span className="bg-warning" style={{ width: `${pct(sla.approaching)}%` }} />
-            <span className="bg-destructive" style={{ width: `${pct(sla.breached)}%` }} />
+               aria-label={`Not due yet ${due.later}, due today ${due.today}, overdue ${due.overdue}`}>
+            <span className="bg-primary/40" style={{ width: `${pct(due.later)}%` }} />
+            <span className="bg-warning" style={{ width: `${pct(due.today)}%` }} />
+            <span className="bg-destructive" style={{ width: `${pct(due.overdue)}%` }} />
           </div>
           <div className="mt-1.5 flex flex-wrap gap-3 text-2xs text-muted-foreground">
-            <span>Within {formatCount(sla.within)}</span><span>Near {formatCount(sla.approaching)}</span><span>Breached {formatCount(sla.breached)}</span>
-            {sla.noSla > 0 && <span>· {formatCount(sla.noSla)} open with no SLA set</span>}
+            <span>Not due yet {formatCount(due.later)}</span><span>Due today {formatCount(due.today)}</span><span>Overdue {formatCount(due.overdue)}</span>
+            {due.noDue > 0 && <span>· {formatCount(due.noDue)} open with no due date</span>}
           </div>
         </div>
       )}
@@ -238,7 +238,6 @@ export function TatQualityPanel({ tat, rework, indicators, periodLabel }: {
         <th scope="col" className="text-right">Completed (No.)</th>
         <th scope="col" className="text-right">Avg TAT</th>
         <th scope="col" className="text-right">Median TAT</th>
-        <th scope="col" className="text-right">Within SLA</th>
       </>}>
         {tat.map((r) => (
           <tr key={r.kind}>
@@ -246,9 +245,6 @@ export function TatQualityPanel({ tat, rework, indicators, periodLabel }: {
             <Num>{formatCount(r.count)}</Num>
             <Num>{fmtHours(r.avgHours)}</Num>
             <Num>{fmtHours(r.medianHours)}</Num>
-            <Num tone={r.slaPct == null ? "neutral" : r.slaPct >= 0.9 ? "good" : "warn"}>
-              {r.slaPct == null ? <span className="text-muted-foreground" title="None of these had an SLA">—</span> : formatPercent(r.slaPct * 100, 0)}
-            </Num>
           </tr>
         ))}
       </Table>

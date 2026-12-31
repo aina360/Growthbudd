@@ -38,10 +38,10 @@ describe("Business entry form", () => {
     expect(form).toContain('folioNo: l.folioNo ?? initial?.folioNo ?? ""');
   });
 
-  it("a redemption row has Units and All units, and may go without an amount", () => {
-    expect(form).toContain('l.txnType === "redemption" || l.allUnits');
+  it("a redemption or switch row has Units and All units, and may go without an amount", () => {
+    expect(form).toContain("takesUnits(l.txnType) || l.allUnits");
     expect(form).toContain("All units");
-    expect(form).toContain('const byUnits = (l: Line) => l.txnType === "redemption"');
+    expect(form).toContain("const byUnits = (l: Line) => takesUnits(l.txnType)");
     expect(form).toContain("filter(lineReady)");
   });
 });

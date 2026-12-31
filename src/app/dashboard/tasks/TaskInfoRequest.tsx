@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { HelpCircle, Loader2, MessageCircleQuestion, Send } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { SelectField } from "@/components/ui/SelectField";
 import { notify } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 import { openInfoRequest } from "@/lib/tasks/info-request";
@@ -143,7 +144,7 @@ export function TaskInfoRequest({
       <div className="text-sm font-semibold">What do you need to finish this task?</div>
       <label className="block text-xs">
         <span className="text-muted-foreground">Ask</span>
-        <select value={askTo} onChange={(e) => setAskTo(e.target.value)} className="input-base mt-1 w-full text-sm">
+        <SelectField value={askTo} onChange={(e) => setAskTo(e.target.value)} className="mt-1 w-full" aria-label="Ask">
           {!askTo && <option value="">Choose a teammate…</option>}
           {createdById && createdById !== currentUserId && !team?.some((p) => p.id === createdById) && (
             <option value={createdById}>Whoever assigned this task</option>
@@ -154,7 +155,7 @@ export function TaskInfoRequest({
               {p.id === createdById ? " (assigned this task)" : ""}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
       <textarea
         value={question}

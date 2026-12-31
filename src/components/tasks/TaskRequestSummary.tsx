@@ -15,6 +15,7 @@
 
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
+import { ThemeSelect } from "@/components/ui/ThemeSelect";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   CATEGORY_LABEL,
@@ -25,7 +26,7 @@ import {
   type RequestRow,
 } from "@/lib/tasks/request-types";
 import { modeLabel } from "@/lib/tasks/request-lines";
-import type { TableLine } from "@/lib/tasks/request-table-rules";
+import { TXN_STATUSES, hasTxnStatus, paymentModeLabel, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
 
 const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCIES);
@@ -43,7 +44,34 @@ function legacyRow(r: RequestDetails, amount: number | null): RequestRow | null 
   };
 }
 
-export function TaskRequestSummary({ type, meta }: { type: string | null | undefined; meta: unknown }) {
+/** Marking a Financial row's transaction status; without it the status is read only. */
+export type RowStatusControl = {
+  set: (row: number, status: TxnStatus) => void;
+  /** Chosen and not yet reloaded. */
+  picked: Record<number, TxnStatus>;
+  saving: boolean;
+};
+
+const TXN_TONE = { pending: "neutral", completed: "success", rejected: "danger" } as const;
+const TXN_TEXT = { pending: "", completed: "text-success", rejected: "text-destructive" } as const;
+
+function TxnCell({ row, stored, control }: { row: number; stored: TxnStatus; control?: RowStatusControl }) {
+  const value = control?.picked[row] ?? stored;
+  if (!control) return <Badge tone={TXN_TONE[value]}>{TXN_STATUSES.find(([k]) => k === value)![1]}</Badge>;
+  return (
+    <ThemeSelect
+      value={value}
+      onChange={(v) => control.set(row, v as TxnStatus)}
+      options={TXN_STATUSES}
+      disabled={control.saving}
+      className={`h-7 py-0 text-xs ${TXN_TEXT[value]}`}
+      wrapperClassName="w-32"
+      aria-label={`Row ${row + 1} transaction status`}
+    />
+  );
+}
+
+export function TaskRequestSummary({ type, meta, status }: { type: string | null | undefined; meta: unknown; status?: RowStatusControl }) {
   const category = categoryOfType(type);
   if (category === "general") return null;
   const m = (meta && typeof meta === "object" ? meta : {}) as Record<string, any>;
@@ -58,7 +86,7 @@ export function TaskRequestSummary({ type, meta }: { type: string | null | undef
     const entryIds = [
       ...new Set([...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : []), ...(entryId ? [entryId] : [])].filter((x): x is string => typeof x === "string")),
     ];
-    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} />;
+    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} />;
   }
 
   const legacy = !r.rows?.length ? legacyRow(r, amount) : null;
@@ -67,6 +95,7 @@ export function TaskRequestSummary({ type, meta }: { type: string | null | undef
   const hasUnits = rows.some((x) => x.units != null || x.allUnits);
   const hasDay = rows.some((x) => x.sipDay || x.frequency);
   const hasFolio = rows.some((x) => x.folio);
+  const hasStatus = category === "financial";
   const legacySipDate = legacy && r.sipDate ? r.sipDate : null;
 
   const facts: Array<[string, string]> = [];
@@ -92,6 +121,7 @@ export function TaskRequestSummary({ type, meta }: { type: string | null | undef
           <table className="w-full text-xs">
             <thead className="text-muted-foreground">
               <tr>
+                {hasStatus && <th className="py-1 pr-3 text-left font-medium">Status</th>}
                 {hasFrom && <th className="py-1 pr-3 text-left font-medium">From</th>}
                 <th className="py-1 pr-3 text-left font-medium">{hasFrom ? "To" : "Scheme"}</th>
                 <th className="py-1 pr-3 text-right font-medium">Amount</th>
@@ -103,6 +133,11 @@ export function TaskRequestSummary({ type, meta }: { type: string | null | undef
             <tbody>
               {rows.map((x, i) => (
                 <tr key={i} className="border-t border-border/60">
+                  {hasStatus && (
+                    <td className="py-1.5 pr-3">
+                      <TxnCell row={i} stored={txnStatusOf((r.rows?.length ? x : r) as { txnStatus?: unknown })} control={status} />
+                    </td>
+                  )}
                   {hasFrom && <td className="max-w-48 truncate py-1.5 pr-3" title={x.fromSchemeName}>{x.fromSchemeName ?? "—"}</td>}
                   <td className="max-w-64 py-1.5 pr-3">
                     <div className="truncate font-medium" title={x.schemeName}>{x.schemeName || "—"}</div>
@@ -143,7 +178,9 @@ function LinesSummary({
   amount,
   entryIds,
   label,
+  status,
 }: {
+  status?: RowStatusControl;
   category: Exclude<ReturnType<typeof categoryOfType>, "general">;
   lines: TableLine[];
   amount: number | null;
@@ -160,8 +197,11 @@ function LinesSummary({
   const hasBank = has((l) => l.preferredBank);
   const hasFolio = has((l) => l.folio);
   const hasMode = has((l) => l.mode);
+  const hasPlatform = has((l) => l.platform);
+  const hasPayment = has((l) => l.paymentMode);
   const hasOldNew = has((l) => l.oldDetails || l.newDetails);
   const hasNote = has((l) => l.note);
+  const hasStatus = lines.some((l) => hasTxnStatus(l.requestKey, category));
   const transactionMode = lines.some((l) => l.mode === "nse" || l.mode === "cams" || (l.mode === "physical" && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial"));
 
   return (
@@ -190,6 +230,7 @@ function LinesSummary({
               <th className="py-1 pr-3 text-left font-medium">#</th>
               {family && <th className="py-1 pr-3 text-left font-medium">Member</th>}
               <th className="py-1 pr-3 text-left font-medium">Request</th>
+              {hasStatus && <th className="py-1 pr-3 text-left font-medium">Status</th>}
               {hasType && <th className="py-1 pr-3 text-left font-medium">Insurance type</th>}
               {hasScheme && <th className="py-1 pr-3 text-left font-medium">Scheme / product</th>}
               <th className="py-1 pr-3 text-right font-medium">Amount</th>
@@ -199,6 +240,8 @@ function LinesSummary({
               {hasBank && <th className="py-1 pr-3 text-left font-medium">Preferred bank</th>}
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
               {hasMode && <th className="py-1 pr-3 text-left font-medium">{transactionMode ? "Transaction Mode" : "Mode"}</th>}
+              {hasPlatform && <th className="py-1 pr-3 text-left font-medium">Platform</th>}
+              {hasPayment && <th className="py-1 pr-3 text-left font-medium">Mode of Payment</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">New details</th>}
               {hasNote && <th className="py-1 text-left font-medium">Note</th>}
@@ -210,6 +253,11 @@ function LinesSummary({
                 <td className="py-1.5 pr-3 text-muted-foreground tabular-nums">{i + 1}</td>
                 {family && <td className="max-w-40 truncate py-1.5 pr-3 font-medium" title={l.investorName}>{l.investorName}</td>}
                 <td className="py-1.5 pr-3">{REQUEST_TYPE_BY_KEY[l.requestKey]?.label ?? l.requestKey}</td>
+                {hasStatus && (
+                  <td className="py-1.5 pr-3">
+                    {hasTxnStatus(l.requestKey, category) ? <TxnCell row={i} stored={txnStatusOf(l)} control={status} /> : "—"}
+                  </td>
+                )}
                 {hasType && <td className="py-1.5 pr-3">{l.insuranceType ? policyTypeLabel(l.insuranceType) : "—"}</td>}
                 {hasScheme && (
                   <td className="max-w-72 py-1.5 pr-3">
@@ -229,6 +277,8 @@ function LinesSummary({
                 {hasBank && <td className="py-1.5 pr-3">{l.preferredBank ?? "—"}</td>}
                 {hasFolio && <td className="py-1.5 pr-3">{l.folio ?? "—"}</td>}
                 {hasMode && <td className="py-1.5 pr-3">{l.mode ? modeLabel(l.requestKey, l.mode) : "—"}</td>}
+                {hasPlatform && <td className="py-1.5 pr-3">{l.platform ?? "—"}</td>}
+                {hasPayment && <td className="whitespace-nowrap py-1.5 pr-3">{l.paymentMode ? paymentModeLabel(l.paymentMode) : "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.oldDetails ?? "—"}</td>}
                 {hasOldNew && <td className="max-w-56 whitespace-pre-line break-words py-1.5 pr-3">{l.newDetails ?? "—"}</td>}
                 {hasNote && <td className="max-w-56 py-1.5 text-muted-foreground">{l.note ?? ""}</td>}

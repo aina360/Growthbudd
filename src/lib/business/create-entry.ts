@@ -6,7 +6,8 @@
  *
  * Also: registering an entry's SIP lines in the SIP book, and keeping a
  * task-created entry's status in step with its task
- * (draft → confirmed when the task is completed, cancelled with the task).
+ * (draft → confirmed when the task is completed, unless the firm keeps task
+ * entries in draft; cancelled with the task).
  * SERVER-ONLY.
  */
 
@@ -19,7 +20,9 @@ import { refreshActiveSipAmount } from "@/lib/metrics/sip";
 import { schemeMatches } from "@/lib/proposals/execution";
 import { computeTotals, normalizeLine, type EntryInputT, type LineInputT } from "./entry-input";
 import { txnAsksBank } from "@/lib/investors/bank-choice";
+import { isSipPause, sipResumeDate } from "./sip-pause";
 import { syncJourneyWithEntry } from "./journey";
+import { taskEntryStaysDraft } from "./task-draft";
 
 /** A business line's frequency as a SIP frequency. Every real SIP frequency
  *  maps to itself — half-yearly used to fall through to monthly, which counted
@@ -63,6 +66,9 @@ async function insertEntryLines(tx: Tx, tenantId: string, entryId: string, lines
     sipDate: l.txnType === "sip" ? l.sipDate ?? null : null,
     sipStartDate: l.txnType === "sip" ? l.sipStartDate ?? null : null,
     sipReminderDate: l.txnType === "sip" ? l.sipReminderDate ?? null : null,
+    sipPauseMonths: isSipPause(l.typeLabel) ? l.sipPauseMonths ?? null : null,
+    sipPauseDate: isSipPause(l.typeLabel) ? l.sipPauseDate ?? null : null,
+    sipResumeDate: isSipPause(l.typeLabel) ? sipResumeDate(l.sipPauseDate, l.sipPauseMonths) : null,
     fromSchemeCode: l.fromSchemeCode ?? null,
     fromSchemeName: l.fromSchemeName ?? null,
     fromAssetClass: l.fromAssetClass ?? null,
@@ -126,6 +132,9 @@ export async function insertBusinessEntry(
     platform: b.platform ?? null,
     chequeNo: b.chequeNo || null,
     chequeDate: b.chequeDate || null,
+    clientBank: b.clientBank || null,
+    pan: b.pan || null,
+    transactionType: b.transactionType ?? null,
     businessDate: b.businessDate,
     status: b.status,
     rmId,
@@ -278,7 +287,7 @@ export async function registerEntrySips(tx: Tx, ctx: Ctx, entryId: string): Prom
 }
 
 /**
- * An entry moved from draft to counted (confirmed / emailed) anywhere but its
+ * An entry moved from draft (or None, or Reject) to counted (confirmed / emailed) anywhere but its
  * task — the entry page, bulk status, the email send — registers its SIPs, as
  * the task's completion would. A task-booked draft waits for this; once it is
  * past draft the task's own completion does nothing more, so without it the
@@ -292,7 +301,7 @@ export async function onEntryCounted(
   beforeStatus: string | null | undefined,
   afterStatus: string | null | undefined,
 ): Promise<void> {
-  if (beforeStatus !== "draft") return;
+  if (beforeStatus !== "draft" && beforeStatus !== "none" && beforeStatus !== "rejected") return;
   if (afterStatus !== "confirmed" && afterStatus !== "emailed") return;
   await registerEntrySips(tx, ctx, entryId);
 }
@@ -304,6 +313,10 @@ export async function onEntryCounted(
  *   reopened / restored → an entry the task had cancelled goes back to draft.
  * An entry someone has emailed or edited past draft is left alone except for
  * a cancellation. No-op when the task booked no entry.
+ *
+ * A firm with `taskEntryStaysDraft` confirms nothing from the task: completing
+ * it leaves the draft for a person to confirm, and a restored one is a draft
+ * again. Cancelling still cancels.
  */
 export async function syncTaskBusinessEntry(
   tx: Tx,
@@ -316,7 +329,9 @@ export async function syncTaskBusinessEntry(
   const ids = new Set<string>();
   if (typeof meta.businessEntryId === "string") ids.add(meta.businessEntryId);
   if (Array.isArray(meta.businessEntryIds)) for (const x of meta.businessEntryIds) if (typeof x === "string") ids.add(x);
-  for (const entryId of ids) await syncOneTaskEntry(tx, ctx, task, event, entryId);
+  if (!ids.size) return;
+  const staysDraft = event !== "cancelled" && (await taskEntryStaysDraft(tx, ctx.tenantId));
+  for (const entryId of ids) await syncOneTaskEntry(tx, ctx, task, event, entryId, staysDraft);
 }
 
 async function syncOneTaskEntry(
@@ -325,6 +340,7 @@ async function syncOneTaskEntry(
   task: { id: string; meta: unknown; status?: string | null },
   event: "completed" | "cancelled" | "reopened",
   entryId: string,
+  staysDraft: boolean,
 ): Promise<void> {
   const [entry] = await tx
     .select({ id: businessEntries.id, status: businessEntries.status, investorId: businessEntries.investorId, productType: businessEntries.productType })
@@ -334,11 +350,11 @@ async function syncOneTaskEntry(
   if (!entry) return;
 
   let next: "confirmed" | "cancelled" | "draft" | null = null;
-  if (event === "completed" && entry.status === "draft") next = "confirmed";
+  if (event === "completed" && entry.status === "draft" && !staysDraft) next = "confirmed";
   else if (event === "cancelled" && entry.status !== "cancelled") next = "cancelled";
   // Reopened / restored: back to draft — or straight to confirmed for a task
   // that is already completed (restored from Trash).
-  else if (event === "reopened" && entry.status === "cancelled") next = task.status === "completed" ? "confirmed" : "draft";
+  else if (event === "reopened" && entry.status === "cancelled") next = task.status === "completed" && !staysDraft ? "confirmed" : "draft";
   if (!next) return;
 
   await tx

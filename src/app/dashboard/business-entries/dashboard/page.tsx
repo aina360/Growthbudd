@@ -1,4 +1,5 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronLeft, Droplets, Filter, X } from "lucide-react";
@@ -16,12 +17,12 @@ import { loadProductLabels } from "@/lib/business/dropdowns-server";
 import { DateField } from "@/components/ui/DateField";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG, clientwiseHref } from "@/lib/business/clientwise";
+import { FormSelect } from "@/components/ui/FormSelect";
 
 export const dynamic = "force-dynamic";
 
 const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 const TXN_LABEL: Record<string, string> = { sip: "SIP", sip_topup: "SIP Top-Up", sip_stop: "SIP Stop", other: "Others", lumpsum: "Lumpsum", additional_purchase: "Add'l Purchase", switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption" };
-const STATUS_LABEL: Record<string, string> = { draft: "Draft", confirmed: "Confirmed", emailed: "Emailed", cancelled: "Cancelled" };
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -87,7 +88,8 @@ export default async function BusinessDashboardPage({
   });
 
   // A bar opens the clients and lines behind it, on the same filters.
-  const detail = (await loadTenantLicense(session.tenantId)).featureFlags?.[CLIENTWISE_FLAG] === true;
+  const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
+  const detail = flags?.[CLIENTWISE_FLAG] === true;
   // The types behind a money figure, so the page it opens adds up to it.
   const drill = (extra: Record<string, string>) =>
     clientwiseHref({ from: fromISO, to: toISO, rm: rmId, product, status, txn: BUSINESS_TYPES, ...extra });
@@ -120,15 +122,17 @@ export default async function BusinessDashboardPage({
             <span className="text-xs text-muted-foreground">To date</span>
             <DateField name="to" defaultValue={toISO} className="input-base mt-1" />
           </label>
-          <label className="block">
+          <div className="block">
             <span className="text-xs text-muted-foreground">User (RM)</span>
-            <select name="rm" defaultValue={rmId ?? ""} className="input-base mt-1">
-              <option value="">All users</option>
-              {rmUsers.map((u) => (
-                <option key={u.id} value={u.id}>{u.name}</option>
-              ))}
-            </select>
-          </label>
+            <FormSelect
+              key={rmId ?? ""}
+              name="rm"
+              defaultValue={rmId ?? ""}
+              ariaLabel="User (RM)"
+              className="mt-1"
+              options={[{ value: "", label: "All users" }, ...rmUsers.map((u) => ({ value: u.id, label: u.name }))]}
+            />
+          </div>
           <label className="block">
             <span className="text-xs text-muted-foreground">Product</span>
             <select name="product" defaultValue={product ?? ""} className="input-base mt-1">
@@ -142,8 +146,8 @@ export default async function BusinessDashboardPage({
             <span className="text-xs text-muted-foreground">Status</span>
             <select name="status" defaultValue={status ?? ""} className="input-base mt-1">
               <option value="">All active</option>
-              {BUSINESS_ENTRY_STATUSES.map((s) => (
-                <option key={s} value={s}>{STATUS_LABEL[s] ?? s}</option>
+              {offeredStatuses(BUSINESS_ENTRY_STATUSES, flags?.[ENTRY_STATUS_FLAG] === true).map((s) => (
+                <option key={s} value={s}>{ENTRY_STATUS_LABEL[s]}</option>
               ))}
             </select>
           </label>

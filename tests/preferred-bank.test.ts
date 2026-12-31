@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FEATURE_FLAGS, sanitizeFeatureFlagOverride } from "@/config/feature-flags";
-import { PREFERRED_BANK_FLAG, bankChoices, bankLabel, requestAsksBank, txnAsksBank } from "@/lib/investors/bank-choice";
+import { PREFERRED_BANK_FLAG, bankChoices, bankLabel, profileBankChoices, requestAsksBank, txnAsksBank } from "@/lib/investors/bank-choice";
 import { LineInput } from "@/lib/business/entry-input";
 import { mergeBanks, sameAccount } from "@/lib/rta/bank-merge";
 import type { RtaBank, RtaFolioRecord } from "@/lib/rta/types";
@@ -15,11 +15,14 @@ import type { RtaBank, RtaFolioRecord } from "@/lib/rta/types";
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 
 describe("preferred bank", () => {
-  it("is asked for an additional purchase, a redemption and a SIP only", () => {
-    for (const k of ["additional_purchase", "redemption", "sip_registration"]) expect(requestAsksBank(k)).toBe(true);
-    for (const k of ["purchase", "switch", "stp", "swp", "sip_stop", "bank_change"]) expect(requestAsksBank(k)).toBe(false);
-    for (const t of ["additional_purchase", "redemption", "sip"]) expect(txnAsksBank(t)).toBe(true);
-    for (const t of ["lumpsum", "switch", "stp", "swp", "sip_stop"]) expect(txnAsksBank(t)).toBe(false);
+  it("is asked for the purchase, redemption and SIP requests only", () => {
+    for (const k of ["purchase", "additional_purchase", "redemption", "sip_registration", "sip_modification", "sip_rejection_followup"]) {
+      expect(requestAsksBank(k)).toBe(true);
+    }
+    for (const k of ["switch", "stp", "swp", "sip_stop", "mandate_create", "bank_change"]) expect(requestAsksBank(k)).toBe(false);
+    // A Purchase task books a "lumpsum" line, so that line keeps the bank.
+    for (const t of ["lumpsum", "additional_purchase", "redemption", "sip"]) expect(txnAsksBank(t)).toBe(true);
+    for (const t of ["switch", "stp", "swp", "sip_stop"]) expect(txnAsksBank(t)).toBe(false);
   });
 
   it("labels a bank with the last four of the account, never the whole number", () => {
@@ -33,6 +36,18 @@ describe("preferred bank", () => {
     const a = { bankName: "SBI", accountMasked: "XXXX1111" };
     expect(bankChoices([a, { bankName: "" }, a, { bankName: "HDFC" }])).toEqual(["SBI ••1111", "HDFC"]);
     expect(bankChoices(null)).toEqual([]);
+  });
+
+  it("falls back to the single bank fields when the record has no list", () => {
+    const one = { bankName: "SBI", accountMasked: "XXXX1111", ifsc: "SBIN0000001" };
+    expect(profileBankChoices({ accounts: [], ...one })).toEqual(["SBI ••1111 · SBIN0000001"]);
+    expect(profileBankChoices({ accounts: [{ bankName: "HDFC" }], ...one })).toEqual(["HDFC"]);
+    expect(profileBankChoices({ accounts: [] })).toEqual([]);
+    expect(profileBankChoices(undefined)).toEqual([]);
+  });
+
+  it("is offered on a task row when the member has even one bank", () => {
+    expect(read("src/components/tasks/RequestTable.tsx")).toContain("banksOf(l).length > 0");
   });
 
   it("is accepted on a business entry line", () => {

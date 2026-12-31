@@ -24,7 +24,7 @@
 import { checkAlignment, type ClientProfile, type SchemeRisk } from "@/lib/proposal/risk-alignment";
 import { equityScheme } from "@/lib/investors/asset-class";
 import type { ProposalSnapshot } from "./snapshot";
-import { buysNothing, goesInto, isLeaving, itemExitAmount, itemMonthly, itemName, itemOneTime, recommendationType } from "./items";
+import { buysNothing, goesInto, isLeaving, itemExitAmount, itemMonthly, itemName, itemOneTime, itemSipRaised, recommendationType } from "./items";
 import { memberNameOf } from "./members-core";
 
 export type LineFit =
@@ -51,10 +51,10 @@ const PROFILE_LABEL: Record<string, string> = {
 /** Riskometer level vs the client's risk profile, for one line. */
 export function lineFit(item: any, profile: string | null | undefined): LineFit {
   if (item?.kind !== "mf") return { status: "unknown", message: "" };
-  // Money coming OUT, or a SIP that stops, carries no new risk; a switch and a
+  // Money coming OUT, or a SIP that stops or shrinks, carries no new risk; a switch and a
   // repurchase are judged by where they go (the riskometer field is the target
   // scheme's).
-  if (buysNothing(recommendationType(item))) return { status: "unknown", message: "" };
+  if (buysNothing(item)) return { status: "unknown", message: "" };
   if (!profile) return { status: "unknown", message: "No risk profile on file — capture one to check fit." };
   const dial = item.riskRating ? TO_DIAL[item.riskRating] : null;
   if (!dial) return { status: "unknown", message: "Set the scheme's riskometer level to check fit." };
@@ -96,6 +96,12 @@ export function equityAfter(items: any[], snap: ProposalSnapshot | null): Equity
     if (it?.kind !== "mf") continue;
     const rt = recommendationType(it);
     if (rt === "swp" || rt === "stp" || rt === "sip_stop") continue;
+    if (rt === "sip_change") {
+      const extra = (itemSipRaised(it) ?? 0) * 12;
+      addedTotal += extra;
+      if (isEquityLine(it)) addedEquity += extra;
+      continue;
+    }
     if (isLeaving(rt)) {
       // Out of a holding: a redemption shrinks the book, a switch moves money
       // from one class to another.

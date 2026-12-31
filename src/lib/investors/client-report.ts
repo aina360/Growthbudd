@@ -22,6 +22,7 @@
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
+import { amountFields, seesAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import type { LicenseState } from "@/lib/auth/license";
@@ -75,7 +76,7 @@ type Ctx = {
   tx: Tx;
   tenantId: string;
   show: Show;
-  caps: { insurance: boolean; documents: boolean };
+  caps: { insurance: boolean; claims: boolean; amounts: boolean; documents: boolean };
   members: Member[];
   /** A family report: a Member column on every table. */
   multi: boolean;
@@ -94,12 +95,13 @@ type Ctx = {
 const withMember = (c: Ctx, cols: ReportColumn[]): ReportColumn[] => (c.multi ? [{ h: "Member", w: 1.8 }, ...cols] : cols);
 const withName = (c: Ctx, investorId: unknown, cells: string[]): string[] => (c.multi ? [c.nameOf(investorId), ...cells] : cells);
 
-function showFor(license: LicenseState | null): Show {
+function showFor(license: LicenseState | null, session: SessionUser): Show {
+  const money = amountFields(license, session);
   const allow = (f: string) => isFieldAllowed(license, "investor", f);
   return {
     pan: allow("pan"), dob: allow("dob"), phone: allow("phone"), email: allow("email"),
-    address: allow("address") || allow("city"), aum: allow("aum"),
-    sip: allow("active_sip_amount") || allow("sip"), kyc: allow("kyc_status") || allow("kyc"),
+    address: allow("address") || allow("city"), aum: money.showAum,
+    sip: money.showSip, kyc: allow("kyc_status") || allow("kyc"),
     risk: allow("risk_profile") || allow("risk"), nominee: allow("nominee_name") || allow("nominee"),
     bank: allow("bank_account_number_masked") || allow("bank"), rm: allow("rm_id") || allow("rm"),
   };
@@ -108,6 +110,8 @@ function showFor(license: LicenseState | null): Show {
 function capsFor(session: SessionUser) {
   return {
     insurance: (["insurance.view", "insurance.view.all", "insurance.write"] as const).some((c) => can(session.roles, c, session.permissions)),
+    claims: can(session.roles, "insurance.claims.view", session.permissions),
+    amounts: seesAmounts(session),
     documents: can(session.roles, "document.view", session.permissions),
   };
 }
@@ -121,7 +125,7 @@ async function makeCtx(
   multi: boolean,
   needValuation: boolean,
 ): Promise<Ctx> {
-  const show = showFor(license);
+  const show = showFor(license, session);
   const names = new Map(members.map((m) => [m.id, txt(m.inv.name)]));
   const valuations = new Map<string, InvestorValuation>();
   if (needValuation && show.aum) for (const m of members) valuations.set(m.id, await valueInvestor(tx, m.id));
@@ -717,11 +721,11 @@ async function sectionsFor(c: Ctx, sections: ClientReportSection[], blocks: Repo
   if (on.has("family") && familyBlock) await familyBlock();
   if (on.has("portfolio")) portfolioSection(c, blocks);
   if (on.has("sips")) await sipsSection(c, blocks, t);
-  if (on.has("transactions")) await transactionsSection(c, blocks);
-  if (on.has("fds")) await fdsSection(c, blocks);
-  if (on.has("goals")) await goalsSection(c, blocks);
+  if (on.has("transactions") && c.caps.amounts) await transactionsSection(c, blocks);
+  if (on.has("fds") && c.caps.amounts) await fdsSection(c, blocks);
+  if (on.has("goals") && c.caps.amounts) await goalsSection(c, blocks);
   if (on.has("insurance") && c.caps.insurance) await insuranceSection(c, blocks);
-  if (on.has("claims") && c.caps.insurance) await claimsSection(c, blocks);
+  if (on.has("claims") && c.caps.claims) await claimsSection(c, blocks);
   if (on.has("meetings")) await meetingsSection(c, blocks);
   if (on.has("opportunities")) await opportunitiesSection(c, blocks);
   if (on.has("activity")) await activitySection(c, blocks);
@@ -761,7 +765,7 @@ export async function buildClientReport(
   });
   if (!inv || inv.deletedAt) return null;
   const i: Row = inv;
-  const c = await makeCtx(tx, session, license, [{ id, inv: i, role: "" }], null, false, sections.includes("portfolio") || showFor(license).aum);
+  const c = await makeCtx(tx, session, license, [{ id, inv: i, role: "" }], null, false, sections.includes("portfolio") || showFor(license, session).aum);
   c.policyFilter = opts.policyFilter ?? null;
   c.clientCopy = opts.clientCopy;
   const { show } = c;
@@ -871,7 +875,7 @@ export async function buildFamilyReport(
   if (!members.length) {
     blocks.push({ t: "h1", text: "Summary" });
     blocks.push({ t: "empty", text: "This family has no members yet." });
-    return { clientName: familyName, subtitles: [familyName, `As on ${formatDate(new Date(), "dateTime")}`], blocks, pii: piiOf(showFor(license), []) };
+    return { clientName: familyName, subtitles: [familyName, `As on ${formatDate(new Date(), "dateTime")}`], blocks, pii: piiOf(showFor(license, session), []) };
   }
   const c = await makeCtx(tx, session, license, members, familyId, true, true);
   c.policyFilter = opts.policyFilter ?? null;

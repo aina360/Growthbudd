@@ -25,7 +25,7 @@ export const taskOverdueAlertRecipe: RecipeDef = {
   description:
     "When an open task crosses its due date, notify the assignee immediately. After 24 hours with no completion, escalate to their RM / owner.",
   category: "operations",
-  tags: ["task", "sla", "escalation", "overdue"],
+  tags: ["task", "escalation", "overdue"],
   graph: graph({
     start: "trigger",
     nodes: [

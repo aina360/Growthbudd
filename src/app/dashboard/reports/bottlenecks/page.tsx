@@ -66,8 +66,6 @@ const STAGE_COLS: ReportColumn[] = [
   { key: "done", label: "Passed through", format: "number" },
   { key: "median", label: "Typical wait (days)", format: "number" },
   { key: "p90", label: "Slowest 10% over (days)", format: "number" },
-  { key: "sla", label: "SLA (days)", format: "number" },
-  { key: "overSla", label: "Over SLA", format: "number" },
   { key: "open", label: "In it now", format: "number" },
   { key: "oldest", label: "Waiting longest (days)", format: "number" },
 ];
@@ -138,8 +136,6 @@ export default async function BottlenecksPage({ searchParams }: { searchParams: 
     done: s.done || null,
     median: days(s.medianDays),
     p90: days(s.p90Days),
-    sla: s.slaDays,
-    overSla: s.slaDays == null ? null : s.overSla,
     open: s.open || null,
     oldest: days(s.oldestOpenDays),
   }));
@@ -151,7 +147,6 @@ export default async function BottlenecksPage({ searchParams }: { searchParams: 
     { key: "stage", label: "Stage" },
     { key: "owner", label: "Owner" },
     { key: "branch", label: "Branch" },
-    { key: "sla", label: "SLA (days)", format: "number" },
     { key: "waiting", label: "Waiting (days)", format: "number" },
   ];
   const stuckRows = stuck.map((s) => ({
@@ -160,7 +155,6 @@ export default async function BottlenecksPage({ searchParams }: { searchParams: 
     stage: s.stageName,
     owner: s.personName ?? "Unassigned",
     branch: s.branchName ?? "—",
-    sla: s.slaDays,
     waiting: days(s.waitingDays),
   }));
   const taskRows = data.tasks.map((t) => ({

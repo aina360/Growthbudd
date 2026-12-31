@@ -24,6 +24,7 @@ import { RTA_STATUS_LABEL, RTA_STATUS_TONE } from "@/lib/business/rta-status";
 import {
   CLIENTWISE_FLAG, CLIENTWISE_MAX_LINES, TXN_GROUPS, clientwiseHref, loadClientwise, parseClientwise,
 } from "@/lib/business/clientwise";
+import { kindTotals } from "@/lib/business/line-totals";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,11 @@ const MANAGE_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 const TYPE_LABEL: Record<string, string> = {
   sip: "SIP", sip_topup: "SIP Top-Up", sip_stop: "SIP Stop", lumpsum: "Lumpsum", additional_purchase: "Additional Purchase",
   switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption", other: "Others",
+};
+/** One figure for one kind of transaction; several kinds are never added up. */
+const amountOf = (total: number, lines: ReadonlyArray<{ type: string; amount: number }>) => {
+  const kinds = kindTotals(lines).filter((k) => k.key !== "net_sip");
+  return kinds.length < 2 ? formatINR(total) : kinds.map((k) => `${k.label} ${formatINR(k.amount)}`).join(" · ");
 };
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -92,7 +98,7 @@ export default async function ClientwiseBusinessPage({ searchParams }: { searchP
       </form>
 
       <div className="text-sm">
-        <span className="font-semibold tabular-nums">{formatINR(total)}</span>
+        <span className="font-semibold tabular-nums">{amountOf(total, data.clients.flatMap((c) => c.lines))}</span>
         <span className="text-muted-foreground"> · {formatCount(data.clients.length)} client{data.clients.length === 1 ? "" : "s"} · {formatCount(lineCount)} transaction{lineCount === 1 ? "" : "s"} · {formatDate(f.from)} – {formatDate(f.to)}</span>
       </div>
       {data.truncated && <p className="text-sm text-amber-700">Showing the latest {formatCount(CLIENTWISE_MAX_LINES)} transactions. Pick a shorter period for the full list.</p>}
@@ -107,7 +113,7 @@ export default async function ClientwiseBusinessPage({ searchParams }: { searchP
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
                 <span className="whitespace-nowrap text-xs text-muted-foreground">{formatCount(c.lines.length)} transaction{c.lines.length === 1 ? "" : "s"}</span>
-                <span className="whitespace-nowrap font-semibold tabular-nums">{formatINR(c.amount)}</span>
+                <span className="text-right font-semibold tabular-nums">{amountOf(c.amount, c.lines)}</span>
               </summary>
               <div className="px-4 pb-4">
                 {c.investorId && <Link href={`/dashboard/investors/${c.investorId}`} className="text-xs underline">Open client</Link>}

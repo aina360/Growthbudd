@@ -13,7 +13,8 @@ export const insuranceAgencies = pgTable("insurance_agencies", {
   agencyCode: text("agency_code"),
   agencyName: text("agency_name").notNull(),
   insurer: text("insurer"),
-  /** "life" | "general" | "both" (lib/agencies/entry.ts); null = not said. */
+  /** Type of Company: "life" | "general" | "fixed_deposits" | "both"
+   *  (lib/agencies/entry.ts); null = not said. */
   segment: text("segment"),
   contactNo: text("contact_no"),
   email: text("email"),

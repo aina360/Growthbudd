@@ -6,7 +6,7 @@
  * whatever zone the browser is in. Pure — safe in the browser and on the server.
  *
  * A DUE date picked without a time is stored at midnight UTC (lib/tasks/due.ts); `dueToInput` shows
- * such a value as 10:00 that day (the working hour), and the forms send a due / SLA date again only
+ * such a value as 10:00 that day (the working hour), and the forms send a due date again only
  * when the person changed it, so opening and saving a task never rewrites its date.
  */
 
@@ -37,7 +37,7 @@ export function fromIstInput(s: string | null | undefined): string | null {
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 
-/** A due / SLA instant as the picker shows it: a date-only one (midnight UTC) reads 10:00 that day. */
+/** A due instant as the picker shows it: a date-only one (midnight UTC) reads 10:00 that day. */
 export function dueToInput(v: string | Date | null | undefined): string {
   if (!v) return "";
   const d = v instanceof Date ? v : new Date(v);

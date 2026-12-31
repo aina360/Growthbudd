@@ -17,9 +17,10 @@
  *      move its NAV.
  *
  * What cannot be told stays unsaid: never a guessed plan.
+ *
+ * Every firm's scheme search does this (2026-12-29); it began as one firm's
+ * switch.
  */
-
-export const FULL_NAMES_FLAG = "schemeFullNames";
 
 export type NavRow = { code: string; name: string; isin?: string | null; isinReinvest?: string | null; nav: number | null; navDate?: string | null; altName?: string | null };
 export type PlanOption = { plan: "regular" | "direct" | null; option: "growth" | "idcw" | null };

@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { handleApiError } from "@/lib/api/error-handler";
 import { loadScorecard, type MemberRow } from "@/lib/team/scorecard";
@@ -96,7 +97,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       from,
       to,
-      me: data.me,
+      me: data.me && !seesAmounts(session) ? { ...data.me, kpis: data.me.kpis.filter((k) => k.key !== "aum") } : data.me,
       today: data.today,
       rank: myRank >= 0 ? myRank + 1 : null,
       outOf: ranked.length || null,

@@ -17,6 +17,7 @@ import { DateField } from "@/components/ui/DateField";
 import { isPastDue } from "@/lib/tasks/due";
 import { CollaboratorCount } from "@/components/tasks/CollaboratorNames";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { OWN_STEP_FLAG, isStepOnly, openStepsOf, stepsOf } from "@/lib/tasks/own-step";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG, clientColumnWidth } from "@/lib/tasks/client-column-first";
 
 // Priority → left-accent stripe colour (row hierarchy at a glance).
@@ -118,11 +119,13 @@ interface TaskListProps {
   toolbar?: ReactNode;
 }
 
-export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total = 0, toolbar, showPan = false }: TaskListProps) {
+export function TaskList({ initialRows, currentUserId, canManageAll = false, initialOpenTaskId, total = 0, toolbar, showPan = false }: TaskListProps) {
   const router = useRouter();
   // Shah Financial: Client / Lead is the first column, Task the second (lib/tasks/client-column-first.ts).
   const clientFirst = useFirmFlag(TASK_CLIENT_COLUMN_FIRST_FLAG);
   const clientW = clientColumnWidth(clientFirst);
+  // A sub-task given to me is shown, and finished, on its own (lib/tasks/own-step).
+  const ownStep = useFirmFlag(OWN_STEP_FLAG);
   const toast = useToast();
   const [rows, setRows] = useState(initialRows);
   // A task opens as its own page (/dashboard/tasks/[id]) — the dialog was too
@@ -281,6 +284,30 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
       // Revert on error
       setRows(previousRows);
       toast.error(err?.message ?? "Could not update the task", "Update failed");
+    } finally {
+      setCompletingTaskId(null);
+    }
+  }
+
+  /** Finish my own sub-task; the task around it stays with its assignee. */
+  async function finishStep(taskId: string, stepId: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    setCompletingTaskId(taskId);
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/sub-tasks/${stepId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done: true }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error ?? "Couldn't update the sub-task");
+      setRows((prev) => prev.map((r) => (r.task.id === taskId
+        ? { ...r, task: { ...r.task, meta: { ...((r.task.meta as Record<string, unknown>) ?? {}), checklist: d.checklist } as Task["meta"] } }
+        : r)));
+      toast.success("Your sub-task is done");
+      setTimeout(() => router.refresh(), 300);
+    } catch (err: any) {
+      toast.error(err?.message ?? "Couldn't update the sub-task", "Update failed");
     } finally {
       setCompletingTaskId(null);
     }
@@ -531,6 +558,15 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
             // system too (imports, older automations).
             const automated = !!t.workflowRunId || !t.createdById;
             const overdue = !isDone && isPastDue(t.dueAt);
+            // On this task only through a sub-task: the tick is for that, not the task.
+            const mySteps = ownStep && !isDone && isStepOnly(t, currentUserId) ? stepsOf(t.meta, currentUserId) : [];
+            const myOpen = mySteps.length ? openStepsOf(t.meta, currentUserId) : [];
+            const stepDone = mySteps.length > 0 && myOpen.length === 0 && !canManageAll;
+            const tickLabel = isDone ? "Reopen task"
+              : stepDone ? "Your sub-task is done"
+              : myOpen.length === 1 ? `Mark your sub-task done: ${myOpen[0].text}`
+              : myOpen.length ? "Open your sub-tasks"
+              : "Mark complete";
             const investorId = row.investorId ?? t.relatedInvestorId;
             const leadId = row.leadId ?? t.relatedLeadId;
             const related = investorId && row.investorName
@@ -560,17 +596,21 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
                     Cancelled shows a slate ✕ rather than the green tick. */}
                 <button
                   type="button"
-                  onClick={(e) => handleToggleComplete(t.id, !isDone, e)}
-                  disabled={completingTaskId === t.id}
+                  onClick={(e) => {
+                    if (myOpen.length === 1) return finishStep(t.id, myOpen[0].id, e);
+                    if (myOpen.length > 1) return; // the row's own click opens the task
+                    handleToggleComplete(t.id, !isDone, e);
+                  }}
+                  disabled={completingTaskId === t.id || stepDone}
                   className={`shrink-0 rounded-full border size-7 flex items-center justify-center transition ${
-                    isCompleted
+                    isCompleted || stepDone
                       ? "bg-emerald-500 border-emerald-500 text-white"
                       : isCancelled
                         ? "bg-muted-foreground border-muted-foreground text-white"
                         : "border-border text-transparent hover:border-success hover:text-success"
                   }`}
-                  title={isDone ? "Reopen task" : "Mark complete"}
-                  aria-label={isDone ? "Reopen task" : "Mark complete"}
+                  title={tickLabel}
+                  aria-label={tickLabel}
                 >
                   {completingTaskId === t.id ? (
                     <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
@@ -612,6 +652,11 @@ export function TaskList({ initialRows, currentUserId, initialOpenTaskId, total 
                 {/* Task content */}
                 <span className={`flex-1 min-w-0 text-sm truncate ${isDone ? "line-through text-muted-foreground font-normal" : "font-medium text-foreground"}`}>
                   {t.title}
+                  {mySteps.length > 0 && (
+                    <span className="block truncate text-xs font-normal text-primary">
+                      {stepDone ? "Your sub-task is done" : `Your sub-task: ${(myOpen.length ? myOpen : mySteps).map((c) => c.text).join(" · ")}`}
+                    </span>
+                  )}
                 </span>
                 {isCancelled && (
                   <span className="shrink-0 text-2xs font-semibold uppercase tracking-wide text-muted-foreground bg-secondary border border-border rounded px-1.5 py-0.5">

@@ -27,6 +27,7 @@
  * the record's own Zoho id field, with raw SQL that leaves updated_at alone
  * so the change tracker does not see its own write).
  */
+import { isDeadStatus } from "@/lib/business/entry-options";
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
@@ -859,7 +860,7 @@ async function processSimple(env: Env, def: SimpleDef, rows: Row[]): Promise<voi
  */
 const MFT = sql.raw(`COALESCE(CASE WHEN e.notes LIKE 'Zoho MFT%' THEN split_part(e.notes, ' ', 2) END, k.meta->>'mft')`);
 const ENTRY_COLS = sql.raw(`e.id, e.product_type, e.platform, e.cheque_no, e.business_date::text AS business_date, e.rm_id, e.investor_id,
-           e.notes, e.status, e.client_name, e.created_at, k.zoho_id AS link_zoho_id`);
+           e.notes, e.status, e.transaction_type, e.client_name, e.created_at, k.zoho_id AS link_zoho_id`);
 const ENTRY_LINK = sql.raw(`LEFT JOIN zoho_sync_links k ON k.tenant_id = e.tenant_id AND k.entity_type = 'wb_business' AND k.entity_id = e.id::text`);
 
 function businessSelect(env: Env, where: SQL, limit: number): SQL {
@@ -869,7 +870,7 @@ function businessSelect(env: Env, where: SQL, limit: number): SQL {
       FROM business_entries e ${ENTRY_LINK}
      WHERE e.tenant_id = ${env.tenantId}::uuid AND ${where}
        AND e.product_type IN ('mutual_fund', 'sif', 'pms', 'aif')
-       AND (e.status IN ('confirmed', 'emailed') OR (e.status = 'cancelled' AND (k.zoho_id IS NOT NULL OR ${MFT} IS NOT NULL)))
+       AND (e.status IN ('confirmed', 'emailed') OR (e.status IN ('cancelled', 'rejected') AND (k.zoho_id IS NOT NULL OR ${MFT} IS NOT NULL)))
        AND (
          (${MFT} IS NULL AND (e.created_at >= ${since} OR k.zoho_id IS NOT NULL))
          OR (${MFT} IS NOT NULL AND EXISTS (
@@ -915,7 +916,7 @@ async function processBusiness(env: Env, rows: Row[]): Promise<void> {
       for (const s of data.siblings) if (s.mft === name && !list.some((x) => x.id === s.id)) list.push(s as Row);
     }
   }
-  await ensureParties(env, rows.filter((r) => r.status !== "cancelled").map((r) => r.investor_id), []);
+  await ensureParties(env, rows.filter((r) => !isDeadStatus(r.status)).map((r) => r.investor_id), []);
   const mainOf = (list: Row[]) => list.find((e) => e.product_type === "mutual_fund") ?? [...list].sort((a, b) => a.id.localeCompare(b.id))[0];
   const links = await loadLinks(env, "business", [...groups.values()].map((l) => mainOf(l).id));
   const bases = await loadBase(env, "business", [...groups.values()].map((l) => mainOf(l).id));
@@ -925,9 +926,9 @@ async function processBusiness(env: Env, rows: Row[]): Promise<void> {
     const main = mainOf(list);
     const mft = key.startsWith("mft:") ? key.slice(4) : undefined;
     const label = `${mft ?? "New entry"} · ${main.client_name ?? ""}`.slice(0, 120);
-    const live = list.filter((e) => e.status !== "cancelled");
+    const live = list.filter((e) => !isDeadStatus(e.status));
     if (!live.length) {
-      early.push({ module: "business", entityId: main.id, label, action: "skip", zohoId: main.link_zoho_id ?? undefined, reason: `Cancelled in Aina — remove ${mft ?? "it"} in Zoho by hand` });
+      early.push({ module: "business", entityId: main.id, label, action: "skip", zohoId: main.link_zoho_id ?? undefined, reason: `${main.status === "rejected" ? "Rejected" : "Cancelled"} in Aina — remove ${mft ?? "it"} in Zoho by hand` });
       continue;
     }
     const ids = new Set(live.map((e) => e.id));

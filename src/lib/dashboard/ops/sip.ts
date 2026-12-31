@@ -94,13 +94,13 @@ export type RejectionRow = {
   id: string; investorId: string; client: string; rm: string | null; branch: string | null;
   amount: number; date: string; reason: string | null; followUp: string | null; followUpDate: string | null;
   recovery: string; recoveryLabel: string; repurchase: "completed" | "initiated" | "not_yet" | "not_recoverable";
-  pending: number; assignedTo: string | null; ageDays: number; remarks: string | null; pastSla: boolean;
+  pending: number; assignedTo: string | null; ageDays: number; remarks: string | null; /** Open and unchanged for longer than the firm's wait. */ waitingLong: boolean;
 };
 
 export type RejectionDesk = {
   totals: {
     count: number; value: number; recovered: number; recoveredValue: number;
-    pendingCount: number; pendingValue: number; withoutRemarks: number; pastSla: number;
+    pendingCount: number; pendingValue: number; withoutRemarks: number; waitingLong: number;
     openAll: number; openAllValue: number;
   };
   rows: RejectionRow[];
@@ -113,7 +113,7 @@ export type RejectionDesk = {
 
 export async function loadRejections(tx: Tx, w: OpsWindow, limit = 100): Promise<RejectionDesk> {
   const self = selfOnly(w);
-  const sla = w.t.sipRejectionSlaDays;
+  const waitDays = w.t.sipRejectionSlaDays;
   // The working set: rejections received in the period, plus every one still open.
   const inSet = sql`(s.rejection_date BETWEEN ${w.from}::date AND ${w.to}::date OR s.recovery_status IN ${SIP_OPEN})`;
   const where = sql`
@@ -133,7 +133,7 @@ export async function loadRejections(tx: Tx, w: OpsWindow, limit = 100): Promise
                                                          AND s.recovery_status IN ${SIP_OPEN}), 0) AS pend_v,
       COUNT(*) FILTER (WHERE s.recovery_status IN ${SIP_OPEN} AND NULLIF(btrim(COALESCE(s.remarks, '')), '') IS NULL)::int AS no_rem,
       COUNT(*) FILTER (WHERE s.recovery_status IN ${SIP_OPEN}
-                         AND COALESCE(s.status_changed_at, s.created_at) < now() - (${sla} || ' days')::interval)::int AS past_sla,
+                         AND COALESCE(s.status_changed_at, s.created_at) < now() - (${waitDays} || ' days')::interval)::int AS waiting_long,
       COUNT(*) FILTER (WHERE s.recovery_status IN ${SIP_OPEN})::int AS open_all,
       COALESCE(SUM(s.rejection_amount::numeric) FILTER (WHERE s.recovery_status IN ${SIP_OPEN}), 0) AS open_all_v
     ${base}
@@ -147,7 +147,7 @@ export async function loadRejections(tx: Tx, w: OpsWindow, limit = 100): Promise
            au.name AS assigned_to,
            (${w.today}::date - s.rejection_date)::int AS age_days,
            (s.recovery_status IN ${SIP_OPEN}
-              AND COALESCE(s.status_changed_at, s.created_at) < now() - (${sla} || ' days')::interval) AS past_sla,
+              AND COALESCE(s.status_changed_at, s.created_at) < now() - (${waitDays} || ' days')::interval) AS waiting_long,
            COUNT(*) OVER () AS total
       FROM sip_rejections s
       JOIN investors i ON i.id = s.investor_id
@@ -198,7 +198,7 @@ export async function loadRejections(tx: Tx, w: OpsWindow, limit = 100): Promise
     totals: {
       count: num(t?.n), value: num(t?.v), recovered: num(t?.rec_n), recoveredValue: num(t?.rec_v),
       pendingCount: num(t?.pend_n), pendingValue: num(t?.pend_v), withoutRemarks: num(t?.no_rem),
-      pastSla: num(t?.past_sla), openAll: num(t?.open_all), openAllValue: num(t?.open_all_v),
+      waitingLong: num(t?.waiting_long), openAll: num(t?.open_all), openAllValue: num(t?.open_all_v),
     },
     rows: rows.map((r): RejectionRow => {
       const status = String(r.recovery_status);
@@ -212,7 +212,7 @@ export async function loadRejections(tx: Tx, w: OpsWindow, limit = 100): Promise
         repurchase: status === "recovered" ? "completed" : status === "reprocessed" ? "initiated"
           : status === "not_recoverable" ? "not_recoverable" : "not_yet",
         pending: open || status === "reprocessed" ? num(r.amount) : 0,
-        assignedTo: str(r.assigned_to), ageDays: num(r.age_days), remarks: str(r.remarks), pastSla: r.past_sla === true,
+        assignedTo: str(r.assigned_to), ageDays: num(r.age_days), remarks: str(r.remarks), waitingLong: r.waiting_long === true,
       };
     }),
     more: Math.max(0, (rows.length ? num(rows[0].total) : 0) - rows.length),

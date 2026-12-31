@@ -28,8 +28,7 @@ import { deriveSchemeRisk, storedSchemeRisk } from "@/lib/mf/scheme-risk";
 import { schemePlan } from "@/lib/mf/scheme-plan";
 import { isDirectScheme, schemeRulesMasterSql, schemeRulesNameSql } from "@/lib/schemes/regular-growth";
 import { schemeRules } from "@/lib/schemes/regular-growth-server";
-import { loadTenantLicense } from "@/lib/auth/license";
-import { FULL_NAMES_FLAG, fullSchemeName, inferPlanOption, planRank, type NavRow, type PlanOption } from "@/lib/schemes/full-name";
+import { fullSchemeName, inferPlanOption, planRank, type NavRow, type PlanOption } from "@/lib/schemes/full-name";
 
 export const dynamic = "force-dynamic";
 
@@ -84,11 +83,13 @@ export async function GET(req: NextRequest) {
     // A firm that keeps only Regular Plan, Growth option schemes, in both sources.
     const rules = await schemeRules(session);
     const nameRule = schemeRulesNameSql(rules, sql`sn.scheme_name`, sql`COALESCE(m.scheme_category, sn.scheme_category)`);
-    // Names AMFI leaves without a plan or option are completed (lib/schemes/full-name).
-    const fullNames = (await loadTenantLicense(session.tenantId)).featureFlags?.[FULL_NAMES_FLAG] === true;
-    const fetchLimit = fullNames ? 80 : limit;
-    // A completed name can turn out to be a Direct plan: a firm that hides those drops it too.
-    const shown = (r: Row) => !rules.hideDirect || !isDirectScheme({ schemeName: r.name, plan: r.known?.plan ?? r.plan });
+    // Names AMFI leaves without a plan or option are completed (lib/schemes/full-name),
+    // and one name's rows are re-ordered Regular Growth first — so read past the limit.
+    const fetchLimit = 80;
+    // A completed name can turn out to be a Direct plan: a Regular-only search, or a
+    // firm that hides Direct plans, drops it too.
+    const noDirect = regularOnly || rules.hideDirect;
+    const shown = (r: Row) => !noDirect || !isDirectScheme({ schemeName: r.name, plan: r.known?.plan ?? r.plan });
 
     const out = await withTenant(session.tenantId, async (tx) => {
       if (source === "universe") {
@@ -106,8 +107,7 @@ export async function GET(req: NextRequest) {
            ORDER BY length(sn.scheme_name) ASC, sn.scheme_name ASC
            LIMIT ${fetchLimit}
         `);
-        const rows = r.rows as Row[];
-        return { rows: fullNames ? (await withFullNames(tx, rows)).filter(shown).slice(0, limit) : rows, masterEmpty: false };
+        return { rows: (await withFullNames(tx, r.rows as Row[])).filter(shown).slice(0, limit), masterEmpty: false };
       }
 
       const conds = [sql`s.tenant_id = ${session.tenantId}::uuid`, sql`s.is_active`, sql`COALESCE(s.is_closed, false) = false`];
@@ -153,7 +153,7 @@ export async function GET(req: NextRequest) {
            ORDER BY closes_on ASC NULLS LAST, scheme_name ASC LIMIT 8
         `)).rows as NfoRow[];
       }
-      return { rows: fullNames ? (await withFullNames(tx, rows)).filter(shown).slice(0, limit) : rows, masterEmpty: masterEmpty && !nfos.length, nfos };
+      return { rows: (await withFullNames(tx, rows)).filter(shown).slice(0, limit), masterEmpty: masterEmpty && !nfos.length, nfos };
     });
 
     return NextResponse.json({

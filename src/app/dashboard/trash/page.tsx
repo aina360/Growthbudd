@@ -11,6 +11,7 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { Trash2, Info, Users, ListChecks, UserCog } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can, ROLE_LABELS } from "@/lib/auth/rbac";
 import { investors, tasks, users } from "@/db/schema";
 import { DEFAULT_SOFT_DELETE_RETENTION_DAYS } from "@/lib/platform/retention";
@@ -139,7 +140,7 @@ export default async function TrashPage() {
       name: r.name,
       contact: r.email || r.phone || "—",
       pan: r.pan || "—",
-      aum: r.aum ? formatINR(Math.round(Number(r.aum))) : "—",
+      aum: seesAmounts(session) && r.aum ? formatINR(Math.round(Number(r.aum))) : "—",
       deletedByName: deleterName(r.deletedBy),
       deletedText: deletedAt ? formatDate(deletedAt) : "—",
       expiryText: `in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,

@@ -19,6 +19,7 @@ import { Loader2, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { plural } from "@/lib/plural";
+import { Select } from "@/components/ui/Select";
 
 export type BulkColumn<T> = {
   key: string;
@@ -28,6 +29,8 @@ export type BulkColumn<T> = {
   tdClass?: string;
   /** Emitted as `data-col` on the <th>/<td> so a <ColumnManager> can show/hide it. */
   colKey?: string;
+  /** With `expandRow`: one cell for all the row's lines (rowSpan), not one per line. */
+  span?: boolean;
 };
 
 export type BulkAction =
@@ -54,6 +57,7 @@ export function BulkTable<T extends { id: string }>({
   scrollBody = false,
   onRowClick,
   rowHref,
+  expandRow,
 }: {
   rows: T[];
   columns: BulkColumn<T>[];
@@ -68,6 +72,8 @@ export function BulkTable<T extends { id: string }>({
   onRowClick?: (row: T) => void;
   /** Make rows clickable — navigates to this href (e.g. a detail page). */
   rowHref?: (row: T) => string;
+  /** Show a record as several table rows (its lines). It is still one record to select and act on. */
+  expandRow?: (row: T) => T[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -168,11 +174,15 @@ export function BulkTable<T extends { id: string }>({
 
       {picker && selected.size > 0 && (
         <div className="flex items-center gap-2 border-b border-border bg-secondary/20 px-4 py-2">
-          <select value={pickVal} onChange={(e) => setPickVal(e.target.value)} className="input-base text-xs">
-            <option value="">— choose —</option>
-            {picker === "status" && statusAction!.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            {picker === "assign" && assignAction!.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <Select
+            size="sm"
+            className="w-56"
+            ariaLabel={picker === "assign" ? assignAction!.label : statusAction!.label}
+            value={pickVal}
+            onChange={setPickVal}
+            placeholder="— choose —"
+            options={picker === "assign" ? assignAction!.options : statusAction!.options.map(([value, label]) => ({ value, label }))}
+          />
           <button
             type="button"
             disabled={!pickVal || busy}
@@ -199,7 +209,7 @@ export function BulkTable<T extends { id: string }>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {rows.flatMap((row) => {
               const sel = selected.has(row.id);
               const clickable = !!(onRowClick || rowHref);
               // Ignore clicks that land on an interactive element (checkbox, the
@@ -210,22 +220,30 @@ export function BulkTable<T extends { id: string }>({
                 if (onRowClick) onRowClick(row);
                 else if (rowHref) router.push(rowHref(row));
               };
-              return (
+              const parts = expandRow?.(row) ?? [row];
+              return parts.map((part, i) => (
                 <tr
-                  key={row.id}
+                  key={i ? `${row.id}-${i}` : row.id}
                   onClick={handleRowClick}
                   className={`border-b last:border-0 transition-colors ${sel ? "bg-brand-cyan-light/30" : "hover:bg-brand-cyan-light/20"} ${clickable ? "cursor-pointer" : ""}`}
                 >
-                  {selectable && (
-                    <td className="px-4 py-2.5">
+                  {selectable && i === 0 && (
+                    <td className={`px-4 py-2.5 ${parts.length > 1 ? "align-top" : ""}`} rowSpan={parts.length}>
                       <input type="checkbox" checked={sel} onChange={() => toggle(row.id)} className="size-3.5 rounded" aria-label="Select row" />
                     </td>
                   )}
-                  {columns.map((c) => (
-                    <td key={c.key} data-col={c.colKey} className={c.tdClass ?? "py-2.5"}>{c.render(row)}</td>
-                  ))}
+                  {columns.map((c) => (c.span && i > 0 ? null : (
+                    <td
+                      key={c.key}
+                      data-col={c.colKey}
+                      rowSpan={c.span ? parts.length : undefined}
+                      className={`${c.tdClass ?? "py-2.5"} ${parts.length > 1 ? "align-top" : ""}`}
+                    >
+                      {c.render(part)}
+                    </td>
+                  )))}
                 </tr>
-              );
+              ));
             })}
           </tbody>
         </table>

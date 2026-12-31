@@ -78,6 +78,9 @@ export type Capability =
   // Investor data
   | "investor.view.all"
   | "investor.view.assigned"
+  /** On top of the assigned clients: every client with a policy, a claim or an
+   *  insurance opportunity, or looked after by the insurance team. */
+  | "investor.view.insurance"
   | "investor.edit.all"
   | "investor.edit.assigned"
   | "investor.bulk_export"
@@ -90,6 +93,10 @@ export type Capability =
   | "investor.delete"
   | "investor.merge"
   | "investor.note.add"
+  // A client's money: AUM, SIPs, folios, holdings, statements. Split from seeing
+  // the client (2026-12-30) so an insurance team member can work on a client
+  // without reading their investments.
+  | "investor.amounts.view"
   // Households (family mapping). Separate from investor.* so an owner can let
   // a team member group clients into households without granting client edits.
   | "family.view"
@@ -113,6 +120,8 @@ export type Capability =
   // Leads
   | "lead.view.all"
   | "lead.view.assigned"
+  /** On top of the assigned leads: every insurance lead. */
+  | "lead.view.insurance"
   | "lead.edit.all"
   | "lead.edit.assigned"
   // Transactions / SIPs / Mandates
@@ -167,6 +176,15 @@ export type Capability =
   // and the policy register — for an Insurance Head who does not otherwise see
   // every client.
   | "insurance.view.all"
+  // Split from insurance.view / insurance.write (2026-12-30): a firm whose
+  // policy, claims and quotation teams are different people ticks each apart.
+  | "insurance.claims.view"
+  | "insurance.claims.write"
+  // The files on a claim: discharge summary, bills, reports — health records.
+  | "insurance.papers.view"
+  | "insurance.commission.view"
+  | "insurance.quotes.view"
+  | "insurance.quotes.write"
   // Orders, XSIPs and mandates on NSE MF Invest (lib/nse/), on clients the
   // user may edit — and only once the firm has switched NSE orders on.
   | "nse.transact"
@@ -175,6 +193,7 @@ export type Capability =
   | "induction.view"
   | "induction.manage"
   | "training.manage"
+  | "chat.use"
   | "compliance.edit"
   | "compliance.approve"
   | "risk_profile.manage"
@@ -185,6 +204,8 @@ export type Capability =
   | "reports.business"
   | "reports.team"
   | "reports.commission"
+  /** The insurance reports (Insurance → Reports), without the firm's other reports. */
+  | "reports.insurance"
   | "reports.manage"
   // Practice finances — the firm's OWN books (P&L, net profit, margin, the
   // expense ledger incl. team salaries). Owner-confidential; distinct from
@@ -205,6 +226,9 @@ export type Capability =
   | "settings.users"
   | "settings.billing"
   | "settings.masters"
+  // Adding schemes to the firm's Scheme Master: "New scheme" and "Sync from AMFI".
+  // Changing or shortlisting a scheme stays with compliance.edit.
+  | "scheme.add"
   | "settings.dashboard"
   | "settings.security"
   | "settings.desks"
@@ -225,6 +249,8 @@ const MATRIX: Record<Capability, Role[]> = {
   // Investor data — back_office sees all, RM sees assigned, marketing blocked.
   "investor.view.all": ["compliance", "back_office", "ops", "service_team"],
   "investor.view.assigned": ["rm", "branch_head", "insurance_team"],
+  // No role: an insurance desk's logins get it (lib/auth/insurance-desk.ts), or a tick.
+  "investor.view.insurance": [],
   "investor.edit.all": ["back_office", "ops"],
   "investor.edit.assigned": ["rm"],
   "investor.bulk_export": ["compliance"],
@@ -241,6 +267,8 @@ const MATRIX: Record<Capability, Role[]> = {
   // was a permission, so keeps it by default. Others only when ticked (lib/investors/merge-access.ts).
   "investor.merge": ["branch_head"],
   "investor.note.add": ["rm", "back_office", "ops", "branch_head", "compliance", "insurance_team", "service_team"],
+  // Every role that can open a client had this before the split; a firm unticks it per person.
+  "investor.amounts.view": ["rm", "back_office", "ops", "marketing", "branch_head", "compliance", "team_member", "insurance_team", "service_team"],
   // Households: an RM groups their OWN book into families, so they manage.
   // Deleting unlinks every client in the household, so it stays narrower.
   "family.view": ["rm", "back_office", "ops", "branch_head", "compliance", "insurance_team", "service_team"],
@@ -261,6 +289,7 @@ const MATRIX: Record<Capability, Role[]> = {
   // Leads — marketing + owner own pipeline; RM works assigned.
   "lead.view.all": ["marketing", "branch_head", "compliance", "back_office", "ops"],
   "lead.view.assigned": ["rm"],
+  "lead.view.insurance": [],
   "lead.edit.all": ["marketing", "branch_head", "back_office", "ops"],
   "lead.edit.assigned": ["rm"],
 
@@ -303,6 +332,8 @@ const MATRIX: Record<Capability, Role[]> = {
   "induction.manage": ["compliance", "branch_head"],
   // Team Trainings (lib/trainings/access.ts): keep the record. Without it a person sees their own trainings.
   "training.manage": ["compliance", "branch_head"],
+  // Team Chat (lib/chat): everyone who works here, and only in the chats they are in. Never a client.
+  "chat.use": ["rm", "back_office", "ops", "marketing", "compliance", "branch_head", "team_member", "insurance_team", "service_team", "viewer"],
   "document.upload": ["back_office", "ops", "rm", "compliance", "team_member", "branch_head", "insurance_team", "service_team"],
   "document.delete": ["compliance"],
 
@@ -342,6 +373,14 @@ const MATRIX: Record<Capability, Role[]> = {
   // by an explicit tick (owner through the hard-case in can()). Without it the
   // command centre shows the viewer's own book.
   "insurance.view.all": [],
+  // Same roles as insurance.view / insurance.write held before the split, so no
+  // one gained or lost anything; the difference is what an owner can untick.
+  "insurance.claims.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.claims.write": ["rm", "branch_head", "back_office", "ops", "insurance_team"],
+  "insurance.papers.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.commission.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.quotes.view": ["rm", "branch_head", "back_office", "ops", "compliance", "insurance_team"],
+  "insurance.quotes.write": ["rm", "branch_head", "back_office", "ops", "insurance_team"],
 
   // NSE MF Invest orders — the people who already place business for a client.
   "nse.transact": ["rm", "branch_head", "back_office", "ops"],
@@ -365,6 +404,7 @@ const MATRIX: Record<Capability, Role[]> = {
   // branch heads (team payout view) and compliance. Owner sees all via the
   // hard-case in can(). RMs are intentionally excluded (firm-level economics).
   "reports.commission": ["back_office", "ops", "branch_head", "compliance"],
+  "reports.insurance": ["branch_head", "compliance"],
   // Practice finances (firm P&L + salaries) — owner-grade. Back-office keeps
   // access as the bookkeeper who maintains the expense ledger; ops / branch_head
   // / compliance are deliberately excluded (the firm's profit + team salaries are
@@ -418,6 +458,8 @@ const MATRIX: Record<Capability, Role[]> = {
   "payroll.view": [],
   "settings.billing": [],
   "settings.masters": ["compliance", "back_office", "ops"],
+  // The same people who could add a scheme when it went with compliance.edit (migration 0438).
+  "scheme.add": ["compliance"],
   "settings.security": ["compliance"],
   // Dashboard judgement thresholds (target bands, stale-lead days, proposal
   // ageing…). Firm-wide policy, so owner-only unless explicitly granted.
@@ -478,6 +520,9 @@ const VIEWER_DENY: Capability[] = [
   // handed out to an auditor or a partner must not pick it up by default.
   // Grant it deliberately via custom permissions if a particular viewer needs it.
   "finances.view",
+  // The insurance desk's own additions; a viewer already sees every client and lead.
+  "investor.view.insurance",
+  "lead.view.insurance",
 ];
 
 function isPureReadCapability(cap: string): boolean {
@@ -592,6 +637,11 @@ export function can(userRoles: string[] | undefined, cap: Capability, userPermis
   return false;
 }
 
+/** The roles that hold a capability by default (the owner holds every one). For queries about OTHER people; use `can` for the caller. */
+export function rolesHolding(cap: Capability): string[] {
+  return ["owner", ...(MATRIX[cap] ?? [])];
+}
+
 /** Throws a 403-shaped error if the caller is not authorised. */
 export function require(userRoles: string[] | undefined, cap: Capability, userPermissions?: string[] | null): void {
   if (!can(userRoles, cap, userPermissions)) {
@@ -635,7 +685,7 @@ export function requirePlatform(userRoles: string[] | undefined, cap: PlatformCa
 export function primaryRoleLabel(roles: string[]): string {
   if (roles.includes("platform_admin")) return ROLE_LABELS.platform_admin;
   if (roles.includes("platform_support")) return ROLE_LABELS.platform_support;
-  for (const r of ["owner", "compliance", "marketing", "back_office", "ops", "rm", "branch_head", "team_member"]) {
+  for (const r of ["owner", "compliance", "marketing", "back_office", "ops", "rm", "branch_head", "insurance_team", "service_team", "team_member"]) {
     if (roles.includes(r)) return ROLE_LABELS[r] ?? r;
   }
   return roles[0] ?? "User";

@@ -16,9 +16,13 @@ import { z } from "zod";
 import { withTenant, type Tx } from "@/db/client";
 import { users, branches } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap, areAssignableRoles, areKnownCapabilities } from "@/lib/auth/rbac";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { permissionsAfterChange } from "@/lib/auth/insurance-desk";
 import { knownNavKeys } from "@/config/nav-access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { stripSecrets } from "@/lib/strip-secrets";
 import { offboardUser, type OffboardSummary } from "@/lib/offboarding";
 import { clearSessionRevocationCache, clearDeviceSessionCache } from "@/lib/auth/revocation";
 import { aliveClient } from "@/lib/metrics/scope";
@@ -119,7 +123,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return { user: u, stats: stats.rows[0] };
   });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(data);
+  return NextResponse.json({ user: stripSecrets(data.user), stats: maskAmounts(session, data.stats) });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -146,6 +150,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     body.enabledModules = knownNavKeys(body.enabledModules);
 
     const meta = clientMetaFromHeaders(req.headers);
+    const flags = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags;
 
     const result = await withTenant(session.tenantId, async (tx) => {
       const [existing] = await tx
@@ -153,6 +158,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         .from(users)
         .where(and(eq(users.id, id), eq(users.tenantId, session.tenantId)));
       if (!existing) return null;
+
+      // Joining or leaving the insurance desk brings its permissions with it.
+      if (body.roles !== undefined || body.permissions !== undefined) {
+        const before = { roles: (existing.roles as string[] | null) ?? [], permissions: existing.permissions ?? null };
+        body.permissions = permissionsAfterChange(
+          before,
+          { roles: body.roles ?? before.roles, permissions: body.permissions !== undefined ? body.permissions : before.permissions },
+          flags,
+        );
+      }
 
       // A reassigned branch must belong to this tenant (defense-in-depth —
       // prevents a foreign/dangling branch_id landing on the user row).
@@ -296,7 +311,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       clearSessionRevocationCache(id);
       clearDeviceSessionCache();
     }
-    return NextResponse.json(result);
+    return NextResponse.json(stripSecrets(result));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -415,7 +430,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       clearSessionRevocationCache(id);
       clearDeviceSessionCache();
     }
-    return NextResponse.json(result);
+    return NextResponse.json(stripSecrets(result));
   } catch (err: any) {
     return handleApiError(err);
   }

@@ -148,20 +148,20 @@ export function CorporatePanel({ p, names, industry }: { p: Pipeline; names: Map
   );
 }
 
-export function IssuancePanel({ d, issued, cancelledBeforeIssue, names, hrefs, slaDays, highPremium }: {
+export function IssuancePanel({ d, issued, cancelledBeforeIssue, names, hrefs, maxDays, highPremium }: {
   d: Issuance; issued: { count: number; premium: number }; cancelledBeforeIssue: { count: number; premium: number };
-  names: Map<string, string>; hrefs: Record<string, string>; slaDays: number; highPremium: number;
+  names: Map<string, string>; hrefs: Record<string, string>; maxDays: number; highPremium: number;
 }) {
   return (
     <Section title="Policy issuance"
       icon={<FileClock className="size-4" />} action={<SectionLink href={hrefs.pending}>Open pending policies</SectionLink>}
-      note={`The CRM records proposed, in underwriting, issued and cancelled. Documents pending, payment pending and insurer rejection are not recorded on a policy. Delayed = waiting more than ${slaDays} days (Settings → Dashboard thresholds); high premium = ${formatMoney(highPremium)} or more.`}>
+      note={`The CRM records proposed, in underwriting, issued and cancelled. Documents pending, payment pending and insurer rejection are not recorded on a policy. Delayed = waiting more than ${maxDays} days (Settings → Dashboard thresholds); high premium = ${formatMoney(highPremium)} or more.`}>
       <StatGrid cols={5}>
         <Stat label="Proposal received" value={d.proposed.count} hint={formatMoney(d.proposed.premium)} href={hrefs.proposed} />
         <Stat label="Underwriting / processing" value={d.underwriting.count} hint={formatMoney(d.underwriting.premium)} href={hrefs.underwriting} />
         <Stat label="Issued (period)" value={issued.count} hint={formatMoney(issued.premium)} tone={issued.count > 0 ? "good" : "neutral"} href={hrefs.booked} />
         <Stat label="Cancelled before issue" value={cancelledBeforeIssue.count} hint={formatMoney(cancelledBeforeIssue.premium)} tone={cancelledBeforeIssue.count > 0 ? "bad" : "neutral"} href={hrefs.lost} />
-        <Stat label="Delayed past SLA" value={d.breached} tone={d.breached > 0 ? "bad" : "neutral"} href={hrefs.pending} />
+        <Stat label="Delayed" value={d.breached} tone={d.breached > 0 ? "bad" : "neutral"} href={hrefs.pending} />
       </StatGrid>
       <div className="mt-4">
         <Table rows={d.rows.length} empty="No policy is waiting to be issued." head={<>
@@ -174,7 +174,7 @@ export function IssuancePanel({ d, issued, cancelledBeforeIssue, names, hrefs, s
           <th scope="col" className="text-right">Ageing</th>
         </>}>
           {d.rows.map((r) => (
-            <tr key={r.policyId} className={r.slaBreached ? "bg-destructive/5" : undefined}>
+            <tr key={r.policyId} className={r.late ? "bg-destructive/5" : undefined}>
               <td className="py-2.5 text-xs font-medium"><ClientLink id={r.investorId} name={r.client} /></td>
               <td className="py-2.5 text-xs">{policyTypeLabel(r.policyType)}</td>
               <Num className={r.highPremium ? "font-semibold" : undefined}>{formatMoney(r.premium)}</Num>
@@ -184,7 +184,7 @@ export function IssuancePanel({ d, issued, cancelledBeforeIssue, names, hrefs, s
                 {r.ownerId ? names.get(r.ownerId) ?? "—" : <span className="text-warning-foreground">Owner missing</span>}
                 {r.opsId && <div className="text-2xs text-muted-foreground">keyed by {names.get(r.opsId) ?? "—"}</div>}
               </td>
-              <Num tone={r.slaBreached ? "bad" : "neutral"}>{r.ageDays} d{r.highPremium ? <Hourglass className="ml-1 inline size-3 text-warning-foreground" aria-label="High premium" /> : null}</Num>
+              <Num tone={r.late ? "bad" : "neutral"}>{r.ageDays} d{r.highPremium ? <Hourglass className="ml-1 inline size-3 text-warning-foreground" aria-label="High premium" /> : null}</Num>
             </tr>
           ))}
         </Table>

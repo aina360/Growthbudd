@@ -45,7 +45,7 @@ export const SIP_REJECTION_EXTRA_FIELDS: Def[] = [
   { key: "escalated_on", label: "Escalated on", group: "Rejection", expr: TS("r.escalated_at") },
   {
     key: "sla_breached",
-    label: "SLA breached (>2d)",
+    label: "Pending over 2 days",
     group: "Rejection",
     expr: YN("((now() - r.status_changed_at) > interval '2 days' AND r.recovery_status IN ('pending','client_contacted','bank_issue','mandate_issue'))"),
   },

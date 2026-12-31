@@ -1,22 +1,25 @@
 "use client";
 
-/** The NSE Orders page: tabs with counts, search, and the same rows and dialogs as the client page. */
+/** The NSE Orders page: who has to act (tiles), tabs with counts, search, and the same rows and dialogs as the client page. */
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { Search, X } from "lucide-react";
+import { Building2, HandHelping, Repeat, Search, UserRoundCheck, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { orderJourney } from "@/lib/nse/journey";
 import { SipChangeDialog, FormsDialog, type SipChangeMode } from "./NseOrderExtras";
 import { PayDialog } from "./NseDialogs";
 import { MandateRowItem, OrderRowItem, type OrderHandlers } from "./NseRows";
-import { KIND_LABEL, ShareDialog, post, useOrderActions, type ShareTarget } from "./nse-ui";
+import { KIND_LABEL, ShareDialog, post, rupees, useOrderActions, type ShareTarget } from "./nse-ui";
 import type { Mandate, Order, PanelData } from "./nse-types";
 
 type Client = { clientId: string; clientName: string; canAct: boolean };
 export type BoardOrder = Order & Client;
 export type BoardMandate = Mandate & Client;
+export type Who = "firm" | "client" | "nse";
+type Sum = { n: number; amount: number; byUnits: number };
+export type NseSummary = Record<Who | "sips", Sum>;
 type View = "waiting" | "sips" | "problems" | "mandates" | "all";
 
 const TABS: Array<[View, string]> = [["waiting", "In progress"], ["sips", "Running plans"], ["problems", "Rejected"], ["mandates", "Mandates"], ["all", "All orders"]];
@@ -27,9 +30,38 @@ const EMPTY: Record<View, string> = {
   mandates: "No mandates yet.",
   all: "No orders yet.",
 };
-const GROUPS: Array<["firm" | "client" | "nse", string]> = [["firm", "You need to act"], ["client", "Waiting for the client"], ["nse", "With NSE"]];
+const GROUPS: Array<[Who, string]> = [["firm", "You need to act"], ["client", "Waiting for the client"], ["nse", "With NSE"]];
+const TILES: Array<[Who | "sips", string, LucideIcon, string]> = [
+  ["firm", "You need to act", HandHelping, "--metric-amber"],
+  ["client", "Waiting for the client", UserRoundCheck, "--metric-violet"],
+  ["nse", "With NSE", Building2, "--metric-indigo"],
+  ["sips", "Running SIPs", Repeat, "--metric-emerald"],
+];
+const sumText = (k: Who | "sips", s: Sum) =>
+  k === "sips" ? `${rupees(Math.round(s.amount))} a month` : [s.amount > 0 ? rupees(s.amount) : null, s.byUnits ? `${s.byUnits} by units` : null].filter(Boolean).join(" and ");
 
-export function NseOrdersBoard({ view, q, kind, counts, orders, mandates, cut }: { view: View; q: string; kind: string; counts: Record<View, number>; orders: BoardOrder[]; mandates: BoardMandate[]; cut: number | null }) {
+function Tile({ k, label, Icon, hue, sum, on, onClick }: { k: Who | "sips"; label: string; Icon: LucideIcon; hue: string; sum: Sum; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      style={{ ["--c" as string]: `hsl(var(${hue}))` }}
+      className={`card-surface flex items-start gap-3 p-4 text-left transition-colors hover:border-primary/40 ${on ? "border-primary ring-1 ring-primary" : ""}`}
+    >
+      <span className="nse-icon hidden sm:grid" aria-hidden>
+        <Icon className="size-4" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-xs text-muted-foreground">{label}</span>
+        <span className={`block text-xl font-semibold tabular-nums ${sum.n ? "" : "text-muted-foreground"}`}>{sum.n.toLocaleString("en-IN")}</span>
+        {sum.n > 0 && <span className="block text-xs tabular-nums text-muted-foreground">{sumText(k, sum)}</span>}
+      </span>
+    </button>
+  );
+}
+
+export function NseOrdersBoard({ view, who, summary, q, kind, counts, orders, mandates, cut }: { view: View; who: Who | null; summary: NseSummary; q: string; kind: string; counts: Record<View, number>; orders: BoardOrder[]; mandates: BoardMandate[]; cut: number | null }) {
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useTransition();
@@ -43,10 +75,11 @@ export function NseOrdersBoard({ view, q, kind, counts, orders, mandates, cut }:
   const reload = async () => router.refresh();
   const actions = useOrderActions(reload);
 
-  function go(p: { view?: View; q?: string; kind?: string }) {
-    const n = { view, q: text, kind, ...p };
+  function go(p: { view?: View; who?: Who | null; q?: string; kind?: string }) {
+    const n = { view, who, q: text, kind, ...p };
     const sp = new URLSearchParams();
     if (n.view !== "waiting") sp.set("view", n.view);
+    else if (n.who) sp.set("who", n.who);
     if (n.q.trim()) sp.set("q", n.q.trim());
     if (n.kind) sp.set("kind", n.kind);
     start(() => router.push(`/dashboard/nse-orders${sp.size ? `?${sp}` : ""}`, { scroll: false }));
@@ -97,17 +130,35 @@ export function NseOrdersBoard({ view, q, kind, counts, orders, mandates, cut }:
     />
   );
 
-  const groups = view === "waiting" ? GROUPS.map(([k, label]) => ({ k, label, rows: orders.filter((o) => (orderJourney(o).waitingOn ?? "nse") === k) })).filter((g) => g.rows.length) : [];
-  const nothing = view === "mandates" ? !mandates.length : !orders.length;
+  const groups = view === "waiting" ? GROUPS.map(([k, label]) => ({ k, label, rows: orders.filter((o) => (orderJourney(o).waitingOn ?? "nse") === k) })).filter((g) => g.rows.length && (!who || g.k === who)) : [];
+  const nothing = view === "mandates" ? !mandates.length : view === "waiting" ? !groups.length : !orders.length;
   const filtered = !!q || !!kind;
 
   return (
     <div className="space-y-4" aria-busy={pending}>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {TILES.map(([k, label, Icon, hue]) => {
+          const on = k === "sips" ? view === "sips" && kind === "xsip" : view === "waiting" && who === k;
+          return (
+            <Tile
+              key={k}
+              k={k}
+              label={label}
+              Icon={Icon}
+              hue={hue}
+              sum={summary[k]}
+              on={on}
+              // A second click on a chosen tile shows everything again.
+              onClick={() => go(on ? { view: "waiting", who: null, kind: "" } : k === "sips" ? { view: "sips", who: null, kind: "xsip" } : { view: "waiting", who: k, kind: view === "sips" ? "" : kind })}
+            />
+          );
+        })}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav className="dash-seg max-w-full overflow-x-auto" aria-label="View">
+        <nav className="dash-seg" aria-label="View">
           {TABS.map(([k, label]) => (
-            <button key={k} type="button" aria-current={view === k ? "page" : undefined} onClick={() => go({ view: k })} className="whitespace-nowrap">
-              {label} <span className="tabular-nums text-muted-foreground">{counts[k].toLocaleString("en-IN")}</span>
+            <button key={k} type="button" aria-current={view === k ? "page" : undefined} onClick={() => go({ view: k, who: null })}>
+              {label} <span className={`tabular-nums ${k === "problems" && counts[k] ? "text-destructive" : "text-muted-foreground"}`}>{counts[k].toLocaleString("en-IN")}</span>
             </button>
           ))}
         </nav>
@@ -145,10 +196,10 @@ export function NseOrdersBoard({ view, q, kind, counts, orders, mandates, cut }:
       <div className={`space-y-4 transition-opacity ${pending ? "opacity-60" : ""}`}>
         {nothing ? (
           <div className="card-surface p-5">
-            <p className="dash-empty">{filtered ? "Nothing here matches the search." : EMPTY[view]}</p>
+            <p className="dash-empty">{filtered ? "Nothing here matches the search." : who ? "Nothing here right now." : EMPTY[view]}</p>
           </div>
         ) : view === "mandates" ? (
-          <ul className="card-surface divide-y overflow-hidden">
+          <ul className="nse-list card-surface divide-y overflow-hidden">
             {mandates.map((m) => (
               <MandateRowItem
                 key={m.id}
@@ -166,11 +217,11 @@ export function NseOrdersBoard({ view, q, kind, counts, orders, mandates, cut }:
               <h2 className="flex items-center gap-2 border-b px-4 py-3 text-sm font-medium sm:px-5">
                 {g.label} <span className="tabular-nums text-muted-foreground">{g.rows.length}</span>
               </h2>
-              <ul className="divide-y">{g.rows.map(row)}</ul>
+              <ul className="nse-list divide-y">{g.rows.map(row)}</ul>
             </section>
           ))
         ) : (
-          <ul className="card-surface divide-y overflow-hidden">{orders.map(row)}</ul>
+          <ul className="nse-list card-surface divide-y overflow-hidden">{orders.map(row)}</ul>
         )}
         {cut && <p className="text-xs text-muted-foreground">Showing the newest {cut}. Search to find an older one.</p>}
       </div>

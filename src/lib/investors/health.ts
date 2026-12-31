@@ -34,7 +34,7 @@ export type InvestorForHealth = {
   riskProfile?: string | null;
   riskProfileSignedAt?: Date | string | null;
   redemptionRiskFlaggedAt?: Date | string | null;
-  /** Open service-request SLA breach indicator (caller can pass `true` when
+  /** A service request left open too long (caller can pass `true` when
    *  any open SR has `sla_resolution_at < now()`). */
   hasOpenSrBreach?: boolean;
 };
@@ -280,13 +280,13 @@ export function clientHealth(
     score -= 20;
   }
 
-  // 10. Open SR SLA breach
+  // 10. A service request left open too long
   if (inv.hasOpenSrBreach) {
     factors.push({
       key: "sr",
-      label: "Open SR SLA breached",
+      label: "Service request pending too long",
       deduction: 12,
-      why: "Service request past resolution SLA",
+      why: "A service request is still open",
     });
     score -= 12;
   }

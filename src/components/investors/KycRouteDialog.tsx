@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/Button";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { notify } from "@/components/ui/Toast";
+import { SelectField } from "@/components/ui/SelectField";
 
 export const KYC_ROUTES = {
   online: { label: "Online KYC", hint: "e-KYC via Aadhaar OTP / DigiLocker" },
@@ -130,13 +131,14 @@ export function KycRouteDialog({ investorId, investorName, onClose }: { investor
           </fieldset>
           <div className="space-y-1">
             <label htmlFor={`${uid}-assignee`} className="text-sm font-medium text-foreground">Assign to</label>
-            <select id={`${uid}-assignee`} className="input-base w-full" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
-              {!staff && <option value="">Loading team…</option>}
-              {staff?.length === 0 && <option value="">No team member available</option>}
-              {staff?.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+            <SelectField
+              id={`${uid}-assignee`}
+              className="w-full"
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              placeholder={!staff ? "Loading team…" : staff.length === 0 ? "No team member available" : "Choose…"}
+              options={(staff ?? []).map((s) => ({ value: s.id, label: s.name }))}
+            />
           </div>
           <div className="space-y-1">
             <label htmlFor={`${uid}-due`} className="text-sm font-medium text-foreground">Due on</label>

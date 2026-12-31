@@ -88,9 +88,9 @@ function evalPredicate(node: Predicate, row: Record<string, any>, subject: strin
         return false;
       }
     case "in":
-      return Array.isArray(node.value) && node.value.some((v) => looseEq(value, v));
+      return isOneOf(value, node.value);
     case "not_in":
-      return !(Array.isArray(node.value) && node.value.some((v) => looseEq(value, v)));
+      return !isOneOf(value, node.value);
     case "between": {
       const arr = node.value as [unknown, unknown];
       return num(value) >= num(arr[0]) && num(value) <= num(arr[1]);
@@ -157,6 +157,14 @@ function evalPredicate(node: Predicate, row: Record<string, any>, subject: strin
       return false;
     }
   }
+}
+
+/** "is" for the value, or — for a list such as tags — for any one of its entries, whatever its capitals. */
+function isOneOf(value: unknown, wanted: unknown): boolean {
+  if (!Array.isArray(wanted)) return false;
+  if (!Array.isArray(value)) return wanted.some((w) => looseEq(value, w));
+  const held = new Set(value.map((v) => str(v).trim().toLowerCase()));
+  return wanted.some((w) => held.has(str(w).trim().toLowerCase()));
 }
 
 function fieldKey(field: FieldRef): string {

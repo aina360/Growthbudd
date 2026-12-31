@@ -1,6 +1,6 @@
 /**
  * GET /api/ops/export?kind=… — the Control Tower's operational tables as CSV
- * (§50): pending requests, SLA breaches, rejected transactions, SIP
+ * (§50): pending requests, overdue requests, rejected transactions, SIP
  * rejections, documentation pending and query ageing.
  *
  * Same access and the same filters as the page (lib/dashboard/ops/access.ts,
@@ -18,14 +18,14 @@ import { istToday, parseOpsFilter, parseOpsPeriod } from "@/lib/dashboard/ops/pa
 import { loadQueue } from "@/lib/dashboard/ops/queue";
 import { loadRejections } from "@/lib/dashboard/ops/sip";
 import { loadDocs, loadQueries, loadRejected } from "@/lib/dashboard/ops/exceptions";
-import { SLA_LABEL } from "@/lib/dashboard/ops/fmt";
+import { DUE_LABEL } from "@/lib/dashboard/ops/fmt";
 import type { OpsWindow } from "@/lib/dashboard/ops/window";
 import { formatDate } from "@/lib/format";
 import { mayUseRoleDashboard } from "@/lib/dashboards/open-system";
 
 export const dynamic = "force-dynamic";
 
-const KINDS = ["pending", "sla", "rejected", "sip", "docs", "queries"] as const;
+const KINDS = ["pending", "overdue", "rejected", "sip", "docs", "queries"] as const;
 type Kind = (typeof KINDS)[number];
 const MAX = 5000;
 
@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
     }
 
     const sp = Object.fromEntries(req.nextUrl.searchParams.entries());
-    const kind = sp.kind as Kind;
+    // "export" names the file; "kind" is the dashboard's Request type filter.
+    const kind = sp.export as Kind;
     if (!KINDS.includes(kind)) return NextResponse.json({ error: "Unknown export" }, { status: 400 });
     const filter = parseOpsFilter(sp, session.userId);
     const p = parseOpsPeriod(sp);
@@ -62,16 +63,16 @@ export async function GET(req: NextRequest) {
         const t = await loadDashboardThresholds(tx);
         const w: OpsWindow = {
           tenantId: session.tenantId, userId: session.userId, scope: access.scope,
-          filter: kind === "sla" ? { ...filter, sla: ["breached"] } : filter,
+          filter: kind === "overdue" ? { ...filter, due: ["overdue"] } : filter,
           from: p.from, to: p.to, today, periodLabel: p.label, t,
         };
-        if (kind === "pending" || kind === "sla") {
+        if (kind === "pending" || kind === "overdue") {
           const q = await loadQueue(tx, w, t.opsHighValue, MAX);
           return csv(
             ["Received", "Client", "RM", "Branch", "Request type", "Request", "Amount (₹)", "Mode", "Assigned to", "Status",
-             "Pending with", "SLA due", "SLA", "Ageing (days)", "Priority", "Escalation", "Latest remark"],
+             "Pending with", "Due date", "Due", "Ageing (days)", "Priority", "Escalation", "Latest remark"],
             q.items.map((i) => [ist(i.receivedAt), i.client, i.rm, i.branch, i.kindLabel, i.title, i.amount, i.mode, i.assignee,
-              i.statusLabel, i.pendingLabel, ist(i.slaDue), SLA_LABEL[i.slaState] ?? i.slaState, i.ageDays, i.priorityLabel,
+              i.statusLabel, i.pendingLabel, ist(i.dueAt), DUE_LABEL[i.dueState] ?? i.dueState, i.ageDays, i.priorityLabel,
               i.level > 0 ? `Level ${i.level} — ${i.levelWhy}` : "None", i.remark]),
           );
         }
@@ -86,22 +87,22 @@ export async function GET(req: NextRequest) {
           const r = await loadRejections(tx, w, MAX);
           return csv(
             ["Client", "RM", "Branch", "SIP amount (₹)", "Rejection date", "Reason", "Follow-up status", "Follow-up date", "Repurchase",
-             "Pending amount (₹)", "Assigned to", "Ageing (days)", "Past SLA", "Remarks"],
+             "Pending amount (₹)", "Assigned to", "Ageing (days)", `Pending over ${t.sipRejectionSlaDays} days`, "Remarks"],
             r.rows.map((x) => [x.client, x.rm, x.branch, x.amount, x.date, x.reason ?? "Reason not updated", x.followUp, x.followUpDate,
-              x.repurchase.replace(/_/g, " "), x.pending, x.assignedTo, x.ageDays, x.pastSla ? "Yes" : "No", x.remarks]),
+              x.repurchase.replace(/_/g, " "), x.pending, x.assignedTo, x.ageDays, x.waitingLong ? "Yes" : "No", x.remarks]),
           );
         }
         if (kind === "docs") {
           const r = await loadDocs(tx, w, MAX);
           return csv(
-            ["Client", "Required document", "Requested", "Pending with", "Ageing (days)", "Assigned to", "Past SLA"],
+            ["Client", "Required document", "Requested", "Pending with", "Ageing (days)", "Assigned to", "Overdue"],
             r.rows.map((x) => [x.client, x.document, ist(x.requested), x.pendingFrom, x.ageDays, x.assignee, x.breached ? "Yes" : "No"]),
           );
         }
         const r = await loadQueries(tx, w, MAX);
         return csv(
-          ["Ticket", "Client", "RM", "Query type", "Created", "Assigned to", "Ageing (days)", "Status", "SLA due", "Past SLA", "Remarks"],
-          r.rows.map((x) => [x.ticket, x.client, x.rm, x.type, ist(x.created), x.assignee, x.ageDays, x.status, ist(x.slaDue), x.breached ? "Yes" : "No", x.remarks]),
+          ["Ticket", "Client", "RM", "Query type", "Created", "Assigned to", "Ageing (days)", "Status", "Resolve by", "Overdue", "Remarks"],
+          r.rows.map((x) => [x.ticket, x.client, x.rm, x.type, ist(x.created), x.assignee, x.ageDays, x.status, ist(x.resolveBy), x.breached ? "Yes" : "No", x.remarks]),
         );
       },
       { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles },

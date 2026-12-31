@@ -27,6 +27,7 @@ export const CAPABILITY_GROUP_ORDER = [
   "Tasks & Service",
   "Documents & Onboarding",
   "Planning & Products",
+  "Insurance",
   "Workflows & Marketing",
   "Compliance",
   "Reports & Dashboards",
@@ -65,6 +66,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   // ── Clients & Households ────────────────────────────────────────────────
   "investor.view.all": { group: "Clients & Households", label: "View all clients" },
   "investor.view.assigned": { group: "Clients & Households", label: "View assigned clients only" },
+  "investor.view.insurance": { group: "Clients & Households", label: "View every insurance client", hint: "With “View assigned clients only”: also clients with a policy, a claim or an insurance opportunity" },
   "investor.edit.all": { group: "Clients & Households", label: "Edit all clients" },
   "investor.edit.assigned": { group: "Clients & Households", label: "Edit assigned clients only" },
   "investor.bulk_export": { group: "Clients & Households", label: "Bulk export clients", hint: "Exports client PII to Excel" },
@@ -73,6 +75,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "investor.delete": { group: "Clients & Households", label: "Delete clients permanently", hint: "Irreversible — erases the client's history" },
   "investor.merge": { group: "Clients & Households", label: "Merge and unmerge clients", hint: "Merge Clients, Find Duplicates, Unmerge on a client, and moving folios between two clients" },
   "investor.note.add": { group: "Clients & Households", label: "Add client notes" },
+  "investor.amounts.view": { group: "Clients & Households", label: "See clients' investment amounts", hint: "AUM, SIPs, folios, holdings and statements. Untick for a person who only does insurance" },
   "family.view": { group: "Clients & Households", label: "View households" },
   "family.create": { group: "Clients & Households", label: "Create households" },
   "family.edit": { group: "Clients & Households", label: "Edit households", hint: "Rename, set the primary client, add and remove members" },
@@ -88,6 +91,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   // ── Leads ───────────────────────────────────────────────────────────────
   "lead.view.all": { group: "Leads", label: "View all leads" },
   "lead.view.assigned": { group: "Leads", label: "View assigned leads only" },
+  "lead.view.insurance": { group: "Leads", label: "View every insurance lead", hint: "With “View assigned leads only”: also leads for insurance and the insurance team's leads" },
   "lead.edit.all": { group: "Leads", label: "Edit all leads" },
   "lead.edit.assigned": { group: "Leads", label: "Edit assigned leads only" },
 
@@ -111,6 +115,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "service_request.manage": { group: "Tasks & Service", label: "Manage service requests" },
   "service_request.delete": { group: "Tasks & Service", label: "Delete service requests permanently", hint: "Irreversible. Complaints can only be closed, never deleted" },
   "complaint.manage": { group: "Tasks & Service", label: "Manage complaints" },
+  "chat.use": { group: "Tasks & Service", label: "Use team chat", hint: "Only the chats they are in" },
 
   // ── Documents & Onboarding ──────────────────────────────────────────────
   "document.view": { group: "Documents & Onboarding", label: "View documents" },
@@ -126,9 +131,15 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "proposal.send": { group: "Planning & Products", label: "Send proposals to clients" },
   "financial_plan.view": { group: "Planning & Products", label: "View financial health checks" },
   "financial_plan.manage": { group: "Planning & Products", label: "Create & edit financial health checks" },
-  "insurance.view": { group: "Planning & Products", label: "View insurance policies" },
-  "insurance.write": { group: "Planning & Products", label: "Create & edit insurance policies" },
-  "insurance.view.all": { group: "Planning & Products", label: "See the whole firm's insurance book", hint: "For an Insurance Head" },
+  "insurance.view": { group: "Insurance", label: "View insurance policies" },
+  "insurance.write": { group: "Insurance", label: "Create & edit insurance policies" },
+  "insurance.view.all": { group: "Insurance", label: "See the whole firm's insurance book", hint: "For an Insurance Head" },
+  "insurance.claims.view": { group: "Insurance", label: "View claims" },
+  "insurance.claims.write": { group: "Insurance", label: "Create & edit claims" },
+  "insurance.papers.view": { group: "Insurance", label: "Open claim & medical papers", hint: "Discharge summary, bills, reports and other files on a claim" },
+  "insurance.commission.view": { group: "Insurance", label: "View insurance commission" },
+  "insurance.quotes.view": { group: "Insurance", label: "View RFQs, quotations and proposals" },
+  "insurance.quotes.write": { group: "Insurance", label: "Create & edit RFQs, quotations and proposals" },
   "goal.manage": { group: "Planning & Products", label: "Manage client goals" },
   "nse.transact": { group: "Planning & Products", label: "Place orders, SIPs and mandates on NSE", hint: "Only on clients they can edit" },
 
@@ -156,6 +167,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "reports.team": { group: "Reports & Dashboards", label: "Team performance reports" },
   "attendance.report.download": { group: "Reports & Dashboards", label: "Download daily attendance report", hint: "Owner / Admin logins only" },
   "reports.commission": { group: "Reports & Dashboards", label: "Commission reports" },
+  "reports.insurance": { group: "Reports & Dashboards", label: "Insurance reports", hint: "Policies, renewals, commission and claims" },
   "reports.manage": { group: "Reports & Dashboards", label: "Build & manage reports" },
   "finances.view": { group: "Reports & Dashboards", label: "View firm finances" },
   "dashboard.view.owner": { group: "Reports & Dashboards", label: "Owner dashboard", hint: "Firm-wide figures" },
@@ -166,7 +178,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "dashboard.view.branch": { group: "Reports & Dashboards", label: "Branch dashboard", hint: "Own branch only" },
   "dashboard.view.all_branches": { group: "Reports & Dashboards", label: "All branches on the dashboard", hint: "Lifts the own-branch lock" },
   "dashboard.view.insurance": { group: "Reports & Dashboards", label: "Insurance dashboard", hint: "Insurance Business Command Centre" },
-  "dashboard.view.claims": { group: "Reports & Dashboards", label: "Claims dashboard", hint: "Insurance Claims Control Centre — every claim, its stage, SLA and next action" },
+  "dashboard.view.claims": { group: "Reports & Dashboards", label: "Claims dashboard", hint: "Insurance Claims Control Centre — every claim, its stage, age and next action" },
   "dashboards.manage": { group: "Reports & Dashboards", label: "Manage dashboards", hint: "Edit, share, lock and delete any dashboard; set the default dashboard per role and per user" },
 
   // ── Settings ────────────────────────────────────────────────────────────
@@ -175,6 +187,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "settings.users": { group: "Settings", label: "Manage team & permissions", hint: "Lets this member change others' access" },
   "settings.billing": { group: "Settings", label: "Manage billing & subscription" },
   "settings.masters": { group: "Settings", label: "Manage master data" },
+  "scheme.add": { group: "Settings", label: "Add new schemes", hint: "New scheme and Sync from AMFI in the Scheme master" },
   "settings.security": { group: "Settings", label: "Manage security settings" },
   "settings.desks": { group: "Settings", label: "Manage desks & assignment" },
   "settings.dashboard": { group: "Settings", label: "Dashboard thresholds", hint: "Target bands, stale leads, ageing" },

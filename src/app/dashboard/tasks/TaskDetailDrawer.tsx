@@ -23,8 +23,8 @@ import { TaskRelatedEntities } from "./TaskRelatedEntities";
 import { HowWeDoThis } from "@/components/practice/HowWeDoThis";
 import { formatDate } from "@/lib/format";
 import { DateTimeField } from "@/components/ui/DateTimeField";
-import { addDaysInput, dueToInput, fromIstInput, istDayInput, toIstInput } from "@/lib/dates/ist-input";
-import { reminderInstant } from "@/lib/tasks/due";
+import { addDaysInput, dueToInput, fromIstInput, istDayInput, istNowInput, toIstInput } from "@/lib/dates/ist-input";
+import { customReminder, reminderInstant } from "@/lib/tasks/due";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { CollaboratorNames } from "@/components/tasks/CollaboratorNames";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, worksOnTask } from "@/lib/tasks/collaborators";
@@ -32,6 +32,9 @@ import {
   TASK_WORK_STATUS_FLAG, WORK_STATUSES, isFinancialTask, workStatusNeedsReason, workStatusOf,
 } from "@/lib/tasks/work-status";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
+import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { YourSubTask } from "./YourSubTask";
 
 interface TaskDetailDrawerProps {
   task: Task & {
@@ -60,15 +63,6 @@ function entryInputOf(task: { entryAt?: string | Date | null; entryDate?: string
   return toIstInput(task.createdAt);
 }
 
-/** ISO → value for a <input type="datetime-local"> (local time, minute precision). */
-function toLocalInput(iso: string | Date | null | undefined): string {
-  if (!iso) return "";
-  const d = typeof iso === "string" ? new Date(iso) : iso;
-  if (isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 const REMINDER_OFFSETS_MIN: Record<string, number> = { at_due: 0, "1h": 60, "3h": 180, "1d": 1440, "2d": 2880, "1w": 10080 };
 
 
@@ -93,10 +87,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const mayChangeWorkers = canManageAll || task.assigneeId === currentUserId || task.createdById === currentUserId;
   const mayReassign = mayChangeWorkers || !collaboratorsOf(task).includes(currentUserId);
 
+  // Someone given only a sub-task works on that, not on the task (lib/tasks/own-step).
+  const ownStep = useFirmFlag(OWN_STEP_FLAG);
+  const stepOnly = ownStep && !canManageAll && isStepOnly(task, currentUserId);
+
   // Per-task reminder state. Default to "custom" (pre-filled) when one is set so
   // saving preserves it; otherwise "none".
   const [reminderMode, setReminderMode] = useState<string>(task.remindAt ? "custom" : "none");
-  const [reminderCustom, setReminderCustom] = useState<string>(toLocalInput(task.remindAt));
+  const [reminderCustom, setReminderCustom] = useState<string>(toIstInput(task.remindAt));
   // Only push remindAt to the server when the user actually touched the control
   // (so editing the title doesn't needlessly re-arm an already-fired reminder).
   const [reminderDirty, setReminderDirty] = useState(false);
@@ -127,11 +125,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>(() => collaboratorsOf(task));
-  // Entry, due and SLA are date AND time, on the India clock (lib/dates/ist-input). Each is sent on
+  // Entry and due are date AND time, on the India clock (lib/dates/ist-input). Each is sent on
   // save only when it was changed, so opening and saving a task never rewrites a date.
   const [entryDate, setEntryDate] = useState<string>(() => entryInputOf(task));
   const [dueDate, setDueDate] = useState(() => dueToInput(task.dueAt));
-  const [slaDate, setSlaDate] = useState(() => dueToInput(task.slaDueAt));
 
   // Appending remarks log
   const [remarksHistory, setRemarksHistory] = useState(task.remarks ?? "");
@@ -176,8 +173,32 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setNewPoint("");
     persistChecklist([...checklist, { id, text, done: false, status: "not_started" }]);
   }
+  /** Finish or reopen one sub-task: only that one is written, so a colleague's tick is never lost. */
+  async function markStep(id: string, done: boolean) {
+    setChecklistBusy(true);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}/sub-tasks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error ?? "Couldn't update the sub-task");
+      setChecklist(d.checklist);
+      toast.success(done ? "Sub-task done" : "Sub-task reopened");
+      onUpdate();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Couldn't update the sub-task", "Update failed");
+    } finally {
+      setChecklistBusy(false);
+    }
+  }
   /** Set a sub-task's status (the tick box and the status menu both come here). */
   function setStatusOf(id: string, next: SubTaskStatus) {
+    if (ownStep && (next === "completed" || subTaskStatus(checklist.find((c) => c.id === id)!) === "completed")) {
+      void markStep(id, next === "completed");
+      return;
+    }
     persistChecklist(
       checklist.map((c) => {
         if (c.id !== id) return c;
@@ -262,7 +283,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setCollaboratorIds(collaboratorsOf(task));
     setEntryDate(entryInputOf(task));
     setDueDate(dueToInput(task.dueAt));
-    setSlaDate(dueToInput(task.slaDueAt));
     setRemarksHistory(task.remarks ?? "");
     setChecklist(taskChecklist(task.meta));
     setRequiresApproval(!!task.requiresApproval);
@@ -271,7 +291,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     setRejectOpen(false);
     setRejectNote("");
     setReminderMode(task.remindAt ? "custom" : "none");
-    setReminderCustom(toLocalInput(task.remindAt));
+    setReminderCustom(toIstInput(task.remindAt));
     setReminderDirty(false);
     // Re-initialise ONLY when switching to a different task — keyed on task.id,
     // not the whole object. A checklist add saves then triggers router.refresh,
@@ -295,6 +315,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
     if (stepChanged && workStatusNeedsReason(step) && !stepReason.trim()) {
       setErr("Give the reason for this status.");
       return;
+    }
+    // Checked only when the reminder was changed: one already sent is left as it is.
+    if (reminderDirty && reminderMode === "custom") {
+      const picked = customReminder(reminderCustom);
+      if ("error" in picked) {
+        setErr(picked.error);
+        return;
+      }
     }
     setLoading(true);
     setErr(null);
@@ -323,7 +351,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         // Each date goes only when it was changed (a due date cannot be cleared here, as before).
         entryAt: entryDate && entryDate !== entryInputOf(task) ? fromIstInput(entryDate) ?? undefined : undefined,
         dueAt: dueDate && dueDate !== dueToInput(task.dueAt) ? fromIstInput(dueDate) ?? undefined : undefined,
-        slaDueAt: slaDate !== dueToInput(task.slaDueAt) ? fromIstInput(slaDate) : undefined,
         remarks: finalRemarks || undefined,
       };
       if (stepChanged) {
@@ -364,7 +391,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
 
   function computeRemindAt(): string | null {
     if (reminderMode === "none") return null;
-    if (reminderMode === "custom") return reminderCustom ? new Date(reminderCustom).toISOString() : null;
+    if (reminderMode === "custom") return fromIstInput(reminderCustom);
     // Relative to the due date being saved, not the one the task had.
     const dueInstant = fromIstInput(dueDate);
     if (!dueInstant) return null;
@@ -491,6 +518,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             </div>
           )}
 
+          {ownStep && <YourSubTask steps={checklist.filter((c) => c.assigneeId === currentUserId)} busy={checklistBusy} onDone={markStep} />}
+
           {/* Need information: the assignee's question and who it waits on. */}
           <TaskInfoRequest
             taskId={task.id}
@@ -515,6 +544,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             <TaskTimelineButton taskId={task.id} />
           </div>
 
+          {/* The task itself is read-only for someone who is on it only through a sub-task. */}
+          <fieldset disabled={stepOnly} className="min-w-0 space-y-5">
           {/* Title and Description */}
           <div className="space-y-3">
             <input
@@ -662,16 +693,6 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               </div>
             </div>
 
-            <div>
-              <label htmlFor={`${uid}-sla-due-date`} className="text-2xs uppercase font-bold text-muted-foreground block mb-1">SLA Due Date &amp; Time</label>
-              <DateTimeField id={`${uid}-sla-due-date`}
-                value={slaDate}
-                onChange={(e) => setSlaDate(e.target.value)}
-                size="sm"
-                className="w-full"
-              />
-            </div>
-
             <div className="col-span-2">
               <label className="text-2xs uppercase font-bold text-muted-foreground mb-1 flex items-center gap-1">
                 <Bell className="size-3" /> Reminder <span className="normal-case font-medium text-muted-foreground">— pings the assignee</span>
@@ -695,6 +716,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 <DateTimeField
                   value={reminderCustom}
                   onChange={(e) => { setReminderCustom(e.target.value); setReminderDirty(true); }}
+                  min={istNowInput()}
+                  aria-label="Reminder"
                   className="input-base text-xs mt-1.5 w-full"
                 />
               )}
@@ -855,6 +878,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             )}
           </div>
 
+          </fieldset>
+
           <hr className="border-slate-100" />
 
           {/* "How we do this" — the firm's SOPs for this task (renders nothing,
@@ -892,7 +917,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                   assigned_to_other: { label: "Assigned to other", dot: "bg-violet-500", text: "text-violet-700" },
                 } as const)[st];
                 return (
-                  <FileDrop key={c.id} label="Drop to attach to this sub-task"><div className="group rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
+                  <FileDrop key={c.id} label="Drop to attach to this sub-task"><fieldset disabled={stepOnly && c.assigneeId !== currentUserId} className="group min-w-0 rounded-lg border border-slate-100 bg-secondary/60 px-2.5 py-2 space-y-1.5">
                     <div className="flex items-center gap-2">
                       {/* Tick = done. Untick puts it back to Not started. */}
                       <input
@@ -922,14 +947,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                       <span className={`flex-1 text-xs leading-relaxed ${st === "completed" ? "line-through text-muted-foreground" : "text-foreground"}`}>
                         {c.text}
                       </span>
-                      <button
+                      {!stepOnly && <button
                         type="button"
                         onClick={() => removePoint(c.id)}
                         className="shrink-0 text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity"
                         aria-label="Remove sub-task"
                       >
                         <Trash className="size-3.5" />
-                      </button>
+                      </button>}
                     </div>
                     <div className="flex items-center gap-2">
                       <DateField
@@ -955,7 +980,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                     )}
                     {/* Delegate this sub-task to a teammate — they're notified and
                         can open + edit this task. */}
-                    <div className="flex items-center gap-2">
+                    <fieldset disabled={stepOnly} className="flex min-w-0 items-center gap-2">
                       <span className="text-2xs uppercase font-bold text-muted-foreground shrink-0">Assign</span>
                       <RmSelector
                         value={c.assigneeId ?? null}
@@ -974,15 +999,15 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                         placeholder="Unassigned — assign to a teammate…"
                         className="flex-1"
                       />
-                    </div>
+                    </fieldset>
                     {/* The sub-task's own files (they show in Attachments below too). */}
                     <SubTaskFiles taskId={task.id} subTaskId={c.id} />
-                  </div></FileDrop>
+                  </fieldset></FileDrop>
                 );
               })}
             </div>
 
-            <div className="flex gap-2">
+            {!stepOnly && <div className="flex gap-2">
               <input
                 value={newPoint}
                 onChange={(e) => setNewPoint(e.target.value)}
@@ -999,9 +1024,9 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               >
                 <Plus className="size-3.5" />
               </button>
-            </div>
+            </div>}
 
-            {allDone && status !== "completed" && (
+            {allDone && status !== "completed" && !stepOnly && (
               <button
                 type="button"
                 onClick={completeTaskNow}
@@ -1068,7 +1093,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
         {/* Footer controls */}
         <div className={`px-5 py-4 border-t border-border bg-secondary flex justify-between gap-3 flex-shrink-0 ${isPage ? "sticky bottom-0 z-10 rounded-b-xl" : ""}`}>
           {/* A collaborator cannot remove the task, so is not offered it. It moves to Trash, so it is a delete. */}
-          {mayReassign && canDelete && (
+          {mayReassign && canDelete && !stepOnly && (
             <button
               type="button"
               onClick={() => setConfirmCancelOpen(true)}
@@ -1088,14 +1113,14 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
             >
               Close
             </button>
-            <button
+            {!stepOnly && <button
               type="button"
               onClick={handleSave}
               disabled={loading}
               className="btn-primary text-xs py-1.5 px-4 font-semibold rounded-md flex items-center gap-1"
             >
               {loading ? "Saving..." : "Save Changes"}
-            </button>
+            </button>}
           </div>
         </div>
         </div>

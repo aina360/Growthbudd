@@ -10,6 +10,8 @@
  * Pure — safe in the browser.
  */
 
+import { fromIstInput } from "@/lib/dates/ist-input";
+
 /** The India clock hour date-based reminders and overdue alerts go out at. */
 export const WORKING_HOUR = 10;
 
@@ -42,6 +44,17 @@ export function reminderInstant(due: Date | string, offsetMinutes: number): Date
   const d = new Date(due);
   const base = isDateOnlyDue(d) ? d.getTime() + WORKING_HOUR * 3_600_000 - IST_MS : d.getTime();
   return new Date(base - offsetMinutes * 60_000);
+}
+
+/**
+ * A reminder at a date and time someone picked (`yyyy-mm-ddTHH:mm`, India time): the instant, or
+ * what to put right. A time already gone would ring the moment it is saved, so it is refused.
+ */
+export function customReminder(picked: string | null | undefined, now: Date = new Date()): { at: string } | { error: string } {
+  const at = fromIstInput(picked);
+  if (!at) return { error: "Pick the date and time of the reminder." };
+  if (new Date(at).getTime() <= now.getTime()) return { error: "The reminder time has already passed. Pick a later one." };
+  return { at };
 }
 
 /** Has the India working day begun? Alerts about lateness wait for it. */

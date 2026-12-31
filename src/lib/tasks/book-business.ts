@@ -20,13 +20,15 @@ import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { istToday } from "@/lib/dashboard/ops/params";
 import { REQUEST_TYPE_BY_KEY, type RequestRow } from "./request-types";
 import { modeLabel, type RequestLine } from "./request-lines";
-import type { TableLine } from "./request-table-rules";
+import { paymentModeLabel, type TableLine } from "./request-table-rules";
 
 /** Roles that may book business (the Business entries API's own rule). */
 const BOOK_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 export const canBookBusiness = (roles: string[]) => roles.some((r) => BOOK_ROLES.includes(r));
 
 const RECURRING = new Set(["sip", "stp", "swp"]);
+/** A recurring row that names no frequency is monthly; a Daily SIP is not, and has no such choice. */
+const defaultFrequency = (typeLabel: string | undefined) => (typeLabel === "Daily SIP" ? null : ("monthly" as const));
 
 export type BookOutcome =
   | { booked: true; entryId: string }
@@ -51,7 +53,7 @@ export async function bookBusinessFromTask(
     .limit(1);
   if (!inv) return { booked: false, reason: "no_client" };
 
-  const { txnType, productType } = req.business;
+  const { txnType, productType, typeLabel } = req.business;
   const recurring = RECURRING.has(txnType);
   const input = EntryInput.parse({
     investorId: inv.id,
@@ -71,10 +73,11 @@ export async function bookBusinessFromTask(
       amcName: r.amcName ?? null,
       assetCategory: r.assetCategory ?? null,
       txnType,
+      typeLabel: typeLabel ?? null,
       amount: r.amount ?? 0,
       units: r.allUnits ? null : r.units ?? null,
       allUnits: r.allUnits === true,
-      frequency: recurring ? ((r.frequency as any) ?? "monthly") : "one_time",
+      frequency: recurring ? ((r.frequency as any) ?? defaultFrequency(typeLabel)) : "one_time",
       sipDate: recurring && r.sipDay ? r.sipDay : null,
       fromSchemeCode: r.fromSchemeCode ?? null,
       fromSchemeName: r.fromSchemeName ?? null,
@@ -121,10 +124,14 @@ export function entryDraftsOf(
     if (!inv) continue;
     const { productType } = REQUEST_TYPE_BY_KEY[lines[0].requestKey].business!;
     const modes = [...new Set(lines.flatMap((l) => (l.mode ? [modeLabel(l.requestKey, l.mode)] : [])))];
+    // One platform for all of them goes on the entry; several are named on their own lines.
+    const platforms = [...new Set(lines.map((l) => (l as TableLine).platform ?? ""))];
+    const several = platforms.length > 1;
     out.set(k, EntryInput.parse({
       investorId: inv.id,
       clientName: inv.name,
       productType,
+      platform: several ? null : platforms[0] || null,
       businessDate: by.today,
       status: "draft",
       rmId: inv.rmId ?? by.userId,
@@ -134,7 +141,7 @@ export function entryDraftsOf(
         .filter(Boolean)
         .join(" · "),
       lines: lines.map((r) => {
-        const { txnType } = REQUEST_TYPE_BY_KEY[r.requestKey].business!;
+        const { txnType, typeLabel } = REQUEST_TYPE_BY_KEY[r.requestKey].business!;
         const recurring = RECURRING.has(txnType);
         return {
           schemeCode: r.schemeCode ?? null,
@@ -142,17 +149,22 @@ export function entryDraftsOf(
           amcName: r.amcName ?? null,
           assetCategory: r.assetCategory ?? null,
           txnType,
+          typeLabel: typeLabel ?? null,
           amount: r.amount ?? 0,
           units: r.allUnits ? null : r.units ?? null,
           allUnits: r.allUnits === true,
-          frequency: recurring ? (r.frequency ?? "monthly") : "one_time",
+          frequency: recurring ? (r.frequency || defaultFrequency(typeLabel)) : "one_time",
           sipDate: recurring && r.sipDay ? r.sipDay : null,
           sipStartDate: txnType === "sip" ? (r as TableLine).startDate ?? null : null,
           fromSchemeCode: r.fromSchemeCode ?? null,
           fromSchemeName: r.fromSchemeName ?? null,
           folioNo: r.folio ?? null,
           preferredBank: (r as TableLine).preferredBank ?? null,
-          notes: r.note ?? null,
+          notes: [
+            r.note,
+            several && (r as TableLine).platform ? `Platform: ${(r as TableLine).platform}` : null,
+            (r as TableLine).paymentMode ? `Payment: ${paymentModeLabel((r as TableLine).paymentMode!)}` : null,
+          ].filter(Boolean).join(" · ") || null,
         };
       }),
     }));
@@ -198,12 +210,14 @@ export function lineMark(l: {
   schemeName: string; txnType: string; amount: string | number; units?: string | number | null; allUnits?: boolean | null;
   frequency?: string | null; sipDate?: string | null; sipStartDate?: string | null; fromSchemeName?: string | null; folioNo?: string | null;
   notes?: string | null; preferredBank?: string | null; typeLabel?: string | null; sipReminderDate?: string | null;
+  sipPauseMonths?: number | null; sipPauseDate?: string | null;
 }): string {
   const sip = l.txnType === "sip";
   return JSON.stringify([
     l.schemeName, l.txnType, Number(l.amount).toFixed(2), l.units == null || l.allUnits ? "" : Number(l.units).toFixed(4), l.allUnits === true,
     l.frequency ?? "", sip ? l.sipDate ?? "" : "", sip ? l.sipStartDate ?? "" : "", l.fromSchemeName ?? "", l.folioNo ?? "", l.notes ?? "",
     txnAsksBank(l.txnType) ? l.preferredBank || "" : "", l.typeLabel || "", sip ? l.sipReminderDate ?? "" : "",
+    l.sipPauseMonths ?? "", l.sipPauseDate ?? "",
   ]);
 }
 
@@ -230,7 +244,7 @@ export async function rebookBusinessFromLines(
   const now = entryDraftsOf({ title: t.title, lines: t.after }, clients, by);
   const marks = (d: EntryInputT | undefined) => (d?.lines ?? []).map(lineMark).join("\n");
   // The codes and categories are not in the mark, so a scheme re-picked under the same name still counts as a change.
-  const content = (d: EntryInputT | undefined) => JSON.stringify([d?.lines, d?.notes]);
+  const content = (d: EntryInputT | undefined) => JSON.stringify([d?.lines, d?.notes, d?.platform]);
   const same = (k: string) => content(was.get(k)) === content(now.get(k));
   const changed = [...new Set([...was.keys(), ...now.keys()])].filter((k) => !same(k));
   if (!changed.length) return out;
@@ -259,9 +273,10 @@ export async function rebookBusinessFromLines(
     const set: Partial<typeof businessEntries.$inferInsert> = { updatedAt: new Date() };
     if (next) {
       Object.assign(set, await replaceEntryLines(tx, ctx.tenantId, entry.id, next.lines));
-      // The header's own AMC, folio and note follow only while they are the ones the task wrote.
+      // The header's own AMC, folio, platform and note follow only while they are the ones the task wrote.
       if ((entry.amcName ?? null) === (old!.amcName ?? null)) set.amcName = next.amcName ?? null;
       if ((entry.folioNo ?? null) === (old!.folioNo ?? null)) set.folioNo = next.folioNo ?? null;
+      if ((entry.platform ?? null) === (old!.platform ?? null)) set.platform = next.platform ?? null;
       if ((entry.notes ?? null) === (old!.notes ?? null)) set.notes = next.notes ?? null;
       out.updated++;
     } else {

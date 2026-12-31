@@ -353,6 +353,12 @@ export async function retryEmail(tx: Tx, commId: string, tenantId?: string): Pro
   if (!rendered || !recipient) {
     return { communicationId: commId, status: "failed", reason: "not a compose row (no payload)" };
   }
+  // The files are not kept: resending would drop them without saying so.
+  if (payload.attachments?.length) {
+    const reason = "This email had attachments, which are not kept. Write it again and attach them.";
+    await tx.update(communications).set({ statusReason: reason }).where(eq(communications.id, commId));
+    return { communicationId: commId, status: "failed", reason };
+  }
   await tx
     .update(communications)
     .set({ status: "queued", statusReason: null, queuedAt: new Date() })

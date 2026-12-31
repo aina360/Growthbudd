@@ -25,11 +25,11 @@ export function SipControlPanel({ c, periodLabel, hrefs }: { c: SipControl; peri
       note="Registration, modification and stop requests are operations requests of those types. Stops confirmed come from the feed. A rejection is recovered only when the repurchase has actually gone through."
     >
       <StatGrid cols={6}>
-        <Stat label="Registrations received" value={c.regReceived} href={hrefs.reg} />
+        <Stat label="Registrations received" value={c.regReceived} href={hrefs.regReceived} />
         <Stat label="Registrations completed" value={c.regCompleted} tone={c.regCompleted ? "good" : "neutral"} />
         <Stat label="Registrations pending" value={c.regPending} hint="now" href={hrefs.reg} />
         <Stat label="Modifications pending" value={c.modPending} hint="now" href={hrefs.mod} />
-        <Stat label="SIP stop requests" value={c.stopRequests} hint={c.stopConfirmed ? `${c.stopConfirmed} confirmed on the feed` : "none confirmed on the feed"} href={hrefs.stop} />
+        <Stat label="SIP stop requests" value={c.stopRequests} hint={c.stopConfirmed ? `${c.stopConfirmed} confirmed on the feed` : "none confirmed on the feed"} href={hrefs.stopReceived} />
         <Stat label="Mandates pending" value={c.mandatesPending} hint="now" unavailable="The feed has never carried a mandate, so pending mandates are unknown." />
         <Stat label="SIPs rejected" value={c.rejected} tone={c.rejected ? "bad" : "neutral"} href={hrefs.sip} />
         <Stat label="Repurchase completed" value={c.repurchaseDone} tone={c.repurchaseDone ? "good" : "neutral"} href={hrefs.sip} />
@@ -48,7 +48,7 @@ const REPURCHASE: Record<string, { label: string; tone: "success" | "info" | "ne
   not_recoverable: { label: "Not recoverable", tone: "danger" },
 };
 
-export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: RejectionDesk; periodLabel: string; exportQuery: string; sla: number }) {
+export function RejectionsPanel({ d, periodLabel, exportQuery, waitDays }: { d: RejectionDesk; periodLabel: string; exportQuery: string; waitDays: number }) {
   const t = d.totals;
   const reasonMax = Math.max(1, ...d.reasons.map((r) => r.count));
   const funnelTop = d.funnel[0]?.count ?? 0;
@@ -59,21 +59,21 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: Rejec
       icon={<RotateCcw className="size-4" />}
       action={
         <span className="flex items-center gap-2">
-          <DownloadButton url={`/api/ops/export?kind=sip&${exportQuery}`} filename="sip-rejections.csv"
+          <DownloadButton url={`/api/ops/export?export=sip&${exportQuery}`} filename="sip-rejections.csv"
             className={buttonClass("secondary", "sm")} ariaLabel="Export SIP rejections as CSV">
             <Download className="size-3.5" aria-hidden /> Export
           </DownloadButton>
           <Link href="/dashboard/sip-rejections" className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">Register ↗</Link>
         </span>
       }
-      note={`Past SLA: open and unchanged for more than ${sla} days (Settings → Dashboard thresholds).`}
+      note={`Pending over ${waitDays} days: open and unchanged for that long (Settings → Dashboard thresholds).`}
     >
       <StatGrid cols={5}>
         <Stat label={`Rejected — ${periodLabel}`} value={t.count} tone={t.count ? "bad" : "neutral"} hint={t.count ? formatMoney(t.value) : undefined} />
         <Stat label="Recovered, of those" value={t.recovered} tone={t.recovered ? "good" : "neutral"} hint={t.recovered ? formatMoney(t.recoveredValue) : undefined} />
         <Stat label="Still pending, of those" value={t.pendingCount} tone={t.pendingCount ? "warn" : "neutral"} hint={t.pendingCount ? formatMoney(t.pendingValue) : undefined} />
         <Stat label="All open now" value={t.openAll} hint={t.openAll ? formatMoney(t.openAllValue) : "any date"} />
-        <Stat label="Past SLA" value={t.pastSla} tone={t.pastSla ? "bad" : "neutral"} hint={`${t.withoutRemarks} without remarks`} />
+        <Stat label={`Pending over ${waitDays} days`} value={t.waitingLong} tone={t.waitingLong ? "bad" : "neutral"} hint={`${t.withoutRemarks} without remarks`} />
       </StatGrid>
 
       <div className="mt-4">
@@ -87,7 +87,7 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: Rejec
           <th scope="col">Assigned to</th>
         </>}>
           {d.rows.map((r) => (
-            <tr key={r.id} className={cn(r.pastSla && "bg-destructive/5")}>
+            <tr key={r.id} className={cn(r.waitingLong && "bg-destructive/5")}>
               <td className="py-2.5">
                 <div className="w-44 whitespace-normal">
                   <Link href={`/dashboard/investors/${r.investorId}`} className="text-xs font-medium hover:text-primary hover:underline">{r.client}</Link>
@@ -97,8 +97,8 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, sla }: { d: Rejec
               <Num>{formatMoney(r.amount)}</Num>
               <td className="whitespace-nowrap py-2.5 text-xs">
                 {fmtIstDay(r.date)}
-                <div className={cn("text-2xs", r.pastSla ? "font-semibold text-destructive" : "text-muted-foreground")}>
-                  {r.ageDays} d{r.pastSla ? " · past SLA" : ""}
+                <div className={cn("text-2xs", r.waitingLong ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                  {r.ageDays} d
                 </div>
               </td>
               <td className="py-2.5 text-xs">

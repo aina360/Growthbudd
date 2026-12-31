@@ -38,22 +38,9 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={CLAIM_STATUS_TONE[status] ?? "neutral"}>{claimStatusLabel(status)}</Badge>;
 }
 
-export function SlaText({ c }: { c: ClaimRec }) {
-  if (!c.isOpen || !c.sla) return <Muted>—</Muted>;
-  if (c.sla === "breached") return <span className="font-medium text-destructive" title={`SLA fell due ${dayOf(c.slaDue)}`}>Breached {c.breachDays} d</span>;
-  if (c.sla === "approaching") return <span className="font-medium text-warning-foreground" title={`SLA due ${dayOf(c.slaDue)}`}>{c.slaLeft === 0 ? "Due today" : `Due in ${c.slaLeft} d`}</span>;
-  return <span className="text-muted-foreground" title="Within SLA">{dayOf(c.slaDue)}</span>;
-}
-
-export const LEVEL_LABEL = { 3: "Escalation", 2: "Overdue", 1: "Attention" } as const;
-export function LevelBadge({ level }: { level: 0 | 1 | 2 | 3 }) {
-  if (!level) return null;
-  return <Badge tone={level === 1 ? "warning" : "danger"}>{LEVEL_LABEL[level]}</Badge>;
-}
-
 export function AgeText({ c }: { c: ClaimRec }) {
   if (c.ageDays == null) return <Muted>—</Muted>;
-  const tone = (c.ageDays ?? 0) > 90 ? "font-semibold text-destructive" : c.sla === "breached" ? "text-destructive" : c.sla === "approaching" ? "text-warning-foreground" : "";
+  const tone = c.ageDays > 90 ? "font-semibold text-destructive" : "";
   return <span className={cn("tabular-nums", tone)} title={c.openedOnKeyed ? "No intimation date — counted from the day the claim was keyed" : undefined}>{formatCount(c.ageDays)} d</span>;
 }
 
@@ -78,14 +65,14 @@ export function NextActionText({ c, n }: { c: ClaimRec; n: Names }) {
 
 export type Col =
   | "client" | "clientClaim" | "claim" | "insurer" | "amount" | "settled" | "diff" | "status" | "pendingWith" | "owner" | "rm" | "branch"
-  | "age" | "inStatus" | "sla" | "next" | "updated" | "contact" | "missing" | "remarks" | "closed" | "submitted" | "policy" | "mode"
+  | "age" | "inStatus" | "next" | "updated" | "contact" | "missing" | "remarks" | "closed" | "submitted" | "policy" | "mode"
   | "query" | "since" | "opened";
 
 const HEAD: Record<Col, { label: string; right?: boolean }> = {
   client: { label: "Client" }, clientClaim: { label: "Client · claim" }, claim: { label: "Claim" }, insurer: { label: "Insurer" }, amount: { label: "Claim amount", right: true },
   settled: { label: "Settled", right: true }, diff: { label: "Difference", right: true }, status: { label: "Status" },
   pendingWith: { label: "Pending with" }, owner: { label: "Owner" }, rm: { label: "RM" }, branch: { label: "Branch" },
-  age: { label: "Ageing", right: true }, inStatus: { label: "In status", right: true }, sla: { label: "SLA" }, next: { label: "Next action" },
+  age: { label: "Ageing", right: true }, inStatus: { label: "In status", right: true }, next: { label: "Next action" },
   updated: { label: "Last update" }, contact: { label: "Last client update" }, missing: { label: "Documents missing" },
   remarks: { label: "Remarks" }, closed: { label: "Closed on" }, submitted: { label: "Submitted" }, policy: { label: "Policy number" },
   mode: { label: "Mode" }, query: { label: "Query" }, since: { label: "Since" }, opened: { label: "Claim date" },
@@ -115,7 +102,6 @@ function cell(col: Col, c: ClaimRec, n: Names): ReactNode {
     case "branch": return c.branchId ? n.branch[c.branchId] ?? "Branch" : <Muted>No branch</Muted>;
     case "age": return <AgeText c={c} />;
     case "inStatus": return <span className="tabular-nums" title={`In this status since ${dayOf(c.statusSince)}`}>{formatCount(c.daysInStatus)} d</span>;
-    case "sla": return <SlaText c={c} />;
     case "next": return <NextActionText c={c} n={n} />;
     case "updated": return <span>{dayOf(c.updatedAt)} <Muted>· {c.daysSinceUpdate} d</Muted></span>;
     case "contact": return c.daysSinceContact == null

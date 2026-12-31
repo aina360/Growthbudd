@@ -55,6 +55,7 @@ import {
   LineChart,
   DoorOpen,
   Truck,
+  FileQuestion,
   FileText,
   CalendarClock,
   HeartPulse,
@@ -66,6 +67,7 @@ import { withTenant } from "@/db/client";
 import { tenants, users, tenantUiLayouts } from "@/db/schema";
 import { requireSession, requirePageSession } from "@/lib/auth/session";
 import { primaryRoleLabel, can, type Capability } from "@/lib/auth/rbac";
+import { isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
 import { loadTenantLicense, isPathAllowedWhenRestricted } from "@/lib/auth/license";
 import { isPathAllowedDuringSetup, onboardingGate } from "@/lib/legal/documents";
 import { tenantAccessibleNavKeys, isGatableNav, gatedNavKeyForPath } from "@/config/nav-access";
@@ -75,6 +77,7 @@ import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { QuickAdd, type QuickAddItem } from "@/components/layout/QuickAdd";
 import { BackButton } from "@/components/layout/BackButton";
 import { NotificationBell } from "@/components/layout/NotificationBell";
+import { TeamChat } from "@/components/chat/TeamChat";
 import { BirthdayBell } from "@/components/layout/BirthdayBell";
 import { CalendarShortcut } from "@/components/layout/CalendarShortcut";
 import { HelpMenu } from "@/components/layout/HelpMenu";
@@ -96,11 +99,17 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
+import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
 import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
 import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
+import { PROPOSER_FROM_CLIENT_FLAG } from "@/lib/insurance/proposer-from-client";
 import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
+import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
+import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
+import { TEAMS_MEETINGS_FLAG } from "@/lib/integrations/teams/rules";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { PROPOSAL_PORTFOLIO_FLAG } from "@/lib/proposals/portfolio-flag";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG } from "@/lib/tasks/client-column-first";
 import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
@@ -110,7 +119,8 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
-import { shortMenuFor, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, RFQ_HREF, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
 export const dynamic = "force-dynamic";
@@ -125,6 +135,10 @@ type NavItem = {
   module?: string;
   /** Required capability (any of) — for pages a role grant cannot express (payroll). */
   caps?: Capability[];
+  /** Capabilities (any of) that show the item to a person whose role is not in `roles`. */
+  grant?: Capability[];
+  /** As `grant`, but only when ticked for this person: a role's default does not count. */
+  orTicked?: Capability;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
   /** The key access is granted by, when it differs from `href` — a page that
@@ -138,7 +152,7 @@ type NavItem = {
   movedFrom?: string;
   /** The item this one took over from: a saved sidebar or pin that holds it
    *  shows this one in its place (CustomizableNav expandReplaced). */
-  replaces?: string;
+  replaces?: string | string[];
 };
 
 type NavSection = { title: string; items: NavItem[] };
@@ -189,7 +203,7 @@ const NAV: NavSection[] = [
         caps: ["communication.send", "compliance.view", "investor.view.all", "reports.business"] },
       // The Daily Job Tracker was removed 2026-10-29 at the firm's request — do not put it back.
       { href: "/dashboard/review-meetings", label: "Meetings", icon: Presentation, module: "review_meetings",
-        roles: ["owner", "rm", "branch_head", "back_office", "ops"] },
+        roles: ["owner", "rm", "branch_head", "back_office", "ops"], grant: ["review_meeting.manage.assigned"] },
       { href: "/dashboard/service-requests", label: "Service Requests", icon: LifeBuoy, module: "service_requests" },
       // One firm's module (Akshar Invest, 2026-11-26): the per-firm flag is its
       // only gate. Not in the nav-access catalog (lib/visitors/access.ts).
@@ -209,13 +223,13 @@ const NAV: NavSection[] = [
     title: "Clients",
     items: [
       { href: "/dashboard/leads", label: "Leads", icon: UserPlus, module: "lead_management",
-        roles: ["owner", "marketing", "rm", "branch_head", "back_office", "ops", "compliance"] },
+        roles: ["owner", "marketing", "rm", "branch_head", "back_office", "ops", "compliance"], grant: ["lead.view.insurance"] },
       { href: "/dashboard/investors", label: "Clients", icon: Users, module: "client_master",
-        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
+        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"], grant: ["investor.view.insurance"] },
       // An existing client who wants another product (lib/opportunities). Part
       // of the client record, so it is granted with Clients (NAV_PATH_ALIASES).
       { href: "/dashboard/opportunities", accessKey: "/dashboard/investors", label: "Opportunities", icon: Crosshair, module: "client_master",
-        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
+        roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"], grant: ["investor.view.insurance"] },
       { href: "/dashboard/families", label: "Families", icon: HeartHandshake, module: "family_mapping",
         roles: ["owner", "rm", "branch_head", "back_office", "ops", "compliance"] },
       { href: "/dashboard/risk-profiles", label: "Risk Profiles", icon: Gauge, module: "risk_profile",
@@ -360,18 +374,28 @@ const INSURANCE_FOLDER: NavSection = {
     { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/renewals", label: "Insurance Renewals", icon: CalendarClock, module: "insurance", roles: INSURANCE_ROLES },
-    { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES },
+    { href: RFQ_HREF, accessKey: INSURANCE_NAV_KEY, label: "RFQs", icon: FileQuestion, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.quotes.view"], flag: "insuranceRfq" },
+    { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.claims.view"] },
     { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
-    { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES },
+    { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.commission.view"] },
+    { href: "/dashboard/reports/insurance", accessKey: INSURANCE_NAV_KEY, label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceReports" },
   ],
 };
 
+/** One item for every policy, where a firm keeps one list (lib/insurance/one-policy-list.ts). */
+const POLICIES_ITEM: NavItem = {
+  href: POLICIES_HREF, accessKey: INSURANCE_NAV_KEY, replaces: POLICY_SIDES, label: "Policies", icon: Shield, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools",
+};
+
 /** NAV with the Insurance folder in place of the two items under Planning Tools. */
-function navWithInsuranceFolder(nav: NavSection[]): NavSection[] {
+function navWithInsuranceFolder(nav: NavSection[], oneList: boolean): NavSection[] {
+  const folder = oneList
+    ? { ...INSURANCE_FOLDER, items: [POLICIES_ITEM, ...INSURANCE_FOLDER.items.filter((i) => !POLICY_SIDES.includes(i.href))] }
+    : INSURANCE_FOLDER;
   const out: NavSection[] = [];
   for (const section of nav) {
     out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
-    if (section.title === "Business") out.push(INSURANCE_FOLDER);
+    if (section.title === "Business") out.push(folder);
   }
   return out;
 }
@@ -428,8 +452,9 @@ const PALETTE_ONLY: NavSection[] = [
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, caps: ["investor.merge"] },
       { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
-      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
+      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES, orTicked: "scheme.add" },
       { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
+      { href: "/dashboard/settings/company-master", accessKey: INSURANCE_NAV_KEY, label: "Company master", icon: Building2, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/amc-empanelments", label: "AMC Empanelments", icon: Building2, roles: DATA_ADMIN_ROLES },
     ],
   },
@@ -653,9 +678,20 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // wasn't granted, block the render. (Audit: UI-only gating was bypassable by
   // typing the URL directly.)
   const gatedKey = gatedNavKeyForPath(pathname);
+  // The short menu (lib/nav/short-menu.ts): items outside this person's role
+  // list wait under "All modules". null = the full menu (the owner). A role set
+  // to "only these modules" has no "All modules", and the rest does not open.
+  const deskOn = license.featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const menuSettings = withInsuranceDesk(firmMenu, deskOn);
+  const shortSet = shortMenuFor(session.roles, menuSettings);
+  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV, deskOn) : NAV;
+  const onlyKeys = shortSet && onlyTheirModules(session.roles, menuSettings)
+    ? new Set(navSections.flatMap((s) => s.items).filter((i) => shortSet.has(i.href)).map((i) => i.accessKey ?? i.href))
+    : null;
   const navBlocked =
     gatedKey !== null &&
     (!tenantAllowedSet.has(gatedKey) ||
+      (onlyKeys !== null && !onlyKeys.has(gatedKey)) ||
       (!isOwnerUser && userModules !== null && !userModules.includes(gatedKey)));
 
   // Per-tenant white-label theme: override the brand CSS variables from the
@@ -681,13 +717,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // version also required a "dashboards" module grant, and every firm on an
   // explicit nav grant silently lost its Dashboard link.)
 
+  const amounts = seesAmounts(session);
   const canSee = (i: NavItem) => {
     const key = i.accessKey ?? i.href;
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
     // everyone, whether it is switched off by its own href or its access key.
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
-    if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")) return false;
+    const ticked = !!i.orTicked && !!session.permissions?.includes(i.orTicked);
+    if (i.roles && !ticked && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
+      && !i.grant?.some((c) => can(session.roles, c, session.permissions))) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
+    if (!amounts && isMoneyPath(i.href)) return false;
     if (i.flag && license.featureFlags?.[i.flag] !== true) return false;
     if (isGatableNav(key)) {
       // Admin → MFD: the firm must have access to this sidebar item.
@@ -697,17 +737,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
     }
     return true;
   };
-  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV) : NAV;
-  const visible = navSections.map((section) => ({ ...section, items: section.items.filter(canSee) }))
+  const visible = navSections.map((section) => ({ ...section, items: section.items.filter((i) => canSee(i) && (!onlyKeys || shortSet!.has(i.href))) }))
     .filter((s) => s.items.length > 0);
 
   // Flatten the role/module-filtered nav into items the client CustomizableNav
   // can reorder/regroup. Pass the icon by NAME (lucide displayName) — a string —
   // not a pre-rendered element, so React never tries to serialize a lucide
   // component across the RSC boundary. The section title is the default group.
-  // The short menu (lib/nav/short-menu.ts): items outside this person's role
-  // list wait under "All modules". null = the full menu (the owner).
-  const shortSet = shortMenuFor(session.roles, firmMenu);
   const flatNavItems: NavItemData[] = visible.flatMap((section) =>
     section.items.map((item) => ({
       href: item.href,
@@ -725,7 +761,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const paletteNavItems: NavItemData[] = [
     ...flatNavItems,
     ...PALETTE_ONLY.flatMap((section) =>
-      section.items.filter(canSee).map((item) => ({
+      section.items.filter((i) => canSee(i) && (!onlyKeys || onlyKeys.has(i.accessKey ?? i.href))).map((item) => ({
         href: item.href,
         label: item.label,
         iconName: (item.icon?.displayName || item.icon?.name || "") as string,
@@ -806,6 +842,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <ToastProvider>
     <ConfirmProvider>
+    <SeesAmountsProvider allowed={can(session.roles, "investor.amounts.view", session.permissions)}>
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
@@ -813,7 +850,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,
+      [PROPOSER_FROM_CLIENT_FLAG]: license.featureFlags?.[PROPOSER_FROM_CLIENT_FLAG] === true,
       [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
+      [TASK_MIS_FLAG]: license.featureFlags?.[TASK_MIS_FLAG] === true,
+      [TEAMS_MEETINGS_FLAG]: license.featureFlags?.[TEAMS_MEETINGS_FLAG] === true,
+      [MANUAL_SUB_TASKS_FLAG]: license.featureFlags?.[MANUAL_SUB_TASKS_FLAG] === true,
+      [OWN_STEP_FLAG]: license.featureFlags?.[OWN_STEP_FLAG] === true,
       [PROPOSAL_PORTFOLIO_FLAG]: license.featureFlags?.[PROPOSAL_PORTFOLIO_FLAG] === true,
       [TASK_CLIENT_COLUMN_FIRST_FLAG]: license.featureFlags?.[TASK_CLIENT_COLUMN_FIRST_FLAG] === true,
     }}>
@@ -876,6 +918,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <HelpMenu />
             <BirthdayBell />
             </ShellBox>
+            {!license.isRestricted && can(session.roles, "chat.use", session.permissions) && (
+              <ShellBox as="span" className="inline-flex">
+                <TeamChat userId={session.userId} />
+              </ShellBox>
+            )}
             <ShellBox as="span" data-tour="notifications" className="inline-flex">
               <NotificationBell />
             </ShellBox>
@@ -945,6 +992,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     </ShellBox>
     </FirmFlagsProvider>
     </CanDeleteProvider>
+    </SeesAmountsProvider>
     </ConfirmProvider>
     </ToastProvider>
   );

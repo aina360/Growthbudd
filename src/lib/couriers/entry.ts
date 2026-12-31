@@ -107,6 +107,12 @@ export const OUTWARD_FIELDS = [
 export const otherSideFields = (type: CourierType): readonly CourierField[] =>
   type === "inward" ? OUTWARD_FIELDS : INWARD_FIELDS;
 
+/**
+ * The sender / recipient picked from Clients (null = "Other", typed by hand). Not
+ * in COURIER_LABELS: it is a link, not a detail the page, import or export lists.
+ */
+export const CLIENT_LINK_FIELDS = { inward: "senderInvestorId", outward: "recipientInvestorId" } as const;
+
 export const COURIER_LIMITS = { line: 200, mobile: 20, text: 2000 } as const;
 
 export const DELIVERED_BEFORE_DISPATCH = "Delivered Date cannot be earlier than Dispatch Date.";
@@ -154,7 +160,11 @@ const money = z.preprocess(
   z.string().regex(/^\d{1,10}(\.\d{1,2})?$/, "Courier Charges must be an amount such as 120 or 120.50.").nullable(),
 );
 
+const client = z.preprocess(trimmed, z.string().refine(isUuid, "Choose the client from the list.").nullable());
+
 const shape = {
+  senderInvestorId: client,
+  recipientInvestorId: client,
   courierType: z.preprocess(
     (v) => (typeof v === "string" ? v.trim() : (v ?? "")),
     z.enum(["inward", "outward"], { errorMap: () => ({ message: "Choose the Courier Type." }) }),
@@ -202,7 +212,10 @@ export const CourierBody = z.preprocess(
     if (!raw || typeof raw !== "object") return raw;
     const r = { ...(raw as Record<string, unknown>) };
     const type = typeof r.courierType === "string" ? r.courierType.trim() : "";
-    if (type === "inward" || type === "outward") for (const f of otherSideFields(type)) r[f] = null;
+    if (type === "inward" || type === "outward") {
+      for (const f of otherSideFields(type)) r[f] = null;
+      r[CLIENT_LINK_FIELDS[type === "inward" ? "outward" : "inward"]] = null;
+    }
     if (typeof r.category !== "string" || r.category.trim() !== "other") r.categoryOther = null;
     return r;
   },
@@ -227,9 +240,11 @@ const sentValue = z.union([z.string(), z.number(), z.null()]).optional();
  * and the details follow the type), so the service merges the edit into the
  * courier and checks the whole of it with CourierBody.
  */
-export const CourierPatchBody = z.object(
-  Object.fromEntries(Object.keys(COURIER_LABELS).map((k) => [k, sentValue])) as Record<CourierField, typeof sentValue>,
-);
+export const CourierPatchBody = z.object({
+  ...(Object.fromEntries(Object.keys(COURIER_LABELS).map((k) => [k, sentValue])) as Record<CourierField, typeof sentValue>),
+  senderInvestorId: z.string().nullable().optional(),
+  recipientInvestorId: z.string().nullable().optional(),
+});
 
 export type CourierPatch = z.infer<typeof CourierPatchBody>;
 

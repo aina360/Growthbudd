@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -204,7 +205,7 @@ export async function GET(req: NextRequest) {
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
 
-    return NextResponse.json({ families: data.families, total: data.total, page, limit, stats: data.stats, bands: data.bands });
+    return NextResponse.json(maskAmounts(session, { families: data.families, total: data.total, page, limit, stats: data.stats, bands: data.bands }));
   } catch (err: any) {
     return handleApiError(err);
   }

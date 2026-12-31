@@ -9,11 +9,13 @@ export type Option = { value: string; label: string };
 
 export type FilterOptions = Partial<Record<FilterKey, Option[]>>;
 
+/** The product lines of booked business — the keys of lib/metrics ENTRY_PRODUCTS. */
 export const PRODUCT_OPTIONS: Option[] = [
   { value: "mf", label: "Mutual funds" },
-  { value: "insurance", label: "Insurance" },
   { value: "pms", label: "PMS" },
   { value: "aif", label: "AIF" },
+  { value: "sif", label: "SIF" },
+  { value: "other", label: "Other products" },
 ];
 
 export const SEGMENT_OPTIONS: Option[] = ["HNI", "Affluent", "Retail", "NRI", "Corporate"].map((s) => ({ value: s, label: s }));

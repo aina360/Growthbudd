@@ -7,6 +7,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  *                                  (several products → one entry each, one tx)
  */
 
+import { loadTenantLicense } from "@/lib/auth/license";
+import { ENTRY_STATUS_FLAG, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
@@ -19,6 +21,7 @@ import { businessEntries, investors, users } from "@/db/schema";
 import { EntryInput } from "@/lib/business/entry-input";
 import { assertProductType } from "@/lib/business/dropdowns-server";
 import { insertBusinessEntry } from "@/lib/business/create-entry";
+import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +71,8 @@ export async function GET(req: NextRequest) {
         .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt))
         .limit(limit);
     });
-    return NextResponse.json({ entries: rows });
+    // A typed PAN is shown by the entry's page and the export, which check who may see it.
+    return NextResponse.json({ entries: rows.map((r) => ({ ...r, entry: { ...r.entry, pan: undefined } })) });
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -83,6 +87,9 @@ export async function POST(req: NextRequest) {
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const b = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
+    if (isExtraStatus(b.status) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_STATUS_FLAG] !== true) {
+      return NextResponse.json({ error: EXTRA_STATUS_REFUSAL }, { status: 400 });
+    }
 
     // One entry per product (a multi-product booking), else the one entry.
     const parts = b.products?.length
@@ -91,6 +98,9 @@ export async function POST(req: NextRequest) {
     if (new Set(parts.map((p) => p.productType)).size !== parts.length) {
       return NextResponse.json({ error: "Each product can be picked once" }, { status: 400 });
     }
+
+    // A typed PAN is kept only where the firm has the box and this person may see PANs.
+    const panShown = b.pan ? await entryPanShown(session) : false;
 
     const outcome = await withTenant(session.tenantId, async (tx) => {
       for (const p of parts) await assertProductType(tx, p.productType);
@@ -106,12 +116,14 @@ export async function POST(req: NextRequest) {
       // One implementation for the form and for financial tasks
       // (lib/business/create-entry). The form registers SIP lines at once.
       const ids: string[] = [];
+      const pan = panShown ? await entryPanToStore(tx, session.tenantId, b.investorId, b.pan) : null;
       for (const p of parts) {
         const r = await insertBusinessEntry(
           tx,
           { tenantId: session.tenantId, userId: session.userId, clientMeta: meta },
-          p,
-          { registerSips: true },
+          { ...p, pan },
+          // An entry saved as Reject books no SIP; confirming it later does (onEntryCounted).
+          { registerSips: p.status !== "rejected" },
         );
         ids.push(r.entryId);
       }

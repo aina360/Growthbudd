@@ -11,7 +11,7 @@ import { ChevronDown, Loader2 } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 import type { ProposalLineItem, RecommendationType } from "@/db/schema/proposals";
 import type { HeldScheme, HeldSip, ProposalSnapshot } from "@/lib/proposals/snapshot";
-import { isPortfolioChange, RT_LABEL } from "@/lib/proposals/items";
+import { aboutSip, isPortfolioChange, RT_LABEL } from "@/lib/proposals/items";
 import { memberIdOf } from "@/lib/proposals/members-core";
 
 export type FamilyMember = { id: string; name: string };
@@ -42,11 +42,11 @@ export function lineForHolding(h: HeldScheme, type: RecommendationType, category
   } as ProposalLineItem;
 }
 
-/** A line that stops a running SIP. */
-export function lineForSip(s: HeldSip): ProposalLineItem {
+/** A line that stops or changes a running SIP. */
+export function lineForSip(s: HeldSip, type: "sip_stop" | "sip_change"): ProposalLineItem {
   return {
     kind: "mf",
-    recommendationType: "sip_stop",
+    recommendationType: type,
     schemeName: s.schemeName,
     schemeCode: s.schemeCode ?? undefined,
     folioNumber: s.folioNumber ?? undefined,
@@ -54,6 +54,7 @@ export function lineForSip(s: HeldSip): ProposalLineItem {
     sipId: s.id,
     sipAmount: s.amount,
     sipFrequency: s.frequency,
+    sipDayNow: Number(s.day) || undefined,
     planType: "regular",
   } as ProposalLineItem;
 }
@@ -80,9 +81,9 @@ export function PortfolioPanel({
   if (!members.length && !held.length && !sips.length) return null;
 
   const mine = (items as any[]).filter((it) => it.kind === "mf" && (!members.length || memberIdOf(it) === activeId || (!memberIdOf(it) && !members.some((m) => m.id === activeId))));
-  const stopping = (s: HeldSip) => mine.some((it) => it.recommendationType === "sip_stop" && it.sipId === s.id);
+  const sipLine = (s: HeldSip) => mine.find((it) => aboutSip(it.recommendationType) && it.sipId === s.id);
   const changing = (h: HeldScheme) =>
-    mine.filter((it) => isPortfolioChange(it.recommendationType) && it.recommendationType !== "sip_stop" && it.schemeName === h.schemeName && (it.folioNumber ?? null) === h.folioNumber);
+    mine.filter((it) => isPortfolioChange(it.recommendationType) && !aboutSip(it.recommendationType) && it.schemeName === h.schemeName && (it.folioNumber ?? null) === h.folioNumber);
   const total = held.reduce((s, h) => s + h.value, 0);
 
   return (
@@ -161,22 +162,34 @@ export function PortfolioPanel({
                 <div>
                   <h4 className="text-xs font-semibold text-muted-foreground">Running SIPs</h4>
                   <ul className="divide-y divide-border/70">
-                    {sips.map((s) => (
+                    {sips.map((s) => {
+                      const line = sipLine(s);
+                      return (
                       <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2">
                         <div className="min-w-0 flex-1 basis-56">
                           <p className="text-sm font-medium">{s.schemeName}</p>
                           <p className="text-2xs text-muted-foreground">
-                            {[s.folioNumber && `Folio ${s.folioNumber}`, s.day && `Debited on day ${s.day}`].filter(Boolean).join(" · ")}
+                            {[s.folioNumber && `Folio ${s.folioNumber}`, s.day && `Debited on day ${s.day}`, line && `${RT_LABEL[line.recommendationType as RecommendationType]} in this proposal`].filter(Boolean).join(" · ")}
                           </p>
                         </div>
                         <p className="text-sm tabular-nums">{inr(s.amount)}{sipFrequencyText(s.frequency)}</p>
-                        <div className="w-44">
-                          <button type="button" disabled={stopping(s)} onClick={() => onAdd(lineForSip(s))} className="btn-secondary w-full justify-center text-xs">
-                            {stopping(s) ? "Stopping" : "Stop SIP"}
-                          </button>
+                        <div className="flex w-44 gap-1.5">
+                          {(["sip_change", "sip_stop"] as const).map((type) => (
+                            <button
+                              key={type}
+                              type="button"
+                              disabled={!!line}
+                              aria-label={`${RT_LABEL[type]}: ${s.schemeName}`}
+                              onClick={() => onAdd(lineForSip(s, type))}
+                              className="btn-secondary flex-1 justify-center text-xs"
+                            >
+                              {type === "sip_change" ? "Change" : "Stop"}
+                            </button>
+                          ))}
                         </div>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </div>
               )}

@@ -19,14 +19,14 @@ const csvIn = (raw: string, allowed: readonly string[]) => raw.split(",").map((x
 
 /** Filters only this view reads — the scope switch drops them on the way out. */
 export const CLAIM_FILTER_KEYS = [
-  "line", "grp", "ctyp", "cst", "mode", "branch", "rm", "own", "insurer", "val", "pw", "doc", "sla", "age", "out", "act",
+  "line", "grp", "ctyp", "cst", "mode", "branch", "rm", "own", "insurer", "val", "pw", "doc", "age", "out", "act",
 ] as const;
 /** View presets and toggles: high-value line, no-update days, client-update days, worklist focus, review mode, ageing order. */
 export const CLAIM_VIEW_KEYS = ["hv", "nu", "cu", "wf", "rv", "as"] as const;
 
 /** What a card can focus the worklist on (`wf`). */
 export const WORKLIST_FOCUS = [
-  "sla", "approaching", "escalated", "hv", "fnr", "docs", "query", "repeat", "assess", "rejected", "rejectedReview", "legal",
+  "hv", "fnr", "docs", "query", "repeat", "assess", "rejected", "rejectedReview", "legal",
   "noowner", "noremark", "noaction", "actiondue", "stale", "update", "age90",
 ] as const;
 export type WorklistFocus = (typeof WORKLIST_FOCUS)[number];
@@ -56,8 +56,6 @@ export function parseClaimFilter(sp: SP): ClaimFilter {
   if (PENDING_WITH.some((p) => p.key === pw)) f.pendingWith = pw;
   const doc = s(sp, "doc");
   if (doc === "complete" || doc === "partial" || doc === "none") f.docs = doc;
-  const sla = s(sp, "sla");
-  if (sla === "within" || sla === "approaching" || sla === "breached") f.sla = sla;
   const age = s(sp, "age");
   if (CLAIM_AGE_BUCKETS.some((b) => b.key === age)) f.age = age;
   const out = s(sp, "out");

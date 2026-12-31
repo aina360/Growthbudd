@@ -23,10 +23,11 @@
  */
 
 import { sql } from "drizzle-orm";
-import { groupSql, lineSql } from "@/lib/insurance/book";
+import { groupSql } from "@/lib/insurance/book";
+import { claimLineKeySql } from "@/lib/insurance/line-filter";
 import { CLAIM_OPEN, PENDING_WITH, REACHED_STATUSES, ageBucketOf } from "@/lib/insurance/claims-book";
 import { checklistFor } from "@/lib/insurance/claim-checklist";
-import { addDays, daysBetween, istDate, num, recordedWhere, str, type ClaimWindow, type Row, type Tx } from "./window";
+import { daysBetween, istDate, num, recordedWhere, str, type ClaimWindow, type Row, type Tx } from "./window";
 
 type Hist = Record<string, { f: string; l: string; n: number }>;
 
@@ -82,13 +83,6 @@ export type ClaimRec = {
   tatDays: number | null;
   daysInStatus: number;
   daysSinceUpdate: number;
-  slaDue: string;
-  /** Days from today to the SLA date — negative once breached. */
-  slaLeft: number;
-  sla: "within" | "approaching" | "breached" | null;
-  breachDays: number;
-  /** 0 none · 1 attention · 2 overdue · 3 escalation (the brief's §39). */
-  level: 0 | 1 | 2 | 3;
   pendingWith: string | null;
   checklist: Array<{ key: string; label: string; have: boolean }>;
   docsMissing: string[];
@@ -148,7 +142,7 @@ export async function loadClaimSet(tx: Tx, w: ClaimWindow, lo: string, opts: { i
              NULLIF(btrim(COALESCE(c.insurer, p.insurer, '')), '') AS insurer,
              lower(btrim(COALESCE(c.insurer, p.insurer, ''))) AS insurer_key,
              NULLIF(btrim(COALESCE(c.policy_number, p.policy_number, '')), '') AS policy_number,
-             p.plan_name, p.policy_type, ${groupSql("p")} AS grp, ${lineSql("p")} AS line,
+             p.plan_name, p.policy_type, ${groupSql("p")} AS grp, ${claimLineKeySql("c", t)} AS line,
              COALESCE(c.claimed_amount, 0)::numeric AS claimed, COALESCE(c.settled_amount, 0)::numeric AS settled,
              c.intimation_date::text AS intimation_date, c.submission_date::text AS submission_date,
              c.settlement_date::text AS settlement_date,
@@ -217,20 +211,11 @@ export function deriveClaim(r: Row, w: ClaimWindow): ClaimRec {
   const statusSinceDay = istDate(statusSince) ?? openedOn;
   const updatedAt = iso(r.updated_at) ?? `${openedOn}T00:00:00Z`;
   const ageDays = isOpen ? Math.max(0, daysBetween(openedOn, today)) : null;
-  const slaDue = addDays(openedOn, t.claimSlaDays);
-  const breachDays = isOpen ? Math.max(0, daysBetween(slaDue, today)) : 0;
-  const sla = !isOpen ? null
-    : daysBetween(slaDue, today) > 0 ? "breached"
-    : daysBetween(today, slaDue) <= t.claimSlaWarnDays ? "approaching" : "within";
   const highValue = claimed >= w.highValue;
   const nextDue = r.na_id ? istDate(r.na_due as string | Date | null) : null;
   const actionState: ClaimRec["actionState"] = !r.na_id ? "none"
     : nextDue == null ? "upcoming"
     : nextDue < today ? "overdue" : nextDue === today ? "today" : "upcoming";
-  const level: ClaimRec["level"] = !isOpen ? 0
-    : sla === "breached" && (breachDays > t.claimEscalateDays || highValue) ? 3
-    : sla === "breached" || actionState === "overdue" ? 2
-    : sla === "approaching" || actionState === "today" ? 1 : 0;
   const docTypes = ((r.doc_types ?? []) as string[]).filter(Boolean);
   const list = checklistFor({ policyType: str(r.policy_type), claimType: str(r.claim_type), claimMode: str(r.claim_mode) });
   const have = new Set(docTypes);
@@ -262,7 +247,7 @@ export function deriveClaim(r: Row, w: ClaimWindow): ClaimRec {
     plan: str(r.plan_name),
     policyType: str(r.policy_type),
     group: String(r.grp ?? "unclassified"),
-    line: r.policy_id ? String(r.line ?? "unclassified") : "unlinked",
+    line: String(r.line ?? "unlinked"),
     claimed,
     claimedMissing: claimed <= 0,
     settled: num(r.settled),
@@ -294,11 +279,6 @@ export function deriveClaim(r: Row, w: ClaimWindow): ClaimRec {
     tatDays,
     daysInStatus,
     daysSinceUpdate: Math.max(0, daysBetween(istDate(updatedAt) ?? today, today)),
-    slaDue,
-    slaLeft: daysBetween(today, slaDue),
-    sla,
-    breachDays,
-    level,
     pendingWith,
     checklist,
     docsMissing,
@@ -324,13 +304,12 @@ export function deriveClaim(r: Row, w: ClaimWindow): ClaimRec {
 /** The derived filters (window.ts), applied to the set. */
 export function applyDerived(set: ClaimRec[], w: ClaimWindow): ClaimRec[] {
   const f = w.filter;
-  if (!f.pendingWith && !f.docs && !f.sla && !f.age && !f.outcome && !f.actionWith) return set;
+  if (!f.pendingWith && !f.docs && !f.age && !f.outcome && !f.actionWith) return set;
   return set.filter((c) => {
     if (f.outcome) return !c.isOpen && c.status === f.outcome;
     if (!c.isOpen) return false;
     if (f.pendingWith && c.pendingWith !== f.pendingWith) return false;
     if (f.docs && c.docState !== f.docs) return false;
-    if (f.sla && c.sla !== f.sla) return false;
     if (f.age && c.bucket !== f.age) return false;
     if (f.actionWith === "none" && c.nextAction) return false;
     if (f.actionWith && f.actionWith !== "none" && c.nextAction?.assigneeId !== f.actionWith) return false;

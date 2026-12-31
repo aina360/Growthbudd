@@ -163,7 +163,7 @@ export async function afterRuleFieldUpdate(
 
   if (table === "service_requests" && changed("status")) {
     // As on the ticket: resolved date stamped once, moving off "open" is the
-    // first response (else the SLA scan escalates it as a missed response).
+    // first response (else the nightly scan escalates it as a missed response).
     const to = String(updates.status);
     await tx.execute(sql`
       UPDATE service_requests SET

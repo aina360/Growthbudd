@@ -93,7 +93,8 @@ describe("the fields", () => {
   it("need only a type, a date and a status; blanks are stored as nothing", () => {
     const parsed = CourierBody.parse({ ...inward, courierCompany: "  Blue   Dart ", trackingNumber: "", senderName: " ", category: "" });
     expect(parsed).toMatchObject({ courierCompany: "Blue Dart", trackingNumber: null, senderName: null, category: null, receivedDate: null });
-    expect(Object.keys(parsed)).toHaveLength(Object.keys(COURIER_LABELS).length);
+    // Every labelled field, and the sender / recipient client links.
+    expect(Object.keys(parsed)).toHaveLength(Object.keys(COURIER_LABELS).length + 2);
     expect(refusedField({ courierDate: "2026-11-27", status: "received" })).toBe("courierType");
     expect(refusedField({ courierType: "inward", status: "received" })).toBe("courierDate");
     expect(refusedField({ courierType: "inward", courierDate: "2026-11-27" })).toBe("status");
@@ -299,5 +300,32 @@ describe("migration 0294", () => {
     expect(sqlText).toContain("regexp_replace(t.arn, '[^0-9]', '', 'g') = '110756'");
     expect(sqlText).toContain("app.is_platform_admin");
     expect(sqlText.match(/UPDATE subscriptions/g)).toHaveLength(1);
+  });
+});
+
+describe("couriers: sender and recipient picked from Clients", () => {
+  const client = "33333333-3333-4333-8333-333333333333";
+  const inward = { courierType: "inward", courierDate: "2026-11-20", status: "received" };
+
+  it("keeps the link of the courier's own side only; blank means Other", () => {
+    const c = CourierBody.parse({ ...inward, senderInvestorId: client, recipientInvestorId: client });
+    expect(c.senderInvestorId).toBe(client);
+    expect(c.recipientInvestorId).toBeNull();
+    expect(CourierBody.parse({ ...inward, senderInvestorId: "" }).senderInvestorId).toBeNull();
+    expect(CourierBody.parse(inward).senderInvestorId).toBeNull();
+    const out = CourierBody.parse({ courierType: "outward", courierDate: "2026-11-20", status: "pending", senderInvestorId: client, recipientInvestorId: client });
+    expect([out.senderInvestorId, out.recipientInvestorId]).toEqual([null, client]);
+  });
+
+  it("refuses something that is not a client id, and an edit may send the link", () => {
+    expect(CourierBody.safeParse({ ...inward, senderInvestorId: "abc" }).success).toBe(false);
+    expect(CourierPatchBody.parse({ senderInvestorId: client })).toEqual({ senderInvestorId: client });
+  });
+
+  it("adds the two link columns, cleared if the client is erased", () => {
+    const m = readFileSync(join(root, "drizzle/migrations/0424_courier_client_links.sql"), "utf8");
+    for (const col of ["sender_investor_id", "recipient_investor_id"]) {
+      expect(m).toContain(`ADD COLUMN IF NOT EXISTS ${col} uuid REFERENCES investors(id) ON DELETE SET NULL`);
+    }
   });
 });

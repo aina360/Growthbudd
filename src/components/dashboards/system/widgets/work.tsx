@@ -43,7 +43,7 @@ async function attentionRows(tx: Tx, ctx: WidgetCtx): Promise<Row[]> {
     () => getClientsMissingData(tx, s),
   );
   const rows: Row[] = [
-    { key: "sr", count: sr.pastSla, label: plural(sr.pastSla, "service request past SLA", "service requests past SLA"), href: serviceRequestsHref(ctx, { breached: "1" }), severity: 1, alarm: true },
+    { key: "sr", count: sr.overdue, label: plural(sr.overdue, "complaint overdue", "complaints overdue"), href: serviceRequestsHref(ctx, { breached: "1" }), severity: 1, alarm: true },
     { key: "complaints", count: complaints, label: plural(complaints, "complaint open", "complaints open"), href: `/dashboard/complaints${qs({ status: "open,in_progress,escalated", rm: ctx.scope.rmIds, branch: ctx.scope.branchIds })}`, severity: 1, alarm: false },
     { key: "tasks", count: tasks, label: plural(tasks, "task overdue", "tasks overdue"), href: tasksHref(ctx, { tab: "overdue" }), severity: 2, alarm: true },
     { key: "claims", count: claims, label: plural(claims, "insurance claim open over 30 days", "insurance claims open over 30 days"), href: `/dashboard/insurance-claims${qs({ open_over: "30", rm: ctx.scope.rmIds, branch: ctx.scope.branchIds })}`, severity: 3, alarm: true },
@@ -99,7 +99,10 @@ async function tasksDueRows(tx: Tx, ctx: WidgetCtx, limit: number) {
 async function tasksDue(tx: Tx, ctx: WidgetCtx) {
   const rows = await tasksDueRows(tx, ctx, 8);
   if (!rows.length) return { body: null };
-  const overdue = rows.filter((r) => r.overdue).length;
+  // Every overdue task in scope, not just those among the eight listed.
+  const overdue = await getOverdueTasks(tx, ctx.access.kind === "self"
+    ? { tenantId: ctx.tenantId, userId: ctx.session.userId }
+    : { tenantId: ctx.tenantId, rmIds: ctx.scope.rmIds, branchIds: ctx.scope.branchIds });
   return {
     body: (
       <ul className="divide-y divide-border">

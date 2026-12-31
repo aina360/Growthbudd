@@ -6,6 +6,7 @@
 import { policyTypeLabel } from "@/lib/insurance/book";
 import { GENERAL_TYPES, LIFE_TYPES } from "@/lib/insurance/segment";
 import type { RequestLine } from "./request-lines";
+import { REQUEST_TYPE_BY_KEY } from "./request-types";
 
 /** The insurance requests that ask which insurance it is (2026-12-07). */
 const ASKS_INSURANCE_TYPE = new Set(["ins_quote", "ins_new_policy", "ins_policy_entry"]);
@@ -29,12 +30,47 @@ export const SIP_START_DATE_FLAG = "sipStartDate";
  *  SIP reminder date (Akshar Invest, 2026-12-21). Business Entries only; the New task form
  *  follows `sipStartDate` alone. */
 export const SIP_ENTRY_DATES_FLAG = "sipEntryDates";
-export const asksStartDate = (requestKey: string) => requestKey === "sip_registration";
+export const asksStartDate = (requestKey: string) => requestKey === "sip_registration" || requestKey === "fn_daily_sip";
+
+/** The firm flag `taskPlatform`: a Financial row asks the platform it goes through, from the firm's
+ *  own Platform list; the Business entry it books takes it (Investment Options, 2026-12-26). */
+export const TASK_PLATFORM_FLAG = "taskPlatform";
+export const PLATFORM_MAX = 80;
+export const asksPlatform = (requestKey: string) => REQUEST_TYPE_BY_KEY[requestKey]?.category === "financial";
+
+/** How the client pays for a Financial row (every firm, 2026-12-29). Asked only
+ *  where the client's money comes in: a redemption, switch, STP, SWP or SIP stop
+ *  pays nothing, and a mandate request is itself the way of paying. Optional. */
+export type PaymentMode = "mandate" | "upi" | "cheque" | "rtgs_neft" | "netbanking";
+export const PAYMENT_MODE_OPTIONS: [PaymentMode, string][] = [
+  ["mandate", "Mandate"],
+  ["upi", "UPI"],
+  ["cheque", "Cheque"],
+  ["rtgs_neft", "RTGS/NEFT"],
+  ["netbanking", "Netbanking"],
+];
+const ASKS_PAYMENT_MODE = new Set([
+  "purchase", "additional_purchase", "sip_registration", "sip_rejection_followup", "pms", "aif",
+  "fn_equity_purchase", "fn_liquid_purchase", "fn_liquid_to_equity", "fn_sip_rejection_purchase", "fn_daily_sip", "fn_sif",
+]);
+export const asksPaymentMode = (requestKey: string) => ASKS_PAYMENT_MODE.has(requestKey);
+export const paymentModeLabel = (mode: string) => PAYMENT_MODE_OPTIONS.find(([k]) => k === mode)?.[1] ?? mode;
 
 /** A row as the web form stores it: request-lines' row, plus the insurance type
- *  (a policy type), a change's old and new details, and a SIP's start date
- *  (YYYY-MM-DD). */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string };
+ *  (a policy type), a change's old and new details, a SIP's start date
+ *  (YYYY-MM-DD) and the mode of payment. */
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: "completed" | "rejected"; paymentMode?: PaymentMode };
+
+/** How a Financial row's transaction went (every firm, 2026-12-28). A row
+ *  with nothing stored is Pending. */
+export type TxnStatus = "pending" | "completed" | "rejected";
+export const TXN_STATUSES: [TxnStatus, string][] = [["pending", "Pending"], ["completed", "Completed"], ["rejected", "Rejected"]];
+export const txnStatusOf = (l: { txnStatus?: unknown }): TxnStatus => (l.txnStatus === "completed" || l.txnStatus === "rejected" ? l.txnStatus : "pending");
+/** Only a Financial request has one; a row with no request chosen goes by the task's type. */
+export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string) =>
+  (REQUEST_TYPE_BY_KEY[requestKey ?? ""]?.category ?? taskCategory) === "financial";
+/** The rows that can be booked as business: a rejected transaction is not. */
+export const bookableLines = <T extends { txnStatus?: unknown }>(lines: T[]): T[] => lines.filter((l) => l.txnStatus !== "rejected");
 
 /** The dropdown: the policy form's own types, Life then General. */
 export const INSURANCE_TYPE_GROUPS: Array<{ label: string; options: Array<[string, string]> }> = [

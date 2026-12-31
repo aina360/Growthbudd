@@ -16,17 +16,29 @@ import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { tasks, users, investors, leads } from "@/db/schema";
 import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-business";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
+import { taskEntryStaysDraft } from "@/lib/business/task-draft";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { MAX_REQUEST_LINES, RequestLineInput } from "@/lib/tasks/request-line-input";
+import { bookableLines } from "@/lib/tasks/request-table-rules";
 import { loadViewableProposal } from "@/lib/proposals/access";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { stepToMeSql } from "@/lib/tasks/own-step-server";
+import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { MANUAL_SUB_TASKS_FLAG, withoutRequestSteps } from "@/lib/tasks/manual-sub-tasks";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { MAX_COLLABORATORS, cleanCollaborators } from "@/lib/tasks/collaborators";
 import { assertCollaborators } from "@/lib/tasks/collaborators-server";
 import { notifyCollaboratorsAdded } from "@/lib/tasks/collaborator-notify";
 import { taskSearchSql } from "@/lib/tasks/search";
+import { taskFlagConds } from "@/lib/tasks/flag-filter";
+import { taskTagConds } from "@/lib/tasks/tags-filter";
+import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
+import { timeRangeCond } from "@/lib/filters/date-range";
+import { teamStripEnabled } from "@/lib/tasks/team-strip";
+import { teamCountChips } from "@/lib/mobile/team-counts";
 import { assertPerson } from "@/lib/company-master/link";
 
 export const dynamic = "force-dynamic";
@@ -155,14 +167,6 @@ const Body = z.object({
   proposalId: z.string().uuid().optional(),
 });
 
-/**
- * Default SLA window by priority (hours from creation). The SLA stat + badges
- * were dead because nothing set slaDueAt on manual tasks — this gives every task
- * an internal response target so "SLA at risk" / breach surfacing actually works.
- * A workflow or the editor can still override slaDueAt explicitly.
- */
-const SLA_HOURS_BY_PRIORITY: Record<string, number> = { urgent: 4, high: 24, normal: 72, low: 168 };
-
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
@@ -178,16 +182,29 @@ export async function GET(req: NextRequest) {
     const typeFilter = csv(g("type"));
     const deptFilter = csv(g("department"));
     const assigneeFilter = csv(g("assignee"));
-    const due = g("due"); // today | overdue | sla_risk
+    /** Who gave the task (the list page's "Assigned By"). */
+    const assignedByFilter = csv(g("assigned_by")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+    /** The list page's Flags (lib/tasks/flag-filter). */
+    const flagFilter = csv(g("flag"));
+    const tagsFilter = csv(g("tags"));
+    const due = g("due"); // today | overdue | upcoming
     const approval = g("approval"); // "" | pending | mine  (awaiting sign-off)
     const view = g("view") === "assigned_to_me" ? "to_me" : g("view"); // "" | to_me | by_me | kanban
     const isKanban = view === "kanban";
-    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "sla", "smart"] as const).includes(g("sort") as any) ? g("sort") : "created";
+    // "sla" is what an older app version asks for: the overdue-first order replaced it.
+    const askedSort = g("sort") === "sla" ? "smart" : g("sort");
+    const sortKey = (["created", "created_asc", "due", "due_desc", "priority", "smart", "title_asc", "title_desc"] as const).includes(askedSort as any) ? askedSort : "created";
     const createdFrom = g("created_from") || g("created");
     const createdTo = g("created_to") || g("created_end");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
     const page = Math.max(1, Number(g("page") || "1") || 1);
     const PAGE_SIZE = 50;
+    // ?team=1 — not the list but each person's count of it (the web's "Tasks by team member").
+    const wantTeam = g("team") === "1";
+    if (wantTeam && !(await teamStripEnabled(session))) return NextResponse.json({ team: [] });
+
+    // The firm's "client's PAN on the Tasks board" switch, and the viewer's PAN licence (lib/tasks/client-pan.ts).
+    const showPan = await taskClientPanShown(session);
 
     const result = await withTenant(
       session.tenantId,
@@ -198,7 +215,10 @@ export async function GET(req: NextRequest) {
         // view.all reaches other people's tasks only when their client / lead
         // is in the viewer's scope (lib/tasks/scope.ts).
         else conds.push(await taskScopeSql(tx, session, "tasks"));
-        if (view === "to_me") conds.push(or(worksOnSql(session.userId), subTaskAssignedToSql(sql`${tasks.meta}`, session.userId))!);
+        if (view === "to_me") {
+          const ownStep = (await loadTenantLicense(session.tenantId)).featureFlags?.[OWN_STEP_FLAG] === true;
+          conds.push(or(worksOnSql(session.userId), stepToMeSql(ownStep, sql`${tasks.meta}`, sql`${tasks.status}`, session.userId))!);
+        }
         else if (view === "by_me") conds.push(eq(tasks.createdById, session.userId));
         // Kanban shows every status; the list defaults to open when no status
         // filter — UNLESS an approval filter is active (pending-approval tasks
@@ -218,17 +238,29 @@ export async function GET(req: NextRequest) {
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
         if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
-        if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assigneeFilter.length && !wantTeam) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
+        conds.push(...taskFlagConds(flagFilter, session.userId));
+        conds.push(...taskTagConds(tagsFilter));
+        // Entry and due ranges take a day or a day and time, India time (the page's filters).
+        for (const [key, col] of [["entry", "tasks.entry_at"], ["due", "tasks.due_at"]] as const) {
+          const range = timeRangeCond(Object.fromEntries(url.searchParams), key, col);
+          if (range) conds.push(range);
+        }
         // The India day — the database session runs in UTC, so due_at::date =
         // current_date was off between 00:00 and 05:30 IST.
         if (due === "today") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         else if (due === "overdue") conds.push(sql`due_at < ${TASK_TODAY_START}`);
         // Upcoming — due after today (India day), the web page's Upcoming tab.
         else if (due === "upcoming") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date > (now() AT TIME ZONE 'Asia/Kolkata')::date`);
-        else if (due === "sla_risk") conds.push(sql`sla_due_at IS NOT NULL AND sla_due_at < now() + interval '24 hours'`);
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
         const where = and(...conds);
+        if (wantTeam) {
+          const perPerson = await tx.select({ id: tasks.assigneeId, n: sql<number>`count(*)::int` }).from(tasks)
+            .leftJoin(users, eq(users.id, tasks.assigneeId)).where(where).groupBy(tasks.assigneeId);
+          return { team: await teamCountChips(tx, session.tenantId, perPerson), tasks: [], total: 0 };
+        }
 
         const orderByExpr =
           sortKey === "priority"
@@ -242,11 +274,8 @@ export async function GET(req: NextRequest) {
             : sortKey === "created" ? sql`${tasks.createdAt} desc`
             : sortKey === "created_asc" ? sql`${tasks.createdAt} asc`
             : sortKey === "due_desc" ? sql`${tasks.dueAt} desc nulls last, ${tasks.createdAt} desc`
-            // The ops queue: SLA breached first, then due today (India day), then
-            // the rest — each by its nearest deadline (SLA, else due date).
-            : sortKey === "sla" ? sql`case when ${tasks.slaDueAt} < now() then 0
-                when (coalesce(${tasks.slaDueAt}, ${tasks.dueAt}) AT TIME ZONE 'Asia/Kolkata')::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date then 1
-                else 2 end asc, coalesce(${tasks.slaDueAt}, ${tasks.dueAt}) asc nulls last, ${tasks.createdAt} desc`
+            : sortKey === "title_asc" ? sql`lower(${tasks.title}) asc`
+            : sortKey === "title_desc" ? sql`lower(${tasks.title}) desc`
             : sql`${tasks.dueAt} asc nulls last, ${tasks.createdAt} desc`;
 
         // A task of mine about a client / lead outside my scope keeps its own
@@ -259,6 +288,7 @@ export async function GET(req: NextRequest) {
             task: tasks, assignee: users.name,
             investorName: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.name} END`,
             investorAvatarUrl: sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.avatarUrl} END`,
+            investorPan: showPan ? sql<string | null>`CASE WHEN ${clientVisible} THEN ${investors.pan} END` : sql<string | null>`NULL`,
             leadName: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.name} END`,
             leadAvatarUrl: sql<string | null>`CASE WHEN ${leadVisible} THEN ${leads.avatarUrl} END`,
           })
@@ -272,13 +302,14 @@ export async function GET(req: NextRequest) {
           .offset(isKanban ? 0 : (page - 1) * PAGE_SIZE);
 
         return {
-          tasks: rows.map((r) => ({ ...r.task, assignee: r.assignee, investorName: r.investorName, investorAvatarUrl: r.investorAvatarUrl, leadName: r.leadName, leadAvatarUrl: r.leadAvatarUrl })),
+          tasks: rows.map((r) => ({ ...r.task, assignee: r.assignee, investorName: r.investorName, investorAvatarUrl: r.investorAvatarUrl, ...(showPan ? { investorPan: taskRowPan(r.investorPan, showPan) } : {}), leadName: r.leadName, leadAvatarUrl: r.leadAvatarUrl })),
           total: Number(totalRow[0]?.c ?? 0),
         };
       },
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
 
+    if (wantTeam) return NextResponse.json({ team: result.team ?? [] });
     return NextResponse.json({ tasks: result.tasks, total: result.total, page, limit: PAGE_SIZE });
   } catch (err: any) {
     return handleApiError(err);
@@ -294,6 +325,11 @@ export async function POST(req: NextRequest) {
     if (!parse.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
     const body = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
+    // A released phone app fills a request's sub-tasks in itself; this firm adds its own.
+    if (session.mobile && body.checklist?.length && body.request?.lines?.length
+      && (await loadTenantLicense(session.tenantId)).featureFlags?.[MANUAL_SUB_TASKS_FLAG] === true) {
+      body.checklist = withoutRequestSteps(body.checklist, body.request.lines);
+    }
 
     // Users without task.edit.all may give a task to themselves or to an active
     // teammate in their branch — on the web as in the mobile app (checked below).
@@ -361,10 +397,6 @@ export async function POST(req: NextRequest) {
         : null;
       const proposal = body.proposalId ? await loadViewableProposal(tx, session, body.proposalId) : null;
 
-      // Internal SLA target derived from priority (overridable later in the editor).
-      const slaHours = SLA_HOURS_BY_PRIORITY[body.priority] ?? 72;
-      const slaDueAt = new Date(Date.now() + slaHours * 60 * 60 * 1000);
-
       // A financial request with a business mapping books its Business entry
       // (draft, the client's RM) from the same scheme rows — Operations never
       // keys it twice. lib/tasks/book-business.
@@ -377,7 +409,7 @@ export async function POST(req: NextRequest) {
         ? await bookBusinessFromLines(
             tx,
             { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta: meta },
-            { taskId: id, title: body.title, lines },
+            { taskId: id, title: body.title, lines: bookableLines(lines) },
           )
         : null;
 
@@ -420,7 +452,6 @@ export async function POST(req: NextRequest) {
         entryDate: body.entryDate ?? null, // null → the database sets today (India)
         entryAt: body.entryAt ? new Date(body.entryAt) : null, // null → the database sets now (or 10:00 on entryDate)
         dueAt: body.dueAt ? new Date(body.dueAt) : null,
-        slaDueAt,
         recurrence: body.recurrence ?? null,
         recurrenceUntil: body.recurrenceUntil ?? null,
         // Chain root = this task itself when recurring.
@@ -526,8 +557,11 @@ export async function POST(req: NextRequest) {
           meta: { task_id: id, assigned_by: session.userId },
         });
       }
+      // The form says when the draft gets confirmed, which the firm decides.
+      const staysDraft = (booking?.booked || lineBooking?.entryIds.length) ? await taskEntryStaysDraft(tx, session.tenantId) : false;
       return {
         id,
+        ...(staysDraft ? { businessStaysDraft: true } : {}),
         ...(booking ? { businessEntryId: booking.booked ? booking.entryId : null, businessNotBooked: booking.booked ? undefined : booking.reason } : {}),
         ...(lineBooking ? { businessEntryIds: lineBooking.entryIds, businessEntryId: lineBooking.entryIds[0] ?? null, ...(lineBooking.reason ? { businessNotBooked: lineBooking.reason } : {}) } : {}),
       };

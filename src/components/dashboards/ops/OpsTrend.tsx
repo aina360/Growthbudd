@@ -17,7 +17,7 @@ const METRICS: Array<{ key: keyof Omit<TrendPoint, "month" | "label">; label: st
   { key: "completed", label: "Completed", hint: "requests completed in the month", tone: "bg-success" },
   { key: "closing", label: "Pending at month end", hint: "open at the end of the month (today for this month)", tone: "bg-primary/40" },
   { key: "rejected", label: "Rejected", hint: "rejected or failed on the feed", tone: "bg-destructive/70" },
-  { key: "breached", label: "SLA breaches", hint: "SLA fell due in the month and was missed", tone: "bg-destructive/70" },
+  { key: "breached", label: "Missed due date", hint: "due in the month and not finished by then", tone: "bg-destructive/70" },
 ];
 
 export function OpsTrend({ points }: { points: TrendPoint[] }) {

@@ -13,7 +13,10 @@ import { sql, type SQL } from "drizzle-orm";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
-import { visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
+import { visibleClientExists, visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
+import { ENTRY_TXN_TYPE_FLAG } from "@/lib/business/entry-options";
+import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
+import { ownPanSql } from "@/lib/business/entry-pan-server";
 import { goalClientScopeSql } from "@/lib/goal-planning/access";
 import { planScopeSql } from "@/lib/financial-plans/access";
 import { proposalScopeSql } from "@/lib/proposals/access";
@@ -23,7 +26,8 @@ import { buildTransactionConditions, transactionClientCondition } from "@/lib/tr
 import { dateRangeCond } from "@/lib/filters/date-range";
 import { RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
-import { d, dIst, dt, inFilter, userName } from "../helpers";
+import { TXN_TYPE_LABEL } from "@/lib/investors/business-entry-types";
+import { d, dIst, dt, inFilter, showDay, userName } from "../helpers";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import type { ExportModule } from "../types";
@@ -186,7 +190,7 @@ export const sipRejectionsExport: ExportModule = {
     { key: "follow_up", label: "Follow-up date", group: "Recovery", sql: d(raw("r.follow_up_date")), kind: "date" },
     { key: "recovery_date", label: "Recovery date", group: "Recovery", sql: d(raw("r.recovery_date")), kind: "date" },
     { key: "status_changed", label: "Status last changed", group: "Recovery", sql: dt(raw("r.status_changed_at")), kind: "datetime" },
-    { key: "sla_breached", label: "SLA breached (>2 days)", group: "Recovery", sql: sql`((now() - r.status_changed_at) > interval '2 days' AND ${OPEN_RECOVERY})`, kind: "bool" },
+    { key: "sla_breached", label: "Pending over 2 days", group: "Recovery", sql: sql`((now() - r.status_changed_at) > interval '2 days' AND ${OPEN_RECOVERY})`, kind: "bool" },
     { key: "escalated", label: "Escalated on", group: "Recovery", sql: dt(raw("r.escalated_at")), kind: "datetime" },
     { key: "remarks", label: "Remarks", group: "Recovery", sql: raw("r.remarks") },
     { key: "created", label: "Logged on", group: "Recovery", sql: dIst(raw("r.created_at")), kind: "date" },
@@ -259,6 +263,29 @@ const BE_PRODUCT: Record<string, string> = {
   mutual_fund: "Mutual Fund", direct_equity: "Direct Equity", pms: "PMS", aif: "AIF", sif: "SIF", bond: "Bond", ncd: "NCD", p2p: "P2P", las: "LAS", other: "Other",
 };
 
+/** A line's type as the entry page reads it: the firm's own label, else the standard word. */
+const BE_LINE_TYPE = sql`COALESCE(NULLIF(bl.type_label, ''), ${labelOf(raw("bl.txn_type"), TXN_TYPE_LABEL)})`;
+
+/** The period and filters a Business Entries report was made under. */
+export function describeBusinessEntries(params: URLSearchParams): { period: string; filters: string[] } {
+  const p = sp(params);
+  const day = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? showDay(v) : null);
+  const from = day(p.from || p.bd_from);
+  const to = day(p.to || p.bd_to);
+  const words = (v: string | undefined) =>
+    csv(v ?? null).filter((x) => x !== "all").map((x) => BE_PRODUCT[x] ?? x.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())).join(", ");
+  const filters = [
+    p.q?.trim() ? `Search "${p.q.trim()}"` : "",
+    words(p.status) && `Status: ${words(p.status)}`,
+    words(p.productType) && `Product: ${words(p.productType)}`,
+    p.rm ? "Selected RM" : "",
+    words(p.rta) && `RTA outcome: ${words(p.rta)}`,
+    p.af ? "Advanced filter" : "",
+  ].filter(Boolean) as string[];
+  const period = from && to ? `Business date ${from} to ${to}` : from ? `Business date from ${from}` : to ? `Business date up to ${to}` : "All business dates";
+  return { period, filters };
+}
+
 export const businessEntriesExport: ExportModule = {
   key: "business-entries",
   label: "Business Entries",
@@ -296,19 +323,31 @@ export const businessEntriesExport: ExportModule = {
     conds.push(...advancedConds(p, "business_entry", "be.id"));
     return conds;
   },
+  // An entry the viewer booked for a client they may not see keeps its row, without the PAN.
+  // A typed name has no client, so its typed PAN shows with the row.
+  masks: async (tx, session) => ({ client: sql`(be.investor_id IS NULL OR ${await visibleClientExists(tx, session, sql`be.investor_id`)})` }),
   orderBy: sql`be.business_date DESC, be.created_at DESC, bl.sort_order NULLS LAST`,
+  pdf: {
+    title: "BUSINESS ENTRIES REPORT",
+    record: { id: raw("be.id"), one: "entry", many: "entries" },
+    breakdown: { label: "Transaction type", by: BE_LINE_TYPE, amountKey: "amount" },
+    sql: { txn_type: BE_LINE_TYPE },
+    describe: describeBusinessEntries,
+  },
   columns: [
     { key: "date", label: "Business date", group: "Entry", sql: d(raw("be.business_date")), kind: "date", default: true },
     { key: "client", label: "Client", group: "Entry", sql: sql`COALESCE((SELECT i_.name FROM investors i_ WHERE i_.id = be.investor_id), be.client_name)`, default: true },
+    { key: "pan", label: "PAN Card", group: "Entry", sql: sql`COALESCE(NULLIF(be.pan, ''), (SELECT ${ownPanSql(sql`i_.pan`)} FROM investors i_ WHERE i_.id = be.investor_id))`, pii: "pan", mask: "client", flag: ENTRY_PAN_FLAG },
     { key: "product", label: "Product", group: "Entry", sql: sql`COALESCE((SELECT m_.label FROM master_values m_ WHERE m_.tenant_id = be.tenant_id AND m_.master_type = 'business_product_type' AND m_.key = be.product_type), ${labelOf(raw("be.product_type"), BE_PRODUCT)})`, default: true },
     { key: "platform", label: "Platform", group: "Entry", sql: raw("be.platform") },
     { key: "status", label: "Entry status", group: "Entry", sql: nice(raw("be.status")), default: true },
+    { key: "transaction_type", label: "Transaction Type (Physical / Online)", group: "Entry", sql: nice(raw("be.transaction_type")), flag: ENTRY_TXN_TYPE_FLAG },
     { key: "rm", label: "RM", group: "Entry", sql: userName(raw("be.rm_id")), default: true },
     { key: "entry_amc", label: "Entry AMC", group: "Entry", sql: raw("be.amc_name") },
     { key: "entry_folio", label: "Entry folio", group: "Entry", sql: raw("be.folio_no") },
     { key: "total", label: "Entry total", group: "Entry", sql: raw("be.total_amount"), kind: "money" },
     { key: "liquid_net", label: "Liquid net", group: "Entry", sql: raw("be.liquid_net"), kind: "money" },
-    { key: "notes", label: "Entry notes", group: "Entry", sql: raw("be.notes") },
+    { key: "notes", label: "Entry notes", group: "Entry", sql: raw("be.notes"), default: true },
     { key: "emailed", label: "Emailed at", group: "Entry", sql: dt(raw("be.emailed_at")), kind: "datetime" },
     { key: "created_by", label: "Entered by", group: "Entry", sql: userName(raw("be.created_by_id")) },
     { key: "created", label: "Entered on", group: "Entry", sql: dIst(raw("be.created_at")), kind: "date" },
@@ -325,9 +364,12 @@ export const businessEntriesExport: ExportModule = {
     { key: "sip_day", label: "SIP day", group: "Line", sql: raw("bl.sip_date") },
     { key: "sip_start_date", label: "SIP start date", group: "Line", sql: d(raw("bl.sip_start_date")), kind: "date" },
     { key: "sip_reminder_date", label: "SIP reminder date", group: "Line", sql: d(raw("bl.sip_reminder_date")), kind: "date" },
+    { key: "sip_pause_months", label: "SIP Pause (Months)", group: "Line", sql: raw("bl.sip_pause_months"), kind: "number", flag: "zohoImport" },
+    { key: "sip_pause_date", label: "Pause date", group: "Line", sql: d(raw("bl.sip_pause_date")), kind: "date", flag: "zohoImport" },
+    { key: "sip_resume_date", label: "Start date after pause", group: "Line", sql: d(raw("bl.sip_resume_date")), kind: "date", flag: "zohoImport" },
     { key: "from_scheme", label: "From scheme (switch / STP)", group: "Line", sql: raw("bl.from_scheme_name") },
     { key: "folio", label: "Line folio", group: "Line", sql: raw("bl.folio_no") },
-    { key: "line_notes", label: "Line notes", group: "Line", sql: raw("bl.notes") },
+    { key: "line_notes", label: "Scheme remarks", group: "Line", sql: raw("bl.notes") },
 
     { key: "rta_status", label: "RTA outcome", group: "RTA check", sql: labelOf(raw("bl.rta_status"), RTA_STATUS_LABEL), default: true },
     { key: "rta_date", label: "RTA outcome date", group: "RTA check", sql: d(raw("bl.rta_status_at")), kind: "date" },

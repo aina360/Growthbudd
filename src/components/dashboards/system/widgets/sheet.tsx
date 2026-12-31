@@ -23,7 +23,7 @@ import {
 import { RISK_BUCKETS } from "@/lib/risk-profile/buckets";
 import { formatCount, formatDate, formatMoney, formatPercent, pickMoneyScale } from "@/lib/format";
 import type { WidgetCtx, WidgetImpl } from "../types";
-import { clientRecordsHref, clientsHref, clientwiseEntriesHref, newClientsHref, qs, riskProfilesHref, tasksHref } from "../links";
+import { clientRecordsHref, clientsHref, clientwiseEntriesHref, entriesHref, newClientsHref, policiesHref, qs, riskProfilesHref, sipRejectionsHref, tasksHref } from "../links";
 import { Drill } from "../Drill";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
@@ -140,7 +140,7 @@ async function businessEntries(tx: Tx, ctx: WidgetCtx) {
         </div>
       </div>
     ),
-    href: "/dashboard/business-entries",
+    href: entriesHref(ctx),
     hrefLabel: "Business Entries",
     info: "Business Entries: what the team recorded, confirmed entries only, by business date. Gross = SIP, top-up, lumpsum, additional purchase, switch and STP; redemption = redemption and SWP. Lines the RTA rejected are taken off, as set in Settings → Dashboard thresholds.",
   };
@@ -164,7 +164,7 @@ async function sipFlow(tx: Tx, ctx: WidgetCtx) {
       </div>
     ),
     subtitle: "Monthly SIP amount, from Business Entries",
-    href: "/dashboard/business-entries",
+    href: entriesHref(ctx),
     hrefLabel: "Business Entries",
     info: "Gross SIP added: SIP and top-up lines on confirmed Business Entries in the period, at their monthly equivalent. SIP stopped: SIP-stop lines.",
   };
@@ -311,7 +311,7 @@ async function meetings(tx: Tx, ctx: WidgetCtx) {
       </div>
     ),
     subtitle: "Meetings dated in the period",
-    href: "/dashboard/review-meetings",
+    href: `/dashboard/review-meetings${qs({ meeting_from: ctx.period.from, meeting_to: ctx.period.to, rm: ctx.scope.rmIds })}`,
     hrefLabel: "Meetings",
     info: "By meeting category (new, review, follow-up) and status, for the RM holding the meeting. On-call discussions are meetings held by phone, of any category — the CRM has no separate on-call category, so they also appear in the rows above.",
   };
@@ -368,7 +368,7 @@ async function sipRejections(tx: Tx, ctx: WidgetCtx) {
     body: (
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-2.5">
-          <Tile label="SIPs rejected" value={formatCount(s.count)} tone="danger" href="/dashboard/sip-rejections" />
+          <Tile label="SIPs rejected" value={formatCount(s.count)} tone="danger" href={sipRejectionsHref(ctx)} />
           <Tile label="Value rejected" value={formatMoney(s.amount)} />
         </div>
         <ul className="space-y-2.5">
@@ -379,7 +379,7 @@ async function sipRejections(tx: Tx, ctx: WidgetCtx) {
       </div>
     ),
     subtitle: "Rejected in the period, by recovery status",
-    href: "/dashboard/sip-rejections",
+    href: sipRejectionsHref(ctx),
     hrefLabel: "SIP rejections",
     info: "SIP rejections dated in the period. Pending: pending, bank issue or mandate issue. Contacted: client contacted. Repurchase done: reprocessed or recovered. Not recoverable is shown on its own.",
   };
@@ -427,7 +427,7 @@ async function insuranceBusiness(tx: Tx, ctx: WidgetCtx) {
       </div>
     ),
     subtitle: "Premium booked in the period, by product",
-    href: "/dashboard/insurance",
+    href: policiesHref(ctx, { booked_from: ctx.period.from, booked_to: ctx.period.to }),
     hrefLabel: "Insurance",
     info: "Annual premium of issued policies whose cover began in the period. Renewal: the policy's business type is renewal or portability; otherwise new.",
   };

@@ -100,7 +100,6 @@ export default async function ScorecardPage({
         icon="ops"
         rows={data.ops}
         cols={[
-          { key: "sla", label: "SLA" },
           { key: "resolved", label: "Resolved" },
           { key: "overdue", label: "Overdue" },
           { key: "attendance", label: "Attendance" },
@@ -110,8 +109,8 @@ export default async function ScorecardPage({
       <p className="text-2xs text-muted-foreground">
         KRA score is a weighted blend of each KPI. Business is split by product — MF &amp; Other from business entries,
         Insurance from booked policy premium. When a per-person target is set (Set targets), that KPI scores actual vs the
-        pro-rated target; otherwise count KPIs rank against the team&apos;s top performer, %-KPIs (SLA, attendance) score on
-        their own value, and overdue tasks invert (fewer is better).
+        pro-rated target; otherwise count KPIs rank against the team&apos;s top performer, attendance scores on
+        its own value, and overdue tasks invert (fewer is better).
       </p>
     </div>
   );

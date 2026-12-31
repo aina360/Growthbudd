@@ -44,12 +44,12 @@ export function KpiStrip({ k, periodLabel, hrefs }: { k: ReturnType<typeof kpiSt
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="section-title">Claims today</h2>
         <p className="flex items-center gap-1 text-2xs text-muted-foreground">
-          Settled and rejected: {periodLabel}
-          <InfoTip>Open, pending and SLA are as of today. Settled and rejected cover {periodLabel}. Claim amount is the claimed amount; settled amount is what was paid.</InfoTip>
+          Logged, settled and rejected: {periodLabel}
+          <InfoTip>Open and pending are as of today. Logged, settled and rejected cover {periodLabel}. Claim amount is the claimed amount; settled amount is what was paid.</InfoTip>
         </p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi icon={<FilePlus className="size-4" />} hue="indigo" title="Claims logged" value={formatCount(k.loggedToday.n)} zero={k.loggedToday.n === 0} href={hrefs.logged} hint="Claims intimated (or keyed, where there is no intimation date)">
+        <Kpi icon={<FilePlus className="size-4" />} hue="indigo" title="Claims logged" value={formatCount(k.loggedPeriod.n)} zero={k.loggedPeriod.n === 0} href={hrefs.logged} hint="Claims intimated (or keyed, where there is no intimation date)">
           <Fact k="Today" v={`${formatCount(k.loggedToday.n)} · ${formatMoney(k.loggedToday.amount)}`} />
           <Fact k="Month to date" v={`${formatCount(k.loggedMtd.n)} · ${formatMoney(k.loggedMtd.amount)}`} />
           <Fact k="FY to date" v={`${formatCount(k.loggedFytd.n)} · ${formatMoney(k.loggedFytd.amount)}`} />
@@ -72,8 +72,8 @@ export function KpiStrip({ k, periodLabel, hrefs }: { k: ReturnType<typeof kpiSt
         </Kpi>
         <Kpi icon={<Wallet className="size-4" />} hue="violet" title="Settlement pending" value={<span className="text-base font-medium text-muted-foreground">Not recorded</span>} href={hrefs.settlement}
           hint="The CRM has no approval step: a claim goes from under process to settled, so approved-but-unpaid cannot be counted." />
-        <Kpi icon={<AlarmClock className="size-4" />} hue="rose" title="SLA breached" value={formatCount(k.slaBreached.n)} zero={k.slaBreached.n === 0} href={hrefs.sla} tone={k.slaBreached.n ? "bad" : "neutral"}>
-          <Fact k="Claim amount" v={formatMoney(k.slaBreached.amount)} />
+        <Kpi icon={<AlarmClock className="size-4" />} hue="rose" title="Open 90+ days" value={formatCount(k.old90.n)} zero={k.old90.n === 0} href={hrefs.old90} tone={k.old90.n ? "bad" : "neutral"}>
+          <Fact k="Claim amount" v={formatMoney(k.old90.amount)} />
         </Kpi>
       </div>
     </section>

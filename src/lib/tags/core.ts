@@ -17,6 +17,9 @@ export function cleanTag(raw: string): string {
 
 export const tagKey = (t: string): string => cleanTag(t).toLowerCase();
 
+/** Deleting a tag takes it off every lead and client in the firm: the Owner / Admin only. */
+export const mayDeleteTags = (roles: readonly string[]): boolean => roles.includes("owner");
+
 export function readTags(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string" && t.trim() !== "") : [];
 }

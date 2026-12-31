@@ -2,7 +2,7 @@
  * `create_notification` — fan out in-app notifications to users by role or
  * explicit user ids. Writes one `notifications` row per recipient.
  *
- * This is the dedicated path for the bell icon. For SLAs, alerts, escalations,
+ * This is the dedicated path for the bell icon. For alerts, escalations,
  * and "FYI" surfacing inside the app. Use `raise_alert` when you also want an
  * audit_log row attached; use `send_whatsapp` / `send_email` for external
  * channels.

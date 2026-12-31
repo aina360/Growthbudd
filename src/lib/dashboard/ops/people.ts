@@ -11,10 +11,9 @@
 import { sql } from "drizzle-orm";
 import { BO_PARTICULARS } from "@/lib/service/back-office-work";
 import {
-  clientScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_ROLES, opsBase, opsFilter,
+  clientScope, srScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_ROLES, opsBase, opsFilter,
   selfOnly, str, textArray, type OpsWindow, type Row, type Tx,
 } from "./window";
-import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
 /* ───────────────────────────── §17–18 team workload ───────────────────────────── */
 
@@ -51,7 +50,7 @@ export async function loadTeam(tx: Tx, w: OpsWindow): Promise<ExecRow[]> {
            COUNT(f.id) FILTER (WHERE f.received_day = ${w.today}::date)::int AS rec_today,
            COUNT(f.id) FILTER (WHERE f.status = 'completed' AND f.completed_day = ${w.today}::date)::int AS done_today,
            COUNT(f.id) FILTER (WHERE f.status = 'completed' AND f.completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS done_period,
-           COUNT(f.id) FILTER (WHERE f.is_open AND f.sla_state = 'breached')::int AS overdue,
+           COUNT(f.id) FILTER (WHERE f.is_open AND f.due_state = 'overdue')::int AS overdue,
            COALESCE(SUM(f.value) FILTER (WHERE f.is_open), 0) AS value,
            COUNT(f.value) FILTER (WHERE f.is_open)::int AS valued,
            AVG(f.tat_hours) FILTER (WHERE f.status = 'completed' AND f.completed_day BETWEEN ${w.from}::date AND ${w.to}::date
@@ -64,7 +63,7 @@ export async function loadTeam(tx: Tx, w: OpsWindow): Promise<ExecRow[]> {
   const unassigned = (await tx.execute(sql`
     WITH ops AS (${opsBase(w)}), f AS (SELECT * FROM ops WHERE ${opsFilter(w)} AND is_open AND assignee_id IS NULL)
     SELECT COUNT(*)::int AS n, COALESCE(SUM(value), 0) AS v, COUNT(value)::int AS c,
-           COUNT(*) FILTER (WHERE sla_state = 'breached')::int AS br, MAX(age_days)::int AS oldest,
+           COUNT(*) FILTER (WHERE due_state = 'overdue')::int AS br, MAX(age_days)::int AS oldest,
            COUNT(*) FILTER (WHERE received_day = ${w.today}::date)::int AS rec_today
       FROM f
   `)).rows[0] as Row | undefined;
@@ -131,11 +130,11 @@ async function prodSpan(tx: Tx, w: OpsWindow, from: string, to: string) {
   const q = (await tx.execute(sql`
     SELECT
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)} AND sr.resolved_at IS NOT NULL
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)} AND sr.resolved_at IS NOT NULL
           AND ${istDay(sql`sr.resolved_at`)} BETWEEN ${from}::date AND ${to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS resolved,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)}
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)}
           AND ${istDay(sql`sr.updated_at`)} BETWEEN ${from}::date AND ${to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS sr_touched,
       (SELECT COUNT(*) FROM sip_rejections s JOIN investors i ON i.id = s.investor_id
@@ -193,20 +192,20 @@ async function loadTaskQueue(tx: Tx, w: OpsWindow, financial: boolean): Promise<
                               OR ${istDay(sql`COALESCE(completed_at, updated_at)`)} >= ${w.from}::date))::int AS opening,
       COUNT(*) FILTER (WHERE is_open)::int AS pending,
       COUNT(*) FILTER (WHERE is_open AND assignee_id IS NOT NULL)::int AS assigned,
-      COUNT(*) FILTER (WHERE is_open AND (sla_state = 'breached' OR (due_at IS NOT NULL AND due_at < ${TASK_TODAY_START})))::int AS overdue
+      COUNT(*) FILTER (WHERE is_open AND due_state = 'overdue')::int AS overdue
     FROM f
   `)).rows[0] as Row | undefined;
   const rows = (await tx.execute(sql`
     WITH ops AS (${opsBase(w)})
     SELECT o.id, o.title, o.kind, o.client, o.investor_id, rmu.name AS rm, b.name AS branch, o.assignee,
-           o.created_at, COALESCE(o.due_at, o.sla_due_at) AS due, o.status, o.approval_status, o.age_days,
-           (o.sla_state = 'breached' OR (o.due_at IS NOT NULL AND o.due_at < ${TASK_TODAY_START})) AS overdue,
+           o.created_at, o.due_at AS due, o.status, o.approval_status, o.age_days,
+           (o.due_state = 'overdue') AS overdue,
            COUNT(*) OVER () AS total
       FROM ops o
       LEFT JOIN users rmu ON rmu.id = o.rm_id
       LEFT JOIN branches b ON b.id = o.branch_id
      WHERE ${opsFilter(w, "o")} AND o.is_open AND ${financial ? sql`o.kind IN (${inList(FINANCIAL_KINDS)})` : sql`o.kind NOT IN (${inList(FINANCIAL_KINDS)})`}
-     ORDER BY overdue DESC, COALESCE(o.due_at, o.sla_due_at) ASC NULLS LAST, o.created_at ASC
+     ORDER BY overdue DESC, o.due_at ASC NULLS LAST, o.created_at ASC
      LIMIT 25
   `)).rows as Row[];
   const created = num(c?.created);
@@ -290,7 +289,7 @@ export async function loadBranchWise(tx: Tx, w: OpsWindow): Promise<BranchRow[]>
            COUNT(*) FILTER (WHERE f.received_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS rec,
            COUNT(*) FILTER (WHERE f.status = 'completed' AND f.completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS done,
            COUNT(*) FILTER (WHERE f.is_open)::int AS open_n,
-           COUNT(*) FILTER (WHERE f.is_open AND f.sla_state = 'breached')::int AS br,
+           COUNT(*) FILTER (WHERE f.is_open AND f.due_state = 'overdue')::int AS br,
            AVG(f.tat_hours) FILTER (WHERE f.status = 'completed' AND f.completed_day BETWEEN ${w.from}::date AND ${w.to}::date
                                       AND f.completed_at >= f.created_at) AS tat
       FROM f LEFT JOIN branches b ON b.id = f.branch_id
@@ -330,7 +329,7 @@ export async function loadRmWise(tx: Tx, w: OpsWindow): Promise<RmRow[]> {
            COUNT(*) FILTER (WHERE f.status = 'completed' AND f.completed_day BETWEEN ${w.from}::date AND ${w.to}::date)::int AS done,
            COUNT(*) FILTER (WHERE f.is_open)::int AS open_n,
            COUNT(*) FILTER (WHERE f.is_open AND f.pending_with = 'rm')::int AS aw_rm,
-           COUNT(*) FILTER (WHERE f.is_open AND f.sla_state = 'breached')::int AS br
+           COUNT(*) FILTER (WHERE f.is_open AND f.due_state = 'overdue')::int AS br
       FROM f LEFT JOIN users u ON u.id = f.rm_id
      WHERE f.investor_id IS NOT NULL
      GROUP BY 1, 2

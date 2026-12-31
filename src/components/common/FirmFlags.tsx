@@ -9,6 +9,8 @@ export function FirmFlagsProvider({ flags, children }: { flags: Record<string, b
   return <FirmFlagsContext.Provider value={flags}>{children}</FirmFlagsContext.Provider>;
 }
 
+export const useFirmFlags = () => useContext(FirmFlagsContext);
+
 export function useFirmFlag(key: string): boolean {
   return useContext(FirmFlagsContext)[key] === true;
 }

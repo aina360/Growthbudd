@@ -9,7 +9,7 @@
  * ready to deploy into equity on a market dip).
  */
 
-import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, numeric, pgTable, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { investors } from "./investors";
@@ -19,7 +19,8 @@ import { transactions } from "./transactions";
 export const PRODUCT_TYPES = ["mutual_fund", "direct_equity", "pms", "aif", "sif", "bond", "ncd", "p2p", "las", "other"] as const;
 /** A built-in type, or the key of one the firm added (lib/business/dropdowns.ts). */
 export type ProductTypeKey = (typeof PRODUCT_TYPES)[number] | (string & {});
-export const BUSINESS_ENTRY_STATUSES = ["draft", "confirmed", "emailed", "cancelled"] as const;
+/** "none" and "rejected" are offered only with a firm's switch (lib/business/entry-options). */
+export const BUSINESS_ENTRY_STATUSES = ["none", "draft", "confirmed", "emailed", "rejected", "cancelled"] as const;
 export const TXN_TYPES = ["sip", "sip_topup", "sip_stop", "lumpsum", "additional_purchase", "switch", "stp", "swp", "redemption", "other"] as const;
 export const TXN_FREQUENCIES = ["one_time", "weekly", "monthly", "quarterly", "half_yearly", "yearly"] as const;
 /** Normalised asset bucket (derived from the master scheme category). */
@@ -41,9 +42,15 @@ export const businessEntries = pgTable(
     /** Execution venue / distribution platform (Finowise MIS) — e.g. NJ, Motilal
      *  Oswal, Piper Serica, Anand Rathi, Phillip Capital, Advisorkhoj, AK Capital. */
     platform: text("platform"),
+    /** A PAN typed on the entry where it differs from the client's own (flag businessEntryPan; migration 0423). NULL = the client's. */
+    pan: text("pan"),
     /** A Physical entry's cheque (flag businessEntryPhysical; migration 0317). */
     chequeNo: text("cheque_no"),
     chequeDate: date("cheque_date"),
+    /** The client's bank this business goes through, as a label (lib/investors/bank-choice; migration 0419). */
+    clientBank: text("client_bank"),
+    /** "physical" or "online" (firm flag entryTransactionType; migration 0430). */
+    transactionType: text("transaction_type"),
     /** Business / closing date. */
     businessDate: date("business_date").notNull(),
     status: text("status", { enum: BUSINESS_ENTRY_STATUSES }).notNull().default("draft"),
@@ -114,6 +121,10 @@ export const businessEntryLines = pgTable(
     sipStartDate: date("sip_start_date"),
     /** The date the team is reminded of the SIP (firm flag sipEntryDates); SIP lines only. */
     sipReminderDate: date("sip_reminder_date"),
+    /** A "SIP Pause" line (migration 0428, lib/business/sip-pause): months paused, the pause date, and the date it starts again. */
+    sipPauseMonths: smallint("sip_pause_months"),
+    sipPauseDate: date("sip_pause_date"),
+    sipResumeDate: date("sip_resume_date"),
 
     /** Source scheme for a switch / STP / SWP (money moving OUT of this). */
     fromSchemeCode: text("from_scheme_code"),

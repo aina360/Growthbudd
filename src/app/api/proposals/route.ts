@@ -43,7 +43,7 @@ const LineMF = z.object({
   amcName: z.string().max(120).optional(),
   schemeCode: z.string().max(40).optional(),
   category: z.string().max(60).optional(),
-  recommendationType: z.enum(["sip", "lumpsum", "swp", "stp", "switch", "redeem", "redeem_repurchase", "sip_stop"]).optional(),
+  recommendationType: z.enum(["sip", "lumpsum", "swp", "stp", "switch", "redeem", "redeem_repurchase", "sip_stop", "sip_change"]).optional(),
   planType: z.enum(["regular", "direct"]).optional(),
   monthlyAmount: z.number().min(0).optional(),
   lumpsum: z.number().min(0).optional(),
@@ -72,6 +72,10 @@ const LineMF = z.object({
   sipId: z.string().uuid().optional(),
   sipAmount: z.number().min(0).optional(),
   sipFrequency: z.string().max(20).optional(),
+  // The task form and the platforms take 1 to 28; a SIP running on the 29th-31st may still say so.
+  sipDay: z.number().int().min(1).max(28).optional(),
+  sipDayNow: z.number().int().min(1).max(31).optional(),
+  newSipAmount: z.number().min(0).optional(),
   verdictReason: z.string().max(1000).optional(),
   // A new fund offer: only the id counts — the server refreshes the rest.
   nfo: z.object({ amfiId: z.string().max(20) }).passthrough().nullable().optional(),

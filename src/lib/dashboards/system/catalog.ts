@@ -53,12 +53,12 @@ export const SYSTEM_WIDGETS: SystemWidgetMeta[] = [
   {
     key: "branch_table", title: "Branches", category: "Team", defaultSize: "L", sizes: ["L"],
     description: "The same columns per branch. Hidden when the firm has one branch.",
-    supports: ["period", "segment", "category", "family", "tags", "leadSource", "amc"],
+    supports: ["period", ...CLIENT, "amc"],
   },
   {
     key: "money_movement", title: "Money movement", category: "Business", defaultSize: "L", sizes: ["M", "L"],
     description: "Gross investment, redemption and net sales by month. Hidden when there are no transactions.",
-    supports: ["period", ...CLIENT, "amc"],
+    supports: ["period", ...CLIENT, "amc", "product"],
   },
   {
     key: "top_clients", title: "Top clients", category: "Clients", defaultSize: "M", sizes: ["M", "L"],
@@ -93,7 +93,7 @@ export const SYSTEM_WIDGETS: SystemWidgetMeta[] = [
   {
     key: "insurance_book", title: "Premium book", category: "Insurance", defaultSize: "M", sizes: ["M", "L"],
     description: "Policies in force, annual premium, new and renewal premium.",
-    supports: ["period", "rm", "branch"],
+    supports: ["period", ...CLIENT],
   },
   {
     key: "renewals_due", title: "Renewals due", category: "Insurance", defaultSize: "M", sizes: ["M", "L"],
@@ -153,12 +153,12 @@ export const SYSTEM_WIDGETS: SystemWidgetMeta[] = [
   {
     key: "business_entries", title: "Business (Business Entries)", category: "Business", defaultSize: "L", sizes: ["L"],
     description: "Gross investment, redemption and net business by product (MF, PMS, AIF, SIF) and type (equity, liquid …), beside the RTA feed.",
-    supports: ["period", ...CLIENT, "amc"],
+    supports: ["period", ...CLIENT, "amc", "product"],
   },
   {
     key: "sip_flow", title: "SIP added and stopped", category: "Business", defaultSize: "M", sizes: ["M", "L"],
     description: "Gross SIP added, SIP stopped and net SIP from Business Entries, with the SIP register and RTA figures.",
-    supports: ["period", ...CLIENT, "amc"],
+    supports: ["period", ...CLIENT, "amc", "product"],
   },
   {
     key: "new_clients_category", title: "New clients by category", category: "Clients", defaultSize: "M", sizes: ["M", "L"],
@@ -198,7 +198,7 @@ export const SYSTEM_WIDGETS: SystemWidgetMeta[] = [
   {
     key: "insurance_business", title: "Insurance business by product", category: "Insurance", defaultSize: "M", sizes: ["M", "L"],
     description: "New and renewal premium booked in the period, by product.",
-    supports: ["period", "rm", "branch"],
+    supports: ["period", ...CLIENT],
   },
   {
     key: "claims_period", title: "Claims by status", category: "Insurance", defaultSize: "M", sizes: ["M", "L"],
@@ -218,12 +218,12 @@ export const SYSTEM_WIDGETS: SystemWidgetMeta[] = [
   {
     key: "opportunity_pipeline", title: "Opportunity pipeline", category: "Clients", defaultSize: "M", sizes: ["M", "L"],
     description: "Existing clients taking another product, by the step each has reached: open by step, won and lost in the period, conversion and follow-ups overdue.",
-    supports: ["period", "rm", "branch"],
+    supports: ["period", ...CLIENT],
   },
   {
     key: "service_requests", title: "Service requests", category: "Work", defaultSize: "M", sizes: ["M", "L"],
-    description: "Open, escalated and waiting on the client, past SLA, raised and closed in the period, and the not-yet-closed requests by type.",
-    supports: ["period", "rm", "branch"],
+    description: "Open, escalated and waiting on the client, overdue complaints, raised and closed in the period, and the not-yet-closed requests by type.",
+    supports: ["period", ...CLIENT],
   },
   {
     key: "owner_dependency", title: "Owner dependency", category: "Practice", defaultSize: "M", sizes: ["M", "L"],

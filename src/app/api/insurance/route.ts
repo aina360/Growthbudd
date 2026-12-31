@@ -11,8 +11,9 @@ import { and, desc, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap, can } from "@/lib/auth/rbac";
-import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
+import { policyForViewer } from "@/lib/insurance/privacy";
+import { require as requireCap } from "@/lib/auth/rbac";
+import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -77,7 +78,7 @@ export async function GET() {
     // Policies carry nominee PII + commission. Managers see all; everyone else
     // only their own book — policies for a client they manage OR that they sold
     // (insurance.view alone otherwise exposes every advisor's commission).
-    const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+    const seesAll = registerSeesAll(session);
     const scope = seesAll
       ? undefined
       : sql`(${insurancePolicies.soldByUserId} = ${session.userId}::uuid OR ${insurancePolicies.investorId} IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`;
@@ -87,7 +88,7 @@ export async function GET() {
         .where(and(scope, await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`)))
         .orderBy(desc(insurancePolicies.createdAt)).limit(500)
     );
-    return NextResponse.json({ policies: rows });
+    return NextResponse.json({ policies: rows.map((p) => policyForViewer(session, p)) });
   } catch (err: any) {
     return handleApiError(err);
   }

@@ -6,13 +6,13 @@
  *
  * The params are the shared dashboard filter bar's (lib/dashboards/system/
  * filters.ts): every field is a comma-separated list — `branch`, `rm`, `exec`,
- * `kind`, `st`, `prio`, `sla`, `pw`, `cat`, `age`, `mode` — plus `period` with
+ * `kind`, `st`, `prio`, `due`, `pw`, `cat`, `age`, `mode` — plus `period` with
  * `from` / `to` for a custom range.
  */
 
 import { resolvePeriodRange, toLocalISODate, type Period } from "@/lib/dashboard/period";
 import { formatRange } from "@/lib/dashboards/system/period";
-import { AGE_BUCKETS, MODE_FILTERS, OPS_KINDS, PENDING_WITH, PRIORITIES, SLA_STATES, STATUS_FILTERS, type OpsFilter } from "./window";
+import { AGE_BUCKETS, DUE_STATES, MODE_FILTERS, OPS_KINDS, PENDING_WITH, PRIORITIES, STATUS_FILTERS, type OpsFilter } from "./window";
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -44,8 +44,8 @@ export function parseOpsFilter(sp: SP, userId: string): OpsFilter {
   if (st.length) f.statuses = st;
   const pr = listIn(s(sp, "prio"), PRIORITIES.map((x) => x.key));
   if (pr.length) f.priorities = pr;
-  const sla = listIn(s(sp, "sla"), SLA_STATES.map((x) => x.key));
-  if (sla.length) f.sla = sla;
+  const due = listIn(s(sp, "due"), DUE_STATES.map((x) => x.key));
+  if (due.length) f.due = due;
   const pw = listIn(s(sp, "pw"), PENDING_WITH.map((x) => x.key));
   if (pw.length) f.pendingWith = pw;
   const cat = listIn(s(sp, "cat"), ["A", "B", "C", "D", "none"]);

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, FileText, Loader2, Save } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
+import { InsurerField } from "@/components/product-companies/InsurerField";
 import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
@@ -181,7 +182,12 @@ function ClaimForm() {
             )}
           </Field>
           <Field label="Policy number"><input value={form.policyNumber} onChange={(e) => set("policyNumber", e.target.value)} className="input-base" /></Field>
-          <Field label="Insurance company"><input value={form.insurer} onChange={(e) => set("insurer", e.target.value)} placeholder="HDFC Ergo, Star Health…" className="input-base" /></Field>
+          <Field label="Insurance company">
+            <InsurerField
+              value={form.insurer} onChange={(v) => set("insurer", v)}
+              sections={linked || segment ? [savedSide] : ["general", "life"]}
+            />
+          </Field>
           <Field label="Claim status">
             <SelectField value={form.claimStatus} onChange={(e) => set("claimStatus", e.target.value)}>
               {CLAIM_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}

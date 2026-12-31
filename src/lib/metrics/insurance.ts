@@ -20,15 +20,19 @@ import type { Tx } from "@/db/client";
 import {
   STATUS_IN_FORCE, STATUS_ISSUED_EXCLUDED, bookedOnSql, branchSql, inList, natureSql, ownerSql,
 } from "@/lib/insurance/book";
-import { cleanIds, uuidList, type MetricPeriod, type MetricScope } from "./scope";
+import { cleanIds, clientRecordWhere, hasClientFilter, uuidList, type MetricPeriod, type MetricScope } from "./scope";
 
-/** Tenant + the scope's RM / branch on a policies alias `p` (clients `i`, seller `su`, both LEFT JOINed). */
+/** Tenant + the scope's RM / branch and client filters on a policies alias `p` (clients `i`, seller `su`, both LEFT JOINed). */
 export function policyWhere(scope: MetricScope): SQL {
   const parts: SQL[] = [sql`p.tenant_id = ${scope.tenantId}::uuid`, sql`(i.id IS NULL OR i.deleted_at IS NULL)`];
   const rms = cleanIds(scope.rmIds);
   const branches = cleanIds(scope.branchIds);
   if (rms.length) parts.push(sql`${ownerSql("p", "i", "su")} IN (${uuidList(rms)})`);
   if (branches.length) parts.push(sql`${branchSql("p", "i")} IN (${uuidList(branches)})`);
+  if (hasClientFilter(scope)) {
+    // Only a policy of a known client can match a client filter.
+    parts.push(sql`i.id IS NOT NULL AND ${clientRecordWhere({ ...scope, rmIds: undefined, branchIds: undefined }, "i")}`);
+  }
   return sql.join(parts, sql` AND `);
 }
 

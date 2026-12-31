@@ -9,6 +9,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PenLine, Users } from "lucide-react";
+import { InvestorLookup, type Investor } from "@/components/common/InvestorLookup";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { DateField } from "@/components/ui/DateField";
 import { Field, FieldSection } from "@/components/ui/Field";
@@ -22,16 +24,24 @@ import {
 
 export type CourierFormValues = Record<CourierField, string>;
 
+type Party = "sender" | "recipient";
+type PartyKind = "client" | "other";
+/** The client picked as sender / recipient; "" = none. */
+export type CourierClients = Record<Party, string>;
+const NO_CLIENTS: CourierClients = { sender: "", recipient: "" };
+
 type Errors = Partial<Record<CourierField, string>>;
 
 export function CourierForm({
   id,
   initial,
+  initialClients = NO_CLIENTS,
   cancelHref,
 }: {
   /** The courier being edited; absent when adding one. */
   id?: string;
   initial: CourierFormValues;
+  initialClients?: CourierClients;
   cancelHref: string;
 }) {
   const router = useRouter();
@@ -39,6 +49,12 @@ export function CourierForm({
   const [values, setValues] = useState<CourierFormValues>(initial);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
+  const [clients, setClients] = useState<CourierClients>(initialClients);
+  // A new courier starts on Client; one saved without a client opens as Other.
+  const [kinds, setKinds] = useState<Record<Party, PartyKind>>({
+    sender: initialClients.sender || !id || initial.courierType !== "inward" ? "client" : "other",
+    recipient: initialClients.recipient || !id || initial.courierType !== "outward" ? "client" : "other",
+  });
   const type = values.courierType as CourierType;
   const inward = type === "inward";
 
@@ -57,9 +73,29 @@ export function CourierForm({
     setErrors({});
   };
 
+  /** Name, mobile and email as one person's: filled from a client, or cleared. */
+  const fillParty = (party: Party, name: string, mobile: string, email: string) => {
+    setValues((v) => ({ ...v, [`${party}Name`]: name, [`${party}Mobile`]: mobile, [`${party}Email`]: email }));
+    setErrors((e) => ({ ...e, [`${party}Name`]: undefined, [`${party}Mobile`]: undefined, [`${party}Email`]: undefined }));
+  };
+
+  const pickClient = (party: Party, clientId: string, record?: Investor) => {
+    setClients((c) => ({ ...c, [party]: clientId }));
+    fillParty(party, record?.name ?? "", record?.phone ?? "", record?.email ?? "");
+  };
+
+  const chooseKind = (party: Party, next: PartyKind) => {
+    if (next === kinds[party]) return;
+    setKinds((k) => ({ ...k, [party]: next }));
+    // A client's details do not stay behind under Other, and what was typed
+    // under Other is not kept under a client picker that hides the name.
+    if (next === "client" || clients[party]) fillParty(party, "", "", "");
+    setClients((c) => ({ ...c, [party]: "" }));
+  };
+
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    const parsed = CourierBody.safeParse(values);
+    const parsed = CourierBody.safeParse({ ...values, senderInvestorId: clients.sender, recipientInvestorId: clients.recipient });
     const found: Errors = {};
     if (!parsed.success) {
       for (const issue of parsed.error.issues) found[issue.path[0] as CourierField] ??= issue.message;
@@ -143,6 +179,46 @@ export function CourierForm({
 
   const initialType = initial.courierType as CourierType;
 
+  /** Client / Other, then the name: searched in Clients, or typed. */
+  const who = (party: Party) => {
+    const name: CourierField = `${party}Name`;
+    return (
+      <>
+        <div className="sm:col-span-2">
+          <div className="inline-flex gap-1 rounded-lg border border-border bg-secondary/40 p-1" role="radiogroup" aria-label={`${party === "sender" ? "Sender" : "Recipient"} is`}>
+            {([["client", "Client", Users], ["other", "Other", PenLine]] as const).map(([k, label, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={kinds[party] === k}
+                onClick={() => chooseKind(party, k)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  kinds[party] === k ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {kinds[party] === "other" ? text(name) : (
+          <Field label={COURIER_LABELS[name]} error={errors[name]}>
+            {() => (
+              <InvestorLookup
+                value={clients[party] || null}
+                displayName={values[name] || null}
+                onSelect={(clientId, _name, _kind, record) => pickClient(party, clientId, record)}
+                onClear={() => pickClient(party, "")}
+                placeholder="Search clients by name, PAN or phone…"
+              />
+            )}
+          </Field>
+        )}
+      </>
+    );
+  };
+
   return (
     <form onSubmit={save} noValidate className="space-y-4">
       <FieldSection title="Courier Information">
@@ -172,7 +248,7 @@ export function CourierForm({
 
       {inward ? (
         <FieldSection title="Sender Details">
-          {text("senderName")}
+          {who("sender")}
           {text("senderCompany")}
           {text("senderMobile", "tel", { maxLength: COURIER_LIMITS.mobile })}
           {text("senderEmail", "email")}
@@ -181,7 +257,7 @@ export function CourierForm({
         </FieldSection>
       ) : (
         <FieldSection title="Recipient Details">
-          {text("recipientName")}
+          {who("recipient")}
           {text("recipientCompany")}
           {text("recipientMobile", "tel", { maxLength: COURIER_LIMITS.mobile })}
           {text("recipientEmail", "email")}

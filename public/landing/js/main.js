@@ -55,7 +55,7 @@
     ["Risk profile due", "Patel family", "Link sent · client confirms by OTP"],
     ["CAMS feed imported", "214 transactions", "Matched to the right clients"],
     ["SIP bounced", "Riya Shah · ₹10,000", "RM task + WhatsApp sent"],
-    ["Complaint from website", "Ticket SR-2026-00412", "Routed to compliance · 21-day SLA"],
+    ["Complaint from website", "Ticket SR-2026-00412", "Routed to compliance · due in 21 days"],
     ["Proposal approved", "Neha Iyer · new SIP", "Journey moves to KYC"],
     ["FD matures in 15 days", "₹5,00,000 · SBI", "Reminder task to the RM"],
     ["Message drafted", "Diwali campaign", "Compliance · 11 of 11 passed"],
@@ -104,7 +104,7 @@
   const AUD = {
     owner: { title: "Owner Dashboard", tiles: [["AUM", "₹48.6 Cr", "Balance today"], ["Net business", "₹2.1 Cr", "This financial year"], ["Team tasks open", "38", "Across 6 people"], ["Overdue", "4", "Need attention", 1]] },
     rm: { title: "My Day", tiles: [["Meetings today", "3", "Next at 11:30"], ["Follow-ups due", "9", "Leads & clients"], ["Reviews this week", "6", "Client reviews"], ["Overdue", "2", "Act now", 1]] },
-    ops: { title: "Operations Queue", tiles: [["Open requests", "34", "In the queue"], ["Due today", "11", "Assigned work"], ["SIP exceptions", "5", "To follow up"], ["Past SLA", "3", "Escalated", 1]] },
+    ops: { title: "Operations Queue", tiles: [["Open requests", "34", "In the queue"], ["Due today", "11", "Assigned work"], ["SIP exceptions", "5", "To follow up"], ["Overdue", "3", "Escalated", 1]] },
   };
   const audTabs = $$("#audTabs button");
   const audStats = $("#audStats");

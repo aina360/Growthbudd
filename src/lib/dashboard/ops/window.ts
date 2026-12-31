@@ -43,7 +43,9 @@ import { sql, type SQL } from "drizzle-orm";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
 import type { withTenant } from "@/db/client";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
+import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
+import { notFeedbackSql } from "@/lib/service-requests/access";
 
 export type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 export type Row = Record<string, unknown>;
@@ -131,11 +133,12 @@ export const PRIORITIES = [
 ] as const;
 export const PRIORITY_LABEL: Record<string, string> = Object.fromEntries(PRIORITIES.map((p) => [p.key, p.label]));
 
-export const SLA_STATES = [
-  { key: "breached", label: "SLA breached" },
-  { key: "approaching", label: "Approaching SLA" },
-  { key: "within", label: "Within SLA" },
-  { key: "none", label: "No SLA set" },
+/** Where an open request stands against its due date (the task's own; India dates). */
+export const DUE_STATES = [
+  { key: "overdue", label: "Overdue" },
+  { key: "today", label: "Due today" },
+  { key: "later", label: "Not due yet" },
+  { key: "none", label: "No due date" },
 ] as const;
 
 /** The brief's ageing buckets, in days since the request was received. */
@@ -172,7 +175,7 @@ export const OPS_TYPES = [
   "non_financial", "bank_change", "contact_change", "folio_consolidation", "account_statement", "service_other",
   "mandate", "systematic_cancel", "minor_to_major", "transmission", "fatca_pan_update", "signature_update", "arn_change", "pledge",
   // A firm's own non-financial list (ownServiceList).
-  ...REQUEST_TYPES.filter((r) => r.own).map((r) => r.key),
+  ...REQUEST_TYPES.filter((r) => r.own && r.category === "non_financial").map((r) => r.key),
   // A request table of several non-financial / insurance requests (lib/tasks/request-lines).
   "multi_service",
   // Insurance requests (firms with the insuranceTasks flag) — the insurance back office's queue.
@@ -199,7 +202,7 @@ const titleIs = (pattern: string): SQL => sql`t.title ~* ${pattern}`;
 // SQL as literals (fixed keys from code): KIND_SQL is also grouped by.
 const OWN_MANDATES = ["nf_emandate_mfu", "nf_emandate_nse", "nf_physical_mandate", "nf_swapp_mandate"];
 const OWN_KYC = ["nf_kyc_kra", "nf_physical_kyc", "nf_video_kyc", "nf_ucc_iin"];
-const OWN_SERVICES = REQUEST_TYPES.filter((r) => r.own && !OWN_MANDATES.includes(r.key) && !OWN_KYC.includes(r.key)).map((r) => r.key);
+const OWN_SERVICES = REQUEST_TYPES.filter((r) => r.own && r.category === "non_financial" && !OWN_MANDATES.includes(r.key) && !OWN_KYC.includes(r.key)).map((r) => r.key);
 const ownKeys = (keys: string[]) => sql.raw(keys.map((k) => `'${k}'`).join(", "));
 
 /**
@@ -231,6 +234,14 @@ export const KIND_SQL: SQL = sql`CASE
   WHEN t.type IN (${ownKeys(OWN_MANDATES)}) THEN 'mandate'
   WHEN t.type IN (${ownKeys(OWN_KYC)}) THEN 'kyc'
   WHEN t.type IN (${ownKeys(OWN_SERVICES)}) THEN 'service'
+  -- A firm's own financial requests (extraFinancialRequests).
+  WHEN t.type IN ('fn_equity_purchase') THEN 'purchase'
+  WHEN t.type IN ('fn_liquid_purchase', 'fn_liquid_to_equity', 'fn_liquid_redemption') THEN 'liquid'
+  WHEN t.type = 'fn_equity_redemption' THEN 'redemption'
+  WHEN t.type = 'fn_sip_rejection_purchase' THEN 'sip_rejection'
+  WHEN t.type = 'fn_daily_sip' THEN 'sip_registration'
+  WHEN t.type = 'fn_sip_pause' THEN 'sip_stop'
+  WHEN t.type IN ('fn_sif', 'fn_sif_redemption') THEN 'sif'
   WHEN t.type IN ('multi_financial', 'multi_service') THEN 'other'
   WHEN ${titleIs("additional purchase")} THEN 'additional_purchase'
   WHEN ${titleIs("\\mnfo\\M|lumpsum|one-time purchase|\\mpurchase\\M")} THEN 'purchase'
@@ -287,7 +298,7 @@ export type OpsFilter = {
   /** STATUS_FILTERS keys. Narrows open work only — see opsFilter. */
   statuses?: string[];
   priorities?: string[];
-  sla?: string[];
+  due?: string[];
   pendingWith?: string[];
   categories?: string[];
   /** AGE_BUCKETS keys. Narrows open work only, as status does. */
@@ -313,7 +324,7 @@ export function hasFilter(w: OpsWindow): boolean {
   const f = w.filter;
   return !!(f.branchIds?.length || f.rmIds?.length || f.mine || f.execIds?.length || f.kinds?.length
     || (f.statuses?.length && !f.statuses.includes("open")) || f.priorities?.length
-    || f.sla?.length || f.pendingWith?.length || f.categories?.length || f.ages?.length || f.modes?.length);
+    || f.due?.length || f.pendingWith?.length || f.categories?.length || f.ages?.length || f.modes?.length);
 }
 
 const uuidList = (xs: readonly string[]): SQL => sql.join(xs.map((x) => sql`${x}::uuid`), sql`, `);
@@ -349,10 +360,9 @@ function scopeSql(w: OpsWindow): SQL {
  *   WITH ops AS (${opsBase(w)}) SELECT … FROM ops WHERE ${opsFilter(w)}
  */
 export function opsBase(w: OpsWindow): SQL {
-  const warn = Math.max(1, Math.round(w.t.opsSlaWarnHours));
   return sql`
     SELECT t.id, t.title, t.type, t.status, t.priority, t.approval_status, t.requires_approval,
-           t.created_at, t.completed_at, t.updated_at, t.due_at, t.sla_due_at,
+           t.created_at, t.completed_at, t.updated_at, t.due_at,
            t.submitted_at, t.approved_at, t.approval_note, t.remarks,
            t.assignee_id, t.created_by_id, t.department,
            (t.status IN ('open', 'in_progress', 'blocked')) AS is_open,
@@ -377,13 +387,12 @@ export function opsBase(w: OpsWindow): SQL {
              ELSE 'other_team'
            END AS pending_with,
            CASE
-             WHEN t.sla_due_at IS NULL THEN 'none'
-             WHEN t.status NOT IN ('open', 'in_progress', 'blocked') THEN
-               CASE WHEN t.completed_at IS NOT NULL AND t.completed_at <= t.sla_due_at THEN 'within' ELSE 'breached' END
-             WHEN t.sla_due_at < now() THEN 'breached'
-             WHEN t.sla_due_at < now() + (${warn} || ' hours')::interval THEN 'approaching'
-             ELSE 'within'
-           END AS sla_state,
+             WHEN t.status NOT IN ('open', 'in_progress', 'blocked') THEN NULL
+             WHEN t.due_at IS NULL THEN 'none'
+             WHEN t.due_at < ${TASK_TODAY_START} THEN 'overdue'
+             WHEN ${istDay(sql`t.due_at`)} = ${w.today}::date THEN 'today'
+             ELSE 'later'
+           END AS due_state,
            (${w.today}::date - ${istDay(sql`t.created_at`)}) AS age_days,
            ${istDay(sql`t.created_at`)} AS received_day,
            ${istDay(sql`t.completed_at`)} AS completed_day,
@@ -429,8 +438,10 @@ export function opsFilter(w: OpsWindow, alias = "ops"): SQL {
     parts.push(terms.length ? sql`(NOT ${a}.is_open OR ${sql.join(terms, sql` OR `)})` : sql`NOT ${a}.is_open`);
   }
   if (f.priorities?.length) parts.push(sql`${a}.priority IN (${inList(f.priorities)})`);
-  if (f.sla?.length) parts.push(sql`${a}.sla_state IN (${inList(f.sla)})`);
-  if (f.pendingWith?.length) parts.push(sql`${a}.pending_with IN (${inList(f.pendingWith)})`);
+  // The due date narrows OPEN work only, like status: a finished request has none left to meet.
+  if (f.due?.length) parts.push(sql`(NOT ${a}.is_open OR ${a}.due_state IN (${inList(f.due)}))`);
+  // Whom it waits for is a fact about OPEN work: received, completed and TAT stay whole under it.
+  if (f.pendingWith?.length) parts.push(sql`(NOT ${a}.is_open OR ${a}.pending_with IN (${inList(f.pendingWith)}))`);
   if (f.categories?.length) {
     const named = f.categories.filter((c) => c !== "none");
     const terms: SQL[] = [];
@@ -458,7 +469,7 @@ export function opsFilter(w: OpsWindow, alias = "ops"): SQL {
 /**
  * The client-side scope for the REGISTERS (queries, SIP rejections, the feed):
  * the same permission scope plus the client filters that mean something there
- * (branch, RM, category). Over an investors alias. Type / status / SLA filters
+ * (branch, RM, category). Over an investors alias. Type / status / due-date filters
  * belong to tasks and are not applied to registers.
  */
 export function clientScope(w: OpsWindow, alias = "i"): SQL {
@@ -476,6 +487,16 @@ export function clientScope(w: OpsWindow, alias = "i"): SQL {
     parts.push(sql`(${sql.join(terms, sql` OR `)})`);
   }
   return parts.length ? sql.join(parts, sql` AND `) : sql`TRUE`;
+}
+
+/**
+ * clientScope for the service-request register (aliases sr + the client): the
+ * executive filter and RM "Me" reach it — it records who a request is assigned
+ * to — and feedback answers are not requests.
+ */
+export function srScope(w: OpsWindow): SQL {
+  const assignee = assigneeFilter(w.filter, sql`sr.assigned_to_user_id`);
+  return sql`${clientScope(w)} AND ${notFeedbackSql("sr")}${assignee ? sql` AND ${assignee}` : sql``}`;
 }
 
 /** `true` when the viewer's own scope is "self" — registers then show only their assigned rows. */

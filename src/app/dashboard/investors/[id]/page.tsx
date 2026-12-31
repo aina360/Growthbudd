@@ -151,6 +151,7 @@ import {
   type RelatedListDef,
 } from "@/components/common/RelatedLists";
 import { contactLogAttrs } from "@/lib/activities/contact-log";
+import { amountFields, MONEY_LISTS } from "@/lib/investors/amounts";
 import { loadRelatedCounts, relatedItems, type RelatedItem } from "@/lib/investors/related-counts";
 import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
 import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels";
@@ -163,11 +164,12 @@ import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
  */
 async function loadRelatedListItems(props: {
   tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number;
-  showRisk: boolean; showSip: boolean; notesInline?: boolean;
+  showRisk: boolean; showSip: boolean; amounts: boolean; seesClaims: boolean; notesInline?: boolean;
 }): Promise<RelatedItem[]> {
   const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx, props.tenantId, props.investorId));
   return relatedItems(props.investorId, counts, props).filter(
-    (i) => (i.key !== "risk_profiles" || props.showRisk) && (i.key !== "sips" || props.showSip),
+    (i) => (i.key !== "risk_profiles" || props.showRisk) && (i.key !== "sips" || props.showSip)
+      && (props.amounts || !MONEY_LISTS.includes(i.key)) && (i.key !== "claims" || props.seesClaims),
   );
 }
 async function RelatedListLoader({ items, userId }: { items: Promise<RelatedItem[]>; userId: string }) {
@@ -224,8 +226,8 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
  * zero is left off because most clients on a CSV-only book have none loaded,
  * and "Portfolio 0" beside a ₹1.8 Cr AUM read as a contradiction.
  */
-function investorDetailTabs(counts: { holdings: number }) {
-  return [
+function investorDetailTabs(counts: { holdings: number }, amounts: boolean) {
+  const tabs = [
     { key: "overview", label: "Overview", sections: ["attention", "opportunities", "notes", "recent", "summary"] },
     {
       key: "portfolio",
@@ -238,6 +240,8 @@ function investorDetailTabs(counts: { holdings: number }) {
     { key: "activity", label: "Activity", sections: ["related", "related_lists", "emails", "whatsapp", "family", "referrals", "gifts"] },
     { key: "documents", label: "Documents", sections: ["documents"] },
   ];
+  // Someone who may not see investment amounts has no Portfolio or SIP tab at all.
+  return amounts ? tabs : tabs.filter((t) => t.key !== "portfolio" && t.key !== "sips");
 }
 
 /** One line of the details card: the label left, the value right. */
@@ -291,9 +295,9 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
     can(session.roles, "investor.edit.all", session.permissions) || can(session.roles, "investor.edit.assigned", session.permissions);
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
   const showStatus = isFieldAllowed(license, "investor", "status");
-  const showAum = isFieldAllowed(license, "investor", "aum");
-  const showSip = isFieldAllowed(license, "investor", "active_sip_amount") || isFieldAllowed(license, "investor", "sip");
-  const showInflow = isFieldAllowed(license, "investor", "lifetime_inflow");
+  // The firm's field switches and the person's own "See clients' investment amounts".
+  const { amounts, showAum, showSip, showInflow } = amountFields(license, session);
+  const seesClaims = can(session.roles, "insurance.claims.view", session.permissions);
   const showKyc = isFieldAllowed(license, "investor", "kyc_status") || isFieldAllowed(license, "investor", "kyc");
   const showRisk = isFieldAllowed(license, "investor", "risk_profile") || isFieldAllowed(license, "investor", "risk");
   const showNominee = isFieldAllowed(license, "investor", "nominee_name") || isFieldAllowed(license, "investor", "nominee");
@@ -545,6 +549,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         referrals: (Array.isArray(inv.referrals) ? inv.referrals.length : 0) + data.referredLeads.length,
         showRisk,
         showSip,
+        amounts,
+        seesClaims,
         notesInline: true,
       });
   // A failed count load shows no list; it never breaks the page.
@@ -863,7 +869,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       <InvestorDetailTabs
         moduleKey="investors-detail"
         label="Client sections"
-        tabs={investorDetailTabs({ holdings: holdingsCount })}
+        tabs={investorDetailTabs({ holdings: holdingsCount }, amounts)}
       />
 
       <RelatedListsContainer>
@@ -945,6 +951,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         />
       </RelatedListSection>
 
+      {amounts && (<>
       {/* ──────────────────────────── Portfolio ───────────────────────────── */}
 
       {/* No holdings or history loaded — say so once, with the way to load them,
@@ -1197,6 +1204,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       <RelatedListSection moduleKey="investors-detail" sectionKey="cross_sell">
         <CrossSellCard investorId={inv.id} initial={(inv as any).crossSell ?? null} chips />
       </RelatedListSection>
+      </>)}
 
       {/* ─────────────────────────── KYC & Profile ────────────────────────── */}
 

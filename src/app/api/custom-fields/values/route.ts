@@ -20,6 +20,7 @@ import { require as requireCap, requireAny, can } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { leads, investors } from "@/db/schema";
 import { loadEditableLead } from "@/lib/leads/access";
+import { isInsuranceTeamClient } from "@/lib/investors/access";
 import { loadCustomFieldDefs, sanitizeCustomFields, patchCustomFields } from "@/lib/custom-fields/values";
 import { keepHidden } from "@/lib/custom-fields/visibility";
 import { groupCodeFamilyEnabled, mapClientByGroupCode } from "@/lib/families/group-code";
@@ -83,7 +84,7 @@ export async function PATCH(req: NextRequest) {
             if (inv.branchId !== session.branchId) {
               throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
             }
-          } else if (inv.rmId !== session.userId) {
+          } else if (inv.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, inv.rmId))) {
             throw Object.assign(new Error("forbidden: client is not assigned to you"), { status: 403 });
           }
         }

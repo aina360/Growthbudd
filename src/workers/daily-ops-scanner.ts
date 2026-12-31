@@ -110,7 +110,7 @@ interface ScanResult {
   sipsCompleted: number;
   /** `mandate.expiring` events emitted (one per investor at a milestone). */
   mandateExpiring: number;
-  /** Service requests escalated this run (resolution OR response SLA breach). */
+  /** Service requests escalated this run (no reply, or left open too long). */
   srEscalated: number;
   /** Attendance rows auto-seeded for today (week-off/on-leave/absent). */
   attendanceSeeded: number;
@@ -1134,14 +1134,15 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
       `);
       result.attendanceSeeded = attSeed.rows.length;
 
-      // ── Service-request SLA escalation (resolution OR first-response) ─────
-      // Deterministic escalation so the "escalate on breach" promise holds even
+      // ── Service requests left too long (no first reply, or still open) ────
+      // Deterministic escalation so a forgotten ticket reaches the owner even
       // without the recipe installed. A ticket escalates ONCE (escalated_at
       // guards re-fire): flips to 'escalated', appends a timeline entry,
       // notifies owner/branch-head + assignee, and opens an urgent task.
       const srRows = await tx.execute(sql`
         SELECT sr.id, sr.ticket_no, sr.type, sr.assigned_to_user_id, sr.investor_id,
                i.name AS investor_name,
+               EXTRACT(DAY FROM now() - sr.created_at)::int AS days_open,
                (sr.sla_resolution_at < now()) AS resolution_breached,
                (sr.responded_at IS NULL AND sr.sla_response_at < now()) AS response_breached
         FROM service_requests sr
@@ -1160,7 +1161,8 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
         const leadIds = (leads.rows as Array<{ id: string }>).map((u) => u.id);
         const nowIso = new Date().toISOString();
         for (const sr of srRows.rows as any[]) {
-          const why = sr.resolution_breached ? "TAT (resolution) breached" : "first response overdue";
+          const openDays = Math.max(1, Number(sr.days_open) || 0);
+          const why = sr.resolution_breached ? `still open after ${openDays} day${openDays === 1 ? "" : "s"}` : "no first reply yet";
           // Flip to escalated + stamp + append a timeline entry (idempotent: escalated_at was NULL).
           await tx.execute(sql`
             UPDATE service_requests

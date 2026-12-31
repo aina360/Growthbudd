@@ -38,13 +38,13 @@
 import { PDFDocument, rgb, setCharacterSpacing, type PDFFont, type PDFPage, type PDFImage, type RGB } from "pdf-lib";
 import { embedPdfFonts, pdfSanitize } from "@/lib/pdf/fonts";
 import { MANDATORY_RISK_DISCLAIMER } from "@/lib/comms/compliance";
-import { buysNothing, goesInto, isLeaving, isPortfolioChange, itemExitAmount, itemKindLabel, itemMonthly, itemOneTime, itemRedemption, itemRiskLabel, itemSipStopped, itemTransfers, recommendationType } from "@/lib/proposals/items";
+import { buysNothing, goesInto, isLeaving, isPortfolioChange, itemExitAmount, itemKindLabel, itemMonthly, itemOneTime, itemRedemption, itemRiskLabel, itemSipRaised, itemSipReduced, itemSipStopped, itemTransfers, recommendationType, sipDayText } from "@/lib/proposals/items";
 import { groupByMember, memberNameOf, namesMembers } from "@/lib/proposals/members-core";
 import { riskSchemeName } from "@/lib/proposals/fit";
 import { formatPhone } from "@/lib/utils";
 import { sipText, type SchemePerformance } from "@/lib/mf/scheme-performance-core";
 import { ALLOC_LABEL, ALLOC_ORDER, sharePct, type AllocationView } from "@/lib/proposals/allocation";
-import { REPURCHASE_NOTE, SIP_STOP_NOTE, factsText, taxText } from "@/lib/proposals/tax-text";
+import { REPURCHASE_NOTE, SIP_CHANGE_NOTE, SIP_STOP_NOTE, factsText, taxText } from "@/lib/proposals/tax-text";
 import { nfoText } from "@/lib/mf/nfo-core";
 
 export type ProposalBrand = {
@@ -121,8 +121,9 @@ const KIND_TITLE: Record<string, string> = {
   "mf:swp": "Mutual funds: Systematic Withdrawal Plan (SWP)", "mf:stp": "Mutual funds: Systematic Transfer Plan (STP)",
   "mf:switch": "Mutual funds: Switch", "mf:redeem": "Mutual funds: Redemption",
   "mf:redeem_repurchase": "Mutual funds: Redeem and repurchase", "mf:sip_stop": "Mutual funds: SIPs to stop",
+  "mf:sip_change": "Mutual funds: SIPs to change",
 };
-const KIND_ORDER = ["mf:sip", "mf:lumpsum", "mf:stp", "mf:switch", "mf:redeem_repurchase", "mf:redeem", "mf:sip_stop", "mf:swp", "pms", "aif", "insurance", "other"];
+const KIND_ORDER = ["mf:sip", "mf:lumpsum", "mf:stp", "mf:switch", "mf:redeem_repurchase", "mf:redeem", "mf:sip_change", "mf:sip_stop", "mf:swp", "pms", "aif", "insurance", "other"];
 
 const TAGLINE = "AMFI Registered Mutual Fund Distributor";
 const ACKNOWLEDGEMENT =
@@ -219,11 +220,19 @@ function colsFor(kind: string): Col[] {
       { h: "Invest into", w: 0.34, get: (it) => it.toSchemeName ?? "-" },
       { h: "Amount", w: 0.2, align: "r", get: (it) => exitText(it), sum: (it) => itemExitAmount(it) },
     ];
+  if (kind === "mf:sip_change")
+    return [
+      { h: "Scheme", w: 0.38, get: (it) => it.schemeName ?? "-" },
+      { h: "Folio", w: 0.16, optional: true, get: (it) => (it.folioNumber ? String(it.folioNumber) : "-") },
+      { h: "SIP now", w: 0.18, align: "r", get: (it) => everyText(it, it.sipAmount) },
+      { h: "Change to", w: 0.18, align: "r", get: (it) => everyText(it, it.newSipAmount) },
+      { h: "SIP day", w: 0.1, align: "r", optional: true, get: (it) => sipDayText(it.sipDay) ?? "-" },
+    ];
   if (kind === "mf:sip_stop")
     return [
       { h: "Scheme", w: 0.56, get: (it) => it.schemeName ?? "-" },
       { h: "Folio", w: 0.2, optional: true, get: (it) => (it.folioNumber ? String(it.folioNumber) : "-") },
-      { h: "SIP to stop", w: 0.24, align: "r", get: (it) => (n(it.sipAmount) ? `${amt(it.sipAmount)} ${String(it.sipFrequency ?? "monthly").replace(/_/g, "-")}` : "-") },
+      { h: "SIP to stop", w: 0.24, align: "r", get: (it) => everyText(it, it.sipAmount) },
     ];
   if (kind === "mf:redeem")
     return [
@@ -252,6 +261,9 @@ function colsFor(kind: string): Col[] {
   ];
 }
 
+/** A running SIP's instalment: "Rs 5,000 monthly". */
+const everyText = (it: any, v: any): string => (n(v) ? `${amt(v)} ${String(it.sipFrequency ?? "monthly").replace(/_/g, "-")}` : "-");
+
 /** A switch / redemption's amount: the rupees, or "All units". */
 function exitText(it: any): string {
   if (it.allUnits) {
@@ -272,11 +284,12 @@ function subParts(it: any): string[] {
   if ((it?.kind ?? "mf") === "mf") {
     const rt = recommendationType(it);
     // A line that moves money carries the NEW scheme's level, not the one it leaves.
-    const risk = buysNothing(rt) ? null : itemRiskLabel(it);
+    const risk = buysNothing(it) ? null : itemRiskLabel(it);
     return [
       it.amcName,
       it.category,
       risk ? `${goesInto(rt) ? "New scheme's risk-o-meter" : "Risk-o-meter"}: ${risk}` : null,
+      (rt === "sip" || rt === "stp" || rt === "swp") && sipDayText(it.sipDay) ? `${rt === "sip" ? "SIP" : rt.toUpperCase()} day: ${sipDayText(it.sipDay)} of the month` : null,
       it.planType === "direct" ? "Direct plan" : it.planType === "regular" ? "Regular plan" : null,
       isPortfolioChange(recommendationType(it)) ? null : factsText(it.schemeFacts),
       isPortfolioChange(recommendationType(it)) ? null : nfoText(it.nfo),
@@ -547,7 +560,7 @@ export async function renderProposalPdf(args: {
   // ── At a glance ──
   const products = (p.products ?? []) as any[];
   {
-    let oneTime = 0, monthly = 0, premium = 0, illus = 0, moved = 0, redeemed = 0, stopped = 0;
+    let oneTime = 0, monthly = 0, premium = 0, illus = 0, moved = 0, redeemed = 0, stopped = 0, raised = 0, reduced = 0;
     for (const it of products) {
       oneTime += itemOneTime(it) ?? 0;
       monthly += itemMonthly(it) ?? 0;
@@ -556,6 +569,8 @@ export async function renderProposalPdf(args: {
       if (isLeaving(recommendationType(it))) moved += itemTransfers(it) ?? 0;
       redeemed += itemRedemption(it) ?? 0;
       stopped += itemSipStopped(it) ?? 0;
+      raised += itemSipRaised(it) ?? 0;
+      reduced += itemSipReduced(it) ?? 0;
     }
     if (!products.length) oneTime = n(p.totalInvestment) ?? 0;
     if (!illus) illus = n(p.expectedCorpus) ?? 0;
@@ -566,6 +581,8 @@ export async function renderProposalPdf(args: {
     if (illus) tiles.push({ label: "Illustrative value*", value: amt(illus), sub: "at assumed returns" });
     if (moved) tiles.push({ label: "Moved to other schemes", value: amt(moved), sub: "already invested" });
     if (redeemed) tiles.push({ label: "Redeemed", value: amt(redeemed), sub: "back to you" });
+    if (raised) tiles.push({ label: "SIPs raised by", value: amt(raised), sub: "per month" });
+    if (reduced) tiles.push({ label: "SIPs reduced by", value: amt(reduced), sub: "per month" });
     if (stopped) tiles.push({ label: "SIPs stopped", value: amt(stopped), sub: "per month" });
     if (tiles.length) sectionTitle("At a glance", 66);
     // Up to four across, so an amount never has to shrink.
@@ -593,7 +610,7 @@ export async function renderProposalPdf(args: {
   if (byMember.length > 1) {
     const cols: Array<[string, (it: any) => number | null]> = ([
       ["ONE-TIME", itemOneTime], ["SIP / MONTH", itemMonthly], ["PREMIUM / YEAR", (it: any) => (it?.kind === "insurance" ? n(it.annualPremium) : null)],
-      ["MOVED", (it: any) => (isLeaving(recommendationType(it)) ? itemTransfers(it) : null)], ["REDEEMED", itemRedemption], ["SIP STOPPED / MONTH", itemSipStopped],
+      ["MOVED", (it: any) => (isLeaving(recommendationType(it)) ? itemTransfers(it) : null)], ["REDEEMED", itemRedemption], ["SIP RAISED / MONTH", itemSipRaised], ["SIP REDUCED / MONTH", itemSipReduced], ["SIP STOPPED / MONTH", itemSipStopped],
     ] as Array<[string, (it: any) => number | null]>).filter(([, f]) => products.some((it) => f(it)));
     if (cols.length) {
       sectionTitle("Family summary", 40 + byMember.length * 18);
@@ -893,6 +910,7 @@ export async function renderProposalPdf(args: {
       if (t) notes.push(clean(`${itemKindLabel(it)} out of ${it.schemeName ?? "a scheme"}: ${t}`));
     }
     if (products.some((it) => recommendationType(it) === "redeem_repurchase")) notes.push(`Redeem and repurchase: ${REPURCHASE_NOTE}`);
+    if (products.some((it) => recommendationType(it) === "sip_change")) notes.push(`SIPs to change: ${SIP_CHANGE_NOTE}`);
     if (products.some((it) => recommendationType(it) === "sip_stop")) notes.push(`SIPs to stop: ${SIP_STOP_NOTE}`);
     if (p.suitabilityNote && p.suitabilityNote.trim()) notes.push(`Suitability: ${clean(p.suitabilityNote)}`);
     notes.push(...reasons);

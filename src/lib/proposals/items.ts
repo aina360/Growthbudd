@@ -12,7 +12,7 @@ import { monthlySipAmount } from "@/lib/metrics/sip-frequency";
 
 export const RT_LABEL: Record<RecommendationType, string> = {
   sip: "SIP", lumpsum: "Lumpsum", swp: "SWP", stp: "STP", switch: "Switch", redeem: "Redeem",
-  redeem_repurchase: "Redeem & repurchase", sip_stop: "Stop SIP",
+  redeem_repurchase: "Redeem & repurchase", sip_stop: "Stop SIP", sip_change: "Change SIP",
 };
 
 /** Money leaves a scheme the client holds. */
@@ -20,15 +20,23 @@ export const isLeaving = (rt: string | null | undefined): boolean => rt === "swi
 /** Money goes into a second scheme (toSchemeName). */
 export const goesInto = (rt: string | null | undefined): boolean => rt === "stp" || rt === "switch" || rt === "redeem_repurchase";
 /** The line changes what the client already has, rather than adding money. */
-export const isPortfolioChange = (rt: string | null | undefined): boolean => isLeaving(rt) || rt === "sip_stop";
-/** Nothing new is bought, so there is no risk level to judge. */
-export const buysNothing = (rt: string | null | undefined): boolean => rt === "redeem" || rt === "sip_stop";
+export const isPortfolioChange = (rt: string | null | undefined): boolean => isLeaving(rt) || aboutSip(rt);
+/** The line acts on one of their running SIPs. */
+export const aboutSip = (rt: string | null | undefined): boolean => rt === "sip_stop" || rt === "sip_change";
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (v: unknown): number | null => {
   const n = typeof v === "string" ? Number(v) : (v as number);
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
 };
+
+/** "5th", "22nd": a SIP day in words; null for no day. */
+export function sipDayText(day: unknown): string | null {
+  const d = Number(day);
+  if (!Number.isInteger(d) || d < 1 || d > 31) return null;
+  const end = d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th";
+  return `${d}${end}`;
+}
 
 /** The product's own name, whichever kind it is. */
 export function itemName(item: ProposalLineItem | any): string {
@@ -41,7 +49,7 @@ export function itemName(item: ProposalLineItem | any): string {
 export function recommendationType(item: ProposalLineItem | any): RecommendationType | null {
   if (item?.kind !== "mf") return null;
   const t = item.recommendationType as RecommendationType | undefined;
-  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp" || t === "switch" || t === "redeem" || t === "redeem_repurchase" || t === "sip_stop") return t;
+  if (t === "sip" || t === "lumpsum" || t === "swp" || t === "stp" || t === "switch" || t === "redeem" || t === "redeem_repurchase" || t === "sip_stop" || t === "sip_change") return t;
   // Older lines carry no type: a lumpsum with no monthly amount is a lumpsum.
   return num(item.lumpsum) && !num(item.monthlyAmount) ? "lumpsum" : "sip";
 }
@@ -122,6 +130,24 @@ export function itemSipStopped(item: ProposalLineItem | any): number | null {
   return a ? monthlySipAmount(a, item.sipFrequency) : null;
 }
 
+/** What a changed SIP adds (or, below zero, takes off) a month; null when it is not one, or no amount is known. */
+export function itemSipChange(item: ProposalLineItem | any): number | null {
+  if (recommendationType(item) !== "sip_change") return null;
+  const was = num(item.sipAmount), now = num(item.newSipAmount);
+  return was && now ? Math.round((monthlySipAmount(now, item.sipFrequency) - monthlySipAmount(was, item.sipFrequency)) * 100) / 100 : null;
+}
+/** The extra a month of a SIP that goes up, or null. */
+export const itemSipRaised = (item: ProposalLineItem | any): number | null => num(itemSipChange(item));
+/** The drop a month of a SIP that goes down, or null. */
+export const itemSipReduced = (item: ProposalLineItem | any): number | null => num(-(itemSipChange(item) ?? 0));
+
+/** Nothing new is bought, so there is no risk level to judge: a redemption, a
+ *  stopped SIP, and a changed one unless its amount goes up. */
+export function buysNothing(item: ProposalLineItem | any): boolean {
+  const rt = recommendationType(item);
+  return rt === "redeem" || rt === "sip_stop" || (rt === "sip_change" && !itemSipRaised(item));
+}
+
 const SIP_EVERY: Record<string, string> = {
   monthly: "/mo", weekly: " a week", fortnightly: " a fortnight", quarterly: " a quarter", half_yearly: " every 6 months", yearly: " a year",
 };
@@ -129,23 +155,29 @@ const SIP_EVERY: Record<string, string> = {
 /** One human line describing the money: "₹15,000/mo · 10% step-up". */
 export function itemAmountText(item: ProposalLineItem | any): string {
   const rt = recommendationType(item);
+  const on = sipDayText(item?.sipDay) ? ` on the ${sipDayText(item.sipDay)}` : "";
   if (rt === "sip") {
     const m = num(item.monthlyAmount);
-    const parts = [m ? `${inr(m)}/mo` : null, num(item.stepUpPct) ? `${item.stepUpPct}% step-up` : null, num(item.lumpsum) ? `+ ${inr(item.lumpsum)} now` : null];
+    const parts = [m ? `${inr(m)}/mo${on}` : null, num(item.stepUpPct) ? `${item.stepUpPct}% step-up` : null, num(item.lumpsum) ? `+ ${inr(item.lumpsum)} now` : null];
     return parts.filter(Boolean).join(" · ") || "—";
   }
   if (rt === "lumpsum") return num(item.lumpsum) ? inr(item.lumpsum) : "—";
   if (rt === "swp") {
     const w = num(item.monthlyWithdrawal);
-    return w ? `${inr(w)}/mo out${num(item.swpPeriodMonths) ? ` for ${item.swpPeriodMonths} months` : ""}` : "—";
+    return w ? `${inr(w)}/mo out${num(item.swpPeriodMonths) ? ` for ${item.swpPeriodMonths} months` : ""}${on}` : "—";
   }
   if (rt === "stp") {
     const m = num(item.monthlyTransfer);
-    return m ? `${inr(m)}${num(item.numInstallments) ? ` × ${item.numInstallments}` : "/mo"} into ${item.toSchemeName ?? "the target scheme"}` : "—";
+    return m ? `${inr(m)}${num(item.numInstallments) ? ` × ${item.numInstallments}` : "/mo"} into ${item.toSchemeName ?? "the target scheme"}${on}` : "—";
   }
   if (rt === "sip_stop") {
     const a = num(item.sipAmount);
     return a ? `${inr(a)}${SIP_EVERY[item.sipFrequency ?? "monthly"] ?? "/mo"} stops` : "SIP stops";
+  }
+  if (rt === "sip_change") {
+    const was = num(item.sipAmount), now = num(item.newSipAmount), every = SIP_EVERY[item.sipFrequency ?? "monthly"] ?? "/mo";
+    const amount = was && now && was !== now ? `${inr(was)} → ${inr(now)}${every}` : now ?? was ? `${inr((now ?? was)!)}${every}` : "";
+    return `${amount}${on}` || "—";
   }
   if (isLeaving(rt)) {
     const a = item.allUnits ? "All units" : num(item.amount) ? inr(item.amount) : null;
@@ -175,6 +207,7 @@ export function itemHeadline(item: ProposalLineItem | any): string {
   const rt = recommendationType(item), name = itemName(item);
   const what =
     rt === "sip_stop" ? `Stop the SIP in ${name}`
+    : rt === "sip_change" ? `${itemSipRaised(item) ? "Raise" : itemSipReduced(item) ? "Reduce" : "Change"} the SIP in ${name}`
     : rt === "redeem" ? `Redeem from ${name}`
     : isLeaving(rt) ? `${rt === "switch" ? "Switch" : "Redeem and repurchase"}: ${name} → ${item?.toSchemeName || "the new scheme"}`
     : name;
@@ -183,20 +216,22 @@ export function itemHeadline(item: ProposalLineItem | any): string {
 }
 
 /** Totals across a set of lines — what the builder footer and pipeline show. */
-export function totals(items: Array<ProposalLineItem | any>): { monthly: number; oneTime: number; transfers: number; redemptions: number; sipStopped: number } {
-  let monthly = 0, oneTime = 0, transfers = 0, redemptions = 0, sipStopped = 0;
+export function totals(items: Array<ProposalLineItem | any>): { monthly: number; oneTime: number; transfers: number; redemptions: number; sipStopped: number; sipRaised: number; sipReduced: number } {
+  let monthly = 0, oneTime = 0, transfers = 0, redemptions = 0, sipStopped = 0, sipRaised = 0, sipReduced = 0;
   for (const it of items) {
     monthly += itemMonthly(it) ?? 0;
     oneTime += itemOneTime(it) ?? 0;
     transfers += itemTransfers(it) ?? 0;
     redemptions += itemRedemption(it) ?? 0;
     sipStopped += itemSipStopped(it) ?? 0;
+    sipRaised += itemSipRaised(it) ?? 0;
+    sipReduced += itemSipReduced(it) ?? 0;
   }
-  return { monthly, oneTime, transfers, redemptions, sipStopped };
+  return { monthly, oneTime, transfers, redemptions, sipStopped, sipRaised, sipReduced };
 }
 
-/** One rupee figure for "how big is this proposal": a year of SIP + one-time money. */
+/** One rupee figure for "how big is this proposal": a year of SIP (new, or the rise in an existing one) + one-time money. */
 export function proposalValue(items: Array<ProposalLineItem | any>): number {
   const t = totals(items);
-  return t.monthly * 12 + t.oneTime;
+  return (t.monthly + t.sipRaised) * 12 + t.oneTime;
 }

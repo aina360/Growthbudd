@@ -4,9 +4,12 @@ import { notFound } from "next/navigation";
 import { eq, sql, and, inArray } from "drizzle-orm";
 import { ChevronLeft, UserCog, Briefcase, Users, IndianRupee, CheckCircle2, AlertTriangle, Calendar } from "lucide-react";
 import { withTenant } from "@/db/client";
+import { stripSecrets } from "@/lib/strip-secrets";
 import { users, branches, complianceDocuments, tasks, reviewMeetings } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { maskAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { tenantAccessibleNavKeys } from "@/config/nav-access";
 import { formatINR, formatDate } from "@/lib/utils";
@@ -165,7 +168,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
       stats: stats.rows[0] as any,
       manager,
       docs,
-      logs: logs.rows as any[],
+      // This page opens for every team member, and the log goes to their browser.
+      logs: stripSecrets(logs.rows as any[]),
       assignedTasks,
       assignedMeetings,
       attMtd: attMtd.rows[0] as any,
@@ -174,7 +178,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     };
   });
   if (!data) notFound();
-  const { emp, teammates, stats, manager } = data;
+  const { emp, teammates, manager } = data;
+  const stats = maskAmounts(session, data.stats);
   const tenantNavKeys = tenantAccessibleNavKeys({
     allowedNav: license.allowedNav,
     enabledModules: license.enabledModules,
@@ -293,6 +298,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
 
       {/* Edit form */}
       <EmployeeEditForm
+        insuranceDesk={license.featureFlags?.[INSURANCE_DESK_FLAG] === true}
         // Changing a profile (roles above all) is `settings.users` — the same rule
         // the save route enforces. Without it the form is read-only instead of
         // letting someone fill it in and meet a "forbidden" on Save.

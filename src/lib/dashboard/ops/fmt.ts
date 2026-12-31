@@ -29,7 +29,7 @@ export function fmtIstDateTime(iso: string | null | undefined): string {
   return formatDate(iso, "dateTime");
 }
 
-/** A due or SLA moment: the date alone when it was picked without a time (never a false 5:30 AM). */
+/** A due moment: the date alone when it was picked without a time (never a false 5:30 AM). */
 export function fmtIstDue(iso: string | null | undefined): string {
   return formatDate(iso, isDateOnly(iso) ? "date" : "dateTime");
 }
@@ -49,17 +49,17 @@ export const STATUS_TONE: Record<string, "success" | "info" | "warning" | "neutr
   cancelled: "neutral",
 };
 
-export const SLA_TONE: Record<string, "danger" | "warning" | "neutral"> = {
-  breached: "danger",
-  approaching: "warning",
-  within: "neutral",
+export const DUE_TONE: Record<string, "danger" | "warning" | "neutral"> = {
+  overdue: "danger",
+  today: "warning",
+  later: "neutral",
   none: "neutral",
 };
-export const SLA_LABEL: Record<string, string> = {
-  breached: "Breached",
-  approaching: "Due soon",
-  within: "Within SLA",
-  none: "No SLA",
+export const DUE_LABEL: Record<string, string> = {
+  overdue: "Overdue",
+  today: "Due today",
+  later: "Not due yet",
+  none: "No due date",
 };
 
 const RELATIVE = ["today", "yesterday", "this week", "previous week", "last week", "this month", "this quarter"];

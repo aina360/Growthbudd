@@ -17,6 +17,9 @@ import { useMenuScroll } from "./use-menu-scroll";
 // opening). Falls back to useEffect during SSR to avoid the layout-effect warning.
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
+/** A list longer than this gets a search box, unless the caller says otherwise. */
+export const SEARCH_ABOVE = 8;
+
 export type SelectOption = {
   value: string;
   label: string;
@@ -42,7 +45,7 @@ export function Select({
   ariaLabel,
   size = "md",
   id,
-  searchable = false,
+  searchable: searchableProp,
   searchPlaceholder = "Search…",
   leadingIcon,
   menuMaxWidth = 320,
@@ -57,7 +60,7 @@ export function Select({
   ariaLabel?: string;
   size?: "sm" | "md";
   id?: string;
-  /** Show a filter box at the top of the menu (handy for long lists). */
+  /** A filter box at the top of the menu. Left out, a list longer than SEARCH_ABOVE has one. */
   searchable?: boolean;
   searchPlaceholder?: string;
   /** Optional icon rendered *inside* the trigger, before the label (e.g. a sort glyph). */
@@ -70,6 +73,7 @@ export function Select({
    */
   menuMaxWidth?: number;
 }) {
+  const searchable = searchableProp ?? options.length > SEARCH_ABOVE;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [flipUp, setFlipUp] = useState(false);
@@ -78,6 +82,8 @@ export function Select({
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
   const rafRef = useRef<number | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useMenuScroll(menuRef, open);
 
@@ -166,11 +172,36 @@ export function Select({
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Focus the search box. Not autoFocus: the menu sits at the end of <body>
+  // until it is positioned, and focusing it there would scroll the page down.
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (!open || !searchable || !menu) return;
+    // A modal dialog keeps the focus inside itself and would take it straight
+    // back from this menu, which is outside it: keep these focus events from
+    // the dialog, and drop the trigger's focus first so leaving it says nothing.
+    const hide = (e: Event) => e.stopPropagation();
+    menu.addEventListener("focusin", hide);
+    menu.addEventListener("focusout", hide);
+    if (ref.current?.closest('[role="dialog"], [role="alertdialog"]')) (document.activeElement as HTMLElement | null)?.blur();
+    searchRef.current?.focus({ preventScroll: true });
+    return () => {
+      menu.removeEventListener("focusin", hide);
+      menu.removeEventListener("focusout", hide);
+    };
+  }, [open, searchable]);
+
+  /** Close from the keyboard or a choice, handing focus back to the trigger. */
+  function close() {
+    setOpen(false);
+    if (searchable) triggerRef.current?.focus({ preventScroll: true });
+  }
+
   function commit(i: number) {
     const o = visible[i];
     if (!o || o.disabled) return;
     onChange(o.value);
-    setOpen(false);
+    close();
   }
 
   function onTriggerKey(e: React.KeyboardEvent) {
@@ -201,6 +232,7 @@ export function Select({
   return (
     <div ref={ref} className={`relative ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setOpen((s) => !s)}
@@ -236,7 +268,8 @@ export function Select({
           {searchable && (
             <li className="sticky -top-1 bg-card px-1 pt-1 pb-1.5 -mx-1 -mt-1 mb-1 border-b border-border z-10">
               <input
-                autoFocus
+                ref={searchRef}
+                aria-label="Search the list"
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -253,7 +286,9 @@ export function Select({
                     e.preventDefault();
                     commit(active >= 0 ? active : 0);
                   } else if (e.key === "Escape") {
-                    setOpen(false);
+                    close();
+                  } else if (e.key === "Tab") {
+                    close(); // Tab then moves on from the trigger
                   }
                 }}
                 placeholder={searchPlaceholder}

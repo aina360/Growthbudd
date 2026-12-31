@@ -9,7 +9,7 @@ import {
   Ban, CalendarClock, CreditCard, FileSearch, FileText, Gavel, Handshake, Hourglass, Layers, MessageSquareWarning, PieChart, Receipt, Scale, Timer,
 } from "lucide-react";
 import type {
-  ageing, byMode, documents, lineSummary, legal, pendingWith, queries, rejected, settlement, slaTat, statusDistribution, TatRow,
+  ageing, byMode, documents, lineSummary, legal, pendingWith, queries, rejected, settlement, statusDistribution, TatRow, turnaround,
 } from "@/lib/dashboard/claims/analysis";
 import type { ClaimRec } from "@/lib/dashboard/claims/set";
 import type { WorklistFocus } from "@/lib/dashboard/claims/params";
@@ -89,16 +89,11 @@ export function AgeingPanel({ buckets, rows, names, sort, sortOptions }: {
 
 /* ───────────────────────── §9–11 ───────────────────────── */
 
-export function SlaPanel({ s, periodLabel, slaDays, warnDays, focusHref }: {
-  s: ReturnType<typeof slaTat>; periodLabel: string; slaDays: number; warnDays: number; focusHref: FocusHref;
-}) {
+export function TurnaroundPanel({ s, periodLabel }: { s: ReturnType<typeof turnaround>; periodLabel: string }) {
   return (
-    <Section title="Claim TAT and SLA" subtitle={`SLA today; turnaround on claims closed in ${periodLabel}.`} icon={<Timer className="size-4" />}
-      note={`The SLA is the firm's own: ${slaDays} days from intimation, approaching within ${warnDays} days (Settings → Dashboard thresholds). TAT is intimation to settlement or rejection; grievance cases are left out.`}>
-      <StatGrid cols={6}>
-        <Stat label="Within SLA" value={s.within.n} hint={formatMoney(s.within.amount)} />
-        <Stat label="Approaching SLA" value={s.approaching.n} hint={formatMoney(s.approaching.amount)} tone={s.approaching.n ? "warn" : "neutral"} href={focusHref("approaching")} />
-        <Stat label="SLA breached" value={s.breached.n} hint={formatMoney(s.breached.amount)} tone={s.breached.n ? "bad" : "neutral"} href={focusHref("sla")} />
+    <Section title="Claim turnaround" subtitle={`Claims closed in ${periodLabel}.`} icon={<Timer className="size-4" />}
+      note="TAT is intimation to settlement or rejection; grievance cases are left out.">
+      <StatGrid cols={3}>
         <Stat label="Average TAT" display={days(s.avgTat)} hint={`${formatCount(s.closedN)} closed`} />
         <Stat label="Median TAT" display={days(s.medianTat)} />
         <Stat label="Oldest open claim" display={s.oldest ? `${formatCount(s.oldest.days)} d` : "—"} hint={s.oldest?.client} />
@@ -115,7 +110,6 @@ export function TatTable({ title, subtitle, rows, keyLabel, icon, note, hrefFor 
       <Table rows={rows.length} empty="No claim in this view." head={<>
         <th scope="col">{keyLabel}</th><th scope="col" className="text-right">Logged</th><th scope="col" className="text-right">Open</th>
         <th scope="col" className="text-right">Settled</th><th scope="col" className="text-right">Avg TAT</th><th scope="col" className="text-right">Median TAT</th>
-        <th scope="col" className="text-right">Open past SLA</th>
       </>}>
         {rows.map((r) => (
           <tr key={r.key}>
@@ -125,7 +119,6 @@ export function TatTable({ title, subtitle, rows, keyLabel, icon, note, hrefFor 
             <Num>{formatCount(r.settled)}</Num>
             <Num>{days(r.avgTat)}</Num>
             <Num>{days(r.medianTat)}</Num>
-            <Num tone={r.breachPct ? "warn" : "neutral"}>{pct(r.breachPct)}</Num>
           </tr>
         ))}
       </Table>
@@ -147,7 +140,7 @@ export function DocumentsPanel({ d, names, periodLabel, docsDays, focusHref }: {
         <Stat label="File awaited now" value={d.pending.n} hint={formatMoney(d.pending.amount)} tone={d.pending.n ? "warn" : "neutral"} href={focusHref("fnr")} />
         <Stat label="Checklist incomplete" value={d.incomplete.n} hint={formatMoney(d.incomplete.amount)} />
         <Stat label="No documents on file" value={d.none.n} hint={formatMoney(d.none.amount)} tone={d.none.n ? "warn" : "neutral"} />
-        <Stat label="Document SLA breached" value={d.overdue.n} hint={formatMoney(d.overdue.amount)} tone={d.overdue.n ? "bad" : "neutral"} href={focusHref("docs")} />
+        <Stat label="Documents overdue" value={d.overdue.n} hint={formatMoney(d.overdue.amount)} tone={d.overdue.n ? "bad" : "neutral"} href={focusHref("docs")} />
       </StatGrid>
       <div className="mt-4">
         <ClaimList rows={d.rows} names={names} empty="No claim is waiting on the client for documents."
