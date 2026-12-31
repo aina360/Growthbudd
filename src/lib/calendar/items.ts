@@ -20,6 +20,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { meetingSubjectVisibleSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
@@ -153,6 +154,7 @@ export async function getCalendarItems(
       WHERE next_review_at IS NOT NULL
         AND deleted_at IS NULL
         AND next_review_at::date >= ${fromIso} AND next_review_at::date <= ${toIso}${invScopeF}
+        AND ${reviewCountedSql("investors")}
       LIMIT 500
     `),
     tx.execute(sql`

@@ -3,7 +3,7 @@ import { ClientFilterNote, clientFilterId } from "@/components/investors/ClientF
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { FileText, Plus, IndianRupee, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { BookOpen, FileText, Plus, IndianRupee, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { insuranceClaims, investors, insurancePolicies, users, CLAIM_STATUSES, CLAIM_MODES } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -27,6 +27,8 @@ import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-as
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { claimClosedOnSql } from "@/lib/insurance/book";
+import { claimProcessEnabled, clocksOf, parseQueue, QUEUES, queueSql } from "@/lib/insurance/claim-process/service";
+import { ReplyDue } from "@/components/insurance/claims/ReplyDue";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +67,9 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const segment = parseSegment(sp.segment);
   const line = parseLine(sp.line);
   const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  // Whose turn it is on each claim (insuranceClaimProcess).
+  const processOn = await claimProcessEnabled(session);
+  const queue = processOn ? parseQueue(sp.queue) : null;
   const af = sp[ADVANCED_FILTER_PARAM] ?? "";
   const advancedFilter = decodeAdvancedFilter(af);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
@@ -95,6 +100,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     if (mode) conds.push(eq(insuranceClaims.claimMode, mode as any));
     else if (status) conds.push(eq(insuranceClaims.claimStatus, status as any));
     else if (statusSet.length) conds.push(inArray(insuranceClaims.claimStatus, statusSet as Array<typeof insuranceClaims.$inferSelect.claimStatus>));
+    if (queue) conds.push(queueSql(queue, session.tenantId));
     if (openOver != null) {
       conds.push(sql`COALESCE(${insuranceClaims.claimStatus}, 'empty') IN (${sql.join(CLAIM_OPEN.map((s) => sql`${s}`), sql`, `)})
         AND COALESCE(${insuranceClaims.intimationDate}, (${insuranceClaims.createdAt} AT TIME ZONE 'Asia/Kolkata')::date) < (now() AT TIME ZONE 'Asia/Kolkata')::date - ${openOver}::int`);
@@ -153,6 +159,12 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         FROM insurance_claims WHERE insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bothLines} GROUP BY 1
     `)).rows as Array<{ line: string | null; c: number }>;
 
+    const clocks = processOn ? await clocksOf(tx, session.tenantId, rows.map((r) => r.c.id)) : null;
+    const byQueue = !processOn ? null : (await tx.execute(sql`
+      SELECT ${sql.join(QUEUES.map(([k]) => sql`count(*) FILTER (WHERE ${queueSql(k, session.tenantId)})::int AS ${sql.raw(k)}`), sql`, `)}
+        FROM insurance_claims WHERE ${bareScope}
+    `)).rows[0] as Record<string, number>;
+
     const stats = await tx.execute(sql`
       SELECT
         count(*)::int AS total,
@@ -166,7 +178,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const advancedOptions = await loadAdvancedFilterOptions(
       tx, "claim", "insurance_claims", sql`insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bareScope}`,
     );
-    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, byLine, s: stats.rows[0] as any, advancedOptions };
+    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, byLine, clocks, byQueue, s: stats.rows[0] as any, advancedOptions };
   });
 
   const statusTabs = [{ key: "", label: "All", count: Number(data.s.total ?? 0) }, ...CLAIM_STATUSES.map((k) => ({ key: k, label: STATUS_META[k].label, count: data.statusCounts[k] ?? 0 }))];
@@ -179,6 +191,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     if (q) u.set("q", q);
     if (segment) u.set("segment", segment);
     if (line) u.set("line", line);
+    if (queue) u.set("queue", queue);
     if (af) u.set(ADVANCED_FILTER_PARAM, af);
     Object.entries(next).forEach(([k, v]) => (v ? u.set(k, v) : u.delete(k)));
     const s = u.toString();
@@ -189,6 +202,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     <div className="space-y-5 max-w-7xl">
       <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance-claims" params={segment ? { segment } : undefined} />
+          {processOn && <Link href="/dashboard/insurance-claims/guide" className="btn-secondary"><BookOpen className="size-4" /> Claim guide</Link>}
           <Link href={withSegment("/dashboard/insurance-claims/scorecard", segment)} className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
           <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="btn-primary"><Plus className="size-4" /> New claim</Link>
         </div></>} />
@@ -214,6 +228,9 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
       {lineChipsOn && <StatusChips basePath="/dashboard/insurance-claims" paramKey="line" current={line ?? ""} params={{ ...sp, page: undefined }} chips={lineChips(data.byLine)} />}
 
+      {data.byQueue && <StatusChips basePath="/dashboard/insurance-claims" paramKey="queue" current={queue ?? ""} params={{ ...sp, page: undefined }}
+        chips={[{ value: "", label: "All claims", count: Number(data.s.total ?? 0), tone: "slate" }, ...QUEUES.map(([value, label]) => ({ value, label, count: Number(data.byQueue![value] ?? 0), tone: value === "overdue" ? "rose" as const : "sky" as const }))]} />}
+
       {openOver != null && (
         <p className="text-xs text-muted-foreground">
           Open claims intimated more than {openOver} days ago ·{" "}
@@ -226,6 +243,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       <form className="w-full max-w-sm">
         {segment && <input type="hidden" name="segment" value={segment} />}
         {line && <input type="hidden" name="line" value={line} />}
+        {queue && <input type="hidden" name="queue" value={queue} />}
         {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
         {status && <input type="hidden" name="status" value={status} />}
         {mode && <input type="hidden" name="mode" value={mode} />}
@@ -256,6 +274,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
                   <th className="text-right py-2 font-medium">Settled</th>
                   <th className="text-left py-2 font-medium pl-4">Status</th>
                   <th className="text-left py-2 font-medium">Type</th>
+                  {data.clocks && <th className="text-left py-2 font-medium">Next</th>}
                   <th className="text-left py-2 font-medium">TAT</th>
                   <th className="text-left py-2 font-medium pr-4">RM</th>
                 </tr>
@@ -282,6 +301,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
                       <td className="py-2.5 text-right tabular-nums">{formatINR(Number(c.settledAmount ?? 0))}</td>
                       <td className="py-2.5 pl-4"><span className={`chip ${meta.tone}`}>{meta.label}</span></td>
                       <td className="py-2.5 text-xs">{c.claimType ? TYPE_LABEL[c.claimType] ?? c.claimType : "—"}</td>
+                      {data.clocks && <td className="py-2.5 pr-3 text-xs"><ReplyDue clock={data.clocks.get(c.id) ?? null} closed={!OPEN_SET.includes(c.claimStatus)} /></td>}
                       <td className="py-2.5 text-xs"><TatCell status={c.claimStatus} intimationDate={c.intimationDate} settlementDate={c.settlementDate} /></td>
                       <td className="py-2.5 text-xs pr-4">{rmName ?? "—"}</td>
                     </tr>

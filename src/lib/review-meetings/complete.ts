@@ -31,6 +31,7 @@ import type { ActionItemIn } from "./sync";
 import { meetingTaskSubject } from "./subject";
 import { getClientHealth } from "@/lib/metrics/health";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { autoNextReviewOn } from "./auto-next";
 
 type Tx = any;
 type MeetingRow = typeof reviewMeetings.$inferSelect;
@@ -209,8 +210,9 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   // never fail the completion itself.
   // Only from the client's latest review, and only for a date still ahead —
   // an old meeting logged late must not book a "next review" in the past.
+  // A firm may book its reviews itself (./auto-next).
   const nextAhead = new Date(`${nextReviewDate}T11:00:00`).getTime() > Date.now();
-  if (before.category === "review" && before.investorId && isLatestReview && nextAhead) {
+  if (before.category === "review" && before.investorId && isLatestReview && nextAhead && (await autoNextReviewOn(tx, tenantId))) {
     try {
       await tx.transaction(async (sp: Tx) => {
         const existing = await sp.execute(sql`

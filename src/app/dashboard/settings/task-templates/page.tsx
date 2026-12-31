@@ -16,6 +16,7 @@ import {
   type TaskTemplateRow,
 } from "@/components/settings/TaskTemplatesManager";
 import { AutoTasksSwitch } from "@/components/settings/AutoTasksSwitch";
+import { autoNextReviewOn } from "@/lib/review-meetings/auto-next";
 import { autoTasksOn } from "@/lib/tasks/auto";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,10 @@ export default async function TaskTemplatesPage() {
   // (edit-all) or firm admins (user-management cap), not gated behind user mgmt.
   requireAny(session.roles, ["task.view.all", "task.edit.all", "settings.users"], session.permissions);
 
-  const autoOn = await withTenant(session.tenantId, (tx) => autoTasksOn(tx, session.tenantId));
+  const auto = await withTenant(session.tenantId, async (tx) => ({
+    on: await autoTasksOn(tx, session.tenantId),
+    nextReview: await autoNextReviewOn(tx, session.tenantId),
+  }));
   const templates = await withTenant(
     session.tenantId,
     async (tx) => {
@@ -71,7 +75,7 @@ export default async function TaskTemplatesPage() {
 
       <PageHeaderCard title={<><ListChecks className="size-5" /> Task templates</>} />
 
-      <AutoTasksSwitch initialOn={autoOn} canEdit={session.roles.includes("owner")} />
+      <AutoTasksSwitch initial={auto} canEdit={session.roles.includes("owner")} />
 
       <TaskTemplatesManager templates={templates} />
     </div>
