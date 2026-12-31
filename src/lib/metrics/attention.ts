@@ -22,13 +22,14 @@ import { STATUS_IN_FORCE, CLAIM_OPEN, inList } from "@/lib/insurance/book";
 import { POLICY_FROM, policyWhere } from "./insurance";
 import { clientRecordWhere, clientWhere, col, type MetricScope } from "./scope";
 import { missingDobSql, needsNomineeSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 const today = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 
-/** Next review date before today, on an investors alias. */
+/** Next review date before today, for a client whose review is counted, on an investors alias. */
 export function reviewOverdueSql(alias = "i"): SQL {
   return sql`${col(alias, "next_review_at")} IS NOT NULL
-    AND (${col(alias, "next_review_at")} AT TIME ZONE 'Asia/Kolkata')::date < ${today}`;
+    AND (${col(alias, "next_review_at")} AT TIME ZONE 'Asia/Kolkata')::date < ${today} AND ${reviewCountedSql(alias)}`;
 }
 
 /** Missing any of the data a client file needs, on an investors alias. */

@@ -23,6 +23,7 @@ import type { Tx } from "@/db/client";
 import { getLeadStageCounts } from "@/lib/metrics/leads";
 import { clientWhere } from "@/lib/metrics/scope";
 import { loadDashboardThresholds } from "@/lib/dashboard/thresholds";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { loadRetention } from "@/lib/dashboard/insurance/renewals";
 import type { InsWindow } from "@/lib/dashboard/insurance/window";
 import { DEFAULT_SERVICE_PROMISES, type ProcessMeasureKey } from "./catalog";
@@ -256,7 +257,7 @@ const reviewOnTime: MeasureFn = async (tx, tenantId) => {
     SELECT COUNT(*) FILTER (WHERE d.due IS NOT NULL)::int AS with_due,
            COUNT(*) FILTER (WHERE d.due IS NOT NULL AND d.due >= ${TODAY})::int AS on_time,
            COUNT(*) FILTER (WHERE d.due IS NULL)::int AS no_due
-      FROM (SELECT ${due} AS due FROM investors i WHERE ${clientWhere({ tenantId }, "i")}) d
+      FROM (SELECT ${due} AS due FROM investors i WHERE ${clientWhere({ tenantId }, "i")} AND ${reviewCountedSql("i")}) d
   `)).rows[0] as Record<string, unknown> | undefined;
   const withDue = n(r?.with_due);
   const label = "Clients reviewed on cadence";

@@ -14,6 +14,7 @@ import { formatINR } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { aliveClient } from "@/lib/metrics/scope";
 
 /**
@@ -45,6 +46,7 @@ export async function InvestorKpiStrip({
             WHERE status = 'active'
               AND next_review_at IS NOT NULL
               AND next_review_at <= now()
+              AND ${reviewCountedSql("investors")}
           )::int AS reviews_due,
           COUNT(*) FILTER (
             WHERE status = 'active'

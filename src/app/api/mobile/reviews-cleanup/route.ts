@@ -19,6 +19,7 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw SQL rows
 type Row = Record<string, any>;
@@ -33,7 +34,7 @@ function bookOf(session: { roles: string[]; branchId?: string | null }) {
 
 const overdueWhere = (tenantId: string, book: NonNullable<ReturnType<typeof bookOf>>) => sql`
   tenant_id = ${tenantId}::uuid AND status = 'active' AND deleted_at IS NULL
-  AND next_review_at IS NOT NULL AND next_review_at < now()
+  AND next_review_at IS NOT NULL AND next_review_at < now() AND ${reviewCountedSql("investors")}
   ${book.kind === "branch" ? sql`AND branch_id = ${book.branchId}::uuid` : sql``}`;
 
 export async function GET() {

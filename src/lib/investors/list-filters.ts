@@ -15,6 +15,7 @@ import { and, ilike, inArray, or, sql } from "drizzle-orm";
 import { investors } from "@/db/schema";
 import { aliveClient, cleanIds, textList, uuidList } from "@/lib/metrics/scope";
 import { missingDataSql, reviewOverdueSql } from "@/lib/metrics/attention";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { investorFieldFilterConds } from "@/lib/investors/field-filters";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql, panAadhaarGapSql } from "@/lib/investors/type-rules";
 import { clientFilterFromParams, clientFilterWhere } from "@/lib/dashboard/my/window";
@@ -231,11 +232,11 @@ export function buildInvestorConditions(
     // today's India date (lib/metrics/attention.ts reviewOverdueSql).
     conditions.push(sql`(${reviewOverdueSql("investors")})`);
   } else if (sp.review === "due") {
-    conditions.push(sql`(${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt}::date <= current_date)`);
+    conditions.push(sql`(${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt}::date <= current_date AND ${reviewCountedSql("investors")})`);
   }
   // review_on=<day> — the dashboards' "Reviews due today / tomorrow".
   if (/^\d{4}-\d{2}-\d{2}$/.test(sp.review_on ?? "")) {
-    conditions.push(sql`(${investors.nextReviewAt} AT TIME ZONE 'Asia/Kolkata')::date = ${sp.review_on}::date`);
+    conditions.push(sql`(${investors.nextReviewAt} AT TIME ZONE 'Asia/Kolkata')::date = ${sp.review_on}::date AND ${reviewCountedSql("investors")}`);
   }
 
   // Investing, but no active SIP in the SIP register — the relationship
@@ -263,7 +264,7 @@ export function buildInvestorConditions(
   if (qf.hni) conditions.push(sql`${investors.segmentTag} = 'HNI'`);
   if (qf.reviews_due) {
     conditions.push(
-      sql`${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt} <= now()`
+      sql`${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt} <= now() AND ${reviewCountedSql("investors")}`
     );
   }
   if (qf.kyc_expiring) {

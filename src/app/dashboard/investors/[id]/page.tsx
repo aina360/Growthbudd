@@ -156,6 +156,7 @@ import { loadRelatedCounts, relatedItems, type RelatedItem } from "@/lib/investo
 import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
 import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels";
 import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 /**
  * The Related List's counts, loaded once and streamed into both the side
@@ -623,7 +624,14 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   const today = istDay(new Date());
   const lateTasks = openTasks.filter((t: any) => t.dueAt && new Date(t.dueAt).getTime() < Date.now()).length;
-  const reviewOverdueSince = inv.nextReviewAt && istDay(new Date(inv.nextReviewAt)) < today ? new Date(inv.nextReviewAt).toISOString() : null;
+  const reviewPast = !!inv.nextReviewAt && istDay(new Date(inv.nextReviewAt)) < today;
+  // A family member's own review may not be counted (the firm reviews the family through its head).
+  const reviewCounted = reviewPast && inv.familyId
+    ? (await withTenant(session.tenantId, (tx) => tx.execute(sql`
+        SELECT ${reviewCountedSql("investors")} AS counted FROM investors
+         WHERE id = ${inv.id}::uuid AND tenant_id = ${session.tenantId}::uuid`))).rows[0]?.counted === true
+    : reviewPast;
+  const reviewOverdueSince = reviewCounted ? new Date(inv.nextReviewAt!).toISOString() : null;
   const attention = needsAttention({
     investorId: inv.id,
     risk: showRisk ? (isRiskProfileMissing ? "missing" : isRiskProfileExpired ? "expired" : "ok") : null,
