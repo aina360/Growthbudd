@@ -43,6 +43,9 @@ const day = (v: unknown): string | null => isoDate(txt(v)) ?? null;
 const prune = (o: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)));
 
+/** A choice as the form lists it, whatever its capitals; anything else as written. */
+const oneOf = (v: unknown, ...options: string[]): string => options.find((o) => o.toLowerCase() === txt(v).toLowerCase()) ?? txt(v);
+
 // ── Products ────────────────────────────────────────────────────────────────
 
 const TYPES: Record<string, PolicyType> = {
@@ -356,6 +359,8 @@ export function mapWcaClaim(c: WcaRow): WcaClaim {
       // Its line, for a claim with no policy to take it from (lib/insurance/line-filter.ts).
       line: /^personal/i.test(txt(c.department)) ? "personal" : /^commercial/i.test(txt(c.department)) ? "commercial" : undefined,
       recentStatus: unclear ? "Closed in the old CRM, outcome not recorded" : word,
+      claimTitle: txt(c.claim_title),
+      claimCategory: oneOf(c.claim_category, "Corporate", "Personal"),
       claimNo: txt(c.claim_no),
       intimationNo: txt(c.intimation_no),
       patientName: txt(c.patient_name),
@@ -374,6 +379,13 @@ export function mapWcaClaim(c: WcaRow): WcaClaim {
       surveyorName: txt(c.surveyor_name),
       pendingDocuments: txt(c.pending_documents),
       requiredDocuments: txt(c.required_documents),
+      reinspectionDate: day(c.reinspection_date),
+      reinspectionReason: txt(c.reinspection_reason),
+      deliveryLocation: txt(c.delivery_location),
+      deliveryDate: day(c.delivery_date),
+      modeOfTransfer: oneOf(c.mode_of_transfer, "NEFT / RTGS", "Cheque", "UPI", "Cash", "Direct to hospital"),
+      currency: /^inr$/i.test(txt(c.currency)) ? undefined : txt(c.currency),
+      exchangeRate: num(c.exchange_rate) > 0 && num(c.exchange_rate) !== 1 ? num(c.exchange_rate) : undefined,
       productName: txt(c.claim_type),
     }),
     unclear,

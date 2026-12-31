@@ -28,6 +28,7 @@ import { firmFolderName } from "@/lib/storage/firm-folder";
 import { deleteObject, getObjectBytes, putObject, vaultKey } from "@/lib/storage/s3";
 import { emailList } from "../claim-process/core";
 import { policyFileKey, policyFileType, whyNotFile } from "../policy-care/files";
+import { policyFacts } from "./policy-facts";
 import { received, type RfqView, startingType } from "../rfq/core";
 import { emailFor, insurerEmails, loadRfq } from "../rfq/service";
 import {
@@ -394,12 +395,19 @@ async function issuePolicy(tx: Tx, s: SessionUser, who: Actor, o: Open, a: Extra
 
   // The copy on the policy itself, and the people it covers.
   const form = answered(await latestForm(tx, s.tenantId, o.opp.id)), insured = PEOPLE_COVER.has(o.policyType) ? insuredFrom(form?.answers) : [];
+  const quote = o.rfq?.quotes.find((x) => x.insurer.toLowerCase() === (o.process.insurer ?? "").toLowerCase()), facts = policyFacts(o.policyType, form?.answers, o.rfq?.details, quote?.terms);
   const fileId = randomUUID(), entry = { fileId, name: file.name, url: "", size: file.size, kind: "policy", uploadedAt: new Date().toISOString() };
   await putObject(policyFileKey(s.tenantId, policyId, fileId), await getObjectBytes(file.key), file.type);
   await tx.update(insurancePolicies).set({
     documents: sql`COALESCE(${insurancePolicies.documents}, '[]'::jsonb) || ${JSON.stringify([entry])}::jsonb`,
-    ...(insured.length ? { details: sql`CASE WHEN jsonb_typeof(${insurancePolicies.details} -> 'insuredMembers') = 'array' AND ${insurancePolicies.details} -> 'insuredMembers' <> '[]'::jsonb THEN ${insurancePolicies.details}
-      ELSE COALESCE(${insurancePolicies.details}, '{}'::jsonb) || ${JSON.stringify({ insuredMembers: insured })}::jsonb END` } : {}),
+    // What the policy already says stays; only what it lacks is filled.
+    details: sql`${JSON.stringify({ ...facts.details, ...(insured.length ? { insuredMembers: insured } : {}) })}::jsonb
+      || COALESCE((SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(${insurancePolicies.details}) e WHERE e.value NOT IN ('null'::jsonb, '""'::jsonb, '[]'::jsonb)), '{}'::jsonb) || ${JSON.stringify(facts.thisYear)}::jsonb`,
+    ...(facts.nominee ? {
+      nomineeName: sql`COALESCE(NULLIF(btrim(${insurancePolicies.nomineeName}), ''), ${facts.nominee.name})`,
+      nomineeRelation: sql`CASE WHEN COALESCE(btrim(${insurancePolicies.nomineeName}), '') = '' THEN ${facts.nominee.relation}::text ELSE ${insurancePolicies.nomineeRelation} END`,
+      nomineeDob: sql`CASE WHEN COALESCE(btrim(${insurancePolicies.nomineeName}), '') = '' THEN ${facts.nominee.dob}::date ELSE ${insurancePolicies.nomineeDob} END`,
+    } : {}),
     updatedAt: new Date(),
   }).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId)));
   return policyId;

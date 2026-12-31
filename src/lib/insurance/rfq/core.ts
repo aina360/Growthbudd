@@ -17,7 +17,7 @@ export const typeLabel = (t: string) => [...LIFE_POLICY_TYPES, ...GENERAL_POLICY
 /** The type a new request opens on, from the opportunity's product. */
 export const startingType = (product: string) => (product === "life_insurance" ? "term" : product === "health_insurance" ? "health" : "motor");
 
-export const DECLINE_REASONS = ["Age or model not accepted", "Location not covered", "Past claims", "Declined by underwriting", "Rate not competitive", "Documents not given", "No reply in time", "Other"];
+export const DECLINE_REASONS = ["Age or model not accepted", "Location not covered", "Past claims", "Declined by underwriting", "Risk outside appetite", "Rate not competitive", "Documents not given", "No reply in time", "Other"];
 
 export type QuoteStatus = "awaited" | "quoted" | "declined";
 export type QuoteView = {

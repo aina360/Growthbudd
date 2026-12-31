@@ -19,6 +19,8 @@ import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insuranceClaims, insurancePolicies, investors, CLAIM_STATUSES, CLAIM_TYPES, CLAIM_MODES, INTIMATION_MODES, SUBMITTED_MODES } from "@/db/schema";
 import { policyStatusForClaim } from "@/lib/insurance/claim-status";
+import { claimFileKey, mergeDocuments, uploadsOf } from "@/lib/insurance/claim-process/files";
+import { deleteObject } from "@/lib/storage/s3";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,8 @@ const ClaimDoc = z.object({
   mime: z.string().max(120).optional(),
   size: z.number().optional(),
   uploadedAt: z.string().optional(),
+  /** An uploaded file: listed by its own route, so one sent here is left alone. */
+  fileId: z.string().max(60).optional(),
 });
 
 const Patch = z
@@ -123,6 +127,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const patch: any = { ...parse.data, updatedAt: new Date() };
       // The form owns the extra fields it shows; any other key (the Zoho id) stays.
       if (d.details) patch.details = mergeClaimDetails(before.details, d.details);
+      if (d.documents) patch.documents = mergeDocuments(before.documents, d.documents);
       for (const k of ["claimedAmount", "settledAmount"] as const) {
         if (patch[k] != null) patch[k] = String(patch[k]);
       }
@@ -169,9 +174,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     requireCap(session.roles, "insurance.claims.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
-    const ok = await withTenant(session.tenantId, async (tx) => {
+    const files = await withTenant(session.tenantId, async (tx) => {
       const before = await loadViewableClaim(tx, session, id);
-      if (!before) return false;
+      if (!before) return null;
       await tx.delete(insuranceClaims).where(and(eq(insuranceClaims.id, id), eq(insuranceClaims.tenantId, session.tenantId)));
       await recordAudit(tx, {
         tenantId: session.tenantId,
@@ -182,9 +187,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         before: { proposerName: before.proposerName, claimStatus: before.claimStatus },
         ...clientMeta,
       });
-      return true;
+      return uploadsOf(before.documents);
     });
-    if (!ok) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if (!files) return NextResponse.json({ error: "not found" }, { status: 404 });
+    // After the commit: a storage hiccup must not bring the claim back.
+    for (const f of files) await deleteObject(claimFileKey(session.tenantId, id, f.fileId)).catch(() => {});
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     return handleApiError(err);

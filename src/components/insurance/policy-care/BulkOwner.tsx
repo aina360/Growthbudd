@@ -1,19 +1,26 @@
 "use client";
 
-/** Tick policies in the list and give them all one owner. Wraps the server-rendered table; the ticks are its cells. */
+/** Tick policies or claims in their list and give them all one owner, or delete the ticked claims. Wraps the server-rendered table; the ticks are its cells. */
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useCanDelete } from "@/components/common/CanDelete";
 import { Button } from "@/components/ui/Button";
+import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { plural } from "@/lib/plural";
-import { messageOf } from "../commission/api";
+import { messageOf, send } from "../commission/api";
 import { changeOwners, type Owner } from "./OwnerSelect";
 
 type Picked = { chosen: Set<string>; toggle: (id: string) => void; all: boolean; toggleAll: () => void };
 const Ctx = createContext<Picked | null>(null);
 
-export function PolicySelection({ ids, owners, children }: { ids: string[]; owners: Owner[]; children: ReactNode }) {
+const CLAIMS = "/api/insurance-claims/bulk";
+export const PolicySelection = (p: { ids: string[]; owners: Owner[]; children: ReactNode }) => <RowSelection noun="policy" {...p} />;
+export const ClaimSelection = (p: { ids: string[]; owners: Owner[]; children: ReactNode }) => <RowSelection noun="claim" {...p} />;
+
+function RowSelection({ noun, ids, owners, children }: { noun: "policy" | "claim"; ids: string[]; owners: Owner[]; children: ReactNode }) {
+  const mayDelete = useCanDelete() && noun === "claim";
   const router = useRouter();
   const toast = useToast();
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -27,11 +34,10 @@ export function PolicySelection({ ids, owners, children }: { ids: string[]; owne
     toggle: (id) => setTicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; }),
   };
 
-  const save = async () => {
+  const run = async (work: () => Promise<string>) => {
     setBusy(true);
     try {
-      const { moved } = await changeOwners([...chosen], ownerId);
-      toast.success(moved ? `Owner changed on ${moved} ${plural("policy", moved)}.` : "They already have this owner.");
+      toast.success(await work());
       setTicked(new Set());
       setOwnerId("");
       router.refresh();
@@ -41,14 +47,27 @@ export function PolicySelection({ ids, owners, children }: { ids: string[]; owne
       setBusy(false);
     }
   };
+  const save = () => run(async () => {
+    const { moved } = noun === "claim" ? await send<{ moved: number }>(CLAIMS, "POST", { do: "owner", ids: [...chosen], ownerId }) : await changeOwners([...chosen], ownerId);
+    return moved ? `Owner changed on ${moved} ${plural(noun, moved)}.` : "They already have this owner.";
+  });
+  const remove = async () => {
+    const n = chosen.size;
+    if (!(await confirmDialog({ title: `Delete ${n} ${plural(noun, n)}?`, message: `${n === 1 ? "It" : "They"} and the files on ${n === 1 ? "it" : "them"} will be removed for good.`, confirmLabel: "Delete", tone: "danger" }))) return;
+    await run(async () => {
+      const { deleted } = await send<{ deleted: number }>(CLAIMS, "POST", { do: "delete", ids: [...chosen] });
+      return `${deleted} ${plural(noun, deleted)} deleted.`;
+    });
+  };
 
   return (
     <Ctx.Provider value={value}>
       {chosen.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b bg-secondary/40 px-4 py-2 text-sm">
           <span className="font-semibold">{chosen.size} selected</span>
-          <Select ariaLabel="New owner" className="w-48" value={ownerId} onChange={setOwnerId} options={[{ value: "", label: "Choose owner…" }, ...owners.map((o) => ({ value: o.id, label: o.name }))]} />
-          <Button size="sm" variant="primary" disabled={!ownerId} loading={busy} onClick={save}>Change owner</Button>
+          {owners.length > 0 && <Select ariaLabel="New owner" className="w-48" value={ownerId} onChange={setOwnerId} options={[{ value: "", label: "Choose owner…" }, ...owners.map((o) => ({ value: o.id, label: o.name }))]} />}
+          {owners.length > 0 && <Button size="sm" variant="primary" disabled={!ownerId} loading={busy} onClick={save}>Change owner</Button>}
+          {mayDelete && <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={remove}>Delete</Button>}
           <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
         </div>
       )}
@@ -59,7 +78,7 @@ export function PolicySelection({ ids, owners, children }: { ids: string[]; owne
 
 export function TickAll() {
   const c = useContext(Ctx);
-  return c && <input type="checkbox" aria-label="Select every policy on this page" checked={c.all} onChange={c.toggleAll} />;
+  return c && <input type="checkbox" aria-label="Select everything on this page" checked={c.all} onChange={c.toggleAll} />;
 }
 export function Tick({ id, name }: { id: string; name: string }) {
   const c = useContext(Ctx);

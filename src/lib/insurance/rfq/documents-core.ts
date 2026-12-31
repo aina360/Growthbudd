@@ -39,6 +39,30 @@ export const totalsOf = (r: RfqView) => {
   };
 };
 
+/** The amount a per mille rate is charged on. Wages are asked for by the month; the premium is for the year. */
+export function rateBase(r: RfqView): { label: string; amount: number } | null {
+  const t = totalsOf(r), d = r.details, si = r.sumInsured ?? 0;
+  const [label, amount] = ((): [string, number] => {
+    switch (LINE(r) ?? r.policyType) {
+      case "workmen_comp": return ["yearly wages", t.wages * 12];
+      case "group_personal_accident": return ["total sum insured", t.csi];
+      case "Group Term Life": return ["total sum assured", t.sa];
+      case "fire": case "burglary": return ["total sum insured", t.assets || si];
+      case "home": return ["total sum insured", t.home || si];
+      case "Engineering": return ["project value", num(d.project_value)];
+      case "Liability": return ["limit (any one year)", num(d.limit_aoy)];
+      default: return ["sum insured", si];
+    }
+  })();
+  return amount > 0 ? { label, amount } : null;
+}
+/** What a term just typed works out to: the rate gives the basic premium, a price for each family the net. Null: nothing to fill. */
+export function workedFrom(r: RfqView, key: string, value: string): { basic?: string; net?: string } | null {
+  const v = num(value), base = key === "rate" ? rateBase(r)?.amount ?? 0 : 0, families = key === "per_family" && r.policyType === "group_health" ? num(r.details.employees) : 0;
+  if (!v) return null;
+  return base ? { basic: String(Math.round((base * v) / 1000)) } : families ? { net: String(Math.round(families * v)) } : null;
+}
+
 /** A schedule as a table: each row's own total where people are counted, and the total under it. */
 export function scheduleTable(t: RfqTable, rows: Rows): { head: string[]; money: boolean[]; rows: string[][]; total: string[] | null } {
   const count = t.columns.find((c) => c.key === "count"), value = t.columns.find((c) => c.kind === "money"), each = count && value;

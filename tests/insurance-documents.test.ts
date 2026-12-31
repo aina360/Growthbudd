@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import type { QuoteView, RfqView } from "@/lib/insurance/rfq/core";
-import { askNote, columnNames, comparisonName, gstWords, matrix, motorLines, picks, quotationLines, requestName, scheduleTable } from "@/lib/insurance/rfq/documents-core";
+import { askNote, columnNames, comparisonName, gstWords, matrix, motorLines, picks, quotationLines, rateBase, requestName, scheduleTable, workedFrom } from "@/lib/insurance/rfq/documents-core";
 import { clientDocument, requestDocument } from "@/lib/insurance/rfq/documents";
 import { billSheetDocument } from "@/lib/insurance/pdf/bill-sheet";
 import { letterheadOf, MOTOR_POINTS } from "@/lib/insurance/pdf/letterhead";
@@ -30,6 +30,14 @@ describe("what the insurance PDFs say", () => {
   it("asks each insurer in the words of its line", () => {
     expect(said(askNote(motor))).toBe("Kindly provide your most competitive quotation for the above risk by 05-01-2027, including IDV, own-damage and third-party premium and the requested add-on covers. Please quote your best terms.");
     expect(said(askNote(wc))).toContain("on the declared monthly wage roll of ₹ 8,50,000 for 55 employees by 05-01-2027");
+  });
+  it("works the basic premium out from the rate, on the yearly wages", () => {
+    expect(rateBase(wc)).toEqual({ label: "yearly wages", amount: 10_200_000 });
+    expect(workedFrom(wc, "rate", "4.2‰")).toEqual({ basic: "42840" });
+    expect(workedFrom(rfq({ policyType: "fire", sumInsured: 5_000_000 }), "rate", "0.5")).toEqual({ basic: "2500" });
+    expect(workedFrom(rfq({ policyType: "group_health", details: { employees: "40" } }), "per_family", "9000")).toEqual({ net: "360000" });
+    // Nothing to work from: what is in the field stays.
+    expect([workedFrom(wc, "rate", ""), workedFrom(wc, "basic", "5"), workedFrom(rfq({ policyType: "fire" }), "rate", "2"), rateBase(rfq({ policyType: "marine" }))]).toEqual([null, null, null, null]);
   });
   it("totals a schedule, by head where people are counted", () => {
     const t = scheduleTable({ key: "wage_cats", title: "", columns: [{ key: "cat", label: "Category" }, { key: "count", label: "Employees", kind: "number" }, { key: "wages", label: "Wages (₹)", kind: "money" }] } as never, wc.schedules!.wage_cats);

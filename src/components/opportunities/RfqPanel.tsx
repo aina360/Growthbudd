@@ -32,6 +32,7 @@ import { QUOTATIONS_HREF } from "@/lib/nav/short-menu";
 import { missingToSend, whatsappMessages, type Chosen } from "@/lib/insurance/rfq/client-core";
 import { VALID_DAYS } from "@/lib/insurance/rfq/direct-core";
 import { addDays, istToday } from "@/lib/insurance/rfq/renewal-core";
+import { rateBase, workedFrom } from "@/lib/insurance/rfq/documents-core";
 import { FILE_ACCEPT, NOT_SENT_BY_ITSELF, papersFor, quoteTermsFor } from "@/lib/insurance/rfq/form";
 
 type Doc = { id: string; name: string };
@@ -338,6 +339,13 @@ function ReplyDialog({ url, rfq, quote, act, onFile, onClose }: { url: string; r
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+  const base = rateBase(rfq);
+  /** A rate fills the basic premium, a price for each family the net; both can still be typed over. */
+  const term = (key: string, value: string) => {
+    const gives = workedFrom(rfq, key, value);
+    setTerms({ ...terms, [key]: value, ...(gives?.basic ? { basic: gives.basic } : {}) });
+    if (gives?.net) setV({ ...v, net: gives.net });
+  };
   const worked = premiumOf({ netPremium: num(v.net), gst: num(v.gst), premium: num(v.premium) });
   const input = (label: string, k: "plan" | "sum" | "net" | "gst" | "premium", o: { hint?: string; numeric?: boolean } = {}) => (
     <Field label={label} hint={o.hint}>
@@ -381,8 +389,8 @@ function ReplyDialog({ url, rfq, quote, act, onFile, onClose }: { url: string; r
               {input("Plan", "plan")}
               {input("Sum insured (₹)", "sum", { numeric: true })}
               {quoteTermsFor(rfq.policyType).map((t) => (
-                <Field key={t.key} label={t.label}>
-                  {(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode={t.kind ? "decimal" : undefined} value={terms[t.key] ?? ""} onChange={(e) => setTerms({ ...terms, [t.key]: t.kind ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value })} />}
+                <Field key={t.key} label={t.label} hint={t.key === "rate" && base ? `On ${base.label} of ${formatMoneyFull(base.amount)}` : undefined}>
+                  {(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode={t.kind ? "decimal" : undefined} value={terms[t.key] ?? ""} onChange={(e) => term(t.key, t.kind ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value)} />}
                 </Field>
               ))}
               {input("Net premium (₹)", "net", { numeric: true })}

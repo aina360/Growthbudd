@@ -7,6 +7,7 @@ import {
 } from "@/lib/insurance/issuance/core";
 import { answerBlocks, type Answers, bmi, checkAnswers, compareWithClient, fieldShown, keepAnswers, uploadsOwn } from "@/lib/insurance/issuance/form-check";
 import { changesIn, cleanChange, effectiveForm, FORM_KEYS, type FormField, FORMS, suggestForm } from "@/lib/insurance/issuance/forms";
+import { policyFacts } from "@/lib/insurance/issuance/policy-facts";
 import { policyMail, requestMail } from "@/lib/insurance/issuance/mails";
 
 const flags = vi.hoisted(() => ({ on: true }));
@@ -164,6 +165,21 @@ describe("the forms", () => {
   });
 });
 
+describe("what the policy takes from the deal", () => {
+  it("a vehicle: the client's words, the whole chassis number, this year's bonus and value, the nominee", () => {
+    const f = policyFacts("motor", { reg_no: "gj06ab1234", make_model: "Hyundai Creta SX", fuel: "CNG / LPG", chassis_no: "123456", ncb: "20%", nominee_name: "Ravi", nominee_relation: "Son", nominee_dob: "2001-02-03" },
+      { cover_type: "Own Damage (OD) Only", chassis_no: "mat000123456", idv: "500000", rto: "Vadodara", ncb: "25%" }, { idv: "480000" });
+    expect(f.details).toMatchObject({ vehicleRegNo: "GJ06AB1234", makeModel: "Hyundai Creta SX", fuelType: "cng", chassisNo: "MAT000123456", idv: "480000", ncbPercent: "25", rtoLocation: "Vadodara", coverType: "od_only" });
+    expect([f.thisYear, f.nominee]).toEqual([{ idv: "480000", ncbPercent: "25" }, { name: "Ravi", relation: "Son", dob: "2001-02-03" }]);
+  });
+  it("a single trip is not due again; a yearly one is", () => {
+    const one = { trip: "Single Trip", destination: "Japan", depart_date: "2027-01-10", return_date: "2027-01-20" };
+    expect(policyFacts("travel", null, one, null)).toMatchObject({ details: { tripStart: "2027-01-10", tripEnd: "2027-01-20", destination: "Japan", tripType: "single", renewable: "No" }, nominee: null });
+    expect(policyFacts("travel", { multi_trip: "Yes" }, one, null).details).not.toHaveProperty("renewable");
+    expect(policyFacts("health", null, { idv: "5" }, null)).toEqual({ details: {}, thisYear: {}, nominee: null });
+  });
+});
+
 it("writes the mails with what is known and nothing empty", () => {
   const f = { client: "Asha", firm: "Firm", sender: "Ravi", insurer: "Star", policyType: "health", plan: null, premium: 20000, sumInsured: null, covers: [] };
   const a = requestMail(f, { ref: "RFQ-1", answers: [{ title: "You", lines: [["Name", "Asha"]] }], files: ["pan.pdf"] }), b = policyMail(f, { no: "P/1", from: "2026-12-31", to: "" });
@@ -288,8 +304,8 @@ describe.skipIf(!TEST_DB)("the whole way, on a database", () => {
     mails.length = 0;
     const r = await svc.act(rm, id, { do: "policy", no: "SH/77", startOn: svc.istDay(), premium: 21500, frequency: "annual", checks: ["name_dob", "cover", "nominee", "premium"], mail: true }, [pdf("policy.pdf")]);
     expect(r.warnings).toEqual([]);
-    const [pol] = await q(sql`SELECT policy_number, insurer, documents, details, investor_id FROM insurance_policies WHERE tenant_id = ${T}::uuid AND policy_number = 'SH/77'`);
-    expect(pol).toMatchObject({ insurer: "Star Health", investor_id: C, details: { insuredMembers: [{ relation: "Self" }] } });
+    const [pol] = await q(sql`SELECT policy_number, insurer, documents, details, investor_id, nominee_name FROM insurance_policies WHERE tenant_id = ${T}::uuid AND policy_number = 'SH/77'`);
+    expect(pol).toMatchObject({ insurer: "Star Health", investor_id: C, nominee_name: expect.any(String), details: { businessType: expect.any(String), opportunityId: id, insuredMembers: [{ relation: "Self" }] } });
     expect(pol.documents).toHaveLength(1);
     expect(mails.at(-1)).toMatchObject({ recipient: "asha@x.test", attachments: [expect.anything()] });
     expect((await q(sql`SELECT status FROM client_opportunities WHERE id = ${id}::uuid`))[0].status).toBe("won");
