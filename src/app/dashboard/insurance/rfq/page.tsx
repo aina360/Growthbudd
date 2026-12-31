@@ -40,6 +40,7 @@ export default async function RfqPage({ searchParams }: { searchParams: Promise<
   const all = await withTenant(session.tenantId, (tx) => loadRfqRows(tx, session), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   // An insurer's record is over everything it was asked, unless a status is picked.
   const rows = filterRows(all, view === "insurers" ? { ...filters, status: sp.status ?? "all" } : filters, today);
+  const insurers = view === "insurers" ? insurerRows(rows) : [];
   const t = tilesOf(all, today);
   const canWork = canWorkOpportunities(session) && can(session.roles, "insurance.quotes.write", session.permissions);
 
@@ -56,7 +57,7 @@ export default async function RfqPage({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="space-y-5">
-      <PageHeaderCard title={<><FileQuestion className="size-6 text-muted-foreground" aria-hidden /> RFQs</>} actions={<RfqPageActions canWork={canWork} isOwner={session.roles.includes("owner")} />} />
+      <PageHeaderCard title={<><FileQuestion className="size-6 text-muted-foreground" aria-hidden /> RFQs</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "RFQs" }]} actions={<RfqPageActions canWork={canWork} isOwner={session.roles.includes("owner")} />} />
       {all.length === 0 ? (
         <EmptyState icon={FileQuestion} title="No RFQs yet" description="Raise one here, or from a policy that is about to expire." />
       ) : (
@@ -72,7 +73,7 @@ export default async function RfqPage({ searchParams }: { searchParams: Promise<
           <div className="card-surface relative z-30 p-2.5">
             <CompactFilterBar
               bare
-              totalCount={rows.length}
+              totalCount={view === "insurers" ? insurers.length : rows.length}
               searchPlaceholder="Search client, RFQ no., policy no. or insurer…"
               filters={[
                 { type: "select", key: "status", label: "Open or closed", allLabel: view === "insurers" ? "All" : "Open", options: [{ value: "won", label: "Won" }, { value: "lost", label: "Lost" }, ...(view === "insurers" ? [] : [{ value: "all", label: "All" }])] },
@@ -93,7 +94,7 @@ export default async function RfqPage({ searchParams }: { searchParams: Promise<
           </div>
           {view === "board"
             ? <RfqBoard rows={rows.slice(0, SHOWN)} today={today} status={sp.status ?? (filters.stage?.some((s) => s === "won" || s === "lost") ? "all" : undefined)} />
-            : <section className="card-surface p-2 sm:p-3">{view === "insurers" ? <InsurerTable rows={insurerRows(rows)} /> : <RfqTable rows={rows.slice(0, SHOWN)} today={today} />}</section>}
+            : <section className="card-surface p-2 sm:p-3">{view === "insurers" ? <InsurerTable rows={insurers} /> : <RfqTable rows={rows.slice(0, SHOWN)} today={today} />}</section>}
           {(rows.length > SHOWN && view !== "insurers") || all.length >= LIST_MAX ? <p className="text-xs text-muted-foreground">Showing the first {SHOWN}. Narrow the filters to see the rest.</p> : null}
         </>
       )}

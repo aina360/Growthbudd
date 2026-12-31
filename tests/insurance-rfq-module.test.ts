@@ -109,7 +109,7 @@ describe.skipIf(!TEST_DB)("renewal RFQs on a database", () => {
   const session = (id: string, role: string) => ({ userId: id, tenantId: T, branchId: null, roles: [role], email: "a@x.test", name: "A" }) as unknown as SessionUser;
   let db: typeof import("@/db/client"), ren: typeof import("@/lib/insurance/rfq/renewal"), scan: typeof import("@/lib/insurance/rfq/scan"), settle: typeof import("@/lib/insurance/rfq/settle");
   const run = <R>(fn: (tx: any) => Promise<R>) => db.withTenant(T, fn);
-  const all = async (q: ReturnType<typeof sql>) => (await run((tx) => tx.execute(q))).rows as Array<Record<string, any>>;
+  const all = async (q: ReturnType<typeof sql>) => (await run<{ rows: unknown[] }>((tx) => tx.execute(q))).rows as Array<Record<string, any>>;
   const opp = async (policy: string) => (await all(sql`SELECT o.* FROM client_opportunities o JOIN insurance_rfqs r ON r.opportunity_id = o.id WHERE r.tenant_id = ${T}::uuid AND r.renewal_of = ${policy}::uuid`))[0];
   const pol = async (id: string) => (await all(sql`SELECT status, next_premium_due_date::text AS due, annual_premium::float AS premium, lapse_reason, details FROM insurance_policies WHERE id = ${id}::uuid AND tenant_id = ${T}::uuid`))[0];
 

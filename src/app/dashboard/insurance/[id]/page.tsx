@@ -136,13 +136,15 @@ export default async function InsuranceDetailPage({
         >
           <ChevronLeft className="size-4" /> Back to {SEGMENT_LABEL[side]}
         </Link>
-        {(data.rfq || (canRfq && !whyNotRenewable(p))) && <RaiseRenewalRfq policyId={p.id} raised={data.rfq} />}
-        <Link
-          href={withSegment(`/dashboard/insurance/new?edit=${p.id}`, side)}
-          className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
-        >
-          <Pencil className="size-3.5" /> Edit Policy
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {(data.rfq || (canRfq && !whyNotRenewable(p))) && <RaiseRenewalRfq policyId={p.id} raised={data.rfq} />}
+          <Link
+            href={withSegment(`/dashboard/insurance/new?edit=${p.id}`, side)}
+            className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
+          >
+            <Pencil className="size-3.5" /> Edit Policy
+          </Link>
+        </div>
         <RecordProvenance
           entityType="insurance_policy"
           entityId={p.id}
