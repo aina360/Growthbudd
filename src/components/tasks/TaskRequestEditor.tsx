@@ -17,8 +17,8 @@ import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
 import { NO_FINANCIAL_MODE_FLAG, TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
-import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
-import { EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
+import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
+import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
 type TaskLike = {
   id: string;
@@ -79,7 +79,8 @@ export function TaskRequestEditor({
   // A value a row already holds is kept even where the firm's switch is off now.
   const sipStartDate = on(SIP_START_DATE_FLAG) || stored.some((l) => l.startDate);
   const bankChoice = on(PREFERRED_BANK_FLAG) || stored.some((l) => l.preferredBank);
-  const platform = on(TASK_PLATFORM_FLAG) || stored.some((l) => l.platform);
+  const transactThrough = on(TRANSACT_THROUGH_FLAG);
+  const platform = on(TASK_PLATFORM_FLAG) || transactThrough || stored.some((l) => l.platform);
   const people: FamilyMember[] = [...members];
   for (const p of [{ id: clientId, name: task.investorName ?? "Client" }, ...stored.map((l) => ({ id: l.investorId, name: l.investorName }))]) {
     if (p.id && !people.some((m) => m.id === p.id)) people.push({ ...p, role: "", isSelf: p.id === clientId });
@@ -162,7 +163,7 @@ export function TaskRequestEditor({
   if (!open) {
     return (
       <div className="space-y-2">
-        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking } : undefined} />
+        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking, more: on(ROW_STATUSES_FLAG) } : undefined} platformLabel={transactThrough ? "Transact Through" : undefined} />
         {mayEdit &&
           (clientId ? (
             <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" aria-hidden />} onClick={start}>
@@ -192,6 +193,9 @@ export function TaskRequestEditor({
         platform={platform}
         ownList={on(OWN_SERVICE_LIST_FLAG)}
         extraFinancial={on(EXTRA_FINANCIAL_FLAG)}
+        trimFinancial={on(TRIMMED_FINANCIAL_FLAG)}
+        transactThrough={transactThrough}
+        rowStatuses={on(ROW_STATUSES_FLAG)}
       />
       {err && (
         <p role="alert" className="text-xs text-destructive">

@@ -279,7 +279,7 @@ The firm asked for Zoho CRM's Reports; what that became:
 
 Reports → **Birthday Report** (`/dashboard/reports/birthdays`), Investment Options: switch `birthdayReport` (group Reports;
 migration 0466). Current people (`aliveClient`, not deceased, types with a date of birth) whose birthday falls in this month,
-or in a From–To month range that may cross the new year: name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
+or between a From date and a To date picked on calendars (day and month only, so it may cross the new year; a year or more is everyone; a 29 February birthday counts on the 28th in other years): name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
 The report access rules apply (own book, RM / Branch filter), a field the licence hides is left out (a hidden date of birth
 shows day and month), and the PDF / Excel download (`/api/reports/birthdays`) needs **Bulk export clients** and is audited.
 
@@ -1465,6 +1465,15 @@ Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU,
   fund section is saved on a `sif` entry (`moveSifLines`); editing an entry cannot mix the two. Tasks still book their own types.
 - `entryAssociateName`: `business_entries.associate_name`, chosen from the firm's list (Settings → Dropdown options → Associate
   Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
+
+**We Care's row statuses and Transact Through** (2026-12-31, ARN-249212, migration 0471): `taskRowWorkStatuses` adds Started, In
+Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. A row status never changes the task's own
+(unlike `taskFinancialWorkStatus`), and books like Pending. `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
+KFintech, Physical) on each Financial row, kept in the row's `platform`, so the booked entry takes it. Web only.
+
+**We Care's shorter Financial list** (2026-12-31): switch `trimmedFinancialList` (ARN-249212, migration 0471) leaves Purchase
+(lumpsum), Additional purchase, Redemption, SIP modification, New mandate, Mandate renewal and SIP rejection follow-up out of
+New task and Edit requests; a saved task keeps its request. Web only (the app's New task reads no firm list).
 
 ## Task requests — each Financial row's status (2026-12-28, every firm)
 
