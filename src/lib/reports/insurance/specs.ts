@@ -193,7 +193,9 @@ const OUTCOME: Record<string, string> = { renewed: "Renewed", lost: "Lost", pend
 
 const renewals: InsuranceReport = {
   title: "Renewals", group: "Service", period: "whole_month", access: "policy",
-  from: RENEWAL_ROWS, where: sql`TRUE`, date: sql`p.due`, dateLabel: "Renewal due",
+  from: RENEWAL_ROWS,
+  // As in the old CRM: a policy that cannot be renewed (a single trip, say) was never due. The weekly sheet does count it.
+  where: sql`lower(btrim(COALESCE(p.details->>'renewable', 'yes'))) NOT IN ('no', 'false')`, date: sql`p.due`, dateLabel: "Renewal due",
   owner: sql`ow.id`, branch: branchSql("p", "i"), line: lineSql("p"),
   dims: {
     status: { label: "Renewal status", by: sql`p.outcome`, words: (v) => OUTCOME[v] ?? v },

@@ -890,8 +890,7 @@ what is due, called by the task reminder scanner.
 - Every switch starts off and keeps the moment it was turned on: nothing from before then is mailed.
 - A row in `insurance_mail_log` is written BEFORE a mail goes (unique per mail, record and `stamp`), so none goes twice. A
   new mail needs a stamp that changes when it should go again, such as the due date.
-- Imported records (`details.wcaId`) get renewal mails, never "claim registered". A policy that does not renew here gets none:
-  `details.renewable` or `details.withUs` "No", or `renews_here` false (read through `to_jsonb`, so it also runs without that column).
+- Imported records (`details.wcaId`) get renewal mails, never "claim registered". A policy with `renews_here` false gets none.
 - "Settled" is read from the audit log, so editing an old settled claim mails no one.
 - Sender: the line's own person (Personal / Commercial), else whoever looks after the record. No mailbox: the mail waits.
 - Guard: `tests/insurance-mails.test.ts`.

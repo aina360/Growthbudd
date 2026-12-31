@@ -155,6 +155,12 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     expect(opened.rows).toHaveLength(2);
     expect(opened.rows.every((r) => r.outcome === "Renewed" && r.__policy)).toBe(true);
     expect((await run("renewals", { ...june, by: "day" })).groups.map((g) => g.value)).toEqual(["2026-06-20", "2026-06-15", "2026-06-10"]);
+    // One that cannot be renewed was never due.
+    const renewable = (v: string) => db.withTenant(T, (tx) => tx.execute(sql`UPDATE insurance_policies SET details = details || jsonb_build_object('renewable', ${v}::text) WHERE tenant_id = ${T}::uuid AND policy_type = 'motor'`));
+    await renewable("No");
+    expect((await run("renewals", june)).totals).toMatchObject({ due: 2, renewed: 1 });
+    await renewable("Yes");
+    expect((await run("renewals", june)).totals).toMatchObject({ due: 3, renewed: 2 });
   });
 
   it("adds up claims, leads and lost business", async () => {

@@ -41,9 +41,7 @@ const POLICIES = sql`insurance_policies p
   LEFT JOIN users su ON su.id = p.sold_by_user_id
   LEFT JOIN users ow ON ow.id = ${ownerSql("p", "i", "su")} AND ow.status = 'active' AND ow.deleted_at IS NULL`;
 const toRenew = (tenantId: string) => sql`p.tenant_id = ${tenantId}::uuid AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.policy_type IN (${inList(RENEWABLE_TYPES)})
-  AND COALESCE(p.premium_frequency, 'annual') = 'annual' AND lower(COALESCE(p.details->>'renewable', 'yes')) NOT IN ('no', 'false')
-  AND lower(COALESCE(p.details->>'withUs', 'yes')) NOT IN ('no', 'false')
-  AND COALESCE(to_jsonb(p)->>'renews_here', 'true') <> 'false'`;
+  AND COALESCE(p.premium_frequency, 'annual') = 'annual' AND p.renews_here`;
 const CLAIMS = sql`insurance_claims c
   JOIN investors i ON i.id = c.investor_id AND i.tenant_id = c.tenant_id AND i.deleted_at IS NULL AND i.date_of_demise IS NULL
   LEFT JOIN insurance_policies p ON p.id = c.policy_id AND p.tenant_id = c.tenant_id
