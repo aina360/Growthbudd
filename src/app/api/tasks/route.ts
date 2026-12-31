@@ -37,6 +37,8 @@ import { taskFlagConds } from "@/lib/tasks/flag-filter";
 import { taskTagConds } from "@/lib/tasks/tags-filter";
 import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { timeRangeCond } from "@/lib/filters/date-range";
+import { teamStripEnabled } from "@/lib/tasks/team-strip";
+import { teamCountChips } from "@/lib/mobile/team-counts";
 import { assertPerson } from "@/lib/company-master/link";
 
 export const dynamic = "force-dynamic";
@@ -197,6 +199,9 @@ export async function GET(req: NextRequest) {
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
     const page = Math.max(1, Number(g("page") || "1") || 1);
     const PAGE_SIZE = 50;
+    // ?team=1 — not the list but each person's count of it (the web's "Tasks by team member").
+    const wantTeam = g("team") === "1";
+    if (wantTeam && !(await teamStripEnabled(session))) return NextResponse.json({ team: [] });
 
     // The firm's "client's PAN on the Tasks board" switch, and the viewer's PAN licence (lib/tasks/client-pan.ts).
     const showPan = await taskClientPanShown(session);
@@ -233,7 +238,7 @@ export async function GET(req: NextRequest) {
         if (priorityFilter.length) conds.push(inArray(tasks.priority, priorityFilter as any));
         if (typeFilter.length) conds.push(inArray(tasks.type, typeFilter as any));
         if (deptFilter.length) conds.push(inArray(tasks.department, deptFilter as any));
-        if (assigneeFilter.length) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
+        if (assigneeFilter.length && !wantTeam) conds.push(inArray(tasks.assigneeId, assigneeFilter as any));
         if (assignedByFilter.length) conds.push(inArray(tasks.createdById, assignedByFilter));
         conds.push(...taskFlagConds(flagFilter, session.userId));
         conds.push(...taskTagConds(tagsFilter));
@@ -251,6 +256,11 @@ export async function GET(req: NextRequest) {
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
         const where = and(...conds);
+        if (wantTeam) {
+          const perPerson = await tx.select({ id: tasks.assigneeId, n: sql<number>`count(*)::int` }).from(tasks)
+            .leftJoin(users, eq(users.id, tasks.assigneeId)).where(where).groupBy(tasks.assigneeId);
+          return { team: await teamCountChips(tx, session.tenantId, perPerson), tasks: [], total: 0 };
+        }
 
         const orderByExpr =
           sortKey === "priority"
@@ -299,6 +309,7 @@ export async function GET(req: NextRequest) {
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
 
+    if (wantTeam) return NextResponse.json({ team: result.team ?? [] });
     return NextResponse.json({ tasks: result.tasks, total: result.total, page, limit: PAGE_SIZE });
   } catch (err: any) {
     return handleApiError(err);

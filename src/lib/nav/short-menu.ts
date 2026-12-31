@@ -56,6 +56,9 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
       { href: "/dashboard/service-requests", label: "Service Requests" },
       { href: "/dashboard/visitors", label: "Visitor Register" },
       { href: "/dashboard/couriers", label: "Couriers" },
+      { href: "/dashboard/whatsapp", label: "WhatsApp Chats" },
+      { href: "/dashboard/daily-activities", label: "Daily Activities" },
+      { href: "/dashboard/companies", label: "Company Master" },
     ],
   },
   {
@@ -192,7 +195,28 @@ export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
 export type FirmMenuSettings = {
   enabled: boolean;
   menus: Partial<Record<MenuRole, string[]>>;
+  /** Roles whose people get their list and nothing else: no "All modules", and
+   *  the other modules do not open by their address either. */
+  only?: MenuRole[] | null;
 };
+
+/** The insurance desk's items (lib/auth/insurance-desk.ts), in the order of the work. */
+export const INSURANCE_DESK_MENU = [
+  "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
+  "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
+  "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
+  "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
+];
+
+/** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins. */
+export function withInsuranceDesk(firm: FirmMenuSettings | null, desk: boolean): FirmMenuSettings | null {
+  if (!desk) return firm;
+  return {
+    enabled: firm?.enabled !== false,
+    menus: { insurance_team: INSURANCE_DESK_MENU, ...(firm?.menus ?? {}) },
+    only: firm?.only ?? ["insurance_team"],
+  };
+}
 
 /** `ops` is back_office's alias everywhere else in the CRM. */
 function menuRoleOf(role: string): MenuRole | null {
@@ -219,6 +243,18 @@ export function shortMenuFor(roles: string[], firm: FirmMenuSettings | null): Se
   const out = new Set<string>(ALWAYS_SHOWN);
   for (const k of keys) for (const h of roleMenu(k, firm)) out.add(h);
   return out;
+}
+
+/** True when every role this person holds is limited to its list (FirmMenuSettings.only). */
+export function onlyTheirModules(roles: string[], firm: FirmMenuSettings | null): boolean {
+  if (!firm?.only?.length || !shortMenuFor(roles, firm)) return false;
+  return roles.every((r) => { const k = menuRoleOf(r); return k !== null && firm.only!.includes(k); });
+}
+
+/** Keep only known roles, once each. */
+export function cleanRoles(roles: unknown): MenuRole[] {
+  if (!Array.isArray(roles)) return [];
+  return MENU_ROLES.map((r) => r.key).filter((k) => roles.includes(k));
 }
 
 /** Keep only known menu items, once each — what the settings API stores. */

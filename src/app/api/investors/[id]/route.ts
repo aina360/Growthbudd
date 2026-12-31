@@ -1,6 +1,6 @@
 import { clientCells } from "@/lib/sheet/cells";
 import { clashBody, findSheetClash, type SheetClash } from "@/lib/sheet/conflict-server";
-import { assertInvestorAccess, investorScopeCondition } from "@/lib/investors/access";
+import { assertInvestorAccess, investorScopeCondition, isInsuranceTeamClient, seesInsuranceClients } from "@/lib/investors/access";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
  * Single investor endpoints.
@@ -255,7 +255,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         if (inv.branchId !== session.branchId) {
           throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
         }
-      } else if (!seesAll && seesAssigned && inv.rmId !== session.userId) {
+      } else if (!seesAll && seesAssigned && inv.rmId !== session.userId && !seesInsuranceClients(session)) {
         throw Object.assign(new Error("forbidden: client not assigned to you"), { status: 403 });
       }
 
@@ -373,7 +373,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           if (before.branchId !== session.branchId) {
             throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
           }
-        } else if (before.rmId !== session.userId) {
+        } else if (before.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, before.rmId))) {
           throw Object.assign(new Error("forbidden: client is not assigned to you"), { status: 403 });
         }
       }

@@ -14,6 +14,7 @@ const ROLES = [
   { key: "marketing", label: "Marketing" },
   { key: "compliance", label: "Compliance / DDQ" },
   { key: "branch_head", label: "Branch Head" },
+  { key: "insurance_team", label: "Insurance Team" },
   { key: "team_member", label: "Limited Team Member" },
 ];
 

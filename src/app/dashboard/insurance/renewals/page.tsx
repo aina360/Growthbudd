@@ -6,7 +6,7 @@ import { CalendarClock, AlertTriangle, IndianRupee, ShieldAlert, Shield } from "
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, can } from "@/lib/auth/rbac";
-import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
+import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { formatDate, formatINR } from "@/lib/utils";
 import { StatusChips, type StatusChip } from "@/components/common/StatusChips";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
@@ -34,7 +34,7 @@ const BUCKET_LABEL: Record<Bucket, string> = { overdue: "Overdue (in grace)", th
 export default async function RenewalsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
   requireCap(session.roles, "insurance.view", session.permissions);
-  const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+  const seesAll = registerSeesAll(session);
   // Marking a policy renewed is a write — gate it honestly (was `… || true`,
   // which made everyone a "manager").
   const canManage = can(session.roles, "insurance.write", session.permissions);

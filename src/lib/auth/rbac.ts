@@ -78,6 +78,9 @@ export type Capability =
   // Investor data
   | "investor.view.all"
   | "investor.view.assigned"
+  /** On top of the assigned clients: every client with a policy, a claim or an
+   *  insurance opportunity, or looked after by the insurance team. */
+  | "investor.view.insurance"
   | "investor.edit.all"
   | "investor.edit.assigned"
   | "investor.bulk_export"
@@ -117,6 +120,8 @@ export type Capability =
   // Leads
   | "lead.view.all"
   | "lead.view.assigned"
+  /** On top of the assigned leads: every insurance lead. */
+  | "lead.view.insurance"
   | "lead.edit.all"
   | "lead.edit.assigned"
   // Transactions / SIPs / Mandates
@@ -199,6 +204,8 @@ export type Capability =
   | "reports.business"
   | "reports.team"
   | "reports.commission"
+  /** The insurance reports (Insurance → Reports), without the firm's other reports. */
+  | "reports.insurance"
   | "reports.manage"
   // Practice finances — the firm's OWN books (P&L, net profit, margin, the
   // expense ledger incl. team salaries). Owner-confidential; distinct from
@@ -239,6 +246,8 @@ const MATRIX: Record<Capability, Role[]> = {
   // Investor data — back_office sees all, RM sees assigned, marketing blocked.
   "investor.view.all": ["compliance", "back_office", "ops", "service_team"],
   "investor.view.assigned": ["rm", "branch_head", "insurance_team"],
+  // No role: an insurance desk's logins get it (lib/auth/insurance-desk.ts), or a tick.
+  "investor.view.insurance": [],
   "investor.edit.all": ["back_office", "ops"],
   "investor.edit.assigned": ["rm"],
   "investor.bulk_export": ["compliance"],
@@ -277,6 +286,7 @@ const MATRIX: Record<Capability, Role[]> = {
   // Leads — marketing + owner own pipeline; RM works assigned.
   "lead.view.all": ["marketing", "branch_head", "compliance", "back_office", "ops"],
   "lead.view.assigned": ["rm"],
+  "lead.view.insurance": [],
   "lead.edit.all": ["marketing", "branch_head", "back_office", "ops"],
   "lead.edit.assigned": ["rm"],
 
@@ -391,6 +401,7 @@ const MATRIX: Record<Capability, Role[]> = {
   // branch heads (team payout view) and compliance. Owner sees all via the
   // hard-case in can(). RMs are intentionally excluded (firm-level economics).
   "reports.commission": ["back_office", "ops", "branch_head", "compliance"],
+  "reports.insurance": ["branch_head", "compliance"],
   // Practice finances (firm P&L + salaries) — owner-grade. Back-office keeps
   // access as the bookkeeper who maintains the expense ledger; ops / branch_head
   // / compliance are deliberately excluded (the firm's profit + team salaries are
@@ -504,6 +515,9 @@ const VIEWER_DENY: Capability[] = [
   // handed out to an auditor or a partner must not pick it up by default.
   // Grant it deliberately via custom permissions if a particular viewer needs it.
   "finances.view",
+  // The insurance desk's own additions; a viewer already sees every client and lead.
+  "investor.view.insurance",
+  "lead.view.insurance",
 ];
 
 function isPureReadCapability(cap: string): boolean {
@@ -666,7 +680,7 @@ export function requirePlatform(userRoles: string[] | undefined, cap: PlatformCa
 export function primaryRoleLabel(roles: string[]): string {
   if (roles.includes("platform_admin")) return ROLE_LABELS.platform_admin;
   if (roles.includes("platform_support")) return ROLE_LABELS.platform_support;
-  for (const r of ["owner", "compliance", "marketing", "back_office", "ops", "rm", "branch_head", "team_member"]) {
+  for (const r of ["owner", "compliance", "marketing", "back_office", "ops", "rm", "branch_head", "insurance_team", "service_team", "team_member"]) {
     if (roles.includes(r)) return ROLE_LABELS[r] ?? r;
   }
   return roles[0] ?? "User";

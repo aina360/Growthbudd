@@ -4,6 +4,8 @@
  * directly). Same filters as the page's URL — q, stage, product, owner,
  * status (open · won · lost · all), fu (overdue · today · week · none), mine —
  * and the same access: every row follows its client (investorScopeSql).
+ * ?team=1 gives each person's count under those filters instead (the web's
+ * "Opportunities by team member").
  *
  *   200 { rows: BoardRow[], kpis: BoardKpis, canWork }
  */
@@ -14,7 +16,9 @@ import { requireSession } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/api/error-handler";
 import { requireInvestorView } from "@/lib/investors/access";
 import { canWorkOpportunities } from "@/lib/opportunities/access";
-import { loadBoardKpis, loadBoardRows, type BoardFilters } from "@/lib/opportunities/board";
+import { loadBoardKpis, loadBoardOwnerCounts, loadBoardRows, type BoardFilters } from "@/lib/opportunities/board";
+import { opportunityTeamStripEnabled } from "@/lib/opportunities/team-strip";
+import { teamCountChips } from "@/lib/mobile/team-counts";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +40,14 @@ export async function GET(req: NextRequest) {
       createdFrom: sp.get("created_from") ?? undefined,
       createdTo: sp.get("created_to") ?? undefined,
     };
+    if (sp.get("team") === "1") {
+      if (!(await opportunityTeamStripEnabled(session))) return NextResponse.json({ team: [] });
+      const team = await withTenant(session.tenantId, async (tx) => {
+        const counts = await loadBoardOwnerCounts(tx, session, filters);
+        return teamCountChips(tx, session.tenantId, [...counts].map(([id, n]) => ({ id, n })));
+      }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
+      return NextResponse.json({ team });
+    }
     const { rows, kpis } = await withTenant(session.tenantId, async (tx) => {
       const [rows, kpis] = await Promise.all([loadBoardRows(tx, session, filters), loadBoardKpis(tx, session)]);
       return { rows, kpis };

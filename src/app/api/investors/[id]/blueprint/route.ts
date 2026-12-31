@@ -1,4 +1,4 @@
-import { assertInvestorAccess } from "@/lib/investors/access";
+import { assertInvestorAccess, seesInsuranceClients } from "@/lib/investors/access";
 import { stageFlavour } from "@/lib/blueprints/lead_to_client";
 import { handleApiError } from "@/lib/api/error-handler";
 /**
@@ -131,7 +131,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const data = await withTenant(session.tenantId, async (tx) => {
       // Assigned-only roles may read just their own clients' journey. 404 (not
       // 403) so we don't leak which investor ids exist outside their book.
-      if (!viewAll) {
+      if (!viewAll && !seesInsuranceClients(session)) {
         const own = await tx.execute(
           sql`SELECT 1 FROM investors WHERE id = ${investorId}::uuid AND tenant_id = ${session.tenantId}::uuid AND rm_id = ${session.userId}::uuid LIMIT 1` as any
         );

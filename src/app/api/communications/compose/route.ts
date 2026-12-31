@@ -21,7 +21,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { investors, leads } from "@/db/schema";
 import { composeAndSendEmail, scheduleEmail } from "@/lib/comms/compose";
 import { AttachmentsInput, readAttachments } from "@/lib/comms/attachments";
-import { dataWallApplies, loadViewableInvestor } from "@/lib/investors/access";
+import { dataWallApplies, loadViewableInvestor, seesInsuranceClients } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
 
 export const dynamic = "force-dynamic";
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
           .where(and(eq(investors.id, b.investorId), eq(investors.tenantId, session.tenantId)))
           .limit(1);
         if (!inv) throw Object.assign(new Error("investor not found"), { status: 404 });
-        if (!seesAll && inv.rmId !== session.userId) {
+        if (!seesAll && inv.rmId !== session.userId && !(seesInsuranceClients(session) && (await loadViewableInvestor(tx, session, b.investorId)))) {
           throw Object.assign(new Error("not your client"), { status: 403 });
         }
         // Under the data wall, oversight viewers compose only within their
@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
           .where(and(eq(leads.id, b.leadId), eq(leads.tenantId, session.tenantId)))
           .limit(1);
         if (!ld) throw Object.assign(new Error("lead not found"), { status: 404 });
-        if (!seesAll && ld.ownerId !== session.userId) {
+        if (!seesAll && ld.ownerId !== session.userId && !(can(session.roles, "lead.view.insurance", session.permissions) && (await loadViewableLead(tx, session, b.leadId)))) {
           throw Object.assign(new Error("not your lead"), { status: 403 });
         }
         if (seesAll && (can(session.roles, "lead.view.all", session.permissions) || can(session.roles, "lead.view.assigned", session.permissions))

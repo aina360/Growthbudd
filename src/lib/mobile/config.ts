@@ -6,8 +6,13 @@
  *
  *   flags         every feature flag the firm has (package + its overrides)
  *   navBlocked    sidebar modules this person cannot open — the CRM layout's
- *                 three gates: platform Module Controls, the firm's nav grant,
- *                 the person's own module grant (an owner gets the firm's set)
+ *                 gates: platform Module Controls, the firm's nav grant, the
+ *                 person's own module grant (an owner gets the firm's set),
+ *                 the money and insurance permissions (lib/auth/money-access),
+ *                 and, for a role limited to its own menu, all the rest
+ *   hiddenSections the sections the firm took off its client and lead pages
+ *                 (Customize page → save for the firm); keys as on the web page
+ *   amounts       may this person see clients' investment amounts
  *   allowedFields the firm's field allow-list (null = every field)
  *   masters       the firm's own dropdown lists (Settings → Masters); a type
  *                 the firm has no active values for is left out, and the app
@@ -21,11 +26,15 @@
 import { createHash } from "crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { customFieldDefs, masterValues, users } from "@/db/schema";
+import { customFieldDefs, masterValues, tenantUiLayouts, users } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { insurancePageRefused, isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
 import { loadModuleControls } from "@/lib/platform/module-controls";
-import { ALL_NAV_ITEMS, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
+import { ALL_NAV_ITEMS, gatedNavKeyForPath, isGatableNav, tenantAccessibleNavKeys } from "@/config/nav-access";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
+import { loadFirmMenu } from "@/lib/nav/firm-menu";
+import { onlyTheirModules, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
 import {
   EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, requestTypesFor, type RequestType,
 } from "@/lib/tasks/request-types";
@@ -42,6 +51,8 @@ export type MobileConfig = {
   version: string;
   flags: Record<string, unknown>;
   navBlocked: string[];
+  hiddenSections: { client: string[]; lead: string[] };
+  amounts: boolean;
   allowedFields: string[] | null;
   masters: Record<string, Array<{ key: string; label: string }>>;
   customFields: Record<"investor" | "lead", Array<{
@@ -68,12 +79,29 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
   }));
   const isOwner = session.roles.includes("owner");
   const userModules = me?.enabledModules ?? null;
+  const amounts = seesAmounts(session);
+  // A role the firm limits to its own menu ("only these modules") opens nothing else.
+  const menu = withInsuranceDesk(isOwner ? null : await loadFirmMenu(tx, session.tenantId), flags[INSURANCE_DESK_FLAG] === true);
+  const menuHrefs = onlyTheirModules(session.roles, menu) ? shortMenuFor(session.roles, menu) : null;
+  const onlyKeys = menuHrefs && new Set([...menuHrefs].flatMap((h) => [h, gatedNavKeyForPath(h) ?? h]));
   const navBlocked = ALL_NAV_ITEMS.map((i) => i.key).filter((key) => {
     if (controls[key] === "disabled") return true;
+    // The middleware refuses these pages and their routes; the app must not offer them.
+    if ((!amounts && isMoneyPath(key)) || insurancePageRefused(key, session)) return true;
     if (!isGatableNav(key)) return false;
-    if (!firmSet.has(key)) return true;
+    if (!firmSet.has(key) || (onlyKeys && !onlyKeys.has(key))) return true;
     return !isOwner && userModules !== null && !userModules.includes(key);
   });
+
+  const layoutRows = await tx
+    .select({ moduleKey: tenantUiLayouts.moduleKey, data: tenantUiLayouts.data })
+    .from(tenantUiLayouts)
+    .where(and(eq(tenantUiLayouts.tenantId, session.tenantId), eq(tenantUiLayouts.kind, "related_lists")));
+  const hiddenOf = (moduleKey: string): string[] => {
+    const hidden = (layoutRows.find((r) => r.moduleKey === moduleKey)?.data as { hidden?: unknown } | null | undefined)?.hidden;
+    return Array.isArray(hidden) ? hidden.filter((k): k is string => typeof k === "string") : [];
+  };
+  const hiddenSections = { client: hiddenOf("investors-detail"), lead: hiddenOf("leads-detail") };
 
   const masterRows = await tx
     .select({ type: masterValues.masterType, key: masterValues.key, label: masterValues.label })
@@ -115,7 +143,7 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
     insurance: requestTypesFor("insurance", more, own),
   };
 
-  const body = { flags, navBlocked, allowedFields: license.allowedFields ?? null, masters, customFields, requestTypes };
+  const body = { flags, navBlocked, hiddenSections, amounts, allowedFields: license.allowedFields ?? null, masters, customFields, requestTypes };
   const version = createHash("sha1").update(JSON.stringify(body)).digest("hex").slice(0, 16);
   return { version, ...body };
 }

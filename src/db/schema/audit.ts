@@ -37,6 +37,8 @@ export const auditLog = pgTable(
     entityIdx: index("audit_entity_idx").on(t.tenantId, t.entityType, t.entityId, t.at),
     actorIdx: index("audit_actor_idx").on(t.tenantId, t.actorUserId, t.at),
     actionIdx: index("audit_action_idx").on(t.tenantId, t.action, t.at),
+    /** The app's live sync: what changed in this firm just now (migration 0437). */
+    syncIdx: index("audit_sync_idx").on(t.tenantId, t.at, t.entityType),
   })
 );
 
