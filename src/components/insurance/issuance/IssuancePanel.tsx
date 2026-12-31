@@ -15,7 +15,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { notify } from "@/components/ui/Toast";
 import { formatDate, formatMoneyFull } from "@/lib/format";
-import { isPaid, PARTY, PAY_MODES, proposalSettled, type Facts } from "@/lib/insurance/issuance/core";
+import { cameBack, isPaid, PARTY, PAY_MODES, proposalSettled, type Facts } from "@/lib/insurance/issuance/core";
 import type { IssuanceView } from "@/lib/insurance/issuance/service";
 import { cn } from "@/lib/utils";
 import { ClientFormPart } from "./ClientFormPart";
@@ -40,7 +40,7 @@ export function todosOf(view: IssuanceView): Todo[] {
     if (view.others.length) out.push({ label: "Pick another insurer", kind: "another_insurer" });
     return [...out, ...refunds, { label: "Declined by mistake", body: { do: "undo_decline" }, ask: `Is it still with ${p.insurer}?` }];
   }
-  if (p.uw.status === "postponed") return [{ label: "Submitted again", body: { do: "resubmit" } }, { label: "Insurer's answer", kind: "underwriting" }, ...refunds];
+  if (p.uw.status === "postponed") return [{ label: "Submitted again", body: { do: "resubmit" }, ...(cameBack(p) ? { ask: "The premium came back, so the client pays it again. Submitted again?" } : {}) }, { label: "Insurer's answer", kind: "underwriting" }, ...refunds];
   if (!settled) {
     const checking = p.check && !p.check.answeredAt && p.check.v === p.proposals.at(-1)?.v, asked = n.on === "insurer";
     if (n.step === "request") out.push({ label: "Send the request", kind: "requested" });
@@ -63,7 +63,7 @@ export function todosOf(view: IssuanceView): Todo[] {
   const policy: Todo = { label: "Policy received", kind: "policy" }, answer: Todo = { label: "Insurer's answer", kind: "underwriting" }, medical: Todo = { label: p.medical.need ? "Medical check" : "Medical needed", kind: "medical" };
   if (p.uw.status === "query") out.push({ label: "Query answered", kind: "answered" });
   else if (p.uw.status === "conditions" && !p.uw.agreedAt) out.push({ label: "Client accepted", body: { do: "agreed" }, ask: "Has the client accepted the insurer's terms?" });
-  else if (p.uw.status === "conditions" && p.uw.extra && !p.uw.extraPaid) out.push({ label: "Extra premium paid", kind: "extra_paid" });
+  else if (p.uw.status === "conditions" && p.uw.extra && !p.uw.extraPaid) out.push(...(p.uw.extraLink ? [{ label: "Extra premium paid", kind: "extra_paid" as const }, { label: "Change the extra premium link", kind: "extra_link" as const }] : [{ label: "Extra premium link", kind: "extra_link" as const }, { label: "Extra premium paid", kind: "extra_paid" as const }]));
   else if (n.step === "medical") out.push(medical);
   else if (n.step === "underwriting") out.push(answer);
   for (const t of [policy, answer, medical]) if (!out.some((x) => x.kind === t.kind)) out.push(t);
@@ -219,6 +219,7 @@ function OnRecord({ view }: { view: IssuanceView }) {
   if (p.paid) rows.push(["Paid", [formatMoneyFull(p.paid.amount), formatDate(p.paid.on), PAY_MODES.find(([k]) => k === p.paid!.mode)?.[1], p.paid.ref].filter(Boolean).join(", ")]);
   if (p.uw.note && ["query", "conditions", "rejected", "postponed"].includes(p.uw.status)) rows.push([p.uw.status === "rejected" ? `${p.insurer} declined` : p.uw.status === "query" ? "Insurer asked" : p.uw.status === "conditions" ? "Insurer's terms" : "Postponed", p.uw.note]);
   if (p.uw.extra) rows.push(["Extra premium", `${formatMoneyFull(p.uw.extra)}${p.uw.extraPaid ? `, paid ${formatDate(p.uw.extraPaid.on)}` : ""}`]);
+  if (p.uw.extraLink?.url && !p.uw.extraPaid) rows.push(["Extra premium link", <button key="x" type="button" className="inline-flex items-center gap-1.5 text-primary hover:underline" onClick={() => void copyLink(p.uw.extraLink!.url, "Extra premium link")}><Copy className="size-3.5" aria-hidden /> Copy</button>]);
   for (const r of p.rejections.filter((x) => x.insurer !== p.insurer)) rows.push([`${r.insurer} declined`, r.reason]);
   for (const r of p.refunds) rows.push([`Refund from ${r.insurer}`, r.on ? `${formatMoneyFull(r.amount)}, received ${formatDate(r.on)}` : `${formatMoneyFull(r.amount)} due`]);
   if (view.trip && !p.policy) rows.push(["Travel", [view.trip.where, view.trip.from && formatDate(view.trip.from), view.trip.to && `to ${formatDate(view.trip.to)}`].filter(Boolean).join(", ")]);

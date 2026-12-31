@@ -32,6 +32,7 @@ import { policyFacts } from "./policy-facts";
 import { received, type RfqView, startingType } from "../rfq/core";
 import { emailFor, insurerEmails, loadRfq } from "../rfq/service";
 import {
+  cameBack,
   type Action, applyAction, currentVersion, declinedBefore, type Facts, type FileRef, filesOf, fresh, ISSUANCE_FLAG, IssuanceError, isPaid, type MedicalStatus, type Next, nextOf, type PayMode,
   type Process, readProcess, type StepView, stepsOf, type Trip, tripOf, type UwStatus, VALID_DAYS, type VersionRow, withLog,
 } from "./core";
@@ -305,7 +306,7 @@ export type ActInput =
   | { do: "changes"; note: string; to?: string | null }
   | { do: "check"; mail: boolean }
   | { do: "check_answer"; ok: boolean; note?: string | null }
-  | { do: "link"; url?: string | null; dueOn?: string | null; mail: boolean }
+  | { do: "link"; url?: string | null; dueOn?: string | null; mail: boolean; extra?: boolean }
   | { do: "paid"; on: string; amount: number; mode: PayMode; ref?: string | null; extra?: boolean; to?: string | null; mail: boolean }
   | { do: "medical"; need: boolean; status: MedicalStatus; on?: string | null; note?: string | null; mail: boolean }
   | { do: "underwriting"; status: UwStatus; note?: string | null; extra?: number | null; again?: string | null; refund?: number | null; mail: boolean }
@@ -325,7 +326,7 @@ function toAction(a: ActInput, files: FileRef[], who: People, policyId = ""): Ac
     case "changes": return { do: "changes", note: a.note, mailed: !!a.to };
     case "check": return { do: "check_sent", to: a.mail ? who.email ?? "" : "" };
     case "check_answer": return { do: "check_answer", ok: a.ok, note: a.note, by: `${who.client} (told to ${who.sender || "us"})` };
-    case "link": return { do: "link", url: a.url, dueOn: a.dueOn, to: a.mail ? who.email ?? "" : "" };
+    case "link": return { do: "link", url: a.url, dueOn: a.dueOn, extra: a.extra, to: a.mail ? who.email ?? "" : "" };
     case "paid": return { do: "paid", on: a.on, amount: a.amount, mode: a.mode, ref: a.ref, extra: a.extra, files };
     case "medical": return { do: "medical", need: a.need, status: a.status, on: a.on, note: a.note, files };
     case "policy": return { do: "policy", id: policyId, no: a.no.trim(), file: files[0] };
@@ -343,6 +344,8 @@ export async function perform(tx: Tx, who: Actor, o: Open, action: Action, extra
   const before = o.process, r = applyAction(before, action, ctxOf(o));
   const p = withLog(r.process, { at: new Date().toISOString(), by: who.name, text: r.log });
   if (action.do === "another_insurer") await chooseAgain(tx, who, o, action.insurer);
+  // The premium came back and is paid again: the journey returns to that step.
+  if (action.do === "resubmit" && cameBack(before)) await backTo(tx, who, o, o.journey === "ins_life" ? KEY.ins_life.proposal : KEY.ins_general.paid);
   await followJourney(tx, who, o, before, p);
   o.process = p;
   await writeProcess(tx, o, p, extra);
@@ -459,7 +462,7 @@ export async function act(s: SessionUser, id: string, a: ActInput, uploads: Uplo
       await mailClient(s, o.opp.investorId, who, mails.checkMail(f, { url, till: istDay(till), version: o.process.proposals.at(-1)!.v }), await attach(plan.docs));
     }
   } else if (a.do === "link" && a.mail) {
-    await mailClient(s, o.opp.investorId, who, mails.linkMail(f, { url: a.url?.trim() ?? "", dueOn: a.dueOn ?? "" }));
+    await mailClient(s, o.opp.investorId, who, mails.linkMail(f, { url: a.url?.trim() ?? "", dueOn: a.dueOn ?? "", extra: a.extra ? o.process.uw.extra : null }));
   } else if (a.do === "policy_sent" && a.mail) {
     await mailClient(s, o.opp.investorId, who, mails.policyMail({ ...f, premium: num(plan.policy?.premium) ?? f.premium, sumInsured: num(plan.policy?.sum) ?? f.sumInsured }, { no: o.process.policy!.no, from: plan.policy?.from ?? "", to: plan.policy?.to ?? "" }), await attach(plan.docs));
   }

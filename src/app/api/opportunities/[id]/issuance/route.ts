@@ -31,7 +31,7 @@ const Step = z.discriminatedUnion("do", [
   z.object({ do: z.literal("changes"), note: note.min(1), to: to.nullish() }),
   z.object({ do: z.literal("check"), mail }),
   z.object({ do: z.literal("check_answer"), ok: z.boolean(), note: note.nullish() }),
-  z.object({ do: z.literal("link"), url: z.string().trim().max(2000).nullish(), dueOn: day.nullish(), mail }),
+  z.object({ do: z.literal("link"), url: z.string().trim().max(2000).nullish(), dueOn: day.nullish(), mail, extra: z.boolean().optional() }),
   z.object({ do: z.literal("paid"), on: day, amount: money, mode: keys(PAY_MODES), ref: z.string().trim().max(100).nullish(), extra: z.boolean().optional(), to: to.nullish(), mail }),
   z.object({ do: z.literal("medical"), need: z.boolean(), status: keys(MEDICAL_STATUS), on: day.nullish(), note: note.nullish(), mail }),
   z.object({ do: z.literal("underwriting"), status: keys(UW_STATUS), note: note.nullish(), extra: money.nullish(), again: day.nullish(), refund: money.nullish(), mail }),
