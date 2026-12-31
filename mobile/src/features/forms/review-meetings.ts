@@ -1,19 +1,13 @@
 /**
  * Review-meeting create form — field-for-field parity with the web
- * ScheduleMeetingForm (/dashboard/review-meetings/new). Same Client|Lead|Family
+ * ScheduleMeetingForm (/dashboard/review-meetings/new). Same Client|Lead
  * subject toggle, same meeting-type / mode / duration / status / RM fields, same
  * date+time → ISO meetingDate combine, same POST body to /api/review-meetings.
+ * (The web also offers Other; this form does not.)
  *
  * Web nuance preserved:
  *  - The subject picker swaps by `subjectKind`. Exactly one of investorId /
- *    leadId is sent (the API enforces the XOR). A FAMILY meeting attaches to the
- *    family's PRIMARY investor + the familyId and is forced to category "review"
- *    — the web resolves the primary investor from its in-memory family list, so
- *    the family search here encodes "<familyId>:<primaryInvestorId>" as its value
- *    and buildBody splits it back apart. GET /api/families returns raw rows
- *    (snake_case: family_name, head_name, primary_investor_id) 50 at a time, so
- *    it is searched, not listed — the camelCase lookup it replaced labelled every
- *    family "Family" and sent no investorId, so the POST failed its XOR check.
+ *    leadId is sent (the API enforces the XOR).
  *  - meetingType is derived from category via TYPE_FOR_CATEGORY.
  *  - The web pushes to the review-meetings LIST after create → no detail redirect.
  */
@@ -71,7 +65,6 @@ export const reviewMeetingForm: FormSpec = {
       // Opened from the client's / lead's page: show the name, not "Selected".
       _investorName: presetName(params, "investorId"),
       _leadName: presetName(params, "leadId"),
-      familyId: "", // encodes "<familyId>:<primaryInvestorId>"
       subject: "",
       category: ["new", "review", "follow_up"].includes(params.category ?? "") ? params.category! : "review",
       meetingDay: def.day,
@@ -88,13 +81,12 @@ export const reviewMeetingForm: FormSpec = {
     };
   },
 
-  // Only the chosen subject's picker shows (web: Client / Lead / Family tabs);
-  // a family meeting is always a review. "Generate video link" puts a Jitsi
+  // Only the chosen subject's picker shows (web: the Client / Lead tabs).
+  // "Generate video link" puts a Jitsi
   // room in Location / link and sets the mode to Online; switched off, the
   // generated link goes again (a link typed over it stays).
   derive: (v) => {
     const out: Record<string, any> = {};
-    if (v.subjectKind === "family" && v.category !== "review") out.category = "review";
     if (v._videoLink && !v._videoLinkUrl) {
       const link = jitsiLink();
       Object.assign(out, { _videoLinkUrl: link, locationOrLink: link, meetingMode: "online" });
@@ -111,8 +103,6 @@ export const reviewMeetingForm: FormSpec = {
     if (!v.meetingTime) e.meetingTime = "Time is required";
     if (v.subjectKind === "client" && !v.investorId) e.investorId = "Pick a client";
     else if (v.subjectKind === "lead" && !v.leadId) e.leadId = "Pick a lead";
-    else if (v.subjectKind === "family" && !v.familyId) e.familyId = "Pick a family";
-    else if (v.subjectKind === "family" && !String(v.familyId).split(":")[1]) e.familyId = "This family has no head client yet — set one in Families first.";
     return Object.keys(e).length ? e : null;
   },
 
@@ -128,7 +118,6 @@ export const reviewMeetingForm: FormSpec = {
           options: [
             { value: "client", label: "Client" },
             { value: "lead", label: "Lead" },
-            { value: "family", label: "Family" },
           ],
         },
         {
@@ -158,29 +147,9 @@ export const reviewMeetingForm: FormSpec = {
           visibleIf: (v) => v.subjectKind === "lead",
         },
         {
-          key: "familyId",
-          label: "Family",
-          type: "typeahead",
-          searchEndpoint: "/api/families",
-          searchEnvelope: "families",
-          searchParam: "q",
-          searchExtraParams: { limit: "20" },
-          searchValue: (f) => `${f.id}:${f.primary_investor_id ?? f.primaryInvestorId ?? ""}`,
-          searchLabel: (f) => f.family_name ?? f.familyName ?? f.head_name ?? f.headName ?? "Family",
-          searchSublabel: (f) => [
-            f.head_name ?? f.headName ? `Head: ${f.head_name ?? f.headName}` : null,
-            f.member_count != null ? `${f.member_count} member${Number(f.member_count) === 1 ? "" : "s"}` : null,
-            (f.primary_investor_id ?? f.primaryInvestorId) ? null : "no head client",
-          ].filter(Boolean).join(" · "),
-          placeholder: "Search a family group…",
-          visibleIf: (v) => v.subjectKind === "family",
-        },
-        {
           key: "category",
           label: "Meeting type",
           type: "select",
-          // A family meeting is a review (web ScheduleMeetingForm).
-          visibleIf: (v) => v.subjectKind !== "family",
           options: [
             { value: "new", label: "New Meeting" },
             { value: "review", label: "Review Meeting" },
@@ -255,15 +224,8 @@ export const reviewMeetingForm: FormSpec = {
       coAttendeeIds: Array.isArray(form.coAttendeeIds) && form.coAttendeeIds.length ? form.coAttendeeIds.slice(0, 10) : undefined,
       status: form.status,
     };
-    if (form.subjectKind === "client") body.investorId = form.investorId;
-    else if (form.subjectKind === "lead") body.leadId = form.leadId;
-    else {
-      // Family → attach to the primary investor + the familyId, force review.
-      const [familyId, primaryInvestorId] = String(form.familyId).split(":");
-      body.investorId = primaryInvestorId || undefined;
-      body.familyId = familyId || undefined;
-      body.category = "review";
-    }
+    if (form.subjectKind === "lead") body.leadId = form.leadId;
+    else body.investorId = form.investorId;
     return body;
   },
 
