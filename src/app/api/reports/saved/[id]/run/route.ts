@@ -19,13 +19,12 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { savedReports } from "@/db/schema";
-import { FilterASTSchema, and as astAnd, type FilterAST } from "@/lib/filter/ast";
-import { branchField, clientPickFields, deskField } from "@/lib/filter/catalog";
+import { FilterASTSchema, type FilterAST } from "@/lib/filter/ast";
 import { runDetailed, runMatrix, runSummary, type DrillValue } from "@/lib/reports/run";
 import { reportSubjectScope } from "@/lib/reports/scope";
 import { canSeeSavedReport } from "@/lib/reports/visibility";
 import type { CategoryColumn } from "@/lib/reports/categories";
-import { withDateRange } from "@/lib/reports/range";
+import { barPick, viewNarrowing, type BarPick } from "@/lib/reports/view";
 
 export const dynamic = "force-dynamic";
 
@@ -37,25 +36,9 @@ const ViewBody = z.object({
   offset: z.number().int().min(0).optional(),
 });
 type View = z.infer<typeof ViewBody>;
-/** The URL-only part of a view: the date-range bar and Show details. */
-type UrlView = { dateField: string | null; from: string | null; to: string | null; details: string | null; branch: string | null; client: string | null };
-const urlView = (url: URL): UrlView => ({
-  dateField: url.searchParams.get("dateField"),
-  from: url.searchParams.get("from"),
-  to: url.searchParams.get("to"),
-  details: url.searchParams.get("details"),
-  branch: url.searchParams.get("branch")?.trim().slice(0, 120) || null,
-  client: url.searchParams.get("client"),
-});
-
-/** The bar's "Clients" picker: family heads / members / individuals, or clients with no A/B/C/D category. */
-function clientPickAst(subject: string, pick: string | null): FilterAST | null {
-  if (!pick) return null;
-  const { family, category } = clientPickFields(subject);
-  if (pick === "nocat") return category ? ({ type: "predicate", field: { kind: "attr", path: category.key }, op: "is_null", value: null } as FilterAST) : null;
-  if (family && ["head", "member", "individual"].includes(pick)) return { type: "predicate", field: { kind: "attr", path: family.key }, op: "eq", value: pick } as FilterAST;
-  return null;
-}
+/** The URL-only part of a view: the "Filter by" bar and Show details. */
+type UrlView = BarPick & { details: string | null };
+const urlView = (url: URL): UrlView => ({ ...barPick(url.searchParams), details: url.searchParams.get("details") });
 
 async function run(id: string, view: View, uv: UrlView) {
   const session = await requireSession();
@@ -75,17 +58,7 @@ async function run(id: string, view: View, uv: UrlView) {
       await tx.update(savedReports).set({ viewedBy: seen }).where(and(eq(savedReports.id, r.id), eq(savedReports.tenantId, session.tenantId)));
     }
     const scope = await reportSubjectScope(tx, session, r.subject);
-    // The quick filter AND the date-range bar — both narrow this run only.
-    const dated = withDateRange(r.subject, (view.filter ?? null) as FilterAST | null, { field: uv.dateField, from: uv.from, to: uv.to });
-    // The Branch picker narrows this run to one branch — or, for "desk:<name>", one
-    // desk inside a branch (Anand 1 …) — through the subject's branch / desk field.
-    const isDesk = !!uv.branch?.startsWith("desk:");
-    const bf = uv.branch ? (isDesk ? deskField(r.subject) : branchField(r.subject)) : null;
-    const pick = isDesk ? uv.branch!.slice(5) : uv.branch;
-    const branchAst = bf && pick ? ({ type: "predicate", field: { kind: "attr", path: bf.key }, op: "eq", value: pick } as FilterAST) : null;
-    const clientAst = clientPickAst(r.subject, uv.client);
-    const parts = [dated, branchAst, clientAst].filter((x): x is FilterAST => !!x);
-    const extraAst = parts.length > 1 ? astAnd(...parts) : (parts[0] ?? null);
+    const extraAst = viewNarrowing(r.subject, (view.filter ?? null) as FilterAST | null, uv);
     const base = {
       subject: r.subject,
       ast: r.ast as FilterAST | null,
