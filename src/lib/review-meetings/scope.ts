@@ -66,7 +66,7 @@ export async function canSeeMeeting(tx: any, session: SessionUser, id: string): 
 }
 
 /**
- * The Schedule-Meeting form's subject pickers: clients, leads and families the
+ * The Schedule-Meeting form's subject pickers: the clients and leads the
  * viewer may see — never the firm's whole book. `only` fetches one preselected
  * client or lead (still through the same scope).
  */
@@ -77,7 +77,7 @@ export async function loadMeetingSubjects(
     familyId?: string | null;
     only?: { investorId?: string; leadId?: string };
     /** The picker's typed search: one kind, matched on the whole book the viewer may see. */
-    search?: { kind: "client" | "lead" | "family"; q: string };
+    search?: { kind: "client" | "lead"; q: string };
   } = {},
 ) {
   const cap = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
@@ -89,18 +89,18 @@ export async function loadMeetingSubjects(
 
   if (opts.only?.leadId) {
     const r = await tx.execute(sql`SELECT id, name, phone, stage FROM leads WHERE id = ${opts.only.leadId}::uuid AND tenant_id = ${session.tenantId}::uuid AND ${leadScope} LIMIT 1`);
-    return { investors: [] as any[], leads: r.rows as any[], families: [] as any[] };
+    return { investors: [] as any[], leads: r.rows as any[] };
   }
   if (opts.only?.investorId) {
     const r = await tx.execute(sql`SELECT id, name, pan, segment_tag, last_review_at, next_review_at FROM investors WHERE id = ${opts.only.investorId}::uuid AND tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND ${invScope} LIMIT 1`);
-    return { investors: r.rows as any[], leads: [] as any[], families: [] as any[] };
+    return { investors: r.rows as any[], leads: [] as any[] };
   }
 
   if (opts.search) {
     const q = opts.search.q.trim();
     const like = `%${q}%`;
     const prefix = `${q}%`;
-    const none = { investors: [] as Row[], leads: [] as Row[], families: [] as Row[] };
+    const none = { investors: [] as Row[], leads: [] as Row[] };
     if (!q) return none;
     if (opts.search.kind === "client") {
       const r = await tx.execute(sql`
@@ -113,32 +113,19 @@ export async function loadMeetingSubjects(
       `);
       return { ...none, investors: maskPans(r.rows as Row[]) };
     }
-    if (opts.search.kind === "lead") {
-      const r = await tx.execute(sql`
-        SELECT id, name, phone, stage
-          FROM leads
-         WHERE tenant_id = ${session.tenantId}::uuid AND converted_investor_id IS NULL
-           AND lost_reason IS DISTINCT FROM '__deleted__' AND ${leadScope}
-           AND (name ILIKE ${like} OR phone ILIKE ${like} OR email ILIKE ${like})
-         ORDER BY (name ILIKE ${prefix}) DESC, name
-         LIMIT ${SEARCH_LIMIT}
-      `);
-      return { ...none, leads: r.rows as Row[] };
-    }
     const r = await tx.execute(sql`
-      SELECT f.id, COALESCE(f.family_name, f.head_name) AS family_name, f.primary_investor_id, i.name AS primary_name
-        FROM families f
-        JOIN investors i ON i.id = f.primary_investor_id
-       WHERE f.tenant_id = ${session.tenantId}::uuid AND f.primary_investor_id IS NOT NULL AND ${famScope}
-         AND (f.family_name ILIKE ${like} OR f.head_name ILIKE ${like} OR f.family_code ILIKE ${like} OR i.name ILIKE ${like})
-       ORDER BY (COALESCE(f.family_name, f.head_name) ILIKE ${prefix}) DESC, f.family_name
+      SELECT id, name, phone, stage
+        FROM leads
+       WHERE tenant_id = ${session.tenantId}::uuid AND converted_investor_id IS NULL
+         AND lost_reason IS DISTINCT FROM '__deleted__' AND ${leadScope}
+         AND (name ILIKE ${like} OR phone ILIKE ${like} OR email ILIKE ${like})
+       ORDER BY (name ILIKE ${prefix}) DESC, name
        LIMIT ${SEARCH_LIMIT}
     `);
-    return { ...none, families: r.rows as Row[] };
+    return { ...none, leads: r.rows as Row[] };
   }
 
-  const familyId = opts.familyId ?? null;
-  const [invRes, leadRes, famRes] = await Promise.all([
+  const [invRes, leadRes] = await Promise.all([
     tx.execute(sql`
       SELECT id, name, pan, segment_tag, status, last_review_at, next_review_at
       FROM investors
@@ -154,18 +141,24 @@ export async function loadMeetingSubjects(
       ORDER BY updated_at DESC
       LIMIT 300
     `),
-    // Families that have a primary investor — a family meeting attaches to the
-    // primary investor + the familyId (family_review path).
-    tx.execute(sql`
-      SELECT f.id, COALESCE(f.family_name, f.head_name) AS family_name, f.primary_investor_id, i.name AS primary_name
+  ]);
+  let investors = invRes.rows as Row[];
+  const leads = leadRes.rows as any[];
+  if (!opts.familyId) return { investors: maskPans(investors) as any[], leads };
+
+  // "Schedule family review": the family's head, when the viewer may see them,
+  // is listed even if the opening list did not reach them.
+  const head = (
+    await tx.execute(sql`
+      SELECT i.id, i.name, i.pan, i.segment_tag, i.status
       FROM families f
       JOIN investors i ON i.id = f.primary_investor_id
-      WHERE f.tenant_id = ${session.tenantId}::uuid AND f.primary_investor_id IS NOT NULL AND ${famScope}
-      ORDER BY (f.id = ${familyId}::uuid) DESC NULLS LAST, f.family_name
-      LIMIT 300
-    `),
-  ]);
-  return { investors: maskPans(invRes.rows as Row[]), leads: leadRes.rows as any[], families: famRes.rows as any[] };
+      WHERE f.id = ${opts.familyId}::uuid AND f.tenant_id = ${session.tenantId}::uuid AND ${famScope}
+      LIMIT 1
+    `)
+  ).rows[0] as Row | undefined;
+  if (head && !investors.some((i) => i.id === head.id)) investors = [head, ...investors];
+  return { investors: maskPans(investors) as any[], leads, family: head ? { id: opts.familyId, headId: String(head.id) } : undefined };
 }
 
 /** The most a picker's typed search returns. The list that opens first is only a starting point. */

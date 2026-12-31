@@ -7,3 +7,12 @@
 
 export const TASK_TIMES_FLAG = "taskTimesFromNow";
 export const DUE_AFTER_MINUTES = 15;
+
+/**
+ * The due value after the person changes Entry: a new Entry TIME leaves Due as it is; a new Entry
+ * DATE takes Due to that date, keeping its time. Both are `yyyy-mm-ddTHH:mm` picker values.
+ */
+export function dueAfterEntryPick(entry: string, previousEntry: string, due: string): string {
+  const day = entry.slice(0, 10);
+  return day && day !== previousEntry.slice(0, 10) && due ? `${day}${due.slice(10)}` : due;
+}

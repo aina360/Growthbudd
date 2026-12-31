@@ -4,7 +4,7 @@ import { FEATURE_FLAG_KEYS } from "@/config/feature-flags";
 import { addMinutesInput, istMinuteInput } from "@/lib/dates/ist-input";
 import { parseTypedTime } from "@/lib/dates/typed-date";
 import { meetingTypeChoices, NO_FOLLOW_UP_MEETING_FLAG, startMeetingType } from "@/lib/review-meetings/type-choices";
-import { DUE_AFTER_MINUTES, TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { DUE_AFTER_MINUTES, dueAfterEntryPick, TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 
 describe("meeting types", () => {
   const keys = (off: boolean) => meetingTypeChoices(off).map(([k]) => k);
@@ -30,6 +30,15 @@ describe("new task times", () => {
     expect(addMinutesInput(now, DUE_AFTER_MINUTES)).toBe("2026-12-31T11:22");
     expect(addMinutesInput("2026-12-31T23:50", DUE_AFTER_MINUTES)).toBe("2027-01-01T00:05");
     expect(addMinutesInput("", 15)).toBe("");
+  });
+
+  it("keeps the due time when the person changes the entry time", () => {
+    const [entry, due] = ["2026-12-31T14:18", "2026-12-31T14:33"];
+    expect(dueAfterEntryPick("2026-12-31T16:00", entry, due)).toBe(due);
+    expect(dueAfterEntryPick("2026-12-31T09:00", entry, due)).toBe(due);
+    // A new entry date takes Due to that date, at the same time.
+    expect(dueAfterEntryPick("2026-12-29T14:18", entry, due)).toBe("2026-12-29T14:33");
+    expect(dueAfterEntryPick("", entry, due)).toBe(due);
   });
 
   it("reads a typed time", () => {

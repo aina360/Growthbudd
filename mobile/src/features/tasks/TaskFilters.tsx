@@ -10,6 +10,7 @@ import { Feather } from "@expo/vector-icons";
 import { BottomSheet } from "../../components/ui/BottomSheet";
 import { Text } from "../../components/ui/Text";
 import { Button } from "../../components/ui/Button";
+import { firmFlag } from "../investors/firm-flags";
 import { Chip } from "../../components/ui/Chip";
 import { DateField } from "../../components/form/DateField";
 import { titleCase } from "../../lib/format";
@@ -74,7 +75,7 @@ export function TaskFilters({
         <ChipGroup title="Status" opts={TASK_STATUSES.map((s) => ({ v: s.key, l: s.label }))} selected={draft.status} onToggle={(v) => toggle("status", v)} />
         <ChipGroup title="Priority" opts={TASK_PRIORITIES.map((p) => ({ v: p.key, l: p.label }))} selected={draft.priority} onToggle={(v) => toggle("priority", v)} />
         <ChipGroup title="Department" opts={TASK_DEPARTMENTS.map((d) => ({ v: d, l: titleCase(d) }))} selected={draft.department} onToggle={(v) => toggle("department", v)} />
-        {rmOptions.length > 0 && <ChipGroup title="Assignee" opts={rmOptions.map((r) => ({ v: r.id, l: r.name ?? "—" }))} selected={draft.assignee} onToggle={(v) => toggle("assignee", v)} />}
+        {rmOptions.length > 0 && <ChipGroup title={firmFlag("taskAssignToLayout") ? "Assign To" : "Assignee"} opts={rmOptions.map((r) => ({ v: r.id, l: r.name ?? "—" }))} selected={draft.assignee} onToggle={(v) => toggle("assignee", v)} />}
         <Group title="Created (date range)">
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             <View style={{ flex: 1 }}><DateField label="From" value={draft.created_from} onChange={(v) => setDraft((d) => ({ ...d, created_from: v }))} /></View>
