@@ -332,6 +332,7 @@ export async function mergeInvestors(tx: Tx, input: MergeInput): Promise<MergeRe
   // Special columns the generic pass misses.
   await tx.execute(sql`UPDATE leads SET referred_by_investor_id = ${survivorId}::uuid WHERE referred_by_investor_id = ${loserId}::uuid${tf("leads")}`);
   await tx.execute(sql`UPDATE leads SET converted_investor_id = ${survivorId}::uuid WHERE converted_investor_id = ${loserId}::uuid${tf("leads")}`);
+  await tx.execute(sql`UPDATE leads SET client_investor_id = ${survivorId}::uuid WHERE client_investor_id = ${loserId}::uuid${tf("leads")}`);
   for (const col of ["sender_investor_id", "recipient_investor_id"]) {
     await tx.execute(sql`UPDATE courier_entries SET ${sql.raw(col)} = ${survivorId}::uuid WHERE ${sql.raw(col)} = ${loserId}::uuid${tf("courier_entries")}`);
   }

@@ -42,7 +42,7 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
   afterAll(async () => {
     if (!withSystem) return;
     for (const t of [on, off]) {
-      for (const table of ["notifications", "events_outbox", "activities", "tasks", "lead_stage_history", "lead_blueprint_instances", "leads", "investors", "users", "subscriptions"]) {
+      for (const table of ["notifications", "events_outbox", "activities", "tasks", "lead_stage_history", "lead_blueprint_instances", "leads", "insurance_policies", "investors", "families", "users", "subscriptions"]) {
         await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${t}::uuid`).catch(() => {});
       }
       await q(sql`DELETE FROM tenants WHERE id = ${t}::uuid`).catch(() => {});
@@ -143,6 +143,50 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
     expect(await one(sql`SELECT insurance_product, policy_nature, pipeline FROM leads WHERE id = ${l.id}::uuid`)).toEqual({ insurance_product: "Health", policy_nature: "New", pipeline: "insurance" });
     expect((await call("edit", l.id, { insuranceProduct: null }, "PATCH")).status).toBe(200);
     expect(await one(sql`SELECT insurance_product, policy_nature, pipeline FROM leads WHERE id = ${l.id}::uuid`)).toEqual({ insurance_product: null, policy_nature: null, pipeline: "mf" });
+  });
+
+  it("opens a lead from the client page: one per product, and back to the same client", async () => {
+    const { loadInsuranceCrossSell } = await import("@/lib/insurance/leads/cross-sell");
+    const { loadViewableInvestor } = await import("@/lib/investors/access");
+    const [c, wife, fam] = [randomUUID(), randomUUID(), randomUUID()];
+    const add = (id: string, name: string, rm: string | null) => q(sql`INSERT INTO investors (id, tenant_id, name, phone, email, rm_id, family_id, status)
+      VALUES (${id}::uuid, ${on}::uuid, ${name}, ${phone()}, 'cs@t.in', ${rm}::uuid, ${fam}::uuid, 'active')`);
+    await q(sql`INSERT INTO families (id, tenant_id, head_name) VALUES (${fam}::uuid, ${on}::uuid, 'Cs Family')`);
+    await add(c, "Cross Sell Test", firm[on].agent);
+    await add(wife, "Cross Sell Spouse", null);
+    const policy = (who: string, type: string, status: string) => q(sql`INSERT INTO insurance_policies (tenant_id, investor_id, insurer, plan_name, policy_type, status)
+      VALUES (${on}::uuid, ${who}::uuid, 'Test Insurer', 'Test Plan', ${type}, ${status})`);
+    await policy(wife, "health", "active");
+    await policy(c, "term", "lapsed");
+    as(on);
+    const card = () => withTenant(on, async (tx) => loadInsuranceCrossSell(tx, session, (await loadViewableInvestor(tx, session, c))!));
+    const before = (await card())!;
+    expect(before.held).toEqual([{ product: "Health", family: true }]);
+    expect(before.offers.map((o) => [o.product, o.lead])).toEqual([["Life / Term", null], ["Personal Accident", null], ["Super Top Up", null], ["Householder", null]]);
+
+    const ask = { name: "Typed name", phone: "9000000000", source: "existing_client", insuranceProduct: "Life / Term", clientInvestorId: c };
+    const r = await call("create", null, ask);
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    // The client's own name goes on it, and it is with the client's RM.
+    expect(await one(sql`SELECT name, email, owner_id, client_investor_id, source, pipeline FROM leads WHERE id = ${r.json.id}::uuid`))
+      .toEqual({ name: "Cross Sell Test", email: "cs@t.in", owner_id: firm[on].agent, client_investor_id: c, source: "existing_client", pipeline: "insurance" });
+    expect((await call("create", null, ask)).status).toBe(409);
+    expect((await card())!.offers[0].lead).toEqual({ id: r.json.id, status: "New", canOpen: true });
+    expect((await call("create", null, { ...ask, insuranceProduct: undefined })).status).toBe(400);
+
+    const clients = async () => (await one(sql`SELECT count(*)::int AS n FROM investors WHERE tenant_id = ${on}::uuid`)).n;
+    const n = await clients();
+    expect((await call("convert", r.json.id, {})).json.investorId).toBe(c);
+    expect(await clients()).toBe(n);
+    expect((await card())!.offers[0].lead).toBeNull();
+
+    // Another firm's client, or a firm without the switch, gets nothing linked.
+    as(off);
+    const o = await call("create", null, ask);
+    expect(await one(sql`SELECT name, client_investor_id FROM leads WHERE id = ${o.json.id}::uuid`)).toEqual({ name: "Typed name", client_investor_id: null });
+    await q(sql`UPDATE investors SET status = 'exited' WHERE id = ${c}::uuid`);
+    as(on);
+    expect(await card()).toBeNull();
   });
 
   it("rings once per follow-up date, from 9 in the morning, only for that firm", async () => {

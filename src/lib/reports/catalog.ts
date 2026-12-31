@@ -133,6 +133,7 @@ export const REPORTS: ReportGroup[] = [
   {
     group: "Clients", items: [
       { key: "lead_conversion", label: "Lead Conversion", icon: "Filter", desc: "Leads that became clients", aliases: ["funnel", "conversion", "prospect"] },
+      { key: "birthdays", label: "Birthday Report", icon: "Cake", href: "/dashboard/reports/birthdays", flag: "birthdayReport", desc: "Clients with a birthday this month, or the months you pick", aliases: ["birthday", "birthdays", "DOB", "date of birth", "wishes"] },
       { key: "review_pending", label: "Review Pending", icon: "Calendar", desc: "Clients waiting for a portfolio review", aliases: ["review due", "portfolio review", "annual review"] },
       { key: "service_pending", label: "Service Requests Pending", icon: "FileText", desc: "Open service requests by age", aliases: ["service request", "ticket", "SR", "pending tickets"] },
       { key: "segmentation", label: "Client Segmentation", icon: "Users", desc: "Your book by segment — HNI, retail, NRI", aliases: ["client grouping", "AUM slab", "segment", "client segmentation"] },

@@ -115,8 +115,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (minor && pan && (await heldByAnother(pan))) return { guardianPan: true as const };
 
       const insurance = isInsuranceLead(lead);
-      if (body.linkInvestorId) {
-        const known = insurance ? await loadViewableInvestor(tx, session, body.linkInvestorId) : null;
+      // A lead opened for a client goes back to that client unless a new one was asked for.
+      const linkId = body.linkInvestorId ?? (insurance && !body.clientName ? lead.clientInvestorId : null);
+      if (linkId) {
+        const known = insurance ? await loadViewableInvestor(tx, session, linkId) : null;
         if (!known || known.mergedIntoId) return { badLink: true as const };
       }
       const clientName = insurance ? body.clientName ?? lead.name : lead.name;
@@ -124,7 +126,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // We Care's journey wins a lead after its first transaction, so the
       // registrar's feed has often made the client already: link the lead to
       // it — never a twin, never "this PAN already exists" (lib/blueprints/wcfw-flow).
-      const linkTo = body.linkInvestorId ?? (
+      const linkTo = linkId ?? (
         pan && !minor && (await leadFlowOf(tx, session.tenantId)) === "wcfw"
           ? ((
               await tx.execute(sql`

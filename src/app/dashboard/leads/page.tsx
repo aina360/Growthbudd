@@ -654,7 +654,7 @@ export default async function LeadsPage({
                 name: r.lead.name,
                 phone: (r.lead as any).phone ?? null,
                 ...(insurance && isInsuranceLead(r.lead)
-                  ? { email: r.lead.email, insuranceProduct: r.lead.insuranceProduct, policyNature: r.lead.policyNature, companyName: r.lead.companyName, lostReason: r.lead.lostReason }
+                  ? { email: r.lead.email, insuranceProduct: r.lead.insuranceProduct, policyNature: r.lead.policyNature, companyName: r.lead.companyName, clientInvestorId: r.lead.clientInvestorId, lostReason: r.lead.lostReason }
                   : {}),
                 stage: r.lead.stage,
                 source: r.lead.source,

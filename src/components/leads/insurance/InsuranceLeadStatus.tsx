@@ -2,6 +2,7 @@
 
 /** An insurance lead's status, picked by hand. Converted comes from "Convert to client". */
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -12,7 +13,7 @@ import { insuranceLeadStatus, JUNK_REASON, LOST_REASONS, OPEN_STATUS_KEYS, PICKA
 const OTHER = "Other";
 
 export function InsuranceLeadStatus({ lead, canEdit }: {
-  lead: { id: string; stage: string; lostReason: string | null; insuranceProduct: string | null; policyNature: string | null; companyName: string | null; converted: boolean };
+  lead: { id: string; stage: string; lostReason: string | null; insuranceProduct: string | null; policyNature: string | null; companyName: string | null; converted: boolean; clientInvestorId: string | null };
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -48,7 +49,10 @@ export function InsuranceLeadStatus({ lead, canEdit }: {
     <Card className="space-y-3 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold">Status</h2>
-        <span className="text-sm text-muted-foreground">{facts}</span>
+        <span className="text-sm text-muted-foreground">
+          {facts}
+          {lead.clientInvestorId && !lead.converted && <> · <Link href={`/dashboard/investors/${lead.clientInvestorId}`} className="font-medium text-primary hover:underline">Client</Link></>}
+        </span>
       </div>
       <div className="flex flex-wrap gap-2">
         {PICKABLE_STATUSES.map((s) => {
