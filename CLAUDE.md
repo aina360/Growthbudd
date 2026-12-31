@@ -2692,6 +2692,14 @@ A NAV is held twice: `scheme_nav` (AMFI, daily) and `mf_schemes.nav` (mfapi, re-
 Read it through `latestNavSql` / `latestNavDateSql` (`lib/finance/latest-nav.ts`: the later date wins, AMFI on a tie),
 never `COALESCE(m.nav, sn.nav)` — the pickers showed two-month-old prices that way.
 
+## Adding a scheme is its own permission (2026-12-31, every firm)
+
+`scheme.add` ("Add new schemes", Customize Access Permissions → Settings) guards **New scheme** and **Sync from AMFI**
+(`POST /api/schemes` and `/api/schemes/sync`); a new way of adding to `scheme_master` must ask it too. By default the
+owner and compliance hold it, as before (migration 0438 added it to custom lists that had `compliance.edit`). Ticked for
+someone else, it also shows them the Scheme Master in the menu and Settings (their Sidebar Access must still include it).
+Editing, shortlisting and evaluating a scheme stay with `compliance.edit`.
+
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
 Akshar Invest. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0385). AMFI keeps SIF (Specialised Investment Fund) NAVs in
