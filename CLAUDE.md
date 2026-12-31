@@ -1943,6 +1943,12 @@ each insurer answers), access following the client.
   leaves out so the premium counts once, on the new policy. The same policy
   number renewed keeps its row, a year on. **Lost**: the old policy lapses with
   the lost reason once its grace is over, not before.
+- **Quotations** (`quotations.ts`, `/dashboard/insurance/quotations`, same
+  switch and right): the client's side of the same records, no tables of its
+  own. One row per insurance opportunity with a premium on it, from its RFQ or
+  entered on the Quotation step: Not sent, With client, Expired, Client
+  approved, Policy issued, Not taken (`quotationStatus`). "Mark sent" on the
+  opportunity is for a comparison that went by WhatsApp or by hand.
 - **Reminders** (`scan.ts`, in the task reminder scanner) are notifications
   only, once per date, never a task.
 

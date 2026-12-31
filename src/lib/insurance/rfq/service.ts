@@ -285,6 +285,15 @@ export async function shareWithClient(s: SessionUser, opportunityId: string): Pr
   });
 }
 
+/** The client got it another way (WhatsApp, by hand): it is with them from today. */
+export async function markShared(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<void> {
+  const r = await need(tx, s, opp);
+  if (!received(r.quotes).length) throw fail("Enter at least one quote first.", 409);
+  if (r.sharedAt) return;
+  await tx.update(insuranceRfqs).set({ sharedAt: new Date(), updatedAt: new Date() }).where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, s.tenantId)));
+  await audit(tx, s, opp.id, "insurance_rfq.shared", { quotes: received(r.quotes).length, to: "Outside the CRM" });
+}
+
 /** Records the quotes as the Quotation step's own and moves the opportunity on. */
 export async function carryQuotes(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<StepResult> {
   const r = await need(tx, s, opp), quotes = received(r.quotes);

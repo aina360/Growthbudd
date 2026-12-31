@@ -5,7 +5,7 @@
  *   GET   the request, the insurers' answers, known insurer emails and the
  *         client's documents that may be attached
  *   PUT   save what is asked and of whom
- *   POST  send | asked | reply | suggest | share | carry
+ *   POST  send | asked | reply | suggest | share | shared | carry
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -16,7 +16,7 @@ import { complianceDocuments } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
 import { can } from "@/lib/auth/rbac";
 import { requireSession, type SessionUser } from "@/lib/auth/session";
-import { carryQuotes, insurerEmails, loadRfq, markAsked, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
+import { carryQuotes, insurerEmails, loadRfq, markAsked, markShared, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
 import { requireWorkOpportunities } from "@/lib/opportunities/access";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +43,7 @@ const Act = z.discriminatedUnion("do", [
     covers: z.array(line(80)).max(60).default([]), notes: line(2000).nullish(), declineReason: line(200).nullish(),
   }),
   z.object({ do: z.literal("share") }),
+  z.object({ do: z.literal("shared") }),
   z.object({ do: z.literal("carry") }),
 ]);
 
@@ -111,6 +112,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         const opp = await quotableOpportunity(tx, session, id);
         if (act.do === "asked") await markAsked(tx, session, opp, act.quoteId);
         else if (act.do === "suggest") await suggestQuote(tx, session, opp, act.quoteId);
+        else if (act.do === "shared") await markShared(tx, session, opp);
         else if (act.do === "reply") await recordQuote(tx, session, opp, act.quoteId, act);
         else {
           const step = await carryQuotes(tx, session, opp);

@@ -152,6 +152,8 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
 export const POLICIES_HREF = "/dashboard/insurance";
 /** Requests for quotation: offered only to a firm with the switch "insuranceRfq". */
 export const RFQ_HREF = "/dashboard/insurance/rfq";
+/** What clients were offered: the same switch. */
+export const QUOTATIONS_HREF = "/dashboard/insurance/quotations";
 export const POLICY_SIDES = ["/dashboard/insurance/life", "/dashboard/insurance/general"];
 export const onePolicyItem = (hrefs: string[]): string[] => [...new Set(hrefs.map((h) => (POLICY_SIDES.includes(h) ? POLICIES_HREF : h)))];
 
@@ -161,11 +163,11 @@ export function menuChoices(oneList: boolean, rfq = false): typeof MENU_CHOICES 
   return MENU_CHOICES.map((g) => {
     if (g.title !== "Insurance") return g;
     const items = oneList ? [{ href: POLICIES_HREF, label: "Policies" }, ...g.items.filter((i) => !POLICY_SIDES.includes(i.href))] : g.items;
-    return { ...g, items: rfq ? items.flatMap((i) => (i.href === "/dashboard/insurance/renewals" ? [i, { href: RFQ_HREF, label: "RFQs" }] : [i])) : items };
+    return { ...g, items: rfq ? items.flatMap((i) => (i.href === "/dashboard/insurance/renewals" ? [i, { href: RFQ_HREF, label: "RFQs" }, { href: QUOTATIONS_HREF, label: "Quotations" }] : [i])) : items };
   });
 }
 
-export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, "/dashboard/reports/insurance", ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
+export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, QUOTATIONS_HREF, "/dashboard/reports/insurance", ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
 
 /** The firm's starting lists. Attendance is on each: it is where people punch in. */
 export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
@@ -221,7 +223,7 @@ export type FirmMenuSettings = {
 export const INSURANCE_DESK_MENU = [
   "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
   "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
-  RFQ_HREF, "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
+  RFQ_HREF, QUOTATIONS_HREF, "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
   "/dashboard/reports/insurance", "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
 ];
 
