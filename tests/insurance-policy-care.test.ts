@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { POLICY_TYPES } from "@/db/schema";
 import {
   careFieldsFor, cleanNewValue, effectOf, ENDORSEMENT_KINDS, filesOf, guessRenewed, keepFiles, mergeEndorsement, NotRenewedBody, productOf, PRODUCTS, productsOf,
-  renewalDraft, renewsHere, saysNo, typeOfProduct, whyNoOutcome,
+  productFromText, renewalDraft, renewsHere, saysNo, typeOfProduct, variantFills, variantsFor, whyNoOutcome,
 } from "@/lib/insurance/policy-care/core";
 import { policyFileType, whyNotFile } from "@/lib/insurance/policy-care/files";
 
@@ -20,6 +20,30 @@ describe("products", () => {
   it("shows the name kept on the policy only when it fits the type", () => {
     expect([productOf("health", "super top up"), productOf("motor", "Super Top Up"), productOf("ulip", "SISO"), productOf("ulip", null), productOf("life_other", ""), productOf("general_other", "Liability")])
       .toEqual(["Super Top Up", "Motor", "SISO", "ULIP", "Other life", "Liability"]);
+  });
+});
+
+describe("the kinds of a product", () => {
+  it("are the list of that product, and what an import wrote stays on it", () => {
+    expect(variantsFor("Motor")).toEqual(["Package (Comprehensive)", "Own Damage Only", "Third Party Only", "Bundled (1+3)", "Bundled (1+5)"]);
+    expect(variantsFor("Householder")).toEqual(["Fresh", "Renewal", "Rollover", "Portability"]);
+    expect(variantsFor("ULIP", "Growth")).toEqual(["Equity", "Balanced", "Debt", "Growth"]);
+    expect(variantsFor("ULIP", "Debt")).toHaveLength(3);
+  });
+  it("fill the field that asks the same", () => {
+    expect(variantsFor("Motor").map((v) => variantFills("Motor", v).coverType)).toEqual(["comprehensive", "od_only", "third_party", "comprehensive", "comprehensive"]);
+    expect(variantsFor("Travel").map((v) => variantFills("Travel", v).tripType)).toEqual(["single", "multi", "student"]);
+    expect([variantFills("Motor", ""), variantFills("Health", "Individual")]).toEqual([{}, {}]);
+  });
+});
+
+describe("a product as a spreadsheet writes it", () => {
+  it("goes to its own policy type", () => {
+    const type = (s: string) => productFromText(s)?.type;
+    expect(PRODUCTS.map((p) => productFromText(p.label.toUpperCase())?.label)).toEqual(PRODUCTS.map((p) => p.label));
+    expect(["Marine cargo", "group mediclaim", "GPA", "WC", "Workmen's Compensation", "Fire", "Child plan", "Professional indemnity"].map(type))
+      .toEqual(["marine", "group_health", "group_personal_accident", "workmen_comp", "workmen_comp", "fire", "life_other", "general_other"]);
+    expect([type(""), type("Private car"), type("Mediclaim")]).toEqual([undefined, undefined, undefined]);
   });
 });
 

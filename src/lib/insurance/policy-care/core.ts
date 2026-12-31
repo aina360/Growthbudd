@@ -41,6 +41,47 @@ export function productOf(policyType: string, stored: unknown): string {
 /** The policy type for a product name that was picked. */
 export const typeOfProduct = (label: string): string | null => PRODUCTS.find((p) => p.label === label)?.type ?? null;
 
+/** A product as a spreadsheet writes it. The narrower name comes first: "Group Health" is not "Health", and "Marine Cargo" has no car in it. */
+const WRITTEN: ReadonlyArray<[RegExp, string]> = [
+  [/group.*(health|medic|floater)|^gmc$/i, "Group Health"], [/group.*accident|^gpa$/i, "Group Personal Accident"], [/group.*(term|life)|^gtl$/i, "Group Term Life"],
+  [/work(m[ae]n|er).*comp|employee.*comp|^wc$/i, "Workmen Compensation"], [/marine|cargo/i, "Marine Cargo"], [/burglary/i, "Burglary"], [/office/i, "Office Premises"],
+  [/engineering|contractor|erection|machinery/i, "Engineering"], [/liabilit|indemnity/i, "Liability"], [/house.?hold|^home/i, "Householder"], [/fire|property/i, "Fire & Property"],
+  [/super.?top/i, "Super Top Up"], [/\bsiso\b/i, "SISO"], [/pension|annuity/i, "Pension / Annuity"], [/child/i, "Child Plan"], [/whole.?life/i, "Whole Life"],
+];
+export function productFromText(v: unknown): { label: string; type: string } | null {
+  const s = text(v), label = PRODUCTS.find((p) => p.label.toLowerCase() === s.toLowerCase())?.label ?? WRITTEN.find(([re]) => re.test(s))?.[1];
+  return PRODUCTS.find((p) => p.label === label) ?? null;
+}
+
+/** The kinds of each product; one not listed is told apart by where the business came from. */
+const VARIANTS: Readonly<Record<string, readonly string[]>> = {
+  Motor: ["Package (Comprehensive)", "Own Damage Only", "Third Party Only", "Bundled (1+3)", "Bundled (1+5)"],
+  Health: ["Individual", "Family Floater", "Top-up", "Super Top-up"],
+  "Group Health": ["Group Mediclaim", "Group Floater"],
+  "Fire & Property": ["Standard Fire & Special Perils", "Burglary", "Bharat Griha Raksha"],
+  "Marine Cargo": ["Open Policy (Annual)", "Single Transit", "Sales Turnover Policy"],
+  Engineering: ["Contractors All Risks (CAR)", "Erection All Risks (EAR)", "Machinery Breakdown"],
+  Liability: ["Professional Indemnity", "Public Liability", "Product Liability", "D&O"],
+  Term: ["Level Term", "Increasing Term", "Return of Premium"],
+  Endowment: ["With Profit", "Without Profit"],
+  ULIP: ["Equity", "Balanced", "Debt"],
+  Travel: ["Single Trip", "Annual Multi-Trip", "Student Travel"],
+};
+const OTHER_VARIANTS = ["Fresh", "Renewal", "Rollover", "Portability"];
+
+/** The list a policy's kind is picked from. What an import wrote differently stays on it. */
+export function variantsFor(product: string, current?: unknown): string[] {
+  const list = VARIANTS[product] ?? OTHER_VARIANTS, own = text(current);
+  return own && !list.includes(own) ? [...list, own] : [...list];
+}
+
+/** What a kind already says about the cover or the trip, for the fields that ask the same thing. */
+export function variantFills(product: string, variant: string): Record<string, string> {
+  if (product === "Motor") return /third/i.test(variant) ? { coverType: "third_party" } : /^own/i.test(variant) ? { coverType: "od_only" } : variant ? { coverType: "comprehensive" } : {};
+  if (product === "Travel") return /multi/i.test(variant) ? { tripType: "multi" } : /student/i.test(variant) ? { tripType: "student" } : /single/i.test(variant) ? { tripType: "single" } : {};
+  return {};
+}
+
 /* ───────────────────────────── yes / no ───────────────────────────── */
 
 const text = (v: unknown): string => (v == null ? "" : String(v).trim());
@@ -56,7 +97,7 @@ export type CareField = { key: string; label: string; money?: boolean; on?: (typ
 const HEALTH = ["health", "critical_illness", "group_health"];
 const HAS_NOMINEE = ["personal_accident", "group_personal_accident", "travel"];
 export const CARE_FIELDS: readonly CareField[] = [
-  { key: "planVariant", label: "Plan variant" },
+  { key: "planVariant", label: "Policy type" },
   { key: "gstAmount", label: "GST (₹)", money: true },
   { key: "cumulativeBonus", label: "Cumulative bonus (₹)", money: true, on: (t) => HEALTH.includes(t) || segmentOfType(t) === "life" },
   { key: "roomRent", label: "Room rent", on: (t) => HEALTH.includes(t) },

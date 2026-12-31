@@ -45,7 +45,7 @@ import {
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { AssociateField } from "@/components/insurance/commission/AssociateField";
 import { COMMISSION_FLOW_FLAG } from "@/lib/insurance/commission/core";
-import { careFieldsFor, POLICY_CARE_FLAG, productOf, productsOf, renewalDraft, saysNo, typeOfProduct } from "@/lib/insurance/policy-care/core";
+import { careFieldsFor, POLICY_CARE_FLAG, productOf, productsOf, renewalDraft, saysNo, typeOfProduct, variantFills, variantsFor } from "@/lib/insurance/policy-care/core";
 import { usePolicyOwners } from "@/components/insurance/policy-care/OwnerSelect";
 import { usePolicyCopy, useRenewable } from "@/components/insurance/policy-care/form-hooks";
 import { notify } from "@/components/ui/Toast";
@@ -303,6 +303,7 @@ function NewInsuranceForm() {
   }
   const category: InsuranceCategory = CATEGORY_BY_TYPE[form.policyType] ?? "general";
   const isLife = category === "life";
+  const careProduct = productOf(form.policyType, details.product);
   const isHealth = category === "health";
   const isMotor = category === "motor";
   const showMaturity = isLife;
@@ -1200,12 +1201,21 @@ function NewInsuranceForm() {
             setValue={(v) => set("policyNumber", v)}
           />
           {careFirm ? (
-            <Select
-              label="Policy type *" value={productOf(form.policyType, details.product)}
-              setValue={(v) => { setD("product", v); pickType(typeOfProduct(v) ?? form.policyType); }}
-            >
-              {productsOf(side).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
-            </Select>
+            <>
+              <Select
+                label="Policy *" value={careProduct}
+                setValue={(v) => { setD("product", v); if (!variantsFor(v).includes(d("planVariant"))) setD("planVariant", ""); pickType(typeOfProduct(v) ?? form.policyType); }}
+              >
+                {productsOf(side).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
+              </Select>
+              <Select
+                label="Policy type" value={d("planVariant")}
+                setValue={(v) => { setD("planVariant", v); for (const [k, x] of Object.entries(variantFills(careProduct, v))) setD(k, x); }}
+              >
+                <option value="">Select…</option>
+                {variantsFor(careProduct, details.planVariant).map((v) => <option key={v} value={v}>{v}</option>)}
+              </Select>
+            </>
           ) : (
           <Select label="Policy type *" value={form.policyType} setValue={pickType}>
             {POLICY_TYPES.filter(([k]) => segmentOfType(k) === side).map(([k, l]) => (
@@ -1809,7 +1819,7 @@ function NewInsuranceForm() {
       {careFirm && (
         <Section title="More details">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {careFieldsFor(form.policyType).map((f) => (
+            {careFieldsFor(form.policyType).filter((f) => f.key !== "planVariant").map((f) => (
               <Field key={f.key} label={f.label} type={f.money ? "number" : undefined} value={d(f.key)} setValue={(v) => setD(f.key, v)} />
             ))}
           </div>

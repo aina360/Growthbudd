@@ -7,13 +7,19 @@ import { recordAudit } from "@/lib/audit";
 import { policyRenewed } from "../commission/service";
 import { istToday } from "./renewal-core";
 
-/** The premium before GST, as the policy keeps it, when it was issued at the insurer's own quote: commission is worked on it. */
-export async function quotedPremium(tx: Tx, tenantId: string, rfqId: string, insurer: string, premium: number | null | undefined): Promise<{ basicPremium?: number; gstAmount?: number }> {
+const amount = (v: unknown): number => Number(String(v ?? "").replace(/[₹,\s]/g, "")) || 0;
+
+/** The premium before GST, and a vehicle's own-damage and third-party parts, as the policy keeps them, when it was issued at the insurer's own quote: commission is worked on them. */
+export async function quotedPremium(tx: Tx, tenantId: string, rfqId: string, insurer: string, premium: number | null | undefined): Promise<{ basicPremium?: number; gstAmount?: number; odPremium?: number; tpPremium?: number }> {
   if (!premium) return {};
-  const [q] = await tx.select({ net: insuranceRfqQuotes.netPremium, gst: insuranceRfqQuotes.gst }).from(insuranceRfqQuotes)
+  const [q] = await tx.select({ net: insuranceRfqQuotes.netPremium, gst: insuranceRfqQuotes.gst, terms: insuranceRfqQuotes.terms }).from(insuranceRfqQuotes)
     .where(and(eq(insuranceRfqQuotes.tenantId, tenantId), eq(insuranceRfqQuotes.rfqId, rfqId), eq(insuranceRfqQuotes.premium, String(premium)),
       sql`lower(btrim(${insuranceRfqQuotes.insurer})) = lower(${insurer.trim()})`)).limit(1);
-  return q?.net ? { basicPremium: Number(q.net), ...(q.gst ? { gstAmount: Number(q.gst) } : {}) } : {};
+  const od = amount(q?.terms?.od), tp = amount(q?.terms?.tp);
+  return {
+    ...(q?.net ? { basicPremium: Number(q.net), ...(q.gst ? { gstAmount: Number(q.gst) } : {}) } : {}),
+    ...(od > 0 ? { odPremium: od } : {}), ...(tp > 0 ? { tpPremium: tp } : {}),
+  };
 }
 
 /**
@@ -46,7 +52,8 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
   const quoted = same ? await quotedPremium(tx, tenantId, r.id, old.insurer, issued?.premium) : {};
   await tx.update(insurancePolicies).set(same ? {
     status: "active", nextPremiumDueDate: next, lastPremiumDate: issued?.startOn || istToday(), lapseAlertedAt: null, updatedAt: new Date(),
-    ...(quoted.basicPremium ? { details: { ...(old.details as Record<string, unknown> | null), ...quoted } } : {}),
+    // Last year's own-damage and third-party parts are not this year's.
+    ...(Object.keys(quoted).length ? { details: { ...(old.details as Record<string, unknown> | null), odPremium: undefined, tpPremium: undefined, ...quoted } } : {}),
     ...(issued?.premium ? { annualPremium: String(issued.premium) } : {}), ...(issued?.sumAssured ? { sumAssured: String(issued.sumAssured) } : {}),
   } : { status: "matured", renewalOutcome: null, renewalReason: null, updatedAt: new Date() }).where(and(eq(insurancePolicies.id, old.id), eq(insurancePolicies.tenantId, tenantId)));
   await recordAudit(tx, {

@@ -16,19 +16,23 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
-import { assertActiveLicense } from "@/lib/auth/license";
+import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
+import { POLICY_CARE_FLAG, productFromText } from "@/lib/insurance/policy-care/core";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
 const Body = z.object({ mapping: z.record(z.string(), z.string()), rows: z.array(z.record(z.string(), z.any())) });
 
-const POLICY_TYPES = ["term", "ulip", "endowment", "money_back", "health", "critical_illness", "personal_accident", "motor", "travel", "home", "life_other", "general_other"];
+const POLICY_TYPES = ["term", "ulip", "endowment", "money_back", "health", "critical_illness", "personal_accident", "motor", "travel", "home", "life_other", "general_other",
+  "group_health", "group_personal_accident", "workmen_comp", "fire", "burglary", "marine"];
 const FREQS = ["single", "annual", "semi_annual", "quarterly", "monthly"];
 
 function normType(v: string): string {
   const s = v.toLowerCase().trim();
   if (POLICY_TYPES.includes(s)) return s;
+  const product = productFromText(s);
+  if (product) return product.type;
   if (/term/.test(s)) return "term";
   if (/ulip|unit.?linked/.test(s)) return "ulip";
   if (/endow/.test(s)) return "endowment";
@@ -36,7 +40,7 @@ function normType(v: string): string {
   if (/health|mediclaim/.test(s)) return "health";
   if (/critical/.test(s)) return "critical_illness";
   if (/accident|personal.?acc|pa\b/.test(s)) return "personal_accident";
-  if (/motor|car|vehicle|two.?wheeler/.test(s)) return "motor";
+  if (/motor|\bcar\b|vehicle|two.?wheeler/.test(s)) return "motor";
   if (/travel/.test(s)) return "travel";
   if (/home|property|fire/.test(s)) return "home";
   if (/life/.test(s)) return "life_other";
@@ -105,6 +109,7 @@ export async function POST(req: NextRequest) {
     let inserted = 0, skipped = 0;
     const errors: Array<{ rowIndex: number; error: string }> = [];
 
+    const careFirm = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[POLICY_CARE_FLAG] === true;
     await withTenant(session.tenantId, async (tx) => {
       // Only clients in the importer's book can be matched by PAN.
       const clientScope = await insuranceClientScopeSql(tx, session, sql`investors.id`);
@@ -152,6 +157,8 @@ export async function POST(req: NextRequest) {
           const v = pick(row, reverse[k]);
           if (v) details[k] = DATE_DETAILS.has(k) ? (dateOrNull(v) ?? v) : v;
         }
+        const product = careFirm ? productFromText(pick(row, reverse.policyType)) : null;
+        if (product) details.product = product.label;
         if (!details.country && (details.addressLine1 || details.city)) details.country = "India";
 
         // Build the nominees array (one nominee per flat row) so imported
