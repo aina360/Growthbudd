@@ -1,4 +1,4 @@
--- 0435 — We Care: a lead sits in its owner's branch (2026-12-30).
+-- 0442 — We Care: a lead sits in its owner's branch (2026-12-30).
 --
 -- A branch head sees the leads of their branch (lib/leads/access.ts). A lead
 -- was filed under the branch of whoever ENTERED it, so a lead the admin in

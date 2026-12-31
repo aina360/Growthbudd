@@ -53,7 +53,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { cleanIds, clientRecordWhere, hasClientFilter, textList, uuidList, type MetricPeriod, type MetricScope } from "./scope";
+import { aliveClient, cleanIds, clientRecordWhere, hasClientFilter, textList, uuidList, type MetricPeriod, type MetricScope } from "./scope";
 import { sipMonthlySql } from "./sip";
 import type { FlowFigures } from "./business";
 import { loadDashboardThresholds } from "@/lib/dashboard/thresholds";
@@ -393,4 +393,42 @@ export async function getBookedMonthlyFlows(
     const f = readBookedFigures(r, "f");
     return { month: String(r.month), gross: f.gross, redemption: f.redemption, net: f.net };
   });
+}
+
+/** Zoho's "Total Purchase" on a mutual fund entry, for a firm that came from it: a switch in is part of it, an STP is not. */
+const DAY_LUMPSUM = ["lumpsum", "additional_purchase", "switch"] as const;
+
+/**
+ * One day's mutual fund business per person, for the evening message to the
+ * firm's Teams (lib/business/daily-message). It says what the team ENTERED that
+ * day, so unlike the dashboards it counts an entry still in Draft (the form's
+ * default) as well as a confirmed one; cancelled and rejected ones are left out.
+ * SIP is the amount as booked, not its monthly equivalent. Listed: every active
+ * RM with a live client, and anyone else with business that day.
+ */
+export async function getDayMfBusiness(tx: Tx, tenantId: string, day: string): Promise<Array<{ name: string; lumpsum: number; sip: number }>> {
+  const r = await tx.execute(sql`
+    WITH biz AS (
+      SELECT COALESCE(i.rm_id, be.rm_id) AS uid,
+             SUM(l.amount) FILTER (WHERE l.txn_type IN (${inList(DAY_LUMPSUM)})) AS lumpsum,
+             SUM(l.amount) FILTER (WHERE l.txn_type IN (${inList(ENTRY_SIP_ADD)})) AS sip
+        FROM business_entries be
+        JOIN business_entry_lines l ON l.entry_id = be.id AND l.tenant_id = be.tenant_id
+        LEFT JOIN investors i ON i.id = be.investor_id
+       WHERE be.tenant_id = ${tenantId}::uuid AND be.business_date = ${day}::date
+         AND be.product_type = 'mutual_fund' AND be.status NOT IN ('cancelled', 'rejected')
+         AND l.rta_status <> 'rejected' AND (i.id IS NULL OR i.deleted_at IS NULL)
+       GROUP BY 1
+    ), people AS (
+      SELECT u.id FROM users u
+       WHERE u.tenant_id = ${tenantId}::uuid AND u.status = 'active' AND 'rm' = ANY(u.roles)
+         AND EXISTS (SELECT 1 FROM investors c WHERE c.tenant_id = u.tenant_id AND c.rm_id = u.id AND ${aliveClient("c")})
+    )
+    SELECT COALESCE(u.name, 'No RM') AS name, COALESCE(b.lumpsum, 0)::float8 AS lumpsum, COALESCE(b.sip, 0)::float8 AS sip
+      FROM people p
+      FULL JOIN biz b ON b.uid = p.id
+      LEFT JOIN users u ON u.id = COALESCE(p.id, b.uid)
+     WHERE p.id IS NOT NULL OR COALESCE(b.lumpsum, 0) + COALESCE(b.sip, 0) <> 0
+  `);
+  return (r.rows as Array<{ name: string; lumpsum: number; sip: number }>).map((x) => ({ name: x.name, lumpsum: Number(x.lumpsum), sip: Number(x.sip) }));
 }

@@ -2114,7 +2114,7 @@ the DPDP Act allow a distributor to show.
 
 ### Teams links on online meetings
 
-Firm flag `teamsMeetings` (We Care, migration 0436) plus a connected Microsoft
+Firm flag `teamsMeetings` (We Care, migration 0439) plus a connected Microsoft
 365 account (Settings → Integrations → Microsoft Teams, owner only; provider
 `microsoft_teams`, encrypted). Code: `lib/integrations/teams/`.
 
@@ -2127,6 +2127,31 @@ Firm flag `teamsMeetings` (We Care, migration 0436) plus a connected Microsoft
 - A Teams failure never blocks the save: the API returns `teamsError`.
 - The Teams title never carries the client's name.
 - Not covered: the public booking page and the `schedule_meeting` workflow step.
+
+### The day's MF business to Teams
+
+Firm flag `dailyBusinessMessage` (We Care, migration 0440; it replaced their
+n8n + Zoho message). Code: `lib/business/daily-message/`, worker
+`daily-business-message.ts`, card in Settings → Integrations (owner only).
+
+- Figures: `getDayMfBusiness` (`lib/metrics/entries.ts`) — what the team
+  ENTERED for the day, so a Draft entry counts here (unlike the dashboards);
+  cancelled and rejected ones do not. Purchases and switches are the lumpsum;
+  SIP is the amount as booked. The client's RM gets it.
+- One saved webhook address (encrypted, never sent back to the browser): a
+  Teams Workflows address gets an Adaptive Card, any other (n8n) gets JSON with
+  `text` and `html` ready to post.
+- Once a day at the firm's time; the day is claimed before the send and given
+  back on failure, at most three tries. Saved after today's time: starts
+  tomorrow.
+
+### Secrets never reach the audit log
+
+`recordAudit` runs every payload through `stripSecrets`
+(`lib/strip-secrets.ts`): password and token hashes, 2-step keys, saved
+connection secrets, by field name at any depth. A new secret column whose name
+its pattern misses must be added there. Use the same function on any API or
+page that returns a whole user row.
 
 ## Fixed deposits
 

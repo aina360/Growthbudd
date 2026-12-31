@@ -1,4 +1,4 @@
-/** A lead takes its owner's branch, so the owner's branch head sees it (migration 0435, flag leadBranchFollowsOwner). */
+/** A lead takes its owner's branch, so the owner's branch head sees it (migration 0442, flag leadBranchFollowsOwner). */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 

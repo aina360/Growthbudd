@@ -5,6 +5,7 @@ import { ChevronLeft, Webhook, Check, AlertCircle, ExternalLink } from "lucide-r
 import VartifyConnectCard from "./VartifyConnectCard";
 import { ZohoIntegrationCard } from "@/components/integrations/ZohoIntegrationCard";
 import { TeamsCard } from "@/components/integrations/TeamsCard";
+import { DailyBusinessMessageCard } from "@/components/integrations/DailyBusinessMessageCard";
 import { RtaMailbackCard } from "@/components/integrations/RtaMailbackCard";
 import { NseMfCard } from "@/components/integrations/NseMfCard";
 import { Msg91ConnectCard } from "@/components/integrations/Msg91ConnectCard";
@@ -58,6 +59,7 @@ export default function IntegrationsPage() {
       <Suspense fallback={null}>
         <TeamsCard />
       </Suspense>
+      <DailyBusinessMessageCard />
 
       {/* Self-serve: direct RTA mailback auto-import via email forwarding. */}
       <RtaMailbackCard />

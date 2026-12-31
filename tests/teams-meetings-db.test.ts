@@ -1,4 +1,4 @@
-/** Teams links on real meeting rows, with Microsoft faked (migration 0436, flag teamsMeetings). */
+/** Teams links on real meeting rows, with Microsoft faked (migration 0439, flag teamsMeetings). */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
