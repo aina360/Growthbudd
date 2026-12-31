@@ -47,7 +47,7 @@ import { loadRelationshipTypes } from "@/lib/families/master";
 export const APP_MASTER_TYPES = [
   "lead_source", "interest_product", "service_request_type", "task_priority", "client_category",
   "goal_type", "occupation", "income_range", "meeting_type", "relationship",
-  "business_product_type", "business_platform",
+  "business_product_type", "business_platform", "business_associate",
 ] as const;
 
 export type MobileConfig = {
