@@ -9,6 +9,8 @@
  * populates `scheme_nav` first — so "Sync from AMFI" genuinely works on its own,
  * not only after the worker has seeded the catalog. (scheme_nav has no RLS, so it
  * can be written inside the tenant transaction without needing ALLOW_SYSTEM_TX.)
+ *
+ * It adds schemes, so it needs "Add new schemes" (scheme.add).
  */
 
 import { handleApiError } from "@/lib/api/error-handler";
@@ -32,7 +34,7 @@ export const maxDuration = 300;
 export async function POST() {
   try {
     const session = await requireSession();
-    requireCap(session.roles, "compliance.edit", session.permissions);
+    requireCap(session.roles, "scheme.add", session.permissions);
 
     // A firm that keeps only Regular Plan, Growth option schemes takes in only those.
     const rules = await schemeRules(session);

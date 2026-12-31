@@ -38,6 +38,7 @@ import type { FilterOptions } from "@/lib/dashboards/system/options";
 import { DateRangeField } from "@/components/ui/DateRangeField";
 import { formatDateLabel } from "@/lib/dates/typed-date";
 import { useDashboardNav } from "./DashboardNav";
+import { MenuPanel } from "./MenuPanel";
 import { MAX_SAVED_FILTERS, MAX_SAVED_NAME, SAVED_FILTER_PARAM, type SavedFilter, type SavedFilterList } from "@/lib/dashboards/system/saved-filters";
 
 const same = (a: FilterState, b: FilterState) =>
@@ -280,8 +281,8 @@ export function DashboardFilterBar({
   );
 
   return (
-    <div className="flex flex-col items-stretch gap-2 lg:items-end">
-      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+    <div className="flex flex-col items-stretch gap-2 xl:items-end">
+      <div className="flex flex-wrap items-center gap-2 xl:justify-end">
         {/* Period */}
         <div className="relative">
           <button
@@ -296,7 +297,7 @@ export function DashboardFilterBar({
             {needsRange ? "Custom range: pick the dates" : period.label} <ChevronDown className="size-3.5" aria-hidden />
           </button>
           {periodOpen && (
-            <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-1 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card p-1 shadow-lg">
+            <MenuPanel className="w-72">
               {customView ? (
                 // The calendar lives inside the menu: a floating one opened from
                 // here would cover the presets it came from.
@@ -358,7 +359,7 @@ export function DashboardFilterBar({
                 </>
               )}
               <p className="px-3 pb-2 text-xs text-muted-foreground">Compared with the same period last year</p>
-            </div>
+            </MenuPanel>
           )}
         </div>
 
@@ -384,7 +385,7 @@ export function DashboardFilterBar({
               <Plus className="size-3.5" aria-hidden /> Filter
             </button>
             {addOpen && (
-              <div className="absolute right-0 top-full mt-1 z-40 w-52 rounded-lg border border-border bg-card p-1 shadow-lg">
+              <MenuPanel className="w-52">
                 {bar.extras.filter((k) => !fields.includes(k) && options[k]?.length).map((k) => (
                   <button
                     key={k}
@@ -398,7 +399,7 @@ export function DashboardFilterBar({
                     {FILTER_FIELDS[k].label}
                   </button>
                 ))}
-              </div>
+              </MenuPanel>
             )}
           </div>
         )}
@@ -432,7 +433,7 @@ export function DashboardFilterBar({
               <ChevronDown className="size-3.5" aria-hidden />
             </button>
             {listOpen && (
-              <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card p-1 shadow-lg">
+              <MenuPanel role="menu" className="w-80">
                 {items.length === 0 ? (
                   <p className="px-3 py-3 text-sm text-muted-foreground">
                     No saved filters yet. Set the filters you want, then click <b className="font-semibold text-foreground">Save filter</b> to keep them here.
@@ -483,7 +484,7 @@ export function DashboardFilterBar({
                 {items.length >= MAX_SAVED_FILTERS && (
                   <p className="px-3 pb-2 pt-1 text-xs text-muted-foreground">You have {MAX_SAVED_FILTERS} saved filters, the most you can keep.</p>
                 )}
-              </div>
+              </MenuPanel>
             )}
           </div>
           <button type="button" className={buttonClass("secondary", "sm")} disabled={busy || nav.pending || needsRange} onClick={save}>
@@ -493,11 +494,11 @@ export function DashboardFilterBar({
       </div>
 
       {panelOpen && overflow.length > 0 && (
-        <div className="flex flex-wrap gap-2 lg:justify-end">{overflow.map(fieldControl)}</div>
+        <div className="flex flex-wrap gap-2 xl:justify-end">{overflow.map(fieldControl)}</div>
       )}
 
       {(chipValues.length > 0 || usingSaved || active) && (
-        <div className="flex flex-wrap items-center gap-1.5 lg:justify-end text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 xl:justify-end text-xs">
           {active ? (
             <span className="inline-flex items-center gap-1 text-muted-foreground">
               Saved filter: <b className="font-semibold text-foreground">{active.name}</b>

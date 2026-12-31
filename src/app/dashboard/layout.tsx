@@ -55,6 +55,7 @@ import {
   LineChart,
   DoorOpen,
   Truck,
+  FileQuestion,
   FileText,
   CalendarClock,
   HeartPulse,
@@ -108,6 +109,7 @@ import { PROPOSER_FROM_CLIENT_FLAG } from "@/lib/insurance/proposer-from-client"
 import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
 import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
 import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
+import { TEAMS_MEETINGS_FLAG } from "@/lib/integrations/teams/rules";
 import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { PROPOSAL_PORTFOLIO_FLAG } from "@/lib/proposals/portfolio-flag";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG } from "@/lib/tasks/client-column-first";
@@ -118,7 +120,7 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
-import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, RFQ_HREF, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
 import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
@@ -136,6 +138,8 @@ type NavItem = {
   caps?: Capability[];
   /** Capabilities (any of) that show the item to a person whose role is not in `roles`. */
   grant?: Capability[];
+  /** As `grant`, but only when ticked for this person: a role's default does not count. */
+  orTicked?: Capability;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
   /** The key access is granted by, when it differs from `href` — a page that
@@ -371,9 +375,11 @@ const INSURANCE_FOLDER: NavSection = {
     { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/renewals", label: "Insurance Renewals", icon: CalendarClock, module: "insurance", roles: INSURANCE_ROLES },
+    { href: RFQ_HREF, accessKey: INSURANCE_NAV_KEY, label: "RFQs", icon: FileQuestion, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.quotes.view"], flag: "insuranceRfq" },
     { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.claims.view"] },
     { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
     { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.commission.view"] },
+    { href: "/dashboard/reports/insurance", accessKey: INSURANCE_NAV_KEY, label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceReports" },
   ],
 };
 
@@ -447,7 +453,7 @@ const PALETTE_ONLY: NavSection[] = [
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, caps: ["investor.merge"] },
       { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
-      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
+      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES, orTicked: "scheme.add" },
       { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/settings/company-master", accessKey: INSURANCE_NAV_KEY, label: "Company master", icon: Building2, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/amc-empanelments", label: "AMC Empanelments", icon: Building2, roles: DATA_ADMIN_ROLES },
@@ -718,7 +724,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
     // everyone, whether it is switched off by its own href or its access key.
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
-    if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
+    const ticked = !!i.orTicked && !!session.permissions?.includes(i.orTicked);
+    if (i.roles && !ticked && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
       && !i.grant?.some((c) => can(session.roles, c, session.permissions))) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
     if (!amounts && isMoneyPath(i.href)) return false;
@@ -848,6 +855,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [PROPOSER_FROM_CLIENT_FLAG]: license.featureFlags?.[PROPOSER_FROM_CLIENT_FLAG] === true,
       [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
       [TASK_MIS_FLAG]: license.featureFlags?.[TASK_MIS_FLAG] === true,
+      [TEAMS_MEETINGS_FLAG]: license.featureFlags?.[TEAMS_MEETINGS_FLAG] === true,
       [MANUAL_SUB_TASKS_FLAG]: license.featureFlags?.[MANUAL_SUB_TASKS_FLAG] === true,
       [OWN_STEP_FLAG]: license.featureFlags?.[OWN_STEP_FLAG] === true,
       [PROPOSAL_PORTFOLIO_FLAG]: license.featureFlags?.[PROPOSAL_PORTFOLIO_FLAG] === true,

@@ -52,8 +52,8 @@ function monthBefore(iso: string): string {
 async function claimsIn(tx: Tx, w: InsWindow, from: string, to: string) {
   const r = (await tx.execute(sql`
     WITH cl AS (${claimBase(w)})
-    SELECT COUNT(*) FILTER (WHERE intimation_date BETWEEN ${from}::date AND ${to}::date)::int AS logged,
-           COUNT(*) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND settlement_date BETWEEN ${from}::date AND ${to}::date)::int AS settled
+    SELECT COUNT(*) FILTER (WHERE opened_on BETWEEN ${from}::date AND ${to}::date)::int AS logged,
+           COUNT(*) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND closed_on BETWEEN ${from}::date AND ${to}::date)::int AS settled
       FROM cl WHERE ${claimWhere(w, "cl")}
   `)).rows[0] as Row | undefined;
   return { logged: num(r?.logged), settled: num(r?.settled) };
@@ -71,6 +71,9 @@ async function meetingsIn(tx: Tx, w: InsWindow, from: string, to: string): Promi
        AND ('insurance_team' = ANY(COALESCE(u.roles, ARRAY[]::text[])) OR l.pipeline = 'insurance'
             OR EXISTS (SELECT 1 FROM lead_blueprint_instances b WHERE b.lead_id = m.lead_id AND b.current_stage_key LIKE 'insurance_%'))
        AND ${scope}
+       ${w.filter.ownerId ? sql`AND m.rm_id = ${w.filter.ownerId}::uuid` : sql``}
+       ${w.filter.execId ? sql`AND m.rm_id = ${w.filter.execId}::uuid` : sql``}
+       ${w.filter.branchId ? sql`AND u.branch_id = ${w.filter.branchId}::uuid` : sql``}
   `)).rows[0] as Row | undefined;
   return num(r?.n);
 }

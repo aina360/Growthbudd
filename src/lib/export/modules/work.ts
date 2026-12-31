@@ -256,7 +256,7 @@ export const meetingsExport: ExportModule = {
     conds.push(...inFilter(params.get("type"), sql`m.meeting_type`));
     const rms = csv(params, "rm").filter((v) => UUID.test(v));
     if (rms.length) conds.push(sql`(m.rm_id IN (${uuidList(rms)}) OR ${attendeeIsAnyUser(rms)})`);
-    const dr = dateRangeCond(sp, "meeting", "m.meeting_date");
+    const dr = timeRangeCond(sp, "meeting", "m.meeting_date");
     if (dr) conds.push(dr);
     conds.push(...advancedFilterConds(params, "review_meeting", "m.id"));
     return conds;
@@ -365,7 +365,7 @@ export const serviceRequestsExport: ExportModule = {
     if (breached) conds.push(srOverdueSql("sr"));
     const received = timeRangeCond(sp, "received", "COALESCE(sr.received_at, sr.created_at)");
     if (received) conds.push(received);
-    const dr = dateRangeCond(sp, "created", "sr.created_at");
+    const dr = timeRangeCond(sp, "created", "sr.created_at");
     if (dr) conds.push(dr);
     // Status tab — Open by default, unless ?status= or breached=1 without a tab.
     const tab = status.length ? null : (sp.tab && SR_TABS[sp.tab] ? sp.tab : breached || filterMentions(decodeAdvancedFilter(sp.af), "status") ? null : "open");
@@ -437,7 +437,7 @@ export const activitiesExport: ExportModule = {
     const q = (sp.q ?? "").trim();
     if (q) conds.push(sql`(a.subject_name ILIKE ${`%${q}%`} OR a.subject ILIKE ${`%${q}%`} OR a.notes ILIKE ${`%${q}%`})`);
     conds.push(...inFilter(params.get("kind"), sql`a.kind`));
-    const dr = dateRangeCond(sp, "created", "a.occurred_at");
+    const dr = timeRangeCond(sp, "created", "a.occurred_at");
     if (dr) conds.push(dr);
     conds.push(...advancedFilterConds(params, "activity", "a.id"));
     return conds;

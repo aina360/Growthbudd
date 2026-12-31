@@ -16,9 +16,9 @@
  *                         moves on.
  */
 
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { insurancePolicies, tasks, type ClientOpportunity, POLICY_TYPES, PREMIUM_FREQUENCIES } from "@/db/schema";
+import { insurancePolicies, insuranceRfqs, tasks, type ClientOpportunity, POLICY_TYPES, PREMIUM_FREQUENCIES } from "@/db/schema";
 import { policySaved } from "@/lib/insurance/commission/service";
 import { recordAudit } from "@/lib/audit";
 import { formatMoney } from "@/lib/format";
@@ -27,9 +27,12 @@ import { journeyOf } from "./stages";
 import { GENERAL_POLICY_TYPES, LIFE_POLICY_TYPES } from "./insurance-journey-data";
 import type { Actor } from "./journey";
 import { autoTasksOn } from "@/lib/tasks/auto";
+import { quotedPremium, settleRenewal } from "@/lib/insurance/rfq/settle";
 
 const LIFE = LIFE_POLICY_TYPES.map(([k]) => k);
 const GENERAL = GENERAL_POLICY_TYPES.map(([k]) => k);
+/** What the quotes were asked for (insurance_rfqs.nature) as the policy form's business type. */
+const BUSINESS_TYPE: Record<string, string> = { new: "new", renewal: "renewal", port: "portability" };
 
 export type JourneyPolicyInput = {
   policyNo: string;
@@ -69,7 +72,15 @@ export async function recordJourneyPolicy(
        AND lower(btrim(policy_number)) = lower(${no})
      LIMIT 1
   `)).rows[0] as { id: string } | undefined;
-  if (existing) return { id: existing.id, created: false };
+  const issued = { renewalOn: input.renewalOn, startOn: input.startOn, premium: input.premium, sumAssured: input.sumAssured };
+  if (existing) {
+    // A renewal keeps its number with many insurers: the same policy, a year on.
+    await settleRenewal(tx, opp.tenantId, actor.userId, opp, { id: existing.id, ...issued });
+    return { id: existing.id, created: false };
+  }
+  const [rfq] = await tx.select({ id: insuranceRfqs.id, nature: insuranceRfqs.nature }).from(insuranceRfqs)
+    .where(and(eq(insuranceRfqs.tenantId, opp.tenantId), eq(insuranceRfqs.opportunityId, opp.id))).limit(1);
+  const quoted = rfq ? await quotedPremium(tx, opp.tenantId, rfq.id, input.insurer, input.premium) : {};
 
   const inv = (await tx.execute(sql`
     SELECT branch_id FROM investors WHERE id = ${opp.investorId}::uuid AND tenant_id = ${opp.tenantId}::uuid
@@ -98,8 +109,9 @@ export async function recordJourneyPolicy(
     // General cover renews on its renewal date; life pays on the next due date.
     nextPremiumDueDate: input.renewalOn ?? null,
     details: {
-      businessType: "new",
+      businessType: BUSINESS_TYPE[rfq?.nature ?? "new"] ?? "new",
       opportunityId: opp.id,
+      ...quoted,
       ...(payment.payMode ? { paymentMode: String(payment.payMode) } : {}),
       ...(payment.on ? { paymentDate: String(payment.on) } : {}),
     },
@@ -113,6 +125,7 @@ export async function recordJourneyPolicy(
     entityType: "insurance_policy", entityId: row.id,
     after: { insurer: input.insurer, planName: input.plan ?? null, policyType: input.policyType, sumAssured: input.sumAssured ?? null, from: "opportunity", opportunityId: opp.id, life },
   });
+  await settleRenewal(tx, opp.tenantId, actor.userId, opp, { id: row.id, ...issued });
   await policySaved(tx, { tenantId: opp.tenantId, userId: actor.userId }, row.id, null);
   return { id: row.id, created: true };
 }

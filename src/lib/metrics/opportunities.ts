@@ -20,7 +20,7 @@
 
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { clientWhere, type MetricPeriod, type MetricScope } from "./scope";
+import { clientRecordWhere, clientWhere, type MetricPeriod, type MetricScope } from "./scope";
 import { CROSS_SELL_PRODUCT_KEYS } from "@/lib/investors/cross-sell";
 import { columnOf } from "@/lib/opportunities/board-columns";
 
@@ -39,7 +39,9 @@ export type OpportunityMetrics = {
 };
 
 export async function getOpportunityMetrics(tx: Tx, scope: MetricScope, period: MetricPeriod): Promise<OpportunityMetrics> {
-  const where = clientWhere(scope, "i");
+  // Opportunities on every client RECORD, as the module lists them; what
+  // clients hold (below) is counted over live clients only.
+  const where = clientRecordWhere(scope, "i");
   const inPeriod = (column: string) =>
     sql`(${sql.raw(column)} AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${period.from}::date AND ${period.to}::date`;
 
@@ -68,29 +70,30 @@ export async function getOpportunityMetrics(tx: Tx, scope: MetricScope, period: 
   // Cross-sell card marks "Held with us".
   // Counting the card alone read a Rs 3 Cr MF client as holding nothing.
   const keys = sql.join(CROSS_SELL_PRODUCT_KEYS.map((k) => sql`${k}`), sql`, `);
+  const live = clientWhere(scope, "i");
   const held = (await tx.execute(sql`
     WITH lines AS (
       SELECT i.id, cs.k AS line
         FROM investors i, jsonb_each_text(COALESCE(i.cross_sell, '{}'::jsonb)) cs(k, v)
-       WHERE ${where} AND cs.v = 'held_with_us' AND cs.k IN (${keys})
+       WHERE ${live} AND cs.v = 'held_with_us' AND cs.k IN (${keys})
       UNION
-      SELECT i.id, 'mutual_funds' FROM investors i WHERE ${where} AND COALESCE(i.aum, 0) > 0
+      SELECT i.id, 'mutual_funds' FROM investors i WHERE ${live} AND COALESCE(i.aum, 0) > 0
       UNION
       SELECT i.id,
              CASE WHEN p.policy_type IN ('health', 'critical_illness', 'group_health') THEN 'health_insurance'
                   WHEN p.policy_type IN ('term', 'ulip', 'endowment', 'money_back', 'life_other') THEN 'life_insurance'
                   ELSE 'general_insurance' END
         FROM investors i JOIN insurance_policies p ON p.investor_id = i.id AND p.tenant_id = i.tenant_id
-       WHERE ${where} AND p.status IN ('active', 'claim_filed', 'claim_settled')
+       WHERE ${live} AND p.status IN ('active', 'claim_filed', 'claim_settled')
       UNION
       SELECT i.id, 'fd_bonds_ncd'
         FROM investors i JOIN fixed_deposits f ON f.investor_id = i.id AND f.tenant_id = i.tenant_id
-       WHERE ${where} AND f.deleted_at IS NULL AND f.status IN ('applied', 'active')
+       WHERE ${live} AND f.deleted_at IS NULL AND f.status IN ('applied', 'active')
     ),
     per AS (
       SELECT i.id, count(l.line)::int AS n
         FROM investors i LEFT JOIN lines l ON l.id = i.id
-       WHERE ${where}
+       WHERE ${live}
        GROUP BY i.id
     )
     SELECT count(*)::int AS clients, avg(n) AS avg_n, count(*) FILTER (WHERE n = 1)::int AS single FROM per
@@ -137,7 +140,9 @@ export type OpportunityPipelineCounts = {
  * follow-up rule (the earliest open task with meta.opportunityId).
  */
 export async function getOpportunityPipeline(tx: Tx, scope: MetricScope, period: MetricPeriod): Promise<OpportunityPipelineCounts> {
-  const where = clientWhere(scope, "i");
+  // Opportunities on every client RECORD, as the module lists them; what
+  // clients hold (below) is counted over live clients only.
+  const where = clientRecordWhere(scope, "i");
   const inPeriod = (column: string) =>
     sql`(${sql.raw(column)} AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${period.from}::date AND ${period.to}::date`;
   const today = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;

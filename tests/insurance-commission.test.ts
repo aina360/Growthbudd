@@ -233,6 +233,28 @@ describe.skipIf(!TEST_DB)("a policy and its commission (behavioural)", () => {
     expect((await of(monthly)).map((c) => c.rate)).toEqual([15]);
   });
 
+  it("a renewal through an RFQ makes its commission on the insurer's net premium, on a new policy or the same number", async () => {
+    const { recordJourneyPolicy } = await import("@/lib/opportunities/insurance-steps");
+    const { clientOpportunities } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const due = "2026-12-31";
+    const renew = async (newNumber: string | null) => {
+      const old = await addPolicy({ policy_start_date: "2025-12-31", next_premium_due_date: due, policy_number: `OLD-${randomUUID().slice(0, 6)}` }, { basicPremium: 7000 });
+      const [{ policy_number }] = (await tx.execute(sql`SELECT policy_number FROM insurance_policies WHERE id = ${old}::uuid`)).rows;
+      const o = await ins("client_opportunities", { investor_id: client, product: "health_insurance", pipeline: "insurance", status: "open", owner_id: rm });
+      const rfq = await ins("insurance_rfqs", { opportunity_id: o, rfq_no: `R-${randomUUID().slice(0, 6)}`, policy_type: "health", nature: "renewal", renewal_of: old, renewal_due_on: due });
+      await ins("insurance_rfq_quotes", { rfq_id: rfq, insurer: "star health", status: "quoted", net_premium: 9000, gst: 1620, premium: 10620 });
+      const [x] = await tx.select().from(clientOpportunities).where(eq(clientOpportunities.id, o));
+      const made = await recordJourneyPolicy(tx, { tenantId: T, userId: rm } as never, x, { policyNo: newNumber ?? policy_number, insurer: "Star Health", policyType: "health", premium: 10620, startOn: today, renewalOn: "2027-12-31" });
+      return { old, made };
+    };
+    const fresh = await renew(`NEW-${randomUUID().slice(0, 6)}`);
+    expect([await of(fresh.old), (await of(fresh.made.id)).map((c) => [c.base, c.rate, c.amount])]).toEqual([[], [[9000, 10, 900]]]);
+    const same = await renew(null);
+    expect(same.made).toEqual({ id: same.old, created: false });
+    expect((await of(same.old)).map((c) => [c.base, c.rate, c.amount, c.term])).toEqual([[9000, 10, 900, due]]);
+  });
+
   it("a cancelled policy cancels what is pending and claws back what was received; bringing it back undoes both", async () => {
     const id = await addPolicy();
     await svc.policySaved(tx, who, id, null);

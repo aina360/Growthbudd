@@ -8,6 +8,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { stripSecrets } from "@/lib/strip-secrets";
 import { requireSession } from "@/lib/auth/session";
 import { seesCommission } from "@/lib/insurance/privacy";
 
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
       `);
       return r.rows as any[];
     });
-    return NextResponse.json({ entries: rows });
+    return NextResponse.json({ entries: stripSecrets(rows) });
   } catch (err: any) {
     return handleApiError(err);
   }

@@ -25,11 +25,11 @@ export function SipControlPanel({ c, periodLabel, hrefs }: { c: SipControl; peri
       note="Registration, modification and stop requests are operations requests of those types. Stops confirmed come from the feed. A rejection is recovered only when the repurchase has actually gone through."
     >
       <StatGrid cols={6}>
-        <Stat label="Registrations received" value={c.regReceived} href={hrefs.reg} />
+        <Stat label="Registrations received" value={c.regReceived} href={hrefs.regReceived} />
         <Stat label="Registrations completed" value={c.regCompleted} tone={c.regCompleted ? "good" : "neutral"} />
         <Stat label="Registrations pending" value={c.regPending} hint="now" href={hrefs.reg} />
         <Stat label="Modifications pending" value={c.modPending} hint="now" href={hrefs.mod} />
-        <Stat label="SIP stop requests" value={c.stopRequests} hint={c.stopConfirmed ? `${c.stopConfirmed} confirmed on the feed` : "none confirmed on the feed"} href={hrefs.stop} />
+        <Stat label="SIP stop requests" value={c.stopRequests} hint={c.stopConfirmed ? `${c.stopConfirmed} confirmed on the feed` : "none confirmed on the feed"} href={hrefs.stopReceived} />
         <Stat label="Mandates pending" value={c.mandatesPending} hint="now" unavailable="The feed has never carried a mandate, so pending mandates are unknown." />
         <Stat label="SIPs rejected" value={c.rejected} tone={c.rejected ? "bad" : "neutral"} href={hrefs.sip} />
         <Stat label="Repurchase completed" value={c.repurchaseDone} tone={c.repurchaseDone ? "good" : "neutral"} href={hrefs.sip} />
@@ -59,7 +59,7 @@ export function RejectionsPanel({ d, periodLabel, exportQuery, waitDays }: { d: 
       icon={<RotateCcw className="size-4" />}
       action={
         <span className="flex items-center gap-2">
-          <DownloadButton url={`/api/ops/export?kind=sip&${exportQuery}`} filename="sip-rejections.csv"
+          <DownloadButton url={`/api/ops/export?export=sip&${exportQuery}`} filename="sip-rejections.csv"
             className={buttonClass("secondary", "sm")} ariaLabel="Export SIP rejections as CSV">
             <Download className="size-3.5" aria-hidden /> Export
           </DownloadButton>

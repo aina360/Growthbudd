@@ -20,6 +20,7 @@ import { phaseFraction } from "@/lib/dashboard/my/kpis";
 import { loadBiz, pick } from "./business";
 import { loadCorporateClients, loadNewClients } from "./clients";
 import { fyLabelOf, num, type InsWindow, type Row, type Tx } from "./window";
+import { todayFyStart } from "./window";
 
 export const INS_TARGETS = [
   { key: "insurance_business", label: "Total insurance premium", format: "currency" },
@@ -42,7 +43,7 @@ export type TargetMeter = {
 type Span = "mtd" | "qtd" | "fytd";
 
 function spanStart(w: InsWindow, span: Span): string {
-  if (span === "fytd") return w.fyStart;
+  if (span === "fytd") return todayFyStart(w);
   if (span === "mtd") return `${w.today.slice(0, 8)}01`;
   const m = Number(w.today.slice(5, 7));
   const qStartMonth = [4, 7, 10, 1][Math.floor(((m - 4 + 12) % 12) / 3)];
@@ -100,8 +101,8 @@ export async function loadTargetMeters(tx: Tx, w: InsWindow, span: Span): Promis
     insurance_corporate_clients: corp,
   };
   const comparable = targetsComparable(w);
-  const phase = span === "fytd" ? 1 : phaseFraction(since, to, w.fyStart, w.t.targetPhasing);
-  const pace = span === "fytd" ? phaseFraction(w.fyStart, to, w.fyStart, w.t.targetPhasing) : null;
+  const phase = span === "fytd" ? 1 : phaseFraction(since, to, todayFyStart(w), w.t.targetPhasing);
+  const pace = span === "fytd" ? phaseFraction(todayFyStart(w), to, todayFyStart(w), w.t.targetPhasing) : null;
   return {
     span, since,
     meters: INS_TARGETS.map((d) => {
@@ -126,7 +127,7 @@ export async function loadFyScorecard(tx: Tx, w: InsWindow): Promise<{ rows: FyR
   const { meters } = await loadTargetMeters(tx, w, "fytd");
   return {
     comparable: targetsComparable(w),
-    pace: phaseFraction(w.fyStart, w.today, w.fyStart, w.t.targetPhasing),
+    pace: phaseFraction(todayFyStart(w), w.today, todayFyStart(w), w.t.targetPhasing),
     rows: meters.map((m) => ({
       key: m.key, label: m.label, format: m.format, target: m.annual, actual: m.actual,
       remaining: m.annual == null ? null : Math.max(0, m.annual - m.actual),

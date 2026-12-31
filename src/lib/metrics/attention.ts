@@ -78,7 +78,7 @@ export async function getClaimsOpenOver(tx: Tx, scope: MetricScope, days: number
       FROM insurance_claims c LEFT JOIN investors i ON i.id = c.investor_id
      WHERE c.tenant_id = ${scope.tenantId}::uuid
        AND COALESCE(c.claim_status, 'empty') IN (${inList(CLAIM_OPEN)})
-       AND COALESCE(c.intimation_date, c.created_at::date) < ${today} - ${days}::int
+       AND COALESCE(c.intimation_date, (c.created_at AT TIME ZONE 'Asia/Kolkata')::date) < ${today} - ${days}::int
        ${restricted ? sql`AND ${clientRecordWhere(scope, "i")}` : sql``}
   `)).rows[0] as { n: number } | undefined;
   return Number(r?.n ?? 0);

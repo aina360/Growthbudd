@@ -1,6 +1,8 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
+import { bookedEntryIdsSql, listClientScope } from "@/lib/metrics";
+import { formatDate } from "@/lib/format";
 import { redirect } from "next/navigation";
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { Plus, Briefcase, LayoutDashboard, Droplets, Users } from "lucide-react";
@@ -64,6 +66,14 @@ export default async function BusinessEntriesPage({
   const from = sp.from || (detail ? sp.bd_from : undefined);
   const to = sp.to || (detail ? sp.bd_to : undefined);
 
+  const day = (v: string | undefined) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v! : null);
+  const booked = sp.booked === "1" && day(from) && day(to)
+    ? {
+        period: { from: day(from)!, to: day(to)! },
+        scope: { ...listClientScope(session.tenantId, sp), products: (sp.products ?? "").split(",").filter(Boolean) },
+      }
+    : null;
+
   // The Zoho-style "Advanced filter" popover (AdvancedFilterButton) — any
   // number of catalog-field conditions, AND/OR'd together.
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
@@ -77,15 +87,19 @@ export default async function BusinessEntriesPage({
     if (q) conds.push(or(ilike(businessEntries.clientName, `%${q}%`), ilike(businessEntries.amcName, `%${q}%`))!);
     if (statusFilter.length) conds.push(inArray(businessEntries.status, statusFilter as any));
     if (productFilter.length) conds.push(inArray(businessEntries.productType, productFilter as any));
-    if (rmFilter.length) conds.push(inArray(businessEntries.rmId, rmFilter as any));
+    // booked=1 — from a dashboard figure: exactly the entries it was counted
+    // from (client's RM / branch, client filters, AMC, product; a reversal by
+    // its rejection date), not this list's own booking-RM and date filters.
+    if (booked) conds.push(sql`${businessEntries.id} IN ${await bookedEntryIdsSql(tx, booked.scope, booked.period)}`);
+    if (rmFilter.length && !booked) conds.push(inArray(businessEntries.rmId, rmFilter as any));
     if (rtaFilter.length) {
       // Only counted entries are checked against the RTA; a draft's lines are not "awaiting".
       conds.push(inArray(businessEntries.status, ["confirmed", "emailed"]));
       conds.push(sql`EXISTS (SELECT 1 FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id}
         AND l.rta_status IN (${sql.join(rtaFilter.map((v) => sql`${v}`), sql`, `)}))`);
     }
-    if (from) conds.push(gte(businessEntries.businessDate, from));
-    if (to) conds.push(lte(businessEntries.businessDate, to));
+    if (from && !booked) conds.push(gte(businessEntries.businessDate, from));
+    if (to && !booked) conds.push(lte(businessEntries.businessDate, to));
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "business_entry", businessEntries.id));
 
     const rows = await tx
@@ -168,6 +182,13 @@ export default async function BusinessEntriesPage({
             <Link key={p.key} href={dateHref(sp, p)} aria-current={from === p.from && to === p.to ? "page" : undefined}>{p.label}</Link>
           ))}
         </div>
+      )}
+
+      {booked && (
+        <p className="text-xs text-muted-foreground">
+          Entries behind the dashboard figure, {formatDate(booked.period.from)} – {formatDate(booked.period.to)} ·{" "}
+          <Link href="/dashboard/business-entries" className="text-primary hover:underline">Clear</Link>
+        </p>
       )}
 
       <CompactFilterBar

@@ -13,6 +13,7 @@ import { users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { stripSecrets } from "@/lib/strip-secrets";
 import { clearSessionRevocationCache } from "@/lib/auth/revocation";
 import { handleApiError } from "@/lib/api/error-handler";
 
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     if (!result) return NextResponse.json({ error: "Not found" }, { status: 404 });
     clearSessionRevocationCache(id);
-    return NextResponse.json(result);
+    return NextResponse.json(stripSecrets(result));
   } catch (err) {
     return handleApiError(err);
   }

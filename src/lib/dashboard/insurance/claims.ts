@@ -2,7 +2,7 @@
  * Claims, at management level only (§33–37). The processing view is the
  * claims register (/dashboard/insurance-claims) and its scorecard.
  *
- *   · Logged — intimated in the window. Settled — settled fully or in part with
+ *   · Logged — intimated (else recorded) in the window. Settled — settled fully or in part with
  *     a settlement date in the window. Open — not settled / rejected /
  *     withdrawn (the monthly claims summary's sets, lib/insurance/claims-summary).
  *   · Outstanding — claimed less settled, on open claims. The CRM keeps no
@@ -21,17 +21,6 @@ import { claimBase, claimWhere, num, numOrNull, polBase, polWhere, str, type Ins
 
 const OPEN = inList(CLAIM_OPEN);
 
-function groupCut(w: InsWindow) {
-  switch (w.filter.claimGroup) {
-    case "open": return sql`cl.status IN (${OPEN})`;
-    case "fnr": return sql`cl.status IN (${inList(CLAIM_FNR)})`;
-    case "query": return sql`cl.status IN (${inList(CLAIM_QUERY)})`;
-    case "settled": return sql`cl.status IN (${inList(CLAIM_SETTLED)})`;
-    case "rejected": return sql`cl.status = 'rejected'`;
-    default: return sql`TRUE`;
-  }
-}
-
 export type ClaimFigures = {
   logged: number; loggedAmount: number; settled: number; settledAmount: number; pending: number; fnr: number;
   open: number; outstanding: number; openLong: number; query: number;
@@ -42,17 +31,17 @@ export async function loadClaimSnapshot(tx: Tx, w: InsWindow, from: string, to: 
   const rows = (await tx.execute(sql`
     WITH cl AS (${claimBase(w)})
     SELECT COALESCE(cl.line, 'unclassified') AS line,
-           COUNT(*) FILTER (WHERE cl.intimation_date BETWEEN ${from}::date AND ${to}::date)::int AS logged,
-           COALESCE(SUM(cl.claimed) FILTER (WHERE cl.intimation_date BETWEEN ${from}::date AND ${to}::date), 0) AS logged_amt,
-           COUNT(*) FILTER (WHERE cl.status IN (${inList(CLAIM_SETTLED)}) AND cl.settlement_date BETWEEN ${from}::date AND ${to}::date)::int AS settled,
-           COALESCE(SUM(cl.settled) FILTER (WHERE cl.status IN (${inList(CLAIM_SETTLED)}) AND cl.settlement_date BETWEEN ${from}::date AND ${to}::date), 0) AS settled_amt,
+           COUNT(*) FILTER (WHERE cl.opened_on BETWEEN ${from}::date AND ${to}::date)::int AS logged,
+           COALESCE(SUM(cl.claimed) FILTER (WHERE cl.opened_on BETWEEN ${from}::date AND ${to}::date), 0) AS logged_amt,
+           COUNT(*) FILTER (WHERE cl.status IN (${inList(CLAIM_SETTLED)}) AND cl.closed_on BETWEEN ${from}::date AND ${to}::date)::int AS settled,
+           COALESCE(SUM(cl.settled) FILTER (WHERE cl.status IN (${inList(CLAIM_SETTLED)}) AND cl.closed_on BETWEEN ${from}::date AND ${to}::date), 0) AS settled_amt,
            COUNT(*) FILTER (WHERE cl.status IN (${OPEN}) AND cl.status NOT IN (${inList(CLAIM_FNR)}))::int AS pending,
            COUNT(*) FILTER (WHERE cl.status IN (${inList(CLAIM_FNR)}))::int AS fnr,
            COUNT(*) FILTER (WHERE cl.status IN (${inList(CLAIM_QUERY)}))::int AS query,
            COUNT(*) FILTER (WHERE cl.status IN (${OPEN}))::int AS open,
            COALESCE(SUM(GREATEST(cl.claimed - cl.settled, 0)) FILTER (WHERE cl.status IN (${OPEN})), 0) AS outstanding,
            COUNT(*) FILTER (WHERE cl.status IN (${OPEN}) AND cl.opened_on < ${w.today}::date - ${w.t.claimSlaDays}::int)::int AS open_long
-      FROM cl WHERE ${claimWhere(w, "cl")} AND ${groupCut(w)}
+      FROM cl WHERE ${claimWhere(w, "cl")}
      GROUP BY 1
   `)).rows as Row[];
   const zero = (): ClaimFigures => ({ logged: 0, loggedAmount: 0, settled: 0, settledAmount: 0, pending: 0, fnr: 0, open: 0, outstanding: 0, openLong: 0, query: 0 });
@@ -76,10 +65,10 @@ export type Settlement = { decided: number; settled: number; rejected: number; c
 export async function loadSettlement(tx: Tx, w: InsWindow, from: string, to: string): Promise<Settlement> {
   const r = (await tx.execute(sql`
     WITH c AS (${claimBase(w)})
-    SELECT COUNT(*) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND settlement_date BETWEEN ${from}::date AND ${to}::date)::int AS settled,
-           COUNT(*) FILTER (WHERE status = 'rejected' AND (upd AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${from}::date AND ${to}::date)::int AS rejected,
-           COALESCE(SUM(claimed) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND settlement_date BETWEEN ${from}::date AND ${to}::date), 0) AS claimed,
-           COALESCE(SUM(settled) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND settlement_date BETWEEN ${from}::date AND ${to}::date), 0) AS paid
+    SELECT COUNT(*) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND closed_on BETWEEN ${from}::date AND ${to}::date)::int AS settled,
+           COUNT(*) FILTER (WHERE status = 'rejected' AND closed_on BETWEEN ${from}::date AND ${to}::date)::int AS rejected,
+           COALESCE(SUM(claimed) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND closed_on BETWEEN ${from}::date AND ${to}::date), 0) AS claimed,
+           COALESCE(SUM(settled) FILTER (WHERE status IN (${inList(CLAIM_SETTLED)}) AND closed_on BETWEEN ${from}::date AND ${to}::date), 0) AS paid
       FROM c WHERE ${claimWhere(w, "c")}
   `)).rows[0] as Row | undefined;
   const settled = num(r?.settled);

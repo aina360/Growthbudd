@@ -1925,6 +1925,27 @@ and not WhatsApp with clients.
   message; a muted chat and the one being looked at stay quiet.
 - Not in the mobile app, and no editing, mentions, message search or calls.
 
+## RFQs — quotes from insurers
+
+Flag `insuranceRfq`, on for We Care only (the firm's rule of 2026-12-31: no
+other firm sees any of it). Code: `src/lib/insurance/rfq/` (migrations 0443,
+0444). A request belongs to one insurance opportunity and is worked on its
+page (`RfqPanel`); `/dashboard/insurance/rfq` lists them all (list, board, how
+each insurer answers), access following the client.
+
+- **Renewal RFQs** (`renewal.ts`): general and health policies only, never
+  life. By hand from the policy or the Renewals page; by itself so many days
+  before expiry when the owner sets it on the RFQ page (off by default, 100 a
+  run, every six hours). One per policy per due date. Nothing is mailed until
+  someone presses Email insurers.
+- **Won** (`settle.ts`): the old policy becomes `matured` and its
+  `insurance.renew` audit row carries `renewedPolicyId`, which `renewEvents`
+  leaves out so the premium counts once, on the new policy. The same policy
+  number renewed keeps its row, a year on. **Lost**: the old policy lapses with
+  the lost reason once its grace is over, not before.
+- **Reminders** (`scan.ts`, in the task reminder scanner) are notifications
+  only, once per date, never a task.
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
@@ -2111,6 +2132,47 @@ the DPDP Act allow a distributor to show.
     sit on top of Orders with "Approve on NSE" / "Choose how to pay". The same
     sync, reminders and follow-through as a staff order; the RM is notified
     (`nse.client_order`). Every attempt is audited (`client_login.nse_order`).
+
+### Teams links on online meetings
+
+Firm flag `teamsMeetings` (We Care, migration 0439) plus a connected Microsoft
+365 account (Settings → Integrations → Microsoft Teams, owner only; provider
+`microsoft_teams`, encrypted). Code: `lib/integrations/teams/`.
+
+- An ONLINE, scheduled meeting saved with a blank link gets a Teams link.
+  `prepareTeamsLink` runs BEFORE the save, `syncTeamsMeeting(s)` after an edit:
+  never call Microsoft inside an open transaction.
+- `review_meetings.teams_meeting_id` marks a link we made. Moving the meeting
+  moves it; cancelling it or changing the mode removes it. A link somebody
+  typed is never touched.
+- A Teams failure never blocks the save: the API returns `teamsError`.
+- The Teams title never carries the client's name.
+- Not covered: the public booking page and the `schedule_meeting` workflow step.
+
+### The day's MF business to Teams
+
+Firm flag `dailyBusinessMessage` (We Care, migration 0440; it replaced their
+n8n + Zoho message). Code: `lib/business/daily-message/`, worker
+`daily-business-message.ts`, card in Settings → Integrations (owner only).
+
+- Figures: `getDayMfBusiness` (`lib/metrics/entries.ts`) — what the team
+  ENTERED for the day, so a Draft entry counts here (unlike the dashboards);
+  cancelled and rejected ones do not. Purchases and switches are the lumpsum;
+  SIP is the amount as booked. The client's RM gets it.
+- One saved webhook address (encrypted, never sent back to the browser): a
+  Teams Workflows address gets an Adaptive Card, any other (n8n) gets JSON with
+  `text` and `html` ready to post.
+- Once a day at the firm's time; the day is claimed before the send and given
+  back on failure, at most three tries. Saved after today's time: starts
+  tomorrow.
+
+### Secrets never reach the audit log
+
+`recordAudit` runs every payload through `stripSecrets`
+(`lib/strip-secrets.ts`): password and token hashes, 2-step keys, saved
+connection secrets, by field name at any depth. A new secret column whose name
+its pattern misses must be added there. Use the same function on any API or
+page that returns a whole user row.
 
 ## Fixed deposits
 
@@ -2719,6 +2781,14 @@ firm that hides Direct plans also drop a row the completed name shows to be Dire
 A NAV is held twice: `scheme_nav` (AMFI, daily) and `mf_schemes.nav` (mfapi, re-read in batches, weeks behind).
 Read it through `latestNavSql` / `latestNavDateSql` (`lib/finance/latest-nav.ts`: the later date wins, AMFI on a tie),
 never `COALESCE(m.nav, sn.nav)` — the pickers showed two-month-old prices that way.
+
+## Adding a scheme is its own permission (2026-12-31, every firm)
+
+`scheme.add` ("Add new schemes", Customize Access Permissions → Settings) guards **New scheme** and **Sync from AMFI**
+(`POST /api/schemes` and `/api/schemes/sync`); a new way of adding to `scheme_master` must ask it too. By default the
+owner and compliance hold it, as before (migration 0438 added it to custom lists that had `compliance.edit`). Ticked for
+someone else, it also shows them the Scheme Master in the menu and Settings (their Sidebar Access must still include it).
+Editing, shortlisting and evaluating a scheme stay with `compliance.edit`.
 
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
@@ -4179,6 +4249,22 @@ dashboard filters, each only narrowing). Client facts follow
   version is `lib/dashboard/my/booked.ts`). Never read `transactions` for a
   business figure. AUM, the SIP book BALANCE and SIP rejections stay the
   registrar's, as do the Operations Dashboard's feed views and Brokerage.
+- **A filter reaches every card that can honour it, and a figure opens onto
+  its own rows** (2026-12-30 audit). List pages read the dashboards' filter
+  params through `listClientScope` (`metrics/list-scope.ts`) — with
+  `clientWhere` / `srWhere` / `policyWhere`, never their own SQL — and the RM
+  desk's client filters travel as `cf_*` params. Business Entries opened from a
+  card carries `booked=1` (`bookedEntryIdsSql`). Build links with `links.ts`,
+  `bookHref` / `policiesHref` / `newClientsHref`, `registerHref` or the ops
+  `srList`; a bare `/dashboard/…` link drops the filter.
+- **Days are India's.** The database runs in UTC: use `INDIA_TODAY`, a
+  `AT TIME ZONE 'Asia/Kolkata'` date, `timeRangeCond` on lists, and
+  `onIndiaTime` around the RM / Branch loaders — never `current_date` or a bare
+  `created_at >= '…'::date`.
+- `tests/dashboard-numbers-db.test.ts` (needs TEST_DATABASE_URL) checks the
+  figures against hand sums under every filter, that team and branch columns
+  add up to the tiles, that the six dashboards agree, and runs every card and
+  loader under every filter. Add a new card's filter there.
 - **No data is not zero**: a firm that has never confirmed a business entry
   has no booked figure (`getBookedBusiness().hasData`), so the card says "—"
   + Record business, not ₹0.
@@ -4326,7 +4412,9 @@ transactions, SIPs, queries and insurance are scoped THROUGH that spine, not
 by who keyed the record. Three things are scoped to the user instead, because
 they are their work rather than their book: `leads.owner_id`,
 `tasks.assignee_id`, `proposals.prepared_by_user_id`. Insurance is scoped both
-ways on purpose — premium booked is `sold_by_user_id`, the relationship view is
+ways on purpose — premium booked is the policy's business owner (the seller when
+they hold a sales role, else the client's RM: `ownerSql`, the same rule and the
+same issued policies on every dashboard), the relationship view is
 my clients' policies whoever sold them.
 
 Loaders live in `src/lib/dashboard/my/` (window · kpis · clients · pipeline ·

@@ -25,7 +25,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { formatDate, formatINR } from "@/lib/utils";
 import { RowActions } from "@/components/common/RowActions";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { StatusChip, type Tone } from "@/components/common/StatusChip";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -137,7 +137,7 @@ export default async function CampaignsPage({
         sql`c.compliance_check_status IN (${sql.join(complianceFilter.map((v) => sql`${v}`), sql`, `)})`
       );
     }
-    const dr = dateRangeCond(sp, "created", "c.created_at");
+    const dr = timeRangeCond(sp, "created", "c.created_at");
     if (dr) filters.push(dr);
     if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "campaign", sql`c.id`));
     const whereSql = filters.length ? sql` WHERE ${sql.join(filters, sql` AND `)}` : sql``;
