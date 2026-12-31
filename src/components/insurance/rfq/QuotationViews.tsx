@@ -25,18 +25,16 @@ function Offer({ r }: { r: QuotationRow }) {
 export function QuotationTable({ rows, today }: { rows: QuotationRow[]; today: string }) {
   const router = useRouter();
   const columns: Column<QuotationRow>[] = [
-    { key: "client", header: "Client", cell: (r) => <Link href={href(r)} className="font-medium text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.client}</Link> },
+    { key: "client", header: "Client", cell: (r) => <><Link href={href(r)} className="font-medium text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.client}</Link><span className="block text-xs tabular-nums text-muted-foreground">{r.rfqNo ?? "Without RFQ"}</span></> },
     { key: "policy", header: "Policy", cell: (r) => <>{r.policy}{nature(r.nature) && <span className="block text-xs text-muted-foreground">{nature(r.nature)}</span>}</> },
-    { key: "rfq", header: "RFQ", hideOnMobile: true, cell: (r) => (r.rfqNo ? <span className="tabular-nums">{r.rfqNo}</span> : <span className="text-muted-foreground">Without RFQ</span>) },
     { key: "offer", header: "Offered", cell: (r) => <Offer r={r} /> },
     { key: "options", header: "Options", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{r.options.length}</span> },
-    { key: "shared", header: "Sent on", hideWhenEmpty: true, hideOnMobile: true, cell: (r) => (r.sharedOn ? <span className="tabular-nums">{formatDate(r.sharedOn)}</span> : null) },
     { key: "valid", header: "Valid until", hideWhenEmpty: true, cell: (r) => (r.validTill ? (
       <span className={cn("tabular-nums", quotationStatus(r, today) === "expired" && "font-medium text-destructive", endsSoon(r, today) && "font-medium text-warning-foreground")}>{formatDate(r.validTill)}</span>
     ) : null) },
     { key: "status", header: "Status", cell: (r) => {
       const k = quotationStatus(r, today);
-      const more = k === "approved" ? r.stageName : k === "won" ? r.policyNumber : k === "lost" ? r.lostReason : r.later ? "Later" : null;
+      const more = k === "approved" ? r.stageName : k === "won" ? r.policyNumber : k === "lost" ? r.lostReason : r.later ? "Later" : r.sharedOn ? `Sent ${formatDate(r.sharedOn)}` : null;
       return <><Badge tone={TONE[k]} raw>{QUOTATION_COLUMNS.find((c) => c.key === k)!.label}</Badge>{more && <span className="mt-0.5 block text-xs text-muted-foreground">{more}</span>}</>;
     } },
     { key: "owner", header: "Owner", hideOnMobile: true, cell: (r) => r.ownerName },

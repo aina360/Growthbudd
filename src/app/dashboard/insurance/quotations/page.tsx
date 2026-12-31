@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CheckCircle2, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Timer } from "lucide-react";
+import { CalendarX, CheckCircle2, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Timer } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { can } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
@@ -60,10 +60,11 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
         <EmptyState icon={FileSignature} title="No quotations yet" description="A quotation appears here as soon as an insurer's premium is entered." />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
             <Kpi icon={Pencil} label="Not sent" value={formatCount(t.draft)} href={tile({ stage: "draft" })} />
             <Kpi icon={Send} accent="violet" label="With client" value={formatCount(t.client)} href={tile({ stage: "client" })} />
-            <Kpi icon={Timer} accent="amber" label="Ends in 3 days" value={formatCount(t.soon)} sub={t.expired ? `${formatCount(t.expired)} already expired` : undefined} href={tile({ valid: "soon" })} />
+            <Kpi icon={Timer} accent="amber" label="Ends in 3 days" value={formatCount(t.soon)} href={tile({ valid: "soon" })} />
+            <Kpi icon={CalendarX} accent="amber" label="Expired" value={formatCount(t.expired)} href={tile({ stage: "expired" })} />
             <Kpi icon={CheckCircle2} accent="emerald" label="Client approved" value={formatCount(t.approved)} href={tile({ stage: "approved" })} />
             <Kpi icon={FileCheck} accent="emerald" label="Policies issued this month" value={formatCount(t.wonThisMonth)} sub={t.wonShare == null ? undefined : `${t.wonShare}% of those decided`} href={tile({ closed: "month", stage: "won" })} />
           </div>
