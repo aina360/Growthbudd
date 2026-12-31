@@ -25,7 +25,8 @@ type Row = {
   form: { id: string; status: string; since: string; submittedAt: string | null; conflicts: number } | null;
 };
 const iso = (v: unknown): string | null => (v ? new Date(v as string).toISOString() : null);
-const AFTER = [...new Set(Object.entries(KEY).flatMap(([j, k]) => { const path = INSURANCE_JOURNEY_PATHS[j as keyof typeof KEY] as string[]; return path.slice(path.indexOf(k.proposal), -1); }))];
+/** The stages after a quote is approved, but for the last. */
+export const AFTER = [...new Set(Object.entries(KEY).flatMap(([j, k]) => { const path = INSURANCE_JOURNEY_PATHS[j as keyof typeof KEY] as string[]; return path.slice(path.indexOf(k.proposal), -1); }))];
 
 /** Every approved quote not yet a delivered policy, and closed ones still owed a refund. Parked ones wait for their own date. */
 async function rowsOf(tx: Tx, tenantId: string): Promise<Row[]> {

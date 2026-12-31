@@ -17,10 +17,9 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
-import { loadPdfBrand } from "@/lib/client-portal/pdf";
+import { insuranceSender, loadInsuranceBrand } from "../brand";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
-import { resolveEmailSender } from "@/lib/comms/sender";
 import { loadViewableOpportunity } from "@/lib/opportunities/access";
 import { INSURANCE_JOURNEY_PATHS, type InsuranceJourney, journeyOf } from "@/lib/opportunities/stages";
 import { runStepAction, type StepInput } from "@/lib/opportunities/steps";
@@ -149,7 +148,7 @@ export async function peopleOf(tx: Tx, tenantId: string, investorId: string, use
   const r = (await tx.execute(sql`
     SELECT i.name AS client, i.email, i.phone, i.investor_category AS type, u.name AS sender, u.email AS sender_email FROM investors i LEFT JOIN users u ON u.id = ${userId}::uuid AND u.tenant_id = i.tenant_id
      WHERE i.id = ${investorId}::uuid AND i.tenant_id = ${tenantId}::uuid`)).rows[0] as Record<string, string | null> | undefined;
-  const b = await loadPdfBrand(tx, tenantId);
+  const b = await loadInsuranceBrand(tx, tenantId);
   return {
     client: r?.client ?? "", email: text(r?.email), phone: text(r?.phone), investorType: r?.type ?? null, sender: r?.sender?.replace(/\s*\([^)]*\)\s*$/, "") ?? "", senderEmail: text(r?.sender_email), firm: b.displayName || b.legalName || "",
   };
@@ -264,7 +263,7 @@ const addresses = (raw: string | null | undefined): string[] => {
 };
 /** To the insurer, from the person's own mailbox. */
 export async function mailInsurer(s: Pick<SessionUser, "tenantId" | "userId" | "branchId" | "roles">, to: string[], mail: mails.Mail, attachments: Attachment[], replyTo: string | null): Promise<void> {
-  const sender = await withTenant(s.tenantId, (tx) => resolveEmailSender(tx, s.tenantId, s.userId), scopeOf(s));
+  const sender = await withTenant(s.tenantId, (tx) => insuranceSender(tx, s.tenantId, s.userId), scopeOf(s));
   if (!sender.smtp && !sender.apiKey) throw new IssuanceError(NO_MAILBOX, 409);
   const [first, ...copy] = to;
   for (const recipient of [first, ...copy]) {
@@ -284,10 +283,10 @@ export async function mailInsurer(s: Pick<SessionUser, "tenantId" | "userId" | "
 export async function mailClient(s: Pick<SessionUser, "tenantId" | "userId" | "branchId" | "roles">, investorId: string, who: People, mail: mails.Mail, attachments: Attachment[] = []): Promise<string> {
   if (!who.email) throw new IssuanceError("This client has no email. Share it another way.", 409);
   const out = await withTenant(s.tenantId, async (tx) => {
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw new IssuanceError(NO_MAILBOX, 409);
     return composeAndSendEmail(tx, {
-      tenantId: s.tenantId, subject: mail.subject, body: mail.text, category: "transactional", recipient: who.email!, recipientName: who.client, investorId, actorUserId: s.userId, replyTo: who.senderEmail,
+      tenantId: s.tenantId, subject: mail.subject, body: mail.text, about: "insurance", category: "transactional", recipient: who.email!, recipientName: who.client, investorId, actorUserId: s.userId, replyTo: who.senderEmail,
       ...(attachments.length ? { attachments } : {}),
     });
   }, scopeOf(s));

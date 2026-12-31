@@ -40,6 +40,7 @@ import { emailAdapter } from "./adapters/resend";
 import { smsAdapter } from "./adapters/msg91";
 import { getTenantIntegration } from "./integrations";
 import { resolveEmailSender } from "./sender";
+import { asInsuranceFirm, insuranceFirm, type InsuranceFirm } from "@/lib/insurance/brand";
 import { consumeRateLimit } from "./rate-limit";
 import { renderEmailText } from "@/lib/email-designer/render";
 import { loadClientLinkTokens, wantsClientLinkTokens } from "@/lib/comms/client-links";
@@ -154,7 +155,9 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
   // -----------------------------------------------------------
   // 1 + 2. Resolve template + render  (free-form path skips the template)
   // -----------------------------------------------------------
-  const tenantRow = await loadTenant(tx, input.tenantId);
+  let tenantRow = await loadTenant(tx, input.tenantId);
+  // The name this mail goes out under, when it is about insurance and the firm has one for that.
+  let insuranceName: InsuranceFirm | null = null;
   // A lead is a subject too: without it {{lead.name}}, {{lead.phone}} and the
   // sign-off block went out BLANK on every lead send (only the flat {{name}}
   // a workflow rule passes was filled).
@@ -211,6 +214,10 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
       throw new Error("Template version missing");
     }
     version = v;
+    if ((v.body as { footer?: { about?: string } } | null)?.footer?.about === "insurance") {
+      insuranceName = await insuranceFirm(tx, input.tenantId);
+      tenantRow = asInsuranceFirm(tenantRow, insuranceName);
+    }
     try {
       // Client-facing tokens (risk.* / suitability.* / link.*) MUST be resolved
       // BEFORE resolveTokens, not after.
@@ -747,7 +754,7 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
         smtp: sender.smtp,
         // From: explicit sender email, else the mailbox login address.
         fromOverride: sender.fromEmail ?? (sender.smtp ? sender.smtp.user : undefined),
-        fromNameOverride: sender.fromName,
+        fromNameOverride: insuranceName?.name ?? sender.fromName,
         // Client replies route to the MFD's own inbox.
         replyTo: sender.replyTo,
         // Stable across step retries → Resend dedupes a re-fired send.

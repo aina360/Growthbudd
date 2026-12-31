@@ -60,7 +60,7 @@ import {
 } from "lucide-react";
 import type { EmailDesignerBody, EmailBlock, EmailTheme } from "@/lib/email-designer/types";
 import { mergeFieldsByCategory, MERGE_FIELDS, FIRM_INTRO_CATEGORY, type MergeField } from "@/lib/email-designer/merge-fields";
-import { renderEmailHtml, substituteVariables, youtubeThumbnail, type RenderContext } from "@/lib/email-designer/render";
+import { contextFor, renderEmailHtml, substituteVariables, youtubeThumbnail, type RenderContext } from "@/lib/email-designer/render";
 import { Button } from "@/components/ui/Button";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { notify } from "@/components/ui/Toast";
@@ -258,7 +258,7 @@ export function EmailDesigner({
   }, []);
 
   // ---- render context: the firm's branding + sample values ------------------
-  const [ctx, setCtx] = useState<RenderContext>(() => ({
+  const [loadedCtx, setCtx] = useState<RenderContext>(() => ({
     variables: {},
     tenant: tenant ? { displayName: tenant.displayName, arn: tenant.arn, logoUrl: tenant.logoUrl, brandColor: tenant.brandColor } : undefined,
   }));
@@ -274,6 +274,8 @@ export function EmailDesigner({
       live = false;
     };
   }, []);
+  const about = value.footer?.about;
+  const ctx = useMemo(() => contextFor({ footer: { about } as EmailDesignerBody["footer"] }, loadedCtx), [loadedCtx, about]);
 
   const chipLabels = useMemo(() => {
     const m = new Map<string, string>();
