@@ -141,6 +141,9 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork, askN
                   {rfq.sharedAt ? "Email client again" : "Email client"}
                 </Button>
               )}
+              {canWork && !rfq.sharedAt && (
+                <Button size="sm" variant="ghost" loading={busy === "shared"} onClick={() => act({ do: "shared" }, "Marked as sent to the client")}>Mark sent</Button>
+              )}
               {canWork && atQuotation && (
                 <Button size="sm" variant="primary" loading={busy === "carry"} onClick={async () => { if (await act({ do: "carry" }, "Quotation step done")) router.refresh(); }}>Use these quotes</Button>
               )}

@@ -123,6 +123,9 @@ export const DEFAULT_DASHBOARD_THRESHOLDS = {
    *  was booked and subtract it on the rejection date ("reverse"), or remove it
    *  from the booking date ("drop"). Incentives read the RTA and never count it. */
   bookedRejectionMode: "reverse" as "reverse" | "drop",
+  /** Who a review is counted for (lib/investors/review-clients.ts): every client
+   *  ("all"), or only family heads and clients without a family ("heads"). */
+  reviewClients: "all" as "all" | "heads",
 };
 
 export type DashboardThresholds = typeof DEFAULT_DASHBOARD_THRESHOLDS;
@@ -172,6 +175,11 @@ export const CONFIGURABLE_THRESHOLDS: Array<{
     choices: [
       { value: "reverse", label: "Keep it on the day it was booked, and subtract it on the rejection date" },
       { value: "drop", label: "Remove it from the day it was booked" },
+    ] },
+  { key: "reviewClients", label: "Reviews: who is counted as due", hint: "A family reviewed in one sitting can be counted once, on its head", kind: "choice",
+    choices: [
+      { value: "all", label: "Every client" },
+      { value: "heads", label: "Family heads and clients without a family" },
     ] },
 ];
 

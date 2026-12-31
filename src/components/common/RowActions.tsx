@@ -63,8 +63,8 @@ export function RowActions({
   menuItem?: boolean;
   /** Icon for the destructive action in inline mode (e.g. Archive, Ban). Defaults to Trash2. */
   deleteIcon?: LucideIcon;
-  /** Extra navigation entries shown at the top of the ⋯ menu (menu mode only). */
-  items?: { label: string; href: string }[];
+  /** Extra entries shown at the top of the ⋯ menu (menu mode only): a page to open, or something to do here. */
+  items?: ({ label: string; href: string } | { label: string; onSelect: () => void })[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -236,16 +236,31 @@ export function RowActions({
           className="z-50 w-48 rounded-lg border bg-popover shadow-lg py-1 text-sm animate-fade-in"
           data-no-row-nav
         >
-          {items?.map((it) => (
-            <Link
-              key={it.href}
-              href={it.href}
-              className="flex items-center gap-2 px-3 py-1.5 hover:bg-accent"
-              onMouseDown={(e) => e.preventDefault()}
-            >
-              {it.label}
-            </Link>
-          ))}
+          {items?.map((it) =>
+            "href" in it ? (
+              <Link
+                key={it.label}
+                href={it.href}
+                className="flex items-center gap-2 px-3 py-1.5 hover:bg-accent"
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                {it.label}
+              </Link>
+            ) : (
+              <button
+                key={it.label}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setOpen(false);
+                  it.onSelect();
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-accent"
+              >
+                {it.label}
+              </button>
+            ),
+          )}
           {items && items.length > 0 && (editHref || deleteUrl) && <div className="my-1 border-t border-border" />}
           {editHref && (
             <Link

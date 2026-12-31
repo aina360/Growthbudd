@@ -43,6 +43,8 @@ import {
   followTerm, NO_TERM_DATES, PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, termDates, usesLifeDue, usesPremiumYears, type TermDates,
 } from "@/lib/insurance/premium-years";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { AssociateField } from "@/components/insurance/commission/AssociateField";
+import { COMMISSION_FLOW_FLAG } from "@/lib/insurance/commission/core";
 import { PROPOSER_FROM_CLIENT_FLAG, fillProposer, proposerAfterDocument, proposerOf, type FilledProposer } from "@/lib/insurance/proposer-from-client";
 import {
   asksPolicyBasis, floaterValue, memberSumTotal, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis,
@@ -264,6 +266,8 @@ function NewInsuranceForm() {
   sideRef.current = side;
   // A firm that reads the term as "No of Years Premium Paid" on General policies.
   const premiumYearsFirm = useFirmFlag(PREMIUM_YEARS_FLAG);
+  // The associate or agency the policy came through: their payout is made from the agreed rates.
+  const commissionFlow = useFirmFlag(COMMISSION_FLOW_FLAG);
   const premiumYears = usesPremiumYears(premiumYearsFirm, form.policyType);
   // Same firm, Life policy: next premium due = start + premium paying term − 1 day.
   const lifeDue = usesLifeDue(premiumYearsFirm, form.policyType);
@@ -1695,6 +1699,7 @@ function NewInsuranceForm() {
           <Field label="Agency name" placeholder="Agent name" value={d("agencyName")} setValue={(v) => setD("agencyName", v)} />
           <Field label="Contact no" placeholder="" value={d("agencyContact")} setValue={(v) => setD("agencyContact", v)} />
           <Field label="Email ID" type="email" placeholder="" value={d("agencyEmail")} setValue={(v) => setD("agencyEmail", v)} />
+          {commissionFlow && <AssociateField value={d("associate")} onChange={(v) => setD("associate", v)} />}
         </div>
       </Section>
 

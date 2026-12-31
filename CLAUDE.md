@@ -1526,6 +1526,15 @@ Entry and Due on a task, and **Request received** on a service request, are date
   India time; `CompactFilter` `date_range` has `withTime`. Used for Tasks (entry / due), Service Requests (received), and
   their exports. The Advanced filter's date-time fields use `DateTimeField` and the compiler binds a typed minute as `+05:30`.
 
+## Task times from now, typed times, no Follow-up Meeting (We Care, 2026-12-31)
+
+Two firm switches, on for ARN-249212 by migration 0448. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
+at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them, and the Entry /
+Due time boxes (New task and the task page) can be typed into as well as picked from (`DateTimeField typeableTime`,
+`parseTypedTime`). The app's New task sets the same due (`features/tasks/task-times.ts`). `noFollowUpMeeting`
+(`lib/review-meetings/type-choices.ts`): New meeting offers New Meeting and Review Meeting only; a screen that asks for a
+follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list filters and the import keep the type.
+
 ## Tasks — entry date and closed date
 
 2026-10-30. `tasks.entry_date` (migration 0254) is the day the task was ENTERED:
@@ -1742,6 +1751,38 @@ and `…/import/sample`.
   back (central directory, CRC of every part, headings, dropdown ranges); open a regenerated sample in Excel
   after any change to the writer.
 
+## Claims — the claim process (2026-12-31, flag `insuranceClaimProcess`)
+
+On for We Care only (migration 0449; the firm's rule of 2026-12-31: no other
+firm). It adds to the claims register, never replaces it. Code:
+`src/lib/insurance/claim-process/` (`core.ts` pure and tested, `service.ts`,
+`scan.ts`), UI `src/components/insurance/claims/`, page
+`/dashboard/insurance-claims/guide`.
+
+- **One row per claim** in `insurance_claim_process`: the route (cashless ·
+  reimbursement · pre / post hospitalisation), the steps done, the insurer's
+  queries, the papers and the bills. A claim that is not a health claim has no
+  route, only the details its kind of policy needs (`fields.ts`), which live in
+  `insurance_claims.details`.
+- **A step writes the claim's own dates and status**, so the register, the
+  Claims Dashboard and the reports keep reading `insurance_claims`. Never read
+  a status from the process.
+- **Whose turn it is** (`clockOf`) comes from the steps and an open query. Say
+  "Reply due", never SLA.
+- **"File checked"** is for the owner and the people chosen in the claim guide.
+- **Mails go only when a person presses Send.** To a client through
+  `composeAndSendEmail` (consent and compliance), to an insurer from the
+  sender's own mailbox.
+
+## Reviews — heads only, and no self-booking (2026-12-31, per firm)
+
+- `dashboard_settings.reviewClients` = `heads` (We Care, migration 0453) counts
+  a review as due only for a family head, a client with no family, or a family
+  whose head is not live. Every review-due count and list goes through
+  `lib/investors/review-clients.ts`; a new one must too.
+- `tenants.feature_flags.autoNextReview` = false (We Care) stops a completed
+  review from booking the next one. Settings, Task templates holds the switch.
+
 ## Daily habits — the cues that bring people back (2026-10-08)
 
 Built from an Atomic Habits review of adoption: make the cue obvious, the
@@ -1943,6 +1984,12 @@ each insurer answers), access following the client.
   leaves out so the premium counts once, on the new policy. The same policy
   number renewed keeps its row, a year on. **Lost**: the old policy lapses with
   the lost reason once its grace is over, not before.
+- **Quotations** (`quotations.ts`, `/dashboard/insurance/quotations`, same
+  switch and right): the client's side of the same records, no tables of its
+  own. One row per insurance opportunity with a premium on it, from its RFQ or
+  entered on the Quotation step: Not sent, With client, Expired, Client
+  approved, Policy issued, Not taken (`quotationStatus`). "Mark sent" on the
+  opportunity is for a comparison that went by WhatsApp or by hand.
 - **Reminders** (`scan.ts`, in the task reminder scanner) are notifications
   only, once per date, never a task.
 
@@ -2425,6 +2472,34 @@ insurance CRM. Every other firm keeps its two items.
   Renewals, Claims and their exports. What a line IS comes from `book.ts`. A
   claim takes its linked policy's line, else the one it was recorded under
   (`details.line`).
+
+## Insurance commission — payin, payout and agreed rates
+
+Flag `insuranceCommissionFlow`, on for We Care only (2026-12-31, migration
+0447): the commission flow of its old insurance CRM on Aina's Insurance
+Commission page. Any other firm keeps the plain receipts list
+(`insurance_commission_entries`, `CommissionLedger`). Code:
+`src/lib/insurance/commission/` (`core.ts` rules, `service.ts` access and what
+happens by itself, `list.ts` list · tiles · report, `statement.ts`), APIs
+`/api/insurance/commissions`, UI `src/components/insurance/commission/`.
+
+- **One row per commission** (`insurance_commissions`): a payin (what the
+  insurer pays) goes Pending → Received, a payout (an associate or agency) goes
+  Pending → Paid. `amount` is what is expected, `received_amount` what came;
+  the difference is worked out, never stored.
+- **Agreed rates** (`insurance_commission_rates`) make the commission. The most
+  exact rate wins: insurer, then product, then new / renewal. The premium is one
+  payment's NET premium, or its OD premium when the rate says so. A payout needs
+  the policy's associate (`details.associate`) to have a rate.
+- **A new path that writes a policy's status or number must call
+  `policySaved`** (`policyRenewed` for a renewal), in the same transaction: issue
+  makes the commission once, a cancellation cancels what is pending and claws
+  back what was received, bringing the policy back undoes both. Bulk imports of
+  old policies do not call it.
+- **Access**: `insurance.commission.view`, and the policies the person sees on
+  the register plus what they entered. Rates are set by the owner, a branch head
+  or someone with `settings.dashboard`.
+- The nightly scan alerts once per overdue commission (`alertOverdue`).
 
 ## Website complaint form
 

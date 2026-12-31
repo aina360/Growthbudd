@@ -15,6 +15,7 @@
  */
 
 import { sql } from "drizzle-orm";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { riskExpiresOnSql } from "@/lib/risk-profile/expiry";
 
 type Tx = { execute: (q: any) => Promise<{ rows: any[] }> };
@@ -231,7 +232,7 @@ export async function buildNextBestActions(
     const r = await tx.execute(sql`
       SELECT i.id, i.name, i.avatar_url, i.phone, i.email, COALESCE(i.aum,0)::numeric AS aum, i.service_tier, i.next_review_at, u.name AS rm_name
       FROM investors i LEFT JOIN users u ON u.id = i.rm_id
-      WHERE i.merged_into_id IS NULL AND i.deleted_at IS NULL AND i.status = 'active' AND i.next_review_at IS NOT NULL AND i.next_review_at < now() ${invScope}
+      WHERE i.merged_into_id IS NULL AND i.deleted_at IS NULL AND i.status = 'active' AND i.next_review_at IS NOT NULL AND i.next_review_at < now() AND ${reviewCountedSql("i")} ${invScope}
       ORDER BY i.aum DESC NULLS LAST ${cap}
     `);
     for (const x of r.rows) push("review_overdue", x, num(x.aum), `Run review — Tier ${x.service_tier ?? "—"}`, `Review due ${fmt(x.next_review_at)}`, "call");

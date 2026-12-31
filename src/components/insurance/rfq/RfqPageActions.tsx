@@ -1,6 +1,6 @@
 "use client";
 
-/** The RFQ page's buttons: a new request (client and product first), and the owner's renewal setting. */
+/** The RFQ and Quotations pages' buttons: a new request (client and product first), and the owner's renewal setting. */
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,7 @@ import { notify } from "@/components/ui/Toast";
 
 type Setting = { days: number; choices: Array<{ days: number; count: number }> };
 
-export function RfqPageActions({ canWork, isOwner }: { canWork: boolean; isOwner: boolean }) {
+export function RfqPageActions({ canWork, isOwner, label = "New RFQ" }: { canWork: boolean; isOwner: boolean; label?: string }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [setting, setSetting] = useState<Setting | null>(null);
@@ -30,9 +30,9 @@ export function RfqPageActions({ canWork, isOwner }: { canWork: boolean; isOwner
   return (
     <div className="flex flex-wrap items-center gap-2">
       {isOwner && <Button icon={<CalendarClock className="size-4" />} loading={loading} onClick={openSetting}>Renewal RFQs</Button>}
-      {canWork && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>New RFQ</Button>}
+      {canWork && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>{label}</Button>}
       {creating && (
-        <NewOpportunityDialog initialProduct="" forQuotes onClose={() => setCreating(false)}
+        <NewOpportunityDialog initialProduct="" forQuotes={label} onClose={() => setCreating(false)}
           onCreated={(o) => { setCreating(false); if (o?.id) router.push(`/dashboard/opportunities/${o.id}?ask=1`); else router.refresh(); }} />
       )}
       {setting && <RenewalDialog setting={setting} onClose={() => setSetting(null)} onSaved={() => { setSetting(null); router.refresh(); }} />}
