@@ -23,7 +23,7 @@ import { proposalScopeSql } from "@/lib/proposals/access";
 import { clientWhere, textList, type MetricScope } from "@/lib/metrics/scope";
 import { sipMonthlySql } from "@/lib/metrics/sip";
 import { buildTransactionConditions, transactionClientCondition } from "@/lib/transactions/list-filters";
-import { dateRangeCond } from "@/lib/filters/date-range";
+import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { RTA_STATUS_LABEL } from "@/lib/business/rta-status";
 import { TXN_TYPE_LABEL } from "@/lib/investors/business-entry-types";
@@ -93,7 +93,7 @@ export const sipBookExport: ExportModule = {
     conds.push(...inFilter(p.frequency ?? null, sql`sips.frequency`));
     // "Registrar says ended": the label the registrar import writes.
     if (p.reg === "ended") conds.push(sql`sips.remarks ~ '^(CAMS|KFintech|Registrar): '`);
-    const created = dateRangeCond(p, "created", "sips.created_at");
+    const created = timeRangeCond(p, "created", "sips.created_at");
     if (created) conds.push(created);
     const ends = dateRangeCond(p, "end", "sips.end_date");
     if (ends) conds.push(ends);
@@ -527,7 +527,7 @@ export const financialPlansExport: ExportModule = {
     const q = (p.q ?? "").trim();
     if (q) conds.push(sql`(fp.plan_number ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`})`);
     conds.push(...inFilter(p.status ?? null, sql`fp.status`));
-    const dr = dateRangeCond(p, "created", "fp.created_at");
+    const dr = timeRangeCond(p, "created", "fp.created_at");
     if (dr) conds.push(dr);
     conds.push(...advancedConds(p, "financial_plan", "fp.id"));
     return conds;
@@ -610,7 +610,7 @@ export const proposalsExport: ExportModule = {
     if (q) conds.push(sql`(p.proposal_number ILIKE ${`%${q}%`} OR p.title ILIKE ${`%${q}%`} OR p.recipient_name ILIKE ${`%${q}%`})`);
     conds.push(...inFilter(p.type ?? null, sql`p.type`));
     conds.push(...inFilter(p.risk ?? null, sql`p.risk_rating`));
-    const dr = dateRangeCond(p, "created", "p.created_at");
+    const dr = timeRangeCond(p, "created", "p.created_at");
     if (dr) conds.push(dr);
     conds.push(...advancedConds(p, "proposal", "p.id"));
     const statuses = csv(p.status);

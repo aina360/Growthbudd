@@ -16,6 +16,7 @@ import { formatMoney } from "@/lib/format";
 import { DateRangeField } from "@/components/ui/DateRangeField";
 import { formatTimeLabel } from "@/lib/dates/typed-date";
 import { SEARCH_ABOVE } from "@/components/ui/Select";
+import { SavedFiltersHost, SavedFiltersSection, type SavedFilterExtras } from "@/components/common/SavedFilters";
 
 /**
  * Accepts the full legacy `FilterDef` union so any page still on the old
@@ -48,7 +49,7 @@ export type CompactFilter = (
 };
 
 /** Past this many filters the panel gets a "Find a filter" box. */
-const FIND_THRESHOLD = 12;
+const FIND_THRESHOLD = 6;
 
 export type AmountPreset = { label: string; min?: number; max?: number };
 
@@ -106,6 +107,8 @@ export function CompactFilterBar({
   const [find, setFind] = useState("");
   const [sortOpen, setSortOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  // A <CustomViews> in the row hands the panel its ready-made views.
+  const [extras, setExtras] = useState<SavedFilterExtras>({});
   const sortRef = useRef<HTMLDivElement>(null);
 
   const values = useMemo(() => {
@@ -223,6 +226,7 @@ export function CompactFilterBar({
   }
 
   return (
+    <SavedFiltersHost.Provider value={{ extras, register: filters.length ? setExtras : null }}>
     <div className={bare ? "relative z-30 w-full" : "card-surface p-2.5 relative z-30"}>
       <div className="flex items-center gap-2 flex-wrap">
         {leftSlot}
@@ -260,7 +264,9 @@ export function CompactFilterBar({
           </button>
 
           {open && (
-            <div className="absolute right-0 top-full mt-1 z-50 w-[300px] card-elevated bg-card p-1.5">
+            <div className="absolute right-0 top-full mt-1 z-50 w-[300px] max-h-[80vh] overflow-y-auto scrollbar-thin card-elevated bg-card p-1.5">
+              <SavedFiltersSection />
+              <p className="px-2 py-1 text-xs font-semibold">Filter by</p>
               {filters.length > FIND_THRESHOLD && (
                 <div className="relative p-1 pb-1.5">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
@@ -273,7 +279,7 @@ export function CompactFilterBar({
                   />
                 </div>
               )}
-              <div className="max-h-[60vh] overflow-y-auto scrollbar-thin">
+              <div className="max-h-[50vh] overflow-y-auto scrollbar-thin">
                 {shown.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">No filter by that name.</p>}
                 {shown.map((f, i) => {
                   // A flags section owns several URL keys, so it is identified
@@ -401,6 +407,7 @@ export function CompactFilterBar({
                             />
                           ) : f.type === "amount_range" ? (
                             <AmountRangeSection
+                              key={`${values[`${f.key}_min`]}|${values[`${f.key}_max`]}`}
                               filterKey={f.key}
                               label={f.label}
                               presets={f.presets ?? []}
@@ -497,6 +504,7 @@ export function CompactFilterBar({
         {rightSlot}
       </div>
     </div>
+    </SavedFiltersHost.Provider>
   );
 }
 

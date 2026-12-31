@@ -133,6 +133,7 @@ export const tasksExport: ExportModule = {
     conds.push(...inFilter(params.get("type"), sql`tasks.type`));
     conds.push(...inFilter(params.get("department"), sql`tasks.department`));
     conds.push(...inFilter(params.get("assignee"), sql`tasks.assignee_id`));
+    conds.push(...inFilter(params.get("assigned_by"), sql`tasks.created_by_id`));
     const branches = csv(params, "branch").filter((v) => UUID.test(v));
     if (branches.length) conds.push(staffWhere({ tenantId: session.tenantId, branchIds: branches }, sql`tasks.assignee_id`));
     const tags = csv(params, "tags");
@@ -354,7 +355,13 @@ export const serviceRequestsExport: ExportModule = {
     if (!all) conds.push(sql`(sr.assigned_to_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
 
     if (sp.mine === "1") conds.push(sql`sr.assigned_to_user_id = ${session.userId}::uuid`);
-    conds.push(...inFilter(params.get("assignee"), sql`sr.assigned_to_user_id`));
+    // "none" = nobody assigned, as the list reads it.
+    const assignees = csv(params, "assignee");
+    if (assignees.length) {
+      const ids = assignees.filter((v) => UUID.test(v));
+      conds.push(sql`(${ids.length ? sql`sr.assigned_to_user_id IN (${sql.join(ids.map((v) => sql`${v}::uuid`), sql`, `)})` : sql`FALSE`}
+        ${assignees.includes("none") ? sql`OR sr.assigned_to_user_id IS NULL` : sql``})`);
+    }
     const q = (sp.q ?? "").trim();
     if (q) conds.push(sql`(sr.ticket_no ILIKE ${`%${q}%`} OR sr.subject ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`})`);
     const status = csv(params, "status");

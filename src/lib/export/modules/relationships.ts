@@ -113,7 +113,7 @@ export const leadsExport: ExportModule = {
     conds.push(...leadFieldFilterConds(sp, customDefs));
 
     const q = (sp.q ?? "").trim();
-    if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR lo.name ILIKE ${`%${q}%`})`);
+    if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR lo.name ILIKE ${`%${q}%`})`);
 
     const stages = csv(params.get("stage"));
     if (stages.length && wcfw) {
