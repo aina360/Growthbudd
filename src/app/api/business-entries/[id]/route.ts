@@ -46,6 +46,7 @@ const PatchInput = z.object({
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   pan: entryPanInput,
   transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
+  associateName: z.string().trim().max(80).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.enum(BUSINESS_ENTRY_STATUSES).optional(),
   rmId: z.string().uuid().nullish(),
@@ -126,6 +127,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.clientBank !== undefined) set.clientBank = b.clientBank || null;
       if (b.chequeDate !== undefined) set.chequeDate = b.chequeDate || null;
       if (b.transactionType !== undefined) set.transactionType = b.transactionType;
+      if (b.associateName !== undefined) set.associateName = b.associateName || null;
       if (b.businessDate !== undefined) set.businessDate = b.businessDate;
       if (b.status !== undefined) set.status = b.status;
       if (b.rmId !== undefined) set.rmId = b.rmId;

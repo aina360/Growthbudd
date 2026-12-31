@@ -70,6 +70,7 @@ import { syncRtaJourneys } from "@/lib/blueprints/rta-route";
 import { completeExpiredSips } from "@/lib/finance/sip-lifecycle";
 import { alertOverdue } from "@/lib/insurance/commission/service";
 import { lapseNotRenewed } from "@/lib/insurance/policy-care/service";
+import { giveWaitingWork } from "@/lib/imports/waiting-owners";
 import { eventsOutbox, investors, folios, suitabilityMatrixEntries } from "@/db/schema";
 
 interface ScanResult {
@@ -721,6 +722,14 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
         if (n > 0) console.log(`[daily-ops] tenant ${tenantId}: ${n} proposal expiry reminder(s)`);
       } catch (e) {
         console.warn(`[daily-ops] tenant ${tenantId}: proposal expiry reminders failed:`, (e as Error)?.message);
+      }
+
+      // ── Imported work whose owner has a login by now (lib/imports/waiting-owners.ts) ──
+      try {
+        const n = await tx.transaction((sp) => giveWaitingWork(sp, tenantId));
+        if (n > 0) console.log(`[daily-ops] tenant ${tenantId}: ${n} imported record(s) given to their owner`);
+      } catch (e) {
+        console.warn(`[daily-ops] tenant ${tenantId}: imported work failed:`, (e as Error)?.message);
       }
 
       // ── RTA feed health: has this firm's registrar data stopped? ───────

@@ -23,7 +23,7 @@ import {
 } from "@/lib/compliance/vault-view";
 
 /** Current documents of this firm, within the viewer's scope, matching the filter. */
-async function matching(tx: Tx, session: SessionUser, f: VaultFilter): Promise<SQL> {
+export async function vaultMatching(tx: Tx, session: SessionUser, f: VaultFilter): Promise<SQL> {
   const tenant = session.tenantId;
   const like = containsPattern(f.q);
   const search = f.q
@@ -51,7 +51,7 @@ export async function loadVaultFolders(
   page: number,
   size: number = FOLDERS_PER_PAGE,
 ): Promise<{ folders: VaultFolder[]; total: number; page: number }> {
-  const where = await matching(tx, session, filter);
+  const where = await vaultMatching(tx, session, filter);
   const read = async (p: number) =>
     (await tx.execute(sql`
       WITH docs AS (
@@ -119,7 +119,7 @@ export async function loadFolderDocs(
     folder === FIRM_FOLDER
       ? sql`(related_entity_type IS DISTINCT FROM 'investor' OR related_entity_id IS NULL)`
       : sql`(related_entity_type = 'investor' AND related_entity_id = ${folder}::uuid)`;
-  const where = and(await matching(tx, session, filter), inFolder)!;
+  const where = and(await vaultMatching(tx, session, filter), inFolder)!;
 
   const [count] = await tx.select({ n: sql<number>`count(*)::int` }).from(complianceDocuments).where(where);
   const total = Number(count?.n ?? 0);

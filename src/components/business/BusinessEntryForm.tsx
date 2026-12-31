@@ -13,12 +13,12 @@ import { Plus, Trash2, Loader2, Search, Save } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 import { MultiSelectField } from "@/components/ui/MultiSelectField";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
-import { platformOptions, productOptions, type DropdownRow } from "@/lib/business/dropdowns";
+import { platformOptions, associateOptions, productOptions, type DropdownRow } from "@/lib/business/dropdowns";
 import { DateField } from "@/components/ui/DateField";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { useToast } from "@/components/ui/Toast";
 import { classifyAssetClass } from "@/lib/business/asset-class";
-import { COB_TYPE, ZOHO_TYPES, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
+import { COB_TYPE, SIF_TYPES, ZOHO_TYPES, isSifType, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
 import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
@@ -31,7 +31,7 @@ import { formatDate } from "@/lib/format";
 import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
 import {
   ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
-  TRANSACTION_TYPE_LABEL, isSipLine, takesUnits,
+  TRANSACTION_TYPE_LABEL, isSipLine, takesUnits, ENTRY_ASSOCIATE_FLAG, ENTRY_SHORT_FORM_FLAG, moveSifLines, offersTxnType,
 } from "@/lib/business/entry-options";
 import { LINE_REMARKS_MAX } from "@/lib/business/line-limits";
 
@@ -175,6 +175,7 @@ type InitialEntry = {
   pan?: string | null;
   chequeDate?: string | null;
   transactionType?: string | null;
+  associateName?: string | null;
   businessDate: string;
   status: string;
   rmId: string | null;
@@ -202,7 +203,7 @@ export function BusinessEntryForm({
   /** The firm has the "zohoImport" flag: offer Zoho's own types in the picklist. */
   zohoTypes?: boolean;
   /** The firm's Product type and Platform lists (Settings → Dropdown options). */
-  dropdowns: { products: DropdownRow[]; platforms: DropdownRow[] };
+  dropdowns: { products: DropdownRow[]; platforms: DropdownRow[]; associates: DropdownRow[] };
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -228,6 +229,10 @@ export function BusinessEntryForm({
   const [txnTypeOn, setTxnTypeOn] = useState(false);
   const [noSipClass, setNoSipClass] = useState(false);
   const [transactionType, setTransactionType] = useState(initial?.transactionType ?? "");
+  // The shorter form (flag entryShortForm) and the Associate Name box (flag entryAssociateName).
+  const [shortForm, setShortForm] = useState(false);
+  const [associateOn, setAssociateOn] = useState(false);
+  const [associateName, setAssociateName] = useState(initial?.associateName ?? "");
   // Pick which of the client's banks a purchase, redemption or SIP uses (flag preferredBankChoice).
   const [bankOn, setBankOn] = useState(false);
   // One bank for the entry, from the client's profile (flag businessEntryBank).
@@ -253,6 +258,8 @@ export function BusinessEntryForm({
         setMoreStatuses(j?.license?.featureFlags?.[ENTRY_STATUS_FLAG] === true);
         setTxnTypeOn(j?.license?.featureFlags?.[ENTRY_TXN_TYPE_FLAG] === true);
         setNoSipClass(j?.license?.featureFlags?.[SIP_NO_ASSET_CLASS_FLAG] === true);
+        setShortForm(j?.license?.featureFlags?.[ENTRY_SHORT_FORM_FLAG] === true);
+        setAssociateOn(j?.license?.featureFlags?.[ENTRY_ASSOCIATE_FLAG] === true);
         setEntryBankOn(j?.license?.featureFlags?.[ENTRY_BANK_FLAG] === true);
         setPanOn(j?.license?.featureFlags?.[ENTRY_PAN_FLAG] === true && isFieldAllowed(j?.license, "investor", "pan"));
         const idsOn = j?.license?.featureFlags?.[CLIENT_PICKER_IDS_FLAG] === true;
@@ -294,6 +301,7 @@ export function BusinessEntryForm({
   // What the entry already holds stays on offer, listed or not.
   const products = productOptions(dropdowns.products, initial?.productType);
   const platforms = platformOptions(dropdowns.platforms, initial?.platform);
+  const associates = associateOptions(dropdowns.associates, initial?.associateName);
   const productLabel = (pt: string) => products.find((o) => o.value === pt)?.label ?? pt;
   const multi = productTypes.length > 1;
   const bankLists = useBankChoices((bankOn || entryBankOn) && investorId ? [investorId] : []);
@@ -327,7 +335,8 @@ export function BusinessEntryForm({
       [pt]: (m[from] ?? []).map((l) => ({
         ...l,
         txnType: c.txnTypes.includes(l.txnType) ? l.txnType : c.txnTypes[0],
-        typeLabel: c.txnTypes.includes(l.txnType) && !(l.typeLabel === COB_TYPE.label && pt !== "mutual_fund") ? l.typeLabel : "",
+        typeLabel: c.txnTypes.includes(l.txnType) && !(l.typeLabel === COB_TYPE.label && pt !== "mutual_fund")
+          && !(isSifType(l.typeLabel) && pt !== "mutual_fund" && pt !== "sif") ? l.typeLabel : "",
         assetClass: c.lockAssetClass && c.defaultAssetClass
           ? c.defaultAssetClass // fixed for this product (e.g. Bond/NCD = Debt)
           : !c.catalog && c.defaultAssetClass && (!l.assetClass || l.assetClass === "equity")
@@ -365,10 +374,17 @@ export function BusinessEntryForm({
   async function save() {
     if (!clientName.trim()) { toast.error("Pick or enter a client", "Missing client"); return; }
     if (panOn && panChanged && panProblem(typedPan)) { toast.error(PAN_PROBLEM, "PAN Card"); return; }
-    const parts = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter(lineReady) }));
-    const empty = parts.find((p) => p.cleaned.length === 0);
+    const typed = productTypes.map((pt) => ({ pt, cleaned: linesOf(pt).filter(lineReady) }));
+    const empty = typed.find((p) => p.cleaned.length === 0);
     if (empty) {
       toast.error(multi ? `Add at least one line with an amount under ${productLabel(empty.pt)}` : "Add at least one scheme with an amount", "No schemes");
+      return;
+    }
+    // A SIF row among mutual fund schemes is saved on a SIF entry.
+    const parts = moveSifLines(typed);
+    const several = parts.length > 1;
+    if (isEdit && several) {
+      toast.error("A SIF row is saved as a SIF entry of its own. Remove it here and add it as a new entry.", "SIF");
       return;
     }
     setBusy(true);
@@ -403,14 +419,15 @@ export function BusinessEntryForm({
         ...(physicalOn ? { chequeNo: isPhysical ? chequeNo.trim() || null : null, chequeDate: isPhysical ? chequeDate || null : null } : {}),
         ...(entryBankOn ? { clientBank: clientBank || null } : {}),
         ...(txnTypeOn ? { transactionType: transactionType || null } : {}),
+        ...(associateOn ? { associateName: associateName || null } : {}),
         ...(panOn && panChanged ? { pan: typedPan || null } : {}),
         amcName: headerAmc(first.cleaned),
         // One product: the first row's folio stands for the entry. Several products: each row carries its own.
-        folioNo: multi ? null : first.cleaned.find((l) => l.folioNo.trim())?.folioNo.trim() || null,
+        folioNo: several ? null : first.cleaned.find((l) => l.folioNo.trim())?.folioNo.trim() || null,
         notes: notes.trim() || null,
         lines: toLines(first.cleaned),
         // Several products: one entry each, saved together.
-        ...(!isEdit && multi
+        ...(!isEdit && several
           ? { products: parts.map((p) => ({ productType: p.pt, amcName: headerAmc(p.cleaned), lines: toLines(p.cleaned) })) }
           : {}),
       };
@@ -464,6 +481,15 @@ export function BusinessEntryForm({
             {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
           </SelectField>
         </div>
+        {associateOn && (
+          <div>
+            <Label>Associate Name</Label>
+            <SelectField value={associateName} onChange={(e) => setAssociateName(e.target.value)} className="w-full" searchable searchPlaceholder="Search names…">
+              <option value="">Not set</option>
+              {associates.map((n) => <option key={n} value={n}>{n}</option>)}
+            </SelectField>
+          </div>
+        )}
         {txnTypeOn && (
           <div>
             <Label>Transaction Type</Label>
@@ -539,6 +565,7 @@ export function BusinessEntryForm({
           reminderDateOn={reminderDateOn}
           banks={banks}
           noSipClass={noSipClass}
+          shortForm={shortForm}
         />
       ))}
 
@@ -564,6 +591,7 @@ function ProductLines({
   reminderDateOn,
   banks,
   noSipClass,
+  shortForm,
 }: {
   productType: string;
   /** The product's name, shown when the entry books several products. */
@@ -577,6 +605,8 @@ function ProductLines({
   banks: string[];
   /** The firm does not ask a SIP line its asset class; it follows the scheme. */
   noSipClass: boolean;
+  /** No Asset class box, no one-time SIP, a shorter Type list with SIF in it. */
+  shortForm: boolean;
 }) {
   const cfg = productCfg(productType);
 
@@ -620,13 +650,17 @@ function ProductLines({
 
       <div className="space-y-3">
         {lines.map((l, i) => {
-          const hideClass = noSipClass && isSipLine(l.txnType, l.typeLabel);
+          const hideClass = shortForm || (noSipClass && isSipLine(l.txnType, l.typeLabel));
+          // A SIF strategy is not in the Scheme Master: its name is typed.
+          const catalog = cfg.catalog && !isSifType(l.typeLabel);
+          const offerSif = (shortForm && (productType === "mutual_fund" || productType === "sif")) || isSifType(l.typeLabel);
+          const otherLabel = l.typeLabel && l.typeLabel !== COB_TYPE.label && !isSifType(l.typeLabel) && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) ? l.typeLabel : "";
           return (
           <div key={l.key} className="rounded-lg border border-border p-3 bg-secondary/20">
             <div className="grid lg:grid-cols-12 gap-2.5">
               <div className={hideClass ? "lg:col-span-7" : "lg:col-span-5"}>
-                <Label sm>{cfg.schemeLabel}</Label>
-                {cfg.catalog ? (
+                <Label sm>{isSifType(l.typeLabel) ? "Strategy" : cfg.schemeLabel}</Label>
+                {catalog ? (
                   <SchemeAutocomplete
                     size="sm"
                     defaultValue={l.schemeName}
@@ -641,11 +675,11 @@ function ProductLines({
                   <input
                     value={l.schemeName}
                     onChange={(e) => patchLine(i, { schemeName: e.target.value, schemeCode: "" })}
-                    placeholder={cfg.schemePlaceholder}
+                    placeholder={isSifType(l.typeLabel) ? "SIF strategy name…" : cfg.schemePlaceholder}
                     className="w-full h-8 rounded-lg border border-border bg-card px-2.5 text-xs focus:outline-none focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/15"
                   />
                 )}
-                {cfg.catalog && (l.amcName || l.assetCategory) && (
+                {catalog && (l.amcName || l.assetCategory) && (
                   <div className="text-2xs text-muted-foreground mt-1 truncate">
                     {l.amcName ? <><span className="font-medium text-foreground/70">AMC:</span> {l.amcName}</> : null}
                     {l.amcName && l.assetCategory ? " · " : ""}
@@ -661,16 +695,21 @@ function ProductLines({
                   onChange={(e) => {
                     // A Zoho type sets the standard type it counts as, and keeps its own label.
                     const z = zohoTypeFromValue(e.target.value);
-                    patchLine(i, z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" });
+                    patchLine(i, {
+                      ...(z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" }),
+                      // A mutual fund scheme picked earlier is not a SIF strategy's code.
+                      ...(z && isSifType(z.label) ? { schemeCode: "", amcName: "", assetCategory: "" } : {}),
+                    });
                   }}
                   className="w-full"
                 >
-                  {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v)).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
-                  {productType === "mutual_fund" && <option value={zohoValue(COB_TYPE.label)}>{COB_TYPE.label}</option>}
-                  {(zohoTypes && productType === "mutual_fund") || (l.typeLabel && l.typeLabel !== COB_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel)) ? (
+                  {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v) && (offersTxnType(shortForm, v) || (v === l.txnType && !l.typeLabel))).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
+                  {productType === "mutual_fund" && (!shortForm || l.typeLabel === COB_TYPE.label) && <option value={zohoValue(COB_TYPE.label)}>{COB_TYPE.label}</option>}
+                  {offerSif && SIF_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
+                  {(zohoTypes && productType === "mutual_fund") || otherLabel ? (
                     <optgroup label="Zoho">
                       {zohoTypes && productType === "mutual_fund" && ZOHO_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
-                      {l.typeLabel && l.typeLabel !== COB_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) && <option value={zohoValue(l.typeLabel)}>{l.typeLabel}</option>}
+                      {otherLabel && <option value={zohoValue(otherLabel)}>{otherLabel}</option>}
                     </optgroup>
                   ) : null}
                 </SelectField>
@@ -736,7 +775,8 @@ function ProductLines({
                       <Label sm>Frequency</Label>
                       <SelectField size="sm" value={l.frequency} onChange={(e) => patchLine(i, { frequency: e.target.value })} className="w-full">
                         <option value="">Select…</option>
-                        {FREQ_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                        {/* A recurring line is never "one-time"; one that already says so keeps it. */}
+                        {FREQ_OPTS.filter(([v]) => !shortForm || v !== "one_time" || l.frequency === v).map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                       </SelectField>
                     </div>
                   )}
@@ -804,13 +844,14 @@ function ProductLines({
                   )}
                   {NEEDS_FROM.has(l.txnType) && (
                     <>
-                      <div className="lg:col-span-6">
+                      <div className={shortForm ? "lg:col-span-12" : "lg:col-span-6"}>
                         <Label sm>From scheme (source)</Label>
                         <SchemeAutocomplete size="sm" defaultValue={l.fromSchemeName}
                           onClear={() => patchLine(i, { fromSchemeName: "", fromSchemeCode: "" })}
                           onSelect={(s) => patchLine(i, { fromSchemeName: s.schemeName, fromSchemeCode: s.schemeCode, fromAssetClass: classifyAssetClass(s.category, s.schemeName) })}
                           placeholder="Source scheme…" />
                       </div>
+                      {!shortForm && <>
                       <div className="lg:col-span-3">
                         <Label sm>From class</Label>
                         <SelectField size="sm" value={l.fromAssetClass} onChange={(e) => patchLine(i, { fromAssetClass: e.target.value })} className="w-full">
@@ -828,6 +869,7 @@ function ProductLines({
                           {CLASS_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                         </SelectField>
                       </div>
+                      </>}
                     </>
                   )}
                   <div className="lg:col-span-12">

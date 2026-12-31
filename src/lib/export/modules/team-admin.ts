@@ -67,7 +67,7 @@ export const teamMembersExport: ExportModule = {
   async where(_tx, session, params) {
     const conds: SQL[] = [sql`u.tenant_id = ${session.tenantId}::uuid`, sql`u.deleted_at IS NULL`];
     const q = (params.get("q") ?? "").trim();
-    if (q) conds.push(sql`(u.name ILIKE ${`%${q}%`} OR u.email ILIKE ${`%${q}%`} OR u.phone ILIKE ${`%${q}%`} OR u.euin ILIKE ${`%${q}%`})`);
+    if (q) conds.push(sql`(u.name ILIKE ${`%${q}%`} OR u.email ILIKE ${`%${q}%`} OR u.login_username ILIKE ${`%${q}%`} OR u.phone ILIKE ${`%${q}%`} OR u.euin ILIKE ${`%${q}%`})`);
     const statuses = (params.get("status") ?? "").split(",").filter(Boolean);
     conds.push(...inFilter(params.get("department"), sql`u.department`));
     conds.push(...inFilter(params.get("status"), sql`u.status`));

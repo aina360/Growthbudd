@@ -213,6 +213,18 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
 - `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
   links. Do not bring it back.
 
+## Saved filters on lists (2026-12-31, every firm)
+
+Each person's named filter combinations, per list, kept on the server (`saved_filters`, migration 0464; `lib/saved-filters/`,
+`/api/saved-filters`). A list is known by its address and a filter is its query string without page numbers.
+
+- **Where it shows**: `SavedFiltersSection` sits at the top of the `CompactFilterBar` Filters panel and of the Advanced filter
+  panel, so a list with either has it with nothing to add. A list filtered only by chips drops in `<CustomViews viewsKey>`.
+  Ready-made views go through `<CustomViews presets>`. Views a browser had kept are moved to the server once.
+- **The count comes from the Export module** (`COUNT_SOURCES`, `counts.ts`), so an export must read the page's filters. When a
+  page gains a filter, add it to its export; if the export cannot read it (a dashboard drill-down), list it in that source's
+  `skip`, and use `countable` where someone's export holds less than their list. No number is better than a wrong one.
+
 ## Reports — Zoho-style (2026-11-19)
 
 The firm asked for Zoho CRM's Reports; what that became:
@@ -267,7 +279,7 @@ The firm asked for Zoho CRM's Reports; what that became:
 
 Reports → **Birthday Report** (`/dashboard/reports/birthdays`), Investment Options: switch `birthdayReport` (group Reports;
 migration 0466). Current people (`aliveClient`, not deceased, types with a date of birth) whose birthday falls in this month,
-or in a From–To month range that may cross the new year: name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
+or between a From date and a To date picked on calendars (day and month only, so it may cross the new year; a year or more is everyone; a 29 February birthday counts on the 28th in other years): name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
 The report access rules apply (own book, RM / Branch filter), a field the licence hides is left out (a hidden date of birth
 shows day and month), and the PDF / Excel download (`/api/reports/birthdays`) needs **Bulk export clients** and is audited.
 
@@ -1444,6 +1456,25 @@ Four per-firm switches, on for ARN-249212 by migration 0430 (`lib/business/entry
   Daily SIP / SIP Pause with their `typeLabel`). A new one goes in `FINANCIAL_TASK_TYPES` and `KIND_SQL` too.
   `mobile/src/features/tasks/request-types.ts` is the verbatim copy.
 
+## Business Entry — We Care's shorter form and Associate Name (2026-12-31)
+
+Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU, NSE, CAMS, KFintech, AMC first on its Platform list):
+
+- `entryShortForm`: no Asset class box on any line, no One-time frequency, and Type drops Additional Purchase, SIP Top-Up, Others,
+  Switch, STP, SWP and COB (a line already holding one keeps it) and adds **SIF** / **SIF Redemption**. A SIF row typed in a mutual
+  fund section is saved on a `sif` entry (`moveSifLines`); editing an entry cannot mix the two. Tasks still book their own types.
+- `entryAssociateName`: `business_entries.associate_name`, chosen from the firm's list (Settings → Dropdown options → Associate
+  Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
+
+**We Care's row statuses and Transact Through** (2026-12-31, ARN-249212, migration 0471): `taskRowWorkStatuses` adds Started, In
+Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. A row status never changes the task's own
+(unlike `taskFinancialWorkStatus`), and books like Pending. `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
+KFintech, Physical) on each Financial row, kept in the row's `platform`, so the booked entry takes it. Web only.
+
+**We Care's shorter Financial list** (2026-12-31): switch `trimmedFinancialList` (ARN-249212, migration 0471) leaves Purchase
+(lumpsum), Additional purchase, Redemption, SIP modification, New mandate, Mandate renewal and SIP rejection follow-up out of
+New task and Edit requests; a saved task keeps its request. Web only (the app's New task reads no firm list).
+
 ## Task requests — each Financial row's status (2026-12-28, every firm)
 
 A Financial row is **Pending** (nothing stored), **Completed** or **Rejected** (`meta.request.lines[].txnStatus`; older `rows` and
@@ -1571,6 +1602,15 @@ follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list f
 ARN-249212 by migration 0454). New task and the task page say **Assign To** (not Assignee), as does the app's filter, and New task
 (web and app) asks What needs doing after the type of task and its request table.
 
+## Clone — a task or a meeting again (2026-12-31, every firm)
+
+The two lists' actions offer **Clone**. A **task** is copied at once and opened on its page: `POST /api/tasks/[id]/clone` builds
+the body (`lib/tasks/clone.ts`) and runs the create route, so a financial copy books its own draft Business Entry. It starts Open,
+with no sub-task done, no row Completed / Rejected, no repeat, comments, files or history. A **meeting** is not saved: Clone opens
+New meeting filled from it (`lib/review-meetings/clone.ts`, `?clone=<id>`), because the meeting page cannot change who it is with,
+its type or length, and a saved copy would book the RM and could message the client with the old date. A new task or meeting field
+that a copy should keep must be added to those two files.
+
 ## Tasks — entry date and closed date
 
 2026-10-30. `tasks.entry_date` (migration 0254) is the day the task was ENTERED:
@@ -1695,6 +1735,10 @@ entry carrying the time and their name; someone else's is its own entry
 - `GET /api/tasks/[id]/history` follows the same access as opening the task. Tasks that
   predate 0284 show their creation from the task row and a note that earlier edits are not
   itemised. `/api/audit?entityType=task` does NOT check task access — do not build on it.
+
+**Removing a description** (2026-12-31, one firm only): switch `taskClearDescription` (ARN-249212, migration 0472). The task editor
+sends an emptied Description as removed (stored NULL) and the Timeline shows "Description was removed" with the old text. Other
+firms' empty box is not sent, so their old text stays.
 
 ## Tasks — the daily report, PDF and morning email (2026-12-17, Investment Options)
 

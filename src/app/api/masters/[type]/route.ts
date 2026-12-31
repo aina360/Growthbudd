@@ -19,7 +19,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { masterValues } from "@/db/schema";
 import { categoryCode } from "@/lib/investors/client-categories";
 import { clientsInCategory, loadCategoryRows } from "@/lib/investors/client-categories-server";
-import { PLATFORM_MASTER, PRODUCT_TYPE_MASTER, isBuiltInProduct, isBusinessMaster, productLabels, slugKey } from "@/lib/business/dropdowns";
+import { ASSOCIATE_MASTER, PLATFORM_MASTER, PRODUCT_TYPE_MASTER, isBuiltInProduct, isBusinessMaster, productLabels, slugKey } from "@/lib/business/dropdowns";
 import { entriesWithProduct, loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
 import {
   RELATIONSHIP_MASTER, addRelationship, changeRelationship, relationshipMasterValues, removeRelationship,
@@ -44,8 +44,8 @@ async function nextCategoryOrder(tx: Parameters<Parameters<typeof withTenant>[1]
 
 /** The names and keys a Business Entry dropdown already uses. */
 async function businessTaken(tx: Parameters<Parameters<typeof withTenant>[1]>[0], type: string) {
-  const { products, platforms } = await loadBusinessDropdowns(tx);
-  const rows = type === PRODUCT_TYPE_MASTER ? products : platforms;
+  const { products, platforms, associates } = await loadBusinessDropdowns(tx);
+  const rows = type === PRODUCT_TYPE_MASTER ? products : type === ASSOCIATE_MASTER ? associates : platforms;
   // A product type's list includes the built-ins even where no row is saved.
   const names: Record<string, string> = type === PRODUCT_TYPE_MASTER ? productLabels(rows) : Object.fromEntries(rows.map((r) => [r.key, r.label]));
   return { rows, names, last: rows.reduce((m, r) => Math.max(m, r.sortOrder ?? 0), 0) };
@@ -225,7 +225,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ t
     if (isBusinessMaster(type)) {
       const scope = and(eq(masterValues.tenantId, session.tenantId), eq(masterValues.masterType, type as any), eq(masterValues.key, key));
       const refused = await withTenant(session.tenantId, async (tx) => {
-        if (type === PLATFORM_MASTER) {
+        if (type === ASSOCIATE_MASTER) {
+          // Entries keep the name as text, so a name can simply go.
+          requireRecordDelete(session);
+          await tx.delete(masterValues).where(scope);
+        } else if (type === PLATFORM_MASTER) {
           // Entries keep the name as text, so a platform can simply go.
           requireRecordDelete(session);
           if ((await loadBusinessDropdowns(tx)).platforms.length <= 1) return "Keep at least one platform, or switch it off instead.";

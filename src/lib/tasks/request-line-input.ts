@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { POLICY_TYPES } from "@/db/schema";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
-import { PLATFORM_MAX } from "@/lib/tasks/request-table-rules";
+import { PLATFORM_MAX, STORED_TXN_STATUS_KEYS, TXN_STATUS_KEYS } from "@/lib/tasks/request-table-rules";
 
 export const MAX_REQUEST_LINES = 50;
 
@@ -40,7 +40,7 @@ export const RequestLineInput = z.object({
   /** The platform a Financial row goes through (flag taskPlatform). */
   platform: z.string().trim().max(PLATFORM_MAX).optional(),
   /** How a Financial row's transaction went; absent = Pending. */
-  txnStatus: z.enum(["completed", "rejected"]).optional(),
+  txnStatus: z.enum(STORED_TXN_STATUS_KEYS).optional(),
 });
 export type RequestLineInput = z.infer<typeof RequestLineInput>;
 
@@ -54,6 +54,6 @@ export const RequestEdit = z.object({
  *  (rowMark), so a row changed or moved meanwhile is not marked by mistake. */
 export const RowStatus = z.object({
   row: z.number().int().min(0).max(MAX_REQUEST_LINES - 1),
-  status: z.enum(["pending", "completed", "rejected"]),
+  status: z.enum(TXN_STATUS_KEYS),
   mark: z.string().max(60),
 });

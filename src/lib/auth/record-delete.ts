@@ -27,6 +27,7 @@ export const DELETE_EXEMPT: readonly RegExp[] = [
   /^\/api\/devices$/, // this device's push token, on sign-out
   /^\/api\/me\/devices\/[^/]+$/, // "log out this device"
   /^\/api\/ai\/chats\/[^/]+$/, // one's own assistant chat history
+  /^\/api\/saved-filters\/[^/]+$/, // one's own saved list filter; no record is removed
   /^\/api\/tasks\/[^/]+\/watchers$/, // stop watching a task
   /^\/api\/families\/[^/]+\/members$/, // unmapping, which has its own "Remove clients from families"
   /^\/api\/sop-links$/, // unlinking an SOP from a process or task type

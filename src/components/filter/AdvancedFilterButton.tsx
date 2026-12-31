@@ -14,11 +14,12 @@
  * list page compiles it server-side via astExistsCondition (lib/filter/embed.ts).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ListFilter, Loader2, X } from "lucide-react";
 import { FilterBuilder, type FieldOptions, type Group as BuilderGroup } from "./FilterBuilder";
+import { SavedFiltersSection } from "@/components/common/SavedFilters";
 import type { Group as AstGroup } from "@/lib/filter/ast";
 import {
   ADVANCED_FILTER_PARAM,
@@ -58,6 +59,12 @@ export function AdvancedFilterButton({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<BuilderGroup>(asBuilder(applied));
   const [busy, setBusy] = useState(false);
+
+  // A saved filter picked inside the panel changes the URL under the draft.
+  const af = sp.get(ADVANCED_FILTER_PARAM);
+  useEffect(() => {
+    setDraft(asBuilder(decodeAdvancedFilter(af) ?? EMPTY_ADVANCED_FILTER));
+  }, [af]);
 
   // Re-seed the draft from the URL every time the panel is (re)opened, so a
   // filter changed elsewhere (Clear, back button) isn't clobbered by a stale draft.
@@ -138,6 +145,8 @@ export function AdvancedFilterButton({
       </button>
 
       <FilterSidePanel open={open} onOpenChange={setOpen} title={label} footer={footer}>
+        <SavedFiltersSection />
+        <p className="mb-2 px-2 text-xs font-semibold">Conditions</p>
         <FilterBuilder subject={subject} value={draft} onChange={setDraft} fieldOptions={fieldOptions} />
       </FilterSidePanel>
     </>

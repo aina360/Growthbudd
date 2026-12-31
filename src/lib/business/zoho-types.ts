@@ -35,6 +35,16 @@ export const ZOHO_TYPES: ZohoType[] = [
  */
 export const COB_TYPE: ZohoType = { label: "COB", txnType: "lumpsum" };
 
+/**
+ * SIF and SIF Redemption as a row's Type (the short form). The row is saved on a
+ * SIF entry (moveSifLines), so it is SIF business; the label is how it reads.
+ */
+export const SIF_TYPES: ZohoType[] = [
+  { label: "SIF", txnType: "lumpsum" },
+  { label: "SIF Redemption", txnType: "redemption" },
+];
+export const isSifType = (typeLabel: string | null | undefined) => SIF_TYPES.some((t) => t.label === typeLabel);
+
 /** Labels of a broker change: the registrar records no purchase for one. */
 export const BROKER_CHANGE_LABELS: readonly string[] = [COB_TYPE.label, "Broker Code Change in Our Code"];
 
@@ -44,7 +54,7 @@ export const zohoValue = (label: string) => `zoho:${label}`;
 export function zohoTypeFromValue(v: string): ZohoType | null {
   if (!v.startsWith("zoho:")) return null;
   const label = v.slice(5);
-  return [COB_TYPE, ...ZOHO_TYPES].find((t) => t.label === label) ?? null;
+  return [COB_TYPE, ...SIF_TYPES, ...ZOHO_TYPES].find((t) => t.label === label) ?? null;
 }
 
 /** What a line's type reads as: its own label, else the standard one. */

@@ -13,6 +13,7 @@ import { notify } from "@/components/ui/Toast";
 import { useTeamsLinks } from "./useTeamsLinks";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { meetingTypeChoices, NO_FOLLOW_UP_MEETING_FLAG, startMeetingType } from "@/lib/review-meetings/type-choices";
+import type { MeetingClone } from "@/lib/review-meetings/clone";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
 const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -87,6 +88,7 @@ export function ScheduleMeetingForm({
   preselectedDate,
   onSuccess,
   defaultSubject,
+  clone,
 }: {
   investors: InvestorOpt[];
   leads: LeadOpt[];
@@ -113,29 +115,42 @@ export function ScheduleMeetingForm({
   preselectedCategory?: string;
   /** YYYY-MM-DD — the day picked on the calendar ("+ Meeting"). */
   preselectedDate?: string;
+  /** "Clone" on a meeting: the form opens filled with it, everything still changeable
+   *  (lib/review-meetings/clone). */
+  clone?: MeetingClone;
 }) {
   const router = useRouter();
   const teams = useTeamsLinks();
   const noFollowUp = useFirmFlag(NO_FOLLOW_UP_MEETING_FLAG);
-  const [subjectKind, setSubjectKind] = useState<Kind>(preselectedLeadId ? "lead" : "client");
+  const [subjectKind, setSubjectKind] = useState<Kind>(clone?.kind ?? (preselectedLeadId ? "lead" : "client"));
   const def = defaultDateTimeParts();
+  // A follow-up cloned where follow-ups are not offered is a New Meeting, never a Review.
+  const startCategory = startMeetingType(
+    clone?.category ?? preselectedCategory,
+    noFollowUp,
+    !!preselectedLeadId || clone?.kind === "lead" || clone?.category === "follow_up",
+  );
   const [form, setForm] = useState({
-    investorId: preselectedInvestorId ?? family?.headId ?? "",
-    leadId: preselectedLeadId ?? "",
-    withName: "",
-    subject: defaultSubject ?? "",
-    category: startMeetingType(preselectedCategory, noFollowUp, !!preselectedLeadId),
-    meetingDay: preselectedDate && /^\d{4}-\d{2}-\d{2}$/.test(preselectedDate) ? preselectedDate : def.day,
-    meetingTime: def.time,
-    durationMinutes: "30",
-    meetingMode: "online",
-    locationOrLink: "",
-    discussionPoints: "",
-    rmId: "" as string,
+    investorId: clone?.investorId ?? preselectedInvestorId ?? family?.headId ?? "",
+    leadId: clone?.leadId ?? preselectedLeadId ?? "",
+    withName: clone?.withName ?? "",
+    subject: clone?.subject ?? defaultSubject ?? "",
+    category: startCategory,
+    meetingDay: clone?.day ?? (preselectedDate && /^\d{4}-\d{2}-\d{2}$/.test(preselectedDate) ? preselectedDate : def.day),
+    meetingTime: clone?.time ?? def.time,
+    durationMinutes: clone?.durationMinutes ?? "30",
+    meetingMode: clone?.meetingMode ?? "online",
+    locationOrLink: clone?.locationOrLink ?? "",
+    discussionPoints: clone?.discussionPoints ?? "",
+    rmId: clone?.rmId ?? "",
     /** Colleagues joining the RM (a joint meeting). */
-    coAttendeeIds: [] as string[],
+    coAttendeeIds: clone?.coAttendeeIds ?? ([] as string[]),
     status: "scheduled",
   });
+  // An imported meeting's time need not sit on a quarter hour.
+  const timeSlots = TIME_SLOTS.some((s) => s.value === form.meetingTime)
+    ? TIME_SLOTS
+    : [...TIME_SLOTS, { value: form.meetingTime, label: form.meetingTime }].sort((a, b) => a.value.localeCompare(b.value));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // RM double-booking: when the API returns 409, hold the clashing meetings so
@@ -182,7 +197,8 @@ export function ScheduleMeetingForm({
       const body: Record<string, any> = {
         subject: form.subject || undefined,
         category: form.category,
-        meetingType: TYPE_FOR_CATEGORY[form.category] ?? "portfolio_review",
+        // A clone keeps the agenda of the meeting it copies, unless its type is changed.
+        meetingType: clone && form.category === clone.category ? clone.meetingType : TYPE_FOR_CATEGORY[form.category] ?? "portfolio_review",
         meetingDate: new Date(`${form.meetingDay}T${form.meetingTime || "11:00"}:00`).toISOString(),
         durationMinutes: parseInt(form.durationMinutes, 10) || 30,
         meetingMode: form.meetingMode,
@@ -196,6 +212,17 @@ export function ScheduleMeetingForm({
       if (subjectKind === "client") body.investorId = form.investorId;
       else if (subjectKind === "lead") body.leadId = form.leadId;
       else if (subjectKind === "other") body.withName = form.withName.trim();
+      if (clone) {
+        // What the form does not show stays only while it is still about the same person.
+        const same =
+          subjectKind === clone.kind &&
+          { client: form.investorId === clone.investorId, lead: form.leadId === clone.leadId, other: form.withName === clone.withName }[subjectKind];
+        if (same) {
+          if (subjectKind === "client" && clone.familyId) body.familyId = clone.familyId;
+          if (subjectKind === "other" && clone.companyContactId) body.companyContactId = clone.companyContactId;
+          if (form.category === "follow_up" && clone.parentMeetingId) body.parentMeetingId = clone.parentMeetingId;
+        }
+      }
       // Still the head picked from the family page: a family review.
       if (family && subjectKind === "client" && form.investorId === family.headId) {
         body.familyId = family.id;
@@ -227,7 +254,8 @@ export function ScheduleMeetingForm({
           durationMinutes: body.durationMinutes,
           location: j?.locationOrLink || form.locationOrLink || undefined,
         });
-      else router.push("/dashboard/review-meetings");
+      // A clone opens on its own page, as the copy of a task does.
+      else router.push(clone && j?.id ? `/dashboard/review-meetings/${j.id}` : "/dashboard/review-meetings");
     } finally {
       setBusy(false);
     }
@@ -247,6 +275,12 @@ export function ScheduleMeetingForm({
   return (
     <div className="card-surface p-5 space-y-3">
       <h2 className="font-semibold">Meeting details</h2>
+      {clone && (
+        <p className="text-xs text-muted-foreground rounded-lg bg-secondary/60 px-3 py-2">
+          Copied from the meeting of {formatIst(clone.sourceAt, "dateTime")}. Change what you need; nothing is booked until you save.
+          {!clone.day && " That time has passed, so check the date."}
+        </p>
+      )}
 
       {/* Subject (free-text title) */}
       <Field label="Subject">
@@ -337,7 +371,7 @@ export function ScheduleMeetingForm({
           <DateField value={form.meetingDay} onChange={(e) => set("meetingDay", e.target.value)} className="w-full" />
         </Field>
         <Field label="Time">
-          <SelectField value={form.meetingTime} onChange={(e) => set("meetingTime", e.target.value)} options={TIME_SLOTS} className="w-full" />
+          <SelectField value={form.meetingTime} onChange={(e) => set("meetingTime", e.target.value)} options={timeSlots} className="w-full" />
         </Field>
 
         <Field label="Duration (minutes)">

@@ -133,6 +133,7 @@ export const tasksExport: ExportModule = {
     conds.push(...inFilter(params.get("type"), sql`tasks.type`));
     conds.push(...inFilter(params.get("department"), sql`tasks.department`));
     conds.push(...inFilter(params.get("assignee"), sql`tasks.assignee_id`));
+    conds.push(...inFilter(params.get("assigned_by"), sql`tasks.created_by_id`));
     const branches = csv(params, "branch").filter((v) => UUID.test(v));
     if (branches.length) conds.push(staffWhere({ tenantId: session.tenantId, branchIds: branches }, sql`tasks.assignee_id`));
     const tags = csv(params, "tags");
@@ -191,7 +192,7 @@ export const tasksExport: ExportModule = {
     { key: "req_schemes", label: "Schemes", group: "Request details", sql: sql`COALESCE((SELECT string_agg(r->>'schemeName', '; ') FROM jsonb_array_elements(${reqRows}) r), tasks.meta->'request'->>'scheme')` },
     { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
     // In the order of "Schemes"; a row with nothing marked is Pending.
-    { key: "req_txn_status", label: "Transaction status", group: "Request details", sql: sql`(SELECT string_agg(initcap(COALESCE(NULLIF(r->>'txnStatus', ''), 'pending')), '; ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(NULLIF(r->>'requestKey', ''), tasks.type) IN (${sql.join(FINANCIAL_KEYS.map((k) => sql`${k}`), sql`, `)}))` },
+    { key: "req_txn_status", label: "Transaction status", group: "Request details", sql: sql`(SELECT string_agg(initcap(replace(COALESCE(NULLIF(r->>'txnStatus', ''), 'pending'), '_', ' ')), '; ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(NULLIF(r->>'requestKey', ''), tasks.type) IN (${sql.join(FINANCIAL_KEYS.map((k) => sql`${k}`), sql`, `)}))` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT ${labelled(sql`r->>'mode'`, { nse: "NSE", cams: "CAMS" })}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'mode', '') <> ''), ${human(sql`tasks.meta->>'boChannel'`)})` },
@@ -354,7 +355,13 @@ export const serviceRequestsExport: ExportModule = {
     if (!all) conds.push(sql`(sr.assigned_to_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
 
     if (sp.mine === "1") conds.push(sql`sr.assigned_to_user_id = ${session.userId}::uuid`);
-    conds.push(...inFilter(params.get("assignee"), sql`sr.assigned_to_user_id`));
+    // "none" = nobody assigned, as the list reads it.
+    const assignees = csv(params, "assignee");
+    if (assignees.length) {
+      const ids = assignees.filter((v) => UUID.test(v));
+      conds.push(sql`(${ids.length ? sql`sr.assigned_to_user_id IN (${sql.join(ids.map((v) => sql`${v}::uuid`), sql`, `)})` : sql`FALSE`}
+        ${assignees.includes("none") ? sql`OR sr.assigned_to_user_id IS NULL` : sql``})`);
+    }
     const q = (sp.q ?? "").trim();
     if (q) conds.push(sql`(sr.ticket_no ILIKE ${`%${q}%`} OR sr.subject ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`})`);
     const status = csv(params, "status");

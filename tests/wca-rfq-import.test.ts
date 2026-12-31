@@ -82,7 +82,7 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
   afterAll(async () => {
     await db.withTenant(T, async (tx) => {
       await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
-      for (const t of ["insurance_rfqs", "blueprint_stage_history", "blueprint_instances", "client_opportunities", "insurance_policies", "compliance_documents", "investors"]) await tx.execute(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${T}::uuid`);
+      for (const t of ["waiting_owners", "insurance_rfqs", "blueprint_stage_history", "blueprint_instances", "client_opportunities", "insurance_policies", "compliance_documents", "investors"]) await tx.execute(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${T}::uuid`);
     });
   });
 
@@ -117,6 +117,36 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     expect(await again()).toMatchObject({ created: 0, already: 5, linked: 1, clients: { created: [], restored: [] } });
     expect(await again()).toMatchObject({ created: 0, linked: 0 });
     expect(await all(sql`SELECT renewal_of, renewal_due_on::text AS due FROM insurance_rfqs WHERE tenant_id = ${T}::uuid AND rfq_no = 'RFQ-0005'`)).toEqual([{ renewal_of: OLD, due: "2027-01-20" }]);
+  });
+
+  it("gives an RFQ to its owner once they have a login, unless someone moved it", async () => {
+    const { giveWaitingWork } = await import("@/lib/imports/waiting-owners");
+    const give = () => db.withTenant(T, (tx) => giveWaitingWork(tx, T));
+    const ownerOf = async (no: string) => (await all(sql`SELECT o.owner_id FROM insurance_rfqs r JOIN client_opportunities o ON o.id = r.opportunity_id WHERE r.tenant_id = ${T}::uuid AND r.rfq_no = ${no}`))[0].owner_id;
+    const waiting = () => all(sql`SELECT w.owner_name, w.given_to, w.settled_at IS NOT NULL AS settled FROM waiting_owners w WHERE w.tenant_id = ${T}::uuid AND w.record_type = 'opportunity' ORDER BY w.owner_name`);
+    const user = (name: string) => { const id = crypto.randomUUID(); return all(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${id}::uuid, ${T}::uuid, ${`${id}@x.test`}, ${name}, ARRAY['insurance_team']::text[], 'active') RETURNING id`).then(() => id); };
+    expect((await waiting()).filter((w) => !w.settled)).toMatchObject([{ owner_name: "NOBODY KNOWN" }]);
+    expect(await give()).toBe(0);
+
+    // The ones brought in before owners were written down get theirs on the next run of the file.
+    await all(sql`DELETE FROM waiting_owners WHERE tenant_id = ${T}::uuid RETURNING 1`);
+    await run.importWcaRfqs(actor, rows, { dryRun: true, createClients: true });
+    expect(await waiting()).toEqual([]);
+    expect((await run.importWcaRfqs(actor, rows, { dryRun: false, createClients: true })).owners).toEqual([{ name: "NOBODY KNOWN", user: null, count: 1 }]);
+    expect(await waiting()).toEqual([{ owner_name: "NOBODY KNOWN", given_to: null, settled: false }]);
+
+    // Two logins of one name: nobody is guessed.
+    const one = await user("Nobody Known (Surat)"), two = await user("Nobody  known");
+    expect([await give(), await ownerOf("RFQ-0006")]).toEqual([0, OWNER]);
+    await all(sql`UPDATE users SET status = 'offboarded' WHERE id = ${two}::uuid RETURNING 1`);
+    expect([await give(), await ownerOf("RFQ-0006"), await give()]).toEqual([1, one, 0]);
+    expect(await waiting()).toEqual([{ owner_name: "NOBODY KNOWN", given_to: one, settled: true }]);
+
+    // Moved by hand while it waited: it stays there, and is not asked about again.
+    await all(sql`UPDATE waiting_owners SET settled_at = NULL, given_to = NULL WHERE tenant_id = ${T}::uuid RETURNING 1`);
+    await all(sql`UPDATE client_opportunities SET owner_id = ${PRIYA}::uuid WHERE tenant_id = ${T}::uuid AND owner_id = ${one}::uuid RETURNING 1`);
+    expect([await give(), await ownerOf("RFQ-0006")]).toEqual([0, PRIYA]);
+    expect((await waiting())[0]).toMatchObject({ settled: true, given_to: null });
   });
 
   it("adds a paper and an insurer's PDF once, on a closed request too", async () => {

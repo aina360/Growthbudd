@@ -598,6 +598,7 @@ export type EntryRow = {
   platform: string | null;
   cheque_no: string | null;
   transaction_type?: string | null;
+  associate_name?: string | null;
   business_date: string;
   rm_id: string | null;
   investor_id: string | null;
@@ -775,9 +776,21 @@ const PLATFORM_TO_ZOHO: Array<[RegExp, string]> = [
 /** Products We Care keeps in MF Transaction. */
 export const MFT_PRODUCTS = ["mutual_fund", "sif", "pms", "aif"];
 
+/** Zoho's Associate_Name picklist, by the name as Aina writes it where the two differ. */
+const ASSOCIATE_TO_ZOHO: Record<string, string> = {
+  "Dhiraj Patel": "Dhiraj Patel", "Dixita Patel (Bhopalbhai)": "Dixita Patel(Bhopabhai)", "Harikrushna Gadhvi": "Harikrushna Gaghavi",
+  "Jinal Mehta": "Jinal Mehta", "Lalit Panwar": "Lalit Panwar", "Manali Patel": "Manali Patel", "Mitali Rana": "Mitali Rana",
+  "Pavan Sachdev": "Pavan Sachdev", "Shital Parikh": "Shital Parikh", "Shradhha Patel": "Shradhha", "Siddharth Verma": "Siddharth Verma",
+  "Sonal Bharvad": "Sonal Bharvad",
+};
+
 /** The part of an MF Transaction an edit in Aina may change on the record itself. */
-export const mftHead = (e: Pick<EntryRow, "business_date" | "investor_id" | "rm_id">, ctx: MapCtx): ZohoRecord =>
-  compact({ Date_MF: zDate(e.business_date), Client_Name_MF: ref(ctx.contact(e.investor_id)), Owner: ref(ctx.user(e.rm_id)) });
+export const mftHead = (e: Pick<EntryRow, "business_date" | "investor_id" | "rm_id" | "associate_name">, ctx: MapCtx): ZohoRecord =>
+  compact({
+    Date_MF: zDate(e.business_date), Client_Name_MF: ref(ctx.contact(e.investor_id)), Owner: ref(ctx.user(e.rm_id)),
+    // A name added in Aina that Zoho's list does not have stays in Aina.
+    Associate_Name: ASSOCIATE_TO_ZOHO[e.associate_name ?? ""],
+  });
 
 export function mapMft(entries: EntryRow[], lines: EntryLineRow[], ctx: MapCtx): Mapped {
   const main = entries.find((e) => e.product_type === "mutual_fund") ?? entries[0];
