@@ -68,6 +68,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                  last_premium_date = current_date,
                  status = 'active',
                  lapse_alerted_at = NULL,
+                 renewal_outcome = NULL,
+                 renewal_reason = NULL,
                  updated_at = now()
            WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid
           RETURNING next_premium_due_date, last_premium_date

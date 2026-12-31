@@ -228,6 +228,7 @@ export async function importWca(
         premiumPayingTermYears: m.payingTermYears, policyTermYears: m.termYears, policyStartDate: m.start, riskCoverStartDate: m.start,
         maturityDate: m.maturity, nextPremiumDueDate: m.due, nomineeName: m.nominee?.name ?? null, nomineeRelation: m.nominee?.relation ?? null,
         details: m.details, remarks: m.remarks, lapseReason: m.lapseReason, status: m.status,
+        ...(m.notRenewed ? { renewalOutcome: "lost" as const, renewalReason: m.notRenewed } : {}),
         // Business owner: WCA's person when they are a user here, else the client's RM (lib/insurance/book.ts).
         soldByUserId: seller?.id ?? client.rm_id ?? null,
         soldAt: m.start ? new Date(`${m.start}T10:00:00+05:30`) : null,
@@ -242,7 +243,8 @@ export async function importWca(
         if (old.status === m.status && old.lapse_reason === m.lapseReason && old.due === m.due && old.premium === m.annualPremium
           && old.remarks === m.remarks && same(old.details) === same(m.details)) { policies.already++; continue; }
         await tx.execute(sql`
-          UPDATE insurance_policies SET status = ${m.status}, lapse_reason = ${m.lapseReason}, next_premium_due_date = ${m.due}::date,
+          UPDATE insurance_policies SET status = ${m.status}, lapse_reason = ${m.lapseReason},
+                 renewal_outcome = ${m.notRenewed ? "lost" : null}, renewal_reason = ${m.notRenewed}, next_premium_due_date = ${m.due}::date,
                  annual_premium = ${values.annualPremium}::numeric, details = ${JSON.stringify(m.details)}::jsonb, remarks = ${m.remarks}
            WHERE id = ${old.id}::uuid AND tenant_id = ${T}::uuid
         `);

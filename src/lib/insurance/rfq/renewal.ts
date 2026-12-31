@@ -25,7 +25,7 @@ const dueSql = (tenantId: string, today: string, days: number): SQL => sql`
   FROM insurance_policies p JOIN investors i ON i.id = p.investor_id AND i.tenant_id = p.tenant_id
  WHERE p.tenant_id = ${tenantId}::uuid AND p.status = 'active' AND p.policy_type IN (${inList(RENEWABLE_TYPES)})
    AND COALESCE(p.premium_frequency, 'annual') = 'annual' AND p.next_premium_due_date BETWEEN ${today}::date AND ${addDays(today, days)}::date
-   AND lower(COALESCE(p.details->>'withUs', 'yes')) NOT IN ('no', 'false')
+   AND p.renews_here
    AND i.deleted_at IS NULL AND i.merged_into_id IS NULL AND i.status NOT IN ('closed', 'exited')
    AND NOT EXISTS (SELECT 1 FROM insurance_rfqs r WHERE r.tenant_id = p.tenant_id AND r.renewal_of = p.id AND r.renewal_due_on = p.next_premium_due_date)`;
 
@@ -57,9 +57,10 @@ export async function renewalRfqsOf(tx: Tx, tenantId: string, policyIds: string[
 }
 
 /** Can a person raise one for this policy? The reason when not. */
-export function whyNotRenewable(p: { status: string; policyType: string; nextPremiumDueDate: string | null }): string | null {
+export function whyNotRenewable(p: { status: string; policyType: string; nextPremiumDueDate: string | null; renewsHere?: boolean | null }): string | null {
   if (!RENEWABLE_TYPES.includes(p.policyType)) return "A life policy is not quoted again; its next premium is paid.";
   if (p.status !== "active") return "Only an active policy can be renewed.";
+  if (p.renewsHere === false) return "This policy is not being renewed with us.";
   if (!p.nextPremiumDueDate) return "Enter the policy's renewal date first.";
   return null;
 }

@@ -91,7 +91,7 @@ export async function getRenewalsDue(tx: Tx, scope: MetricScope, days: number): 
       COUNT(*) FILTER (WHERE p.next_premium_due_date BETWEEN ${today} AND ${today} + ${days}::int)::int AS due,
       COUNT(*) FILTER (WHERE p.next_premium_due_date < ${today})::int AS overdue
       FROM ${POLICY_FROM}
-     WHERE ${policyWhere(scope)} AND p.status IN (${inList(STATUS_IN_FORCE)})
+     WHERE ${policyWhere(scope)} AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.renews_here
        AND COALESCE(p.premium_frequency, 'annual') <> 'single'
   `)).rows[0] as { due: number; overdue: number } | undefined;
   return { due: Number(r?.due ?? 0), overdue: Number(r?.overdue ?? 0) };

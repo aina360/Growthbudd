@@ -58,7 +58,7 @@ export async function getExpiryPipeline(tx: Tx, scope: MetricScope): Promise<Exp
     UNION ALL
     SELECT 'premium', ${buckets(sql`p.next_premium_due_date`)}
       FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
-     WHERE p.tenant_id = ${scope.tenantId}::uuid AND ${live} AND p.status IN ('active', 'claim_filed', 'claim_settled')
+     WHERE p.tenant_id = ${scope.tenantId}::uuid AND ${live} AND p.status IN ('active', 'claim_filed', 'claim_settled') AND p.renews_here
     ${firmWide ? sql`
     UNION ALL
     SELECT 'registration', ${buckets(sql`r.expiry_at::date`)}

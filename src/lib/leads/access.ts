@@ -62,13 +62,14 @@ export function isLeadBranchScoped(session: SessionUser): boolean {
 
 /**
  * `leads <alias>` is an insurance lead: on the insurance pipeline, asking for
- * insurance, or owned by someone on the insurance team.
+ * insurance, or owned by someone on the insurance team. ("Insurance" is how the
+ * New lead form saves it; imports and the lead board save the key.)
  */
 export function insuranceLeadSql(alias: string) {
   const col = (c: string) => sql.raw(`${alias}.${c}`);
   return sql`(
     ${col("pipeline")} = 'insurance'
-    OR ${col("interest_products")} ?| ARRAY['insurance', 'life_insurance', 'general_insurance', 'health_insurance']
+    OR ${col("interest_products")} ?| ARRAY['insurance', 'Insurance', 'life_insurance', 'general_insurance', 'health_insurance']
     OR ${col("owner_id")} IN (SELECT desk_u.id FROM users desk_u WHERE desk_u.tenant_id = ${col("tenant_id")} AND 'insurance_team' = ANY(desk_u.roles))
   )`;
 }

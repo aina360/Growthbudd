@@ -153,7 +153,7 @@ export const insurancePoliciesExport: ExportModule = {
     const freqs = csv(p.frequency ?? null);
     if (freqs.length) conds.push(sql`p.premium_frequency IN (${inList(freqs)})`);
     if (p.due === "1") {
-      conds.push(sql`(p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`);
+      conds.push(sql`(p.status = 'active' AND p.renews_here AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`);
     }
     const dr = dateRangeCond(p, "created", "p.created_at");
     if (dr) conds.push(dr);
@@ -202,7 +202,7 @@ export const insurancePoliciesExport: ExportModule = {
       if (bookedTo) conds.push(sql`${bookedOnSql("p")} <= ${bookedTo}::date`);
       if (bookedFrom || bookedTo) conds.push(sql`p.status NOT IN (${inList(STATUS_ISSUED_EXCLUDED)})`);
       if ((dueFrom || dueTo) && !statuses.length) conds.push(sql`p.status IN (${inList(STATUS_IN_FORCE)})`);
-      if (dueFrom || dueTo) conds.push(sql`p.premium_frequency <> 'single' AND p.next_premium_due_date IS NOT NULL`);
+      if (dueFrom || dueTo) conds.push(sql`p.premium_frequency <> 'single' AND p.renews_here AND p.next_premium_due_date IS NOT NULL`);
       if (dueFrom) conds.push(sql`p.next_premium_due_date >= ${dueFrom}::date`);
       if (dueTo) conds.push(sql`p.next_premium_due_date <= ${dueTo}::date`);
       const inForce = sql`p.status IN (${inList(STATUS_IN_FORCE)})`;
@@ -255,7 +255,7 @@ export const insuranceRenewalsExport: ExportModule = {
     return [
       sql`p.tenant_id = ${session.tenantId}::uuid`,
       sql`p.status = 'active'`,
-      sql`p.next_premium_due_date IS NOT NULL`,
+      sql`p.renews_here AND p.next_premium_due_date IS NOT NULL`,
       sql`(${BUCKET_SQL[bucket]})`,
       segmentTypeSql(sql`p.policy_type`, parseSegment(params.get("segment"))),
       policyLineSql(sql`p.policy_type`, parseLine(params.get("line"))),
