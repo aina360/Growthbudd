@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { gatedNavKeyForPath, isGatableNav, knownNavKeys, tenantAccessibleNavKeys } from "@/config/nav-access";
+import { shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
 
 describe("knownNavKeys", () => {
   it("drops hrefs that are no longer in the sidebar catalog", () => {
@@ -21,6 +22,19 @@ describe("knownNavKeys", () => {
 
   it("returns an empty grant when every key is stale", () => {
     expect(knownNavKeys(["/dashboard/boards"])).toEqual([]);
+  });
+});
+
+describe("Insurance Reports comes with Insurance", () => {
+  it("opens for an insurance desk limited to its own modules", () => {
+    expect(gatedNavKeyForPath("/dashboard/reports/insurance/claims")).toBe("/dashboard/insurance");
+    expect(gatedNavKeyForPath("/dashboard/reports")).toBe("/dashboard/reports");
+  });
+
+  it("every page in the desk's menu is checked against its own item, Insurance or Clients", () => {
+    const menu = shortMenuFor(["insurance_team"], withInsuranceDesk(null, true))!;
+    expect(menu.has("/dashboard/reports/insurance")).toBe(true);
+    for (const href of menu) expect([null, href, "/dashboard/insurance", "/dashboard/investors"], href).toContain(gatedNavKeyForPath(href));
   });
 });
 
