@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { handleApiError } from "@/lib/api/error-handler";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { openSettings } from "@/lib/insurance/claim-process/api";
 import { cellText, CLAIM_IMPORT_FIELDS, CLAIM_IMPORT_ROWS, guessClaimColumns } from "@/lib/insurance/claim-process/import-core";
 
@@ -12,7 +13,8 @@ const refuse = (error: string) => NextResponse.json({ error }, { status: 400 });
 /** POST /api/insurance-claims/import/parse — reads the sheet and guesses its columns. Saves nothing. */
 export async function POST(req: NextRequest) {
   try {
-    await openSettings(true);
+    const { session } = await openSettings(true);
+    requireCap(session.roles, "insurance.claims.write", session.permissions);
     const file = (await req.formData().catch(() => null))?.get("file");
     if (!file || typeof file === "string") return refuse("Choose a file.");
     if (file.size > 10 * 1024 * 1024) return refuse("The file is larger than 10 MB.");

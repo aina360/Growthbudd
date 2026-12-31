@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { openClaimProcess } from "@/lib/insurance/claim-process/api";
 import { CLAIM_FILES_MAX, claimFileKey, type ClaimDocument, uploadsOf } from "@/lib/insurance/claim-process/files";
@@ -21,6 +22,7 @@ const refuse = (error: string, status = 400) => NextResponse.json({ error }, { s
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { session, id, scope } = await openClaimProcess(params, true);
+    requireCap(session.roles, "insurance.claims.write", session.permissions);
     if (!seesClaimPapers(session)) return refuse("Your access does not include claim papers.", 403);
     if (Number(req.headers.get("content-length") ?? 0) > POLICY_FILE_MAX_BYTES + 100_000) return refuse("The file is larger than 25 MB.");
     const form = await req.formData().catch(() => null), file = form?.get("file");

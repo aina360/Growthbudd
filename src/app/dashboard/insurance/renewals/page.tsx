@@ -171,7 +171,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
                         <ContactQuickActions phone={p.whatsapp_phone || p.phone} email={p.email} message={`Dear ${first}, a gentle reminder that your ${p.insurer} policy premium is due on ${p.next_premium_due_date ? formatDate(p.next_premium_due_date) : "soon"}. Happy to help you pay it on time.`} subject="Premium renewal reminder" show={["whatsapp", "call"]} />
                         {data.rfqs && (data.rfqs.has(p.id) || !whyNotRenewable({ status: p.status, policyType: p.policy_type, nextPremiumDueDate: p.due_on })) && <RaiseRenewalRfq policyId={p.id} raised={data.rfqs.get(p.id) ?? null} />}
                         {care && canManage && <Link href={`/dashboard/insurance/new?renew=${p.id}`} className={buttonClass("secondary", "sm")}>Record new policy</Link>}
-                        <RenewAction policyId={p.id} frequency={p.premium_frequency} nextDue={p.next_premium_due_date} />
+                        {care ? <PremiumPaid policyId={p.id} frequency={p.premium_frequency} dueOn={p.due_on} /> : <RenewAction policyId={p.id} frequency={p.premium_frequency} nextDue={p.next_premium_due_date} />}
                         {care && canManage && p.premium_frequency !== "single" && <NotRenewedDialog policyId={p.id} policy={[p.client, p.plan_name, p.policy_number].filter(Boolean).join(" · ")} />}
                       </div>
                     </td>

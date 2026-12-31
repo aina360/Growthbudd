@@ -11,11 +11,11 @@ import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
 import { ENDORSEMENT_STATUS_LABEL, OUTCOME_LABEL, saysNo, whyNoOutcome, type EndorsementStatus } from "@/lib/insurance/policy-care/core";
 import { endorsementValues, listEndorsements, policyOwners, setsOwner } from "@/lib/insurance/policy-care/service";
-import { RenewAction } from "../RenewAction";
 import { DeleteEndorsement } from "./DeleteEndorsement";
 import { EndorsementDialog, type EndorsementRow } from "./EndorsementDialog";
 import { NotRenewedDialog, ReopenRenewal } from "./NotRenewed";
 import { OwnerSelect, type Owner } from "./OwnerSelect";
+import { PremiumPaid } from "./PremiumPaid";
 
 type Linked = { id: string; planName: string; policyNumber: string | null };
 type Applied = { label: string; from: string | null; to: string | null } | null;
@@ -57,7 +57,7 @@ export function PolicyRenewal({ policy: p, care, canWrite }: { policy: Insurance
         {canWrite && open && (
           <div className="flex flex-wrap items-center gap-2">
             <Link href={`/dashboard/insurance/new?renew=${p.id}`} className={buttonClass("secondary", "sm")}>Record new policy</Link>
-            {p.status === "active" && <RenewAction policyId={p.id} frequency={p.premiumFrequency} />}
+            {p.status === "active" && <PremiumPaid policyId={p.id} frequency={p.premiumFrequency} dueOn={p.nextPremiumDueDate} />}
             <NotRenewedDialog policyId={p.id} policy={[p.planName, p.policyNumber].filter(Boolean).join(" · ")} />
           </div>
         )}
@@ -78,11 +78,19 @@ export function PolicyRenewal({ policy: p, care, canWrite }: { policy: Insurance
 const TONE: Record<EndorsementStatus, BadgeTone> = { requested: "warning", with_insurer: "info", issued: "success" };
 const shown = (label: string, v: string | null) => (v == null || v === "" ? "not set" : label === "Sum insured" && Number.isFinite(Number(v)) ? formatINR(Number(v)) : v);
 
-export function PolicyEndorsements({ policyId, rows, canWrite }: { policyId: string; rows: PolicyCare["endorsements"]; canWrite: boolean }) {
+/** The year's premium with every issued endorsement on top; null when none changed it. */
+const premiumNow = (premium: string | null, rows: PolicyCare["endorsements"]) => {
+  const moved = rows.reduce((sum, e) => sum + (e.status === "issued" ? e.premiumEffect ?? 0 : 0), 0);
+  return premium != null && moved ? Number(premium) + moved : null;
+};
+
+export function PolicyEndorsements({ policyId, premium, rows, canWrite }: { policyId: string; premium: string | null; rows: PolicyCare["endorsements"]; canWrite: boolean }) {
+  const now = premiumNow(premium, rows);
   return (
     <section className="card-surface">
       <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
         <h2 className="section-title">Endorsements</h2>
+        {now != null && <p className="ml-auto text-sm text-muted-foreground">Premium after endorsements <span className="font-semibold tabular-nums text-foreground">{formatINR(now)}</span></p>}
         {canWrite && <EndorsementDialog policyId={policyId} />}
       </div>
       {rows.length === 0 ? <div className="px-5 pb-5"><InlineEmpty message="No endorsements on this policy." /></div> : (
