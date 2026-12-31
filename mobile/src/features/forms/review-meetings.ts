@@ -23,6 +23,7 @@ import { istToIso } from "../../components/form/due";
 import { clientNameById, leadNameById, presetName } from "./pickers";
 import { MEETING_INITIAL_STATUS_CHOICES, statusOptions } from "../meetings/status-choices";
 import { jitsiLink, isJitsiLink } from "../meetings/video-link";
+import { firmFlag } from "../investors/firm-flags";
 
 // 15-minute time slots across the day, labelled 12-hour (mirrors TIME_SLOTS).
 const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -55,6 +56,22 @@ function defaultDateTimeParts(): { day: string; time: string } {
   return { day: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: "11:00" };
 }
 
+/** A firm with `noFollowUpMeeting` (We Care) has no Follow-up Meeting type (web lib/review-meetings/type-choices). */
+function categoryOptions() {
+  const noFollowUp = firmFlag("noFollowUpMeeting");
+  return [
+    { value: "new", label: "New Meeting" },
+    { value: "review", label: "Review Meeting" },
+    { value: "follow_up", label: "Follow-up Meeting" },
+  ].filter((o) => !(noFollowUp && o.value === "follow_up"));
+}
+
+/** The type the form starts on; where the one asked for is not offered, a lead gets New Meeting. */
+function startCategory(asked: string | undefined, forLead: boolean): string {
+  if (categoryOptions().some((o) => o.value === asked)) return asked!;
+  return asked === "follow_up" && forLead ? "new" : "review";
+}
+
 export const reviewMeetingForm: FormSpec = {
   title: "Schedule review meeting",
   endpoint: "/api/review-meetings",
@@ -73,7 +90,7 @@ export const reviewMeetingForm: FormSpec = {
       _leadName: presetName(params, "leadId"),
       familyId: "", // encodes "<familyId>:<primaryInvestorId>"
       subject: "",
-      category: ["new", "review", "follow_up"].includes(params.category ?? "") ? params.category! : "review",
+      category: startCategory(params.category, !!params.leadId),
       meetingDay: def.day,
       meetingTime: def.time,
       durationMinutes: "30",
@@ -181,11 +198,7 @@ export const reviewMeetingForm: FormSpec = {
           type: "select",
           // A family meeting is a review (web ScheduleMeetingForm).
           visibleIf: (v) => v.subjectKind !== "family",
-          options: [
-            { value: "new", label: "New Meeting" },
-            { value: "review", label: "Review Meeting" },
-            { value: "follow_up", label: "Follow-up Meeting" },
-          ],
+          options: () => categoryOptions(),
         },
         {
           key: "meetingMode",
