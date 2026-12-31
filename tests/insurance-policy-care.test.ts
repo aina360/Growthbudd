@@ -33,6 +33,7 @@ describe("the kinds of a product", () => {
   it("fill the field that asks the same", () => {
     expect(variantsFor("Motor").map((v) => variantFills("Motor", v).coverType)).toEqual(["comprehensive", "od_only", "third_party", "comprehensive", "comprehensive"]);
     expect(variantsFor("Travel").map((v) => variantFills("Travel", v).tripType)).toEqual(["single", "multi", "student"]);
+    expect(variantsFor("Travel").map((v) => variantFills("Travel", v).renewable)).toEqual(["No", "Yes", "Yes"]);
     expect([variantFills("Motor", ""), variantFills("Health", "Individual")]).toEqual([{}, {}]);
   });
 });

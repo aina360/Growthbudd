@@ -5,6 +5,7 @@ import type { Tx } from "@/db/client";
 import { eventsOutbox, insurancePolicies, insuranceRfqQuotes, insuranceRfqs, type ClientOpportunity } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { policyRenewed } from "../commission/service";
+import { carryFromRfq } from "../issuance/carry";
 import { istToday } from "./renewal-core";
 
 const amount = (v: unknown): number => Number(String(v ?? "").replace(/[₹,\s]/g, "")) || 0;
@@ -20,6 +21,13 @@ export async function quotedPremium(tx: Tx, tenantId: string, rfqId: string, ins
     ...(q?.net ? { basicPremium: Number(q.net), ...(q.gst ? { gstAmount: Number(q.gst) } : {}) } : {}),
     ...(od > 0 ? { odPremium: od } : {}), ...(tp > 0 ? { tpPremium: tp } : {}),
   };
+}
+
+/** The quote of the insurer who issues the policy. */
+export async function quoteOf(tx: Tx, tenantId: string, rfqId: string, insurer: string): Promise<{ terms: Record<string, string>; covers: string[] } | null> {
+  const [q] = await tx.select({ terms: insuranceRfqQuotes.terms, covers: insuranceRfqQuotes.covers }).from(insuranceRfqQuotes)
+    .where(and(eq(insuranceRfqQuotes.tenantId, tenantId), eq(insuranceRfqQuotes.rfqId, rfqId), sql`lower(btrim(${insuranceRfqQuotes.insurer})) = lower(${insurer.trim()})`)).limit(1);
+  return q ?? null;
 }
 
 /**
@@ -49,7 +57,11 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
 
   const same = newId === old.id;
   const next = same ? issued?.renewalOn || addYear(r.renewalDueOn!) : null;
-  const quoted = same ? await quotedPremium(tx, tenantId, r.id, old.insurer, issued?.premium) : {};
+  const quoted: Record<string, unknown> = same ? await quotedPremium(tx, tenantId, r.id, old.insurer, issued?.premium) : {};
+  if (same && old.policyType === "motor") {
+    const ncb = carryFromRfq("motor", r.details, await quoteOf(tx, tenantId, r.id, old.insurer)).ncbPercent;
+    if (ncb) quoted.ncbPercent = ncb;
+  }
   await tx.update(insurancePolicies).set(same ? {
     status: "active", nextPremiumDueDate: next, lastPremiumDate: issued?.startOn || istToday(), lapseAlertedAt: null, updatedAt: new Date(),
     // Last year's own-damage and third-party parts are not this year's.

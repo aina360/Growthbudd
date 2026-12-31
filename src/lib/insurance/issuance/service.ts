@@ -34,6 +34,7 @@ import {
   type Action, applyAction, currentVersion, declinedBefore, type Facts, type FileRef, filesOf, fresh, ISSUANCE_FLAG, IssuanceError, isPaid, type MedicalStatus, type Next, nextOf, type PayMode,
   type Process, readProcess, type StepView, stepsOf, type Trip, tripOf, type UwStatus, VALID_DAYS, type VersionRow, withLog,
 } from "./core";
+import { carryFromForm, tripDetails } from "./carry";
 import { answerBlocks, type AnswerBlock } from "./form-check";
 import { changesIn, cleanChange, effectiveForm, type FormChange, type FormChanges, suggestForm } from "./forms";
 import * as mails from "./mails";
@@ -396,6 +397,18 @@ async function issuePolicy(tx: Tx, s: SessionUser, who: Actor, o: Open, a: Extra
   const form = answered(await latestForm(tx, s.tenantId, o.opp.id)), insured = PEOPLE_COVER.has(o.policyType) ? insuredFrom(form?.answers) : [];
   const fileId = randomUUID(), entry = { fileId, name: file.name, url: "", size: file.size, kind: "policy", uploadedAt: new Date().toISOString() };
   await putObject(policyFileKey(s.tenantId, policyId, fileId), await getObjectBytes(file.key), file.type);
+  // Its vehicle, trip and nominee, as the client wrote them, where the policy has nothing yet.
+  const [made] = await tx.select({ details: insurancePolicies.details, nominee: insurancePolicies.nomineeName }).from(insurancePolicies).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId))).limit(1);
+  const theirs = form ? carryFromForm(o.policyType, form.answers) : { details: {}, nominees: [] }, had = (made?.details ?? {}) as Record<string, unknown>;
+  const blanks = Object.fromEntries(Object.entries(theirs.details).filter(([k]) => had[k] == null || had[k] === ""));
+  const trip = o.policyType === "travel" ? tripDetails(form?.answers ?? null, o.rfq?.details ?? null) : {};
+  const first = made?.nominee ? undefined : theirs.nominees[0];
+  const more = { ...blanks, ...trip, ...(first ? { nominees: theirs.nominees.map((x) => ({ ...x, email: "" })) } : {}) };
+  if (Object.keys(more).length) {
+    await tx.update(insurancePolicies).set({
+      details: { ...had, ...more }, ...(first ? { nomineeName: first.name, nomineeRelation: first.relation || null, nomineeDob: first.dob || null, nomineeShare: Number(first.share) || 100 } : {}),
+    }).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId)));
+  }
   await tx.update(insurancePolicies).set({
     documents: sql`COALESCE(${insurancePolicies.documents}, '[]'::jsonb) || ${JSON.stringify([entry])}::jsonb`,
     ...(insured.length ? { details: sql`CASE WHEN jsonb_typeof(${insurancePolicies.details} -> 'insuredMembers') = 'array' AND ${insurancePolicies.details} -> 'insuredMembers' <> '[]'::jsonb THEN ${insurancePolicies.details}

@@ -27,7 +27,8 @@ import { journeyOf } from "./stages";
 import { GENERAL_POLICY_TYPES, LIFE_POLICY_TYPES } from "./insurance-journey-data";
 import type { Actor } from "./journey";
 import { autoTasksOn } from "@/lib/tasks/auto";
-import { quotedPremium, settleRenewal } from "@/lib/insurance/rfq/settle";
+import { quotedPremium, quoteOf, settleRenewal } from "@/lib/insurance/rfq/settle";
+import { carryFromRfq } from "@/lib/insurance/issuance/carry";
 
 const LIFE = LIFE_POLICY_TYPES.map(([k]) => k);
 const GENERAL = GENERAL_POLICY_TYPES.map(([k]) => k);
@@ -78,9 +79,10 @@ export async function recordJourneyPolicy(
     await settleRenewal(tx, opp.tenantId, actor.userId, opp, { id: existing.id, ...issued });
     return { id: existing.id, created: false };
   }
-  const [rfq] = await tx.select({ id: insuranceRfqs.id, nature: insuranceRfqs.nature }).from(insuranceRfqs)
+  const [rfq] = await tx.select({ id: insuranceRfqs.id, nature: insuranceRfqs.nature, asked: insuranceRfqs.details }).from(insuranceRfqs)
     .where(and(eq(insuranceRfqs.tenantId, opp.tenantId), eq(insuranceRfqs.opportunityId, opp.id))).limit(1);
   const quoted = rfq ? await quotedPremium(tx, opp.tenantId, rfq.id, input.insurer, input.premium) : {};
+  const { idv, ...carried } = rfq ? carryFromRfq(input.policyType, rfq.asked, await quoteOf(tx, opp.tenantId, rfq.id, input.insurer)) : {} as Record<string, unknown>;
 
   const inv = (await tx.execute(sql`
     SELECT branch_id FROM investors WHERE id = ${opp.investorId}::uuid AND tenant_id = ${opp.tenantId}::uuid
@@ -97,7 +99,7 @@ export async function recordJourneyPolicy(
     insurer: input.insurer.trim().slice(0, 200),
     planName: (input.plan?.trim() || productLabel(opp.product)).slice(0, 300),
     policyType: input.policyType as (typeof POLICY_TYPES)[number],
-    sumAssured: input.sumAssured != null ? String(input.sumAssured) : null,
+    sumAssured: input.sumAssured != null ? String(input.sumAssured) : idv ? String(idv) : null,
     annualPremium: input.premium != null ? String(input.premium) : null,
     premiumFrequency: frequency,
     policyTermYears: input.termYears ?? null,
@@ -111,6 +113,7 @@ export async function recordJourneyPolicy(
     details: {
       businessType: BUSINESS_TYPE[rfq?.nature ?? "new"] ?? "new",
       opportunityId: opp.id,
+      ...carried,
       ...quoted,
       ...(payment.payMode ? { paymentMode: String(payment.payMode) } : {}),
       ...(payment.on ? { paymentDate: String(payment.on) } : {}),
