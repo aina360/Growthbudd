@@ -1,6 +1,6 @@
 /**
  * The Birthday report's list (flag birthdayReport, Investment Options
- * 2026-12-31): live clients whose birthday falls in the chosen months, in
+ * 2026-12-31): live clients whose birthday falls between the chosen dates, in
  * birthday order. The page and the PDF / Excel download share it.
  */
 
@@ -12,7 +12,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { DOB_TYPES } from "@/lib/investors/type-rules";
 import { aliveClient } from "@/lib/metrics/scope";
 import { LIST_LIMIT, type ReportScope } from "./access";
-import { monthsOf, type MonthRange } from "./birthdays-core";
+import { birthdayWindow, type BirthdayRange } from "./birthdays-core";
 
 export type BirthdayRow = { id: string; name: string; mobile: string | null; email: string | null; dob: string };
 export type BirthdayShow = { mobile: boolean; email: boolean; year: boolean };
@@ -40,13 +40,16 @@ export async function loadBirthdays(
   tx: any,
   tenantId: string,
   scope: ReportScope,
-  range: MonthRange,
+  range: BirthdayRange,
   show: BirthdayShow,
 ): Promise<BirthdayList> {
-  const months = monthsOf(range);
-  const inMonths = sql.join(months.map((m) => sql`${m}`), sql`, `);
-  // November before January when the range crosses the new year.
-  const order = sql.join(months.map((m, i) => sql`WHEN ${m} THEN ${i}`), sql` `);
+  const days = birthdayWindow(range);
+  const day = sql`to_char(i.dob, 'MM-DD')`;
+  const inRange = days.all
+    ? sql`TRUE`
+    : days.wraps
+      ? sql`(${day} >= ${days.from} OR ${day} <= ${days.to})`
+      : sql`${day} BETWEEN ${days.from} AND ${days.to}`;
   const res = await tx.execute(sql`
     SELECT i.id, i.name, i.dob::text AS dob, i.email,
            COALESCE(NULLIF(btrim(i.phone), ''), NULLIF(btrim(i.whatsapp_phone), ''), NULLIF(btrim(i.alternate_phone), '')) AS mobile,
@@ -57,9 +60,10 @@ export async function loadBirthdays(
        AND i.date_of_demise IS NULL
        AND i.dob IS NOT NULL
        AND COALESCE(i.investor_category, 'individual') IN (${sql.join(DOB_TYPES.map((t) => sql`${t}`), sql`, `)})
-       AND EXTRACT(MONTH FROM i.dob)::int IN (${inMonths})
+       AND ${inRange}
        AND ${scope.inv("i.id")}
-     ORDER BY CASE EXTRACT(MONTH FROM i.dob)::int ${order} END, EXTRACT(DAY FROM i.dob), i.name, i.id
+     -- From the first day picked: late December before early January.
+     ORDER BY (${day} < ${days.from}), ${day}, i.name, i.id
      LIMIT ${scope.limit}
   `);
   const raw = res.rows as Array<Record<string, unknown>>;

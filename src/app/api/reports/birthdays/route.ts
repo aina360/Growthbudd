@@ -1,5 +1,5 @@
 /**
- * GET /api/reports/birthdays?format=pdf|xlsx&month=&upto=&rm=&branch= — the
+ * GET /api/reports/birthdays?format=pdf|xlsx&from=&to=&rm=&branch= — the
  * Birthday report as a file (flag birthdayReport, 404 otherwise). The same
  * list as the page; "Bulk export clients" permission, since it carries contact
  * details. Audited.
@@ -14,7 +14,7 @@ import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
 import { requireSession } from "@/lib/auth/session";
 import { openReport } from "@/lib/reports/access";
 import { birthdayShow, canDownloadBirthdays, canSeeBirthdays, loadBirthdays } from "@/lib/reports/birthdays";
-import { BIRTHDAY_REPORT_FLAG, rangeLabel, resolveMonthRange } from "@/lib/reports/birthdays-core";
+import { BIRTHDAY_REPORT_FLAG, birthdayFileName, rangeTitle, resolveBirthdayRange } from "@/lib/reports/birthdays-core";
 import { birthdayXlsx, renderBirthdayPdf, type BirthdayFirm } from "@/lib/reports/birthdays-file";
 import { indiaDay, showDay } from "@/lib/tasks/daily-report/core";
 
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     const sp = Object.fromEntries(req.nextUrl.searchParams);
     const format = sp.format === "xlsx" ? "xlsx" : "pdf";
     const today = indiaDay(new Date());
-    const range = resolveMonthRange(sp.month, sp.upto, today);
+    const range = resolveBirthdayRange(sp.from, sp.to, today);
 
     const { list, firm, rm } = await withTenant(session.tenantId, async (tx) => {
       const ctx = await openReport(tx, session, sp, "month");
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
         action: "report.birthdays_downloaded",
         entityType: "tenant",
         entityId: session.tenantId,
-        meta: { format, months: rangeLabel(range), clients: list.rows.length },
+        meta: { format, ...range, clients: list.rows.length },
         piiAccessed: { source: "birthday_report", fields: ["dob", "contact"] },
         ...clientMetaFromHeaders(req.headers),
       });
@@ -72,11 +72,11 @@ export async function GET(req: NextRequest) {
       format === "xlsx"
         ? birthdayXlsx(list)
         : await renderBirthdayPdf(list, firm, [
-            `Birthdays in ${rangeLabel(range)} - ${count} client${list.total === 1 ? "" : "s"}`,
+            `${rangeTitle(range)} - ${count} client${list.total === 1 ? "" : "s"}`,
             ...(rm ? [`RM: ${rm}`] : []),
             `Generated ${showDay(today)}`,
           ]);
-    const name = `client-birthdays-${rangeLabel(range).toLowerCase().replace(/\s+/g, "-")}.${format}`;
+    const name = `${birthdayFileName(range)}.${format}`;
     return new NextResponse(new Uint8Array(file), {
       headers: {
         "Content-Type": TYPES[format],
