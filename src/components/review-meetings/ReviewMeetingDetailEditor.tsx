@@ -20,6 +20,8 @@
  *   - sets investor.lastReviewAt + nextReviewAt
  */
 
+import { useTeamsLinks } from "./useTeamsLinks";
+import { notify } from "@/components/ui/Toast";
 import { MeetingAttachments, type MeetingAttachment } from "./MeetingAttachments";
 import { useId, useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -106,6 +108,7 @@ export function ReviewMeetingDetailEditor({
   const initDT = splitLocal(meeting.meetingDate);
   const [meetingDay, setMeetingDay] = useState<string>(initDT.day);
   const [meetingTime, setMeetingTime] = useState<string>(initDT.time);
+  const teams = useTeamsLinks();
   const [meetingMode, setMeetingMode] = useState<string>(meeting.meetingMode ?? "office");
   const [location, setLocation] = useState<string>(meeting.locationOrLink ?? "");
   const [rescheduleReason, setRescheduleReason] = useState<string>("");
@@ -207,7 +210,8 @@ export function ReviewMeetingDetailEditor({
         attendees: attendees.filter((a) => a.name.trim().length > 0),
         nextReviewDate: nextReview || undefined,
         meetingMode: meetingMode || undefined,
-        locationOrLink: location || undefined,
+        // Emptied: say so, or the old address stays (and no Teams link is made).
+        locationOrLink: location || (meeting.locationOrLink ? "" : undefined),
         // Only send a (reschedule) date + reason when the date actually changed.
         ...(dateMoved
           ? {
@@ -230,6 +234,8 @@ export function ReviewMeetingDetailEditor({
       // so the next save edits those tasks instead of creating new ones.
       if (Array.isArray(j.actionItems)) setItems(j.actionItems);
       if (Array.isArray(j.attendees)) setAttendees(j.attendees);
+      if ("locationOrLink" in j) setLocation(j.locationOrLink ?? "");
+      if (j.teamsError) notify.error(`Saved, but the Teams meeting was not updated: ${j.teamsError}.`);
       if (overrideStatus === "completed" || j.completed) {
         setStatus("completed");
         // Say who ELSE this covered. The review now lands on the whole
@@ -394,7 +400,7 @@ export function ReviewMeetingDetailEditor({
             <input
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="Office / address / video link"
+              placeholder={teams && meetingMode === "online" ? "Leave blank for a Teams link" : "Office / address / video link"}
               className="input-base"
             />
           </label>

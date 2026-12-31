@@ -22,6 +22,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { permissionsAfterChange } from "@/lib/auth/insurance-desk";
 import { knownNavKeys } from "@/config/nav-access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { stripSecrets } from "@/lib/strip-secrets";
 import { offboardUser, type OffboardSummary } from "@/lib/offboarding";
 import { clearSessionRevocationCache, clearDeviceSessionCache } from "@/lib/auth/revocation";
 import { aliveClient } from "@/lib/metrics/scope";
@@ -122,7 +123,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return { user: u, stats: stats.rows[0] };
   });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json({ ...data, stats: maskAmounts(session, data.stats) });
+  return NextResponse.json({ user: stripSecrets(data.user), stats: maskAmounts(session, data.stats) });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -310,7 +311,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       clearSessionRevocationCache(id);
       clearDeviceSessionCache();
     }
-    return NextResponse.json(result);
+    return NextResponse.json(stripSecrets(result));
   } catch (err: any) {
     return handleApiError(err);
   }
@@ -429,7 +430,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       clearSessionRevocationCache(id);
       clearDeviceSessionCache();
     }
-    return NextResponse.json(result);
+    return NextResponse.json(stripSecrets(result));
   } catch (err: any) {
     return handleApiError(err);
   }

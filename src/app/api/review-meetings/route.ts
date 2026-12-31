@@ -10,6 +10,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  *   2. Outbox event so any subscribed workflow can hook in (WA reminder, etc.)
  */
 
+import { dropTeamsLink, prepareTeamsLink } from "@/lib/integrations/teams/links";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
@@ -130,14 +131,22 @@ export async function POST(req: NextRequest) {
     const body = parse.data;
     const clientMeta = clientMetaFromHeaders(req.headers);
 
-    const result = await withTenant(session.tenantId, (tx) => createMeeting(tx, session, body, { clientMeta }));
+    // An online meeting with no link gets a Teams one (firm flag), before anything is written.
+    const teams = await prepareTeamsLink(session.tenantId, session.userId, body);
+    if (teams.link) body.locationOrLink = teams.link.url;
+    const dropLink = async () => { if (teams.link) await dropTeamsLink(session.tenantId, teams.link.id); };
+
+    const result = await withTenant(session.tenantId, (tx) =>
+      createMeeting(tx, session, body, { clientMeta, teamsMeetingId: teams.link?.id }),
+    ).catch(async (err) => { await dropLink(); throw err; });
 
     // Double-booking: surface the clash so the UI can offer "Schedule anyway".
     if (result && "conflicts" in result) {
+      await dropLink();
       return NextResponse.json({ error: "rm_conflict", conflicts: result.conflicts }, { status: 409 });
     }
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json({ ...result, locationOrLink: body.locationOrLink ?? null, teamsError: teams.error }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
   }

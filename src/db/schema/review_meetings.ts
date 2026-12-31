@@ -115,6 +115,8 @@ export const reviewMeetings = pgTable(
     durationMinutes: text("duration_minutes").default("30"),
     meetingMode: text("meeting_mode", { enum: REVIEW_MEETING_MODES }).notNull(),
     locationOrLink: text("location_or_link"),
+    /** The Microsoft Teams meeting behind a link the CRM made (lib/integrations/teams, migration 0439). */
+    teamsMeetingId: text("teams_meeting_id"),
 
     status: text("status", { enum: REVIEW_MEETING_STATUSES }).notNull().default("scheduled"),
 

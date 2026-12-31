@@ -24,6 +24,7 @@
 import { v4 as uuid } from "uuid";
 import { auditLog } from "@/db/schema";
 import type { Tx } from "@/db/client";
+import { stripSecrets } from "@/lib/strip-secrets";
 
 export type AuditAction =
   // Investor / lead
@@ -102,9 +103,11 @@ export interface RecordAuditInput {
  */
 const AUDIT_PAYLOAD_CAP_BYTES = 4 * 1024;
 
-function capPayload(value: Record<string, unknown> | null | undefined) {
-  if (value == null) return null;
+/** Callers pass whole rows, so password hashes and the like are taken out here, for every caller. */
+function capPayload(raw: Record<string, unknown> | null | undefined) {
+  if (raw == null) return null;
   try {
+    const value = stripSecrets(raw);
     const json = JSON.stringify(value);
     if (json.length <= AUDIT_PAYLOAD_CAP_BYTES) return value;
     return {
@@ -132,7 +135,7 @@ export async function recordAudit(tx: Tx, input: RecordAuditInput): Promise<void
       before: capPayload(input.before),
       after: capPayload(input.after),
       meta: capPayload(input.meta),
-      piiAccessed: input.piiAccessed ?? null,
+      piiAccessed: stripSecrets(input.piiAccessed) ?? null,
       reason: input.reason ?? null,
       ipAddress: input.ipAddress ?? null,
       userAgent: input.userAgent ?? null,
