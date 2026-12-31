@@ -25,6 +25,8 @@ export type ExportPdfInput = {
   /** Lines under the title: period, counts, when it was made. */
   subtitles: string[];
   filters: string[];
+  /** What the line of filters is called, when they are not filters. */
+  filtersLabel?: string;
   columns: PdfColumn[];
   /** One array per row, in column order, as the spreadsheet gets them. */
   rows: unknown[][];
@@ -201,7 +203,7 @@ export async function renderExportPdf(input: ExportPdfInput): Promise<Buffer> {
   };
 
   if (input.filters.length) {
-    row([cell(`Filters applied: ${input.filters.join("; ")}`, usable, 8.5, { color: SLATE })], [usable], { line: 11, rule: false });
+    row([cell(`${input.filtersLabel ?? "Filters applied"}: ${input.filters.join("; ")}`, usable, 8.5, { color: SLATE })], [usable], { line: 11, rule: false });
   }
 
   if (input.breakdown?.rows.length) {

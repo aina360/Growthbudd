@@ -1934,6 +1934,33 @@ and not WhatsApp with clients.
   message; a muted chat and the one being looked at stay quiet.
 - Not in the mobile app, and no editing, mentions, message search or calls.
 
+## RFQs — quotes from insurers
+
+Flag `insuranceRfq`, on for We Care only (the firm's rule of 2026-12-31: no
+other firm sees any of it). Code: `src/lib/insurance/rfq/` (migrations 0443,
+0444). A request belongs to one insurance opportunity and is worked on its
+page (`RfqPanel`); `/dashboard/insurance/rfq` lists them all (list, board, how
+each insurer answers), access following the client.
+
+- **Renewal RFQs** (`renewal.ts`): general and health policies only, never
+  life. By hand from the policy or the Renewals page; by itself so many days
+  before expiry when the owner sets it on the RFQ page (off by default, 100 a
+  run, every six hours). One per policy per due date. Nothing is mailed until
+  someone presses Email insurers.
+- **Won** (`settle.ts`): the old policy becomes `matured` and its
+  `insurance.renew` audit row carries `renewedPolicyId`, which `renewEvents`
+  leaves out so the premium counts once, on the new policy. The same policy
+  number renewed keeps its row, a year on. **Lost**: the old policy lapses with
+  the lost reason once its grace is over, not before.
+- **Quotations** (`quotations.ts`, `/dashboard/insurance/quotations`, same
+  switch and right): the client's side of the same records, no tables of its
+  own. One row per insurance opportunity with a premium on it, from its RFQ or
+  entered on the Quotation step: Not sent, With client, Expired, Client
+  approved, Policy issued, Not taken (`quotationStatus`). "Mark sent" on the
+  opportunity is for a comparison that went by WhatsApp or by hand.
+- **Reminders** (`scan.ts`, in the task reminder scanner) are notifications
+  only, once per date, never a task.
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
@@ -2413,6 +2440,34 @@ insurance CRM. Every other firm keeps its two items.
   Renewals, Claims and their exports. What a line IS comes from `book.ts`. A
   claim takes its linked policy's line, else the one it was recorded under
   (`details.line`).
+
+## Insurance commission — payin, payout and agreed rates
+
+Flag `insuranceCommissionFlow`, on for We Care only (2026-12-31, migration
+0447): the commission flow of its old insurance CRM on Aina's Insurance
+Commission page. Any other firm keeps the plain receipts list
+(`insurance_commission_entries`, `CommissionLedger`). Code:
+`src/lib/insurance/commission/` (`core.ts` rules, `service.ts` access and what
+happens by itself, `list.ts` list · tiles · report, `statement.ts`), APIs
+`/api/insurance/commissions`, UI `src/components/insurance/commission/`.
+
+- **One row per commission** (`insurance_commissions`): a payin (what the
+  insurer pays) goes Pending → Received, a payout (an associate or agency) goes
+  Pending → Paid. `amount` is what is expected, `received_amount` what came;
+  the difference is worked out, never stored.
+- **Agreed rates** (`insurance_commission_rates`) make the commission. The most
+  exact rate wins: insurer, then product, then new / renewal. The premium is one
+  payment's NET premium, or its OD premium when the rate says so. A payout needs
+  the policy's associate (`details.associate`) to have a rate.
+- **A new path that writes a policy's status or number must call
+  `policySaved`** (`policyRenewed` for a renewal), in the same transaction: issue
+  makes the commission once, a cancellation cancels what is pending and claws
+  back what was received, bringing the policy back undoes both. Bulk imports of
+  old policies do not call it.
+- **Access**: `insurance.commission.view`, and the policies the person sees on
+  the register plus what they entered. Rates are set by the owner, a branch head
+  or someone with `settings.dashboard`.
+- The nightly scan alerts once per overdue commission (`alertOverdue`).
 
 ## Website complaint form
 

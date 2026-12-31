@@ -237,6 +237,8 @@ export function polWhere(w: InsWindow, opts: { nature?: boolean; status?: boolea
  * policy's second year: a monthly policy's installments 2–12 are first-year
  * premium, already booked with the policy. (15 days' slack, because an annual
  * policy's renewal date is often its expiry — one day short of a year.)
+ * A renewal issued as a new policy (lib/insurance/rfq/renewal.ts) is that new
+ * policy's premium, so its event is left out here and counts for retention only.
  */
 export function renewEvents(w: InsWindow, from: string, to: string): SQL {
   return sql`
@@ -244,6 +246,7 @@ export function renewEvents(w: InsWindow, from: string, to: string): SQL {
            NULLIF(a.before->>'nextPremiumDueDate', '')::date AS due_cleared
       FROM audit_log a
      WHERE a.tenant_id = ${w.tenantId}::uuid AND a.action = 'insurance.renew' AND a.entity_type = 'insurance_policy'
+       AND a.after->>'renewedPolicyId' IS NULL
        AND a.at >= (${from}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'
        AND a.at < ((${to}::date + 1))::timestamp AT TIME ZONE 'Asia/Kolkata'`;
 }

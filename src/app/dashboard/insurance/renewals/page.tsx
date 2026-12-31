@@ -11,6 +11,9 @@ import { formatDate, formatINR } from "@/lib/utils";
 import { StatusChips, type StatusChip } from "@/components/common/StatusChips";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
 import { RenewAction } from "@/components/insurance/RenewAction";
+import { RaiseRenewalRfq } from "@/components/insurance/RaiseRenewalRfq";
+import { renewalRfqsOf, whyNotRenewable } from "@/lib/insurance/rfq/renewal";
+import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle } from "@/lib/insurance/segment";
 import { segmentTypeSql } from "@/lib/insurance/segment-sql";
@@ -51,6 +54,8 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
   const onSide = sql`${bothLines} AND ${policyLineSql(sql`p.policy_type`, line)}`;
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
+  const canRfq = await mayRaiseRfq(session);
+
   const data = await withTenant(session.tenantId, async (tx) => {
     // Own-book slice for non-managers. The counts query has no investor join
     // (sub-select on investor_id); the rows query joins investors as `i`.
@@ -83,7 +88,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
 
     const rows = (await tx.execute(sql`
       SELECT p.id, p.plan_name, p.insurer, p.policy_number, p.next_premium_due_date, p.annual_premium::numeric AS annual_premium,
-             p.premium_frequency, p.grace_period_days, i.name AS client, i.phone, i.whatsapp_phone, i.email
+             p.premium_frequency, p.grace_period_days, p.status, p.policy_type, p.next_premium_due_date::text AS due_on, i.name AS client, i.phone, i.whatsapp_phone, i.email
       FROM insurance_policies p LEFT JOIN investors i ON i.id = p.investor_id
       WHERE p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL AND (${BUCKET_SQL[bucket]})${rowScope} AND ${clientScope} AND ${onSide}${advanced}
       ORDER BY p.next_premium_due_date ASC
@@ -93,7 +98,8 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       tx, "insurance", "p",
       sql`p.tenant_id = ${session.tenantId}::uuid AND p.status = 'active' AND p.next_premium_due_date IS NOT NULL${countScope} AND ${clientScope} AND ${onSide}`,
     );
-    return { counts, rows, byLine, advancedOptions };
+    const rfqs = canRfq ? await renewalRfqsOf(tx, session.tenantId, rows.map((r) => r.id)) : null;
+    return { counts, rows, byLine, advancedOptions, rfqs };
   });
 
   const c = data.counts ?? {};
@@ -150,6 +156,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
                     <td className="py-2.5 pr-4">
                       <div className="flex items-center justify-end gap-1.5">
                         <ContactQuickActions phone={p.whatsapp_phone || p.phone} email={p.email} message={`Dear ${first}, a gentle reminder that your ${p.insurer} policy premium is due on ${p.next_premium_due_date ? formatDate(p.next_premium_due_date) : "soon"}. Happy to help you pay it on time.`} subject="Premium renewal reminder" show={["whatsapp", "call"]} />
+                        {data.rfqs && (data.rfqs.has(p.id) || !whyNotRenewable({ status: p.status, policyType: p.policy_type, nextPremiumDueDate: p.due_on })) && <RaiseRenewalRfq policyId={p.id} raised={data.rfqs.get(p.id) ?? null} />}
                         <RenewAction policyId={p.id} frequency={p.premium_frequency} nextDue={p.next_premium_due_date} />
                       </div>
                     </td>

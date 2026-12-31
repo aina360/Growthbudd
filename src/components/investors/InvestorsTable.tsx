@@ -31,6 +31,7 @@ import { BulkTagButton } from "@/components/tags/BulkTagButton";
 import type { QuickViewTab } from "@/components/common/QuickViewPanel";
 import { MassUpdateDialog, type MassUpdateOptions } from "@/components/investors/MassUpdateDialog";
 import { notify } from "@/components/ui/Toast";
+import { openLogActivity } from "@/lib/activities/contact-log";
 import { FolioTransferDialog } from "@/components/investors/FolioTransferDialog";
 import { INVESTOR_DEFAULT_COLUMNS } from "@/lib/list-columns/investor-columns";
 
@@ -399,10 +400,10 @@ export function InvestorsTable({
               <RowActions
                 itemLabel="client"
                 items={[
-                  { label: "Open client page", href: `/dashboard/investors/${i.id}` },
-                  { label: "Create proposal", href: `/dashboard/proposals/new?investorId=${i.id}` },
-                  { label: "Schedule review", href: `/dashboard/review-meetings/new?investorId=${i.id}` },
-                  { label: "Log service request", href: `/dashboard/service-requests/new?investorId=${i.id}` },
+                  { label: "Call Log", onSelect: () => openLogActivity("call", { type: "investor", id: i.id, name: i.name }) },
+                  { label: "Create Meeting", href: `/dashboard/review-meetings/new?investorId=${i.id}` },
+                  { label: "Log Task", href: `/dashboard/tasks/new?investorId=${i.id}` },
+                  { label: "Create Proposal", href: `/dashboard/proposals/new?investorId=${i.id}` },
                 ]}
               />
             </div>

@@ -68,6 +68,7 @@ import { purgeOldCodes } from "@/lib/client-portal/codes";
 import { holdsMoneySql, restoreTrashedHolders } from "@/lib/investors/holds-money";
 import { syncRtaJourneys } from "@/lib/blueprints/rta-route";
 import { completeExpiredSips } from "@/lib/finance/sip-lifecycle";
+import { alertOverdue } from "@/lib/insurance/commission/service";
 import { eventsOutbox, investors, folios, suitabilityMatrixEntries } from "@/db/schema";
 
 interface ScanResult {
@@ -104,6 +105,8 @@ interface ScanResult {
   premiumDue: number;
   /** `insurance.lapsed` events emitted (one per newly-lapsed policy). */
   policyLapsed: number;
+  /** Insurance commissions newly past their due date (one bell alert each). */
+  commissionOverdue: number;
   /** `sip.expiring` events emitted (one per investor at a milestone). */
   sipExpiring: number;
   /** SIPs closed because their end_date passed (plus grace). */
@@ -181,6 +184,7 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
     goalDrift: 0,
     premiumDue: 0,
     policyLapsed: 0,
+    commissionOverdue: 0,
     sipExpiring: 0,
     sipsCompleted: 0,
     mandateExpiring: 0,
@@ -924,6 +928,9 @@ export async function scanTenant(tenantId: string): Promise<ScanResult> {
         `);
       }
 
+      // Insurance commission past its due date: one bell alert each.
+      result.commissionOverdue = await alertOverdue(tx, tenantId);
+
       // ── Close SIPs whose term has ended AND that stopped collecting ───
       // Nothing else ever did this: the only other write to sips.status sets
       // 'active', so a SIP stayed active forever past its end_date and the SIP
@@ -1457,6 +1464,7 @@ export async function runDailyOpsScan(): Promise<{
     goalDrift: 0,
     premiumDue: 0,
     policyLapsed: 0,
+    commissionOverdue: 0,
     sipExpiring: 0,
     sipsCompleted: 0,
     mandateExpiring: 0,
@@ -1501,6 +1509,7 @@ export async function runDailyOpsScan(): Promise<{
       totals.goalDrift += r.goalDrift;
       totals.premiumDue += r.premiumDue;
       totals.policyLapsed += r.policyLapsed;
+      totals.commissionOverdue += r.commissionOverdue;
       totals.sipExpiring += r.sipExpiring;
       totals.mandateExpiring += r.mandateExpiring;
       totals.srEscalated += r.srEscalated;

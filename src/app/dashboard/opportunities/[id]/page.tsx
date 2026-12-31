@@ -22,6 +22,8 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { OpportunityDetailsCard, OpportunityJourney } from "@/components/opportunities/OpportunityWorkspace";
+import { RfqPanel } from "@/components/opportunities/RfqPanel";
+import { rfqEnabled } from "@/lib/insurance/rfq/service";
 import { DeleteOpportunityButton } from "@/components/opportunities/DeleteOpportunityButton";
 import { OpportunityTimelineButton } from "@/components/opportunities/OpportunityTimelineButton";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -34,7 +36,7 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanName = (n: string | null | undefined) => (n ?? "").replace(/\s*\([^)]*\)\s*$/, "") || null;
 
-export default async function OpportunityPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OpportunityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ask?: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) redirect("/dashboard/opportunities");
   const session = await requireSession();
@@ -82,6 +84,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
   if (!data) notFound();
   const { view: o, client, history, tasks, staff, assignees } = data;
   const nowMs = Date.now();
+  const asksInsurers = o.pipeline === "insurance" && (await rfqEnabled(session));
 
   return (
     <div className="space-y-5">
@@ -104,6 +107,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <OpportunityJourney o={o} canWork={canWork} staff={staff} />
+          {asksInsurers && <RfqPanel opportunityId={id} product={o.product} journey={o.journey} stage={o.current.key} canWork={canWork && o.status === "open"} askNow={(await searchParams).ask === "1"} />}
 
           <section className="card-surface p-5">
             <h2 className="section-title">History</h2>

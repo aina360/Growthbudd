@@ -19,6 +19,9 @@ import { can } from "@/lib/auth/rbac";
 import { dataWallAppliesFor } from "@/lib/investors/access";
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { loadViewablePolicy } from "@/lib/insurance/register-access";
+import { loadPolicyCommission, PolicyCommissions } from "@/components/insurance/commission/PolicyCommissions";
+import { commissionFlowOn } from "@/lib/insurance/commission/service";
+import { seesCommission } from "@/lib/insurance/privacy";
 import { formatDate, formatINR } from "@/lib/utils";
 import { eachPeriod, installmentOf } from "@/lib/insurance/premium";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
@@ -26,6 +29,9 @@ import { cellText, policyDetailLines, policyDetailTables } from "@/lib/insurance
 import { insuranceExtraFieldsOn } from "@/lib/insurance/extra-fields-server";
 import { registerHref, SEGMENT_LABEL, segmentOfType, withSegment } from "@/lib/insurance/segment";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { RaiseRenewalRfq } from "@/components/insurance/RaiseRenewalRfq";
+import { renewalRfqsOf, whyNotRenewable } from "@/lib/insurance/rfq/renewal";
+import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
 import { PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, usesPremiumYears } from "@/lib/insurance/premium-years";
 import { asksPolicyBasis, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis } from "@/lib/insurance/policy-basis";
 
@@ -69,6 +75,8 @@ export default async function InsuranceDetailPage({
   // neither): own book unless a manager (a branch-locked head: their branch),
   // and the client in the viewer's scope — else 404, never a thrown 403.
   if (!can(session.roles, "insurance.view", session.permissions) && (await dataWallAppliesFor(session))) notFound();
+  const showsCommission = seesCommission(session) && (await commissionFlowOn(session));
+  const canRfq = await mayRaiseRfq(session);
   const data = await withTenant(session.tenantId, async (tx) => {
     const p = await loadViewablePolicy(tx, session, id, { seesAll: seesWholeInsuranceBook(session) });
     if (!p) return null;
@@ -79,10 +87,11 @@ export default async function InsuranceDetailPage({
     const fam = inv?.familyId
       ? (await tx.select({ id: families.id, name: families.familyName, head: families.headName }).from(families).where(eq(families.id, inv.familyId)).limit(1))[0]
       : undefined;
-    return { p, inv, fam };
+    const rfq = canRfq ? (await renewalRfqsOf(tx, session.tenantId, [p.id])).get(p.id) ?? null : null;
+    return { p, inv, fam, rfq, commission: showsCommission ? await loadPolicyCommission(tx, session, p.id) : null };
   });
   if (!data) notFound();
-  const { p, inv, fam } = data;
+  const { p, inv, fam, commission } = data;
   // The firm's extra per-line fields (insuranceExtraFields): the policy's details, readable here.
   const extra = await insuranceExtraFieldsOn(session.tenantId, session.roles);
   const pd = (p.details ?? {}) as Record<string, unknown>;
@@ -131,12 +140,15 @@ export default async function InsuranceDetailPage({
         >
           <ChevronLeft className="size-4" /> Back to {SEGMENT_LABEL[side]}
         </Link>
-        <Link
-          href={withSegment(`/dashboard/insurance/new?edit=${p.id}`, side)}
-          className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
-        >
-          <Pencil className="size-3.5" /> Edit Policy
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {(data.rfq || (canRfq && !whyNotRenewable(p))) && <RaiseRenewalRfq policyId={p.id} raised={data.rfq} />}
+          <Link
+            href={withSegment(`/dashboard/insurance/new?edit=${p.id}`, side)}
+            className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
+          >
+            <Pencil className="size-3.5" /> Edit Policy
+          </Link>
+        </div>
         <RecordProvenance
           entityType="insurance_policy"
           entityId={p.id}
@@ -383,6 +395,8 @@ export default async function InsuranceDetailPage({
           </ul>
         </div>
       )}
+
+      {commission && <PolicyCommissions session={session} data={commission} />}
 
       {/* Remarks */}
       {p.remarks && (
