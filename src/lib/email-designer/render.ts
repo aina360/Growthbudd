@@ -14,6 +14,8 @@
 import { INSURANCE_DISCLAIMER, type EmailDesignerBody, type EmailTheme, type EmailBlock, type EmailFooter } from "./types";
 import { absoluteEmailUrl } from "@/lib/comms/email-logo";
 
+type FirmShown = NonNullable<RenderContext["tenant"]>;
+
 export interface RenderContext {
   /** Variables for merge-field substitution. Nested paths supported. */
   variables: Record<string, unknown>;
@@ -31,6 +33,8 @@ export interface RenderContext {
     privacyUrl?: string | null;
     /** Who answers privacy questions (an email address). */
     privacyContact?: string | null;
+    /** Preview only: the firm as its insurance mails show it (lib/insurance/brand.ts). A send has it in place already. */
+    insurance?: FirmShown | null;
   };
   /** Optional unsubscribe URL — when set, replaces `{{unsubscribe_url}}`. */
   unsubscribeUrl?: string;
@@ -63,7 +67,8 @@ const FONT_STACKS: Record<string, string> = {
 // Entry point
 // ---------------------------------------------------------------------------
 
-export function renderEmailHtml(body: EmailDesignerBody, ctx: RenderContext): string {
+export function renderEmailHtml(body: EmailDesignerBody, given: RenderContext): string {
+  const ctx = contextFor(body, given);
   if (body.mode === "html") {
     return substituteVariables(body.html ?? "", ctx);
   }
@@ -118,7 +123,8 @@ export function renderEmailHtml(body: EmailDesignerBody, ctx: RenderContext): st
 }
 
 /** Plain-text fallback for accessibility / non-HTML clients. */
-export function renderEmailText(body: EmailDesignerBody, ctx: RenderContext): string {
+export function renderEmailText(body: EmailDesignerBody, given: RenderContext): string {
+  const ctx = contextFor(body, given);
   if (body.textFallback && body.textFallback.trim()) {
     return substituteVariables(body.textFallback, ctx);
   }
@@ -163,7 +169,13 @@ export function renderBlockWrapped(b: EmailBlock, theme: EmailTheme, ctx: Render
 
 /** The theme a body renders with — the firm's branding under the template's. */
 export function resolvedTheme(body: EmailDesignerBody, ctx: RenderContext): EmailTheme {
-  return resolveTheme(body.theme, ctx.tenant);
+  return resolveTheme(body.theme, contextFor(body, ctx).tenant);
+}
+
+/** An insurance mail previews under the firm's insurance name, as it will be sent. */
+export function contextFor(body: Pick<EmailDesignerBody, "footer">, ctx: RenderContext): RenderContext {
+  const own = body.footer?.about === "insurance" ? ctx.tenant?.insurance : null;
+  return own ? { ...ctx, tenant: own } : ctx;
 }
 
 const PLACEHOLDER_TEXT: Record<string, string> = {

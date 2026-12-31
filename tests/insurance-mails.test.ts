@@ -7,14 +7,16 @@ import { INSURANCE_MAIL_TEMPLATES } from "@/lib/insurance/mails/templates";
 import { getStarterTemplate } from "@/lib/templates/starters";
 import { addDays, istToday } from "@/lib/insurance/rfq/renewal-core";
 import { formatDate } from "@/lib/format";
+import { renderEmailHtml } from "@/lib/email-designer/render";
+import type { EmailDesignerBody } from "@/lib/email-designer/types";
 
-type Mail = { recipient: string; cc?: string[]; rendered: { subject: string; text: string }; fromOverride?: string };
+type Mail = { recipient: string; cc?: string[]; rendered: { subject: string; text: string; html?: string }; fromOverride?: string; fromNameOverride?: string };
 const mail = vi.hoisted(() => ({ sent: [] as unknown[], refuse: "", noBox: "" }));
 vi.mock("@/lib/comms/adapters/resend", () => ({
   emailAdapter: { send: async (a: { recipient: string }) => { if (a.recipient === mail.refuse) throw new Error("mailbox full"); mail.sent.push(a); return { externalId: crypto.randomUUID(), status: "sent" }; } },
 }));
 vi.mock("@/lib/comms/sender", () => ({
-  resolveEmailSender: async (_tx: unknown, _t: string, id?: string) => (id === mail.noBox ? { source: "resend" } : { smtp: { host: "h", port: 1, secure: true, user: `${id}@box.test`, pass: "" }, source: "user-mailbox" }),
+  resolveEmailSender: async (_tx: unknown, _t: string, id?: string) => (id === mail.noBox ? { source: "resend" } : { smtp: { host: "h", port: 1, secure: true, user: `${id}@box.test`, pass: "" }, source: "user-mailbox", fromName: "Mail test firm" }),
 }));
 const flags = vi.hoisted(() => ({ on: true }));
 vi.mock("@/lib/auth/license", async (load) => ({
@@ -43,6 +45,13 @@ describe("the list of insurance mails", () => {
     expect(cases.map(startsTrip)).toEqual([true, true, false, false, true, true, false]);
     expect(cases.map(endsTrip)).toEqual([true, true, false, false, false, false, false]);
   });
+  it("previews an insurance mail under the insurance name, and any other under the firm's", () => {
+    const firm = { displayName: "Funds Firm", arn: "123456", insurance: { displayName: "Test Assurance", arn: null } };
+    const shown = (key: string) => renderEmailHtml(getStarterTemplate(key)!.body as EmailDesignerBody, { variables: {}, tenant: firm });
+    expect(shown("ins_quote_chosen")).toContain("Test Assurance"); expect(shown("ins_quote_chosen")).not.toMatch(/Funds Firm|ARN|Mutual Fund/i);
+    const body = { ...(getStarterTemplate("ins_quote_chosen")!.body as EmailDesignerBody) };
+    expect(renderEmailHtml({ ...body, footer: { ...body.footer!, about: undefined } }, { variables: {}, tenant: firm })).toMatch(/Funds Firm[\s\S]*ARN/);
+  });
   it("goes in India's working hours only", () => {
     expect(["03:29", "03:30", "14:29", "14:30"].map((t) => mailHours(new Date(`2026-12-31T${t}:00Z`)))).toEqual([false, true, true, false]);
   });
@@ -70,7 +79,7 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
   const logged = async (key: string) => (await all(sql`SELECT status, reason FROM insurance_mail_log WHERE tenant_id = ${T}::uuid AND key = ${key} ORDER BY created_at`));
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = TEST_DB; process.env.APP_DATABASE_URL = TEST_DB;
+    process.env.DATABASE_URL = TEST_DB; process.env.APP_DATABASE_URL = TEST_DB; process.env.NEXT_PUBLIC_APP_URL = "https://crm.test";
     db = await import("@/db/client"); svc = await import("@/lib/insurance/mails/service"); scan = await import("@/lib/insurance/mails/scan");
     await run(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
@@ -103,7 +112,7 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     if (!db) return;
     await run(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
-      for (const t of ["insurance_mail_log", "insurance_mail_switches", "insurance_mail_settings", "notifications", "communications", "consents", "insurance_claim_process", "insurance_claims", "insurance_policies", "audit_log"]) {
+      for (const t of ["insurance_mail_log", "insurance_mail_switches", "insurance_mail_settings", "notifications", "communications", "consents", "insurance_claim_process", "insurance_claims", "insurance_policies", "insurance_issuance_settings", "insurance_rfqs", "blueprint_stage_history", "blueprint_instances", "client_opportunities", "audit_log"]) {
         try { await tx.transaction((sp: any) => sp.execute(sql`DELETE FROM ${sql.identifier(t)} WHERE tenant_id = ${T}::uuid`)); } catch { /* another table still points at it */ }
       }
     });
@@ -230,6 +239,89 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     expect(ins).toContain("Insurance is the subject matter of solicitation"); expect(ins).toContain("Mail test firm"); expect(ins).not.toMatch(/mutual fund|ARN-/i);
     expect(mf).toContain("Mutual fund investments are subject to market risks"); expect(mf).toContain("ARN-");
   }, 60_000);
+
+  // An opportunity with a request for quotation and one insurer's quote on it.
+  const quoted = async (no: string, o: { email?: string | null; status?: string; premium?: number | null; ago?: string; old?: boolean; client?: string; type?: string; product?: string } = {}) => {
+    const opp = u(), rfq = u(), quote = u(), at = o.ago ?? "2 hours";
+    await run(async (tx) => {
+      await tx.execute(sql`INSERT INTO client_opportunities (id, tenant_id, investor_id, product, pipeline, status, owner_id) VALUES (${opp}::uuid, ${T}::uuid, ${o.client ?? ASHA}::uuid, ${o.product ?? "health_insurance"}, 'insurance', 'open', ${RM}::uuid)`);
+      await tx.execute(sql`INSERT INTO insurance_rfqs (id, tenant_id, opportunity_id, rfq_no, policy_type, source_ref) VALUES (${rfq}::uuid, ${T}::uuid, ${opp}::uuid, ${no}, ${o.type ?? "health"}, ${o.old ? `wca:${no}` : null})`);
+      await tx.execute(sql`INSERT INTO insurance_rfq_quotes (id, tenant_id, rfq_id, insurer, email, status, premium, replied_at, updated_at)
+        VALUES (${quote}::uuid, ${T}::uuid, ${rfq}::uuid, 'Star Health', ${o.email === undefined ? "desk@star.test, two@star.test" : o.email}, ${o.status ?? "quoted"}, ${o.premium === undefined ? 12500 : o.premium}, now() - ${at}::interval, now() - ${at}::interval)`);
+    });
+    return opp;
+  };
+  const BP = u();
+  const chooses = (opp: string, insurer: string, o: { stage?: string; ago?: string; premium?: number | null; key?: string } = {}) => run(async (tx) => {
+    await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+    await tx.execute(sql`INSERT INTO blueprint_definitions (id, tenant_id, module_name, blueprint_name) VALUES (${BP}::uuid, ${T}::uuid, 'opportunities', 'Mail test') ON CONFLICT DO NOTHING`);
+    const stage = o.stage ?? "gi_boe", [i] = (await tx.execute(sql`SELECT id FROM blueprint_instances WHERE tenant_id = ${T}::uuid AND subject_id = ${opp}::uuid`)).rows as Array<{ id: string }>, id = i?.id ?? u();
+    if (!i) await tx.execute(sql`INSERT INTO blueprint_instances (id, tenant_id, blueprint_id, subject_type, subject_id, current_stage_key) VALUES (${id}::uuid, ${T}::uuid, ${BP}::uuid, 'opportunity', ${opp}::uuid, ${stage})`);
+    await tx.execute(sql`INSERT INTO blueprint_stage_history (tenant_id, subject_type, subject_id, instance_id, stage_key, entered_at) VALUES (${T}::uuid, 'opportunity', ${opp}::uuid, ${id}::uuid, ${stage}, now() - ${o.ago ?? "1 hour"}::interval)`);
+    await tx.execute(sql`UPDATE client_opportunities SET step_details = ${JSON.stringify({ [o.key ?? "gi_review"]: { chosen: { insurer, premium: o.premium === undefined ? 12500 : o.premium } } })}::jsonb WHERE id = ${opp}::uuid`);
+  });
+
+  it("thanks an insurer for its quote once, at the desk's own addresses, with nothing for the client in it", async () => {
+    await run((tx) => svc.setSwitch(tx, session, "ins_quote_thanks", true)); await on("ins_quote_thanks");
+    await quoted("RFQ-1");
+    // Not these: declined, no premium, no address, before the switch, brought in from the old CRM, just typed.
+    await quoted("X1", { status: "declined" }); await quoted("X2", { premium: null }); await quoted("X3", { email: null }); await quoted("X4", { ago: "9 days" }); await quoted("X5", { old: true }); await quoted("X6", { ago: "1 minute" });
+    const r = await go();
+    expect(r.mails.map((m) => m.rendered.subject)).toEqual(["Quote received: Asha (RFQ-1)"]);
+    expect(r.mails[0]).toMatchObject({ recipient: "desk@star.test", cc: ["two@star.test", "office@firm.test"] });
+    expect(r.mails[0].rendered.text).toContain("Dear Star Health team,"); expect(r.mails[0].rendered.text).toContain("12,500"); expect(r.mails[0].rendered.text).not.toMatch(/\{\{|undefined|null|unsubscribe|mutual fund|ARN-/i);
+    expect((await go()).mails).toEqual([]);
+    await off();
+  }, 60_000);
+
+  it("confirms the quote the client chose, and again only when they change the insurer", async () => {
+    await run((tx) => svc.setSwitch(tx, session, "ins_quote_chosen", true)); await on("ins_quote_chosen");
+    const a = await quoted("RFQ-2"); await chooses(a, "Star Health");
+    const life = await quoted("RFQ-3", { type: "term", product: "life_insurance" }); await chooses(life, "LIC", { stage: "li_submitted", key: "li_quotation" });
+    // Not these: still being quoted, chosen before the switch, just chosen, brought in, no premium.
+    const still = await quoted("X7"); await chooses(still, "Star Health", { stage: "gi_review" }); await chooses(await quoted("X8"), "Star Health", { ago: "9 days" }); await chooses(await quoted("X9"), "Star Health", { ago: "1 minute" });
+    await chooses(await quoted("X10", { old: true }), "Star Health"); await chooses(await quoted("X11"), "Star Health", { premium: null }); await chooses(await quoted("X12", { client: NOMAIL }), "Star Health");
+    const r = await go();
+    expect(r.mails.map((m) => m.rendered.subject.split(" for ")[0]).sort()).toEqual(["Confirmed: LIC", "Confirmed: Star Health"]);
+    for (const m of r.mails) { expect(m.recipient).toBe("asha@c.test"); expect(m.rendered.text).toContain("12,500"); expect(m.rendered.text).not.toMatch(/\{\{|undefined|null|mutual fund|ARN-/i); }
+    expect((await go()).mails).toEqual([]);
+    await chooses(a, "Care Health", { ago: "30 minutes" });
+    expect((await go()).mails.map((m) => m.rendered.subject.split(" for ")[0])).toEqual(["Confirmed: Care Health"]);
+    await off();
+  }, 60_000);
+
+  it("sends insurance under the firm's insurance name, and leaves mutual fund mails as they are", async () => {
+    const { composeAndSendEmail } = await import("@/lib/comms/compose"), { insuranceSender, loadInsuranceBrand } = await import("@/lib/insurance/brand");
+    const write = async (about?: "insurance") => {
+      mail.sent = []; await run((tx) => composeAndSendEmail(tx, { tenantId: T, subject: "Hello", body: "Dear Asha", category: "transactional", recipient: "asha@c.test", recipientName: "Asha", investorId: ASHA, actorUserId: RM, about }));
+      const m = (mail.sent as Mail[])[0]; return { from: m.fromNameOverride, all: `${m.rendered.html}\n${m.rendered.text}` };
+    };
+    const head = (v: object) => all(sql`INSERT INTO insurance_issuance_settings (tenant_id, letterhead) VALUES (${T}::uuid, ${JSON.stringify(v)}::jsonb) ON CONFLICT (tenant_id) DO UPDATE SET letterhead = excluded.letterhead`);
+    await all(sql`UPDATE tenants SET logo_url = 'https://firm.test/funds-logo.png', website = 'https://funds.test' WHERE id = ${T}::uuid`);
+    await head({ name: "Test Assurance" });
+    const own = await write("insurance"), funds = await write();
+    expect(own.from).toBe("Test Assurance"); expect(own.all).toContain("Test Assurance"); expect(own.all).not.toMatch(/Mail test firm|funds-logo|funds\.test|ARN|mutual fund/i);
+    expect(funds.from).toBe("Mail test firm"); expect(funds.all).toMatch(/Mail test firm/); expect(funds.all).toContain("ARN-"); expect(funds.all).not.toContain("Test Assurance");
+    // The mails that go on their own: name on top, in the sign-off and in "From".
+    await run((tx) => svc.setSwitch(tx, session, "ins_quote_chosen", true)); await on("ins_quote_chosen");
+    await chooses(await quoted("RFQ-9"), "Star Health");
+    const [auto] = (await go()).mails, page = `${auto.rendered.html}\n${auto.rendered.text}`;
+    expect(auto.fromNameOverride).toBe("Test Assurance"); expect(page).toContain("Test Assurance"); expect(page).not.toMatch(/Mail test firm|funds-logo|funds\.test|ARN|mutual fund/i);
+    const preview = (await import("@/lib/email-designer/preview-context")).loadPreviewContext;
+    expect((await preview(T, RM)).tenant).toMatchObject({ displayName: "Mail test firm", insurance: { displayName: "Test Assurance", arn: null, logoUrl: null, address: null, websiteUrl: null } });
+    // Its PDFs and forms, and what goes to an insurer.
+    expect(await run((tx) => loadInsuranceBrand(tx, T))).toMatchObject({ displayName: "Test Assurance", legalName: "Test Assurance", arn: null, logoUrl: null });
+    expect(await run((tx) => insuranceSender(tx, T, RM))).toMatchObject({ fromName: "Test Assurance", smtp: { user: `${RM}@box.test` } });
+    // With a logo the mail shows it, from an address a mail app can open.
+    await head({ name: "Test Assurance", logo: "data:image/png;base64,iVBORw0KGgo=" });
+    expect((await write("insurance")).all).toMatch(new RegExp(`https?://[^"]+/api/public/insurance-logo/${T}\\?v=[0-9a-f]{8}`));
+    const { GET } = await import("@/app/api/public/insurance-logo/[tenant]/route"), ask = (tenant: string) => GET({} as never, { params: Promise.resolve({ tenant }) });
+    const pic = await ask(T); expect([pic.status, pic.headers.get("content-type"), Buffer.from(await pic.arrayBuffer()).length]).toEqual([200, "image/png", 8]);
+    expect([(await ask(u())).status, (await ask("x")).status]).toEqual([404, 404]);
+    await head({}); await off();
+    // No insurance name: the firm's own, still without the ARN.
+    const plain = await write("insurance"); expect(plain.from).toBe("Mail test firm"); expect(plain.all).toContain("Mail test firm"); expect(plain.all).not.toMatch(/ARN-/);
+  }, 90_000);
 
   it("alerts the person looking after it, once at each mark", async () => {
     await all(sql`DELETE FROM insurance_policies WHERE tenant_id = ${T}::uuid`); await all(sql`DELETE FROM insurance_claims WHERE tenant_id = ${T}::uuid`);

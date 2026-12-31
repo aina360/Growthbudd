@@ -11,10 +11,9 @@ import { recordAudit } from "@/lib/audit";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
-import { loadPdfBrand } from "@/lib/client-portal/pdf";
+import { insuranceSender, loadInsuranceBrand } from "../brand";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
-import { resolveEmailSender } from "@/lib/comms/sender";
 import { renderExportPdf } from "@/lib/export/pdf";
 import { canWorkOpportunities, loadViewableOpportunity } from "@/lib/opportunities/access";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
@@ -247,14 +246,14 @@ export async function sendToInsurers(s: SessionUser, opportunityId: string, quot
     if (fileIds.some((id) => !rfq.files?.some((x) => x.documentId === id)) && !can(s.roles, "document.view", s.permissions)) throw fail("You can't open this client's documents.", 403);
     const targets = rfq.quotes.filter((q) => quoteIds.includes(q.id) && q.email);
     if (!targets.length) throw fail("Add the insurer's email first.");
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw fail(NO_MAILBOX, 409);
     const docs = fileIds.length
       ? await tx.select({ id: complianceDocuments.id, name: complianceDocuments.name, key: complianceDocuments.storageKey, size: complianceDocuments.sizeBytes }).from(complianceDocuments).where(and(
         eq(complianceDocuments.tenantId, s.tenantId), eq(complianceDocuments.relatedEntityType, "investor"), eq(complianceDocuments.relatedEntityId, opp.investorId),
         isNull(complianceDocuments.supersededById), inArray(complianceDocuments.id, fileIds)))
       : [];
-    const brand = await loadPdfBrand(tx, s.tenantId);
+    const brand = await loadInsuranceBrand(tx, s.tenantId);
     if (docs.length !== new Set(fileIds).size) throw fail("A chosen document is no longer on this client.", 404);
     return { rfq, targets, sender, docs, who: await people(tx, s, opp.investorId), brand, firm: firmName(brand) };
   }, scope(s));
@@ -289,7 +288,7 @@ export async function sendToInsurers(s: SessionUser, opportunityId: string, quot
   return { sent, failed };
 }
 
-type Brand = Awaited<ReturnType<typeof loadPdfBrand>>;
+type Brand = Awaited<ReturnType<typeof loadInsuranceBrand>>;
 const letterhead = (b: Brand) => ({ name: firmName(b), arn: null, logoUrl: b.logoUrl, primaryColor: b.primaryColor, secondaryColor: b.secondaryColor });
 const dated = () => new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 
@@ -310,7 +309,7 @@ export async function requestPdf(rfq: RfqView, client: string, brand: Brand, own
 export async function ownRequestPdf(s: SessionUser, opportunityId: string): Promise<{ pdf: Buffer; name: string }> {
   const d = await withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId, false);
-    return { rfq: await need(tx, s, opp), brand: await loadPdfBrand(tx, s.tenantId), who: await people(tx, s, opp.investorId) };
+    return { rfq: await need(tx, s, opp), brand: await loadInsuranceBrand(tx, s.tenantId), who: await people(tx, s, opp.investorId) };
   }, scope(s));
   return { pdf: await requestPdf(d.rfq, d.who.client, d.brand, true), name: `${d.rfq.rfqNo}.pdf` };
 }
@@ -318,7 +317,7 @@ export async function ownRequestPdf(s: SessionUser, opportunityId: string): Prom
 export async function comparisonPdf(s: SessionUser, opportunityId: string): Promise<{ pdf: Buffer; name: string; rfq: RfqView; investorId: string }> {
   const d = await withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId, false), rfq = await need(tx, s, opp);
-    return { opp, rfq, brand: await loadPdfBrand(tx, s.tenantId), who: await people(tx, s, opp.investorId) };
+    return { opp, rfq, brand: await loadInsuranceBrand(tx, s.tenantId), who: await people(tx, s, opp.investorId) };
   }, scope(s));
   if (!received(d.rfq.quotes).length) throw fail("Enter at least one quote first.", 409);
   const table = comparison(d.rfq);
@@ -342,9 +341,9 @@ export async function shareWithClient(s: SessionUser, opportunityId: string): Pr
   return withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId), who = await people(tx, s, investorId);
     if (!who.client_email) throw fail("This client has no email. Download the PDF and send it yourself.", 409);
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw fail("No mailbox is connected. Download the PDF and send it yourself.", 409);
-    const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadPdfBrand(tx, s.tenantId)), sender: who.sender });
+    const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadInsuranceBrand(tx, s.tenantId)), sender: who.sender });
     const out = await composeAndSendEmail(tx, {
       tenantId: s.tenantId, subject: mail.subject, body: mail.text, about: "insurance", category: "transactional", recipient: who.client_email, recipientName: who.client,
       investorId, actorUserId: s.userId, attachments: [{ filename: name, content: pdf }],

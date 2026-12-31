@@ -919,6 +919,12 @@ what is due, called by the task reminder scanner.
 - Trip mails use `details.tripStart` / `tripEnd`, else the policy's own dates; a yearly policy's end is not a return.
 - A mail written on another insurance screen (quotes, proposal, policy, claim) goes through `composeAndSendEmail` with
   `about: "insurance"`: the insurance line under it, no mutual fund line, no ARN. List a new one in `SCREEN_MAILS` (core.ts).
+- **The name on anything about insurance comes from `lib/insurance/brand.ts`**, never from the firm's profile: We Care's insurance is
+  We Care Assurance, its mutual funds We Care Freedom Wealth. The name, address and logo are `insurance_issuance_settings.letterhead`;
+  with no name there the firm's own stands. Mails to an insurer use `insuranceSender`, PDFs and client forms `loadInsuranceBrand`,
+  a template mail is about insurance when its footer says `about: "insurance"`. With a name but no logo, no logo is shown.
+- "Quote received, with thanks" goes to the INSURER (`to: "insurer"`), at the addresses on the quote; "Quote confirmed" goes to the
+  client once the choice is recorded, and again only if the insurer changes.
 - Sender: the line's own person (Personal / Commercial), else whoever looks after the record. No mailbox: the mail waits.
 - Guard: `tests/insurance-mails.test.ts`.
 

@@ -6,21 +6,33 @@
 
 import type { StarterTemplate } from "@/lib/templates/starters";
 
+const CLIENT = "Dear {{client_name}},";
+
 const vars = (...keys: string[]): StarterTemplate["variables"] =>
   ["client_name", ...keys, "signed_by"].map((key) => ({ key, type: "string" as const, ...(key === "client_name" ? { fallback: "Customer" } : {}) }));
 
-function mail(key: string, name: string, description: string, subject: string, paragraphs: string[], keys: string[]): StarterTemplate {
-  const html = ["Dear {{client_name}},", ...paragraphs, "Regards,<br>{{signed_by}}<br>{{tenant.displayName}}"].map((p) => `<p>${p}</p>`).join("");
+function mail(key: string, name: string, description: string, subject: string, paragraphs: string[], keys: string[], greeting = CLIENT): StarterTemplate {
+  const html = [greeting, ...paragraphs, "Regards,<br>{{signed_by}}<br>{{tenant.displayName}}"].map((p) => `<p>${p}</p>`).join("");
   return {
     key, channel: "email", category: "transactional", name, description,
     body: { mode: "designer", subject, blocks: [{ id: `${key}_1`, type: "logo" }, { id: `${key}_2`, type: "text", html, align: "left" }],
       // The ARN is a mutual fund number, so it stays off.
-      footer: { includeArn: false, includeAddress: true, includeUnsubscribe: true, about: "insurance" } },
+      footer: { includeArn: false, includeAddress: true, includeUnsubscribe: greeting === CLIENT, about: "insurance" } },
     variables: vars(...keys),
   };
 }
 
 export const INSURANCE_MAIL_TEMPLATES: StarterTemplate[] = [
+  mail("ins_quote_thanks", "Insurance: quote received, to the insurer", "Sent to an insurer when its quote is entered on an RFQ.",
+    "Quote received: {{client_name}} ({{rfq_no}})", [
+      "Thank you. We have received your quote of <b>{{premium}}</b> for {{client_name}} ({{product}}, {{rfq_no}}).",
+      "We will write to you once the client decides.",
+    ], ["insurer", "premium", "product", "rfq_no"], "Dear {{insurer}} team,"),
+  mail("ins_quote_chosen", "Insurance: quote confirmed", "Sent to the client when their choice of quote is recorded.",
+    "Confirmed: {{insurer}} for your {{product}}", [
+      "Thank you for confirming <b>{{insurer}}</b> at <b>{{premium}}</b> for your {{product}}.",
+      "We are asking the insurer for the proposal and will share the payment details with you.",
+    ], ["insurer", "premium", "product"]),
   mail("ins_renewal_due", "Insurance: renewal due", "Sent 30 days before a general insurance policy expires.",
     "Your policy {{policy_number}} expires on {{expiry}}", [
       "Your {{product}} policy <b>{{policy_number}}</b> with {{insurer}} expires on <b>{{expiry}}</b>.",

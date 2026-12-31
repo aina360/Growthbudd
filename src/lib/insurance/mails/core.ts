@@ -21,13 +21,18 @@ export const SETTLE_MINUTES = 10;
 export type MailItem = {
   key: string;
   label: string;
-  /** "mail" goes to the client; "bell" is an alert inside the CRM. */
+  /** "mail" goes to the client, or the insurer where `to` says so; "bell" is an alert inside the CRM. */
   kind: "mail" | "bell";
+  to?: "insurer";
   when: string;
 };
 export type MailGroup = { title: string; items: MailItem[] };
 
 export const MAIL_GROUPS: MailGroup[] = [
+  { title: "Quotations", items: [
+    { key: "ins_quote_thanks", label: "Quote received, with thanks", kind: "mail", to: "insurer", when: "An insurer's quote is entered on an RFQ" },
+    { key: "ins_quote_chosen", label: "Quote confirmed", kind: "mail", when: "The client's choice is recorded" },
+  ] },
   { title: "Renewals", items: [
     { key: "ins_renewal_due", label: "Renewal due", kind: "mail", when: `${RENEWAL_LEAD_DAYS} days before the policy expires` },
     { key: "bell_renewal_week", label: "Renewal in 7 days", kind: "bell", when: "7 days before the policy expires" },
