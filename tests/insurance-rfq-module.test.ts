@@ -27,12 +27,14 @@ describe("where a request stands", () => {
     expect([
       row({ quotes: [q({ asked: false })] }), row({ quotes: [q()] }), row({ quotes: quoted }), row({ quotes: quoted, sharedOn: DAY }),
       row({ quotes: quoted, sharedOn: DAY, stage: "gi_payment" }), row({ status: "won" }), row({ status: "lost", quotes: quoted }),
-    ].map(columnOf)).toEqual(["draft", "sent", "replies", "shared", "policy", "won", "lost"]);
+      row({ quotes: [q({ status: "quoted", premium: 10, recommended: true })] }),
+    ].map(columnOf)).toEqual(["draft", "sent", "replies", "shared", "policy", "won", "lost", "shared"]);
   });
   it("is due only until the comparison is with the client", () => {
     const at = (quoteDueOn: string, o = {}) => dueState(row({ quoteDueOn, ...o }), DAY);
-    expect([at("2026-12-30"), at(DAY), at("2027-01-07"), at("2027-01-08"), at("2026-12-30", { sharedOn: DAY }), at("2026-12-30", { status: "won" }), at("2026-12-30", { later: true })])
-      .toEqual(["overdue", "today", "week", "later", null, null, null]);
+    expect([at("2026-12-30"), at(DAY), at("2027-01-07"), at("2027-01-08"), at("2026-12-30", { sharedOn: DAY }), at("2026-12-30", { status: "won" }), at("2026-12-30", { later: true }),
+      at("2026-12-30", { quotes: [q({ status: "quoted", recommended: true })] })])
+      .toEqual(["overdue", "today", "week", "later", null, null, null, "overdue"]);
   });
   it("opens each tile on exactly the rows it counted", () => {
     const rows = [row({ quoteDueOn: "2026-12-01" }), row({ quoteDueOn: DAY, quotes: [q()] }), row({ quotes: [q({ status: "quoted" })] }), row({ sharedOn: DAY }), row({ stage: "gi_sent" }), row({ status: "won" }), row({ status: "lost" })];
@@ -63,9 +65,9 @@ describe("a renewal request", () => {
   });
   it("starts with what the old policy says, and leaves the rest blank", () => {
     const old = { policyType: "motor", policyNumber: "P1", insurer: "Bajaj", sumAssured: null, dueOn: "2027-01-31", details: { vehicleRegNo: "GJ06AB1", makeModel: "Swift", variant: "VXI", fuelType: "petrol", ncbPercent: "20", insuredMembers: [{ name: "x" }] } };
-    expect(renewalDetails(old, [])).toEqual({ previous: "Bajaj, policy P1, expires 31-01-2027", reg_no: "GJ06AB1", make_model: "Swift VXI", fuel: "Petrol", ncb: "25%" });
-    expect(renewalDetails(old, [{ on: "2026-06-01", status: "settled", amount: 25000 }])).toMatchObject({ ncb: "0%", claims: "01-06-2026, settled, Rs. 25,000" });
-    expect(renewalDetails({ ...old, policyType: "health", details: { insuredMembers: [{ name: "Asha", relation: "Self", dob: "1980-05-01" }] } }, []).members).toBe("Asha (Self, born 01-05-1980)");
+    expect(renewalDetails(old, [])).toEqual({ details: { prev_insurer: "Bajaj", prev_policy_no: "P1", prev_expiry: "2027-01-31", reg_no: "GJ06AB1", model: "Swift", variant: "VXI", fuel: "Petrol", ncb: "25%" }, schedules: {} });
+    expect(renewalDetails(old, [{ on: "2026-06-01", status: "settled_fully", amount: 25000 }])).toMatchObject({ details: { ncb: "0%", claim_taken: "Yes" }, schedules: { claim_history: [{ year: "2026", insurer: "Bajaj", amount: "25000", status: "Settled" }] } });
+    expect(renewalDetails({ ...old, policyType: "health", details: { insuredMembers: [{ name: "Asha", relation: "Self", dob: "1980-05-01" }] } }, []).schedules.health_members).toMatchObject([{ name: "Asha", relation: "Self", age: expect.stringMatching(/^4[56]$/) }]);
   });
   it("is due to the client a week before expiry, never in the past", () => {
     expect([quoteDueFor("2027-01-31", DAY), quoteDueFor("2027-01-02", DAY)]).toEqual(["2027-01-24", DAY]);

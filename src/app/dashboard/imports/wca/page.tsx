@@ -4,6 +4,8 @@ import { requireSession } from "@/lib/auth/session";
 import { mayImportWca } from "@/lib/imports/wca/access";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { WcaImport } from "@/components/imports/wca/WcaImport";
+import { WcaRfqImport } from "@/components/imports/wca/WcaRfqImport";
+import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +19,7 @@ export default async function WcaImportPage() {
         breadcrumb={[{ label: "Clients", href: "/dashboard/investors" }, { label: "Import", href: "/dashboard/investors/import" }, { label: "WCA CRM" }]}
       />
       <WcaImport />
+      {(await mayRaiseRfq(session)) && <WcaRfqImport />}
     </div>
   );
 }

@@ -9,6 +9,7 @@ const mail = vi.hoisted(() => ({ sent: [] as Array<{ recipient: string; rendered
 vi.mock("@/lib/comms/adapters/resend", () => ({
   emailAdapter: { send: async (a: { recipient: string; rendered: { subject: string; text: string } }) => { if (a.recipient === mail.refuse) throw new Error("mailbox full"); mail.sent.push(a); return { externalId: "x", status: "sent" }; } },
 }));
+vi.mock("@/lib/auth/license", async (load) => ({ ...(await load<object>()), assertActiveLicense: async () => undefined, assertInvestorQuota: async () => undefined }));
 vi.mock("@/lib/comms/sender", () => ({ resolveEmailSender: async () => ({ smtp: { host: "h", port: 1, secure: true, user: "team@firm.test", pass: "" }, source: "tenant-mailbox" }) }));
 
 const quote = (o: Partial<QuoteView>): QuoteView => ({ id: "q", insurer: "A", email: null, status: "quoted", askedAt: null, askedByMail: false, repliedAt: null, plan: null, sumInsured: null, netPremium: null, gst: null, premium: 100, covers: [], notes: null, declineReason: null, recommended: false, ...o });
@@ -89,9 +90,15 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
     await save([{ insurer: "Star", email: "new@x.test" }, { insurer: "Care", email: "care@x.test" }]);
     const again = (await now())!;
     expect([again.rfqNo, again.quotes.map((q) => [q.insurer, q.email]).sort()]).toEqual([r.rfqNo, [["Care", "care@x.test"], ["Star", "new@x.test"]]]);
-    await expect(save([])).rejects.toThrow("insurer");
     await expect(save([{ insurer: "X" }], { policyType: "term" })).rejects.toThrow("policy type");
     await expect(work(async () => null, MF)).rejects.toThrow("Not found");
+  });
+
+  it("keeps the form's tables and the team's notes, and leaves them alone when they are not sent", async () => {
+    await save([{ insurer: "Star", email: "new@x.test, second@x.test" }, { insurer: "Care", email: "care@x.test" }], { priority: "high", internalNotes: "Ask Ravi", listInsurers: true, paymentLink: "https://pay.test/1", schedules: { health_members: [{ relation: "Self", age: "40", junk: "x" }, {}], junk: [{ a: "1" }] } });
+    expect(await now()).toMatchObject({ priority: "high", internalNotes: "Ask Ravi", listInsurers: true, paymentLink: "https://pay.test/1", schedules: { health_members: [{ relation: "Self", age: "40" }] } });
+    await save([{ insurer: "Star", email: "new@x.test" }, { insurer: "Care", email: "care@x.test" }]);
+    expect(await now()).toMatchObject({ priority: "high", internalNotes: "Ask Ravi" });
   });
 
   it("mails each insurer apart, and only marks the ones it reached", async () => {
@@ -100,6 +107,7 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
     const out = await svc.sendToInsurers(me, OPP, r.quotes.map((q) => q.id), []);
     expect(out).toEqual({ sent: ["Star"], failed: [{ insurer: "Care", why: "mailbox full" }] });
     expect(mail.sent.map((m) => m.recipient)).toEqual(["new@x.test"]);
+    expect(mail.sent[0].rendered.text).not.toContain("Ask Ravi");
     expect((await now())!.quotes.map((q) => [q.insurer, !!q.askedAt, q.askedByMail]).sort()).toEqual([["Care", false, false], ["Star", true, true]]);
     await expect(svc.sendToInsurers(me, OPP, [r.quotes[0].id], [crypto.randomUUID()])).rejects.toThrow("no longer");
   });
@@ -109,7 +117,8 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
     const star = await id("Star"), care = await id("Care");
     await expect(work((tx, opp) => svc.recordQuote(tx, me, opp, star, { status: "quoted" }))).rejects.toThrow("premium");
     await expect(work((tx, opp) => svc.recordQuote(tx, me, opp, care, { status: "declined" }))).rejects.toThrow("declined");
-    await work((tx, opp) => svc.recordQuote(tx, me, opp, star, { status: "quoted", netPremium: 1000, gst: 180, covers: ["OPD"] }));
+    await work((tx, opp) => svc.recordQuote(tx, me, opp, star, { status: "quoted", netPremium: 1000, gst: 180, covers: ["OPD"], terms: { copay: "10", nonsense: "1" } }));
+    expect((await now())!.quotes.find((q) => q.id === star)!.terms).toEqual({ copay: "10" });
     const first = (await now())!.quotes.find((q) => q.id === star)!;
     await work((tx, opp) => svc.recordQuote(tx, me, opp, star, { status: "quoted", premium: 1200 }));
     expect((await now())!.quotes.find((q) => q.id === star)).toMatchObject({ premium: 1200, netPremium: null, repliedAt: first.repliedAt, askedAt: first.askedAt });
@@ -145,6 +154,25 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
     const d = (await db.withTenant(T, (tx) => tx.execute(sql`SELECT step_details->'gi_quotation'->'quotes' AS q FROM client_opportunities WHERE id = ${OPP}::uuid`))).rows[0] as { q: Array<{ insurer: string; premium: number; sumAssured: number }> };
     expect(d.q).toMatchObject([{ insurer: "Care", premium: 1100, sumAssured: 500000 }, { insurer: "Star", premium: 1200 }]);
   });
+
+  it("is deleted without the opportunity", async () => {
+    await work((tx, opp) => svc.deleteRfq(tx, me, opp));
+    expect(await now()).toBeNull();
+    expect(await work(async (_tx, opp) => opp.id)).toBe(OPP);
+  });
+
+  it("raises one for a new person, once, and sends a repeat back to the client", async () => {
+    const { createRfq } = await import("@/lib/insurance/rfq/create");
+    const owner = session(U, "owner"), input = { policyType: "motor", nature: "new" as const, sumInsured: null, details: { reg_no: "GJ06AB1" }, insurers: [] };
+    const phone = "98" + String(Date.now()).slice(-8);
+    const { opportunityId } = await createRfq(owner, { ...input, client: { name: "Ravi  Shah", mobile: `+91 ${phone}`, email: "" } });
+    const [c] = (await db.withTenant(T, (tx) => tx.execute(sql`SELECT i.name, i.phone, i.pan, o.product, o.owner_id FROM client_opportunities o JOIN investors i ON i.id = o.investor_id WHERE o.id = ${opportunityId}::uuid`))).rows;
+    expect(c).toEqual({ name: "Ravi Shah", phone, pan: null, product: "general_insurance", owner_id: U });
+    expect(await db.withTenant(T, (tx) => svc.loadRfq(tx, T, opportunityId))).toMatchObject({ details: { reg_no: "GJ06AB1" }, quotes: [] });
+    await expect(createRfq(owner, { ...input, client: { name: "Someone", mobile: phone } })).rejects.toMatchObject({ status: 409 });
+    const again = await createRfq(owner, { ...input, client: { id: C } }), third = await createRfq(owner, { ...input, client: { id: C } });
+    expect(again.opportunityId).not.toBe(third.opportunityId);
+  }, 60_000);
 
   it("is closed to another firm", async () => {
     const other = { ...session(RM, "owner"), tenantId: crypto.randomUUID() };

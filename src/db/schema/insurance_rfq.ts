@@ -1,8 +1,9 @@
-/** Quotes asked from insurers on an insurance opportunity (migrations 0443, 0444; lib/insurance/rfq). */
+/** Quotes asked from insurers on an insurance opportunity (migrations 0443, 0444, 0452; lib/insurance/rfq). */
 
 import { sql } from "drizzle-orm";
 import { boolean, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
+import { complianceDocuments } from "./compliance";
 import { insurancePolicies } from "./insurance";
 import { clientOpportunities } from "./opportunities";
 import { tenants } from "./tenants";
@@ -14,7 +15,7 @@ export const insuranceRfqs = pgTable("insurance_rfqs", {
   opportunityId: uuid("opportunity_id").notNull().references(() => clientOpportunities.id, { onDelete: "cascade" }),
   rfqNo: text("rfq_no").notNull(),
   policyType: text("policy_type").notNull(),
-  nature: text("nature", { enum: ["new", "renewal", "port"] }).notNull().default("new"),
+  nature: text("nature", { enum: ["new", "renewal", "port", "endorsement"] }).notNull().default("new"),
   sumInsured: numeric("sum_insured", { precision: 18, scale: 2 }),
   details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
   covers: text("covers").array().notNull().default(sql`'{}'::text[]`),
@@ -30,6 +31,16 @@ export const insuranceRfqs = pgTable("insurance_rfqs", {
   quoteDueOn: date("quote_due_on"),
   validTill: date("valid_till"),
   alerts: jsonb("alerts").$type<Record<string, string>>().notNull().default({}),
+  /** Rows of the form's tables, by table key (lib/insurance/rfq/form.ts). */
+  schedules: jsonb("schedules").$type<Record<string, Array<Record<string, string>>>>().notNull().default({}),
+  priority: text("priority", { enum: ["high", "medium", "low"] }).notNull().default("medium"),
+  /** For the team only; `notes` is what the insurer reads. */
+  internalNotes: text("internal_notes"),
+  files: jsonb("files").$type<Array<{ slot: string; documentId: string; name: string }>>().notNull().default([]),
+  listInsurers: boolean("list_insurers").notNull().default(false),
+  paymentLink: text("payment_link"),
+  /** Where an imported request came from ("wca:95"). */
+  sourceRef: text("source_ref"),
   ...timestamps,
 });
 
@@ -61,7 +72,12 @@ export const insuranceRfqQuotes = pgTable("insurance_rfq_quotes", {
   notes: text("notes"),
   declineReason: text("decline_reason"),
   recommended: boolean("recommended").notNull().default(false),
-    ...timestamps,
+  /** IDV, own damage, room rent and the like (form.ts QUOTE_TERMS). */
+  terms: jsonb("terms").$type<Record<string, string>>().notNull().default({}),
+  /** The insurer's own quotation. */
+  documentId: uuid("document_id").references(() => complianceDocuments.id, { onDelete: "set null" }),
+  documentName: text("document_name"),
+  ...timestamps,
 });
 
 export type InsuranceRfq = typeof insuranceRfqs.$inferSelect;
