@@ -1,4 +1,4 @@
-/** Quotes asked from insurers on an insurance opportunity (migration 0438; lib/insurance/rfq). */
+/** Quotes asked from insurers on an insurance opportunity (migration 0441; lib/insurance/rfq). */
 
 import { sql } from "drizzle-orm";
 import { boolean, date, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
