@@ -17,6 +17,7 @@ import { CONSENT_REQUIRED_ERROR, recordFormConsent } from "@/lib/privacy/consent
 import { getObjectBytes } from "@/lib/storage/s3";
 import { isAllowedDocType } from "@/lib/storage/file-sniff";
 import { typeLabel } from "../rfq/core";
+import { formStart } from "./carry";
 import { IssuanceError, withLog } from "./core";
 import { type Answers, checkAnswers, compareWithClient, type Conflict, fieldShown, type FileCount, keepAnswers, type OnFile, type Problem, rowsOf } from "./form-check";
 import { effectiveForm, FORMS, type FormSection } from "./forms";
@@ -194,6 +195,9 @@ function startValues(sections: FormSection[], i: InvestorRow, had: Answers): { v
   return { values, onFile };
 }
 
+/** A choice the form does not offer is left for the client to make. */
+const startFor = (sections: FormSection[], from: Answers): Answers => Object.fromEntries(shown(sections).flatMap((f) => (from[f.k] !== undefined && (f.type !== "select" || f.options?.includes(text(from[f.k]))) ? [[f.k, from[f.k]]] : [])));
+
 export async function openPublicForm(token: string): Promise<PublicForm> {
   const at = await byToken(token);
   if (!at) return { state: "gone", firm: "", tenantId: null };
@@ -208,7 +212,7 @@ export async function openPublicForm(token: string): Promise<PublicForm> {
     const i = await investorOf(tx, o), def = effectiveForm(row.formKey, (await loadIssuanceSettings(tx, at.tenantId)).forms, firm);
     return {
       state: "open", firm, tenantId: at.tenantId, label: def.label, blurb: def.blurb, minutes: def.minutes, needs: def.needs, sections: def.sections, client: i.name, insurer: o.process.insurer, plan: o.chosen?.plan ?? null,
-      policy: typeLabel(o.policyType), ...startValues(def.sections, i, row.answers), expiresOn: istDay(row.expiresAt),
+      policy: typeLabel(o.policyType), ...startValues(def.sections, i, { ...startFor(def.sections, formStart(o.policyType, o.rfq?.details)), ...row.answers }), expiresOn: istDay(row.expiresAt),
     };
   });
 }

@@ -363,7 +363,15 @@ export const filesOf = (p: Process): Array<FileRef & { what: string }> => [
 
 // ── The trip, for travel cover ───────────────────────────────────────────
 
-export type Trip = { from: string; to: string; where: string };
+/** `renews` is false for a cover that ends with the trip. */
+export type Trip = { from: string; to: string; where: string; renews: boolean };
+export const TRIP_ENDS_COVER = "Single Trip";
+/** An annual multi-trip or a student cover is renewed; any other trip is a single one. */
+export function tripKind(answers: Record<string, unknown> | null, details: Record<string, unknown> | null): string {
+  if (answers?.multi_trip === "Yes") return "Annual Multi-Trip";
+  const asked = String(details?.trip ?? "");
+  return asked || (answers?.purpose === "Study" || details?.purpose === "Study" ? "Student Travel" : TRIP_ENDS_COVER);
+}
 const isDay = (v: unknown): v is string => typeof v === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v);
 /** From the client's form, else from the request for quotes. */
 export function tripOf(policyType: string, answers: Record<string, unknown> | null, details: Record<string, unknown> | null): Trip | null {
@@ -371,7 +379,7 @@ export function tripOf(policyType: string, answers: Record<string, unknown> | nu
   const a = answers ?? {}, d = details ?? {}, pick = (...v: unknown[]) => v.find(isDay) ?? "";
   const from = pick(a.depart, d.depart_date), to = pick(a.return, d.return_date);
   const where = [a.destination, d.destination].map((x) => String(x ?? "").trim()).find(Boolean) ?? "";
-  return from || to || where ? { from, to, where } : null;
+  return from || to || where ? { from, to, where, renews: tripKind(answers, details) !== TRIP_ENDS_COVER } : null;
 }
 export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
 

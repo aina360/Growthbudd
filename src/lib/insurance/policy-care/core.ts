@@ -78,7 +78,7 @@ export function variantsFor(product: string, current?: unknown): string[] {
 /** What a kind already says about the cover or the trip, for the fields that ask the same thing. */
 export function variantFills(product: string, variant: string): Record<string, string> {
   if (product === "Motor") return /third/i.test(variant) ? { coverType: "third_party" } : /^own/i.test(variant) ? { coverType: "od_only" } : variant ? { coverType: "comprehensive" } : {};
-  if (product === "Travel") return /multi/i.test(variant) ? { tripType: "multi" } : /student/i.test(variant) ? { tripType: "student" } : /single/i.test(variant) ? { tripType: "single" } : {};
+  if (product === "Travel") return /multi/i.test(variant) ? { tripType: "multi", renewable: "Yes" } : /student/i.test(variant) ? { tripType: "student", renewable: "Yes" } : /single/i.test(variant) ? { tripType: "single", renewable: "No" } : {};
   return {};
 }
 

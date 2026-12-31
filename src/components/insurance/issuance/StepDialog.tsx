@@ -35,7 +35,7 @@ const paying: Ask[] = [
 ];
 
 export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
-  const p = view.process, insurer = p.insurer || view.chosen?.insurer || "the insurer", life = view.journey === "ins_life", hasMail = !!view.client.email;
+  const p = view.process, insurer = p.insurer || view.chosen?.insurer || "the insurer", life = view.journey === "ins_life", hasMail = !!view.client.email, trip = view.trip;
   switch (kind) {
     case "requested":
       return {
@@ -122,13 +122,13 @@ export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
       return {
         title: "Policy received", save: "Save",
         asks: [
-          { k: "files", label: "Policy copy", type: "files", req: true }, { k: "no", label: "Policy no.", type: "text", req: true }, { k: "startOn", label: "Starts on", type: "day", req: true }, { k: "renewalOn", label: life ? "Next premium on" : "Renewal on", type: "day" },
+          { k: "files", label: "Policy copy", type: "files", req: true }, { k: "no", label: "Policy no.", type: "text", req: true }, { k: "startOn", label: "Starts on", type: "day", req: true }, { k: "renewalOn", label: life ? "Next premium on" : trip && !trip.renews ? "Cover ends on" : "Renewal on", type: "day" },
           { k: "premium", label: "Premium (₹)", type: "money", req: true }, { k: "sumAssured", label: "Sum insured (₹)", type: "money" },
           ...(life ? [{ k: "frequency", label: "Premium paid", type: "pick" as const, options: FREQUENCY }, { k: "termYears", label: "Policy term (years)", type: "whole" as const }, { k: "payTermYears", label: "Premium paid for (years)", type: "whole" as const }, { k: "maturityOn", label: "Matures on", type: "day" as const }]
             : [{ k: "checks", label: "Checked against the proposal", type: "ticks" as const, options: VERIFY_CHECKS, req: true }]),
           ...mailAsk(view, "Email it to the client"),
         ],
-        start: { no: "", startOn: view.today, renewalOn: life ? "" : yearOn(view.today), premium: view.chosen?.premium ? String(view.chosen.premium) : "", sumAssured: view.chosen?.sumInsured ? String(view.chosen.sumInsured) : "", frequency: "annual", termYears: "", payTermYears: "", maturityOn: "", checks: [], mail: hasMail },
+        start: { no: "", startOn: trip?.from || view.today, renewalOn: life ? "" : trip && !trip.renews ? trip.to : yearOn(trip?.from || view.today), premium: view.chosen?.premium ? String(view.chosen.premium) : "", sumAssured: view.chosen?.sumInsured ? String(view.chosen.sumInsured) : "", frequency: "annual", termYears: "", payTermYears: "", maturityOn: "", checks: [], mail: hasMail },
         send: (v) => ({
           do: "policy", no: s(v.no), startOn: s(v.startOn), renewalOn: s(v.renewalOn) || null, premium: money(v.premium), sumAssured: money(v.sumAssured), checks: v.checks ?? [], mail: v.mail === true,
           ...(life ? { frequency: s(v.frequency), termYears: money(v.termYears), payTermYears: money(v.payTermYears), maturityOn: s(v.maturityOn) || null } : {}),
@@ -146,7 +146,7 @@ export function StepDialog({ kind, view, at, busy, onClose, onSend }: { kind: St
   const [v, setV] = useState<Values>(def.start);
   const [files, setFiles] = useState<File[]>([]);
   const [tried, setTried] = useState(false);
-  const set = (k: string, x: Values[string]) => setV((now) => ({ ...now, [k]: x, ...(k === "startOn" && kind === "policy" && view.journey === "ins_general" && typeof x === "string" && x ? { renewalOn: yearOn(x) } : {}) }));
+  const set = (k: string, x: Values[string]) => setV((now) => ({ ...now, [k]: x, ...(k === "startOn" && kind === "policy" && view.journey === "ins_general" && view.trip?.renews !== false && typeof x === "string" && x ? { renewalOn: yearOn(x) } : {}) }));
   const asks = def.asks.filter((a) => !a.show || a.show(v)), missing = asks.filter((a) => a.req && empty(a, v, files));
   const wide = (a: Ask) => a.type === "note" || a.type === "ticks" || a.type === "files" || a.type === "tick" || a.k === "to" || a.k === "url" || asks.length < 3;
   return (
