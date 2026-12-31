@@ -23,6 +23,12 @@ function mail(key: string, name: string, description: string, subject: string, p
 }
 
 export const INSURANCE_MAIL_TEMPLATES: StarterTemplate[] = [
+  mail("ins_policy_issued", "Insurance: policy issued", "Sent when a new policy is entered with its number.",
+    "Your policy {{policy_number}} is issued", [
+      "{{insurer}} has issued your {{product}} policy.",
+      "Policy no.: <b>{{policy_number}}</b><br>Plan: {{plan}}<br>Cover starts: {{starts_on}}",
+      "Please read the policy once. If anything is not what you expected, or you need a copy, reply to this email.",
+    ], ["policy_number", "insurer", "product", "plan", "starts_on"]),
   mail("ins_quote_thanks", "Insurance: quote received, to the insurer", "Sent to an insurer when its quote is entered on an RFQ.",
     "Quote received: {{client_name}} ({{rfq_no}})", [
       "Thank you. We have received your quote of <b>{{premium}}</b> for {{client_name}} ({{product}}, {{rfq_no}}).",
@@ -33,12 +39,6 @@ export const INSURANCE_MAIL_TEMPLATES: StarterTemplate[] = [
       "Thank you for confirming <b>{{insurer}}</b> at <b>{{premium}}</b> for your {{product}}.",
       "We are asking the insurer for the proposal and will share the payment details with you.",
     ], ["insurer", "premium", "product"]),
-  mail("ins_policy_issued", "Insurance: policy issued", "Sent when a new policy is entered with its number.",
-    "Your policy {{policy_number}} is issued", [
-      "{{insurer}} has issued your {{product}} policy.",
-      "Policy no.: <b>{{policy_number}}</b><br>Plan: {{plan}}<br>Cover starts: {{starts_on}}",
-      "Please read the policy once. If anything is not what you expected, or you need a copy, reply to this email.",
-    ], ["policy_number", "insurer", "product", "plan", "starts_on"]),
   mail("ins_renewal_due", "Insurance: renewal due", "Sent 30 days before a general insurance policy expires.",
     "Your policy {{policy_number}} expires on {{expiry}}", [
       "Your {{product}} policy <b>{{policy_number}}</b> with {{insurer}} expires on <b>{{expiry}}</b>.",

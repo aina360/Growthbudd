@@ -208,8 +208,8 @@ async function quotesChosen(tx: Tx, tenantId: string, since: Date): Promise<Due[
 }
 
 const DUE: Record<string, (tx: Tx, tenantId: string, since: Date) => Promise<Due[]>> = {
-  ins_quote_thanks: quotesReceived, ins_quote_chosen: quotesChosen,
-  ins_policy_issued: policiesIssued, ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled, ins_claim_papers: claimPapers,
+  ins_policy_issued: policiesIssued, ins_quote_thanks: quotesReceived, ins_quote_chosen: quotesChosen,
+  ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled, ins_claim_papers: claimPapers,
   ins_trip_start: (tx, t, since) => trips(tx, t, "ins_trip_start", since), ins_trip_end: (tx, t, since) => trips(tx, t, "ins_trip_end", since),
 };
 

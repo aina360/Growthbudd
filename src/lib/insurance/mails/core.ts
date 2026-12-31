@@ -31,12 +31,12 @@ export type MailItem = {
 export type MailGroup = { title: string; items: MailItem[] };
 
 export const MAIL_GROUPS: MailGroup[] = [
+  { title: "Policies", items: [
+    { key: "ins_policy_issued", label: "Policy issued", kind: "mail", when: "A new policy is entered with its number" },
+  ] },
   { title: "Quotations", items: [
     { key: "ins_quote_thanks", label: "Quote received, with thanks", kind: "mail", to: "insurer", when: "An insurer's quote is entered on an RFQ" },
     { key: "ins_quote_chosen", label: "Quote confirmed", kind: "mail", when: "The client's choice is recorded" },
-  ] },
-  { title: "Policies", items: [
-    { key: "ins_policy_issued", label: "Policy issued", kind: "mail", when: "A new policy is entered with its number" },
   ] },
   { title: "Renewals", items: [
     { key: "ins_renewal_due", label: "Renewal due", kind: "mail", when: `${RENEWAL_LEAD_DAYS} days before the policy expires` },
