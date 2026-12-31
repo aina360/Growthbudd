@@ -41,6 +41,7 @@ import { smsAdapter } from "./adapters/msg91";
 import { getTenantIntegration } from "./integrations";
 import { resolveEmailSender } from "./sender";
 import { consumeRateLimit } from "./rate-limit";
+import { renderEmailText } from "@/lib/email-designer/render";
 import { loadClientLinkTokens, wantsClientLinkTokens } from "@/lib/comms/client-links";
 import { EQUITY_FIELD, OMIT_EQUITY_FIELD, withoutEquityRows } from "@/lib/comms/suitability-email";
 import { checkMonthlyQuota } from "./usage";
@@ -870,8 +871,6 @@ function renderBody(
     // New designer-mode body — extract text via the new renderer's helper so
     // the plain-text fallback covers raw HTML mode + new block types.
     if (body?.mode === "designer" || body?.mode === "html") {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { renderEmailText } = require("@/lib/email-designer/render") as typeof import("@/lib/email-designer/render");
       const text = renderEmailText(body, { variables: unflattenForText(tokens) });
       return {
         subject: renderTemplateText(body.subject ?? "", tokens),

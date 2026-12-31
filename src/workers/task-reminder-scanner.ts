@@ -43,6 +43,7 @@ import { escalateOverdueRevisits } from "@/lib/opportunities/later";
 import { loadLadder } from "@/lib/tasks/escalation-ladder";
 import { runEscalationLadder } from "@/lib/tasks/escalation-run";
 import { runQaSampling } from "@/lib/qa/sampling";
+import { runInsuranceMails } from "@/lib/insurance/mails/scan";
 import { runRfqScan } from "@/lib/insurance/rfq/scan";
 import { TASK_OVERDUE_ALERT_BEFORE } from "@/lib/tasks/due-sql";
 import { workingDayStarted } from "@/lib/tasks/due";
@@ -286,6 +287,13 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (rfq.raised || rfq.reminded || rfq.lapsed) console.log(`[task-scan] rfq tenant=${t} raised=${rfq.raised} reminded=${rfq.reminded} lapsed=${rfq.lapsed}`);
     } catch (err) {
       console.error(`[task-scan] insurer quotes failed for tenant ${t}:`, (err as Error).message);
+    }
+    try {
+      // Insurance mails and alerts (lib/insurance/mails/scan.ts): only a firm with that switch on.
+      const m = await runInsuranceMails(t);
+      if (m.sent || m.failed || m.held || m.bells) console.log(`[task-scan] insurance mails tenant=${t} sent=${m.sent} failed=${m.failed} held=${m.held} alerts=${m.bells}`);
+    } catch (err) {
+      console.error(`[task-scan] insurance mails failed for tenant ${t}:`, (err as Error).message);
     }
     try {
       await createMeetingReminders(t);

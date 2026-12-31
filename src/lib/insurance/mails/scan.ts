@@ -1,0 +1,208 @@
+/**
+ * Sends the insurance mails and alerts that are due, for a firm with the switch
+ * "insuranceMails" on. Run by the reminder scanner every few minutes.
+ *
+ * Each one is written to insurance_mail_log BEFORE it goes, in its own
+ * transaction, so a crash or a second worker can never send it twice. Nothing
+ * from before a mail was switched on is picked up. Records brought in from the
+ * old CRM (details.wcaId) get renewal mails, but never "registered" ones: the
+ * client already had those.
+ */
+
+import { sql, type SQL } from "drizzle-orm";
+import { withTenant, type Tx } from "@/db/client";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { dispatch } from "@/lib/comms/pipeline";
+import { resolveEmailSender } from "@/lib/comms/sender";
+import { formatDate, formatMoney } from "@/lib/format";
+import { createNotification } from "@/lib/notifications/create";
+import { CLAIM_OPEN, CLAIM_SETTLED, inList, lineSql, ownerSql, policyTypeLabel, STATUS_IN_FORCE } from "../book";
+import { istToday, RENEWABLE_TYPES } from "../rfq/renewal-core";
+import { claimMark, mailHours, MAILS_FLAG, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, type MailSettings } from "./core";
+import { loadSettings, loadSwitches } from "./service";
+
+const SYS = { roles: ["system"] };
+/** Mails of one kind in one run; the rest go in the next. */
+const PER_RUN = 20;
+const BELLS_PER_RUN = 200;
+
+type Row = Record<string, any>;
+type Due = { entityType: "policy" | "claim"; entityId: string; stamp: string; investorId: string; to: string; line: string; ownerId: string | null; variables: Record<string, string> };
+
+const said = (v: unknown, or = "Not given") => (v == null || String(v).trim() === "" ? or : String(v).trim());
+const notLogged = (tenantId: string, key: string, id: SQL, stamp: SQL) =>
+  sql`NOT EXISTS (SELECT 1 FROM insurance_mail_log g WHERE g.tenant_id = ${tenantId}::uuid AND g.key = ${key} AND g.entity_id = ${id} AND g.stamp = ${stamp})`;
+/** The day a mail was switched on, in India. */
+const sinceDay = (since: Date) => sql`(${since.toISOString()}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date`;
+
+/** Yearly general policies in force, with the client and the person looking after them. */
+const POLICIES = sql`insurance_policies p
+  JOIN investors i ON i.id = p.investor_id AND i.tenant_id = p.tenant_id AND i.deleted_at IS NULL AND i.date_of_demise IS NULL
+  LEFT JOIN users su ON su.id = p.sold_by_user_id
+  LEFT JOIN users ow ON ow.id = ${ownerSql("p", "i", "su")} AND ow.status = 'active' AND ow.deleted_at IS NULL`;
+const toRenew = (tenantId: string) => sql`p.tenant_id = ${tenantId}::uuid AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.policy_type IN (${inList(RENEWABLE_TYPES)})
+  AND COALESCE(p.premium_frequency, 'annual') = 'annual' AND lower(COALESCE(p.details->>'renewable', 'yes')) NOT IN ('no', 'false')`;
+const CLAIMS = sql`insurance_claims c
+  JOIN investors i ON i.id = c.investor_id AND i.tenant_id = c.tenant_id AND i.deleted_at IS NULL AND i.date_of_demise IS NULL
+  LEFT JOIN insurance_policies p ON p.id = c.policy_id AND p.tenant_id = c.tenant_id
+  LEFT JOIN users ow ON ow.id = COALESCE(c.rm_id, i.rm_id) AND ow.status = 'active' AND ow.deleted_at IS NULL`;
+const CLAIM_NO = sql`COALESCE(NULLIF(btrim(c.details->>'claimNo'), ''), NULLIF(btrim(c.details->>'intimationNo'), ''))`;
+
+async function renewalsDue(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const today = istToday(), due = sql`p.next_premium_due_date`;
+  const rows = (await tx.execute(sql`
+    SELECT p.id, p.investor_id, p.policy_number, p.insurer, p.policy_type, ${due}::text AS due, i.name AS client, i.email, ${lineSql("p")} AS line, ow.id AS owner_id
+      FROM ${POLICIES}
+     WHERE ${toRenew(tenantId)} AND ${due} BETWEEN ${today}::date AND ${today}::date + ${RENEWAL_LEAD_DAYS}::int
+       AND ${due} - ${RENEWAL_LEAD_DAYS}::int >= ${sinceDay(since)} AND i.email LIKE '%_@_%'
+       -- The client already has the renewal quotes in front of them.
+       AND NOT EXISTS (SELECT 1 FROM insurance_rfqs r WHERE r.tenant_id = p.tenant_id AND r.renewal_of = p.id AND r.renewal_due_on = ${due} AND r.shared_at IS NOT NULL)
+       AND ${notLogged(tenantId, "ins_renewal_due", sql`p.id`, sql`${due}::text`)}
+     ORDER BY ${due}, p.id LIMIT ${PER_RUN}::int`)).rows as Row[];
+  return rows.map((r) => ({
+    entityType: "policy", entityId: r.id, stamp: r.due, investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+    variables: { client_name: r.client, policy_number: said(r.policy_number, ""), insurer: said(r.insurer, "the insurer"), product: policyTypeLabel(r.policy_type), expiry: formatDate(r.due) },
+  }));
+}
+
+async function claimRows(tx: Tx, tenantId: string, key: string, cond: SQL): Promise<Row[]> {
+  return (await tx.execute(sql`
+    SELECT c.id, c.investor_id, ${CLAIM_NO} AS claim_no, COALESCE(NULLIF(btrim(c.policy_number), ''), p.policy_number) AS policy_number, COALESCE(NULLIF(btrim(c.insurer), ''), p.insurer) AS insurer,
+           COALESCE(c.intimation_date, (c.created_at AT TIME ZONE 'Asia/Kolkata')::date)::text AS reported_on, c.settled_amount::float8 AS settled, c.settlement_date::text AS settled_on,
+           i.name AS client, COALESCE(NULLIF(btrim(i.email), ''), c.email) AS email, CASE WHEN p.id IS NULL THEN 'unclassified' ELSE ${lineSql("p")} END AS line, ow.id AS owner_id
+      FROM ${CLAIMS}
+     WHERE c.tenant_id = ${tenantId}::uuid AND COALESCE(NULLIF(btrim(i.email), ''), c.email) LIKE '%_@_%' AND ${cond} AND ${notLogged(tenantId, key, sql`c.id`, sql`''`)}
+     ORDER BY c.created_at, c.id LIMIT ${PER_RUN}::int`)).rows as Row[];
+}
+const claimDue = (r: Row, variables: Record<string, string>): Due => ({
+  entityType: "claim", entityId: r.id, stamp: "", investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+  variables: { client_name: r.client, claim_number: said(r.claim_no), policy_number: said(r.policy_number), insurer: said(r.insurer, "the insurer"), ...variables },
+});
+
+async function claimsRegistered(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const rows = await claimRows(tx, tenantId, "ins_claim_registered", sql`
+    NOT (COALESCE(c.details, '{}'::jsonb) ? 'wcaId') AND c.created_at >= ${since.toISOString()}::timestamptz AND c.updated_at < now() - make_interval(mins => ${SETTLE_MINUTES}::int)
+    AND c.claim_status IN (${inList(CLAIM_OPEN)}) AND ${CLAIM_NO} IS NOT NULL`);
+  return rows.map((r) => claimDue(r, { reported_on: formatDate(r.reported_on) }));
+}
+
+/** Settled by a person here since the switch: the history says when, so an old claim edited today is not news. */
+async function claimsSettled(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const settled = inList(CLAIM_SETTLED);
+  const rows = await claimRows(tx, tenantId, "ins_claim_settled", sql`
+    c.claim_status IN (${settled}) AND COALESCE(c.settled_amount, 0) > 0 AND EXISTS (
+      SELECT 1 FROM audit_log a WHERE a.tenant_id = ${tenantId}::uuid AND a.entity_type = 'insurance_claim' AND a.entity_id = c.id AND a.action = 'insurance_claim.update'
+         AND a.after->>'claimStatus' IN (${settled}) AND COALESCE(a.before->>'claimStatus', '') NOT IN (${settled})
+         AND a.at >= ${since.toISOString()}::timestamptz AND a.at < now() - make_interval(mins => ${SETTLE_MINUTES}::int))`);
+  return rows.map((r) => claimDue(r, { settled_amount: formatMoney(r.settled, { scale: "full" }), settled_on: r.settled_on ? formatDate(r.settled_on) : formatDate(istToday()) }));
+}
+
+const DUE: Record<string, (tx: Tx, tenantId: string, since: Date) => Promise<Due[]>> = {
+  ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled,
+};
+
+/** Who each mail leaves from, looked up once a run. A person with no mailbox, in a firm with none, holds the mail back. */
+function senders(tenantId: string, settings: MailSettings) {
+  const known = new Map<string, Promise<{ ok: boolean; name: string }>>();
+  return (d: Due) => {
+    const id = senderFor(d.line, d.ownerId, settings), key = id ?? "";
+    if (!known.has(key)) known.set(key, withTenant(tenantId, async (tx) => {
+      const s = await resolveEmailSender(tx, tenantId, id ?? undefined);
+      const [u] = id ? (await tx.execute(sql`SELECT name FROM users WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid`)).rows as Row[] : [];
+      return { ok: !!(s.smtp?.host || s.apiKey || process.env.RESEND_API_KEY), name: said(u?.name, "") };
+    }, SYS));
+    return known.get(key)!.then((x) => ({ ...x, id }));
+  };
+}
+
+async function sendOne(tenantId: string, key: string, d: Due, from: { id: string | null; name: string }, copyTo: string | null): Promise<"sent" | "failed" | "skipped" | null> {
+  const [log] = await withTenant(tenantId, async (tx) => (await tx.execute(sql`
+    INSERT INTO insurance_mail_log (tenant_id, key, entity_type, entity_id, stamp) VALUES (${tenantId}::uuid, ${key}, ${d.entityType}, ${d.entityId}::uuid, ${d.stamp})
+    ON CONFLICT DO NOTHING RETURNING id`)).rows as Array<{ id: string }>, SYS);
+  if (!log) return null;
+  let status: "sent" | "failed" | "skipped" = "failed", reason: string | null = null, comm: string | null = null, again = false;
+  try {
+    const r = await withTenant(tenantId, (tx) => dispatch(tx, {
+      tenantId, channel: "email", templateKey: key, category: "transactional", recipient: d.to, investorId: d.investorId, actorUserId: from.id ?? undefined,
+      variables: { ...d.variables, signed_by: from.name }, idempotencyKey: log.id, meta: { trigger: key, [`${d.entityType}Id`]: d.entityId, ...(copyTo ? { cc: [copyTo] } : {}) },
+    }), SYS);
+    status = r.status === "queued" ? "sent" : r.status;
+    reason = r.error ?? r.skipped?.reason ?? null;
+    comm = r.communicationId;
+    // Too many mails this minute: nothing went, so it is tried again.
+    again = r.skipped?.reason === "skipped_rate_limit";
+  } catch (e) {
+    reason = (e as Error).message;
+  }
+  await withTenant(tenantId, (tx) => tx.execute(again
+    ? sql`DELETE FROM insurance_mail_log WHERE id = ${log.id}::uuid AND tenant_id = ${tenantId}::uuid`
+    : sql`UPDATE insurance_mail_log SET status = ${status}, reason = ${reason?.slice(0, 300) ?? null}, communication_id = ${comm}::uuid WHERE id = ${log.id}::uuid AND tenant_id = ${tenantId}::uuid`), SYS);
+  return again ? null : status;
+}
+
+type Bell = { entityType: "policy" | "claim"; id: string; stamp: string; userId: string; title: string; body: string; link: string; late: boolean };
+
+async function renewalBells(tx: Tx, tenantId: string, key: string, since: Date): Promise<Bell[]> {
+  const today = istToday(), due = sql`p.next_premium_due_date`, late = key === "bell_renewal_overdue";
+  // Overdue only while it can still be won back.
+  const window = late
+    ? sql`${due} BETWEEN ${today}::date - 30 AND ${today}::date - 1 AND ${due} + 1 >= ${sinceDay(since)}`
+    : sql`${due} BETWEEN ${today}::date AND ${today}::date + 7 AND ${due} - 7 >= ${sinceDay(since)}`;
+  const rows = (await tx.execute(sql`
+    SELECT p.id, p.policy_number, p.insurer, p.policy_type, ${due}::text AS due, i.name AS client, ow.id AS owner_id FROM ${POLICIES}
+     WHERE ${toRenew(tenantId)} AND ${window} AND ow.id IS NOT NULL AND ${notLogged(tenantId, key, sql`p.id`, sql`${due}::text`)} ORDER BY ${due}, p.id LIMIT ${BELLS_PER_RUN}::int`)).rows as Row[];
+  return rows.map((r) => ({
+    entityType: "policy", id: r.id, stamp: r.due, userId: r.owner_id, late, link: `/dashboard/insurance/${r.id}`,
+    title: `${r.client}: renewal ${late ? "overdue" : "due"} ${formatDate(r.due)}`, body: [policyTypeLabel(r.policy_type), r.insurer, r.policy_number].filter(Boolean).join(" · "),
+  }));
+}
+
+async function claimBells(tx: Tx, tenantId: string, key: string, since: Date): Promise<Bell[]> {
+  const start = sql`COALESCE(c.intimation_date, (c.created_at AT TIME ZONE 'Asia/Kolkata')::date)`, days = sql`(${istToday()}::date - ${start})`;
+  const mark = sql`(CASE WHEN ${days} >= 90 THEN 90 WHEN ${days} >= 60 THEN 60 ELSE 30 END)`;
+  const rows = (await tx.execute(sql`
+    SELECT c.id, ${days}::int AS days, ${CLAIM_NO} AS claim_no, COALESCE(NULLIF(btrim(c.insurer), ''), p.insurer) AS insurer, i.name AS client, ow.id AS owner_id FROM ${CLAIMS}
+     WHERE c.tenant_id = ${tenantId}::uuid AND c.claim_status IN (${inList(CLAIM_OPEN)}) AND ${days} >= 30 AND ${start} + ${mark} >= ${sinceDay(since)}
+       AND ow.id IS NOT NULL AND ${notLogged(tenantId, key, sql`c.id`, sql`${mark}::text`)} ORDER BY c.created_at, c.id LIMIT ${BELLS_PER_RUN}::int`)).rows as Row[];
+  return rows.map((r) => ({
+    entityType: "claim", id: r.id, stamp: String(claimMark(Number(r.days))), userId: r.owner_id, late: Number(r.days) >= 60, link: `/dashboard/insurance-claims/${r.id}`,
+    title: `${r.client}: claim open for ${r.days} days`, body: [r.insurer, r.claim_no].filter(Boolean).join(" · "),
+  }));
+}
+
+const BELLS: Record<string, typeof renewalBells> = { bell_renewal_week: renewalBells, bell_renewal_overdue: renewalBells, bell_claim_open: claimBells };
+
+async function ring(tenantId: string, key: string, since: Date): Promise<number> {
+  return withTenant(tenantId, async (tx) => {
+    let n = 0;
+    for (const b of await BELLS[key](tx, tenantId, key, since)) {
+      const [log] = (await tx.execute(sql`
+        INSERT INTO insurance_mail_log (tenant_id, key, entity_type, entity_id, stamp, status) VALUES (${tenantId}::uuid, ${key}, ${b.entityType}, ${b.id}::uuid, ${b.stamp}, 'sent')
+        ON CONFLICT DO NOTHING RETURNING id`)).rows;
+      if (!log) continue;
+      await createNotification(tx, { tenantId, userId: b.userId, kind: `insurance.${key}`, severity: b.late ? "warning" : "info", title: b.title, body: b.body, linkUrl: b.link });
+      n++;
+    }
+    return n;
+  }, SYS);
+}
+
+export async function runInsuranceMails(tenantId: string, now: Date = new Date()): Promise<{ sent: number; failed: number; held: number; bells: number }> {
+  const out = { sent: 0, failed: 0, held: 0, bells: 0 };
+  if (!mailHours(now) || (await loadTenantLicense(tenantId)).featureFlags?.[MAILS_FLAG] !== true) return out;
+  const { on, settings } = await withTenant(tenantId, async (tx) => ({ on: await loadSwitches(tx, tenantId), settings: await loadSettings(tx, tenantId) }), SYS);
+  const from = senders(tenantId, settings);
+  for (const [key, { onSince }] of on) {
+    if (!onSince) continue;
+    if (BELLS[key]) { out.bells += await ring(tenantId, key, onSince); continue; }
+    if (!DUE[key]) continue;
+    for (const d of await withTenant(tenantId, (tx) => DUE[key](tx, tenantId, onSince), SYS)) {
+      const who = await from(d);
+      if (!who.ok) { out.held++; continue; }
+      const r = await sendOne(tenantId, key, d, who, settings.copyTo);
+      if (r === "sent") out.sent++;
+      else if (r === "failed") out.failed++;
+    }
+  }
+  return out;
+}
