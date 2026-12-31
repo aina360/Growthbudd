@@ -42,7 +42,7 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
   afterAll(async () => {
     if (!withSystem) return;
     for (const t of [on, off]) {
-      for (const table of ["notifications", "events_outbox", "activities", "tasks", "lead_stage_history", "lead_blueprint_instances", "leads", "insurance_policies", "investors", "families", "users", "subscriptions"]) {
+      for (const table of ["notifications", "communications", "consents", "events_outbox", "activities", "tasks", "lead_stage_history", "lead_blueprint_instances", "leads", "insurance_policies", "investors", "families", "users", "subscriptions"]) {
         await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${t}::uuid`).catch(() => {});
       }
       await q(sql`DELETE FROM tenants WHERE id = ${t}::uuid`).catch(() => {});
@@ -55,6 +55,7 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
     const mod: any = await (path === "create" ? import("@/app/api/leads/route")
       : path === "edit" ? import("@/app/api/leads/[id]/route")
       : path === "status" ? import("@/app/api/leads/[id]/insurance-status/route")
+      : path === "import" ? import("@/app/api/leads/import/commit/route")
       : path === "advance" ? import("@/app/api/leads/[id]/blueprint/advance/route")
       : import("@/app/api/leads/[id]/convert/route"));
     const req = new NextRequest("http://localhost/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -77,6 +78,44 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
     expect(o).toMatchObject({ insurance_product: null, policy_nature: null, company_name: null, pipeline: "mf" });
     expect((await call("status", o.id, { status: "contacted" })).status).toBe(404);
   });
+
+  it("sends nothing to a lead who asked not to be contacted, before or after they become a client", async () => {
+    as(on);
+    const l = await make(on, { email: "asha@c.test" });
+    const { composeAndSendEmail } = await import("@/lib/comms/compose"), { dispatch } = await import("@/lib/comms/pipeline");
+    const mail = () => withTenant(on, (tx) => composeAndSendEmail(tx, { tenantId: on, subject: "Hello", body: "Dear Asha", category: "transactional", recipient: "asha@c.test", recipientName: "Asha", leadId: l.id, actorUserId: firm[on].admin }));
+    expect((await mail()).reason).not.toBe("skipped_consent");
+    expect((await call("edit", l.id, { doNotContact: true }, "PATCH")).status).toBe(200);
+    expect(await mail()).toMatchObject({ status: "skipped", reason: "skipped_consent" });
+    await withTenant(on, (tx) => dispatch(tx, { tenantId: on, leadId: l.id, channel: "whatsapp", category: "transactional", freeformText: "Hello", recipient: l.phone } as never));
+    expect(await one(sql`SELECT status, status_reason FROM communications WHERE tenant_id = ${on}::uuid AND channel = 'whatsapp'`)).toMatchObject({ status: "skipped_consent", status_reason: expect.stringContaining("not to be contacted") });
+    const done = await call("convert", l.id, {});
+    expect(done.status, JSON.stringify(done.json)).toBe(201);
+    expect((await q(sql`SELECT c.channel, c.scope, c.status FROM consents c JOIN leads l ON l.converted_investor_id = c.investor_id WHERE l.id = ${l.id}::uuid ORDER BY 1`)).rows).toEqual(["call", "email", "sms", "whatsapp"].map((channel) => ({ channel, scope: "all", status: "revoked" })));
+    // Another firm's lead has no such setting.
+    as(off); const o = await make(off);
+    await call("edit", o.id, { doNotContact: true }, "PATCH");
+    expect(await one(sql`SELECT do_not_contact FROM leads WHERE id = ${o.id}::uuid`)).toEqual({ do_not_contact: false });
+  }, 60_000);
+
+  it("leaves out an imported row that is already an open lead, and reads Do not contact", async () => {
+    const mapping = { N: "name", M: "phone", E: "email", D: "doNotContact", P: "insuranceProduct" };
+    const open = phone(), lost = phone(), twice = phone();
+    as(on);
+    await make(on, { phone: open });
+    const gone = await make(on, { phone: lost });
+    await call("status", gone.id, { status: "lost", reason: "Premium too high" });
+    const rows = [
+      { N: "Open Again", M: `+91 ${open}`, P: "Health" }, { N: "Lost Before", M: lost, P: "Motor", D: "Yes" },
+      { N: "First", M: twice, E: "First@C.test" }, { N: "Same Mobile", M: twice }, { N: "Same Mail", M: phone(), E: " first@c.test" }, { N: "No Details" }, { N: "No Details" },
+    ];
+    const r = await call("import", null, { mapping, rows });
+    expect(r.json).toMatchObject({ inserted: 4, skipped: 3, errored: 0 });
+    expect(r.json.errors.map((e: any) => e.rowIndex)).toEqual([0, 3, 4]);
+    expect(await one(sql`SELECT do_not_contact, phone_normalized FROM leads WHERE tenant_id = ${on}::uuid AND name = 'Lost Before'`)).toEqual({ do_not_contact: true, phone_normalized: lost });
+    as(off);
+    expect((await call("import", null, { mapping, rows })).json).toMatchObject({ inserted: 7, skipped: 0, errored: 0 });
+  }, 60_000);
 
   it("moves the status by hand, needs a reason for lost, and has no KYC step", async () => {
     as(on);
@@ -117,7 +156,7 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
     const linked = await call("convert", again.id, { linkInvestorId: r.json.investorId });
     expect(linked.json.investorId).toBe(r.json.investorId);
     expect(await one(sql`SELECT stage, lost_reason, lost_at FROM leads WHERE id = ${again.id}::uuid`)).toEqual({ stage: "won_lead", lost_reason: null, lost_at: null });
-    expect((await one(sql`SELECT count(*)::int AS n FROM investors WHERE tenant_id = ${on}::uuid`)).n).toBe(1);
+    expect((await one(sql`SELECT count(*)::int AS n FROM investors WHERE tenant_id = ${on}::uuid AND email IS DISTINCT FROM 'asha@c.test'`)).n).toBe(1);
     // Another firm's client, or an ordinary lead, cannot be linked this way.
     as(off);
     const plain = await make(off);

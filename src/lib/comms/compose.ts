@@ -24,6 +24,7 @@ import { emailAdapter } from "./adapters/resend";
 import { renderTemplateText } from "./tokens";
 import { getConsent, loadTenant } from "./pipeline";
 import { consentDecision } from "./consent-rule";
+import { DO_NOT_CONTACT_REASON, messageLeadOptedOut } from "@/lib/leads/do-not-contact";
 import { resolveEmailSender } from "./sender";
 import { emailLogoHeaderHtml } from "./email-logo";
 import { asInsuranceFirm, insuranceFirm } from "@/lib/insurance/brand";
@@ -162,7 +163,8 @@ async function performEmailSend(
   {
     const scope = args.category === "marketing" ? "marketing" : "transactional";
     const c = args.investorId ? await getConsent(tx, args.tenantId, args.investorId, "email", scope) : null;
-    const decision = consentDecision(args.category, c, "email");
+    const rule = consentDecision(args.category, c, "email");
+    const decision = !rule.blocked && !args.investorId && (await messageLeadOptedOut(tx, args.tenantId, args.commId)) ? { blocked: true as const, message: DO_NOT_CONTACT_REASON } : rule;
     if (decision.blocked) {
       await tx
         .update(communications)

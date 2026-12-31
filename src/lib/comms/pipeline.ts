@@ -34,6 +34,7 @@ import {
 import { runComplianceChecks, missingMandatoryLines, type ComplianceResult } from "./compliance";
 import { resolveTokens, resolveTokenPath, renderTemplateText, type VariableDef } from "./tokens";
 import { consentDecision } from "./consent-rule";
+import { DO_NOT_CONTACT_REASON, leadOptedOut } from "@/lib/leads/do-not-contact";
 import { firmSignOffTokens } from "./firm-sign-off";
 import { whatsappAdapter, whatsappProviderId } from "./adapters/whatsapp";
 import { emailAdapter } from "./adapters/resend";
@@ -461,6 +462,9 @@ export async function dispatch(tx: Tx, input: DispatchInput): Promise<DispatchRe
     const decision = consentDecision(effectiveCategory, consentSnapshot, input.channel);
     if (decision.blocked) {
       return skip(tx, communicationId, input, "skipped_consent", decision.message);
+    }
+    if (!input.investorId && input.leadId && (await leadOptedOut(tx, input.tenantId, input.leadId))) {
+      return skip(tx, communicationId, input, "skipped_consent", DO_NOT_CONTACT_REASON);
     }
   }
 
