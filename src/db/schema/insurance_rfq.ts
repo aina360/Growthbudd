@@ -1,8 +1,9 @@
-/** Quotes asked from insurers on an insurance opportunity (migration 0438; lib/insurance/rfq). */
+/** Quotes asked from insurers on an insurance opportunity (migrations 0441, 0442; lib/insurance/rfq). */
 
 import { sql } from "drizzle-orm";
-import { boolean, date, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
+import { insurancePolicies } from "./insurance";
 import { clientOpportunities } from "./opportunities";
 import { tenants } from "./tenants";
 import { users } from "./users";
@@ -21,7 +22,24 @@ export const insuranceRfqs = pgTable("insurance_rfqs", {
   replyBy: date("reply_by"),
   sharedAt: timestamp("shared_at", { withTimezone: true }),
   createdBy: uuid("created_by").references(() => users.id),
+  /** The policy this renews, the due date it was raised for, and the policy that took over. */
+  renewalOf: uuid("renewal_of").references(() => insurancePolicies.id, { onDelete: "set null" }),
+  renewalDueOn: date("renewal_due_on"),
+  renewedPolicyId: uuid("renewed_policy_id").references(() => insurancePolicies.id, { onDelete: "set null" }),
+  /** The comparison is due to the client. */
+  quoteDueOn: date("quote_due_on"),
+  validTill: date("valid_till"),
+  alerts: jsonb("alerts").$type<Record<string, string>>().notNull().default({}),
   ...timestamps,
+});
+
+/** One row per firm: raise a renewal RFQ this many days before expiry (0 = off). */
+export const insuranceRfqSettings = pgTable("insurance_rfq_settings", {
+  tenantId: uuid("tenant_id").primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
+  renewalDays: integer("renewal_days").notNull().default(0),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const insuranceRfqQuotes = pgTable("insurance_rfq_quotes", {

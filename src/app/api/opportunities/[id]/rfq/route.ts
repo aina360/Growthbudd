@@ -24,13 +24,14 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 const uuid = z.string().uuid();
 const money = z.coerce.number().nonnegative().max(1e13).nullish();
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish();
 const line = (max: number) => z.string().trim().max(max);
 
 const Save = z.object({
   policyType: line(40), nature: z.enum(["new", "renewal", "port"]), sumInsured: money,
   details: z.record(z.string().max(40), z.string().max(2000)).default({}),
   covers: z.array(line(80)).max(40).default([]), notes: line(4000).nullish(),
-  replyBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  replyBy: isoDay, quoteDueOn: isoDay, validTill: isoDay,
   insurers: z.array(z.object({ insurer: line(200), email: z.union([z.literal(""), z.string().trim().email().max(200)]).nullish() })).max(20),
 });
 const Act = z.discriminatedUnion("do", [

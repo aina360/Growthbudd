@@ -35,14 +35,16 @@ const TONE: Record<RfqStage, BadgeTone> = { draft: "neutral", sent: "info", repl
 const num = (v: string) => { const n = Number(v.replace(/[^0-9.]/g, "")); return v.trim() && Number.isFinite(n) ? n : null; };
 const str = (n: number | null) => (n == null ? "" : String(n));
 
-export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
+export function RfqPanel({ opportunityId, product, journey, stage, canWork, askNow }: {
   opportunityId: string; product: string; journey: string | null; stage: string; canWork: boolean;
+  /** Came from "New RFQ": open the request at once. */
+  askNow?: boolean;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
   const url = `/api/opportunities/${opportunityId}/rfq`;
   const [data, setData] = useState<Loaded | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(!!askNow);
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<QuoteView | null>(null);
   const [busy, setBusy] = useState("");
@@ -70,6 +72,9 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
     }
   };
 
+  // Asked once: a reload or Back does not open the form again.
+  useEffect(() => { if (askNow) window.history.replaceState(null, "", window.location.pathname); }, [askNow]);
+
   if (!data) return null;
   const { rfq } = data;
   if (!rfq && !canWork) return null;
@@ -81,7 +86,7 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
     <Card>
       <CardHeader
         title="Insurer quotes"
-        subtitle={rfq ? `${rfq.rfqNo} · ${typeLabel(rfq.policyType)}${rfq.replyBy ? ` · reply by ${formatDate(rfq.replyBy)}` : ""}` : undefined}
+        subtitle={rfq ? `${rfq.rfqNo} · ${typeLabel(rfq.policyType)}${rfq.renews ? ` · renewal of ${rfq.renews.policyNumber ?? rfq.renews.insurer}, due ${formatDate(rfq.renews.dueOn)}` : ""}${rfq.replyBy ? ` · reply by ${formatDate(rfq.replyBy)}` : ""}${rfq.quoteDueOn && !rfq.sharedAt ? ` · due to client ${formatDate(rfq.quoteDueOn)}` : ""}${rfq.validTill ? ` · valid until ${formatDate(rfq.validTill)}` : ""}` : undefined}
         action={rfq ? (<>
           <Badge tone={TONE[rfqStage(rfq)]} raw>{STAGE_LABEL[rfqStage(rfq)]}</Badge>
           {canWork && <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(true)}>Edit</Button>}
@@ -143,7 +148,7 @@ export function RfqPanel({ opportunityId, product, journey, stage, canWork }: {
           </div>
         </CardBody>
       )}
-      {editing && <RequestDialog url={url} rfq={rfq} emails={data.emails} types={typesFor(journey ?? (product === "life_insurance" ? "ins_life" : "ins_general"))} start={startingType(product)}
+      {editing && canWork && <RequestDialog url={url} rfq={rfq} emails={data.emails} types={typesFor(journey ?? (product === "life_insurance" ? "ins_life" : "ins_general"))} start={startingType(product)}
         onClose={() => setEditing(false)} onSaved={(r) => { setData({ ...data, rfq: r }); setEditing(false); }} />}
       {sending && rfq && <SendDialog quotes={asking} documents={data.documents} act={act} onClose={() => setSending(false)} />}
       {replyTo && rfq && <ReplyDialog rfq={rfq} quote={replyTo} act={act} onClose={() => setReplyTo(null)} />}
@@ -158,6 +163,8 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
   const [nature, setNature] = useState<RfqNature>(rfq?.nature ?? "new");
   const [sum, setSum] = useState(str(rfq?.sumInsured ?? null));
   const [replyBy, setReplyBy] = useState(rfq?.replyBy ?? "");
+  const [quoteDueOn, setQuoteDueOn] = useState(rfq?.quoteDueOn ?? "");
+  const [validTill, setValidTill] = useState(rfq?.validTill ?? "");
   const [details, setDetails] = useState<Record<string, string>>(rfq?.details ?? {});
   const [covers, setCovers] = useState<string[]>(rfq?.covers ?? []);
   const [notes, setNotes] = useState(rfq?.notes ?? "");
@@ -174,7 +181,7 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
       const res = await fetch(url, {
         method: "PUT", headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          policyType: type, nature, sumInsured: num(sum), replyBy: replyBy || null, details, covers: covers.filter((c) => offered.includes(c)), notes: notes || null,
+          policyType: type, nature, sumInsured: num(sum), replyBy: replyBy || null, quoteDueOn: quoteDueOn || null, validTill: validTill || null, details, covers: covers.filter((c) => offered.includes(c)), notes: notes || null,
           insurers: rows.filter((r) => r.insurer.trim()).map(({ insurer, email }) => ({ insurer, email: email.trim() })),
         }),
       });
@@ -207,6 +214,12 @@ function RequestDialog({ url, rfq, emails, types, start, onClose, onSaved }: {
             </Field>
             <Field label="Reply needed by">
               {(id, d) => <DateField id={id} aria-describedby={d} value={replyBy} onChange={(e) => setReplyBy(e.target.value)} />}
+            </Field>
+            <Field label="Comparison due to the client">
+              {(id, d) => <DateField id={id} aria-describedby={d} value={quoteDueOn} onChange={(e) => setQuoteDueOn(e.target.value)} />}
+            </Field>
+            <Field label="Quotes valid until">
+              {(id, d) => <DateField id={id} aria-describedby={d} value={validTill} onChange={(e) => setValidTill(e.target.value)} />}
             </Field>
             {[...fieldsFor(type)].sort((a, b) => Number(!!a.long) - Number(!!b.long)).map((x) => (
               <Field key={x.key} label={x.label} className={x.long ? "sm:col-span-2" : undefined}>

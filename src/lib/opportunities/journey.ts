@@ -81,6 +81,7 @@ import { resumeOpportunity } from "./later";
 import { INFLOW_SOURCE_LABELS, type InflowSourceType } from "@/db/schema";
 import { autoTasksOn } from "@/lib/tasks/auto";
 import { openSubTasksAsTasks } from "@/lib/tasks/carry-sub-tasks";
+import { settleRenewal } from "@/lib/insurance/rfq/settle";
 
 export type Actor = { tenantId: string; userId: string };
 
@@ -402,6 +403,8 @@ export type CreateInput = {
   followUpOn?: string | null;
   /** An automatic caller: an open one for the product already answers it. */
   reuseOpen?: boolean;
+  /** Each call is its own (one renewal per policy): never answered by one opened a moment ago. */
+  alwaysNew?: boolean;
 };
 
 export async function createOpportunity(
@@ -419,7 +422,7 @@ export async function createOpportunity(
     eq(clientOpportunities.status, "open"),
   )).orderBy(desc(clientOpportunities.createdAt)).limit(5);
   const justNow = Date.now() - 60_000;
-  const existing = input.reuseOpen
+  const existing = input.alwaysNew ? undefined : input.reuseOpen
     ? open[0]
     : open.find((o) => o.createdBy === actor.userId && o.createdAt.getTime() >= justNow);
   if (existing) return { opportunity: existing, created: false };
@@ -742,6 +745,9 @@ async function closeOpportunity(
        WHERE id = ${opp.investorId}::uuid AND tenant_id = ${opp.tenantId}::uuid
     `);
   }
+
+  // A renewal RFQ (lib/insurance/rfq/settle.ts): the policy it renews is closed as renewed.
+  if (outcome === "won" && opp.pipeline === "insurance") await settleRenewal(tx, opp.tenantId, actor.userId, opp);
 
   // The opportunity's open tasks end with it — its follow-ups and the steps'
   // hand-offs to operations (steps.ts).

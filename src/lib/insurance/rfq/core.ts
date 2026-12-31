@@ -104,6 +104,10 @@ export type QuoteView = {
 export type RfqView = {
   id: string; rfqNo: string; policyType: string; nature: RfqNature; sumInsured: number | null; details: Record<string, string>; covers: string[];
   notes: string | null; replyBy: string | null; sharedAt: string | null; quotes: QuoteView[];
+  /** The comparison is due to the client; the quotes run out. */
+  quoteDueOn?: string | null; validTill?: string | null;
+  /** The policy this request renews. */
+  renews?: { id: string; policyNumber: string | null; insurer: string; dueOn: string | null } | null;
 };
 
 /** Quotes with a premium, cheapest first. */
@@ -161,6 +165,7 @@ export function clientMail(v: { rfq: RfqView; client: string; firm: string; send
     text: [
       `Dear ${v.client},`, "",
       `We have received ${quotes.length} quote${quotes.length === 1 ? "" : "s"} for your ${label} insurance. The comparison is attached.`,
+      ...(v.rfq.validTill ? [`These quotes are valid until ${day(v.rfq.validTill)}.`] : []),
       ...(pick ? ["", `We suggest ${pick.insurer}${pick.plan ? ` (${pick.plan})` : ""} at ${inr(Number(pick.premium))}.`] : []),
       "", "Please tell us which one you would like to take, or call us with any question.", "", "Regards,", v.sender, v.firm,
     ].join("\n"),

@@ -26,6 +26,9 @@ import { cellText, policyDetailLines, policyDetailTables } from "@/lib/insurance
 import { insuranceExtraFieldsOn } from "@/lib/insurance/extra-fields-server";
 import { registerHref, SEGMENT_LABEL, segmentOfType, withSegment } from "@/lib/insurance/segment";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { RaiseRenewalRfq } from "@/components/insurance/RaiseRenewalRfq";
+import { renewalRfqsOf, whyNotRenewable } from "@/lib/insurance/rfq/renewal";
+import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
 import { PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, usesPremiumYears } from "@/lib/insurance/premium-years";
 import { asksPolicyBasis, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis } from "@/lib/insurance/policy-basis";
 
@@ -69,6 +72,7 @@ export default async function InsuranceDetailPage({
   // neither): own book unless a manager (a branch-locked head: their branch),
   // and the client in the viewer's scope — else 404, never a thrown 403.
   if (!can(session.roles, "insurance.view", session.permissions) && (await dataWallAppliesFor(session))) notFound();
+  const canRfq = await mayRaiseRfq(session);
   const data = await withTenant(session.tenantId, async (tx) => {
     const p = await loadViewablePolicy(tx, session, id, { seesAll: seesWholeInsuranceBook(session) });
     if (!p) return null;
@@ -79,7 +83,8 @@ export default async function InsuranceDetailPage({
     const fam = inv?.familyId
       ? (await tx.select({ id: families.id, name: families.familyName, head: families.headName }).from(families).where(eq(families.id, inv.familyId)).limit(1))[0]
       : undefined;
-    return { p, inv, fam };
+    const rfq = canRfq ? (await renewalRfqsOf(tx, session.tenantId, [p.id])).get(p.id) ?? null : null;
+    return { p, inv, fam, rfq };
   });
   if (!data) notFound();
   const { p, inv, fam } = data;
@@ -131,6 +136,7 @@ export default async function InsuranceDetailPage({
         >
           <ChevronLeft className="size-4" /> Back to {SEGMENT_LABEL[side]}
         </Link>
+        {(data.rfq || (canRfq && !whyNotRenewable(p))) && <RaiseRenewalRfq policyId={p.id} raised={data.rfq} />}
         <Link
           href={withSegment(`/dashboard/insurance/new?edit=${p.id}`, side)}
           className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
