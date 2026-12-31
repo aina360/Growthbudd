@@ -1928,8 +1928,8 @@ and not WhatsApp with clients.
 ## RFQs — quotes from insurers
 
 Flag `insuranceRfq`, on for We Care only (the firm's rule of 2026-12-31: no
-other firm sees any of it). Code: `src/lib/insurance/rfq/` (migrations 0441,
-0442). A request belongs to one insurance opportunity and is worked on its
+other firm sees any of it). Code: `src/lib/insurance/rfq/` (migrations 0443,
+0444). A request belongs to one insurance opportunity and is worked on its
 page (`RfqPanel`); `/dashboard/insurance/rfq` lists them all (list, board, how
 each insurer answers), access following the client.
 

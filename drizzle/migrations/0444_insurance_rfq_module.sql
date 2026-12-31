@@ -3,7 +3,7 @@
 -- quotes run out, and remembers which reminders went. Settings: how many days
 -- before expiry a renewal RFQ is raised by itself (0 = off, the default).
 --
--- Everything sits behind the per-firm switch insuranceRfq (0441), which is on
+-- Everything sits behind the per-firm switch insuranceRfq (0443), which is on
 -- for We Care alone. No other firm gets a row or a change here.
 
 ALTER TABLE insurance_rfqs
