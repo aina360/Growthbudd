@@ -295,8 +295,8 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (m.sent || m.failed || m.held || m.bells) console.log(`[task-scan] insurance mails tenant=${t} sent=${m.sent} failed=${m.failed} held=${m.held} alerts=${m.bells}`);
     } catch (err) {
       console.error(`[task-scan] insurance mails failed for tenant ${t}:`, (err as Error).message);
-      }
-      try {
+    }
+    try {
       // Insurance claims (lib/insurance/claim-process/scan.ts): reply times running out, only a firm with that switch on.
       const claims = await withTenant(t, (tx) => runClaimScan(tx, t));
       if (claims.told) console.log(`[task-scan] claims tenant=${t} told=${claims.told}`);
