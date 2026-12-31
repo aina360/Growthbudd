@@ -24,7 +24,7 @@ import { usePlatforms } from "@/components/tasks/usePlatforms";
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { clearedHeld, heldColumnOf, heldKindOf } from "@/lib/tasks/held-schemes";
 import { formatMoney } from "@/lib/format";
-import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
+import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
 import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
@@ -165,7 +165,8 @@ export function RequestTable({
       ...(cols.has("fromScheme") ? {} : { fromSchemeName: "", fromSchemeCode: "" }),
       ...(cols.has("units") ? {} : { units: "", allUnits: false }),
       ...(cols.has("sipDay") ? {} : { sipDay: "" }),
-      ...(cols.has("frequency") ? { frequency: l.frequency || "monthly" } : {}),
+      // Daily is a SIP's only: an STP or SWP row goes back to Monthly.
+      ...(cols.has("frequency") ? { frequency: frequenciesFor(key).some(([f]) => f === l.frequency) ? l.frequency : "monthly" } : {}),
       ...(cols.has("amount") ? {} : { amount: "" }),
       ...(cols.has("folio") ? {} : { folio: "" }),
       // Online/Offline and Online/Physical KYC are different choices.
@@ -361,11 +362,11 @@ export function RequestTable({
                   {show.day && <td className="px-2 py-1.5">
                     {cols.has("sipDay") || cols.has("frequency") ? (
                       <div className="flex gap-1.5">
-                        {cols.has("sipDay") && (
+                        {cols.has("sipDay") && l.frequency !== "daily" && (
                           <ThemeSelect value={l.sipDay} onChange={(v) => setLine(i, { sipDay: v })} options={DAYS} className={`${CELL} pr-7`} wrapperClassName="w-16 shrink-0" aria-label={`Row ${i + 1} ${lineColumnLabel("sipDay", req)}`} />
                         )}
                         {cols.has("frequency") && (
-                          <ThemeSelect value={l.frequency} onChange={(v) => setLine(i, { frequency: v })} options={FREQUENCIES} className={`${CELL} pr-7`} wrapperClassName="min-w-0 flex-1" aria-label={`Row ${i + 1} frequency`} />
+                          <ThemeSelect value={l.frequency} onChange={(v) => setLine(i, { frequency: v, ...(v === "daily" ? { sipDay: "" } : {}) })} options={frequenciesFor(l.requestKey)} className={`${CELL} pr-7`} wrapperClassName="min-w-0 flex-1" aria-label={`Row ${i + 1} frequency`} />
                         )}
                       </div>
                     ) : (
