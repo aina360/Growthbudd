@@ -38,6 +38,8 @@ import {
 } from "./window";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql } from "@/lib/investors/type-rules";
 import { ZOHO_PAN_TEXT_KEY } from "@/lib/imports/zoho/contacts";
+import { sipMonthlySql } from "@/lib/metrics/sip";
+import { bookHref, clientIds, IN_FORCE, SR_WITH_US, staffParam } from "./window";
 
 /* ────────────────────────── §5 + §6 the book ────────────────────────── */
 
@@ -80,8 +82,8 @@ export async function loadClientBook(tx: Tx, w: MyWindow): Promise<ClientBook> {
       COUNT(*) FILTER (WHERE is_head)::int                                        AS family_heads,
       COUNT(*) FILTER (WHERE family_id IS NOT NULL AND NOT is_head)::int          AS family_members,
       COUNT(*) FILTER (WHERE family_id IS NULL)::int                             AS individuals,
-      COUNT(*) FILTER (WHERE status = 'active')::int                             AS active,
-      COUNT(*) FILTER (WHERE (onboarded_at AT TIME ZONE 'Asia/Kolkata')::date >= date_trunc('month', ${w.to}::date)::date)::int AS new_month,
+      COUNT(*) FILTER (WHERE status IN ('active', 'redemption_risk'))::int        AS active,
+      COUNT(*) FILTER (WHERE (onboarded_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN date_trunc('month', ${w.to}::date)::date AND ${w.to}::date)::int AS new_month,
       COUNT(*) FILTER (WHERE (onboarded_at AT TIME ZONE 'Asia/Kolkata')::date >= ${w.fyStart}::date)::int AS new_fy,
       COUNT(*) FILTER (WHERE client_category IS NULL OR btrim(client_category) = '')::int AS uncategorised,
       COALESCE(SUM(aum::numeric), 0)                                             AS aum
@@ -96,9 +98,12 @@ export async function loadClientBook(tx: Tx, w: MyWindow): Promise<ClientBook> {
     SELECT COALESCE(NULLIF(btrim(upper(client_category)), ''), '?') AS cat,
            COUNT(*)::int AS clients,
            COALESCE(SUM(aum::numeric), 0) AS aum,
-           COALESCE(SUM(active_sip_amount::numeric), 0) AS sip_book
+           COALESCE(SUM(sv.sip), 0) AS sip_book
       FROM investors
-     WHERE ${clientsWhere(w.scope)}
+      LEFT JOIN (SELECT s.investor_id, SUM(${sipMonthlySql("s")}) AS sip FROM sips s
+                  WHERE s.status = 'active' AND s.investor_id IN ${clientIds(w.scope)}
+                  GROUP BY 1) sv ON sv.investor_id = investors.id
+     WHERE ${clientsWhereOn("investors", w.scope)}
      GROUP BY 1
   `)).rows as Array<Record<string, unknown>>;
 
@@ -185,7 +190,7 @@ export async function loadKeyClients(
              WHERE ${taskIsAbout("t", sql`i.id`)} AND t.deleted_at IS NULL
                AND t.status NOT IN ('completed','cancelled'))                        AS pending_tasks,
            (SELECT COUNT(*)::int FROM insurance_policies p
-             WHERE p.investor_id = i.id AND p.status = 'active')                      AS policies
+             WHERE p.investor_id = i.id AND p.status IN (${IN_FORCE}))                      AS policies
       FROM investors i
       LEFT JOIN families f ON f.id = i.family_id
      WHERE ${clientsWhereOn("i", w.scope)}
@@ -317,7 +322,7 @@ export async function loadOpportunities(tx: Tx, w: MyWindow): Promise<Opportunit
 
     group("no_insurance_record", "No insurance record on file",
       "An investment relationship with no policy captured in the CRM. This says what the CRM holds, not what the client owns.",
-      "/dashboard/insurance",
+      clientsHref(w.scope),
       (r) => num(r.aum) > 0 && num(r.policies) === 0,
       (r) => inr(num(r.aum))),
 
@@ -341,7 +346,7 @@ export async function loadOpportunities(tx: Tx, w: MyWindow): Promise<Opportunit
 
     group("proposal_open", "Proposal shared, not yet converted",
       "A live proposal with no decision recorded against it.",
-      "/dashboard/proposals?status=sent",
+      `/dashboard/proposals?status=sent,viewed&preparer=${staffParam(w)}`,
       (r) => num(r.live_proposals) > 0,
       (r) => `${num(r.live_proposals)} open`),
 
@@ -366,13 +371,13 @@ export async function loadOpportunities(tx: Tx, w: MyWindow): Promise<Opportunit
 
     group("sip_rejected", "Client with a SIP rejection",
       "A SIP debit bounced in the last 90 days — worth a call about the mandate, not a new product.",
-      "/dashboard/sip-rejections",
+      bookHref(w.scope, "/dashboard/sip-rejections"),
       (r) => r.sip_rejected === true,
       (r) => inr(num(r.aum))),
 
     group("open_query", "Client with an open service request",
       "Something the client is waiting on. Resolve it before any other conversation.",
-      "/dashboard/service-requests?mine=1",
+      bookHref(w.scope, "/dashboard/service-requests", SR_WITH_US),
       (r) => r.open_query === true,
       () => "service request open"),
   ];

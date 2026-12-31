@@ -296,7 +296,7 @@ export function DashboardFilterBar({
             {needsRange ? "Custom range: pick the dates" : period.label} <ChevronDown className="size-3.5" aria-hidden />
           </button>
           {periodOpen && (
-            <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-1 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card p-1 shadow-lg">
+            <div className="absolute left-0 xl:left-auto xl:right-0 top-full mt-1 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card p-1 shadow-lg">
               {customView ? (
                 // The calendar lives inside the menu: a floating one opened from
                 // here would cover the presets it came from.

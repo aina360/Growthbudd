@@ -16,6 +16,7 @@ import { transactions, investors } from "@/db/schema";
 import { clientRecordWhere } from "@/lib/metrics/scope";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
+import { listClientScope } from "@/lib/metrics/list-scope";
 
 export type TxListParams = Record<string, string | undefined>;
 
@@ -78,16 +79,7 @@ export function transactionFiltersNeedInvestors(_sp: TxListParams): boolean {
  * narrows. Needs the investors table joined.
  */
 export function transactionClientCondition(sp: TxListParams, tenantId: string) {
-  return sql`(${clientRecordWhere({
-    tenantId,
-    rmIds: csv(sp.rm),
-    branchIds: csv(sp.branch),
-    segments: csv(sp.segment),
-    categories: csv(sp.category),
-    familyIds: csv(sp.fam),
-    tags: csv(sp.tag),
-    leadSources: csv(sp.src),
-  }, "investors")})`;
+  return sql`(${clientRecordWhere(listClientScope(tenantId, sp as Record<string, string | undefined>), "investors")})`;
 }
 
 /** Build the array of Drizzle conditions for the transactions list (no cursor). */

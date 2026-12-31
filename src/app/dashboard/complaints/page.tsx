@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/auth/session";
 import { formatDate } from "@/lib/utils";
 import { ResolutionEditor } from "@/components/complaints/ResolutionEditor";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { StatusChip, type Tone } from "@/components/common/StatusChip";
 import { clientRecordWhere } from "@/lib/metrics";
@@ -108,7 +108,7 @@ export default async function ComplaintsPage({
     if (rmFilter.length || branchFilter.length) {
       filters.push(sql`(${clientRecordWhere({ tenantId: session.tenantId, rmIds: rmFilter, branchIds: branchFilter }, "i")})`);
     }
-    const dr = dateRangeCond(sp, "created", "sr.created_at");
+    const dr = timeRangeCond(sp, "created", "sr.created_at");
     if (dr) filters.push(dr);
     if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "service_request", sql`sr.id`));
     const whereSql = sql.join(filters, sql` AND `);

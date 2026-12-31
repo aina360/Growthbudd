@@ -18,22 +18,26 @@
 import Link from "next/link";
 import { Repeat, TrendingDown } from "lucide-react";
 import type { RedemptionWatch, SipHealth } from "@/lib/dashboard/my/pipeline";
-import { CategoryTag, Figure, Num, Section, SectionLink, Stat, StatGrid, Table, Unavailable } from "./Shared";
+import { CategoryTag, Num, Section, SectionLink, Stat, StatGrid, Table, Unavailable } from "./Shared";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
 import { formatDate, formatMoney, formatPercent, humanise } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export function MySipHealth({ data, periodLabel }: { data: SipHealth; periodLabel: string }) {
+export function MySipHealth({ data, periodLabel, listHref }: {
+  data: SipHealth; periodLabel: string;
+  /** A list page on this desk's clients and filters. */
+  listHref: (path: string, extra?: string) => string;
+}) {
   return (
     <Section
       title="SIP health"
       subtitle="The recurring book, and every debit that did not go through."
       icon={<Repeat className="size-4" />}
-      action={<SectionLink href="/dashboard/sip-rejections">SIP rejections</SectionLink>}
+      action={<SectionLink href={listHref("/dashboard/sip-rejections")}>SIP rejections</SectionLink>}
       note="Rejections are read from the transaction ledger, not only from the rejection register — a book whose feed predates the register would otherwise show a clean SIP book while five debits had bounced."
     >
       <StatGrid cols={4}>
-        <Stat label="Active SIP book" value={data.activeBook} format="currency" hint={`${data.activeCount} mandates`} href="/dashboard/sips" />
+        <Stat label="Active SIP book" value={data.activeBook} format="currency" hint={`${data.activeCount} mandates`} href={listHref("/dashboard/sips", "status=active")} />
         <Stat label="Gross added" value={data.grossAdded} format="currency" hint={periodLabel} />
         <Stat label="Stopped" value={data.stopped} format="currency" hint={periodLabel} tone={(data.stopped ?? 0) > 0 ? "warn" : "neutral"} />
         <Stat
@@ -48,7 +52,7 @@ export function MySipHealth({ data, periodLabel }: { data: SipHealth; periodLabe
           value={data.rejections}
           tone={data.rejections > 0 ? "bad" : "good"}
           hint={data.rejections > 0 ? `${formatMoney(data.rejectionValue)} bounced, 180 days` : "last 180 days"}
-          href="/dashboard/sip-rejections"
+          href={listHref("/dashboard/sip-rejections")}
         />
         <Stat label="Repurchase done" value={data.repurchaseDone} tone={data.repurchaseDone > 0 ? "good" : "neutral"} />
         <Stat

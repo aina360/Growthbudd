@@ -43,7 +43,7 @@ import { runLimit } from "@/lib/dashboard/run-limit";
 import { opsAccess } from "@/lib/dashboard/ops/access";
 import { istToday, parseOpsFilter, parseOpsPeriod, parseRupees } from "@/lib/dashboard/ops/params";
 import {
-  AGE_BUCKETS, DUE_STATES, MODE_FILTERS, OPS_KINDS, OPS_ROLES, PENDING_WITH, PRIORITIES, STATUS_FILTERS, textArray, type OpsWindow,
+  AGE_BUCKETS, DUE_STATES, FINANCIAL_KINDS, MODE_FILTERS, OPS_KINDS, OPS_ROLES, PENDING_WITH, PRIORITIES, STATUS_FILTERS, textArray, type OpsWindow,
 } from "@/lib/dashboard/ops/window";
 import { loadDayCounts } from "@/lib/dashboard/ops/queue";
 import {
@@ -289,20 +289,24 @@ export async function OperationsControlTower({
   /** A section by its anchor, on whichever tab holds it. */
   const at = (anchor: string, over: Over = {}) => href(TAB_OF[anchor] ?? "queue", over, anchor);
   /** Loaders speak in bare anchors ("#rejected"); here they become the right tab. */
-  const resolve = (h: string) => (h.startsWith("#") ? at(h.slice(1)) : h);
+  const resolve = (h: string) => (h === "#no-remarks" ? list("no_remarks")
+    : h === "#no-remarks-fin" ? list("no_remarks", { kind: FINANCIAL_KINDS.join(",") })
+    : h.startsWith("#") ? at(h.slice(1)) : h);
 
   const highValue = parseRupees(one("hv"), t.opsHighValue);
   const nuRaw = Number(one("nu"));
   const noUpdateDays = Number.isInteger(nuRaw) && nuRaw >= 1 && nuRaw <= 60 ? nuRaw : t.opsNoUpdateDays;
   const eod = one("eod") === "1";
-  const vh = one("vh") === "week" || one("vh") === "mtd" ? one("vh") : "today";
+  // Volume and value follow the dashboard's period until one of their own buttons is pressed.
+  const vh = ["today", "week", "mtd"].includes(one("vh")) ? one("vh") : "";
   const monday = (() => {
     const d = new Date(`${today}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     return d.toISOString().slice(0, 10);
   })();
-  const vFrom = vh === "week" ? monday : vh === "mtd" ? `${today.slice(0, 8)}01` : today;
-  const vLabel = vh === "week" ? "This week" : vh === "mtd" ? "This month" : "Today";
+  const vFrom = vh === "week" ? monday : vh === "mtd" ? `${today.slice(0, 8)}01` : vh === "today" ? today : w.from;
+  const vTo = vh ? today : w.to;
+  const vLabel = vh === "week" ? "This week" : vh === "mtd" ? "This month" : vh === "today" ? "Today" : w.periodLabel;
 
   /**
    * A figure's own list of requests (/dashboard/operations/requests,
@@ -317,6 +321,23 @@ export async function OperationsControlTower({
     q.set("back", basePath);
     return `/dashboard/operations/requests?${q}`;
   };
+
+  /** A register's own list with the tower's client filters (and, for service requests, who they are assigned to). */
+  const register = (path: string, extra: Record<string, string>, assignees = false) => {
+    const q = new URLSearchParams(extra);
+    const branch = access.scope.kind === "branch" ? [access.scope.branchId] : filter.branchIds ?? [];
+    if (branch.length) q.set("branch", branch.join(","));
+    if (filter.rmIds?.length) q.set("rm", filter.rmIds.join(","));
+    if (filter.categories?.length) q.set("category", filter.categories.join(","));
+    if (assignees && !q.has("assignee")) {
+      const who = access.scope.kind === "self" ? [access.scope.userId] : filter.mine ? [filter.mine] : filter.execIds ?? [];
+      if (who.length) q.set("assignee", who.join(","));
+    }
+    return `${path}?${q}`;
+  };
+  const SR_OPEN = "open,in_progress,escalated,waiting_customer";
+  const srList = (extra: Record<string, string>) => register("/dashboard/service-requests", extra, true);
+  const otherKinds = OPS_KINDS.map((k) => k.key).filter((k) => !(FINANCIAL_KINDS as string[]).includes(k));
 
   const hrefs: Hrefs = {
     queue: list("open"),
@@ -336,9 +357,18 @@ export async function OperationsControlTower({
     highValueList: list("high_value", { hv: String(highValue) }),
     received: list("received"),
     completed: list("completed"),
-    sipOpen: "/dashboard/sip-rejections?recovery=pending,client_contacted,bank_issue,mandate_issue",
-    queriesOverdue: "/dashboard/service-requests?breached=1",
-    queriesOpen: "/dashboard/service-requests",
+    sipOpen: register("/dashboard/sip-rejections", { recovery: "pending,client_contacted,bank_issue,mandate_issue" }),
+    queriesOverdue: srList({ breached: "1" }),
+    queriesOpen: srList({ status: SR_OPEN }),
+    queriesUnassigned: srList({ status: SR_OPEN, assignee: "none" }),
+    unassignedTxn: list("open", { exec: "none", kind: FINANCIAL_KINDS.join(",") }),
+    unassignedTasks: list("open", { exec: "none", kind: otherKinds.filter((k) => k !== "documentation").join(",") }),
+    unassignedDocs: list("open", { exec: "none", kind: "documentation" }),
+    financial: list("open", { kind: FINANCIAL_KINDS.join(",") }),
+    nonFinancial: list("open", { kind: otherKinds.join(",") }),
+    rejectedToday: at("rejected", { period: "today" }),
+    regReceived: list("received", { kind: "sip_registration" }),
+    stopReceived: list("received", { kind: "sip_stop" }),
     queries: at("queries"),
     rejected: at("rejected"),
     pendingWith: at("pending-with"),
@@ -348,7 +378,7 @@ export async function OperationsControlTower({
     reg: list("open", { kind: "sip_registration" }),
     mod: list("open", { kind: "sip_modification" }),
     stop: list("open", { kind: "sip_stop" }),
-    today: at("volume", { vh: null }),
+    today: at("volume", { vh: "today" }),
     week: at("volume", { vh: "week" }),
     mtd: at("volume", { vh: "mtd" }),
     weekly: at("review", { review: "weekly" }),
@@ -429,15 +459,15 @@ export async function OperationsControlTower({
             </Suspense>
             {/* §4–6 */}
             <Suspense fallback={<Loading />}>
-              <VolumeBand run={run} w={w} vFrom={vFrom} vLabel={vLabel} vh={vh} hrefs={hrefs} />
+              <VolumeBand run={run} w={w} vFrom={vFrom} vTo={vTo} vLabel={vLabel} vh={vh} hrefs={hrefs} />
             </Suspense>
             {/* §23–24 */}
             <Suspense fallback={<Loading order="queries" />}>
-              <QueriesBand run={run} w={w} exportQuery={exportQuery} />
+              <QueriesBand run={run} w={w} exportQuery={exportQuery} hrefs={hrefs} />
             </Suspense>
             {/* §20–22, §25 */}
             <Suspense fallback={<Loading order="tasks" />}>
-              <TasksBand run={run} w={w} />
+              <TasksBand run={run} w={w} hrefs={hrefs} />
             </Suspense>
             {/* §30 */}
             <Suspense fallback={<Loading />}>
@@ -470,7 +500,7 @@ export async function OperationsControlTower({
           <>
             {/* §17–19 */}
             <Suspense fallback={<Loading />}>
-              <TeamBand run={run} w={w} at={at} />
+              <TeamBand run={run} w={w} list={list} />
             </Suspense>
             {/* §14, §32 */}
             <Suspense fallback={<Loading />}>
@@ -478,7 +508,7 @@ export async function OperationsControlTower({
             </Suspense>
             {/* §26–27 */}
             <Suspense fallback={<Loading />}>
-              <BranchRmBand run={run} w={w} at={at} />
+              <BranchRmBand run={run} w={w} list={list} />
             </Suspense>
           </>
         )}
@@ -511,12 +541,13 @@ export async function OperationsControlTower({
                   { key: "complaints", size: "M" },
                   { key: "expiry_pipeline", size: "L" },
                 ]}
-                // The Branch filter and named RMs reach these cards; "Me" and
+                // The Branch and Client category filters and named RMs reach these cards; "Me" and
                 // the request filters describe work, not clients, and do not.
                 state={{
                   period: "month",
                   values: {
                     ...(clean.values.branch?.length ? { branch: clean.values.branch } : {}),
+                    ...(clean.values.category?.length ? { category: clean.values.category } : {}),
                     ...((clean.values.rm ?? []).some((x) => UUID.test(x)) ? { rm: (clean.values.rm ?? []).filter((x) => UUID.test(x)) } : {}),
                   },
                 }}
@@ -538,8 +569,6 @@ function dataAccessOf(scope: OpsWindow["scope"]): DataAccess {
     : { kind: "self", userId: scope.userId };
 }
 
-type At = (anchor: string, over?: Over) => string;
-
 async function StandupBand({ run, w, highValue, eod, hrefs }: { run: Run; w: OpsWindow; highValue: number; eod: boolean; hrefs: Hrefs }) {
   const counts = await run((tx) => loadDayCounts(tx, w, highValue));
   return <Cell order="standup" id="standup"><StandupPanel counts={counts} eod={eod} hrefs={hrefs} /></Cell>;
@@ -557,12 +586,12 @@ async function HighValueBand({ run, w, threshold, presets, customAction, customH
   );
 }
 
-async function VolumeBand({ run, w, vFrom, vLabel, vh, hrefs }: {
-  run: Run; w: OpsWindow; vFrom: string; vLabel: string; vh: string; hrefs: Hrefs;
+async function VolumeBand({ run, w, vFrom, vTo, vLabel, vh, hrefs }: {
+  run: Run; w: OpsWindow; vFrom: string; vTo: string; vLabel: string; vh: string; hrefs: Hrefs;
 }) {
   const [vol, val] = await run(async (tx) => [
-    await loadVolume(tx, w, vFrom, w.today),
-    await loadFeedValue(tx, w, vFrom, w.today),
+    await loadVolume(tx, w, vFrom, vTo),
+    await loadFeedValue(tx, w, vFrom, vTo),
   ] as const);
   return (
     <>
@@ -572,12 +601,12 @@ async function VolumeBand({ run, w, vFrom, vLabel, vh, hrefs }: {
   );
 }
 
-async function QueriesBand({ run, w, exportQuery }: { run: Run; w: OpsWindow; exportQuery: string }) {
+async function QueriesBand({ run, w, exportQuery, hrefs }: { run: Run; w: OpsWindow; exportQuery: string; hrefs: Hrefs }) {
   const q = await run((tx) => loadQueries(tx, w));
-  return <Cell order="queries" id="queries"><QueriesPanel d={q} periodLabel={w.periodLabel} exportQuery={exportQuery} /></Cell>;
+  return <Cell order="queries" id="queries"><QueriesPanel d={q} periodLabel={w.periodLabel} exportQuery={exportQuery} hrefs={hrefs} /></Cell>;
 }
 
-async function TasksBand({ run, w }: { run: Run; w: OpsWindow }) {
+async function TasksBand({ run, w, hrefs }: { run: Run; w: OpsWindow; hrefs: Hrefs }) {
   const [fin, nonFin, approvals, bo] = await run(async (tx) => [
     await loadFinancialTasks(tx, w),
     await loadNonFinancialTasks(tx, w),
@@ -587,10 +616,10 @@ async function TasksBand({ run, w }: { run: Run; w: OpsWindow }) {
   return (
     <>
       <Cell order="tasks" wide={false} id="financial">
-        <TaskQueuePanel q={fin} financial periodLabel={w.periodLabel} href="/dashboard/tasks?department=operations,back_office" />
+        <TaskQueuePanel q={fin} financial periodLabel={w.periodLabel} href={hrefs.financial} />
       </Cell>
       <Cell order="tasks" wide={false}>
-        <TaskQueuePanel q={nonFin} financial={false} periodLabel={w.periodLabel} href="/dashboard/tasks" />
+        <TaskQueuePanel q={nonFin} financial={false} periodLabel={w.periodLabel} href={hrefs.nonFinancial} />
       </Cell>
       <Cell wide={false}><ApprovalsPanel a={approvals} /></Cell>
       <Cell wide={false}><BackOfficePanel d={bo} periodLabel={w.periodLabel} /></Cell>
@@ -634,10 +663,12 @@ async function QualityBand({ run, w, noUpdateDays, resolve, presets, customActio
   );
 }
 
-async function TeamBand({ run, w, at }: { run: Run; w: OpsWindow; at: At }) {
+type ListHref = (view: string, over?: Record<string, string>) => string;
+
+async function TeamBand({ run, w, list }: { run: Run; w: OpsWindow; list: ListHref }) {
   const [team, prod] = await run(async (tx) => [await loadTeam(tx, w), await loadProductivity(tx, w)] as const);
-  const hrefFor: Record<string, string> = { none: at("queue", { exec: "none" }) };
-  for (const r of team) if (r.id) hrefFor[r.id] = at("queue", { exec: r.id });
+  const hrefFor: Record<string, string> = { none: list("open", { exec: "none" }) };
+  for (const r of team) if (r.id) hrefFor[r.id] = list("open", { exec: r.id });
   return (
     <>
       <Cell id="team"><TeamPanel rows={team} hrefFor={hrefFor} /></Cell>
@@ -656,13 +687,13 @@ async function DependencyBand({ run, w }: { run: Run; w: OpsWindow }) {
   );
 }
 
-async function BranchRmBand({ run, w, at }: { run: Run; w: OpsWindow; at: At }) {
+async function BranchRmBand({ run, w, list }: { run: Run; w: OpsWindow; list: ListHref }) {
   const [branches, rms] = await run(async (tx) => [await loadBranchWise(tx, w), await loadRmWise(tx, w)] as const);
   return (
     <Cell id="branch-rm">
       <BranchRmPanel branches={branches} rms={rms} periodLabel={w.periodLabel}
-        branchHref={(id) => (id && w.scope.kind === "firm" ? at("queue", { branch: id }) : at("queue"))}
-        rmHref={(id) => (id ? at("queue", { rm: id }) : at("queue"))} />
+        branchHref={(id) => (id && w.scope.kind === "firm" ? list("open", { branch: id }) : list("open"))}
+        rmHref={(id) => (id ? list("open", { rm: id }) : list("open"))} />
     </Cell>
   );
 }

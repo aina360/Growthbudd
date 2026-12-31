@@ -7,6 +7,8 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { visibleClientSql } from "@/lib/transactions/client-scope";
+import { listClientScope } from "@/lib/metrics/list-scope";
+import { clientRecordWhere, hasClientFilter } from "@/lib/metrics/scope";
 import { dateRangeCond } from "@/lib/filters/date-range";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -49,6 +51,9 @@ export async function sipRejectionWhere(
   const branchIds = uuids(sp.branch);
   const rmIds = uuids(sp.rm);
   if (branchIds.length) filters.push(sql`i.branch_id IN (${sql.join(branchIds.map((v) => sql`${v}::uuid`), sql`, `)})`);
+  // The dashboard card's own client filters and client base (not in the Trash, not merged away).
+  const client = listClientScope(session.tenantId, sp);
+  if (hasClientFilter(client)) filters.push(clientRecordWhere({ ...client, rmIds: undefined, branchIds: undefined }, "i"));
   if (rmIds.length) filters.push(sql`i.rm_id IN (${sql.join(rmIds.map((v) => sql`${v}::uuid`), sql`, `)})`);
 
   // The "Advanced filter" popup (AdvancedFilterButton): any number of catalog conditions, AND / OR'd together.

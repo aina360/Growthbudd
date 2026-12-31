@@ -139,8 +139,9 @@ export const leadsExport: ExportModule = {
     if (sp.unassigned === "1") conds.push(sql`leads.owner_id IS NULL`);
     if (sp.hot === "1") conds.push(sql`leads.score_band = 'hot'`);
     if (sp.stuck === "1") conds.push(sql`COALESCE(leads.stage_changed_at, leads.updated_at, leads.created_at) < now() - interval '14 days'`);
-    if (sp.followup_today === "1") conds.push(sql`leads.next_follow_up_at::date = current_date`);
-    if (sp.followup_overdue === "1") conds.push(sql`leads.next_follow_up_at IS NOT NULL AND leads.next_follow_up_at < now()`);
+    if (sp.followup_today === "1") conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (sp.followup_overdue === "1") conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date < (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (ISO_DATE.test(sp.followup_on ?? "")) conds.push(sql`${leadOpenSql("leads")} AND (leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = ${sp.followup_on}::date`);
     if (sp.new_week === "1") conds.push(sql`leads.created_at >= now() - interval '7 days'`);
 
     const from = ISO_DATE.test(sp.created_from ?? "") ? sp.created_from : "";

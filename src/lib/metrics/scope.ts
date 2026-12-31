@@ -43,8 +43,12 @@ export type MetricScope = {
   tags?: string[];
   /** AMC names — narrows SIPs, holdings and transactions, not the client list. */
   amcs?: string[];
+  /** Product line of a booked entry (ENTRY_PRODUCTS keys: mf, pms, aif, sif, other) — booked business only. */
+  products?: string[];
   /** Lead source — narrows leads, and clients to those converted from such a lead. */
   leadSources?: string[];
+  /** One more client condition, on an investors alias — the RM desk's own client filters (lib/dashboard/my/window.ts), carried to the lists it opens. */
+  clientSql?: (alias: string) => SQL;
 };
 
 /** A metric's period: inclusive India calendar dates, yyyy-mm-dd. */
@@ -55,6 +59,9 @@ export function col(alias: string, column: string): SQL {
   const a = alias.replace(/[^a-zA-Z0-9_]/g, "");
   return sql.raw(a ? `${a}.${column}` : column);
 }
+
+/** Today in India — the database's own current_date is UTC's until 5:30 am. */
+export const INDIA_TODAY = sql`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 
 export const uuidList = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
 export const textList = (xs: string[]) => sql.join(xs.map((x) => sql`${x}`), sql`, `);
@@ -96,6 +103,7 @@ function clientFilterParts(scope: MetricScope, alias: string): SQL[] {
       WHERE tenant_id = ${scope.tenantId}::uuid AND converted_investor_id IS NOT NULL
         AND source IN (${textList(expandLeadSources(scope.leadSources))}))`);
   }
+  if (scope.clientSql) parts.push(scope.clientSql(alias));
   return parts;
 }
 
@@ -131,7 +139,7 @@ export function clientRecordWhere(scope: MetricScope, alias = "i"): SQL {
 /** True when a client-only filter is set (segment, category, family, tags, lead source). */
 export function hasClientFilter(scope: MetricScope): boolean {
   return !!(scope.segments?.length || scope.categories?.length || scope.familyIds?.length
-    || scope.tags?.length || scope.leadSources?.length);
+    || scope.tags?.length || scope.leadSources?.length || scope.clientSql);
 }
 
 /**

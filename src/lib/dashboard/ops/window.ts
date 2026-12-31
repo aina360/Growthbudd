@@ -45,6 +45,7 @@ import type { withTenant } from "@/db/client";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
+import { notFeedbackSql } from "@/lib/service-requests/access";
 
 export type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 export type Row = Record<string, unknown>;
@@ -439,7 +440,8 @@ export function opsFilter(w: OpsWindow, alias = "ops"): SQL {
   if (f.priorities?.length) parts.push(sql`${a}.priority IN (${inList(f.priorities)})`);
   // The due date narrows OPEN work only, like status: a finished request has none left to meet.
   if (f.due?.length) parts.push(sql`(NOT ${a}.is_open OR ${a}.due_state IN (${inList(f.due)}))`);
-  if (f.pendingWith?.length) parts.push(sql`${a}.pending_with IN (${inList(f.pendingWith)})`);
+  // Whom it waits for is a fact about OPEN work: received, completed and TAT stay whole under it.
+  if (f.pendingWith?.length) parts.push(sql`(NOT ${a}.is_open OR ${a}.pending_with IN (${inList(f.pendingWith)}))`);
   if (f.categories?.length) {
     const named = f.categories.filter((c) => c !== "none");
     const terms: SQL[] = [];
@@ -485,6 +487,16 @@ export function clientScope(w: OpsWindow, alias = "i"): SQL {
     parts.push(sql`(${sql.join(terms, sql` OR `)})`);
   }
   return parts.length ? sql.join(parts, sql` AND `) : sql`TRUE`;
+}
+
+/**
+ * clientScope for the service-request register (aliases sr + the client): the
+ * executive filter and RM "Me" reach it — it records who a request is assigned
+ * to — and feedback answers are not requests.
+ */
+export function srScope(w: OpsWindow): SQL {
+  const assignee = assigneeFilter(w.filter, sql`sr.assigned_to_user_id`);
+  return sql`${clientScope(w)} AND ${notFeedbackSql("sr")}${assignee ? sql` AND ${assignee}` : sql``}`;
 }
 
 /** `true` when the viewer's own scope is "self" — registers then show only their assigned rows. */

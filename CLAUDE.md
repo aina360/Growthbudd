@@ -4151,6 +4151,22 @@ dashboard filters, each only narrowing). Client facts follow
   version is `lib/dashboard/my/booked.ts`). Never read `transactions` for a
   business figure. AUM, the SIP book BALANCE and SIP rejections stay the
   registrar's, as do the Operations Dashboard's feed views and Brokerage.
+- **A filter reaches every card that can honour it, and a figure opens onto
+  its own rows** (2026-12-30 audit). List pages read the dashboards' filter
+  params through `listClientScope` (`metrics/list-scope.ts`) — with
+  `clientWhere` / `srWhere` / `policyWhere`, never their own SQL — and the RM
+  desk's client filters travel as `cf_*` params. Business Entries opened from a
+  card carries `booked=1` (`bookedEntryIdsSql`). Build links with `links.ts`,
+  `bookHref` / `policiesHref` / `newClientsHref`, `registerHref` or the ops
+  `srList`; a bare `/dashboard/…` link drops the filter.
+- **Days are India's.** The database runs in UTC: use `INDIA_TODAY`, a
+  `AT TIME ZONE 'Asia/Kolkata'` date, `timeRangeCond` on lists, and
+  `onIndiaTime` around the RM / Branch loaders — never `current_date` or a bare
+  `created_at >= '…'::date`.
+- `tests/dashboard-numbers-db.test.ts` (needs TEST_DATABASE_URL) checks the
+  figures against hand sums under every filter, that team and branch columns
+  add up to the tiles, that the six dashboards agree, and runs every card and
+  loader under every filter. Add a new card's filter there.
 - **No data is not zero**: a firm that has never confirmed a business entry
   has no booked figure (`getBookedBusiness().hasData`), so the card says "—"
   + Record business, not ₹0.
@@ -4298,7 +4314,9 @@ transactions, SIPs, queries and insurance are scoped THROUGH that spine, not
 by who keyed the record. Three things are scoped to the user instead, because
 they are their work rather than their book: `leads.owner_id`,
 `tasks.assignee_id`, `proposals.prepared_by_user_id`. Insurance is scoped both
-ways on purpose — premium booked is `sold_by_user_id`, the relationship view is
+ways on purpose — premium booked is the policy's business owner (the seller when
+they hold a sales role, else the client's RM: `ownerSql`, the same rule and the
+same issued policies on every dashboard), the relationship view is
 my clients' policies whoever sold them.
 
 Loaders live in `src/lib/dashboard/my/` (window · kpis · clients · pipeline ·

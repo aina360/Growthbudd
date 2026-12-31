@@ -16,7 +16,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { DOB_TYPES } from "@/lib/investors/type-rules";
 import { cityKey, cityLabel, knownCity, mapShapesForState, stateKey } from "@/lib/geo/india-places";
-import { clientRecordWhere, clientWhere, textList, type MetricPeriod, type MetricScope } from "./scope";
+import { clientRecordWhere, clientWhere, INDIA_TODAY, textList, type MetricPeriod, type MetricScope } from "./scope";
 import { getStockOn } from "./history";
 import { getAUM } from "./clients";
 import { getSipBook } from "./sip";
@@ -217,8 +217,8 @@ export async function getSipRetentionByStart(tx: Tx, scope: MetricScope, months 
       FROM sips s JOIN investors i ON i.id = s.investor_id
      WHERE s.tenant_id = ${scope.tenantId}::uuid AND ${clientRecordWhere(scope, "i")}
        AND s.status <> 'rejected'
-       AND s.start_date >= (date_trunc('month', current_date) - make_interval(months => ${months}::int))::date
-       AND s.start_date < date_trunc('month', current_date)::date
+       AND s.start_date >= (date_trunc('month', ${INDIA_TODAY}) - make_interval(months => ${months}::int))::date
+       AND s.start_date < date_trunc('month', ${INDIA_TODAY})::date
        ${scope.amcs?.length ? sql`AND s.amc_name IN (${textList(scope.amcs)})` : sql``}
      GROUP BY 1 ORDER BY 1
   `)).rows as Array<{ m: string; started: unknown; active: unknown }>;

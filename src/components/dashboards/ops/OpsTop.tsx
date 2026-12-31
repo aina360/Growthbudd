@@ -47,7 +47,7 @@ export function StandupPanel({
     { label: "Opening pending", value: counts.carryForward, href: hrefs.carry },
     { label: "New received", value: counts.receivedToday, href: hrefs.receivedToday },
     { label: "Completed", value: counts.completedToday, href: hrefs.completedToday, tone: counts.completedToday ? "good" : "neutral" },
-    { label: "Rejected on the feed", value: counts.rejectedToday, href: hrefs.rejected, tone: counts.rejectedToday ? "bad" : "neutral" },
+    { label: "Rejected on the feed", value: counts.rejectedToday, href: hrefs.rejectedToday, tone: counts.rejectedToday ? "bad" : "neutral" },
     { label: "Pending now", value: counts.pendingNow, href: hrefs.queue },
     { label: "Overdue", value: counts.breached, href: hrefs.breached, tone: counts.breached ? "bad" : "neutral" },
     { label: "Carry forward to tomorrow", value: counts.pendingNow, href: hrefs.queue, hint: "everything still open tonight" },

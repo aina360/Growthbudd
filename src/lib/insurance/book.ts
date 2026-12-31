@@ -136,6 +136,22 @@ export const CLAIM_FNR = ["file_awaited", "empty"] as const;
 export const CLAIM_QUERY = ["add_info_awaited", "query", "query_replied"] as const;
 export const CLAIM_SETTLED = ["settled_fully", "settled_partially"] as const;
 
+/**
+ * The day a claim closed, over an insurance_claims alias — the Claims
+ * Dashboard's rule (lib/dashboard/claims/set.ts): the settlement date, else
+ * the day the status was recorded, else the last edit. Null while open.
+ */
+export function claimClosedOnSql(alias: string, tenantId: string): SQL {
+  const c = (x: string) => sql.raw(`${alias}.${x}`);
+  return sql`(CASE WHEN ${c("claim_status")} IN ('settled_fully', 'settled_partially', 'rejected', 'withdrawn') THEN COALESCE(
+    CASE WHEN ${c("claim_status")} IN ('settled_fully', 'settled_partially') THEN ${c("settlement_date")} END,
+    (SELECT (max(al.at) AT TIME ZONE 'Asia/Kolkata')::date FROM audit_log al
+      WHERE al.tenant_id = ${tenantId}::uuid AND al.entity_type = 'insurance_claim' AND al.entity_id = ${c("id")}
+        AND al.after->>'claimStatus' = ${c("claim_status")}::text
+        AND al.before->>'claimStatus' IS DISTINCT FROM al.after->>'claimStatus'),
+    (${c("updated_at")} AT TIME ZONE 'Asia/Kolkata')::date) END)`;
+}
+
 export const CLAIM_STATUS_LABEL: Record<string, string> = {
   empty: "Status not set", claim_intimated: "Intimated", file_awaited: "File awaited", file_received: "File received",
   add_info_awaited: "Info awaited", query: "Insurer query", query_replied: "Query replied", under_process: "Under process",

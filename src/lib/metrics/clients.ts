@@ -28,13 +28,28 @@ export function activeClientSql(alias = "i") {
 
 export type ClientCounts = { clients: number; active: number; funded: number };
 
+/** Clients holding money with one of the scope's fund houses (true without an AMC filter). */
+function holdsAmc(scope: MetricScope) {
+  return scope.amcs?.length
+    ? sql`i.id IN (SELECT f.investor_id FROM folios f WHERE f.tenant_id = ${scope.tenantId}::uuid AND f.aum > 0 AND f.amc_name IN (${textList(scope.amcs)}))`
+    : sql`TRUE`;
+}
+
+/** A client's AUM in scope: investors.aum, or the folios of the fund houses filtered on. */
+export function clientAumSql(scope: MetricScope) {
+  return scope.amcs?.length
+    ? sql`COALESCE((SELECT SUM(f.aum) FROM folios f WHERE f.tenant_id = ${scope.tenantId}::uuid AND f.investor_id = i.id AND f.amc_name IN (${textList(scope.amcs)})), 0)`
+    : sql`COALESCE(i.aum, 0)`;
+}
+
+/** Under an AMC filter these are the clients holding money with that fund house. */
 export async function getActiveClients(tx: Tx, scope: MetricScope): Promise<ClientCounts> {
   const r = (await tx.execute(sql`
     SELECT COUNT(*)::int AS clients,
            COUNT(*) FILTER (WHERE ${activeClientSql("i")})::int AS active,
            COUNT(*) FILTER (WHERE COALESCE(i.aum, 0) > 0)::int AS funded
       FROM investors i
-     WHERE ${clientWhere(scope, "i")}
+     WHERE ${clientWhere(scope, "i")} AND ${holdsAmc(scope)}
   `)).rows[0] as Partial<ClientCounts> | undefined;
   return { clients: Number(r?.clients ?? 0), active: Number(r?.active ?? 0), funded: Number(r?.funded ?? 0) };
 }
@@ -72,9 +87,9 @@ export async function getBookByRm(
   tx: Tx, scope: MetricScope,
 ): Promise<Map<string | null, { clients: number; aum: number }>> {
   const rows = (await tx.execute(sql`
-    SELECT i.rm_id, COUNT(*)::int AS clients, COALESCE(SUM(i.aum), 0) AS aum
+    SELECT i.rm_id, COUNT(*)::int AS clients, COALESCE(SUM(${clientAumSql(scope)}), 0) AS aum
       FROM investors i
-     WHERE ${clientWhere(scope, "i")}
+     WHERE ${clientWhere(scope, "i")} AND ${holdsAmc(scope)}
      GROUP BY i.rm_id
   `)).rows as Array<{ rm_id: string | null; clients: number; aum: string }>;
   return new Map(rows.map((r) => [r.rm_id, { clients: Number(r.clients), aum: Number(r.aum) }]));
@@ -85,9 +100,9 @@ export async function getBookByBranch(
   tx: Tx, scope: MetricScope,
 ): Promise<Map<string | null, { clients: number; aum: number }>> {
   const rows = (await tx.execute(sql`
-    SELECT i.branch_id, COUNT(*)::int AS clients, COALESCE(SUM(i.aum), 0) AS aum
+    SELECT i.branch_id, COUNT(*)::int AS clients, COALESCE(SUM(${clientAumSql(scope)}), 0) AS aum
       FROM investors i
-     WHERE ${clientWhere(scope, "i")}
+     WHERE ${clientWhere(scope, "i")} AND ${holdsAmc(scope)}
      GROUP BY i.branch_id
   `)).rows as Array<{ branch_id: string | null; clients: number; aum: string }>;
   return new Map(rows.map((r) => [r.branch_id, { clients: Number(r.clients), aum: Number(r.aum) }]));

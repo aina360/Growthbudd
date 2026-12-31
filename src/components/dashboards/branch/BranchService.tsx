@@ -14,12 +14,18 @@ import { Figure, Section, SectionLink, Stat, StatGrid, Unavailable } from "@/com
 import { formatCount, formatMoney, pluralDays } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RmTable, rmRows } from "./RmTable";
+import { addDaysISO } from "@/lib/dashboard/my/desk";
+import { IN_FORCE_PARAM } from "@/lib/dashboard/my/window";
 
 /* ─────────────────────────── §20 insurance ─────────────────────────── */
 
 export function BranchInsurance({
-  data, ledger, rmHref, periodLabel, showRm,
+  data, ledger, rmHref, periodLabel, showRm, policies, claimsHref, today,
 }: {
+  /** The policy register on this branch's clients (and the chosen RM's). */
+  policies: (extra?: string) => string;
+  claimsHref: string;
+  today: string;
   data: InsuranceSnapshot;
   ledger: RmLedgerRow[];
   rmHref: (id: string) => string;
@@ -32,7 +38,7 @@ export function BranchInsurance({
       title="Insurance — branch snapshot"
       subtitle={`Premium booked through the branch in ${periodLabel}, and what is due.`}
       icon={<Shield className="size-4" />}
-      action={<SectionLink href="/dashboard/insurance">Open insurance</SectionLink>}
+      action={<SectionLink href={policies()}>Open insurance</SectionLink>}
       note="New premium is cover that started in the period; renewal premium is premium collected in the period on cover that started earlier. Premium is attributed to the branch the policy was booked in and to the person who sold it."
     >
       {data.totalPremium == null ? (
@@ -43,11 +49,11 @@ export function BranchInsurance({
             <Stat label="New premium" value={data.newPremium} format="currency" />
             <Stat label="Renewal premium" value={data.renewalPremium} format="currency" />
             <Stat label="Total premium" value={data.totalPremium} format="currency" />
-            <Stat label="Active policies" value={data.policies} href="/dashboard/insurance?status=active" />
+            <Stat label="Active policies" value={data.policies} href={policies(IN_FORCE_PARAM)} />
             <Stat label="Renewals due (30d)" value={data.renewalsDue30} tone={data.renewalsDue30 > 0 ? "warn" : "neutral"}
-                  href="/dashboard/insurance?due=1" />
+                  href={policies(`${IN_FORCE_PARAM}&due_from=${today}&due_to=${addDaysISO(today, 30)}`)} />
             <Stat label="Open claims" value={data.openClaims} tone={data.openClaims > 0 ? "warn" : "neutral"}
-                  href="/dashboard/insurance-claims" />
+                  href={claimsHref} />
           </StatGrid>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             {data.byLine.map((l) => (
@@ -82,8 +88,10 @@ export function BranchInsurance({
 /* ─────────────────────────── §24 operations ─────────────────────────── */
 
 export function BranchOps({
-  data, ledger, rmHref, showRm, opsHref, period,
+  data, ledger, rmHref, showRm, opsHref, period, listHref,
 }: {
+  /** A list page on this branch's clients (and the chosen RM's). */
+  listHref: (path: string, extra?: string) => string;
   data: OpsSnapshot;
   /** The selected period — rejected transactions are counted over it. */
   period: { from: string; to: string };
@@ -102,12 +110,13 @@ export function BranchOps({
     >
       <StatGrid cols={6}>
         <Stat label="Transactions pending" value={data.transactionsPending} tone={data.transactionsPending > 0 ? "warn" : "neutral"}
-              href="/dashboard/transactions?status=pending" />
+              href={listHref("/dashboard/transactions", "status=pending")} />
         <Stat label="Transactions rejected" value={data.transactionsRejected} tone={data.transactionsRejected > 0 ? "warn" : "neutral"}
-              hint="in the period" href={`/dashboard/transactions?status=rejected&date_from=${period.from}&date_to=${period.to}`} />
+              hint="in the period" href={listHref("/dashboard/transactions", `status=rejected&date_from=${period.from}&date_to=${period.to}`)} />
         <Stat label="Overdue work" value={data.overdueWork} tone={data.overdueWork > 0 ? "bad" : "neutral"} />
         <Stat label="Documents pending" value={data.documentsPending} />
-        <Stat label="Service requests pending" value={data.queriesPending} />
+        <Stat label="Service requests pending" value={data.queriesPending}
+              href={listHref("/dashboard/service-requests", "status=open,in_progress,escalated,waiting_customer")} />
         <Stat
           label="Oldest pending case"
           display={data.oldestPendingDays == null ? <span className="text-muted-foreground" title="Nothing is pending.">—</span> : pluralDays(data.oldestPendingDays)}

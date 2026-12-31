@@ -18,7 +18,7 @@ import {
   ensureSystemDashboards, filterConfigOf, layoutOf, listDashboards, loadDashboard, loadPrefs, systemDef,
   touchOpened, viewerFacts, canEdit, canShare, canShareOrDelete, canManageDashboards, type DashList,
 } from "@/lib/dashboards/platform";
-import { accessLabel, canFilterBranch, canFilterRm, scopeFor, type DataAccess } from "@/lib/dashboards/system/access";
+import { accessLabel, canFilterBranch, canFilterRm, scopeFor, stateForWidget, type DataAccess } from "@/lib/dashboards/system/access";
 import { resolveDataAccess } from "@/lib/dashboards/team";
 import {
   EXTRA_FILTERS, FILTER_FIELDS, activeFilterKeys, hasFilterParams, parseFilterState,
@@ -213,8 +213,9 @@ export function widgetCtx(p: PreparedDashboard, item: LayoutItem): { ctx: Widget
     ? { ...p.state, period: card.period, from: card.from, to: card.to }
     : p.state;
   const period = card ? resolvePeriod(card.period, { from: card.from, to: card.to, fallback: p.state.period }) : p.period;
+  const supports = SYSTEM_WIDGETS_BY_KEY[item.widgetKey]?.supports ?? [];
   return {
-    ctx: { ...p.base, state, period, scope: scopeFor(p.base.tenantId, p.base.session, p.access, state) },
+    ctx: { ...p.base, state, period, scope: scopeFor(p.base.tenantId, p.base.session, p.access, stateForWidget(state, supports)) },
     cardFilter: card,
   };
 }

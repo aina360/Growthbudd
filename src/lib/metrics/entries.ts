@@ -105,6 +105,8 @@ function entryWhere(scope: MetricScope, p: MetricPeriod): SQL {
     parts.push(sql`i.id IS NOT NULL AND ${clientRecordWhere({ ...scope, rmIds: undefined, branchIds: undefined }, "i")}`);
   }
   if (scope.amcs?.length) parts.push(sql`COALESCE(bel.amc_name, be.amc_name) IN (${textList(scope.amcs)})`);
+  // A value that is no booked product (an old link's "insurance") matches nothing.
+  if (scope.products?.length) parts.push(sql`${productSql} IN (${textList(scope.products)})`);
   return sql.join(parts, sql` AND `);
 }
 
@@ -352,6 +354,15 @@ export async function getBookedNetByRm(
      GROUP BY 1
   `)).rows as Array<Record<string, unknown>>;
   return { hasData: true, byRm: new Map(rows.map((r) => [(r.k as string | null) ?? null, readBookedFigures(r, "f").net])) };
+}
+
+/**
+ * The entries behind a booked figure: every entry with a line counted in the
+ * period under this scope, reversals included. The Business Entries list opens
+ * on it (?booked=1), so a card's figure and its rows are the same query.
+ */
+export async function bookedEntryIdsSql(tx: Tx, scope: MetricScope, period: MetricPeriod): Promise<SQL> {
+  return sql`(SELECT be.id FROM ${entryFrom(scope.tenantId, await rejectionMode(tx))} WHERE ${entryWhere(scope, period)})`;
 }
 
 /** Booked net business per branch — the client's branch, else the booking RM's. */

@@ -11,7 +11,7 @@ import { ExportButton } from "@/components/export/ExportButton";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
 import { LogActivityButton } from "@/components/activities/ActivityLogger";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { activityFacts } from "@/lib/activities/detail";
 import { ActivityRow } from "@/components/activities/ActivityRow";
@@ -57,7 +57,7 @@ export default async function ActivitiesPage({ searchParams }: { searchParams: P
       // the viewer's scope (lib/activities/scope.ts).
       const scope = await activityScopeSql(tx, session, "a");
       conds.push(scope);
-      const dr = dateRangeCond(sp, "created", "a.occurred_at");
+      const dr = timeRangeCond(sp, "created", "a.occurred_at");
       if (dr) conds.push(dr);
       if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "activity", sql`a.id`));
       const whereSql = sql`WHERE ${sql.join(conds, sql` AND `)}`;

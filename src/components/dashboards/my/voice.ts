@@ -30,7 +30,12 @@ export type Voice = {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The personal cockpit's voice — also the default when a section is given none. */
+/** The personal cockpit's voice: "my", with links to the desk's own person and filters. */
+export function deskVoice(w: MyWindow): Voice {
+  return { ...MY_VOICE, clients: (extra) => clientsHref(w.scope, extra), leads: (extra) => leadsHref(w.scope, extra) };
+}
+
+/** The words alone, linking to the viewer's own lists — also the default when a section is given none. */
 export const MY_VOICE: Voice = {
   book: "mine",
   title: (noun) => `My ${noun}`,
@@ -41,7 +46,7 @@ export const MY_VOICE: Voice = {
 };
 
 export function voiceFor(w: MyWindow): Voice {
-  if (w.scope.kind === "rm") return MY_VOICE;
+  if (w.scope.kind === "rm") return deskVoice(w);
   const scope = w.scope;
   const oneRm = !!scope.rmId;
   return {

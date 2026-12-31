@@ -20,11 +20,13 @@ import type { ReactNode } from "react";
 import { Handshake, Shield, ShieldCheck, Database, PhoneOff } from "lucide-react";
 import type { ContactGap, DataQuality, Opportunity, RiskDesk } from "@/lib/dashboard/my/clients";
 import type { InsuranceView } from "@/lib/dashboard/my/pipeline";
-import { CategoryTag, Figure, Num, Section, SectionLink, Stat, StatGrid, Table, Unavailable } from "./Shared";
+import { CategoryTag, Num, Section, SectionLink, Stat, StatGrid, Table, Unavailable } from "./Shared";
 import { formatCount, formatDate, formatMoney, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MY_VOICE, type Voice } from "./voice";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
+import { addDaysISO } from "@/lib/dashboard/my/desk";
+import { IN_FORCE_PARAM } from "@/lib/dashboard/my/window";
 
 /* ──────────────────────────── §14 opportunities ──────────────────────────── */
 
@@ -107,13 +109,21 @@ function Cell({ value }: { value: string }) {
   return <span className="chip bg-success/10 text-success">{value}</span>;
 }
 
-export function MyInsurance({ data, claims }: { data: InsuranceView; claims: boolean }) {
+export function MyInsurance({ data, claims, policies, claimsHref, today, monthLabel }: {
+  data: InsuranceView; claims: boolean;
+  /** The policy register on this desk's clients. */
+  policies: (extra?: string) => string;
+  claimsHref: string; today: string;
+  /** The month the premium figures cover — the period's own, not always this one. */
+  monthLabel: string;
+}) {
+  const until = (days: number) => `${IN_FORCE_PARAM}&due_from=${today}&due_to=${addDaysISO(today, days)}`;
   return (
     <Section
       title="Insurance relationship"
       subtitle="What the CRM holds for my clients — cover on record, renewals and claims."
       icon={<Shield className="size-4" />}
-      action={<SectionLink href="/dashboard/insurance">Insurance module</SectionLink>}
+      action={<SectionLink href={policies()}>Insurance module</SectionLink>}
       note="A blank column reads &ldquo;No CRM record&rdquo;, never &ldquo;needs product&rdquo;. Nothing here infers a client's suitability from an empty field."
     >
       {data.clientsWithCover == null ? (
@@ -125,12 +135,12 @@ export function MyInsurance({ data, claims }: { data: InsuranceView; claims: boo
         <>
           <StatGrid cols={6}>
             <Stat label="Clients with cover on record" value={data.clientsWithCover} />
-            <Stat label="Renewals in 30 days" value={data.renewals30} tone={data.renewals30 > 0 ? "warn" : "neutral"} href="/dashboard/insurance?due=1" />
-            <Stat label="Renewals in 60 days" value={data.renewals60} />
+            <Stat label="Renewals in 30 days" value={data.renewals30} tone={data.renewals30 > 0 ? "warn" : "neutral"} href={policies(until(30))} />
+            <Stat label="Renewals in 60 days" value={data.renewals60} href={policies(until(60))} />
             <Stat label="Open proposals" value={data.openProposals} />
-            {claims && <Stat label="Open claims" value={data.openClaims} tone={data.openClaims > 0 ? "warn" : "neutral"} href="/dashboard/insurance-claims" />}
-            <Stat label="New premium this month" value={data.businessMtd} format="currency" />
-            <Stat label="Renewal premium this month" value={data.renewalMtd} format="currency" hint="collected on existing cover" />
+            {claims && <Stat label="Open claims" value={data.openClaims} tone={data.openClaims > 0 ? "warn" : "neutral"} href={claimsHref} />}
+            <Stat label="New premium" hint={monthLabel} value={data.businessMtd} format="currency" />
+            <Stat label="Renewal premium" value={data.renewalMtd} format="currency" hint={monthLabel} />
           </StatGrid>
 
           <div className="mt-4">
