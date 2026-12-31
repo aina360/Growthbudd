@@ -21,6 +21,7 @@ import { leadOpenSql } from "@/lib/metrics/leads";
 import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { riskBucketSql } from "@/lib/risk-profile/buckets";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { dayCount, leaveWords } from "@/lib/leave/words";
 
 export type Severity = "now" | "today" | "soon";
 
@@ -331,7 +332,7 @@ export async function buildCommandQueue(
         items: r.rows.map((x: any) => ({
           id: x.id,
           title: x.employee_name ?? "Employee",
-          detail: `${x.no_of_days} day(s) · ${String(x.leave_type).replace(/_/g, " ")} · ${fmt(x.from_date)}`,
+          detail: `${dayCount(x.no_of_days)} · ${leaveWords(x.leave_type)} · ${fmt(x.from_date)}`,
           href: "/dashboard/leave-applications?status=requested",
           date: ymd(x.from_date),
         })),

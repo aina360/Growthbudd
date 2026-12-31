@@ -23,8 +23,8 @@ export const dynamic = "force-dynamic";
 const LocalOrAbsoluteUrl = z.string().regex(/^\//).or(z.string().url());
 
 const Body = z.object({
-  displayName: z.string().min(1).optional(),
-  legalName: z.string().min(1).optional(),
+  displayName: z.string().trim().min(1, "Enter the firm's name").optional(),
+  legalName: z.string().trim().min(1, "Enter the legal name").optional(),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
   // Accept a bare domain ("www.firm.in") by normalising to https:// before

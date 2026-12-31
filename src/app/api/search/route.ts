@@ -27,6 +27,7 @@ import { captureError } from "@/lib/observability/capture";
 import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileMeetingScope, mobileTaskScope } from "@/lib/mobile/access";
+import { nameMatches, orPhoneMatches } from "@/lib/search/match";
 import { customFieldDefs } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -107,8 +108,8 @@ export async function GET(req: NextRequest) {
           FROM investors LEFT JOIN users u ON u.id = investors.rm_id
           WHERE investors.tenant_id = ${session.tenantId}::uuid AND ${listScope} AND investors.deleted_at IS NULL
             AND investors.merged_into_id IS NULL
-            AND (investors.name ILIKE ${like} OR investors.pan ILIKE ${likeUpper}
-             OR investors.phone ILIKE ${like} OR investors.email ILIKE ${like}${customMatch("investors", "investor")})
+            AND (${nameMatches(sql`investors.name`, q)} OR investors.pan ILIKE ${likeUpper}
+             OR investors.phone ILIKE ${like}${orPhoneMatches(sql`investors.phone`, q)} OR investors.email ILIKE ${like}${customMatch("investors", "investor")})
           ORDER BY (investors.name ILIKE ${prefix}) DESC, investors.aum DESC NULLS LAST, investors.name
           LIMIT ${lim}
         `);
@@ -117,7 +118,7 @@ export async function GET(req: NextRequest) {
                  COUNT(*) OVER () AS total
           FROM leads LEFT JOIN users u ON u.id = leads.owner_id
           WHERE leads.tenant_id = ${session.tenantId}::uuid AND ${leadScope} AND leads.lost_reason IS DISTINCT FROM '__deleted__'
-            AND (leads.name ILIKE ${like} OR leads.phone ILIKE ${like} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper}${customMatch("leads", "lead")})
+            AND (${nameMatches(sql`leads.name`, q)} OR leads.phone ILIKE ${like}${orPhoneMatches(sql`leads.phone`, q)} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper}${customMatch("leads", "lead")})
             AND leads.converted_investor_id IS NULL
           ORDER BY (leads.name ILIKE ${prefix}) DESC, leads.created_at DESC
           LIMIT ${lim}
