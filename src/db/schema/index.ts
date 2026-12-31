@@ -135,6 +135,7 @@ export * from "./visitors";
 export * from "./daily_activities";
 export * from "./company_master";
 export * from "./insurance_rfq";
+export * from "./insurance_week_targets";
 export * from "./team_trainings";
 export * from "./team_chat";
 export * from "./couriers";

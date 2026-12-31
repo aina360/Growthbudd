@@ -11,6 +11,7 @@ const HOME = "/dashboard/reports/insurance";
 /** Reports with a page of their own, beside the ones in specs.ts. */
 const PAGES = [
   { key: "targets", title: "Targets", group: "Business" },
+  { key: "weekly-meeting", title: "Weekly meeting", group: "Business" },
   { key: "renewal-calendar", title: "Renewal calendar", group: "Service" },
 ] as const;
 

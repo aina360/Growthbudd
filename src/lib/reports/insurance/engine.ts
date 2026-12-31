@@ -61,7 +61,7 @@ export function readInsQuery(key: string, sp: SP): InsQuery | null {
   };
 }
 
-async function accessSql(tx: any, s: SessionUser, r: InsuranceReport): Promise<SQL> {
+export async function accessSql(tx: any, s: SessionUser, r: InsuranceReport): Promise<SQL> {
   const tenant = sql`${s.tenantId}::uuid`, me = sql`${s.userId}::uuid`, all = registerSeesAll(s);
   switch (r.access) {
     case "policy": return sql`p.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(p.sold_by_user_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`p.investor_id`)}`;
