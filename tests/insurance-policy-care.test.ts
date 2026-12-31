@@ -288,6 +288,21 @@ describe.skipIf(!TEST_DB)("on a database", () => {
     expect(await svc.renewableOf(tx, RM, second)).toEqual([]);
   });
 
+  it("ties a saved policy to the one it renews, never to itself or in a circle", async () => {
+    await tx.execute(sql`DELETE FROM insurance_policies WHERE tenant_id = ${T}::uuid`);
+    const { loadViewablePolicy } = await import("@/lib/insurance/register-access");
+    const old = await policy({ policy_number: "OLD/2" }), next = await policy({ policy_number: "NEW/2" }, { businessType: "new", a: 1 });
+    const saved = async (id: string) => (await loadViewablePolicy(tx, RM, id))!;
+    const now = await saved(next);
+    const hit = await svc.linkRenewed(tx, RM, now, {}, today, old);
+    expect([hit.old.id, hit.details]).toEqual([old, { businessType: "renewal", a: 1 }]);
+    expect(await refused((t) => svc.linkRenewed(t, RM, now, {}, today, next))).toBe("A policy cannot renew itself.");
+    expect(await refused((t) => svc.linkRenewed(t, RM, now, { status: "cancelled" }, today, old))).toBe("A cancelled policy cannot renew another.");
+    await tx.execute(sql`UPDATE insurance_policies SET renewed_from_id = ${old}::uuid WHERE id = ${next}::uuid`);
+    const back = await saved(old);
+    expect(await refused((t) => svc.linkRenewed(t, RM, back, {}, today, next))).toBe("That policy was made to renew this one.");
+  });
+
   it("changes the owner only for someone who sees every policy, to someone who sells", async () => {
     const a = await policy(), b = await policy({ sold_by_user_id: other });
     expect([svc.setsOwner(OWNER), svc.setsOwner(RM)]).toEqual([true, false]);

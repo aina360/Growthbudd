@@ -206,6 +206,8 @@ function NewInsuranceForm() {
   // The renewed policy's owner may not sell here any more; then it is whoever enters this one.
   const ownerId = owners.some((o) => o.id === chosenOwner) || (editId && savedOwner?.id === chosenOwner) ? chosenOwner : "";
   const [renewsId, setRenewsId] = useState("");
+  // A saved policy that already says what it renews keeps that.
+  const [linked, setLinked] = useState(false);
   const policyCopy = usePolicyCopy(careFirm);
 
   const [investor, setInvestor] = useState<{ id: string; name: string } | null>(null);
@@ -388,6 +390,7 @@ function NewInsuranceForm() {
           status: data.status || "active",
           remarks: data.remarks || "",
         });
+        setLinked(!!data.renewedFromId);
         setSavedOwner(data.soldByUserId ? { id: data.soldByUserId, name: data.ownerName || "Current owner" } : null);
         setOwnerId(data.soldByUserId || "");
         savedUnlinked.current = unlinkedNames(data.details?.insuredMembers);
@@ -437,7 +440,7 @@ function NewInsuranceForm() {
   }, [renewParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The policies of this client that a new one can renew. */
-  const renewable = useRenewable(careFirm && !editId ? investor?.id ?? null : null);
+  const renewable = useRenewable(careFirm && !linked ? investor?.id ?? null : null, editId);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((s) => ({ ...s, [k]: v }));
@@ -853,7 +856,7 @@ function NewInsuranceForm() {
       const payload: any = {
         investorId: investor.id,
         ...(careFirm && ownerId && ownerId !== (editId ? savedOwner?.id : undefined) && owners.length ? { soldByUserId: ownerId } : {}),
-        ...(careFirm && !editId && renewsId ? { renewedFromId: renewsId } : {}),
+        ...(careFirm && renewsId && !linked ? { renewedFromId: renewsId } : {}),
         policyNumber: form.policyNumber || undefined,
         insurer: form.insurer,
         planName: form.planName,
@@ -1231,7 +1234,7 @@ function NewInsuranceForm() {
             <option value="renewal">Renewal</option>
             <option value="portability">Portability</option>
           </Select>
-          {careFirm && !editId && renewable.length > 0 && (
+          {careFirm && !linked && renewable.length > 0 && (
             <Select label="Renews policy" value={renewsId} setValue={(v) => { setRenewsId(v); if (v && d("businessType") !== "portability") setD("businessType", "renewal"); }}>
               <option value="">None</option>
               {renewable.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}

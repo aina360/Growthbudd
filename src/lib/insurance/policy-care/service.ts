@@ -224,6 +224,17 @@ export async function renewedByNew(
   return { old, details: { ...(p.details ?? {}), businessType: nature === "portability" ? "portability" : "renewal" } };
 }
 
+/** The policy a saved one renews, named on its edit form. Two policies never renew each other. */
+export async function linkRenewed(
+  tx: Tx, session: SessionUser, p: InsurancePolicy, sent: { policyType?: string; details?: Record<string, unknown>; status?: string }, startOn: string | null, oldId: string,
+): Promise<{ old: InsurancePolicy; details: Record<string, unknown> | null }> {
+  if (oldId === p.id) throw fail("A policy cannot renew itself.");
+  if ((sent.status ?? p.status) === "cancelled") throw fail("A cancelled policy cannot renew another.");
+  const { old, details } = await renewedByNew(tx, session, { investorId: p.investorId, policyType: sent.policyType ?? p.policyType, startOn, details: sent.details ?? p.details ?? null }, oldId);
+  if (!old || old.renewedFromId === p.id) throw fail("That policy was made to renew this one.");
+  return { old, details };
+}
+
 /** The client's policies a new one can renew: in force or lapsed, seen by this person, and not renewed already. */
 export async function renewableOf(tx: Tx, session: SessionUser, investorId: string) {
   const rows = await tx.select().from(insurancePolicies).where(and(

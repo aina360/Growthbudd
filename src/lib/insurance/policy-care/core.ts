@@ -272,6 +272,7 @@ export type FileKind = (typeof FILE_KINDS)[number];
 export const FILE_KIND_LABEL: Record<FileKind, string> = {
   policy: "Policy copy", proposal: "Proposal form", quote: "Quotation", kyc: "KYC papers", payment: "Payment receipt", endorsement: "Endorsement copy", other: "Other",
 };
+export const POLICY_FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx";
 export type PolicyFile = { fileId: string; name: string; url: string; size: number; kind: FileKind; uploadedAt: string; endorsementId?: string };
 
 /** The uploaded files among a policy's documents (older entries are links). */
