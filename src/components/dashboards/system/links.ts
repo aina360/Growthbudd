@@ -33,9 +33,30 @@ function clientParams(ctx: WidgetCtx): Record<string, Val> {
   };
 }
 
+/** The client filters alone, as the insurance register names them (its `segment` is Life / General). */
+export function policyParams(ctx: WidgetCtx): Record<string, Val> {
+  const s = ctx.scope;
+  return {
+    owner: s.rmIds, branch: s.branchIds,
+    cseg: s.segments, ccat: s.categories, fam: s.familyIds, tag: s.tags, src: s.leadSources,
+  };
+}
+
+/** The insurance register on the policies in scope. */
+export function policiesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
+  return `/dashboard/insurance${qs({ ...policyParams(ctx), ...extra })}`;
+}
+
+/** SIP rejections dated in the period, of clients in scope. */
+export function sipRejectionsHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
+  return `/dashboard/sip-rejections${qs({
+    rej_from: ctx.period.from, rej_to: ctx.period.to, ...clientParams(ctx), ...extra,
+  })}`;
+}
+
 /** The Clients list on live clients in scope (`alive=1`: not closed, not merged). */
 export function clientsHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
-  return `/dashboard/investors${qs({ alive: "1", ...clientParams(ctx), ...extra })}`;
+  return `/dashboard/investors${qs({ alive: "1", ...clientParams(ctx), amc: ctx.scope.amcs, ...extra })}`;
 }
 
 /** Every client RECORD in scope, closed included — the Client book's "By
@@ -64,13 +85,14 @@ export function transactionsHref(ctx: WidgetCtx, extra: Record<string, Val> = {}
 }
 
 /**
- * Business Entries booked in the period — counted ones only. The list filters
- * by the RM who BOOKED an entry and has no branch filter, so it is the nearest
- * list to a booked figure, not always its exact rows.
+ * The Business Entries behind a booked figure: `booked=1` makes the list run
+ * the figure's own query (lib/metrics bookedEntryIdsSql) — counted entries, by
+ * the client's RM and branch, with every client, AMC and product filter.
  */
 export function entriesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
   return `/dashboard/business-entries${qs({
-    from: ctx.period.from, to: ctx.period.to, status: "confirmed,emailed", rm: ctx.scope.rmIds, ...extra,
+    booked: "1", from: ctx.period.from, to: ctx.period.to, ...clientParams(ctx),
+    amc: ctx.scope.amcs, products: ctx.scope.products, ...extra,
   })}`;
 }
 
@@ -81,7 +103,7 @@ export function entriesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): st
  */
 export function clientwiseEntriesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string | null {
   const s = ctx.scope;
-  if ([s.branchIds, s.segments, s.categories, s.familyIds, s.tags, s.leadSources, s.amcs].some((x) => x?.length)) return null;
+  if ([s.branchIds, s.segments, s.categories, s.familyIds, s.tags, s.leadSources, s.amcs, s.products].some((x) => x?.length)) return null;
   return `/dashboard/business-entries/clients${qs({
     from: ctx.period.from, to: ctx.period.to, status: "confirmed,emailed", crm: s.rmIds, ...extra,
   })}`;
@@ -111,15 +133,15 @@ export function tasksHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): stri
 
 /** Service requests about clients in scope. */
 export function serviceRequestsHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
-  return `/dashboard/service-requests${qs({ rm: ctx.scope.rmIds, branch: ctx.scope.branchIds, ...extra })}`;
+  return `/dashboard/service-requests${qs({ ...clientParams(ctx), ...extra })}`;
 }
 
 /** The Opportunities module on clients in scope (rm / branch are the CLIENT's). */
 export function opportunitiesHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
-  return `/dashboard/opportunities${qs({ rm: ctx.scope.rmIds, branch: ctx.scope.branchIds, ...extra })}`;
+  return `/dashboard/opportunities${qs({ ...clientParams(ctx), ...extra })}`;
 }
 
 /** The Risk Profiles page on clients in scope. */
 export function riskProfilesHref(ctx: WidgetCtx, filter: string): string {
-  return `/dashboard/risk-profiles${qs({ filter, rm: ctx.scope.rmIds, branch: ctx.scope.branchIds })}`;
+  return `/dashboard/risk-profiles${qs({ filter, ...clientParams(ctx) })}`;
 }

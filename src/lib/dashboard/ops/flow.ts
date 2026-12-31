@@ -15,7 +15,7 @@
 import { sql } from "drizzle-orm";
 import { formatDate } from "@/lib/format";
 import {
-  AGE_BUCKETS, clientScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_KINDS,
+  AGE_BUCKETS, clientScope, srScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_KINDS,
   opsBase, opsFilter, selfOnly, str, type OpsWindow, type Row, type Tx,
 } from "./window";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -345,11 +345,11 @@ async function spanMetrics(tx: Tx, w: OpsWindow, s: Span) {
           AND ${istDay(sql`COALESCE(s.recovery_date::timestamptz, s.status_changed_at, s.updated_at)`)} BETWEEN ${s.from}::date AND ${s.to}::date
           ${self ? sql`AND s.assigned_rm_id = ${self}::uuid` : sql``})::int AS repurchased,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)} AND sr.resolved_at IS NOT NULL
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)} AND sr.resolved_at IS NOT NULL
           AND ${istDay(sql`sr.resolved_at`)} BETWEEN ${s.from}::date AND ${s.to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_resolved,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)}
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)}
           AND ${istDay(sql`sr.created_at`)} BETWEEN ${s.from}::date AND ${s.to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_received
   `)).rows[0] as Row | undefined;

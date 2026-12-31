@@ -11,7 +11,7 @@
 import { sql } from "drizzle-orm";
 import { BO_PARTICULARS } from "@/lib/service/back-office-work";
 import {
-  clientScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_ROLES, opsBase, opsFilter,
+  clientScope, srScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, OPS_ROLES, opsBase, opsFilter,
   selfOnly, str, textArray, type OpsWindow, type Row, type Tx,
 } from "./window";
 
@@ -130,11 +130,11 @@ async function prodSpan(tx: Tx, w: OpsWindow, from: string, to: string) {
   const q = (await tx.execute(sql`
     SELECT
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)} AND sr.resolved_at IS NOT NULL
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)} AND sr.resolved_at IS NOT NULL
           AND ${istDay(sql`sr.resolved_at`)} BETWEEN ${from}::date AND ${to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS resolved,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)}
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)}
           AND ${istDay(sql`sr.updated_at`)} BETWEEN ${from}::date AND ${to}::date
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS sr_touched,
       (SELECT COUNT(*) FROM sip_rejections s JOIN investors i ON i.id = s.investor_id

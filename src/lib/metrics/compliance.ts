@@ -88,19 +88,23 @@ export async function getComplianceGaps(tx: Tx, scope: MetricScope): Promise<Com
     `),
   );
   const g = r.rows[0] as Record<string, number> | undefined;
+  /** The client filters as the lists read them (list-scope.ts). */
+  const narrow = (p: URLSearchParams) => {
+    const put = (k: string, v?: string[]) => { if (v?.length) p.set(k, v.join(",")); };
+    put("rm", scope.rmIds); put("branch", scope.branchIds); put("segment", scope.segments); put("category", scope.categories);
+    put("fam", scope.familyIds); put("tag", scope.tags); put("src", scope.leadSources);
+  };
   const q = (extra: string) => {
     const p = new URLSearchParams(extra);
     // The same clients the counts are taken over: live AND active.
     p.set("alive", "1");
     p.set("status", "active,redemption_risk");
-    if (scope.rmIds?.length) p.set("rm", scope.rmIds.join(","));
-    if (scope.branchIds?.length) p.set("branch", scope.branchIds.join(","));
+    narrow(p);
     return `/dashboard/investors?${p.toString()}`;
   };
   const rp = (filter: string) => {
     const p = new URLSearchParams({ filter });
-    if (scope.rmIds?.length) p.set("rm", scope.rmIds.join(","));
-    if (scope.branchIds?.length) p.set("branch", scope.branchIds.join(","));
+    narrow(p);
     return `/dashboard/risk-profiles?${p.toString()}`;
   };
   return [

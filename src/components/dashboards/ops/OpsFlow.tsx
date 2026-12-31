@@ -42,7 +42,7 @@ export function VolumePanel({ rows, horizon, hrefs, horizonLabel }: {
   return (
     <Section
       title="Transaction volume"
-      subtitle={`Received and completed ${horizonLabel.toLowerCase()}; pending now.`}
+      subtitle={`Received and completed: ${horizonLabel}; pending now.`}
       icon={<Layers3 className="size-4" />}
       action={<Toggle current={horizon} options={[
         { key: "today", label: "Today", href: hrefs.today }, { key: "week", label: "This week", href: hrefs.week },
@@ -81,7 +81,7 @@ export function ValuePanel({ data, horizonLabel }: { data: { rows: ValueRow[]; a
   return (
     <Section
       title="Transaction value"
-      subtitle={`On the RTA / exchange feed, ${horizonLabel.toLowerCase()}.`}
+      subtitle={`On the RTA / exchange feed, ${/^\d/.test(horizonLabel) ? horizonLabel : horizonLabel.toLowerCase()}.`}
       icon={<Activity className="size-4" />}
       note="From the transaction feed, the only place a reliable amount lives. SIF, AIF and PMS are not on the mutual-fund feed; their business is in Business Entries. Liquid funds are also inside Purchase / Redemption above — shown separately, never added twice."
     >

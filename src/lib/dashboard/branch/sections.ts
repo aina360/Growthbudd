@@ -24,7 +24,7 @@ import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import {
   asInList, clientIds, clientsWhere, clientsWhereOn, clientRecordsWhereOn, FINANCIAL_TASK_TYPES, leadsMatch, num,
   onboardedInSql,
-  premiumMatch, PROPOSAL_LIVE, REDEMPTION_TYPES, SR_OPEN_ON_US, staffMatch,
+  IN_FORCE, POLICY_BOOKED_ON, premiumMatch, PROPOSAL_LIVE, REDEMPTION_TYPES, SR_OPEN_ON_US, staffMatch,
   TASK_DEAD, type MyWindow, type TargetKey,
   taskIsAbout,
 } from "../my/window";
@@ -33,6 +33,7 @@ import { bookedLinesOnBook, loadBookedFlows } from "../my/booked";
 import { NO_RM, OTHER_BRANCH, type RmLedgerRow } from "./rm-ledger";
 import { inOrder } from "@/lib/metrics/in-order";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { missingDobSql } from "@/lib/investors/type-rules";
 
 // Every loader here runs inside ONE transaction: queries go one after
 // another (inOrder, lib/metrics/in-order.ts), never Promise.all.
@@ -104,14 +105,14 @@ export async function loadWindowMetrics(
         WHERE ${clientsWhere(w.scope)} AND COALESCE(risk_profile_provisional, false) = false
           AND risk_profile_signed_at >= ${from}::date AND risk_profile_signed_at < (${to}::date + 1)) AS risk_profiles,
       (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_type IN (${LIFE})), 0)
-         FROM insurance_policies WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date BETWEEN ${from}::date AND ${to}::date) AS life,
+         FROM insurance_policies WHERE ${premiumMatch(w)}
+          AND ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${from}::date AND ${to}::date) AS life,
       (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_type IN (${HEALTH})), 0)
-         FROM insurance_policies WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date BETWEEN ${from}::date AND ${to}::date) AS health,
+         FROM insurance_policies WHERE ${premiumMatch(w)}
+          AND ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${from}::date AND ${to}::date) AS health,
       (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE policy_type NOT IN (${LIFE}) AND policy_type NOT IN (${HEALTH})), 0)
-         FROM insurance_policies WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date BETWEEN ${from}::date AND ${to}::date) AS general,
+         FROM insurance_policies WHERE ${premiumMatch(w)}
+          AND ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${from}::date AND ${to}::date) AS general,
       (SELECT COUNT(*)::int FROM tasks
         WHERE ${staffMatch("assignee_id", w)} AND deleted_at IS NULL AND status = 'completed'
           AND completed_at >= ${from}::date AND completed_at < (${to}::date + 1)) AS tasks_done,
@@ -344,15 +345,16 @@ export type Acquisition = {
 export async function loadAcquisition(
   tx: Tx, w: MyWindow, ledger: RmLedgerRow[], fyTarget: number | null, phasing: "linear" | "none",
 ): Promise<Acquisition> {
-  const monthStart = `${w.today.slice(0, 8)}01`;
+  // The month before the period's own, so "last month" follows the filter.
+  const monthStart = `${w.to.slice(0, 8)}01`;
   const prevStart = (() => { const d = parse(monthStart); d.setMonth(d.getMonth() - 1); return ymd(d); })();
   const prevEnd = addDays(monthStart, -1);
   const r = (await tx.execute(sql`
     SELECT
-      COUNT(*) FILTER (WHERE created_at >= ${w.from}::date AND created_at < (${w.to}::date + 1))::int AS cur,
-      COUNT(*) FILTER (WHERE created_at >= ${prevStart}::date AND created_at < (${prevEnd}::date + 1))::int AS prev,
-      COUNT(*) FILTER (WHERE created_at >= ${w.fyStart}::date AND created_at < (${w.today}::date + 1))::int AS fy
-      FROM investors WHERE ${clientsWhere(w.scope)}
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.from, to: w.to }, "i")})::int AS cur,
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: prevStart, to: prevEnd }, "i")})::int AS prev,
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.fyStart, to: w.today }, "i")})::int AS fy
+      FROM investors i WHERE ${clientRecordsWhereOn("i", w.scope)}
   `)).rows[0] as Record<string, unknown>;
 
   const src = (await tx.execute(sql`
@@ -361,8 +363,8 @@ export async function loadAcquisition(
       LEFT JOIN LATERAL (
         SELECT source FROM leads WHERE converted_investor_id = i.id ORDER BY converted_at DESC NULLS LAST LIMIT 1
       ) l ON TRUE
-     WHERE ${clientsWhereOn("i", w.scope)}
-       AND i.created_at >= ${w.from}::date AND i.created_at < (${w.to}::date + 1)
+     WHERE ${clientRecordsWhereOn("i", w.scope)}
+       AND ${onboardedInSql({ from: w.from, to: w.to }, "i")}
      GROUP BY 1 ORDER BY 2 DESC
   `)).rows as Array<{ source: string; n: number }>;
 
@@ -419,16 +421,16 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
   const t = (await tx.execute(sql`
     SELECT
       COALESCE(SUM(annual_premium::numeric) FILTER (
-        WHERE policy_start_date BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS new_p,
+        WHERE ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS new_p,
       COALESCE(SUM(annual_premium::numeric) FILTER (
-        WHERE policy_start_date < ${w.from}::date
+        WHERE ${sql.raw(POLICY_BOOKED_ON)} < ${w.from}::date
           AND last_premium_date BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS renew_p,
-      COUNT(*) FILTER (WHERE status = 'active')::int                                       AS policies,
-      COUNT(*) FILTER (WHERE status = 'active' AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}))::int                                       AS policies,
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 30))::int        AS due30,
       COUNT(*)::int                                                                        AS any_ever
       FROM insurance_policies
-     WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
+     WHERE ${premiumMatch(w)}
   `)).rows[0] as Record<string, unknown>;
 
   const claims = (await tx.execute(sql`
@@ -443,10 +445,10 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
                 ELSE 'general' END AS line,
            (policy_type IN (${COMMERCIAL})) AS commercial,
            COALESCE(SUM(annual_premium::numeric) FILTER (
-             WHERE policy_start_date BETWEEN ${w.from}::date AND ${w.to}::date), 0) AS premium,
-           COUNT(*) FILTER (WHERE status = 'active')::int AS policies
+             WHERE ${sql.raw(POLICY_BOOKED_ON)} BETWEEN ${w.from}::date AND ${w.to}::date), 0) AS premium,
+           COUNT(*) FILTER (WHERE status IN (${IN_FORCE}))::int AS policies
       FROM insurance_policies
-     WHERE ${premiumMatch(w)} AND status NOT IN ('lapsed','surrendered','cancelled')
+     WHERE ${premiumMatch(w)}
      GROUP BY 1, 2
   `)).rows as Array<{ line: string; commercial: boolean; premium: string; policies: number }>;
 
@@ -646,7 +648,7 @@ export async function loadAttention(
         SELECT i.rm_id::text AS oid, u.name AS oname, NULL AS v, NULL::int AS d
           FROM investors i LEFT JOIN users u ON u.id = i.rm_id
          WHERE ${clientsWhereOn("i", w.scope)}
-           AND NOT ((i.pan IS NOT NULL AND btrim(i.pan) <> '') AND i.dob IS NOT NULL
+           AND NOT ((i.pan IS NOT NULL AND btrim(i.pan) <> '') AND NOT ${missingDobSql("i")}
                 AND (i.email IS NOT NULL AND btrim(i.email) <> '')
                 AND (i.phone IS NOT NULL AND btrim(i.phone) <> '')
                 AND (i.client_category IS NOT NULL AND btrim(i.client_category) <> ''))`),
@@ -657,7 +659,7 @@ export async function loadAttention(
           FROM insurance_policies p
           LEFT JOIN investors i ON i.id = p.investor_id
           LEFT JOIN users u ON u.id = COALESCE(p.sold_by_user_id, i.rm_id)
-         WHERE p.investor_id IN ${MINE} AND p.status = 'active'
+         WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
            AND p.next_premium_due_date IS NOT NULL
            AND p.next_premium_due_date <= (${w.today}::date + 30)`),
       () => q(sql`

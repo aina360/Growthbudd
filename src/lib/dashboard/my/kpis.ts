@@ -33,12 +33,13 @@ import { wholePhasedCount } from "@/lib/targets/personal-targets";
  *  field goes through num() / numOrNull() before it is used. */
 type Row = Record<string, unknown>;
 import {
-  clientsHref, clientsWhere, clientsWhereOn, clientRecordsWhereOn, delta,
+  clientsHref, clientsWhere, clientRecordsWhereOn, delta,
   onboardedDateSql, onboardedInSql,
-  loadBookTargets, num, premiumMatch, snapshotSource, staffMatch,
+  loadBookTargets, num, POLICY_BOOKED_ON, premiumMatch, snapshotSource, staffMatch,
   staffParam, type Delta, type MyWindow, type TargetKey,
 } from "./window";
 import { entriesHref, loadBookedByMonth, loadBookedFlows } from "./booked";
+import { bookHref, clientFilterParams, bookPerson, newClientsHref, sipBookSql } from "./window";
 
 export type MyTarget = {
   /** The FY target for this metric. */
@@ -77,13 +78,22 @@ export type MyKpi = {
   inverse?: boolean;
 };
 
+/** The policies premiumMatch counts, booked between two dates. */
+function premiumHref(w: MyWindow, from: string, to: string): string {
+  const p = new URLSearchParams({ booked_from: from, booked_to: to, ...clientFilterParams(w.scope.filter) });
+  const person = bookPerson(w.scope);
+  if (w.scope.kind === "branch") p.set("branch", w.scope.branchId);
+  if (person) p.set("owner", person);
+  return `/dashboard/insurance?${p.toString()}`;
+}
+
 export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
   // ── Stock: what my book is worth right now ────────────────────────────────
   const live = (await tx.execute(sql`
     SELECT COALESCE(SUM(aum::numeric), 0)               AS aum,
-           COALESCE(SUM(active_sip_amount::numeric), 0) AS sip_book,
+           ${sipBookSql(w.scope)}                       AS sip_book,
            COUNT(*)::int                                AS clients,
-           COUNT(*) FILTER (WHERE active_sip_amount::numeric > 0)::int AS sip_clients
+           COUNT(*) FILTER (WHERE id IN (SELECT s.investor_id FROM sips s WHERE s.status = 'active'))::int AS sip_clients
       FROM investors
      WHERE ${clientsWhere(w.scope)}
   `)).rows[0] as Row | undefined;
@@ -116,7 +126,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
   const booked = await loadBookedFlows(tx, w.scope, {
     cur: { from: w.from, to: w.to },
     prev: { from: w.prevFrom, to: w.prevTo },
-    fy: { from: w.fyStart, to: w.to },
+    fy: { from: w.fyStart, to: w.today },
   });
   const bc = booked.flows.cur;
   const bp = booked.flows.prev;
@@ -127,7 +137,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
     SELECT
       COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.from, to: w.to }, "i")})::int         AS cur,
       COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.prevFrom, to: w.prevTo }, "i")})::int AS prev,
-      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.fyStart, to: w.to }, "i")})::int      AS fy
+      COUNT(*) FILTER (WHERE ${onboardedInSql({ from: w.fyStart, to: w.today }, "i")})::int   AS fy
       FROM investors i
      WHERE ${clientRecordsWhereOn("i", w.scope)}
   `)).rows[0] as Row | undefined;
@@ -147,14 +157,13 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
       COUNT(*)::int AS has_any
     FROM (
       SELECT annual_premium::numeric AS annual_premium,
-             (policy_start_date >= ${w.from}::date     AND policy_start_date <= ${w.to}::date)     AS cur,
-             (policy_start_date >= ${w.prevFrom}::date AND policy_start_date <= ${w.prevTo}::date) AS prev,
-             (policy_start_date >= ${w.fyStart}::date  AND policy_start_date <= ${w.to}::date)     AS fy,
-             (policy_start_date < ${w.from}::date
+             (${sql.raw(POLICY_BOOKED_ON)} >= ${w.from}::date     AND ${sql.raw(POLICY_BOOKED_ON)} <= ${w.to}::date)     AS cur,
+             (${sql.raw(POLICY_BOOKED_ON)} >= ${w.prevFrom}::date AND ${sql.raw(POLICY_BOOKED_ON)} <= ${w.prevTo}::date) AS prev,
+             (${sql.raw(POLICY_BOOKED_ON)} >= ${w.fyStart}::date  AND ${sql.raw(POLICY_BOOKED_ON)} <= ${w.today}::date)  AS fy,
+             (${sql.raw(POLICY_BOOKED_ON)} < ${w.from}::date
               AND last_premium_date >= ${w.from}::date AND last_premium_date <= ${w.to}::date) AS renewed
         FROM insurance_policies
        WHERE ${premiumMatch(w)}
-         AND status NOT IN ('lapsed','surrendered','cancelled')
     ) p
   `)).rows[0] as Row | undefined;
 
@@ -173,7 +182,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
           SELECT category,
                  (meeting_date >= ${w.from}::date     AND meeting_date < (${w.to}::date + 1))     AS cur,
                  (meeting_date >= ${w.prevFrom}::date AND meeting_date < (${w.prevTo}::date + 1)) AS prev,
-                 (meeting_date >= ${w.fyStart}::date  AND meeting_date < (${w.to}::date + 1))     AS fy
+                 (meeting_date >= ${w.fyStart}::date  AND meeting_date < (${w.today}::date + 1))  AS fy
             FROM review_meetings
            WHERE ${staffMatch("rm_id", w)} AND status = 'completed'
         ) m
@@ -248,7 +257,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
         { label: "SIP clients", value: String(sipClients) },
         { label: "Average SIP", value: sipClients > 0 ? String(Math.round(sipBook / sipClients)) : "" },
       ],
-      href: "/dashboard/sips",
+      href: bookHref(w.scope, "/dashboard/sips", "status=active"),
     },
     {
       key: "gross_sip",
@@ -341,7 +350,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
       fytd: num(clients?.fy),
       target: target("new_clients", num(clients?.fy)),
       notes: [],
-      href: clientsHref(w.scope, "sort=created&dir=desc"),
+      href: newClientsHref(w.scope, w.from, w.to),
     },
     {
       key: "insurance",
@@ -361,7 +370,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
             { label: "Total premium", value: String(num(ins?.new_cur) + num(ins?.renew_cur)) },
           ]
         : [],
-      href: "/dashboard/insurance",
+      href: premiumHref(w, w.from, w.to),
     },
     // KPI 10 on the branch brief; the personal brief has no meetings tile.
     ...(meet
@@ -382,7 +391,7 @@ export async function loadMyKpis(tx: Tx, w: MyWindow): Promise<MyKpi[]> {
                 { label: "Review", value: String(num(meet.review_cur)) },
               ]
             : [],
-          href: `/dashboard/review-meetings?rm=${staffParam(w)}&status=completed`,
+          href: `/dashboard/review-meetings?rm=${staffParam(w)}&status=completed&meeting_from=${w.from}&meeting_to=${w.to}`,
         }]
       : []),
   ];
@@ -450,7 +459,7 @@ export async function loadTargetMeters(
   const actuals = (await tx.execute(sql`
     SELECT
       (SELECT COALESCE(SUM(aum::numeric), 0) FROM investors WHERE ${clientsWhere(w.scope)})               AS aum,
-      (SELECT COALESCE(SUM(active_sip_amount::numeric), 0) FROM investors WHERE ${clientsWhere(w.scope)}) AS sip_book,
+      ${sipBookSql(w.scope)} AS sip_book,
       (SELECT COUNT(*)::int FROM investors i
         WHERE ${clientRecordsWhereOn("i", w.scope)}
           AND ${onboardedInSql({ from: since, to: w.to }, "i")}) AS new_clients,
@@ -462,8 +471,7 @@ export async function loadTargetMeters(
           AND meeting_date >= ${since}::date AND meeting_date < (${w.to}::date + 1)) AS reviews,
       (SELECT COALESCE(SUM(annual_premium::numeric), 0) FROM insurance_policies
         WHERE ${premiumMatch(w)}
-          AND status NOT IN ('lapsed','surrendered','cancelled')
-          AND policy_start_date >= ${since}::date AND policy_start_date <= ${w.to}::date) AS insurance
+          AND ${sql.raw(POLICY_BOOKED_ON)} >= ${since}::date AND ${sql.raw(POLICY_BOOKED_ON)} <= ${w.to}::date) AS insurance
   `)).rows[0] as Row | undefined;
 
   const targetOf = await loadBookTargets(tx, w);
@@ -506,18 +514,18 @@ export async function loadTargetMeters(
     ...(w.scope.kind === "branch"
       ? [meter("aum", "AUM", "currency", num(actuals?.aum), clientsHref(w.scope, "sort=aum"), true)]
       : []),
-    meter("sip_book", "SIP book", "currency", num(actuals?.sip_book), "/dashboard/sips", true),
+    meter("sip_book", "SIP book", "currency", num(actuals?.sip_book), bookHref(w.scope, "/dashboard/sips", "status=active"), true),
     meter("net_sip", "Net new SIP", "currency", booked.netSip, entriesHref(w.scope, since, w.to)),
     meter("net_business", "Net business", "currency", booked.net, entriesHref(w.scope, since, w.to)),
-    meter("new_clients", "New clients", "count", num(actuals?.new_clients), clientsHref(w.scope, `onboarded_from=${since}&onboarded_to=${w.to}`)),
-    meter("meetings", "Meetings", "count", num(actuals?.meetings), `/dashboard/review-meetings?rm=${staffParam(w)}`),
+    meter("new_clients", "New clients", "count", num(actuals?.new_clients), newClientsHref(w.scope, since, w.to)),
+    meter("meetings", "Meetings", "count", num(actuals?.meetings), `/dashboard/review-meetings?rm=${staffParam(w)}&status=completed&meeting_from=${since}&meeting_to=${w.to}`),
     // The RM brief tracks review meetings as their own target; the branch
     // brief does not, and its meter row stays as it was.
     ...(w.scope.kind === "rm"
       ? [meter("reviews", "Review meetings", "count", num(actuals?.reviews),
-          `/dashboard/review-meetings?rm=${staffParam(w)}&category=review`)]
+          `/dashboard/review-meetings?rm=${staffParam(w)}&status=completed&category=review&meeting_from=${since}&meeting_to=${w.to}`)]
       : []),
-    meter("insurance", "Insurance business", "currency", num(actuals?.insurance), "/dashboard/insurance"),
+    meter("insurance", "Insurance business", "currency", num(actuals?.insurance), premiumHref(w, since, w.to)),
   ];
 }
 
@@ -598,10 +606,10 @@ export async function loadMonthlySummary(tx: Tx, w: MyWindow): Promise<MonthRow[
       (SELECT COUNT(*) FILTER (WHERE m.meeting_date::date BETWEEN b.prev_from AND b.prev_to)::int FROM review_meetings m WHERE ${staffMatch("rm_id", w, "m")} AND m.status = 'completed') AS mt_prev,
       (SELECT COUNT(*) FILTER (WHERE m.meeting_date::date BETWEEN b.cur_from AND b.cur_to)::int FROM review_meetings m WHERE ${staffMatch("rm_id", w, "m")} AND m.status = 'completed' AND m.category = 'review')   AS rv_cur,
       (SELECT COUNT(*) FILTER (WHERE m.meeting_date::date BETWEEN b.prev_from AND b.prev_to)::int FROM review_meetings m WHERE ${staffMatch("rm_id", w, "m")} AND m.status = 'completed' AND m.category = 'review') AS rv_prev,
-      (SELECT COUNT(*) FILTER (WHERE p.created_at::date BETWEEN b.cur_from AND b.cur_to)::int FROM proposals p WHERE ${staffMatch("prepared_by_user_id", w, "p")})   AS pr_cur,
-      (SELECT COUNT(*) FILTER (WHERE p.created_at::date BETWEEN b.prev_from AND b.prev_to)::int FROM proposals p WHERE ${staffMatch("prepared_by_user_id", w, "p")}) AS pr_prev,
-      (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE ip.policy_start_date BETWEEN b.cur_from AND b.cur_to), 0) FROM insurance_policies ip WHERE ${premiumMatch(w, "ip")} AND ip.status NOT IN ('lapsed','surrendered','cancelled'))   AS ins_cur,
-      (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE ip.policy_start_date BETWEEN b.prev_from AND b.prev_to), 0) FROM insurance_policies ip WHERE ${premiumMatch(w, "ip")} AND ip.status NOT IN ('lapsed','surrendered','cancelled')) AS ins_prev
+      (SELECT COUNT(*) FILTER (WHERE p.created_at::date BETWEEN b.cur_from AND b.cur_to)::int FROM proposals p WHERE ${staffMatch("prepared_by_user_id", w, "p")} AND p.status <> 'superseded')   AS pr_cur,
+      (SELECT COUNT(*) FILTER (WHERE p.created_at::date BETWEEN b.prev_from AND b.prev_to)::int FROM proposals p WHERE ${staffMatch("prepared_by_user_id", w, "p")} AND p.status <> 'superseded') AS pr_prev,
+      (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE COALESCE(ip.risk_cover_start_date, ip.policy_start_date) BETWEEN b.cur_from AND b.cur_to), 0) FROM insurance_policies ip WHERE ${premiumMatch(w, "ip")})   AS ins_cur,
+      (SELECT COALESCE(SUM(annual_premium::numeric) FILTER (WHERE COALESCE(ip.risk_cover_start_date, ip.policy_start_date) BETWEEN b.prev_from AND b.prev_to), 0) FROM insurance_policies ip WHERE ${premiumMatch(w, "ip")}) AS ins_prev
     FROM bounds b
   `)).rows[0] as Row | undefined;
 
@@ -615,11 +623,18 @@ export async function loadMonthlySummary(tx: Tx, w: MyWindow): Promise<MonthRow[
      LIMIT 1
   `)).rows[0] as Row | undefined;
 
-  const live = (await tx.execute(sql`
-    SELECT COALESCE(SUM(aum::numeric), 0) AS aum,
-           COALESCE(SUM(active_sip_amount::numeric), 0) AS sip
-      FROM investors WHERE ${clientsWhere(w.scope)}
-  `)).rows[0] as Row | undefined;
+  // A month that is over closes on the balance recorded then, not on today's.
+  const live = (w.to < w.today
+    ? await tx.execute(sql`
+        SELECT aum::numeric AS aum, monthly_sip::numeric AS sip
+          FROM ${snapshotSource(w.scope)}
+           AND snapshot_date <= ${w.to}::date AND snapshot_date >= date_trunc('month', ${w.to}::date)::date
+         ORDER BY snapshot_date DESC LIMIT 1
+      `)
+    : await tx.execute(sql`
+        SELECT COALESCE(SUM(aum::numeric), 0) AS aum, ${sipBookSql(w.scope)} AS sip
+          FROM investors WHERE ${clientsWhere(w.scope)}
+      `)).rows[0] as Row | undefined;
 
   const row = (
     key: string, label: string, format: "currency" | "count",
@@ -632,8 +647,8 @@ export async function loadMonthlySummary(tx: Tx, w: MyWindow): Promise<MonthRow[
   });
 
   return [
-    row("aum", "AUM", "currency", snap ? num(snap.aum) : null, num(live?.aum)),
-    row("sip_book", "SIP book", "currency", snap ? num(snap.sip) : null, num(live?.sip)),
+    row("aum", "AUM", "currency", snap ? num(snap.aum) : null, live ? num(live.aum) : null),
+    row("sip_book", "SIP book", "currency", snap ? num(snap.sip) : null, live ? num(live.sip) : null),
     // Booked business (Business Entries) — see loadMyKpis.
     row("gross_sip", "Gross SIP", "currency", bk.prev.newSip, bk.cur.newSip),
     row("sip_stop", "SIP stopped", "currency", bk.prev.stoppedSip, bk.cur.stoppedSip, true),
@@ -758,14 +773,13 @@ export async function loadMyTrend(tx: Tx, w: MyWindow): Promise<MyTrend> {
          AND ${onboardedDateSql("i")} BETWEEN ${prevStart}::date AND ${fyEnd}::date
     ),
     premium AS (
-      SELECT ${fyIdx("policy_start_date")} AS m,
-             (policy_start_date >= ${w.fyStart}::date AND policy_start_date <= ${fyEnd}::date) AS cur,
-             (policy_start_date >= ${prevStart}::date AND policy_start_date <= ${prevEnd}::date) AS prv,
+      SELECT ${fyIdx(POLICY_BOOKED_ON)} AS m,
+             (${sql.raw(POLICY_BOOKED_ON)} >= ${w.fyStart}::date AND ${sql.raw(POLICY_BOOKED_ON)} <= ${fyEnd}::date) AS cur,
+             (${sql.raw(POLICY_BOOKED_ON)} >= ${prevStart}::date AND ${sql.raw(POLICY_BOOKED_ON)} <= ${prevEnd}::date) AS prv,
              annual_premium::numeric AS amount
         FROM insurance_policies
        WHERE ${premiumMatch(w)}
-         AND status NOT IN ('lapsed','surrendered','cancelled')
-         AND policy_start_date >= ${prevStart}::date AND policy_start_date <= ${fyEnd}::date
+         AND ${sql.raw(POLICY_BOOKED_ON)} >= ${prevStart}::date AND ${sql.raw(POLICY_BOOKED_ON)} <= ${fyEnd}::date
     ),
     -- Each source is GROUPED ONCE and then joined, rather than re-scanned per
     -- output cell. The obvious shape — a 24-row grid of (month x year) with a

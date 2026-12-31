@@ -35,6 +35,7 @@ import { OpportunitiesTable } from "@/components/opportunities/OpportunitiesTabl
 import { NewOpportunityButton } from "@/components/opportunities/NewOpportunityButton";
 import { dateRangeFilter } from "@/lib/filters/date-range";
 import { formatCount, formatMoney } from "@/lib/format";
+import { listClientScope } from "@/lib/metrics/list-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
     closedTo: sp.closed_to,
     rm: csv(sp.rm),
     branch: csv(sp.branch),
+    client: listClientScope(session.tenantId, sp),
     // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
     advanced: decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]),
   };

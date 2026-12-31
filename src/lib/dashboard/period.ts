@@ -48,13 +48,9 @@ export function resolvePeriodRange(
   now = new Date(),
   opts?: { customStart?: string; from?: string; to?: string }
 ): { fromISO: string; toISO: string; fromDate: Date; toDate: Date; label: string; period: Period; days: number } {
-  const iso = /^\d{4}-\d{2}-\d{2}$/;
   // Explicit custom range wins (used by RmDashboard / Team / Command Center).
-  if (period === "custom" && opts?.from && iso.test(opts.from)) {
-    const fromDate = new Date(opts.from + "T00:00:00");
-    const toDate = opts.to && iso.test(opts.to) ? new Date(opts.to + "T23:59:59") : now;
-    return pack(fromDate, toDate, rangeLabel(fromDate, toDate), "custom");
-  }
+  const picked = period === "custom" ? pickedRange(opts, now) : null;
+  if (picked) return pack(picked.from, picked.to, rangeLabel(picked.from, picked.to), "custom");
   const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const dayEnd = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
 
@@ -109,6 +105,27 @@ export function resolvePeriodRange(
   // mtd / qtd / fytd / custom-since → start..now via the existing resolver.
   const { startISO, label } = resolvePeriodDates(period, now, opts?.customStart);
   return pack(new Date(startISO), now, label, period);
+}
+
+/**
+ * A typed or picked range as it was meant: dates picked backwards are swapped,
+ * and the end stops at now — picking the running month in "Monthly" must not
+ * read as a whole month (its comparison and its phased target would be a full
+ * month's against part of one). A range that has not started is no range.
+ * `end` is the last day as picked.
+ */
+function pickedRange(
+  opts: { from?: string; to?: string } | undefined, now: Date,
+): { from: Date; to: Date; end: Date } | null {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (!opts?.from || !iso.test(opts.from)) return null;
+  let a = opts.from;
+  let b = opts.to && iso.test(opts.to) ? opts.to : toLocalISODate(now);
+  if (b < a && opts.to) [a, b] = [b, a];
+  const from = new Date(a + "T00:00:00");
+  const end = new Date(b + "T23:59:59");
+  if (Number.isNaN(from.getTime()) || Number.isNaN(end.getTime()) || from > now) return null;
+  return { from, to: end > now ? now : end, end };
 }
 
 function pack(fromDate: Date, toDate: Date, label: string, period: Period) {
@@ -233,6 +250,11 @@ export function resolvePreviousRange(
   const shiftDays = (d: Date, days: number) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate() - days, d.getHours(), d.getMinutes(), d.getSeconds());
 
+  const picked = period === "custom" ? pickedRange(opts, now) : null;
+  const wholeMonths = picked && picked.from.getDate() === 1 && isMonthEnd(picked.end)
+    ? (picked.end.getFullYear() - picked.from.getFullYear()) * 12 + picked.end.getMonth() - picked.from.getMonth() + 1
+    : 0;
+
   let pFrom: Date;
   let pTo: Date;
 
@@ -253,6 +275,11 @@ export function resolvePreviousRange(
     // by the window's own length instead would compare Mon–Tue against Sat–Sun.
     pFrom = shiftDays(from, 7);
     pTo = shiftDays(to, 7);
+  } else if (wholeMonths > 0) {
+    // Whole calendar months picked (a month, a quarter, a year): the same slice
+    // of the months before, exactly as "This month" compares.
+    pFrom = shiftMonths(from, wholeMonths);
+    pTo = shiftMonths(to, wholeMonths, true);
   } else {
     // An arbitrary custom range: the equally long window ending the day before.
     const span = to.getTime() - from.getTime();

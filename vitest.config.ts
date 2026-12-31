@@ -8,10 +8,8 @@ export default defineConfig({
   // tsconfig uses Next's `jsx: "preserve"`, which Vite can't parse when a test
   // import-chain reaches a .tsx file (e.g. the React Email renderer) — compile
   // JSX with the automatic runtime in the test pipeline instead.
-  esbuild: {
-    jsx: "automatic",
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx" } },
-  },
+  // (Vite 8 compiles with oxc; its old `esbuild` options are ignored.)
+  oxc: { jsx: { runtime: "automatic" } },
   test: {
     include: ["tests/**/*.test.ts"],
     setupFiles: ["tests/setup.ts"],

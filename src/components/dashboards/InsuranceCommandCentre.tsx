@@ -34,12 +34,12 @@ import { leadSourceLabel } from "@/lib/leads/sources";
 import { formatDate, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
-  CLAIM_TYPE_LABEL, GROUP_LABEL, LINE_LABEL, POLICY_STATUS_LABEL, PRODUCT_GROUPS, STATUS_IN_FORCE, STATUS_LOST, STATUS_PENDING,
+  CLAIM_FNR, CLAIM_OPEN, CLAIM_TYPE_LABEL, GROUP_LABEL, LINE_LABEL, POLICY_STATUS_LABEL, PRODUCT_GROUPS, STATUS_IN_FORCE, STATUS_LOST, STATUS_PENDING,
 } from "@/lib/insurance/book";
 import { insuranceAccess } from "@/lib/dashboard/insurance/access";
 import { INS_PARAM_KEYS, istToday, parseInsFilter, parseInsPeriod } from "@/lib/dashboard/insurance/params";
 import {
-  CLAIM_GROUPS, fyLabelOf, fyStartOf, hasFilter, leadBase, leadWhere, num, polBase, polWhere, PREMIUM_BANDS, registerHref, yearBefore,
+  CLAIM_GROUPS, fyEndSoFar, fyLabelOf, fyStartOf, todayFyStart, hasFilter, leadBase, leadWhere, num, polBase, polWhere, PREMIUM_BANDS, registerHref, yearBefore,
   type InsWindow, type Row, type Tx,
 } from "@/lib/dashboard/insurance/window";
 import { branchNames, byDim, loadBiz, loadTrend, pick, userNames } from "@/lib/dashboard/insurance/business";
@@ -197,8 +197,16 @@ export async function InsuranceCommandCentre({
   const reviewMode = sp.rv === "weekly" ? "weekly" : "monthly";
   const reg = (extra: Record<string, string | undefined> = {}) => registerHref(w, extra);
   const booked = { booked_from: w.from, booked_to: w.to };
+  /** The claims register on this dashboard's branch and RM (handler or the client's RM, as claimWhere reads it). */
+  const claimList = (extra: Record<string, string>) => {
+    const q = new URLSearchParams(extra);
+    const branch = access.scope.kind === "branch" ? access.scope.branchId : filter.branchId;
+    if (branch) q.set("branch", branch);
+    if (filter.ownerId) q.set("who", filter.ownerId);
+    return `/dashboard/insurance-claims?${q}`;
+  };
   const hrefs: Hrefs = {
-    booked: reg({ ...booked, status: "issued" }),
+    booked: reg({ ...booked, status: "issued", nature: filter.nature }),
     bookedNew: reg({ ...booked, status: "issued", nature: "new" }),
     bookedRenewal: reg({ ...booked, status: "issued", nature: "renewal" }),
     pending: reg({ status: STATUS_PENDING.join(",") }),
@@ -207,6 +215,10 @@ export async function InsuranceCommandCentre({
     lostRegister: reg({ status: STATUS_LOST.join(",") }),
     renewals: "/dashboard/insurance/renewals",
     renewalsDue: reg({ status: IN_FORCE, due_from: today, due_to: addDays(today, 30) }),
+    // Every renewal due in 30 days or already overdue; those due in 7 days, today included; all in-force policies.
+    renewalsDueAll: reg({ status: IN_FORCE, due_to: addDays(today, 30) }),
+    due7: reg({ status: IN_FORCE, due_from: today, due_to: addDays(today, 7) }),
+    inForce: reg({ status: IN_FORCE }),
     "bucket:overdue": reg({ status: IN_FORCE, due_to: addDays(today, -1) }),
     "bucket:today": reg({ status: IN_FORCE, due_from: today, due_to: today }),
     "bucket:d7": reg({ status: IN_FORCE, due_from: addDays(today, 1), due_to: addDays(today, 7) }),
@@ -221,18 +233,20 @@ export async function InsuranceCommandCentre({
     lost: hrefWith({}, "#lost"),
     lostTable: hrefWith({}, "#lost-table"),
     newClients: hrefWith({}, "#new-clients"),
-    claims: "/dashboard/insurance-claims",
-    claimsList: "/dashboard/insurance-claims",
+    claims: claimList({ status: "open" }),
+    claimsLogged: claimList({ logged_from: w.from, logged_to: w.to }),
+    claimsList: claimList({}),
     // The Claims Dashboard when the viewer may open it; else the settlement scorecard.
     claimsDashboard: claimsHref ?? "/dashboard/insurance-claims/scorecard",
-    open: "/dashboard/insurance-claims",
-    settled: "/dashboard/insurance-claims?status=settled_fully",
-    fnr: "/dashboard/insurance-claims?status=file_awaited",
+    open: claimList({ status: "open" }),
+    claimsPending: claimList({ status: CLAIM_OPEN.filter((s) => !(CLAIM_FNR as readonly string[]).includes(s)).join(",") }),
+    settled: claimList({ status: "settled_fully,settled_partially", closed_from: w.from, closed_to: w.to }),
+    fnr: claimList({ status: "file_awaited,empty" }),
     // "Claims needing attention" was removed from this dashboard (2026-10-01);
     // the Claims Dashboard's escalation centre is where those claims are worked.
-    escalations: claimsHref ?? "/dashboard/insurance-claims",
+    escalations: claimsHref ?? claimList({ status: "open" }),
     // Open insurance proposals — what loadInsuranceProposals counts.
-    insProposals: "/dashboard/proposals?status=draft,ready,sent,viewed&type=insurance",
+    insProposals: `/dashboard/proposals?status=draft,ready,sent,viewed&type=insurance${filter.ownerId ?? filter.execId ? `&preparer=${filter.ownerId ?? filter.execId}` : ""}`,
     leads: "/dashboard/leads",
     meetings: "/dashboard/review-meetings",
     clients: "/dashboard/investors",
@@ -259,7 +273,7 @@ export async function InsuranceCommandCentre({
     quality: share(run((tx) => loadQuality(tx, w))),
     targets: share(run((tx) => loadAnnualTargets(tx, w))),
     ncCur: share(run((tx) => loadNewClients(tx, w, w.from, w.to))),
-    ncFy: share(run((tx) => loadNewClients(tx, w, w.fyStart, w.to))),
+    ncFy: share(run((tx) => loadNewClients(tx, w, todayFyStart(w), w.today))),
   };
 
   /* ── header ─────────────────────────────────────────────────────────── */
@@ -503,11 +517,11 @@ async function DrillBand({ run, w, shared, meta, hrefs }: BandProps & { meta: { 
     { label: "Meetings", value: meetings.total, format: "count" as const, href: hrefs.meetings },
     { label: "Open claims", value: claims.all.open, format: "count" as const, href: hrefs.claims },
   ] : [
-    { label: "Insurance clients", value: num(book?.clients), format: "count" as const, href: hrefs.renewalsDue },
-    { label: "Policies in force", value: num(book?.policies), format: "count" as const, href: hrefs.renewalsDue },
+    { label: "Insurance clients", value: num(book?.clients), format: "count" as const, href: hrefs.inForce },
+    { label: "Policies in force", value: num(book?.policies), format: "count" as const, href: hrefs.inForce },
     { label: "New premium", value: m.newAmt, format: "currency" as const, href: hrefs.bookedNew },
     { label: "Renewal premium", value: m.renAmt, format: "currency" as const, href: hrefs.bookedRenewal },
-    { label: "Renewal due (30 d + overdue)", value: due30, format: "count" as const, href: hrefs.renewalsDue, tone: due30 ? "warn" as const : undefined },
+    { label: "Renewal due (30 d + overdue)", value: due30, format: "count" as const, href: hrefs.renewalsDueAll, tone: due30 ? "warn" as const : undefined },
     { label: "New clients", value: nc.total, format: "count" as const, href: hrefs.newClients },
     { label: "Meetings", value: meetings.total, format: "count" as const, href: hrefs.meetings },
     { label: "Lost business", value: lost.premium, format: "currency" as const, href: hrefs.lostTable, tone: lost.count ? "bad" as const : undefined },
@@ -520,7 +534,7 @@ async function DrillBand({ run, w, shared, meta, hrefs }: BandProps & { meta: { 
 async function StripBand({ run, w, shared, hrefs }: BandProps) {
   const [biz, targets, ncCur, ncFy, lost, claims] = await Promise.all([
     run((tx) => loadBiz(tx, w, [
-      { k: "cur", from: w.from, to: w.to }, { k: "prev", from: w.prevFrom, to: w.prevTo }, { k: "fy", from: w.fyStart, to: w.to },
+      { k: "cur", from: w.from, to: w.to }, { k: "prev", from: w.prevFrom, to: w.prevTo }, { k: "fy", from: todayFyStart(w), to: w.today },
     ])),
     shared.targets, shared.ncCur, shared.ncFy, shared.lost, shared.claims,
   ]);
@@ -637,12 +651,12 @@ async function RetentionBand({ run, w, hrefs, fyLabel, pyLabel }: BandProps & { 
   const pyEnd = `${w.fyStart.slice(0, 4)}-03-31`;
   const [month, fy, py, byLine, byGrp, byBranch, byOwner, risk, branches] = await run(async (tx) => [
     await loadRetention(tx, w, monthFrom, w.today),
-    await loadRetention(tx, w, w.fyStart, w.today),
+    await loadRetention(tx, w, w.fyStart, fyEndSoFar(w)),
     await loadRetention(tx, w, pyStart, pyEnd),
-    await loadRetention(tx, w, w.fyStart, w.today, "line"),
-    await loadRetention(tx, w, w.fyStart, w.today, "grp"),
-    await loadRetention(tx, w, w.fyStart, w.today, "branch"),
-    await loadRetention(tx, w, w.fyStart, w.today, "owner"),
+    await loadRetention(tx, w, w.fyStart, fyEndSoFar(w), "line"),
+    await loadRetention(tx, w, w.fyStart, fyEndSoFar(w), "grp"),
+    await loadRetention(tx, w, w.fyStart, fyEndSoFar(w), "branch"),
+    await loadRetention(tx, w, w.fyStart, fyEndSoFar(w), "owner"),
     await loadAtRisk(tx, w),
     await branchNames(tx, w),
   ] as const);
@@ -767,7 +781,7 @@ async function AttentionBand({ run, w, shared, hrefs }: BandProps) {
   const gapPolicies = Object.values(quality.counts).reduce((a, n) => a + n, 0);
   const cards: AttentionCard[] = [
     { key: "d7", label: "Renewal due within 7 days — not yet renewed", count: ren.due7.count, amount: ren.due7.premium, oldestDays: null, owner: ren.due7.owner,
-      definition: "In force, due today to 7 days out, not marked renewed.", href: hrefs["bucket:d7"], tone: "warn" },
+      definition: "In force, due today to 7 days out, not marked renewed.", href: hrefs.due7, tone: "warn" },
     { key: "overdue", label: "Overdue renewal", count: ren.overdue.count, amount: ren.overdue.premium, oldestDays: ren.overdue.oldest, owner: ren.overdue.owner,
       definition: "Renewal date passed, not marked renewed.", href: hrefs["bucket:overdue"], tone: "bad" },
     { key: "highrisk", label: "High-premium renewal at risk", count: ren.highRisk.count, amount: ren.highRisk.premium, oldestDays: ren.highRisk.oldest, owner: ren.highRisk.owner,
@@ -777,7 +791,7 @@ async function AttentionBand({ run, w, shared, hrefs }: BandProps) {
     { key: "large", label: "Large proposal pending", count: proposals.large + pendingLarge.length, amount: proposals.largePremium + pendingLarge.reduce((a, r) => a + r.premium, 0),
       oldestDays: null, owner: null, definition: "Open insurance proposals and policies awaiting issue at or above the high-premium threshold.", href: hrefs.pending, tone: "warn" },
     { key: "aged", label: "Proposal ageing past threshold", count: proposals.aged, amount: proposals.agedPremium, oldestDays: proposals.oldestDays, owner: null,
-      definition: `Open insurance proposals older than ${w.t.proposalAgeingDays} days.`, href: "/dashboard/proposals?tab=sent", tone: "warn" },
+      definition: `Open insurance proposals older than ${w.t.proposalAgeingDays} days.`, href: hrefs.insProposals, tone: "warn" },
     { key: "issuance", label: "Policy issuance delayed", count: issuance.breached, amount: issuance.rows.filter((r) => r.late).reduce((a, r) => a + r.premium, 0),
       oldestDays: issuance.rows.reduce((m, r) => Math.max(m, r.late ? r.ageDays : 0), 0) || null, owner: null,
       definition: `Proposed or in underwriting for more than ${w.t.insIssuanceSlaDays} days.`, href: hrefs.pending, tone: "bad" },
