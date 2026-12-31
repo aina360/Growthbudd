@@ -416,7 +416,7 @@ export default async function InsuranceDetailPage({
         </div>
       )}
 
-      {care && <PolicyEndorsements policyId={p.id} rows={care.endorsements} canWrite={canWrite} />}
+      {care && <PolicyEndorsements policyId={p.id} premium={p.annualPremium} rows={care.endorsements} canWrite={canWrite} />}
       {care && <PolicyFiles policyId={p.id} files={filesOf(p.documents)} canWrite={canWrite} />}
 
       {commission && <PolicyCommissions session={session} data={commission} />}

@@ -50,7 +50,7 @@ const DISABILITY = ["Death", "Permanent total", "Permanent partial", "Temporary 
 
 const FORM_FIELDS: Record<ClaimForm, ExtraField[]> = {
   health: HOSPITAL,
-  motor: [text("vehicleNo", "Vehicle no."), choice("lossType", "Loss type", "Own damage", "Theft", "Third party", "Total loss"), date("lossDate", "Date of loss"), text("lossPlace", "Place of loss"), text("hospitalName", "Garage"), money("estimatedLoss", "Repair estimate"), ...SURVEY, text("deliveryLocation", "Delivery location"), date("deliveryDate", "Delivery date")],
+  motor: [text("vehicleNo", "Vehicle no."), { ...choice("lossType", "Loss type", "Own damage", "Theft", "Third party", "Total loss"), own: true }, date("lossDate", "Date of loss"), text("lossPlace", "Place of loss"), text("hospitalName", "Garage"), money("estimatedLoss", "Repair estimate"), ...SURVEY, text("deliveryLocation", "Delivery location"), date("deliveryDate", "Delivery date")],
   wc: [text("employeeName", "Employee"), text("designation", "Designation"), money("monthlyWages", "Monthly wages"), { key: "age", label: "Age", type: "number" }, date("lossDate", "Date of accident"), text("injuryNature", "Nature of injury"), text("bodyPart", "Part of body"), choice("disabilityType", "Disability", ...DISABILITY), { key: "lossPct", label: "Loss of earning capacity (%)", type: "number" }, money("medicalExpenses", "Medical expenses")],
   pa: [text("employeeName", "Member"), text("designation", "Designation"), money("sumInsured", "Capital sum insured"), { key: "age", label: "Age", type: "number" }, date("lossDate", "Date of accident"), text("injuryNature", "Nature of injury"), choice("disabilityType", "Disability", ...DISABILITY), { key: "lossPct", label: "Disability scale (%)", type: "number" }, { key: "weeks", label: "Weeks off work", type: "number" }, money("medicalExpenses", "Medical expenses")],
   life: [text("employeeName", "Life insured"), { key: "age", label: "Age", type: "number" }, money("sumInsured", "Sum assured"), text("nominee", "Nominee"), date("lossDate", "Date of death"), choice("deathCause", "Cause of death", "Natural", "Illness", "Accidental"), choice("adbRider", "Accidental death rider", "No", "Yes")],
@@ -62,9 +62,12 @@ const FORM_FIELDS: Record<ClaimForm, ExtraField[]> = {
 
 /** On every claim. */
 const COMMON: ExtraField[] = [
+  text("claimTitle", "Claim title", true),
   choice("claimCategory", "Claim category", "Corporate", "Personal"),
   text("claimNo", "Claim no."),
   text("intimationNo", "Intimation no."),
+  // Finer than the claim's own status, which the steps move.
+  choice("recentStatus", "Stage", "Notified to insurer", "Surveyor appointed", "Survey done", "Under investigation", "Under assessment", "Under defence", "Reserved", "Consumer court", "Filed with commissioner", "Approved", "Settled", "Rejected"),
   money("approvedAmount", "Approved amount"),
   date("approvalDate", "Approved on"),
   money("deductionAmount", "Deduction"),

@@ -138,7 +138,7 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
   it("makes the comparison PDF", async () => {
     const { pdf, name } = await svc.comparisonPdf(me, OPP);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(name).toMatch(/^Quotation-RFQ-/);
+    expect(name).toBe("Asha.pdf");
   });
 
   it("counts replies per insurer in the report", async () => {

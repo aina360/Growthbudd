@@ -32,7 +32,8 @@ export const PAY_MODES = [["online", "Online"], ["cheque", "Cheque"], ["cash", "
 export type PayMode = (typeof PAY_MODES)[number][0];
 
 export type Paid = { on: string; amount: number; mode: PayMode; ref: string; files: FileRef[]; at: string };
-export type Refund = { insurer: string; amount: number; at: string; on?: string; ref?: string };
+/** `postponed`: sent back while the insurer waits, so it is paid again when the proposal goes again; `again` says it went. */
+export type Refund = { insurer: string; amount: number; at: string; on?: string; ref?: string; postponed?: true; again?: true };
 export type LogLine = { at: string; by: string; text: string };
 export type Process = {
   insurer: string;
@@ -54,7 +55,7 @@ export type Process = {
   uw: {
     need: boolean; status: UwStatus | ""; note: string; at: string; extra: number | null; again: string;
     /** The client accepted the conditions. */
-    agreedAt?: string; extraPaid?: Paid;
+    agreedAt?: string; extraLink?: { url: string; at: string; dueOn: string; to: string }; extraPaid?: Paid;
   };
   refunds: Refund[];
   rejections: Array<{ insurer: string; reason: string; at: string }>;
@@ -89,6 +90,8 @@ export const isPaid = (p: Process, f: Facts): boolean => !!p.paid || f.paidDone;
 /** Asked for a correction after the newest version came. */
 const correcting = (p: Process) => { const c = last(p.changes), v = last(p.proposals); return !!c && (!v || c.at > v.at); };
 export const dueRefunds = (p: Process): Refund[] => p.refunds.filter((r) => !r.on);
+/** The premium is back with the client while this insurer's decision waits. */
+export const cameBack = (p: Process): Refund | undefined => p.refunds.find((r) => r.postponed && r.on && !r.again && r.insurer === p.insurer);
 
 export function nextOf(p: Process, f: Facts): Next {
   const at = (step: string, on: Party, since: string | null | undefined, text: string): Next => ({ step, on, since: since || null, text });
@@ -108,7 +111,7 @@ export function nextOf(p: Process, f: Facts): Next {
   const paidAt = p.paid?.at;
   if (p.uw.status === "query") return at("underwriting", "client", p.uw.at, "Client to answer the insurer's query");
   if (p.uw.status === "conditions" && !p.uw.agreedAt) return at("underwriting", "client", p.uw.at, "Client to accept the insurer's terms");
-  if (p.uw.status === "conditions" && p.uw.extra && !p.uw.extraPaid) return at("underwriting", "client", p.uw.agreedAt, "Client to pay the extra premium");
+  if (p.uw.status === "conditions" && p.uw.extra && !p.uw.extraPaid) return at("underwriting", "client", p.uw.extraLink?.at ?? p.uw.agreedAt, "Client to pay the extra premium");
   if (p.medical.need && p.medical.status !== "done") {
     return at("medical", "insurer", p.medical.at || paidAt, p.medical.status === "scheduled" && p.medical.on ? `Medical on ${dmy(p.medical.on)}` : "Medical check to be fixed");
   }
@@ -142,7 +145,7 @@ export type Action =
   | { do: "changes"; note: string; mailed: boolean }
   | { do: "check_sent"; to: string }
   | { do: "check_answer"; ok: boolean; note?: string | null; by: string }
-  | { do: "link"; url?: string | null; dueOn?: string | null; to: string }
+  | { do: "link"; url?: string | null; dueOn?: string | null; to: string; extra?: boolean }
   | { do: "paid"; on: string; amount: number; mode: PayMode; ref?: string | null; files: FileRef[]; extra?: boolean }
   | { do: "medical"; need: boolean; status: MedicalStatus; on?: string | null; note?: string | null; files: FileRef[] }
   | { do: "underwriting"; status: UwStatus; note?: string | null; extra?: number | null; again?: string | null; refund?: number | null }
@@ -227,11 +230,16 @@ export function applyAction(before: Process, a: Action, c: Ctx): { process: Proc
     }
     case "link": {
       live(); settled();
-      need(!isPaid(p, f), "The payment is already recorded.");
+      if (a.extra) {
+        need(p.uw.status === "conditions" && p.uw.extra, "No extra premium was asked for.");
+        need(p.uw.agreedAt, "The client has not accepted the terms yet.");
+        need(!p.uw.extraPaid, "The extra premium is already recorded.");
+      } else need(!isPaid(p, f), "The payment is already recorded.");
       const url = a.url?.trim() ?? "";
       need(!url || /^https:\/\/[^\s<>"']+\.[^\s<>"']+$/i.test(url), "The payment link must start with https://", 400);
-      p.link = { url, at: now, dueOn: a.dueOn ?? "", to: a.to };
-      return done(line([url ? "Payment link added" : `${p.insurer} sends the payment link itself`, a.to && `client told at ${a.to}`, a.dueOn && `pay by ${dmy(a.dueOn)}`]));
+      const link = { url, at: now, dueOn: a.dueOn ?? "", to: a.to };
+      if (a.extra) p.uw.extraLink = link; else p.link = link;
+      return done(line([url ? `${a.extra ? "Extra premium" : "Payment"} link added` : `${p.insurer} sends the payment link itself`, a.to && `client told at ${a.to}`, a.dueOn && `pay by ${dmy(a.dueOn)}`]));
     }
     case "paid": {
       need(a.amount > 0, "Enter the amount.", 400);
@@ -267,11 +275,16 @@ export function applyAction(before: Process, a: Action, c: Ctx): { process: Proc
       need(a.status !== "conditions" || note || extra, "Write the conditions, or the extra premium.", 400);
       need(a.status !== "rejected" || note, "Write why the insurer declined.", 400);
       need(!a.again || a.again > c.today, "Pick a later date to submit again.", 400);
+      const back = cameBack(p);
+      need(!back || a.status === "postponed" || a.status === "rejected", "The premium came back. Record that it was submitted again first.");
       p.uw = { need: true, status: a.status, note, at: now, extra, again: a.status === "postponed" ? a.again ?? "" : "" };
+      // Said again, or decided after all: a refund still on its way is as they say now.
+      p.refunds = p.refunds.filter((r) => !(r.postponed && !r.on && r.insurer === p.insurer));
+      if (a.status === "postponed" && !back && (a.refund ?? 0) > 0 && isPaid(p, f)) p.refunds.push({ insurer: p.insurer, amount: a.refund!, at: now, postponed: true });
       if (a.status === "rejected") {
         p.rejections.push({ insurer: p.insurer, reason: note, at: now });
-        const back = a.refund ?? p.paid?.amount ?? 0;
-        if (back > 0 && isPaid(p, f)) p.refunds.push({ insurer: p.insurer, amount: back, at: now });
+        const owed = back ? 0 : a.refund ?? p.paid?.amount ?? 0;
+        if (owed > 0 && isPaid(p, f)) p.refunds.push({ insurer: p.insurer, amount: owed, at: now });
       }
       return done(line([`${p.insurer}: ${label(UW_STATUS, a.status).toLowerCase()}`, note, extra ? `extra premium ${formatMoney(extra)}` : null, p.uw.again && `submit again on ${dmy(p.uw.again)}`]));
     }
@@ -287,10 +300,15 @@ export function applyAction(before: Process, a: Action, c: Ctx): { process: Proc
       need(p.uw.status === "query", "There is no query to answer.");
       p.uw = { ...p.uw, status: "with", at: now };
       return done(line(["Query answered to the insurer", note]));
-    case "resubmit":
+    case "resubmit": {
       need(p.uw.status === "postponed", "It is not postponed.");
+      const back = cameBack(p);
       p.uw = { ...p.uw, status: "with", note: "", at: now, again: "" };
-      return done(`Submitted again to ${p.insurer}`);
+      // What never came back stays with the insurer; what did is paid again.
+      p.refunds = p.refunds.filter((r) => !(r.postponed && !r.on && r.insurer === p.insurer));
+      if (back) { back.again = true; delete p.paid; delete p.link; }
+      return done(line([`Submitted again to ${p.insurer}`, back && "the premium is to be paid again"]));
+    }
     case "refunded": {
       const r = p.refunds[a.index];
       need(r && !r.on, "There is no refund to record.");

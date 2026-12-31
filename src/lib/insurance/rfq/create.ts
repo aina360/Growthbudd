@@ -2,7 +2,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
-import { insurancePolicies, investors } from "@/db/schema";
+import { insurancePolicies, insuranceRfqs, investors } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
 import { requireAny } from "@/lib/auth/rbac";
@@ -11,6 +11,7 @@ import { investorScopeSql, loadViewableInvestor } from "@/lib/investors/access";
 import { healthFields } from "@/lib/investors/health";
 import { assertAssignable, opportunityAssignees } from "@/lib/opportunities/assignees";
 import { createOpportunity } from "@/lib/opportunities/journey";
+import { attachPolicyCopy } from "./files";
 import { productOfType, type Answers, type Schedules } from "./form";
 import { renewalDetails } from "./renewal-core";
 import { renewalRfqsOf, whyNotRenewable } from "./renewal";
@@ -57,6 +58,10 @@ export async function createRfq(s: SessionUser, input: RfqInput & { client: { id
       investorId, product: productOfType(input.policyType), ownerId: input.ownerId || s.userId, source: "manual", alwaysNew: true,
     });
     await saveRfq(tx, s, await quotableOpportunity(tx, s, opportunity.id), input);
+    const [made] = await tx.select({ id: insuranceRfqs.id, rfqNo: insuranceRfqs.rfqNo, policyId: insurancePolicies.id, documents: insurancePolicies.documents }).from(insuranceRfqs)
+      .innerJoin(insurancePolicies, and(eq(insurancePolicies.id, insuranceRfqs.renewalOf), eq(insurancePolicies.tenantId, s.tenantId)))
+      .where(and(eq(insuranceRfqs.tenantId, s.tenantId), eq(insuranceRfqs.opportunityId, opportunity.id))).limit(1);
+    if (made) await attachPolicyCopy(tx, { id: made.id, rfqNo: made.rfqNo, tenantId: s.tenantId, investorId, userId: s.userId }, { id: made.policyId, documents: made.documents });
     return { opportunityId: opportunity.id };
   }, scope(s));
 }

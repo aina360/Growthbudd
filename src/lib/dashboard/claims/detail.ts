@@ -20,6 +20,8 @@ export type LogEvent = { at: string; kind: "registered" | "status" | "edit" | "r
 
 export type ClaimDetail = {
   claim: ClaimRec;
+  /** From the claim form's own extra fields. */
+  recorded: { claimNo: string | null; tpa: string | null; approved: number | null };
   documents: Array<{ name: string; type: string | null; url: string | null; uploadedAt: string | null }>;
   policy: {
     id: string; number: string | null; insurer: string | null; plan: string | null; type: string | null; status: string | null;
@@ -52,7 +54,7 @@ export async function loadClaimDetail(tx: Tx, w: ClaimWindow, id: string, opts: 
   if (!claim) return null;
   const t = w.tenantId;
 
-  const docRow = (await tx.execute(sql`SELECT documents FROM insurance_claims WHERE id = ${id}::uuid AND tenant_id = ${t}::uuid`)).rows[0] as Row | undefined;
+  const docRow = (await tx.execute(sql`SELECT documents, details FROM insurance_claims WHERE id = ${id}::uuid AND tenant_id = ${t}::uuid`)).rows[0] as Row | undefined;
   const documents = (opts.papers ? (docRow?.documents ?? []) as Array<Record<string, unknown>> : []).map((d) => ({
     name: String(d.name ?? "Document"), type: str(d.docType), url: str(d.url), uploadedAt: str(d.uploadedAt),
   }));
@@ -191,8 +193,10 @@ export async function loadClaimDetail(tx: Tx, w: ClaimWindow, id: string, opts: 
 
   const createdAudit = audits.find((a) => a.action === "insurance_claim.create");
   const lastAudit = audits[audits.length - 1];
+  const extra = (docRow?.details ?? {}) as Record<string, unknown>, approved = Number(extra.approvedAmount);
   return {
     claim,
+    recorded: { claimNo: str(extra.claimNo), tpa: str(extra.tpa), approved: approved > 0 ? approved : null },
     documents,
     policy: policyRow ? {
       id: String(policyRow.id), number: str(policyRow.policy_number), insurer: str(policyRow.insurer), plan: str(policyRow.plan_name),

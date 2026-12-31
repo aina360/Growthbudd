@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, CheckCircle2, ClipboardList, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Timer } from "lucide-react";
+import { CalendarX, CheckCircle2, ClipboardList, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Stamp, Timer } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { can } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
@@ -60,6 +60,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
     <div className="space-y-5">
       <PageHeaderCard title={<><FileSignature className="size-6 text-muted-foreground" aria-hidden /> Quotations</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "Quotations" }]} actions={<>
         {issuance && <Link href="/dashboard/insurance/client-forms" className={buttonClass()}><ClipboardList className="size-4" aria-hidden /> Client forms</Link>}
+        {session.roles.includes("owner") && <Link href="/dashboard/insurance/letterhead" className={buttonClass()}><Stamp className="size-4" aria-hidden /> PDF letterhead</Link>}
         {canWork && <NewQuotation />}
       </>} />
       {all.length === 0 ? (

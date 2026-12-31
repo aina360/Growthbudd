@@ -12,8 +12,11 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import { canDeleteRecords } from "@/lib/auth/record-delete";
 import type { SessionUser } from "@/lib/auth/session";
+import { claimFileKey, uploadsOf } from "./claim-process/files";
 import { policySaved } from "./commission/service";
+import { policyFileKey } from "./policy-care/files";
 import { loadViewablePolicy, registerSeesAll } from "./register-access";
+import { deleteObject } from "@/lib/storage/s3";
 
 export const BIN_FLAG = "insuranceBin";
 export const BIN_DAYS = 180;
@@ -39,6 +42,11 @@ export async function binOn(s: Pick<SessionUser, "tenantId"> & { roles?: string[
 /** Trash shows these to whoever may delete records and sees the firm's whole register. */
 export const seesBin = (s: SessionUser): boolean => canDeleteRecords(s) && can(s.roles, "insurance.view", s.permissions) && registerSeesAll(s);
 
+/** The stored files of a deleted policy or claim, to remove when it leaves Trash for good. */
+export const binFiles = (tenantId: string, b: { kind: string; recordId: string; data: { rows: Array<[string, Row[]]> } }): string[] =>
+  b.kind !== "claim" && b.kind !== "policy" ? [] : b.data.rows.filter(([t]) => t === SHAPE[b.kind as BinKind].table)
+    .flatMap(([, rows]) => rows.flatMap((r) => uploadsOf(r.documents).map((f) => (b.kind === "claim" ? claimFileKey : policyFileKey)(tenantId, b.recordId, f.fileId))));
+
 /** Copies the record; the caller then deletes it, in the same transaction. */
 export async function putInBin(tx: Tx, s: Pick<SessionUser, "tenantId" | "userId">, kind: BinKind, id: string, label: string, detail = ""): Promise<void> {
   const shape = SHAPE[kind], tenant = sql`${s.tenantId}::uuid`;
@@ -52,7 +60,9 @@ export async function putInBin(tx: Tx, s: Pick<SessionUser, "tenantId" | "userId
     if (ids.length) links.push([table, column, ids]);
   }
   await tx.insert(deletedRecords).values({ tenantId: s.tenantId, kind, recordId: id, label: label.slice(0, 200), detail: detail.slice(0, 200), data: { rows, links }, deletedBy: s.userId });
-  await tx.execute(sql`DELETE FROM deleted_records WHERE tenant_id = ${tenant} AND created_at < now() - make_interval(days => ${BIN_DAYS}::int)`);
+  const old = await tx.delete(deletedRecords).where(and(eq(deletedRecords.tenantId, s.tenantId), sql`${deletedRecords.createdAt} < now() - make_interval(days => ${BIN_DAYS}::int)`))
+    .returning({ kind: deletedRecords.kind, recordId: deletedRecords.recordId, data: deletedRecords.data });
+  for (const b of old) for (const key of binFiles(s.tenantId, b)) await deleteObject(key).catch(() => {});
 }
 
 /** Puts it back with its own id. A unique or missing parent is said by `restoreError`. */

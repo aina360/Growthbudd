@@ -59,8 +59,9 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
   const next = same ? issued?.renewalOn || addYear(r.renewalDueOn!) : null;
   const quoted: Record<string, unknown> = same ? await quotedPremium(tx, tenantId, r.id, old.insurer, issued?.premium) : {};
   if (same && old.policyType === "motor") {
-    const ncb = carryFromRfq("motor", r.details, await quoteOf(tx, tenantId, r.id, old.insurer)).ncbPercent;
+    const { ncbPercent: ncb, idv } = carryFromRfq("motor", r.details, await quoteOf(tx, tenantId, r.id, old.insurer));
     if (ncb) quoted.ncbPercent = ncb;
+    if (idv && old.details?.idv) quoted.idv = Number(idv);
   }
   await tx.update(insurancePolicies).set(same ? {
     status: "active", nextPremiumDueDate: next, lastPremiumDate: issued?.startOn || istToday(), lapseAlertedAt: null, updatedAt: new Date(),

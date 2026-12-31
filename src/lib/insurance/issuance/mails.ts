@@ -65,14 +65,18 @@ export const checkMail = (f: MailFacts, v: { url: string; till: string; version:
   `${f.insurer} has ${v.version > 1 ? "corrected" : "prepared"} the proposal for your ${policyOf(f)}. It is attached.`,
   "Please check your name, date of birth, address, nominee and cover. Then confirm it, or tell us what to correct, here:", v.url, LINK_TILL(v.till),
 );
-export const linkMail = (f: MailFacts, v: { url: string; dueOn: string }): Mail => toClient(
+export const linkMail = (f: MailFacts, v: { url: string; dueOn: string; extra?: number | null }): Mail => (v.extra ? toClient(
+  f, `Extra premium for your ${policyOf(f)}`, `Thank you for accepting ${f.insurer}'s terms. An extra premium of ${formatMoney(v.extra)} is to be paid before the policy is issued.`,
+  v.url ? lines("Please pay it here:", v.url) : `${f.insurer} sends you the payment link by SMS or email.`,
+  v.dueOn ? `Please pay by ${dmy(v.dueOn)}.` : null, "After paying, please reply to this mail with a screenshot of the payment.",
+) : toClient(
   f, `Payment for your ${policyOf(f)}`,
   v.url
     ? lines(`Please pay ${f.premium ? `${formatMoney(f.premium)} ` : ""}for your ${policyOf(f)} from ${f.insurer} here:`, v.url)
     : `${f.insurer} has sent you the payment link for your ${policyOf(f)} by SMS or email. Please check the name, cover and premium, and pay from that link${f.premium ? ` (${formatMoney(f.premium)})` : ""}.`,
   v.dueOn ? `Please pay by ${dmy(v.dueOn)}.` : null,
   "After paying, please reply to this mail with a screenshot of the payment. Cover starts only once the insurer has the payment and issues the policy.",
-);
+));
 export const thanksMail = (f: MailFacts, v: { paid: Paid; extra?: boolean }): Mail => toClient(
   f, `Payment received: ${typeLabel(f.policyType)}`,
   `Thank you. We have noted your payment${v.extra ? " of the extra premium" : ""} for your ${policyOf(f)} from ${f.insurer}.`, paidLines(v.paid),
@@ -95,7 +99,7 @@ export const postponedMail = (f: MailFacts, v: { note: string; again: string }):
 );
 export const refundMail = (f: MailFacts, v: Process["refunds"][number]): Mail => toClient(
   f, `Premium refund: ${typeLabel(f.policyType)}`,
-  `${v.insurer} could not accept your proposal for ${policyOf(f)}, and has refunded your premium.`,
+  `${v.insurer} ${v.postponed ? "has postponed" : "could not accept"} your proposal for ${policyOf(f)}, and has refunded your premium.`,
   lines(`Amount: ${formatMoney(v.amount)}`, `Refunded on: ${dmy(v.on)}`, v.ref ? `Reference: ${v.ref}` : null), "Your bank may take a few working days to show it.",
 );
 

@@ -80,6 +80,19 @@ describe.skipIf(!TEST_DB)("Trash, on a database", () => {
     expect(await q(sql`SELECT r.covers, (SELECT count(*)::int FROM insurance_rfq_quotes x WHERE x.rfq_id = r.id) AS quotes FROM insurance_rfqs r WHERE id = ${RFQ}::uuid`)).toEqual([{ covers: ["OPD", "Maternity"], quotes: 2 }]);
   });
 
+  it("a deleted claim keeps its files until it leaves Trash for good", async () => {
+    const { deleteClaims } = await import("@/lib/insurance/claim-process/bulk");
+    const docs = [{ name: "Bill.pdf", fileId: "f1" }, { name: "Link", url: "https://x.test/a" }], key = `tenants/${T}/insurance-claims/${CLAIM}/f1`;
+    await q(sql`UPDATE insurance_claims SET documents = ${JSON.stringify(docs)}::jsonb WHERE id = ${CLAIM}::uuid`);
+    expect(await tx((t) => deleteClaims(t, me, [CLAIM], true))).toEqual({ deleted: 1, files: [] });
+    const id = await binId(CLAIM);
+    const [row] = await q(sql`SELECT kind, record_id AS "recordId", data FROM deleted_records WHERE id = ${id}::uuid`);
+    expect(bin.binFiles(T, row as Parameters<typeof bin.binFiles>[1])).toEqual([key]);
+    expect(bin.binFiles(T, { kind: "policy", recordId: P, data: { rows: [["insurance_policies", [{ documents: docs }]]] } })).toEqual([`tenants/${T}/insurance-policies/${P}/f1`]);
+    await tx((t) => bin.restoreFromBin(t, me, id));
+    expect((await q(sql`SELECT documents FROM insurance_claims WHERE id = ${CLAIM}::uuid`))[0].documents).toEqual(docs);
+  });
+
   it("another firm cannot restore it, and entries go after 180 days", async () => {
     await tx((t) => bin.putInBin(t, me, "claim", CLAIM, "Asha Test"));
     const id = await binId(CLAIM);
