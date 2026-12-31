@@ -39,7 +39,7 @@ export default async function MenuByRolePage() {
   return (
     <div className="space-y-5">
       <PageHeaderCard title={<><PanelLeft className="size-6 text-muted-foreground" /> Menu by role</>} />
-      <MenuByRoleForm onePolicyList={desk} rfq={flags?.[RFQ_FLAG] === true} initial={{ enabled: firm?.enabled !== false, menus, only: firm?.only ?? [] }} />
+      <MenuByRoleForm onePolicyList={desk} rfq={flags?.[RFQ_FLAG] === true} reports={flags?.insuranceReports === true} initial={{ enabled: firm?.enabled !== false, menus, only: firm?.only ?? [] }} />
     </div>
   );
 }

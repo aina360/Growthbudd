@@ -11,6 +11,7 @@ const HOME = "/dashboard/reports/insurance";
 /** Reports with a page of their own, beside the ones in specs.ts. */
 const PAGES = [
   { key: "targets", title: "Targets", group: "Business" },
+  { key: "weekly-meeting", title: "Weekly meeting", group: "Business" },
   { key: "renewal-calendar", title: "Renewal calendar", group: "Service" },
 ] as const;
 
@@ -18,23 +19,23 @@ const PAGES = [
 export default async function InsuranceReportsPage() {
   const session = await requireSession();
   if (!seesInsuranceReports(session)) notFound();
-  const has = await firmReports(session);
+  const hrefOf = await firmReports(session);
   const all = [
-    ...Object.entries(INSURANCE_REPORTS).filter(([, r]) => mayOpen(session, r) && has(r)).map(([key, r]) => ({ key, title: r.title, group: r.group as string })),
-    ...PAGES.map((p) => ({ key: p.key, title: p.title, group: p.group as string })),
+    ...Object.entries(INSURANCE_REPORTS).filter(([, r]) => mayOpen(session, r)).map(([key, r]) => ({ href: hrefOf(key, r), title: r.title, group: r.group as string })),
+    ...PAGES.map((p) => ({ href: `${HOME}/${p.key}`, title: p.title, group: p.group as string })),
   ];
   return (
     <div className="space-y-5 max-w-5xl">
       <PageHeaderCard title="Insurance Reports" />
       {REPORT_GROUPS.map((group) => {
-        const items = all.filter((r) => r.group === group);
+        const items = all.filter((r) => r.href && r.group === group);
         if (items.length === 0) return null;
         return (
           <section key={group} className="space-y-2">
             <h2 className="text-sm font-semibold text-muted-foreground">{group}</h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((r) => (
-                <Link key={r.key} href={`${HOME}/${r.key}`} className="card-surface p-4 font-medium hover:border-primary">{r.title}</Link>
+              {items.map((r) => r.href && (
+                <Link key={r.href} href={r.href} className="card-surface p-4 font-medium hover:border-primary">{r.title}</Link>
               ))}
             </div>
           </section>
