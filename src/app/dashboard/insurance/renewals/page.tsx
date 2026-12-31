@@ -11,6 +11,7 @@ import { formatDate, formatINR } from "@/lib/utils";
 import { StatusChips, type StatusChip } from "@/components/common/StatusChips";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
 import { RenewAction } from "@/components/insurance/RenewAction";
+import { PremiumPaid } from "@/components/insurance/policy-care/PremiumPaid";
 import { RaiseRenewalRfq } from "@/components/insurance/RaiseRenewalRfq";
 import { renewalRfqsOf, whyNotRenewable } from "@/lib/insurance/rfq/renewal";
 import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
