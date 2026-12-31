@@ -13,12 +13,13 @@ import type { Company, CompanySection } from "@/lib/product-companies/entry";
 import { CompanyDialog } from "./CompanyDialog";
 import { CompanyLookup } from "./CompanyLookup";
 
-export function InsurerField({ id, value, onChange, sections }: {
+export function InsurerField({ id, value, onChange, sections, placeholder = "Choose a company" }: {
   id?: string;
   value: string;
   onChange: (name: string) => void;
   /** Whose companies are offered: the side of the policy or claim. */
   sections: CompanySection[];
+  placeholder?: string;
 }) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [canAdd, setCanAdd] = useState(false);
@@ -49,7 +50,7 @@ export function InsurerField({ id, value, onChange, sections }: {
       <CompanyLookup
         id={id} value={value} options={names} onChange={onChange}
         onAdd={canAdd ? setAdding : undefined}
-        placeholder="Choose a company"
+        placeholder={placeholder}
       />
       {canAdd && (
         <CompanyDialog

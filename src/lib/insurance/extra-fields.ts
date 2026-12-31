@@ -256,6 +256,7 @@ const FORM_DETAIL_LABELS: [string, string][] = [
   ["familyFloater", "Family floater"],
   ["agencyName", "Agency"],
   ["agencyCode", "Agency code"],
+  ["associate", "Associate"],
   ["grossPremium", "Gross premium (₹)"],
 ];
 

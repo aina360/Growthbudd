@@ -19,6 +19,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { insurancePolicies, tasks, type ClientOpportunity, POLICY_TYPES, PREMIUM_FREQUENCIES } from "@/db/schema";
+import { policySaved } from "@/lib/insurance/commission/service";
 import { recordAudit } from "@/lib/audit";
 import { formatMoney } from "@/lib/format";
 import { productLabel } from "./products";
@@ -112,6 +113,7 @@ export async function recordJourneyPolicy(
     entityType: "insurance_policy", entityId: row.id,
     after: { insurer: input.insurer, planName: input.plan ?? null, policyType: input.policyType, sumAssured: input.sumAssured ?? null, from: "opportunity", opportunityId: opp.id, life },
   });
+  await policySaved(tx, { tenantId: opp.tenantId, userId: actor.userId }, row.id, null);
   return { id: row.id, created: true };
 }
 

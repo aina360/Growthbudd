@@ -22,6 +22,7 @@ export * from "./segments";
 export * from "./saved_reports";
 export * from "./insurance_claims";
 export * from "./insurance_commission_entries";
+export * from "./insurance_commissions";
 export * from "./templates";
 export * from "./communications";
 export * from "./consents";

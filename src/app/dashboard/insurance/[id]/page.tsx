@@ -19,6 +19,9 @@ import { can } from "@/lib/auth/rbac";
 import { dataWallAppliesFor } from "@/lib/investors/access";
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { loadViewablePolicy } from "@/lib/insurance/register-access";
+import { loadPolicyCommission, PolicyCommissions } from "@/components/insurance/commission/PolicyCommissions";
+import { commissionFlowOn } from "@/lib/insurance/commission/service";
+import { seesCommission } from "@/lib/insurance/privacy";
 import { formatDate, formatINR } from "@/lib/utils";
 import { eachPeriod, installmentOf } from "@/lib/insurance/premium";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
@@ -69,6 +72,7 @@ export default async function InsuranceDetailPage({
   // neither): own book unless a manager (a branch-locked head: their branch),
   // and the client in the viewer's scope — else 404, never a thrown 403.
   if (!can(session.roles, "insurance.view", session.permissions) && (await dataWallAppliesFor(session))) notFound();
+  const showsCommission = seesCommission(session) && (await commissionFlowOn(session));
   const data = await withTenant(session.tenantId, async (tx) => {
     const p = await loadViewablePolicy(tx, session, id, { seesAll: seesWholeInsuranceBook(session) });
     if (!p) return null;
@@ -79,10 +83,10 @@ export default async function InsuranceDetailPage({
     const fam = inv?.familyId
       ? (await tx.select({ id: families.id, name: families.familyName, head: families.headName }).from(families).where(eq(families.id, inv.familyId)).limit(1))[0]
       : undefined;
-    return { p, inv, fam };
+    return { p, inv, fam, commission: showsCommission ? await loadPolicyCommission(tx, session, p.id) : null };
   });
   if (!data) notFound();
-  const { p, inv, fam } = data;
+  const { p, inv, fam, commission } = data;
   // The firm's extra per-line fields (insuranceExtraFields): the policy's details, readable here.
   const extra = await insuranceExtraFieldsOn(session.tenantId, session.roles);
   const pd = (p.details ?? {}) as Record<string, unknown>;
@@ -383,6 +387,8 @@ export default async function InsuranceDetailPage({
           </ul>
         </div>
       )}
+
+      {commission && <PolicyCommissions session={session} data={commission} />}
 
       {/* Remarks */}
       {p.remarks && (

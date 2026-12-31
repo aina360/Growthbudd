@@ -2364,6 +2364,34 @@ insurance CRM. Every other firm keeps its two items.
   claim takes its linked policy's line, else the one it was recorded under
   (`details.line`).
 
+## Insurance commission — payin, payout and agreed rates
+
+Flag `insuranceCommissionFlow`, on for We Care only (2026-12-31, migration
+0447): the commission flow of its old insurance CRM on Aina's Insurance
+Commission page. Any other firm keeps the plain receipts list
+(`insurance_commission_entries`, `CommissionLedger`). Code:
+`src/lib/insurance/commission/` (`core.ts` rules, `service.ts` access and what
+happens by itself, `list.ts` list · tiles · report, `statement.ts`), APIs
+`/api/insurance/commissions`, UI `src/components/insurance/commission/`.
+
+- **One row per commission** (`insurance_commissions`): a payin (what the
+  insurer pays) goes Pending → Received, a payout (an associate or agency) goes
+  Pending → Paid. `amount` is what is expected, `received_amount` what came;
+  the difference is worked out, never stored.
+- **Agreed rates** (`insurance_commission_rates`) make the commission. The most
+  exact rate wins: insurer, then product, then new / renewal. The premium is one
+  payment's NET premium, or its OD premium when the rate says so. A payout needs
+  the policy's associate (`details.associate`) to have a rate.
+- **A new path that writes a policy's status or number must call
+  `policySaved`** (`policyRenewed` for a renewal), in the same transaction: issue
+  makes the commission once, a cancellation cancels what is pending and claws
+  back what was received, bringing the policy back undoes both. Bulk imports of
+  old policies do not call it.
+- **Access**: `insurance.commission.view`, and the policies the person sees on
+  the register plus what they entered. Rates are set by the owner, a branch head
+  or someone with `settings.dashboard`.
+- The nightly scan alerts once per overdue commission (`alertOverdue`).
+
 ## Website complaint form
 
 Each firm gets one public link, `/complaint/<token>` (`tenants.complaint_form_token`,

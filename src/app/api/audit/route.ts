@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { seesCommission } from "@/lib/insurance/privacy";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,11 @@ export async function GET(req: NextRequest) {
       if (!privileged) {
         return NextResponse.json({ error: "forbidden — management roles only for this record type" }, { status: 403 });
       }
+    }
+
+    // Commission amounts are "Commission: see", here as on their own screens.
+    if (entityType.startsWith("insurance_commission") && !seesCommission(session)) {
+      return NextResponse.json({ error: "You do not have permission to see commission." }, { status: 403 });
     }
 
     const rows = await withTenant(session.tenantId, async (tx) => {

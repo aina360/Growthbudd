@@ -14,6 +14,7 @@ import { requireSession } from "@/lib/auth/session";
 import { policyForViewer, seesCommission } from "@/lib/insurance/privacy";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
+import { policySaved } from "@/lib/insurance/commission/service";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
@@ -143,6 +144,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         after: parse.data as any,
         ...clientMeta,
       });
+      await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, before);
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -179,6 +181,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         before: { planName: before.planName, status: before.status },
         ...clientMeta,
       });
+      await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, before);
       return true;
     });
     if (!found) return NextResponse.json({ error: "not found" }, { status: 404 });
