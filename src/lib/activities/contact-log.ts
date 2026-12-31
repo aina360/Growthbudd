@@ -87,11 +87,12 @@ export function activityBody(c: ContactLaunched, o: ContactOutcome) {
 
 /**
  * Open the Log activity drawer from anywhere (Ctrl/Cmd+K, "+ Add", the mobile
- * "+" button) with a client / lead picker. ActivityLauncher listens for it.
+ * "+" button) with a client / lead picker, or already on one person (the
+ * Clients list's ⋯ menu). ActivityLauncher listens for it.
  */
 export const LOG_ACTIVITY_EVENT = "aina:log-activity";
 
-export function openLogActivity(kind: "call" | "note" | "visit" | "whatsapp" = "call"): void {
+export function openLogActivity(kind: "call" | "note" | "visit" | "whatsapp" = "call", subject?: ContactLogSubject): void {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent(LOG_ACTIVITY_EVENT, { detail: { kind } }));
+  window.dispatchEvent(new CustomEvent(LOG_ACTIVITY_EVENT, { detail: { kind, subject } }));
 }
