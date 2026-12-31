@@ -23,6 +23,7 @@ import { runStepAction, type StepResult } from "@/lib/opportunities/steps";
 import { createNotification } from "@/lib/notifications/create";
 import { getObjectBytes } from "@/lib/storage/s3";
 import { clientMail, comparison, insurerMail, premiumOf, received, RFQ_FLAG, requestGroups, requestLines, type RfqNature, type RfqView, typeLabel, typesFor } from "./core";
+import { binOn, putInBin } from "../bin";
 import { missingToSend } from "./client-core";
 import { cleanDetails, cleanSchedules, cleanTerms, type Priority, type Schedules } from "./form";
 import { istToday } from "./renewal-core";
@@ -224,6 +225,7 @@ export async function markAllAsked(tx: Tx, s: SessionUser, opp: ClientOpportunit
 /** Removes the request and its quotes. The opportunity, its history and the client's documents stay. */
 export async function deleteRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<void> {
   const r = await need(tx, s, opp);
+  if (await binOn(s)) await putInBin(tx, s, "rfq", r.id, r.rfqNo, [(await people(tx, s, opp.investorId))?.client, typeLabel(r.policyType)].filter(Boolean).join(" · "));
   await tx.delete(insuranceRfqs).where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, s.tenantId)));
   await audit(tx, s, opp.id, "insurance_rfq.delete", { rfqNo: r.rfqNo, quotes: received(r.quotes).length });
 }

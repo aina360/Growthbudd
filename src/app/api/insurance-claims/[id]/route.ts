@@ -16,6 +16,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql, loadViewableClaim } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { binOn, putInBin } from "@/lib/insurance/bin";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insuranceClaims, insurancePolicies, investors, CLAIM_STATUSES, CLAIM_TYPES, CLAIM_MODES, INTIMATION_MODES, SUBMITTED_MODES } from "@/db/schema";
 import { policyStatusForClaim } from "@/lib/insurance/claim-status";
@@ -169,9 +170,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     requireCap(session.roles, "insurance.claims.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const bin = await binOn(session);
     const ok = await withTenant(session.tenantId, async (tx) => {
       const before = await loadViewableClaim(tx, session, id);
       if (!before) return false;
+      if (bin) await putInBin(tx, session, "claim", id, before.proposerName || "Claim", [before.policyNumber, before.insurer].filter(Boolean).join(" · "));
       await tx.delete(insuranceClaims).where(and(eq(insuranceClaims.id, id), eq(insuranceClaims.tenantId, session.tenantId)));
       await recordAudit(tx, {
         tenantId: session.tenantId,

@@ -1,6 +1,6 @@
 "use client";
 
-/** Tick policies in the list and give them all one owner. Wraps the server-rendered table; the ticks are its cells. */
+/** Tick policies in the list and give them all one owner, or delete them. Wraps the server-rendered table; the ticks are its cells. */
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { plural } from "@/lib/plural";
 import { messageOf } from "../commission/api";
+import { DeletePolicies } from "./DeletePolicies";
 import { changeOwners, type Owner } from "./OwnerSelect";
 
 type Picked = { chosen: Set<string>; toggle: (id: string) => void; all: boolean; toggleAll: () => void };
@@ -49,6 +50,7 @@ export function PolicySelection({ ids, owners, children }: { ids: string[]; owne
           <span className="font-semibold">{chosen.size} selected</span>
           <Select ariaLabel="New owner" className="w-48" value={ownerId} onChange={setOwnerId} options={[{ value: "", label: "Choose owner…" }, ...owners.map((o) => ({ value: o.id, label: o.name }))]} />
           <Button size="sm" variant="primary" disabled={!ownerId} loading={busy} onClick={save}>Change owner</Button>
+          <DeletePolicies ids={[...chosen]} onDone={() => setTicked(new Set())} />
           <Button size="sm" variant="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
         </div>
       )}

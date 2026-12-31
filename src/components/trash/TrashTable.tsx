@@ -59,8 +59,8 @@ export function TrashTable({
   columns: TrashColumn[];
   /** e.g. "/api/investors/{id}/restore" */
   restoreTemplate: string;
-  /** e.g. "/api/investors/{id}?purge=1" */
-  purgeTemplate: string;
+  /** e.g. "/api/investors/{id}?purge=1"; leave out for a list that only restores. */
+  purgeTemplate?: string;
   /**
    * Set-based bulk purge endpoint. When present, a bulk delete is ONE request
    * per batch instead of one request per row - the per-row loop took minutes
@@ -86,7 +86,7 @@ export function TrashTable({
   const toast = useToast();
   // Taking an employee off the team is not one of the guarded deletes.
   const canDelete = useCanDelete();
-  const canPurge = canDelete || purgeTemplate.startsWith("/api/employees/");
+  const canPurge = !!purgeTemplate && (canDelete || purgeTemplate.startsWith("/api/employees/"));
   const [open, setOpen] = useState(defaultOpen);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -134,7 +134,7 @@ export function TrashTable({
   async function purgeOne(r: TrashRow) {
     setBusyId(r.id);
     try {
-      const res = await fetch(url(purgeTemplate, r.id), { method: "DELETE" });
+      const res = await fetch(url(purgeTemplate ?? "", r.id), { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error ?? `Failed (${res.status})`);
       toast.success(`${r.label} permanently deleted`);
       setConfirmRowPurge(null);
@@ -213,7 +213,7 @@ export function TrashTable({
         const res =
           kind === "restore"
             ? await fetch(url(restoreTemplate, r.id), { method: "POST" })
-            : await fetch(url(purgeTemplate, r.id), { method: "DELETE" });
+            : await fetch(url(purgeTemplate ?? "", r.id), { method: "DELETE" });
         if (res.ok) ok++;
         else fail++;
       } catch {
