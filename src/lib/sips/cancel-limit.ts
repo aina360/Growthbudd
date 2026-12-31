@@ -14,7 +14,7 @@
  */
 
 /** Frequencies stored on sips.frequency (see db/schema/transactions.ts). */
-export type SipFrequency = "weekly" | "fortnightly" | "monthly" | "quarterly" | "half_yearly" | "yearly";
+export type SipFrequency = "daily" | "weekly" | "fortnightly" | "monthly" | "quarterly" | "half_yearly" | "yearly";
 
 const LONG_CYCLE = new Set(["quarterly", "bi_monthly", "bimonthly", "half_yearly", "semi_annual", "yearly", "annual"]);
 

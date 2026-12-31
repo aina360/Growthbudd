@@ -2013,6 +2013,9 @@ client, lead or family — with the name typed (`review_meetings.with_name`; exa
 It raises no `review_meeting.scheduled` event, its tasks are `internal` ones (`meetingTaskSubject`), and it has no prep
 pack, portfolio review or next review date. The form moves the meeting type to New Meeting (Review meetings count toward
 review targets). A new query that names a meeting reads `COALESCE(i.name, l.name, m.with_name)`.
+**No Family choice** (2026-12-31, every firm): New meeting offers Client · Lead · Other, on the web and in the app. The
+family page's "Schedule family review" still opens it (`?familyId=`) with the head picked as the client and sends
+`familyId`, so it stays a family review. The API still takes `familyId` (that button, and older app builds).
 
 **Statuses a person can pick** (2026-12-02, `lib/review-meetings/status-choices.ts`): the meeting's Status box and
 the list's "Set status" offer Scheduled · Completed · Cancelled, and so does New meeting's Initial status. A meeting
@@ -3464,6 +3467,29 @@ and `tests/rta-sip-register-import.test.ts`:
   ticked row never follows you to another page, and "Select all N matching" fetches the ids from `GET /api/sip-rejections/ids`
   — the page and that route share ONE filter, `lib/sip-rejections/list-filter.ts`; at most 1,000 (the bulk route's limit).)
   A completed file is kept 14 days — re-upload it, or use Re-import on its row, to apply the fixes.
+
+### The SIP book fell with every register imported (2026-12-26, all firms)
+
+- **Live rows are applied first and CLAIM the stored SIP they are** (`planRegister`, `lib/rta/sip-match.ts`); an ended row may
+  only stop a SIP no live row of the same file claimed. A SIP rejected and registered again with the same start date is two rows
+  told apart by the status alone: in file order the rejected one stopped the live SIP of the last import, and it was never opened
+  again. Claiming also keeps two live SIPs of one start date and day apart. An exact repeat of a line is one SIP unless the
+  registrar's numbers differ (CAMS AUTO_TRNO, KFintech IHNO).
+- **A closed SIP the register lists live is opened** only when the registrar's own words had closed it, or its term is now later
+  (`reopensOnRegister`) — never by an OLD register run again after a newer one. One a person stopped stays stopped.
+- **Daily SIPs** are `frequency = 'daily'`: 21 debits a month (`SIP_PER_MONTH`). They were stored as monthly.
+- **`completeExpiredSips` counts its 120 quiet days back from the last day the registrar's ledger REACHES**, not from today: a firm
+  whose transaction file is refused has no instalments for anybody. Migration 0460 reopened what the old count closed.
+- **A daily mailback register is only that day's changes** (1–2 rows, or empty). It imports correctly and cannot bring the book to
+  the registrar's figure; a full one (ALL registrations) must be requested once. The import says so (`partialRegisterNote`) and
+  the SIP Book page compares with the newest WHOLE register.
+- **Rows no longer lost quietly**: a line whose empty end cells were cut off is read (feed, AUM, folio master, rejections,
+  mandates); a feed line that cannot be read is counted as skipped; `'D'SOUZA, JOHN'` is one cell; a quoted line break does not cut
+  a row in two; "12,50,000" in an AUM statement is not 12 (`figure`).
+- **Net business is Business Entries, not these files.** What the RTA does to it: a booking whose payment was rejected is taken back.
+  That now needs the same AMOUNT (`rta-match-core`); an older SIP failing in the same scheme used to take back a new booking.
+- **`scripts/review-firm-figures.ts [--firm name]`** (read only, no personal data) prints both stories for every firm.
+- The kept registers (14 days) are re-applied once at the first boot (`rta-reapply-sip-register-2026-12-26`).
 
 ### The SIP book counted SIPs the registrar had terminated (2026-11-24, Ahpal)
 

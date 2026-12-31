@@ -110,7 +110,7 @@ export const SALES_RM: Track = {
       video: { version: 1, seconds: 80 },
       hook: "Schedule it properly, and every promise made in it becomes a task.",
       what:
-        "A **meeting** is linked to a client, lead or family. Attendees are looked up — team members, clients, leads, or a guest. Each **action item** has an owner and a due date, and the CRM creates its **task** the moment you save.",
+        "A **meeting** is with a client, a lead or someone else whose name you type. Attendees are looked up — team members, clients, leads, or a guest. Each **action item** has an owner and a due date, and the CRM creates its **task** the moment you save.",
       why: [
         "An agenda sent in advance makes meetings shorter and decisions faster.",
         "Action items as tasks mean promises are tracked, not remembered.",

@@ -42,7 +42,7 @@ export function ScheduleMeetingModal({
   preselectedInvestorId?: string;
   preselectedCategory?: string;
 }) {
-  const [data, setData] = useState<{ investors: any[]; leads: any[]; families: any[] } | null>(null);
+  const [data, setData] = useState<{ investors: any[]; leads: any[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [copied, setCopied] = useState(false);
@@ -63,7 +63,7 @@ export function ScheduleMeetingModal({
         const j = await res.json();
         if (!alive) return;
         if (!res.ok) { setErr(j.error ?? "Could not load."); return; }
-        setData({ investors: j.investors ?? [], leads: j.leads ?? [], families: j.families ?? [] });
+        setData({ investors: j.investors ?? [], leads: j.leads ?? [] });
       } catch {
         if (alive) setErr("Could not load.");
       }
@@ -173,7 +173,6 @@ export function ScheduleMeetingModal({
             <ScheduleMeetingForm
               investors={data.investors}
               leads={data.leads}
-              families={data.families}
               preselectedLeadId={preselectedLeadId}
               preselectedInvestorId={preselectedInvestorId}
               preselectedCategory={preselectedCategory}

@@ -73,7 +73,7 @@ When the owner turns on the escalation ladder (Settings → Escalation), a task 
 ![Find it: the highlighted item opens this page.](shot:3)
 
 1. Open **Work → Meetings** and click **Add Meeting**.
-2. The **Schedule review meeting** page opens. Type a **Subject**, then choose **Who is the meeting with?** — **Client**, **Lead** or **Family** — and search for them by name or PAN.
+2. The **Schedule review meeting** page opens. Type a **Subject**, then choose **Who is the meeting with?** — **Client**, **Lead** or **Other**. Search for a client by name or PAN, or a lead by name or phone; for Other, type the name.
 3. Choose the **Meeting type** (for example Review Meeting) and the **Mode** (for example Online), the **Date**, **Time** and **Duration (minutes)**, and the **Initial status**.
 4. Pick the **Assigned RM**, and a joint meeting partner if someone else attends. Add attendees further down the form: search for team members, clients and leads, or type a guest who is not in the CRM.
 5. Save. Team attendees see the meeting in their list and calendar.
