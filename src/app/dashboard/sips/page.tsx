@@ -14,6 +14,7 @@ import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ModuleTabs, SIP_TABS } from "@/components/common/ModuleTabs";
 import { sipNextDue, indiaToday } from "@/lib/sips/next-due";
 import { clientWhere, sipMonthlySql, textList, type MetricScope } from "@/lib/metrics";
@@ -91,7 +92,7 @@ export default async function SipsPage({
   const q = (sp.q ?? "").trim();
   const statusFilterRaw = (sp.status ?? "").split(",").filter(Boolean);
   const freqFilter = (sp.frequency ?? "").split(",").filter(Boolean);
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("sips", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
   // Map status to cover both completed and expired (defense against mismatch)
@@ -559,6 +560,7 @@ export default async function SipsPage({
                 totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)}
                 total={data.filteredTotal}
                 pageSize={PAGE_SIZE}
+                rows={{ list: "sips", fallback: 50 }}
               />
             </div>
           </div>

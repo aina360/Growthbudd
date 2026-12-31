@@ -33,6 +33,7 @@ import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { Avatar } from "@/components/ui/Avatar";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { StatusChips, type StatusChip as FilterChip } from "@/components/common/StatusChips";
 import { StatusChip, type Tone } from "@/components/common/StatusChip";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
@@ -160,7 +161,7 @@ export async function PolicyRegister({
   const sa = { min: num(sp.sa_min), max: num(sp.sa_max) };
   const prem = { min: num(sp.prem_min), max: num(sp.prem_max) };
   const dueSoonOnly = sp.due === "1";
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("policies", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
   const data = await withTenant(session.tenantId, async (tx) => {
@@ -692,6 +693,7 @@ export async function PolicyRegister({
                 totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)}
                 total={data.filteredTotal}
                 pageSize={PAGE_SIZE}
+                rows={{ list: "policies", fallback: 50 }}
               />
             </div>
           </div>

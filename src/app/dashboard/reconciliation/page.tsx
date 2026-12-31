@@ -14,10 +14,13 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { rowsPerPage } from "@/lib/list-rows/server";
+import { RowsPerPage } from "@/components/common/RowsPerPage";
+import { ROW_CHOICES } from "@/lib/list-rows/core";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 
 export default async function ReconciliationPage({
   searchParams,
@@ -25,6 +28,7 @@ export default async function ReconciliationPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("reconciliation", DEFAULT_ROWS);
   const sp = await searchParams;
   const statusFilter = (sp.status ?? (filterMentions(decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]), "status") ? "" : "open,investigating")).split(",").filter(Boolean);
   const sevFilter = (sp.severity ?? "").split(",").filter(Boolean);
@@ -167,8 +171,9 @@ export default async function ReconciliationPage({
         filter={reconFilter}
       />
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
+      {data.total > ROW_CHOICES[0] && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <RowsPerPage list="reconciliation" value={PAGE_SIZE} fallback={DEFAULT_ROWS} />
           <span>
             Page {page} of {totalPages} · {data.total} break{data.total === 1 ? "" : "s"}
           </span>

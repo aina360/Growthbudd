@@ -14,6 +14,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { ExportButton } from "@/components/export/ExportButton";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -27,10 +28,11 @@ import { agencyConditions } from "@/lib/agencies/list-filter";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 100;
+const DEFAULT_ROWS = 100;
 
 export default async function AgenciesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("agencies", DEFAULT_ROWS);
   if (!canViewAgencies(session)) redirect("/dashboard/settings");
   const canManage = canManageAgencies(session);
   const sp = await searchParams;
@@ -124,7 +126,7 @@ export default async function AgenciesPage({ searchParams }: { searchParams: Pro
         }
       />
 
-      <Pager page={page} totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)} total={data.filteredTotal} pageSize={PAGE_SIZE} />
+      <Pager page={page} totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)} total={data.filteredTotal} pageSize={PAGE_SIZE} rows={{ list: "agencies", fallback: DEFAULT_ROWS }} />
     </div>
   );
 }

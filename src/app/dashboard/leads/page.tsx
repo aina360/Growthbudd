@@ -38,6 +38,7 @@ import { LEAD_SOURCE_OPTIONS } from "@/lib/leads/sources";
 import { LEADS_VIEW_COOKIE, LEADS_LIST_THRESHOLD, parseLeadsView, type LeadsView } from "@/lib/leads/view-pref";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { dateRangeFilter } from "@/lib/filters/date-range";
 import { leadCreatedInSql, leadOpenSql, leadStageKeySql, leadWhere, textList } from "@/lib/metrics";
 import { CustomViews } from "@/components/common/CustomViews";
@@ -181,7 +182,7 @@ export default async function LeadsPage({
   const dir: "asc" | "desc" = sp.dir === "asc" ? "asc" : "desc";
   // Pagination (list and sheet). The kanban shows a bounded top-N slice.
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("leads", 50);
   const KANBAN_CAP = 400;
 
   // Quick-filter chip params (from LeadQuickFilters)
@@ -714,7 +715,7 @@ export default async function LeadsPage({
               />
             }
           />
-          <Pager page={page} totalPages={Math.ceil(data.total / PAGE_SIZE)} total={data.total} pageSize={PAGE_SIZE} />
+          <Pager page={page} totalPages={Math.ceil(data.total / PAGE_SIZE)} total={data.total} pageSize={PAGE_SIZE} rows={{ list: "leads", fallback: 50 }} />
         </div>
       )}
       </SheetPage>

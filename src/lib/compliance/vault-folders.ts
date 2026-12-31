@@ -49,6 +49,7 @@ export async function loadVaultFolders(
   session: SessionUser,
   filter: VaultFilter,
   page: number,
+  size: number = FOLDERS_PER_PAGE,
 ): Promise<{ folders: VaultFolder[]; total: number; page: number }> {
   const where = await matching(tx, session, filter);
   const read = async (p: number) =>
@@ -73,7 +74,7 @@ export async function loadVaultFolders(
         FROM folders f
         LEFT JOIN investors i ON i.id = f.client_id AND i.tenant_id = ${session.tenantId}::uuid
        ORDER BY (f.client_id IS NULL), lower(i.name) NULLS LAST, f.client_id
-       LIMIT ${FOLDERS_PER_PAGE} OFFSET ${(p - 1) * FOLDERS_PER_PAGE}
+       LIMIT ${size} OFFSET ${(p - 1) * size}
     `)).rows as Array<{
       client_id: string | null; docs: number; expired: number; expiring: number; ids: string[];
       client_name: string | null; client_email: string | null; client_phone: string | null; avatar_url: string | null;

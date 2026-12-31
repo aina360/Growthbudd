@@ -9,6 +9,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ExportButton } from "@/components/export/ExportButton";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { Card } from "@/components/ui/Card";
@@ -19,7 +20,7 @@ import { istToday } from "@/lib/dates/ist-input";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { mayEditTraining } from "@/lib/trainings/access";
 import {
-  isTrainingView, PAGE_SIZE, REPEAT_WARN_DAYS, TRAINING_CATEGORIES, TRAINING_MODES, TRAINING_STATUSES, TRAINING_VIEWS,
+  isTrainingView, PAGE_SIZE as DEFAULT_ROWS, REPEAT_WARN_DAYS, TRAINING_CATEGORIES, TRAINING_MODES, TRAINING_STATUSES, TRAINING_VIEWS,
 } from "@/lib/trainings/entry";
 import { trainingBase, trainingConditions } from "@/lib/trainings/list-filter";
 import { requireTrainingPage } from "@/lib/trainings/page";
@@ -31,6 +32,7 @@ type SP = Record<string, string | string[] | undefined>;
 
 export default async function TrainingsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { session, scope, canManage, context } = await requireTrainingPage();
+  const PAGE_SIZE = await rowsPerPage("trainings", DEFAULT_ROWS);
   const sp = await searchParams;
   const params = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" && v ? [[k, v]] : [])));
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
@@ -129,7 +131,7 @@ export default async function TrainingsPage({ searchParams }: { searchParams: Pr
             <div style={{ "--table-scroll-h": "none" } as CSSProperties}>
               <TrainingsTable rows={rows} own={!canManage} empty={<InlineEmpty message="No training matches these filters." />} />
             </div>
-            <Pager page={page} totalPages={Math.ceil(list.total / PAGE_SIZE)} total={list.total} pageSize={PAGE_SIZE} />
+            <Pager page={page} totalPages={Math.ceil(list.total / PAGE_SIZE)} total={list.total} pageSize={PAGE_SIZE} rows={{ list: "trainings", fallback: DEFAULT_ROWS }} />
           </Card>
         </>
       )}

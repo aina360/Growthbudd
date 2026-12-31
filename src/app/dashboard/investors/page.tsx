@@ -40,6 +40,7 @@ import { InvestorSortSelect } from "@/components/investors/InvestorSortSelect";
 import { buildInvestorWhere, hidesExitedClients } from "@/lib/investors/list-filters";
 import { investorFieldFilterDefs, loadInvestorFilterOptions, type InvestorCustomFieldDef } from "@/lib/investors/field-filters";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { countPossibleDuplicates } from "@/lib/investors/duplicates";
 import { clientCompleteness } from "@/lib/investors/completeness";
 import { ExportButton } from "@/components/export/ExportButton";
@@ -187,7 +188,7 @@ export default async function InvestorsPage({
 
   // Table pagination — 50/page (the sheet, 100). Kanban shows a larger single window (it's a
   // pipeline board, not a paged list). `page` is 1-based.
-  const PAGE_SIZE = view === "sheet" ? SHEET_PAGE_SIZE : 50;
+  const PAGE_SIZE = view === "sheet" ? SHEET_PAGE_SIZE : await rowsPerPage("clients", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
   const { sheet, chart, rows, total, kanbanRows, rms, allIds, dupCount, massUpdate, needsDataCount, fieldFilterOptions, advancedOptions, customDefs, exitedCount, extraOptions, extraKeys, extraValues } = await withTenant(session.tenantId, async (tx) => {
@@ -791,6 +792,7 @@ export default async function InvestorsPage({
             totalPages={Math.ceil(total / PAGE_SIZE)}
             total={total}
             pageSize={PAGE_SIZE}
+            rows={{ list: "clients", fallback: 50 }}
           />
         </div>
       )}

@@ -7,6 +7,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ExportButton } from "@/components/export/ExportButton";
 import { CouriersTable } from "@/components/couriers/CouriersTable";
 import { Card } from "@/components/ui/Card";
@@ -23,9 +24,10 @@ type SP = Record<string, string | string[] | undefined>;
 
 export default async function CouriersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { session, canEdit, context } = await requireCourierPage();
+  const size = await rowsPerPage("couriers", COURIER_PAGE_SIZE);
   const filter = parseCourierFilter(await searchParams);
   const { rows, total, page, totalPages, hasAny } = await withTenant(session.tenantId,
-    (tx) => listCouriers(tx, session.tenantId, filter), context);
+    (tx) => listCouriers(tx, session.tenantId, filter, size), context);
 
   return (
     <div className="space-y-4">
@@ -70,7 +72,7 @@ export default async function CouriersPage({ searchParams }: { searchParams: Pro
           />
           <Card className="space-y-4 p-4 sm:p-5">
             <CouriersTable rows={rows} canEdit={canEdit} empty={<InlineEmpty message="No courier matches these filters." />} />
-            <Pager page={page} totalPages={totalPages} total={total} pageSize={COURIER_PAGE_SIZE} />
+            <Pager page={page} totalPages={totalPages} total={total} pageSize={size} rows={{ list: "couriers", fallback: COURIER_PAGE_SIZE }} />
           </Card>
         </>
       )}

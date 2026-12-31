@@ -7,6 +7,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Card } from "@/components/ui/Card";
 import { buttonClass } from "@/components/ui/button-class";
@@ -21,9 +22,10 @@ type SP = Record<string, string | string[] | undefined>;
 
 export default async function VisitorsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { session, canEdit, context } = await requireVisitorPage();
+  const size = await rowsPerPage("visitors", VISITOR_PAGE_SIZE);
   const filter = parseVisitorFilter(await searchParams);
   const { rows, total, page, totalPages, hasAny, team } = await withTenant(session.tenantId, async (tx) => ({
-    ...(await listVisitors(tx, session.tenantId, filter)),
+    ...(await listVisitors(tx, session.tenantId, filter, size)),
     team: await listMeetingFilterUsers(tx, session.tenantId),
   }), context);
 
@@ -68,7 +70,7 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
           />
           <Card className="space-y-4 p-4 sm:p-5">
             <VisitorsTable rows={rows} canEdit={canEdit} empty={<InlineEmpty message="No visit matches these filters." />} />
-            <Pager page={page} totalPages={totalPages} total={total} pageSize={VISITOR_PAGE_SIZE} />
+            <Pager page={page} totalPages={totalPages} total={total} pageSize={size} rows={{ list: "visitors", fallback: VISITOR_PAGE_SIZE }} />
           </Card>
         </>
       )}

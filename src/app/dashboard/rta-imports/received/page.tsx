@@ -27,6 +27,7 @@ import {
   type ReceivedShow,
   type ReceivedSource,
 } from "@/lib/rta/received-mail";
+import { rowsPerPage } from "@/lib/list-rows/server";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ const kindLabel = (k: string | null) =>
 
 export default async function ReceivedMailPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
+  const size = await rowsPerPage("received-mail", RECEIVED_PAGE_SIZE);
   const sp = await searchParams;
   const days = parseDays(sp.days);
   const show = parseShow(sp.show);
@@ -43,7 +45,7 @@ export default async function ReceivedMailPage({ searchParams }: { searchParams:
 
   const data = await withTenant(
     session.tenantId,
-    (tx) => loadReceivedMail(tx, { days, show, source, page }),
+    (tx) => loadReceivedMail(tx, { days, show, source, page, size }),
     { userId: session.userId, branchId: session.branchId, roles: session.roles },
   );
 
@@ -162,7 +164,7 @@ export default async function ReceivedMailPage({ searchParams }: { searchParams:
             </tbody>
           </table>
           <div className="px-3 pb-3">
-            <Pager page={data.page} totalPages={data.totalPages} total={data.total} pageSize={RECEIVED_PAGE_SIZE} />
+            <Pager page={data.page} totalPages={data.totalPages} total={data.total} pageSize={size} rows={{ list: "received-mail", fallback: RECEIVED_PAGE_SIZE }} />
           </div>
         </div>
       )}
