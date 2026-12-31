@@ -163,7 +163,7 @@ export function polBase(w: InsWindow): SQL {
            (p.annual_premium IS NULL OR p.annual_premium = 0) AS premium_missing,
            ${installmentSql("p")} AS inst,
            p.premium_frequency AS freq,
-           p.next_premium_due_date AS due,
+           p.next_premium_due_date AS due, p.renews_here AS renews,
            COALESCE(p.grace_period_days, 30) AS grace,
            p.maturity_date AS expiry,
            NULLIF(btrim(p.insurer), '') AS insurer,

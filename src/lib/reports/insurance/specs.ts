@@ -169,14 +169,15 @@ function businessReport(title: string, nature?: "new" | "renewal"): InsuranceRep
  * One row per renewal that fell due. A policy renewed as a NEW policy is
  * finished ("matured") with its own due date; one renewed in place ("Mark
  * renewed") has had its date moved on, so its last due date is one period back.
- * A life policy that ran its full term is not a renewal.
+ * A life policy that ran its full term is not a renewal, unless another policy says it renews it.
  */
 const RENEWAL_ROWS = sql`(
   SELECT r.*, r.next_premium_due_date AS due,
-         CASE WHEN r.status = 'matured' THEN 'renewed' WHEN r.status IN ('lapsed', 'surrendered') THEN 'lost' ELSE 'pending' END AS outcome
+         CASE WHEN r.status = 'matured' THEN 'renewed' WHEN r.status IN ('lapsed', 'surrendered') OR r.renewal_outcome IS NOT NULL THEN 'lost' ELSE 'pending' END AS outcome
     FROM insurance_policies r
    WHERE r.next_premium_due_date IS NOT NULL AND r.status IN ('active', 'claim_filed', 'claim_settled', 'matured', 'lapsed', 'surrendered')
-     AND NOT (r.status = 'matured' AND r.maturity_date IS NOT NULL AND r.maturity_date <= r.next_premium_due_date)
+     AND NOT (r.status = 'matured' AND r.maturity_date IS NOT NULL AND r.maturity_date <= r.next_premium_due_date
+              AND NOT EXISTS (SELECT 1 FROM insurance_policies n WHERE n.tenant_id = r.tenant_id AND n.renewed_from_id = r.id))
   UNION ALL
   SELECT r.*, (r.next_premium_due_date - make_interval(months => CASE r.premium_frequency WHEN 'monthly' THEN 1 WHEN 'quarterly' THEN 3 WHEN 'semi_annual' THEN 6 ELSE 12 END))::date AS due,
          'renewed' AS outcome
