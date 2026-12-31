@@ -28,7 +28,8 @@ export type WcaExport = {
   companies?: WcaRow[];
 };
 
-const txt = (v: unknown): string => (v == null ? "" : String(v).replace(/\s+/g, " ").trim());
+/** One line of text. WCA has non-breaking spaces read as Latin-1 ("RIVER\u00c2\u00a0WORKS"): the stray letter goes with the space. */
+export const txt = (v: unknown): string => (v == null ? "" : String(v).replace(/\u00c2\u00a0/g, " ").replace(/\s+/g, " ").trim());
 const orNull = (v: unknown): string | null => txt(v) || null;
 const num = (v: unknown): number => {
   const n = Number(String(v ?? "").replace(/[,₹\s]/g, ""));
@@ -381,8 +382,26 @@ export const cleanPan = (v: unknown): string => {
   return PAN.test(p) ? p : "";
 };
 const last10 = (v: unknown): string => txt(v).replace(/\D/g, "").slice(-10);
-/** "MR. RAMESH  SHAH" and "Ramesh Shah" are one name. */
-export const personKey = (v: unknown): string => nameKey(txt(v).replace(/^(mr|mrs|ms|miss|dr|smt|shri|master|m\/s)\.?\s+/i, ""));
+/** "MR. RAMESH  SHAH" and "Ramesh Shah" are one name; so are "X Private Limited" and "X Pvt Ltd". */
+export const personKey = (v: unknown): string =>
+  nameKey(txt(v).replace(/^(mr|mrs|ms|miss|dr|smt|shri|master|m\/s)\.?\s+/i, "")).replace(/\bprivate\b/g, "pvt").replace(/\blimited\b/g, "ltd");
+
+/** Of several clients with the PAN asked for (an owner and the owner's firm share one), the one the name says; a date of birth settles two of one name. */
+function byNameOf(w: WcaRow, hits: AinaClient[]): AinaClient | null {
+  const key = personKey(w.client_name), dob = day(w.dob);
+  const same = hits.filter((c) => personKey(c.name) === key);
+  if (same.length > 1) {
+    const born = same.filter((c) => dob && day(c.dob) === dob);
+    return born.length === 1 ? born[0] : null;
+  }
+  if (same.length) return same[0];
+  // "Meera Meena Rao" and "Meera Rao": every word of one is in the other.
+  const words = (s: string) => new Set(s.split(" ").filter(Boolean));
+  const within = (a: Set<string>, b: Set<string>) => a.size > 1 && [...a].every((x) => b.has(x));
+  const mine = words(key);
+  const near = hits.filter((c) => { const its = words(personKey(c.name)); return within(its, mine) || within(mine, its); });
+  return near.length === 1 ? near[0] : null;
+}
 
 export type AinaClient = { id: string; name: string; pan: string | null; phone: string | null; email: string | null; dob: string | null; rm_id: string | null; branch_id: string | null };
 export type ClientMatch = { client: AinaClient; how: "PAN" | "name + mobile" | "name + date of birth" | "name + email" | "only client with the name" } | { why: string };
@@ -412,9 +431,8 @@ export function matchWcaClients(wca: WcaRow[], aina: AinaClient[]): Map<string, 
       if (pan) {
         const hits = byPan.get(pan) ?? [];
         if (hits.length === 1) return { client: hits[0], how: "PAN" as const };
-        // One PAN on two records (a firm and its owner): the name says which.
-        const same = hits.filter((c) => personKey(c.name) === key);
-        if (same.length === 1) return { client: same[0], how: "PAN" as const };
+        const one = byNameOf(w, hits);
+        if (one) return { client: one, how: "PAN" as const };
         if (hits.length > 1) return { why: "several clients carry this PAN" };
       }
       // By name, a different PAN on the other side rules a client out.
@@ -443,17 +461,20 @@ export type ClientFind = (Extract<ClientMatch, { client: AinaClient }> & { trash
  * insurance clients had been moved there five days before). A client in the
  * Trash is taken on a second fact that agrees, or on the name alone when no
  * live client has it. Two that fit are left for a person: never a new record.
+ * Where several live clients carry the PAN and none has the name, the one in the
+ * Trash with both is the one (a firm whose owner is still a client).
  */
 export function findWcaClients(wca: WcaRow[], live: AinaClient[], trashed: AinaClient[]): Map<string, ClientFind> {
   const inBook = matchWcaClients(wca, live), inTrash = matchWcaClients(wca, trashed);
   const out = new Map<string, ClientFind>();
-  for (const [id, a] of inBook) {
-    const b = inTrash.get(id)!;
+  for (const w of wca) {
+    const id = txt(w.id), a = inBook.get(id)!, b = inTrash.get(id)!;
+    const both = "client" in b && b.how === "PAN" && personKey(b.client.name) === personKey(w.client_name);
     const sure = "client" in b && b.how !== "only client with the name";
     if ("client" in a) {
       // The PAN itself, in the Trash, beats a live client who only shares the name.
       out.set(id, a.how === "only client with the name" && "client" in b && b.how === "PAN" ? { ...b, trashed: true } : { ...a, trashed: false });
-    } else if ("client" in b && a.why !== "several clients carry this PAN" && (sure || a.why === "not in Aina")) {
+    } else if ("client" in b && (a.why === "several clients carry this PAN" ? both : sure || a.why === "not in Aina")) {
       out.set(id, { ...b, trashed: true });
     } else if (a.why === "not in Aina" && "why" in b && b.why.startsWith("several")) {
       out.set(id, { why: "several clients in the Trash fit" });

@@ -95,6 +95,25 @@ describe("matching a client", () => {
   });
 });
 
+describe("a name written another way", () => {
+  const who = (id: string, name: string, o: Partial<AinaClient> = {}): AinaClient => ({ id, name, pan: null, phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
+  const one = (w: Record<string, unknown>, aina: AinaClient[]) => matchWcaClients([{ id: 1, ...w }], aina).get("1");
+
+  it("is read past a broken space and past Private Limited", () => {
+    expect(one({ client_name: "NORTH\u00c2\u00a0GATE\u00c2\u00a0FOODS" }, [who("a", "North Gate Foods")])).toMatchObject({ client: { id: "a" } });
+    expect(one({ client_name: "RIVER WORKS PRIVATE LIMITED", mobile: "9825011111" }, [who("a", "River Works Pvt. Ltd.", { phone: "9825011111", pan: "ABCCR1234F" })])).toMatchObject({ client: { id: "a" }, how: "name + mobile" });
+  });
+
+  it("picks the person, not their firm, when both carry the PAN", () => {
+    const pan = "ABCPP1234F", pair = [who("p", "Meera Rao", { pan }), who("f", "Blue Hill Traders", { pan })];
+    expect(one({ client_name: "MEERA MEENA RAO", pan_no: pan }, pair)).toMatchObject({ client: { id: "p" }, how: "PAN" });
+    expect(one({ client_name: "Mohun Rao", pan_no: pan }, [who("a", "Mohan Rao", { pan }), who("b", "Mohan K Rao", { pan })])).toEqual({ why: "several clients carry this PAN" });
+    const twins = [who("a", "Test Person", { pan, dob: "1990-01-01" }), who("b", "TEST PERSON", { pan, dob: "1991-02-02" })];
+    expect(one({ client_name: "Test Person", pan_no: pan, dob: "1990-01-01" }, twins)).toMatchObject({ client: { id: "a" } });
+    expect(one({ client_name: "Test Person", pan_no: pan }, twins)).toEqual({ why: "several clients carry this PAN" });
+  });
+});
+
 describe("a client in the Trash", () => {
   const who = (id: string, o: Partial<AinaClient> = {}): AinaClient => ({ id, name: "Ravi Shah", pan: null, phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
   const find = (w: Record<string, unknown>, live: AinaClient[], trash: AinaClient[]) => findWcaClients([{ id: 1, client_name: "Ravi Shah", ...w }], live, trash).get("1");
@@ -110,6 +129,12 @@ describe("a client in the Trash", () => {
     expect(find({ pan_no: "ABCPS1234F" }, [who("a")], [who("t", { pan: "ABCPS1234F" })])).toMatchObject({ client: { id: "t" }, trashed: true });
     expect(find({ pan_no: "ABCPS1234F" }, [who("a", { pan: "ZZZPS1234F" })], [who("t")])).toEqual({ why: "a client with this name has a different PAN" });
     expect(find({ dob: "1980-01-02" }, [who("a"), who("b")], [who("t", { dob: "1980-01-02" })])).toMatchObject({ client: { id: "t" }, trashed: true });
+  });
+
+  it("is the firm when only its owner and family are live on the one PAN", () => {
+    const owner = who("o", { name: "Arun Sample", pan: "ABCPS1234F" }), son = who("s", { name: "Kiran Sample", pan: "ABCPS1234F" });
+    expect(find({ client_name: "A S Tooling", pan_no: "ABCPS1234F" }, [owner, son], [who("t", { name: "A S TOOLING", pan: "ABCPS1234F" })])).toMatchObject({ client: { id: "t" }, trashed: true });
+    expect(find({ client_name: "A S Tooling", pan_no: "ABCPS1234F" }, [owner, son], [who("t", { name: "Somebody Else", pan: "ABCPS1234F" })])).toEqual({ why: "several clients carry this PAN" });
   });
 
   it("is left for a person when two fit", () => {
