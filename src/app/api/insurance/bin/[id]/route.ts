@@ -5,6 +5,7 @@ import { deletedRecords } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
 import { recordAudit } from "@/lib/audit";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { binFiles, binOn, seesBin } from "@/lib/insurance/bin";
 import { isUuid } from "@/lib/practice/sop-links";
@@ -17,6 +18,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   try {
     const session = await requireSession();
+    requireCap(session.roles, "records.delete", session.permissions);
     if (!isUuid(id) || !seesBin(session) || !(await binOn(session))) return NextResponse.json({ error: "Not found" }, { status: 404 });
     await assertActiveLicense(session.tenantId, session.roles);
     const gone = await withTenant(session.tenantId, async (tx) => {
