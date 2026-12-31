@@ -2,9 +2,7 @@
  * Files on a task (CRM `/api/tasks/[id]/attachments`): one multipart POST per
  * file (field `file`, 25 MB each), three at a time, so one bad file never
  * loses the others — the web's uploadTaskFiles (lib/tasks/upload-attachments).
- * Picking several at once, and attaching on New task, is the firm's
- * `taskAttachmentsMulti` flag (341dc3db); without it the task page attaches
- * one file at a time, as on the web.
+ * Several files can be picked at once, on the task page and on New task.
  *
  * The pickers are required lazily, so this module (and New task) loads in
  * tests without the native picker modules.
@@ -16,7 +14,6 @@ import { api } from "../../api/client";
 export const TASK_FILE_MAX_BYTES = 25 * 1024 * 1024;
 /** How many files one pick may add. */
 export const TASK_FILES_MAX = 20;
-export const TASK_ATTACHMENTS_FLAG = "taskAttachmentsMulti";
 
 export interface PickedFile { uri: string; name: string; mime: string; size?: number | null }
 export interface TaskAttachment { id: string; fileName: string; contentType: string | null; sizeBytes: number | null; uploadedBy?: string | null; uploaderName?: string | null; createdAt: string }

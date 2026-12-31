@@ -137,7 +137,8 @@ export default function ReportViewPage() {
   }, [run]);
 
   const filterCount = applied ? countConditions(applied) : 0;
-  const exportQuery = filterCount ? `&filter=${encodeURIComponent(JSON.stringify(applied))}` : "";
+  // The file follows the screen: the "Filter by" bar (dates, branch, clients) and the quick filters.
+  const exportQuery = `${zQuery ? `&${zQuery}` : ""}${filterCount ? `&filter=${encodeURIComponent(JSON.stringify(applied))}` : ""}`;
 
   function applyFilters() {
     setApplied(countConditions(draft) ? draft : null);

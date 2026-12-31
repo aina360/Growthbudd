@@ -51,7 +51,7 @@ import { addMinutesInput, fromIstInput, istDayInput, istMinuteInput, istNowInput
 import { DUE_AFTER_MINUTES, dueAfterEntryPick, TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ASSIGN_TO_FLAG } from "@/lib/tasks/form-layout";
 import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
-import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
+import { uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 import { RequestTable } from "@/components/tasks/RequestTable";
 import type { TableLine } from "@/lib/tasks/request-table-rules";
 import { emptyLine, lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
@@ -162,8 +162,7 @@ export default function NewTaskPage() {
   const [noFinancialMode, setNoFinancialMode] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
-  /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
-  const [filesOn, setFilesOn] = useState(false);
+  /** Files picked here go up once the task exists. */
   const [files, setFiles] = useState<File[]>([]);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   /** The type of task chosen is asked as a table, with only its own requests. */
@@ -196,7 +195,6 @@ export default function NewTaskPage() {
         setExtraMoney(j?.license?.featureFlags?.[EXTRA_FINANCIAL_FLAG] === true);
         setTrimMoney(j?.license?.featureFlags?.[TRIMMED_FINANCIAL_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
-        setFilesOn(j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
@@ -590,7 +588,7 @@ export default function NewTaskPage() {
         notify.warning("Task created, but your role cannot book Business entries — ask Operations to add it.", "Not booked");
       }
       // The files picked on the form go up now that the task exists.
-      if (filesOn && files.length && typeof j.id === "string") {
+      if (files.length && typeof j.id === "string") {
         setUploadNote(`Uploading ${files.length} ${files.length === 1 ? "file" : "files"}…`);
         const up = await uploadTaskFiles(j.id, files);
         if (up.failed.length) {
@@ -905,7 +903,7 @@ export default function NewTaskPage() {
           </div>
         </div>
 
-        {filesOn && <TaskFilePicker files={files} onChange={setFiles} disabled={busy} />}
+        <TaskFilePicker files={files} onChange={setFiles} disabled={busy} />
       </div>
 
       {/* ── Everything else, behind one disclosure. ── */}

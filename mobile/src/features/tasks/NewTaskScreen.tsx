@@ -25,11 +25,10 @@
  * is already picked, by name.
  *
  * Collaborators (CRM 0301): teammates who work on it with the assignee, up to
- * ten, never the assignee. Two firm flags, as on the web: `taskRequestTable`
+ * ten, never the assignee. A firm flag, as on the web: `taskRequestTable`
  * (ddb7893c) turns the request into a TABLE — several requests on one task,
- * each for the client or a family member (request-lines.ts / line-values.ts);
- * `taskAttachmentsMulti` (341dc3db) lets files be picked here, uploaded once
- * the task exists.
+ * each for the client or a family member (request-lines.ts / line-values.ts).
+ * Files picked here (every firm) are uploaded once the task exists.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -59,7 +58,7 @@ import { useSearch } from "../search/api";
 import { useTeam } from "../team/api";
 import { useMeetings } from "../meetings/api";
 import {
-  REQUEST_TYPE_BY_KEY, REDEMPTION_ROUTE_CHECKLISTS, FREQUENCIES, CATEGORY_LABEL, INSURANCE_TASKS_FLAG,
+  REQUEST_TYPE_BY_KEY, REDEMPTION_ROUTE_CHECKLISTS, frequenciesFor, CATEGORY_LABEL, INSURANCE_TASKS_FLAG,
   requestTypesFor, rowFieldLabel, fieldLabel, categoryOfType,
   type TaskCategory, type RequestType,
 } from "./request-types";
@@ -69,7 +68,7 @@ import { RequestLinesEditor } from "./RequestLinesEditor";
 import { Pick, SchemePicker } from "./pickers";
 import { CollaboratorPicker } from "./CollaboratorPicker";
 import { cleanCollaborators } from "./collaborators";
-import { TASK_ATTACHMENTS_FLAG, addPickedFiles, fileSize, pickTaskFiles, uploadSummary, uploadTaskFiles, type PickSource, type PickedFile } from "./attachments";
+import { addPickedFiles, fileSize, pickTaskFiles, uploadSummary, uploadTaskFiles, type PickSource, type PickedFile } from "./attachments";
 import { palette, radius, spacing, fontWeight } from "../../theme/tokens";
 import { toneColors, type Tone } from "../../theme";
 import { reminderIso } from "../../lib/due";
@@ -144,8 +143,6 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const insuranceTasks = me?.license?.featureFlags?.[INSURANCE_TASKS_FLAG] === true;
   /** The firm's `taskRequestTable` flag: requests are rows — several per task, any family member. */
   const tableOn = me?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
-  /** The firm's `taskAttachmentsMulti` flag: attach files while creating. */
-  const filesOn = me?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true;
   const transactionModes = me?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true;
   /** A Financial request asks no Mode (the firm's `taskNoFinancialMode` flag). */
   const noFinancialMode = me?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true;
@@ -437,7 +434,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
       else if (j.businessNotBooked === "not_allowed") toast.info("Task created, but your role cannot book Business entries — ask Operations to add it.");
       else toast.success("Task created");
       // The files picked here go up now that the task exists.
-      if (filesOn && files.length && typeof j.id === "string") {
+      if (files.length && typeof j.id === "string") {
         const sum = uploadSummary(await uploadTaskFiles(j.id, files));
         sum.ok ? toast.success(sum.message) : toast.error(`${sum.message} Add them from the task's Attachments.`);
         qc.invalidateQueries({ queryKey: ["task-attachments", j.id] });
@@ -578,23 +575,21 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
           />
         </CollapsibleSection>
 
-        {filesOn ? (
-          <CollapsibleSection title="Attachments" icon="paperclip" tone="warning" open={filesOpen} onToggle={() => setFilesOpen((v) => !v)} summary={files.length ? `${files.length} file${files.length === 1 ? "" : "s"}` : "None"}>
-            {files.map((f) => (
-              <View key={`${f.name}|${f.size ?? ""}`} style={styles.item}>
-                <Feather name={f.mime.startsWith("image/") ? "image" : "file"} size={15} color={palette.muted} />
-                <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>{f.name}</Text>
-                {fileSize(f.size) ? <Text variant="caption" tone="muted">{fileSize(f.size)}</Text> : null}
-                <Pressable onPress={() => setFiles((l) => l.filter((x) => x !== f))} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${f.name}`}><Feather name="x" size={15} color={palette.faint} /></Pressable>
-              </View>
-            ))}
-            <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
-              <View style={{ flex: 1 }}><Button label="Camera" size="sm" variant="secondary" full icon={<Feather name="camera" size={14} color={palette.ink} />} onPress={() => pickFiles("camera")} /></View>
-              <View style={{ flex: 1 }}><Button label="Photos" size="sm" variant="secondary" full icon={<Feather name="image" size={14} color={palette.ink} />} onPress={() => pickFiles("library")} /></View>
-              <View style={{ flex: 1 }}><Button label="Files" size="sm" variant="secondary" full icon={<Feather name="file" size={14} color={palette.ink} />} onPress={() => pickFiles("files")} /></View>
+        <CollapsibleSection title="Attachments" icon="paperclip" tone="warning" open={filesOpen} onToggle={() => setFilesOpen((v) => !v)} summary={files.length ? `${files.length} file${files.length === 1 ? "" : "s"}` : "None"}>
+          {files.map((f) => (
+            <View key={`${f.name}|${f.size ?? ""}`} style={styles.item}>
+              <Feather name={f.mime.startsWith("image/") ? "image" : "file"} size={15} color={palette.muted} />
+              <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>{f.name}</Text>
+              {fileSize(f.size) ? <Text variant="caption" tone="muted">{fileSize(f.size)}</Text> : null}
+              <Pressable onPress={() => setFiles((l) => l.filter((x) => x !== f))} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${f.name}`}><Feather name="x" size={15} color={palette.faint} /></Pressable>
             </View>
-          </CollapsibleSection>
-        ) : null}
+          ))}
+          <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
+            <View style={{ flex: 1 }}><Button label="Camera" size="sm" variant="secondary" full icon={<Feather name="camera" size={14} color={palette.ink} />} onPress={() => pickFiles("camera")} /></View>
+            <View style={{ flex: 1 }}><Button label="Photos" size="sm" variant="secondary" full icon={<Feather name="image" size={14} color={palette.ink} />} onPress={() => pickFiles("library")} /></View>
+            <View style={{ flex: 1 }}><Button label="Files" size="sm" variant="secondary" full icon={<Feather name="file" size={14} color={palette.ink} />} onPress={() => pickFiles("files")} /></View>
+          </View>
+        </CollapsibleSection>
 
         <CollapsibleSection title="Sub-tasks" icon="list" tone="success" open={subOpen} onToggle={() => setSubOpen((v) => !v)} summary={subSummary}>
           {checklist.map((c) => (
@@ -715,8 +710,8 @@ function SchemeRow({ index, row, req, onChange, onRemove }: { index: number; row
           {!row.allUnits ? <TextField label={rowFieldLabel("units", req)} value={row.units} onChangeText={(v) => onChange({ units: v })} keyboardType="numeric" /> : null}
         </>
       ) : null}
-      {has("sipDay") ? <SelectField label={rowFieldLabel("sipDay", req)} value={row.sipDay || null} placeholder="Day" options={SIP_DAYS} onChange={(v) => onChange({ sipDay: v })} /> : null}
-      {has("frequency") ? <SelectField label="Frequency" value={row.frequency} options={FREQUENCIES.map(([value, label]) => ({ value, label }))} onChange={(v) => onChange({ frequency: v })} /> : null}
+      {has("sipDay") && row.frequency !== "daily" ? <SelectField label={rowFieldLabel("sipDay", req)} value={row.sipDay || null} placeholder="Day" options={SIP_DAYS} onChange={(v) => onChange({ sipDay: v })} /> : null}
+      {has("frequency") ? <SelectField label="Frequency" value={row.frequency} options={frequenciesFor(req.key).map(([value, label]) => ({ value, label }))} onChange={(v) => onChange({ frequency: v, ...(v === "daily" ? { sipDay: "" } : {}) })} /> : null}
       {has("folio") ? <TextField label="Folio" value={row.folio} onChangeText={(v) => onChange({ folio: v.slice(0, 60) })} autoCapitalize="characters" /> : null}
       {picking ? (
         <SchemePicker onClose={() => setPicking(null)} onPick={(s) => {

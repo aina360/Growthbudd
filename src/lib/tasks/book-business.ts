@@ -27,8 +27,9 @@ const BOOK_ROLES = ["owner", "branch_head", "rm", "back_office", "ops"];
 export const canBookBusiness = (roles: string[]) => roles.some((r) => BOOK_ROLES.includes(r));
 
 const RECURRING = new Set(["sip", "stp", "swp"]);
-/** A recurring row that names no frequency is monthly; a Daily SIP is not, and has no such choice. */
-const defaultFrequency = (typeLabel: string | undefined) => (typeLabel === "Daily SIP" ? null : ("monthly" as const));
+/** A recurring row's frequency: monthly when it names none. A Daily SIP request has no such box and is daily. */
+export const recurringFrequency = (typeLabel: string | undefined, chosen: string | null | undefined) =>
+  typeLabel === "Daily SIP" ? "daily" : chosen || "monthly";
 
 export type BookOutcome =
   | { booked: true; entryId: string }
@@ -77,7 +78,7 @@ export async function bookBusinessFromTask(
       amount: r.amount ?? 0,
       units: r.allUnits ? null : r.units ?? null,
       allUnits: r.allUnits === true,
-      frequency: recurring ? ((r.frequency as any) ?? defaultFrequency(typeLabel)) : "one_time",
+      frequency: recurring ? (recurringFrequency(typeLabel, r.frequency) as any) : "one_time",
       sipDate: recurring && r.sipDay ? r.sipDay : null,
       fromSchemeCode: r.fromSchemeCode ?? null,
       fromSchemeName: r.fromSchemeName ?? null,
@@ -153,7 +154,7 @@ export function entryDraftsOf(
           amount: r.amount ?? 0,
           units: r.allUnits ? null : r.units ?? null,
           allUnits: r.allUnits === true,
-          frequency: recurring ? (r.frequency || defaultFrequency(typeLabel)) : "one_time",
+          frequency: recurring ? (recurringFrequency(typeLabel, r.frequency) as any) : "one_time",
           sipDate: recurring && r.sipDay ? r.sipDay : null,
           sipStartDate: txnType === "sip" ? (r as TableLine).startDate ?? null : null,
           fromSchemeCode: r.fromSchemeCode ?? null,
@@ -215,7 +216,8 @@ export function lineMark(l: {
   const sip = l.txnType === "sip";
   return JSON.stringify([
     l.schemeName, l.txnType, Number(l.amount).toFixed(2), l.units == null || l.allUnits ? "" : Number(l.units).toFixed(4), l.allUnits === true,
-    l.frequency ?? "", sip ? l.sipDate ?? "" : "", sip ? l.sipStartDate ?? "" : "", l.fromSchemeName ?? "", l.folioNo ?? "", l.notes ?? "",
+    // A Daily SIP's is not typed (older drafts hold none), so it says nothing about an edit.
+    l.typeLabel === "Daily SIP" ? "" : l.frequency ?? "", sip ? l.sipDate ?? "" : "", sip ? l.sipStartDate ?? "" : "", l.fromSchemeName ?? "", l.folioNo ?? "", l.notes ?? "",
     txnAsksBank(l.txnType) ? l.preferredBank || "" : "", l.typeLabel || "", sip ? l.sipReminderDate ?? "" : "",
     l.sipPauseMonths ?? "", l.sipPauseDate ?? "",
   ]);
