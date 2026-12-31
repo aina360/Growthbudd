@@ -19,7 +19,8 @@ import {
   ownerSql, POLICY_STATUS_LABEL, policyTypeLabel, STATUS_ISSUED_EXCLUDED,
 } from "@/lib/insurance/book";
 import { productLabel } from "@/lib/opportunities/products";
-import { stageName } from "@/lib/opportunities/stages";
+import { INSURANCE_JOURNEY_PATHS, stageName } from "@/lib/opportunities/stages";
+import { ISSUANCE_FLAG } from "@/lib/insurance/issuance/core";
 import { RFQ_FLAG, typeLabel } from "@/lib/insurance/rfq/core";
 
 export type InsFormat = "number" | "inr" | "pct" | "date" | "text";
@@ -388,6 +389,11 @@ const opportunities: InsuranceReport = {
 
 /** One row per insurer asked, on the day it was asked (else the day it was listed). */
 const ASKED_ON = india("COALESCE(q.asked_at, q.created_at)");
+/** The stages from the client's yes to a quote onwards. */
+const AFTER_CHOICE = (["ins_general", "ins_life"] as const).flatMap((j) => { const path = INSURANCE_JOURNEY_PATHS[j] as readonly string[]; return path.slice(path.indexOf(j === "ins_life" ? "li_submitted" : "gi_boe")); });
+/** The client took this insurer's quote. One sent back to the quotes is not taken. */
+const TAKEN = sql`lower(btrim(q.insurer)) = lower(btrim(COALESCE(o.step_details #>> '{gi_review,chosen,insurer}', o.step_details #>> '{li_quotation,chosen,insurer}')))
+  AND (o.status <> 'open' OR EXISTS (SELECT 1 FROM blueprint_instances bi WHERE bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id AND bi.current_stage_key IN (${inList(AFTER_CHOICE)})))`;
 const REPLY: Record<string, string> = { awaited: "Waiting", quoted: "Quoted", declined: "Declined" };
 const insurerQuotes: InsuranceReport = {
   title: "Insurer quotes (RFQ)", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
@@ -416,8 +422,11 @@ const insurerQuotes: InsuranceReport = {
     count("waiting", "Waiting", sql`q.status = 'awaited' AND q.asked_at IS NOT NULL`),
     rate("reply_rate", "Reply rate", sql`q.replied_at IS NOT NULL`, sql`q.asked_at IS NOT NULL`),
     { key: "reply_days", label: "Average days to reply", format: "number", value: sql`ROUND((AVG(EXTRACT(EPOCH FROM q.replied_at - q.asked_at)) FILTER (WHERE q.replied_at IS NOT NULL) / 86400)::numeric, 1)` },
+    count("taken", "Chosen by client", TAKEN),
+    rate("win_rate", "Win rate", TAKEN, sql`q.status = 'quoted'`),
+    { key: "avg_premium", label: "Average premium", format: "inr", value: sql`ROUND(AVG(q.premium) FILTER (WHERE q.status = 'quoted'))` },
   ],
-  sort: "asked", chart: ["asked", "quoted"],
+  sort: "asked", chart: ["asked", "quoted", "taken"],
   records: [
     { key: "rfq", label: "RFQ", value: sql`r.rfq_no`, opens: "opportunity" },
     { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
@@ -427,6 +436,54 @@ const insurerQuotes: InsuranceReport = {
     { key: "asked", label: "Asked", value: india("q.asked_at"), format: "date" },
     { key: "replied", label: "Replied", value: india("q.replied_at"), format: "date" },
     { key: "premium", label: "Premium", value: sql`q.premium`, format: "inr" },
+    { key: "owner", label: "Team member", value: sql`ow.name` },
+  ],
+};
+
+/* ───────────── insurer turnaround ───────────── */
+
+/** A moment the issuance process saved (insurance_issuance.process), as a day in India. */
+const madeOn = (path: string) => sql.raw(`(CASE WHEN n.process #>> '{${path}}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN ((n.process #>> '{${path}}')::timestamptz AT TIME ZONE 'Asia/Kolkata')::date END)`);
+const SENT_ON = madeOn("sent,at"), PROPOSAL_ON = madeOn("proposals,0,at");
+/** The day the client paid, not the day it was typed in. */
+const PAID_ON = sql.raw(`(CASE WHEN n.process #>> '{paid,on}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN (n.process #>> '{paid,on}')::date END)`);
+/** A policy recorded on the journey itself has no file here: the day it was won stands. */
+const POLICY_ON = sql`COALESCE(${madeOn("policy,at")}, CASE WHEN o.status = 'won' THEN ${india("o.won_at")} END)`;
+const averageDays = (key: string, label: string, from: SQL, to: SQL): Metric => ({ key, label, format: "number", value: sql`ROUND(AVG(${to} - ${from}), 1)` });
+const turnaround: InsuranceReport = {
+  title: "Insurer turnaround", group: "Sales pipeline", flag: ISSUANCE_FLAG, period: "fy", access: "opportunity",
+  from: sql`insurance_issuance n
+    JOIN client_opportunities o ON o.id = n.opportunity_id AND o.tenant_id = n.tenant_id
+    JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
+    LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
+    LEFT JOIN users ow ON ow.id = o.owner_id`,
+  where: sql`${SENT_ON} IS NOT NULL`, date: SENT_ON, dateLabel: "Sent to the insurer",
+  owner: sql`o.owner_id`, branch: sql`i.branch_id`,
+  dims: {
+    insurer: { label: "Insurer", by: text("n.process->>'insurer'") },
+    type: { label: "Policy type", by: sql`r.policy_type`, words: typeLabel },
+    owner: person("Team member"),
+    month: month(SENT_ON),
+  },
+  defaultBy: "insurer",
+  metrics: [
+    count("sent", "Sent"),
+    count("issued", "Policies issued", sql`${POLICY_ON} IS NOT NULL`),
+    averageDays("to_proposal", "Days to proposal", SENT_ON, PROPOSAL_ON),
+    averageDays("paid_to_policy", "Days, payment to policy", PAID_ON, POLICY_ON),
+    averageDays("to_policy", "Days, sent to policy", SENT_ON, POLICY_ON),
+    { key: "slowest", label: "Slowest (days)", format: "number", value: sql`MAX(${POLICY_ON} - ${SENT_ON})` },
+  ],
+  sort: "sent", chart: ["to_proposal", "to_policy"],
+  records: [
+    { key: "insurer", label: "Insurer", value: sql`n.process->>'insurer'`, opens: "opportunity" },
+    { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
+    { key: "type", label: "Policy type", value: sql`r.policy_type`, words: typeLabel },
+    { key: "sent_on", label: "Sent", value: SENT_ON, format: "date" },
+    { key: "proposal_on", label: "Proposal", value: PROPOSAL_ON, format: "date" },
+    { key: "paid_on", label: "Paid", value: PAID_ON, format: "date" },
+    { key: "policy_on", label: "Policy", value: POLICY_ON, format: "date" },
+    { key: "days", label: "Days, sent to policy", value: sql`${POLICY_ON} - ${SENT_ON}`, format: "number" },
     { key: "owner", label: "Team member", value: sql`ow.name` },
   ],
 };
@@ -646,6 +703,7 @@ export const INSURANCE_REPORTS: Record<string, InsuranceReport> = {
   leads,
   opportunities,
   "insurer-quotes": insurerQuotes,
+  "insurer-turnaround": turnaround,
   "lost-business": lost,
   renewals,
   claims,

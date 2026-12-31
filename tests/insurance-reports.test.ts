@@ -171,6 +171,35 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     expect((await records("claims", { is: "query" })).label).toBe("Insurer query");
   });
 
+  it("counts an insurer's days from the request to the policy, and the quotes clients took", async () => {
+    const opp = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(4, "0")}${T.slice(-8)}`;
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      const add = async (n: number, insurer: string, process: object | null, status = "open", won: string | null = null) => {
+        const rfq = crypto.randomUUID();
+        await tx.execute(sql`INSERT INTO client_opportunities (id, tenant_id, investor_id, product, pipeline, status, owner_id, won_at, step_details) VALUES (${opp(n)}::uuid, ${T}::uuid, ${c1}::uuid, 'health_insurance', 'insurance', ${status}, ${A}::uuid, ${won}::timestamptz, ${JSON.stringify({ gi_review: { chosen: { insurer } } })}::jsonb)`);
+        await tx.execute(sql`INSERT INTO insurance_rfqs (id, tenant_id, opportunity_id, rfq_no, policy_type) VALUES (${rfq}::uuid, ${T}::uuid, ${opp(n)}::uuid, ${`TAT-${n}`}, 'health')`);
+        for (const [who, premium] of [["Star", 9000], ["Care", 11000]] as const) await tx.execute(sql`INSERT INTO insurance_rfq_quotes (tenant_id, rfq_id, insurer, status, premium, asked_at, replied_at) VALUES (${T}::uuid, ${rfq}::uuid, ${who}, 'quoted', ${premium}, '2026-11-01', '2026-11-03')`);
+        if (process) await tx.execute(sql`INSERT INTO insurance_issuance (opportunity_id, tenant_id, process) VALUES (${opp(n)}::uuid, ${T}::uuid, ${JSON.stringify({ insurer, proposals: [], ...process })}::jsonb)`);
+      };
+      // 8 PM UTC on 30 Nov is already 1 Dec in India.
+      await add(1, "Star", { sent: { at: "2026-11-30T20:00:00.000Z" }, proposals: [{ v: 1, at: "2026-12-03T05:00:00.000Z" }, { v: 2, at: "2026-12-09T05:00:00.000Z" }], paid: { on: "2026-12-05" }, policy: { at: "2026-12-11T05:00:00.000Z" } }, "won", "2026-12-12T05:00:00Z");
+      await add(2, "Star", { sent: { at: "2026-12-02T05:00:00.000Z" }, paid: { on: "" } }, "won", "2026-12-22T05:00:00Z");
+      await add(3, "Care", { sent: { at: "2026-12-04T05:00:00.000Z" } });
+      // Not sent to the insurer yet, and one the client has chosen nothing on.
+      await add(4, "Care", {}); await add(5, "", null);
+    });
+    const { groups, totals } = await run("insurer-turnaround");
+    expect(groups.map((g) => [g.label, g.sent, g.issued, g.to_proposal, g.paid_to_policy, g.to_policy, g.slowest])).toEqual([["Star", 2, 2, 2, 6, 15, 20], ["Care", 1, 0, null, null, null, null]]);
+    expect(totals).toMatchObject({ sent: 3, issued: 2 });
+    expect((await run("insurer-turnaround", { by: "month" })).groups.map((g) => [g.value, g.sent])).toEqual([["2026-12", 3]]);
+    expect((await records("insurer-turnaround", { is: "Star", only: "issued" })).rows.map((r) => [r.client, r.days]).sort()).toEqual([["One", 10], ["One", 20]]);
+    // Still open and not past the choice: 3 and 4 are not taken yet.
+    const quotes = (await run("insurer-quotes")).groups;
+    expect(quotes.map((g) => [g.label, g.quoted, g.taken, g.win_rate, g.avg_premium]).sort()).toEqual([["Care", 5, 0, 0, 11000], ["Star", 5, 2, 40, 9000]]);
+    await db.withTenant(T, (tx) => tx.execute(sql`DELETE FROM client_opportunities WHERE tenant_id = ${T}::uuid AND id::text LIKE '00000000-0000-4000-8000-%'`));
+  }, 30000);
+
   it("lists everyone who booked business, so targets add up to the business report", async () => {
     await db.withTenant(T, async (tx) => {
       await tx.execute(sql`UPDATE users SET status = 'offboarded' WHERE id = ${A}::uuid`);
