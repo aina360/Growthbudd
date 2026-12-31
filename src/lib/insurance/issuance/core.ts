@@ -116,6 +116,8 @@ export function nextOf(p: Process, f: Facts): Next {
   return at("policy", "insurer", p.uw.extraPaid?.at ?? p.uw.agreedAt ?? (p.uw.at || p.medical.at || paidAt), "Policy from the insurer");
 }
 
+/** The steps from the client's yes to the policy, in order. */
+export const ISSUANCE_STEPS = [["request", "Request"], ["proposal", "Proposal"], ["payment", "Payment"], ["medical", "Medical"], ["underwriting", "Underwriting"], ["policy", "Policy"]] as const;
 export type StepView = { key: string; label: string; state: "done" | "now" | "todo" };
 export function stepsOf(p: Process, f: Facts): StepView[] {
   const now = nextOf(p, f).step, issued = !!p.policy || f.policyDone;

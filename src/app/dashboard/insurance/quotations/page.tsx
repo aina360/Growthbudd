@@ -11,6 +11,7 @@ import { withTenant } from "@/db/client";
 import { can } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { requireInvestorView } from "@/lib/investors/access";
+import { ISSUANCE_STEPS } from "@/lib/insurance/issuance/core";
 import { issuanceEnabled } from "@/lib/insurance/issuance/service";
 import { NATURES } from "@/lib/insurance/rfq/core";
 import { LIST_MAX } from "@/lib/insurance/rfq/list";
@@ -38,7 +39,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
   if (!(await rfqEnabled(session)) || !can(session.roles, "insurance.quotes.view", session.permissions)) notFound();
   requireInvestorView(session);
   const sp = await searchParams, today = istToday(), board = sp.view === "board", issuance = await issuanceEnabled(session);
-  const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), valid: sp.valid, closed: sp.closed, status: sp.status };
+  const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), valid: sp.valid, closed: sp.closed, status: sp.status, waits: csv(sp.waits) };
   const all = await withTenant(session.tenantId, (tx) => loadQuotationRows(tx, session, issuance), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   const rows = filterQuotations(all, filters, today), t = quotationTiles(all, today);
   const canWork = canWorkOpportunities(session) && can(session.roles, "insurance.quotes.write", session.permissions);
@@ -81,6 +82,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
               filters={[
                 { type: "select", key: "status", label: "Open or closed", allLabel: "Open", options: [{ value: "won", label: "Policy issued" }, { value: "lost", label: "Not taken" }, { value: "all", label: "All" }] },
                 { type: "multi", key: "stage", label: "Status", options: QUOTATION_COLUMNS.map((c) => ({ value: c.key, label: c.label })) },
+                ...(issuance ? [{ type: "multi" as const, key: "waits", label: "Policy waits at", options: ISSUANCE_STEPS.map(([value, label]) => ({ value, label })) }] : []),
                 { type: "select", key: "valid", label: "Valid until", allLabel: "Any", options: [{ value: "soon", label: "In the next 3 days" }] },
                 { type: "select", key: "closed", label: "Closed", allLabel: "Any time", options: [{ value: "month", label: "This month" }] },
                 { type: "multi", key: "type", label: "Policy type", options: types },

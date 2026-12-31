@@ -500,7 +500,7 @@ export async function act(s: SessionUser, id: string, a: ActInput, uploads: Uplo
 
 // ── The quotation's versions ─────────────────────────────────────────────
 
-export type QuotationInput = { do: "revise" } | { do: "reject"; reason: string } | { do: "reopen" };
+export type QuotationInput = { do: "revise" } | { do: "reject"; reason: string } | { do: "reopen" } | { do: "extend" };
 export async function quotationAct(s: SessionUser, id: string, a: QuotationInput): Promise<IssuanceView> {
   return withTenant(s.tenantId, async (tx) => {
     const o = await open(tx, s, id, true), who = await peopleOf(tx, s.tenantId, o.opp.investorId, s.userId), me: Actor = { tenantId: s.tenantId, userId: s.userId, name: who.sender };
@@ -518,6 +518,11 @@ export async function quotationAct(s: SessionUser, id: string, a: QuotationInput
       if (!a.reason.trim()) throw new IssuanceError("Pick why the client said no.");
       await tx.insert(insuranceQuotationVersions).values({ ...snapshot, status: "rejected", reason: a.reason.trim() });
       log = `Quotation v${at.version} turned down: ${a.reason.trim()}`;
+    } else if (a.do === "extend") {
+      if (!o.rfq || o.approved || at.rejected != null) throw new IssuanceError("This quotation can't be extended.", 409);
+      const till = addDays(o.rfq.validTill && o.rfq.validTill > today ? o.rfq.validTill : today, VALID_DAYS);
+      await rfqSet({ validTill: till, alerts: {} });
+      log = `Quotation v${at.version} valid until ${till.split("-").reverse().join("-")}`;
     } else if (a.do === "reopen") {
       const expired = !!o.rfq?.validTill && o.rfq.validTill < today;
       if (o.approved || (at.rejected == null && !expired)) throw new IssuanceError("This quotation is already open.", 409);

@@ -64,7 +64,7 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false
       nature: r.nature, sumInsured: num(r.sum_insured), status: r.status, stage: r.stage, stageName: STAGE_NAME.get(r.stage) ?? r.stage, lostReason: r.lost_reason, later: r.later === true,
       ownerId: r.owner_id, ownerName: r.owner_name?.replace(/\s*\([^)]*\)\s*$/, "") || null, sharedOn: r.shared_on, validTill: r.valid_till, closedOn: r.closed_on,
       policyNumber: r.policy_number, options: optionsOf(r.rfq_quotes, r.step_quotes), chosen: insurer ? { insurer, premium: num(r.chosen.premium) } : null,
-      version: at.version, rejected: at.rejected, next: next?.step ? { text: next.text, on: next.on } : null,
+      version: at.version, rejected: at.rejected, next: next?.step ? { text: next.text, on: next.on, step: next.step } : null,
     };
   }).filter((r) => r.options.length > 0);
 }

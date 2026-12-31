@@ -109,14 +109,14 @@ export function insurerMail(v: { rfq: RfqView; client: string; firm: string; sen
   };
 }
 
-export function clientMail(v: { rfq: RfqView; client: string; firm: string; sender: string }): { subject: string; text: string } {
+export function clientMail(v: { rfq: RfqView; client: string; firm: string; sender: string; originals?: number }): { subject: string; text: string } {
   const quotes = received(v.rfq.quotes), pick = quotes.find((q) => q.recommended);
   const label = typeLabel(v.rfq.policyType);
   return {
     subject: `Your ${label} insurance quotes`,
     text: [
       `Dear ${v.client},`, "",
-      `We have received ${quotes.length} quote${quotes.length === 1 ? "" : "s"} for your ${label} insurance. The comparison is attached.`,
+      `We have received ${quotes.length} quote${quotes.length === 1 ? "" : "s"} for your ${label} insurance. The comparison is attached${v.originals ? `, with the ${v.originals === 1 ? "insurer's own quotation" : "insurers' own quotations"}` : ""}.`,
       ...(v.rfq.validTill ? [`These quotes are valid until ${day(v.rfq.validTill)}.`] : []),
       ...(pick ? ["", `We suggest ${pick.insurer}${pick.plan ? ` (${pick.plan})` : ""} at ${inr(Number(pick.premium))}.`] : []),
       ...(v.rfq.clientNote ? ["", v.rfq.clientNote] : []),

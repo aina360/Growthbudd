@@ -23,7 +23,9 @@ import { runStepAction, type StepResult } from "@/lib/opportunities/steps";
 import { createNotification } from "@/lib/notifications/create";
 import { getObjectBytes } from "@/lib/storage/s3";
 import { clientMail, comparison, insurerMail, premiumOf, received, RFQ_FLAG, requestGroups, requestLines, type RfqNature, type RfqView, typeLabel, typesFor } from "./core";
+import { missingToSend } from "./client-core";
 import { cleanDetails, cleanSchedules, cleanTerms, type Priority, type Schedules } from "./form";
+import { istToday } from "./renewal-core";
 
 export const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const num = (v: string | null) => (v == null ? null : Number(v));
@@ -236,9 +238,9 @@ export async function suggestQuote(tx: Tx, s: SessionUser, opp: ClientOpportunit
 }
 
 export const people = async (tx: Tx, s: SessionUser, investorId: string) => (await tx.execute(sql`
-  SELECT i.name AS client, i.email AS client_email, u.name AS sender, u.email AS sender_email FROM investors i, users u
+  SELECT i.name AS client, i.email AS client_email, COALESCE(NULLIF(i.whatsapp_phone, ''), i.phone) AS client_mobile, u.name AS sender, u.email AS sender_email FROM investors i, users u
    WHERE i.id = ${investorId}::uuid AND i.tenant_id = ${s.tenantId}::uuid AND u.id = ${s.userId}::uuid AND u.tenant_id = ${s.tenantId}::uuid`)).rows[0] as
-  { client: string; client_email: string | null; sender: string; sender_email: string | null };
+  { client: string; client_email: string | null; client_mobile: string | null; sender: string; sender_email: string | null };
 export const firmName = (b: { displayName: string | null; legalName: string | null }) => b.displayName || b.legalName || "";
 const NO_MAILBOX = "No mailbox is connected. Connect one in Settings, or ask them another way and press Mark asked.";
 
@@ -247,6 +249,8 @@ export async function sendToInsurers(s: SessionUser, opportunityId: string, quot
   const plan = await withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId), rfq = await need(tx, s, opp);
     if (fileIds.some((id) => !rfq.files?.some((x) => x.documentId === id)) && !can(s.roles, "document.view", s.permissions)) throw fail("You can't open this client's documents.", 403);
+    const missing = missingToSend(rfq);
+    if (missing) throw fail(missing, 409);
     const targets = rfq.quotes.filter((q) => quoteIds.includes(q.id) && q.email);
     if (!targets.length) throw fail("Add the insurer's email first.");
     const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
@@ -339,27 +343,54 @@ export async function comparisonPdf(s: SessionUser, opportunityId: string): Prom
   return { pdf, name: `Quotation-${d.rfq.rfqNo}.pdf`, rfq: d.rfq, investorId: d.opp.investorId };
 }
 
-/** Mails the client the comparison, with the consent and compliance checks every client mail gets. */
-export async function shareWithClient(s: SessionUser, opportunityId: string): Promise<{ to: string }> {
+/** The insurers' own quotations, when they fit one mail with the comparison. Names the ones that stay out. */
+async function originals(s: SessionUser, rfq: RfqView, investorId: string, room: number): Promise<{ files: Array<{ filename: string; content: Buffer }>; left: string[] }> {
+  const wanted = received(rfq.quotes).filter((q) => q.document);
+  if (!wanted.length) return { files: [], left: [] };
+  const docs = await withTenant(s.tenantId, (tx) => tx.select({ id: complianceDocuments.id, name: complianceDocuments.name, key: complianceDocuments.storageKey }).from(complianceDocuments).where(and(
+    eq(complianceDocuments.tenantId, s.tenantId), eq(complianceDocuments.relatedEntityType, "investor"), eq(complianceDocuments.relatedEntityId, investorId),
+    inArray(complianceDocuments.id, wanted.map((q) => q.document!.id)))), scope(s));
+  const files = await Promise.all(wanted.map(async (q) => {
+    const d = docs.find((x) => x.id === q.document!.id), content = d ? await getObjectBytes(d.key).catch(() => null) : null;
+    return { insurer: q.insurer, filename: d?.name ?? "", content };
+  }));
+  const readable = files.filter((x): x is typeof x & { content: Buffer } => !!x.content);
+  if (readable.reduce((n, x) => n + x.content.length, 0) > room) return { files: [], left: wanted.map((q) => q.insurer) };
+  return { files: readable.map(({ filename, content }) => ({ filename, content })), left: files.filter((x) => !x.content).map((x) => x.insurer) };
+}
+
+/** Mails the client the comparison and the insurers' own quotations, with the consent and compliance checks every client mail gets. */
+export async function shareWithClient(s: SessionUser, opportunityId: string, terms: { validTill?: string | null; clientNote?: string | null } = {}): Promise<{ to: string; left: string[] }> {
+  if (terms.validTill && terms.validTill < istToday()) throw fail("Pick a valid-until date from today on.");
+  if (terms.validTill !== undefined || terms.clientNote !== undefined) {
+    await withTenant(s.tenantId, async (tx) => {
+      const r = await need(tx, s, await quotableOpportunity(tx, s, opportunityId));
+      await tx.update(insuranceRfqs).set({
+        ...(terms.validTill === undefined ? {} : { validTill: terms.validTill || null, ...(terms.validTill === r.validTill ? {} : { alerts: {} }) }),
+        ...(terms.clientNote === undefined ? {} : { clientNote: terms.clientNote?.trim() || null }), updatedAt: new Date(),
+      }).where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, s.tenantId)));
+    }, scope(s));
+  }
   const { pdf, name, rfq, investorId } = await comparisonPdf(s, opportunityId);
+  const own = await originals(s, rfq, investorId, FILES_MAX_BYTES - pdf.length);
   return withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId), who = await people(tx, s, investorId);
     if (!who.client_email) throw fail("This client has no email. Download the PDF and send it yourself.", 409);
     const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw fail("No mailbox is connected. Download the PDF and send it yourself.", 409);
-    const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadPdfBrand(tx, s.tenantId)), sender: who.sender });
+    const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadPdfBrand(tx, s.tenantId)), sender: who.sender, originals: own.files.length });
     const out = await composeAndSendEmail(tx, {
       tenantId: s.tenantId, subject: mail.subject, body: mail.text, category: "transactional", recipient: who.client_email, recipientName: who.client,
-      investorId, actorUserId: s.userId, attachments: [{ filename: name, content: pdf }],
+      investorId, actorUserId: s.userId, attachments: [{ filename: name, content: pdf }, ...own.files],
     });
     if (out.status !== "sent" && out.status !== "queued") return { to: "", why: out.reason ?? out.status };
     await tx.update(insuranceRfqs).set({ sharedAt: new Date(), updatedAt: new Date() }).where(and(eq(insuranceRfqs.id, rfq.id), eq(insuranceRfqs.tenantId, s.tenantId)));
-    await audit(tx, s, opp.id, "insurance_rfq.shared", { quotes: received(rfq.quotes).length });
+    await audit(tx, s, opp.id, "insurance_rfq.shared", { quotes: received(rfq.quotes).length, originals: own.files.length });
     return { to: who.client_email, why: null };
   }, scope(s)).then((r) => {
     // Thrown here, after the commit: the attempt stays on the client's mail record.
     if (!r.to) throw fail(`The mail did not go: ${String(r.why).replace(/_/g, " ")}. Download the PDF and send it yourself.`, 409);
-    return { to: r.to };
+    return { to: r.to, left: own.left };
   });
 }
 
