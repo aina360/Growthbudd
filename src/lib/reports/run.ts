@@ -176,11 +176,11 @@ export interface SummaryResult {
 export type DrillValue = { field: string; value: string };
 
 const MAX_ROWS = 5000;
-const clampLimit = (n: unknown) => Math.min(Math.max(Math.trunc(Number(n) || 100), 1), MAX_ROWS);
+const clampLimit = (n: unknown, max: number = MAX_ROWS) => Math.min(Math.max(Math.trunc(Number(n) || 100), 1), max);
 const clampOffset = (n: unknown) => Math.max(Math.trunc(Number(n) || 0), 0);
 
 /** First few catalog fields — the fallback column set for a detailed report. */
-function defaultColumns(subject: string): string[] {
+export function defaultColumns(subject: string): string[] {
   return getCatalog(subject).fields.slice(0, 6).map((f) => f.key);
 }
 
@@ -301,8 +301,10 @@ export async function runDetailed(
     offset?: number;
     /** Row scope over the subject's catalog alias (lib/reports/scope.ts) — the viewer's access. */
     scope?: SQL;
-    /** Skip the COUNT(*) (the scheduler and export don't show it). */
+    /** Skip the COUNT(*) when nothing will show it. */
     skipTotal?: boolean;
+    /** Raises the row cap for a file (lib/reports/workbook.ts). */
+    maxRows?: number;
     /** The report's category columns ("cat:<id>" columns / drill fields). */
     categories?: CategoryColumn[] | null;
   }
@@ -322,7 +324,7 @@ export async function runDetailed(
     const sd = getField(opts.subject, opts.sort.field);
     text += ` ORDER BY ${sd.sql} ${opts.sort.dir === "desc" ? "DESC" : "ASC"} NULLS LAST`;
   }
-  const limit = clampLimit(opts.limit);
+  const limit = clampLimit(opts.limit, opts.maxRows);
   const offset = clampOffset(opts.offset);
   text += ` LIMIT ${limit} OFFSET ${offset}`;
 

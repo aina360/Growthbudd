@@ -5,7 +5,8 @@
  * Downloads use the secure DownloadButton so the API route never shows in
  * the browser chrome. Every file of the task is listed here, a sub-task's
  * files too (marked with their sub-task); the list is shared with the
- * sub-task rows (task-files.ts).
+ * sub-task rows (task-files.ts). Several files can be picked or dropped at
+ * once, for every firm.
  */
 
 import { FileDrop } from "@/components/ui/FileDrop";
@@ -36,14 +37,12 @@ export function TaskAttachments({ taskId, subTasks = [] }: { taskId: string; sub
   const subTaskOf = (a: Attachment) => (a.subTaskId ? subTasks.find((x) => x.id === a.subTaskId)?.text ?? null : null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [multi, setMulti] = useState(false);
   // attachmentsTable: the Zoho layout — File name · Attached by · Date · Size.
   const [asTable, setAsTable] = useState(false);
   useEffect(() => {
     let live = true;
     void loadTaskFileFlags().then((f) => {
       if (!live) return;
-      setMulti(f.multi);
       setAsTable(f.table);
     });
     return () => {
@@ -51,7 +50,7 @@ export function TaskAttachments({ taskId, subTasks = [] }: { taskId: string; sub
     };
   }, []);
 
-  /** Several files in one go (flag): each uploads on its own, three at a time. */
+  /** Each file uploads on its own, three at a time, so one bad file loses no others. */
   async function uploadMany(list: File[]) {
     if (list.length > TASK_FILES_MAX) {
       toast.error(`Pick up to ${TASK_FILES_MAX} files at a time`);
@@ -65,28 +64,6 @@ export function TaskAttachments({ taskId, subTasks = [] }: { taskId: string; sub
       }
       if (up.failed.length) toast.error(`Not attached: ${up.failed.map((f) => `${f.file.name} (${f.error})`).join(", ")}`);
       else toast.success(`${up.uploaded.length} ${up.uploaded.length === 1 ? "file" : "files"} attached`);
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
-
-  async function upload(file: File) {
-    if (file.size > 25 * 1024 * 1024) {
-      toast.error("File exceeds 25 MB");
-      return;
-    }
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch(`/api/tasks/${taskId}/attachments`, { method: "POST", body: fd });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j?.error ?? "Upload failed");
-      setItems((prev) => [{ ...j.attachment, uploaderName: null }, ...prev]);
-      toast.success("File attached");
-    } catch (e: any) {
-      toast.error(e?.message ?? "Upload failed");
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -122,12 +99,11 @@ export function TaskAttachments({ taskId, subTasks = [] }: { taskId: string; sub
         <input
           ref={fileRef}
           type="file"
-          multiple={multi}
+          multiple
           className="hidden"
           onChange={(e) => {
             const list = Array.from(e.target.files ?? []);
-            if (multi && list.length) void uploadMany(list);
-            else if (list[0]) void upload(list[0]);
+            if (list.length) void uploadMany(list);
           }}
         />
       </div>
@@ -137,7 +113,7 @@ export function TaskAttachments({ taskId, subTasks = [] }: { taskId: string; sub
           <Loader2 className="size-3.5 animate-spin" /> Loading…
         </div>
       ) : items.length === 0 ? (
-        <div className="text-2xs text-muted-foreground">No files attached. Max 25 MB per file.</div>
+        <div className="text-2xs text-muted-foreground">No files attached. Pick or drop several at once; max 25 MB each.</div>
       ) : asTable ? (
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-xs">

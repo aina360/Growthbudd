@@ -1,7 +1,6 @@
 /**
- * Uploading several files to a task in one go (flag `taskAttachmentsMulti`):
- * the New task form after the task is created, and the task's Attachments
- * panel. Each file is its own POST /api/tasks/[id]/attachments — three at a
+ * Uploading several files to a task in one go: the task's Attachments panel,
+ * and the New task form after the task is created (every firm). Each file is its own POST /api/tasks/[id]/attachments — three at a
  * time — so one bad file never loses the others. Browser-only.
  */
 
@@ -9,8 +8,6 @@
 export const TASK_FILE_MAX_BYTES = 25 * 1024 * 1024;
 /** How many files one pick may add. */
 export const TASK_FILES_MAX = 20;
-
-export const TASK_ATTACHMENTS_FLAG = "taskAttachmentsMulti";
 
 export type UploadResult = { uploaded: Array<{ file: File; attachment: unknown }>; failed: Array<{ file: File; error: string }> };
 

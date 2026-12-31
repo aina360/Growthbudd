@@ -7,13 +7,13 @@
  * also show in the task's Attachments panel — one shared list (task-files.ts).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Paperclip, X } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { TASK_FILES_MAX, TASK_FILE_MAX_BYTES, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
-import { loadTaskFileFlags, setTaskFiles, useTaskFiles, type TaskFile } from "./task-files";
+import { setTaskFiles, useTaskFiles, type TaskFile } from "./task-files";
 
 export function SubTaskFiles({ taskId, subTaskId }: { taskId: string; subTaskId: string }) {
   const toast = useToast();
@@ -21,15 +21,7 @@ export function SubTaskFiles({ taskId, subTaskId }: { taskId: string; subTaskId:
   const all = useTaskFiles(taskId);
   const files = (all ?? []).filter((f) => f.subTaskId === subTaskId);
   const [busy, setBusy] = useState(false);
-  const [multi, setMulti] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    let live = true;
-    void loadTaskFileFlags().then((f) => live && setMulti(f.multi));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   async function attach(list: File[]) {
     if (list.length > TASK_FILES_MAX) {
@@ -80,12 +72,12 @@ export function SubTaskFiles({ taskId, subTaskId }: { taskId: string; subTaskId:
       <input
         ref={ref}
         type="file"
-        multiple={multi}
+        multiple
         className="hidden"
         aria-label="Attach a file to this sub-task"
         onChange={(e) => {
           const list = Array.from(e.target.files ?? []);
-          if (list.length) void attach(multi ? list : list.slice(0, 1));
+          if (list.length) void attach(list);
         }}
       />
       {files.map((f) => (

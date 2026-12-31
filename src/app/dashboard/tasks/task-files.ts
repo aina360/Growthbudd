@@ -7,7 +7,6 @@
  */
 
 import { useEffect, useSyncExternalStore } from "react";
-import { TASK_ATTACHMENTS_FLAG } from "@/lib/tasks/upload-attachments";
 
 export type TaskFile = {
   id: string;
@@ -77,13 +76,12 @@ export function useTaskFiles(taskId: string): TaskFile[] | null {
   return items;
 }
 
-/** The firm's taskAttachmentsMulti and attachmentsTable flags — asked once per page load. */
-let flagsP: Promise<{ multi: boolean; table: boolean }> | null = null;
+/** The firm's attachmentsTable flag — asked once per page load. */
+let flagsP: Promise<{ table: boolean }> | null = null;
 export const loadTaskFileFlags = () =>
   (flagsP ??= fetch("/api/me")
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => ({
-      multi: j?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true,
       table: j?.license?.featureFlags?.attachmentsTable === true,
     }))
-    .catch(() => ({ multi: false, table: false })));
+    .catch(() => ({ table: false })));
