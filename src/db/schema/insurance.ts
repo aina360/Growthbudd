@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   index,
   integer,
@@ -8,6 +10,7 @@ import {
   text,
   timestamp,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
@@ -111,7 +114,7 @@ export const insurancePolicies = pgTable(
     nomineeShare: integer("nominee_share").default(100),
 
     riders: jsonb("riders").$type<Array<{ name: string; sumAssured?: number; premium?: number }>>().default([]),
-    documents: jsonb("documents").$type<Array<{ name: string; url: string; uploadedAt?: string }>>().default([]),
+    documents: jsonb("documents").$type<Array<{ name: string; url: string; uploadedAt?: string; fileId?: string; size?: number; kind?: string; endorsementId?: string }>>().default([]),
 
     /**
      * Category-specific extras the fixed columns don't model — keyed off the
@@ -147,6 +150,14 @@ export const insurancePolicies = pgTable(
      *  once per policy instead of every day past grace. */
     lapseAlertedAt: timestamp("lapse_alerted_at", { withTimezone: true }),
 
+    /** The policy this one renews (0450). */
+    renewedFromId: uuid("renewed_from_id").references((): AnyPgColumn => insurancePolicies.id, { onDelete: "set null" }),
+    /** Not renewed here, and why; the policy lapses when its period ends (lib/insurance/policy-care). */
+    renewalOutcome: text("renewal_outcome", { enum: ["lost", "elsewhere"] }),
+    renewalReason: text("renewal_reason"),
+    /** Worked out by the database (0450): with us, renewable and not refused — what every "due" list counts. */
+    renewsHere: boolean("renews_here").generatedAlwaysAs(sql`renewal_outcome IS NULL AND lower(btrim(COALESCE(details ->> 'withUs', 'yes'))) NOT IN ('no', 'false') AND lower(btrim(COALESCE(details ->> 'renewable', 'yes'))) NOT IN ('no', 'false')`),
+
     ...timestamps,
   },
   (t) => ({
@@ -157,6 +168,25 @@ export const insurancePolicies = pgTable(
     policyNumIdx: index("ins_policy_num_idx").on(t.tenantId, t.policyNumber),
   })
 );
+
+/** A change asked of the insurer on a policy (0450); an issued one changes the policy, once. */
+export const insurancePolicyEndorsements = pgTable("insurance_policy_endorsements", {
+  id,
+  tenantId: tenantId.references(() => tenants.id),
+  policyId: uuid("policy_id").notNull().references(() => insurancePolicies.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  status: text("status", { enum: ["requested", "with_insurer", "issued"] }).notNull().default("requested"),
+  endorsementNo: text("endorsement_no"),
+  endorsementOn: date("endorsement_on"),
+  newValue: text("new_value"),
+  premiumEffect: numeric("premium_effect", { precision: 14, scale: 2 }),
+  remarks: text("remarks"),
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+  applied: jsonb("applied").$type<{ label: string; from: string | null; to: string | null }>(),
+  createdBy: uuid("created_by").references(() => users.id),
+  ...timestamps,
+});
+export type InsurancePolicyEndorsement = typeof insurancePolicyEndorsements.$inferSelect;
 
 export type InsurancePolicy = typeof insurancePolicies.$inferSelect;
 export type NewInsurancePolicy = typeof insurancePolicies.$inferInsert;

@@ -33,8 +33,13 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
   // Won with nothing recorded: the old policy stays due, for someone to mark.
   if (!newId) return false;
   await tx.update(insuranceRfqs).set({ renewedPolicyId: newId, updatedAt: new Date() }).where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, tenantId)));
-  // Marked renewed by hand meanwhile: that already moved it on.
+  // Marked renewed by hand meanwhile: that already moved it on. Or the new policy was recorded as its renewal: that closed it.
   if (old.nextPremiumDueDate !== r.renewalDueOn) return true;
+  if (newId !== old.id) {
+    const [link] = await tx.update(insurancePolicies).set({ renewedFromId: old.id })
+      .where(and(eq(insurancePolicies.id, newId), eq(insurancePolicies.tenantId, tenantId), sql`${insurancePolicies.renewedFromId} IS NULL`)).returning({ id: insurancePolicies.id });
+    if (!link && old.status === "matured") return true;
+  }
 
   const same = newId === old.id;
   const next = same ? issued?.renewalOn || addYear(r.renewalDueOn!) : null;
@@ -43,7 +48,7 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
     status: "active", nextPremiumDueDate: next, lastPremiumDate: issued?.startOn || istToday(), lapseAlertedAt: null, updatedAt: new Date(),
     ...(quoted.basicPremium ? { details: { ...(old.details as Record<string, unknown> | null), ...quoted } } : {}),
     ...(issued?.premium ? { annualPremium: String(issued.premium) } : {}), ...(issued?.sumAssured ? { sumAssured: String(issued.sumAssured) } : {}),
-  } : { status: "matured", updatedAt: new Date() }).where(and(eq(insurancePolicies.id, old.id), eq(insurancePolicies.tenantId, tenantId)));
+  } : { status: "matured", renewalOutcome: null, renewalReason: null, updatedAt: new Date() }).where(and(eq(insurancePolicies.id, old.id), eq(insurancePolicies.tenantId, tenantId)));
   await recordAudit(tx, {
     tenantId, actorUserId, action: "insurance.renew", entityType: "insurance_policy", entityId: old.id,
     before: { status: old.status, nextPremiumDueDate: r.renewalDueOn },

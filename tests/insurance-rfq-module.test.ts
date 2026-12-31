@@ -200,6 +200,7 @@ describe.skipIf(!TEST_DB)("renewal RFQs on a database", () => {
     });
     const made = await issue("M2", o.id, "motor");
     expect([(await pol(P.motor)).status, (await pol(made.id)).details.businessType]).toEqual(["matured", "renewal"]);
+    expect(await all(sql`SELECT renewed_from_id FROM insurance_policies WHERE id = ${made.id}::uuid AND tenant_id = ${T}::uuid`)).toEqual([{ renewed_from_id: P.motor }]);
     const audits = await all(sql`SELECT after FROM audit_log WHERE tenant_id = ${T}::uuid AND action = 'insurance.renew'`);
     expect(audits).toHaveLength(1);
     expect(audits[0].after.renewedPolicyId).toBe(made.id);
@@ -223,6 +224,19 @@ describe.skipIf(!TEST_DB)("renewal RFQs on a database", () => {
     await all(sql`UPDATE insurance_rfqs SET renewal_due_on = ${old}::date WHERE renewal_of = ${P.home}::uuid AND tenant_id = ${T}::uuid RETURNING 1`);
     expect(await run((tx) => settle.lapseLostRenewals(tx, T))).toBe(1);
     expect(await pol(P.home)).toMatchObject({ status: "lapsed", lapse_reason: "Price" });
+  });
+
+  it("closes the renewal's RFQ when the policy is marked not renewed, and asks no more", async () => {
+    const { markNotRenewed } = await import("@/lib/insurance/policy-care/service");
+    const raised = await run((tx) => ren.raiseRenewalRfq(tx, T, P.far, RM));
+    expect((await opp(P.far)).id).toBe(raised.opportunityId);
+    await run((tx) => markNotRenewed(tx, { tenantId: T, userId: RM }, P.far, "elsewhere", "Went direct"));
+    expect(await opp(P.far)).toMatchObject({ status: "lost", lost_reason: "Renewed elsewhere: Went direct" });
+    expect((await pol(P.far)).status).toBe("active");
+    expect(ren.whyNotRenewable({ status: "active", policyType: "motor", nextPremiumDueDate: soon, renewsHere: false })).toMatch(/not being renewed/);
+    await all(sql`UPDATE insurance_policies SET next_premium_due_date = ${soon}::date WHERE id = ${P.far}::uuid AND tenant_id = ${T}::uuid RETURNING 1`);
+    await run((tx) => ren.autoRaiseRenewals(tx, T));
+    expect(await all(sql`SELECT 1 FROM insurance_rfqs WHERE tenant_id = ${T}::uuid AND renewal_of = ${P.far}::uuid`)).toHaveLength(1);
   });
 
   it("puts the quotes in the opportunity's timeline", async () => {

@@ -176,7 +176,7 @@ export async function loadMyDay(
            COUNT(*) FILTER (WHERE next_premium_due_date BETWEEN ${day}::date AND (${day}::date + 6))::int AS week,
            (SELECT COUNT(*)::int FROM insurance_policies WHERE investor_id IN ${MINE})              AS any_ever
       FROM insurance_policies
-     WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE}) AND next_premium_due_date IS NOT NULL
+     WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date IS NOT NULL
   `)).rows[0] as Row | undefined;
 
   // Birthdays and anniversaries by NEXT occurrence (the action centre's rule —
@@ -376,11 +376,11 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
           AND status IN (${LIVE}) AND (COALESCE(sent_at, created_at)::date + ${N}::int) < ${w.today}::date) AS p_value,
 
       (SELECT COUNT(*)::int FROM insurance_policies WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE})
-          AND next_premium_due_date < ${w.today}::date)                                    AS ren_n,
+          AND renews_here AND next_premium_due_date < ${w.today}::date)                                    AS ren_n,
       (SELECT MIN(next_premium_due_date) FROM insurance_policies WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE})
-          AND next_premium_due_date < ${w.today}::date)                                    AS ren_min,
+          AND renews_here AND next_premium_due_date < ${w.today}::date)                                    AS ren_min,
       (SELECT COALESCE(SUM(annual_premium::numeric), 0) FROM insurance_policies WHERE investor_id IN ${MINE}
-          AND status IN (${IN_FORCE}) AND next_premium_due_date < ${w.today}::date)              AS ren_value,
+          AND status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date < ${w.today}::date)              AS ren_value,
 
       (SELECT COUNT(*)::int FROM investors WHERE ${clientsWhere(w.scope)}
           AND NOT ((pan IS NOT NULL AND btrim(pan) <> '') AND NOT ${missingDobSql("investors")}
@@ -646,7 +646,7 @@ export async function loadWorklist(
     SELECT p.id, p.insurer, p.policy_type, p.annual_premium::numeric AS premium, p.next_premium_due_date AS due, ${client}
       FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
      WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-       AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= ${day}::date
+       AND p.renews_here AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= ${day}::date
      ORDER BY p.next_premium_due_date ASC LIMIT ${PER}
   `)).rows as Row[];
 
@@ -851,7 +851,7 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
              'Premium due' || COALESCE(' — ' || p.insurer, ''), i.name, i.id::text, NULL::timestamptz
         FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
        WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-         AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${end}::date
+         AND p.renews_here AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${end}::date
     ) u ORDER BY at ASC LIMIT 120
   `)).rows as Row[];
 
@@ -962,7 +962,7 @@ export async function loadMeetingPrep(tx: Tx, w: MyWindow, limit = 6): Promise<M
            (SELECT COUNT(*)::int FROM service_requests sr WHERE sr.investor_id = i.id
              AND sr.status NOT IN ('resolved','closed'))                                     AS open_queries,
            (SELECT MIN(p.next_premium_due_date) FROM insurance_policies p WHERE p.investor_id = i.id
-             AND p.status IN (${IN_FORCE}) AND p.next_premium_due_date >= ${w.today}::date)          AS renewal_due,
+             AND p.status IN (${IN_FORCE}) AND p.renews_here AND p.next_premium_due_date >= ${w.today}::date)          AS renewal_due,
            (SELECT COUNT(*)::int FROM proposals pr WHERE pr.investor_id = i.id AND pr.status IN (${LIVE})) AS props,
            (SELECT COALESCE(SUM(pr.total_investment::numeric), 0) FROM proposals pr WHERE pr.investor_id = i.id
              AND pr.status IN (${LIVE}))                                                     AS props_value

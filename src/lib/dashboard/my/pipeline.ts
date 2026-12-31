@@ -933,9 +933,9 @@ export async function loadInsuranceView(tx: Tx, w: MyWindow): Promise<InsuranceV
   const t = (await tx.execute(sql`
     SELECT
       COUNT(DISTINCT investor_id) FILTER (WHERE status IN (${IN_FORCE}))::int AS with_cover,
-      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 30))::int AS r30,
-      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 60))::int AS r60,
       COUNT(*) FILTER (WHERE status IN ('proposed','in_underwriting'))::int         AS open_proposals,
       COALESCE(SUM(annual_premium::numeric) FILTER (WHERE status NOT IN ('proposed','in_underwriting','cancelled')
@@ -962,7 +962,7 @@ export async function loadInsuranceView(tx: Tx, w: MyWindow): Promise<InsuranceV
            COUNT(p.id) FILTER (WHERE p.status IN (${IN_FORCE})
                                  AND p.policy_type NOT IN (${LIFE})
                                  AND p.policy_type NOT IN (${HEALTH}))::int                      AS general,
-           MIN(p.next_premium_due_date) FILTER (WHERE p.status IN (${IN_FORCE}))                       AS renewal_due,
+           MIN(p.next_premium_due_date) FILTER (WHERE p.status IN (${IN_FORCE}) AND p.renews_here)                       AS renewal_due,
            EXISTS (SELECT 1 FROM insurance_claims c WHERE c.investor_id = i.id
                      AND c.claim_status NOT IN ('settled_fully','settled_partially','rejected','withdrawn')) AS open_claim,
            (SELECT c.claim_status FROM insurance_claims c WHERE c.investor_id = i.id

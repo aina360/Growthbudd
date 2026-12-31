@@ -150,6 +150,8 @@ export type WcaPolicy = {
   nominee: { name: string; relation: string | null } | null;
   status: "active" | "matured" | "lapsed" | "cancelled";
   lapseReason: string | null;
+  /** WCA says the renewal was lost, and why. */
+  notRenewed: string | null;
   details: Record<string, unknown>;
   remarks: string | null;
   createdAt: string | null;
@@ -228,6 +230,7 @@ export function mapWcaPolicy(p: WcaRow, today: string, renewed: ReadonlySet<stri
     lives: /^\d{1,4}$/.test(members) ? Number(members) : null,
     nominee: nominee ? { name: nominee.slice(0, 160), relation: orNull(p.nominee_relation) } : null,
     ...state,
+    notRenewed: state.status === "lapsed" && [p.policy_status, p.renewal_status].some((x) => txt(x).toLowerCase() === "lost") ? state.lapseReason : null,
     // Keys the policy form and page read (lib/insurance/extra-fields.ts) + the WCA id.
     details: prune({
       wcaId: txt(p.id),
@@ -256,6 +259,7 @@ export function mapWcaPolicy(p: WcaRow, today: string, renewed: ReadonlySet<stri
       currency: /^inr$/i.test(txt(p.currency)) ? undefined : txt(p.currency),
       renewalNote: txt(p.renewal_note),
       withUs: txt(p.policy_with_us),
+      renewable: txt(p.renewable),
     }),
     remarks: [p.remarks == null ? "" : String(p.remarks).trim(), guess ? `${day(p.period_to) ? `End date in WCA is ${day(p.period_to)}, before the start` : "No end date in WCA"}; read as ${guess} from the start date.` : ""].filter(Boolean).join("\n").slice(0, 8000) || null,
     createdAt: day(txt(p.created_at).slice(0, 10)),

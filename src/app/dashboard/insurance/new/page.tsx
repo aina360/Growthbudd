@@ -45,6 +45,10 @@ import {
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { AssociateField } from "@/components/insurance/commission/AssociateField";
 import { COMMISSION_FLOW_FLAG } from "@/lib/insurance/commission/core";
+import { careFieldsFor, POLICY_CARE_FLAG, productOf, productsOf, renewalDraft, saysNo, typeOfProduct } from "@/lib/insurance/policy-care/core";
+import { usePolicyOwners } from "@/components/insurance/policy-care/OwnerSelect";
+import { usePolicyCopy, useRenewable } from "@/components/insurance/policy-care/form-hooks";
+import { notify } from "@/components/ui/Toast";
 import { PROPOSER_FROM_CLIENT_FLAG, fillProposer, proposerAfterDocument, proposerOf, type FilledProposer } from "@/lib/insurance/proposer-from-client";
 import {
   asksPolicyBasis, floaterValue, memberSumTotal, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis,
@@ -192,6 +196,17 @@ function NewInsuranceForm() {
   const searchParams = useSearchParams();
   const editId = searchParams.get("edit");
   const opened = parseSegment(searchParams.get("segment"));
+  // The firm's policy care (lib/insurance/policy-care): product names, the owner, what the policy renews, and its papers.
+  const careFirm = useFirmFlag(POLICY_CARE_FLAG);
+  const renewParam = careFirm && !editId ? searchParams.get("renew") : null;
+  const owners = usePolicyOwners(careFirm);
+  /** The owner as it was loaded, and the one chosen here. */
+  const [savedOwner, setSavedOwner] = useState<{ id: string; name: string } | null>(null);
+  const [chosenOwner, setOwnerId] = useState("");
+  // The renewed policy's owner may not sell here any more; then it is whoever enters this one.
+  const ownerId = owners.some((o) => o.id === chosenOwner) || (editId && savedOwner?.id === chosenOwner) ? chosenOwner : "";
+  const [renewsId, setRenewsId] = useState("");
+  const policyCopy = usePolicyCopy(careFirm);
 
   const [investor, setInvestor] = useState<{ id: string; name: string } | null>(null);
   /** The picked client's own details, for the life assured / insured "Self" row. */
@@ -278,7 +293,7 @@ function NewInsuranceForm() {
   const savedBasis = useRef<string | null>(null);
   /** Someone (the link, the saved policy, the person or a document) has chosen
    *  the side; a document of the other side then asks before switching. */
-  const sideChosen = useRef(Boolean(opened || editId));
+  const sideChosen = useRef(Boolean(opened || editId || renewParam));
   /** The type an uploaded document read as, when it belongs to the other side. */
   const [otherSideType, setOtherSideType] = useState<string | null>(null);
   function pickType(policyType: string) {
@@ -372,6 +387,8 @@ function NewInsuranceForm() {
           status: data.status || "active",
           remarks: data.remarks || "",
         });
+        setSavedOwner(data.soldByUserId ? { id: data.soldByUserId, name: data.ownerName || "Current owner" } : null);
+        setOwnerId(data.soldByUserId || "");
         savedUnlinked.current = unlinkedNames(data.details?.insuredMembers);
         setDetails(data.details && typeof data.details === "object" ? data.details : {});
       } catch (e: any) {
@@ -385,6 +402,41 @@ function NewInsuranceForm() {
       active = false;
     };
   }, [editId]);
+
+  // "Record new policy": the policy being renewed, with this year's figures left to enter.
+  useEffect(() => {
+    if (!renewParam) return;
+    let live = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/insurance/${renewParam}`);
+        const old = await res.json().catch(() => ({}));
+        if (!live) return;
+        if (!res.ok) { setErr("The policy to renew could not be opened."); return; }
+        const draft = renewalDraft({ ...old, maturityDate: toYmd(old.maturityDate) || null, nextPremiumDueDate: toYmd(old.nextPremiumDueDate) || null });
+        savedUnlinked.current = unlinkedNames(draft.details.insuredMembers as Record<string, unknown>[]);
+        selfAdded.current.add(old.investorId);
+        setInvestor({ id: old.investorId, name: old.investorName || "Client" });
+        setRenewsId(renewParam);
+        setOwnerId(old.soldByUserId || "");
+        setDetails((s) => ({ ...s, ...draft.details }));
+        setForm((f) => ({
+          ...f, insurer: old.insurer || "", planName: old.planName || "", policyType: old.policyType || f.policyType, livesCovered: old.livesCovered || 1,
+          // A vehicle's IDV is new every year.
+          sumAssured: old.sumAssured != null && old.policyType !== "motor" ? String(old.sumAssured) : "", premiumFrequency: old.premiumFrequency || "annual",
+          premiumPayingTermYears: old.premiumPayingTermYears != null ? String(old.premiumPayingTermYears) : "",
+          policyTermYears: old.policyTermYears != null ? String(old.policyTermYears) : "1", policyStartDate: draft.start ?? f.policyStartDate, maturityDate: "",
+          nomineeName: old.nomineeName || "", nomineeRelation: old.nomineeRelation || "", nomineeShare: old.nomineeShare ?? 100,
+        }));
+      } catch {
+        if (live) setErr("The policy to renew could not be opened.");
+      }
+    })();
+    return () => { live = false; };
+  }, [renewParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The policies of this client that a new one can renew. */
+  const renewable = useRenewable(careFirm && !editId ? investor?.id ?? null : null);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((s) => ({ ...s, [k]: v }));
@@ -651,6 +703,8 @@ function NewInsuranceForm() {
       setErr("File too large — maximum is 25MB.");
       return;
     }
+    // Kept even when it cannot be read: the form is then filled by hand.
+    policyCopy.keep(file);
     // Ask before the AI reader gets the document. When it is not known yet the
     // upload goes without the confirmation and the server answers 428 if needed.
     if (aiReader) {
@@ -790,8 +844,15 @@ function NewInsuranceForm() {
           return age ? { ...r, age } : r;
         });
       }
+      if (careFirm) {
+        cleanDetails.product = productOf(form.policyType, details.product);
+        // Imported motor policies hold the IDV twice; the figure typed here is the one that counts.
+        if (isMotor && cleanDetails.idv) cleanDetails.idv = Number(form.sumAssured) || undefined;
+      }
       const payload: any = {
         investorId: investor.id,
+        ...(careFirm && ownerId && ownerId !== (editId ? savedOwner?.id : undefined) && owners.length ? { soldByUserId: ownerId } : {}),
+        ...(careFirm && !editId && renewsId ? { renewedFromId: renewsId } : {}),
         policyNumber: form.policyNumber || undefined,
         insurer: form.insurer,
         planName: form.planName,
@@ -808,7 +869,8 @@ function NewInsuranceForm() {
         policyTermYears: form.policyTermYears ? Number(form.policyTermYears) : undefined,
         policyStartDate: form.policyStartDate || undefined,
         maturityDate: form.maturityDate || undefined,
-        nextPremiumDueDate: form.nextPremiumDueDate || undefined,
+        // A general policy ends once a year: with no other date typed, it is due for renewal on the day it ends.
+        nextPremiumDueDate: form.nextPremiumDueDate || (careFirm && side === "general" && form.premiumFrequency === "annual" ? form.maturityDate : "") || undefined,
         // Primary nominee (first table row) → policy columns; full list stays in details.nominees.
         nomineeName: showNominee ? (((details.nominees as any[])?.[0]?.name) || form.nomineeName || undefined) : undefined,
         nomineeRelation: showNominee ? (((details.nominees as any[])?.[0]?.relation) || form.nomineeRelation || undefined) : undefined,
@@ -828,6 +890,9 @@ function NewInsuranceForm() {
         setErr(j.error ?? `Save failed (${res.status})`);
         return;
       }
+      if (j.renewed) notify.success(`${j.renewed} is marked as renewed.`);
+      const unsaved = await policyCopy.attach(editId || j.id);
+      if (unsaved) notify.error(`The policy is saved, but its file is not: ${unsaved}`);
       router.push(withSegment(`/dashboard/insurance/${editId || j.id}`, side));
     } catch (e: any) {
       setErr(e.message || "Save failed.");
@@ -954,7 +1019,7 @@ function NewInsuranceForm() {
         rows={rowsOf("premiumBreakdown")}
         onChange={setPremiumRows}
       />
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <Field label="Gross premium (₹)" type="number" placeholder="" value={d("grossPremium")} setValue={(v) => setD("grossPremium", v)} />
         <Field label="Financial year" placeholder="YYYY-YYYY" value={d("financialYear")} setValue={(v) => setD("financialYear", v)} />
         {isHealth && (
@@ -1042,9 +1107,15 @@ function NewInsuranceForm() {
                   Drag &amp; drop a PDF, JPG, or PNG — max 25MB. We read the document and fill the form for you to review.
                 </div>
                 <div className="flex items-center gap-1 text-2xs text-muted-foreground/80">
-                  <Lock className="size-3" /> Reviewed before saving · the file isn’t stored.
+                  <Lock className="size-3" /> {careFirm ? "Reviewed before saving · the file is kept on the policy." : "Reviewed before saving · the file isn’t stored."}
                   {aiReader && " · Read by our AI service provider only after you confirm."}
                 </div>
+                {policyCopy.name && (
+                  <div className="flex max-w-full items-center gap-2 text-xs">
+                    <span className="truncate font-medium">{policyCopy.name}</span>
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => policyCopy.keep(null)}>Remove</button>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -1109,7 +1180,7 @@ function NewInsuranceForm() {
 
       {/* 2. Plan details */}
       <Section title="2. Plan details">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
             <label htmlFor="policy-insurer" className="block text-xs font-medium mb-1">Insurer *</label>
             <InsurerField id="policy-insurer" value={form.insurer} onChange={(v) => set("insurer", v)} sections={[side]} />
@@ -1128,6 +1199,14 @@ function NewInsuranceForm() {
             value={form.policyNumber}
             setValue={(v) => set("policyNumber", v)}
           />
+          {careFirm ? (
+            <Select
+              label="Policy type *" value={productOf(form.policyType, details.product)}
+              setValue={(v) => { setD("product", v); pickType(typeOfProduct(v) ?? form.policyType); }}
+            >
+              {productsOf(side).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
+            </Select>
+          ) : (
           <Select label="Policy type *" value={form.policyType} setValue={pickType}>
             {POLICY_TYPES.filter(([k]) => segmentOfType(k) === side).map(([k, l]) => (
               <option key={k} value={k}>
@@ -1135,14 +1214,34 @@ function NewInsuranceForm() {
               </option>
             ))}
           </Select>
+          )}
           <Select label="Business type" value={d("businessType")} setValue={(v) => setD("businessType", v)}>
             <option value="">Select…</option>
             <option value="new">New</option>
             <option value="renewal">Renewal</option>
             <option value="portability">Portability</option>
           </Select>
+          {careFirm && !editId && renewable.length > 0 && (
+            <Select label="Renews policy" value={renewsId} setValue={(v) => { setRenewsId(v); if (v && d("businessType") !== "portability") setD("businessType", "renewal"); }}>
+              <option value="">None</option>
+              {renewable.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+            </Select>
+          )}
+          {careFirm && owners.length > 0 && (
+            <Select label="Owner" value={ownerId} setValue={setOwnerId}>
+              {!ownerId && <option value="">{editId ? "Not set" : "Me"}</option>}
+              {savedOwner && !owners.some((o) => o.id === savedOwner.id) && <option value={savedOwner.id}>{savedOwner.name}</option>}
+              {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </Select>
+          )}
+          {careFirm && ([["withUs", "Policy with us"], ["renewable", "Renewable"]] as const).map(([k, label]) => (
+            <Select key={k} label={label} value={saysNo(details[k]) ? "No" : "Yes"} setValue={(v) => setD(k, v)}>
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+            </Select>
+          ))}
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {!perMemberSum && (
             <Field
               label={sumLabel}
@@ -1202,7 +1301,7 @@ function NewInsuranceForm() {
 
       {/* 3. Schedule */}
       <Section title="3. Schedule">
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <DateField
             label="Policy start"
             value={form.policyStartDate}
@@ -1263,7 +1362,7 @@ function NewInsuranceForm() {
 
       {/* 4. Proposer (if different) + Status + remarks */}
       <Section title="4. Proposer, status & remarks">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <Field
             label="Proposer name"
             placeholder="If different from policyholder"
@@ -1299,7 +1398,7 @@ function NewInsuranceForm() {
         {!details.proposerSameAddress && (
           <>
             <Field label="Proposer address — line 1" value={d("proposerAddressLine1")} setValue={(v) => setD("proposerAddressLine1", v)} />
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Field label="City" value={d("proposerCity")} setValue={(v) => setD("proposerCity", v)} />
               <Field label="State" value={d("proposerState")} setValue={(v) => setD("proposerState", v)} />
               <Field label="Postal code" value={d("proposerPostalCode")} setValue={(v) => setD("proposerPostalCode", v)} />
@@ -1406,7 +1505,7 @@ function NewInsuranceForm() {
       {/* 6. Type-specific details (riders, vehicle, trip, property, health cover…) */}
       {isMotor && (
         <Section title={`${nType}. Vehicle & motor cover`}>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Field label="Vehicle reg. no." placeholder="GJ01AB1234" value={d("vehicleRegNo")} setValue={(v) => setD("vehicleRegNo", v)} />
             <Field label="Make / model" placeholder="Maruti Swift" value={d("makeModel")} setValue={(v) => setD("makeModel", v)} />
             <Field label="Variant" placeholder="VXi" value={d("variant")} setValue={(v) => setD("variant", v)} />
@@ -1491,7 +1590,7 @@ function NewInsuranceForm() {
 
       {kind === "travel" && (
         <Section title={`${nType}. Trip details`}>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="col-span-2">
               <Field label="Destination(s)" placeholder="Schengen, USA…" value={d("destination")} setValue={(v) => setD("destination", v)} />
             </div>
@@ -1509,7 +1608,7 @@ function NewInsuranceForm() {
 
       {kind === "property" && (
         <Section title={`${nType}. Property details`}>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Select label="Property type" value={d("propertyType")} setValue={(v) => setD("propertyType", v)}>
               <option value="">Select…</option>
               <option value="flat">Flat / apartment</option>
@@ -1528,7 +1627,7 @@ function NewInsuranceForm() {
 
       {isHealth && (
         <Section title={`${nType}. Health cover details`}>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Field
               label="Lives covered"
               type="number"
@@ -1625,7 +1724,7 @@ function NewInsuranceForm() {
           <Field label="Mobile no" placeholder="" value={d("mobile")} setValue={(v) => setD("mobile", v)} />
         </div>
         <Field label="Address — street / line 1" placeholder="" value={d("addressLine1")} setValue={(v) => setD("addressLine1", v)} />
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <Field label="City" placeholder="" value={d("city")} setValue={(v) => setD("city", v)} />
           <Field label="State" placeholder="" value={d("state")} setValue={(v) => setD("state", v)} />
           <Field label="Postal code" placeholder="" value={d("postalCode")} setValue={(v) => setD("postalCode", v)} />
@@ -1707,9 +1806,19 @@ function NewInsuranceForm() {
         <ExtraBlockSection block={PAYMENT_BLOCK} d={d} raw={(k) => details[k]} setD={setD} rowsOf={rowsOf} livesCovered="" setLivesCovered={() => {}} />
       )}
 
+      {careFirm && (
+        <Section title="More details">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {careFieldsFor(form.policyType).map((f) => (
+              <Field key={f.key} label={f.label} type={f.money ? "number" : undefined} value={d(f.key)} setValue={(v) => setD(f.key, v)} />
+            ))}
+          </div>
+        </Section>
+      )}
+
       {/* Receipt, payment & tax */}
       <Section title="Receipt, payment & tax">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <Field label="Receipt no" placeholder="" value={d("receiptNo")} setValue={(v) => setD("receiptNo", v)} />
           <DateField label="Receipt date" value={d("receiptDate")} setValue={(v) => setD("receiptDate", v)} />
           <Field label="Business channel" placeholder="Agent / Broker / Direct" value={d("businessChannel")} setValue={(v) => setD("businessChannel", v)} />
