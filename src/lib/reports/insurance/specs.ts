@@ -389,6 +389,12 @@ const opportunities: InsuranceReport = {
 
 /** One row per insurer asked, on the day it was asked (else the day it was listed). */
 const ASKED_ON = india("COALESCE(q.asked_at, q.created_at)");
+/** The quote the client picked, wherever the journey keeps it. */
+const CHOSEN = sql`COALESCE(o.step_details->'gi_review'->'chosen', o.step_details->'li_quotation'->'chosen')`;
+const PICKED = sql`COALESCE(${CHOSEN}->>'insurer', '') <> ''`;
+const WENT_AHEAD = sql`(o.status = 'won' OR (o.status = 'open' AND ${PICKED}))`;
+/** The client went ahead with this insurer's quote. */
+const TAKEN = sql`(${WENT_AHEAD} AND lower(btrim(q.insurer)) = lower(btrim(${CHOSEN}->>'insurer')))`;
 const REPLY: Record<string, string> = { awaited: "Waiting", quoted: "Quoted", declined: "Declined" };
 const insurerQuotes: InsuranceReport = {
   title: "Insurer quotes (RFQ)", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
@@ -413,12 +419,15 @@ const insurerQuotes: InsuranceReport = {
     { key: "rfqs", label: "RFQs", format: "number", value: sql`COUNT(DISTINCT r.id)::int` },
     count("asked", "Asked", sql`q.asked_at IS NOT NULL`),
     count("quoted", "Quoted", sql`q.status = 'quoted'`),
+    count("taken", "Chosen by client", TAKEN),
+    rate("win_rate", "Win rate", TAKEN, sql`q.status = 'quoted'`),
+    { key: "avg_premium", label: "Average premium", format: "inr", value: sql`ROUND(AVG(q.premium) FILTER (WHERE q.status = 'quoted'))` },
     count("declined", "Declined", sql`q.status = 'declined'`),
     count("waiting", "Waiting", sql`q.status = 'awaited' AND q.asked_at IS NOT NULL`),
     rate("reply_rate", "Reply rate", sql`q.replied_at IS NOT NULL`, sql`q.asked_at IS NOT NULL`),
     { key: "reply_days", label: "Average days to reply", format: "number", value: sql`ROUND((AVG(EXTRACT(EPOCH FROM q.replied_at - q.asked_at)) FILTER (WHERE q.replied_at IS NOT NULL) / 86400)::numeric, 1)` },
   ],
-  sort: "asked", chart: ["asked", "quoted"],
+  sort: "asked", chart: ["asked", "quoted", "taken"],
   records: [
     { key: "rfq", label: "RFQ", value: sql`r.rfq_no`, opens: "opportunity" },
     { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
@@ -434,9 +443,6 @@ const insurerQuotes: InsuranceReport = {
 
 /* ───────────── RFQs, quotations and how long an insurer takes ───────────── */
 
-/** The quote the client picked, wherever the journey keeps it. */
-const CHOSEN = sql`COALESCE(o.step_details->'gi_review'->'chosen', o.step_details->'li_quotation'->'chosen')`;
-const PICKED = sql`COALESCE(${CHOSEN}->>'insurer', '') <> ''`;
 const jsonAmount = (at: SQL) => sql`CASE WHEN ${at} ~ '^[0-9]+([.][0-9]+)?$' THEN (${at})::numeric END`;
 const PICKED_PREMIUM = sql`COALESCE(${jsonAmount(sql`${CHOSEN}->>'premium'`)}, 0)`;
 /** The insurers' answers on the RFQ, counted once. */
@@ -451,7 +457,6 @@ const natureName = (v: string) => (v === "renewal" ? "Renewal" : "New");
 const RFQ_ON = india("r.created_at");
 const RFQ_STATE = sql`CASE WHEN o.status = 'won' THEN 'issued' WHEN o.status = 'lost' THEN 'lost' WHEN ${PICKED} THEN 'approved' WHEN r.shared_at IS NOT NULL THEN 'shared' WHEN a.quoted > 0 THEN 'quoted' WHEN a.asked > 0 THEN 'sent' ELSE 'draft' END`;
 const RFQ_STATES: Record<string, string> = { issued: "Policy issued", lost: "Lost", approved: "Approved by client", shared: "Shared with client", quoted: "Quotes received", sent: "Sent to insurers", draft: "Draft" };
-const WENT_AHEAD = sql`(o.status = 'won' OR (o.status = 'open' AND ${PICKED}))`;
 const rfqs: InsuranceReport = {
   title: "RFQs", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
   from: sql`insurance_rfqs r

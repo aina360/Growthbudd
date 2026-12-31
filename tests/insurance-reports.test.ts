@@ -181,6 +181,24 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     expect((await records("claims", { is: "query" })).label).toBe("Insurer query");
   });
 
+  it("counts the quotes clients took, per insurer", async () => {
+    const opp = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(4, "0")}${T.slice(-8)}`;
+    await db.withTenant(T, async (tx) => {
+      const add = async (n: number, chosen: string, status: string) => {
+        const rfq = crypto.randomUUID();
+        await tx.execute(sql`INSERT INTO client_opportunities (id, tenant_id, investor_id, product, pipeline, status, owner_id, step_details) VALUES (${opp(n)}::uuid, ${T}::uuid, ${c1}::uuid, 'health_insurance', 'insurance', ${status}, ${A}::uuid, ${JSON.stringify({ gi_review: { chosen: { insurer: chosen } } })}::jsonb)`);
+        await tx.execute(sql`INSERT INTO insurance_rfqs (id, tenant_id, opportunity_id, rfq_no, policy_type) VALUES (${rfq}::uuid, ${T}::uuid, ${opp(n)}::uuid, ${`CHOSEN-${n}`}, 'health')`);
+        for (const [who, state, premium] of [["Star", "quoted", 9000], ["Care", "quoted", 11000], ["Niva", "declined", null]] as const) await tx.execute(sql`INSERT INTO insurance_rfq_quotes (tenant_id, rfq_id, insurer, status, premium, asked_at, replied_at) VALUES (${T}::uuid, ${rfq}::uuid, ${who}, ${state}, ${premium}, '2026-11-01', '2026-11-03')`);
+      };
+      // Won, chosen and still open, chosen but lost later, nothing chosen.
+      await add(1, " star", "won"); await add(2, "Star", "open"); await add(3, "Care", "lost"); await add(4, "", "open");
+    });
+    const { groups } = await run("insurer-quotes");
+    expect(groups.map((g) => [g.label, g.quoted, g.taken, g.win_rate, g.avg_premium]).sort()).toEqual([["Care", 4, 0, 0, 11000], ["Niva", 0, 0, null, null], ["Star", 4, 2, 50, 9000]]);
+    expect((await records("insurer-quotes", { is: "Star", only: "taken" })).rows).toHaveLength(2);
+    await db.withTenant(T, (tx) => tx.execute(sql`DELETE FROM client_opportunities WHERE tenant_id = ${T}::uuid AND id::text LIKE '00000000-0000-4000-8000-%'`));
+  }, 30000);
+
   it("lists everyone who booked business, so targets add up to the business report", async () => {
     await db.withTenant(T, async (tx) => {
       await tx.execute(sql`UPDATE users SET status = 'offboarded' WHERE id = ${A}::uuid`);
