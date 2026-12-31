@@ -1,7 +1,7 @@
 -- Weekly premium targets for the insurance Weekly Meeting report (2026-12-31,
 -- moved from the WCA CRM). One row per week and report row ("health_new",
 -- "motor_renewal"). A week without its own target uses the latest earlier one;
--- a null target ends the one before it. 0439 is taken on another branch.
+-- a null target ends the one before it.
 
 CREATE TABLE IF NOT EXISTS insurance_week_targets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

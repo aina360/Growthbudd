@@ -1,4 +1,4 @@
-/** Weekly premium targets of the insurance Weekly Meeting report (migration 0440; lib/reports/insurance/weekly.ts). */
+/** Weekly premium targets of the insurance Weekly Meeting report (migration 0445; lib/reports/insurance/weekly.ts). */
 
 import { date, numeric, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
