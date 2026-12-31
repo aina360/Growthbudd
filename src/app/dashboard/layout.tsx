@@ -55,6 +55,7 @@ import {
   LineChart,
   DoorOpen,
   Truck,
+  FileQuestion,
   FileText,
   CalendarClock,
   HeartPulse,
@@ -118,7 +119,7 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
-import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, RFQ_HREF, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
 import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
@@ -373,10 +374,11 @@ const INSURANCE_FOLDER: NavSection = {
     { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/renewals", label: "Insurance Renewals", icon: CalendarClock, module: "insurance", roles: INSURANCE_ROLES },
+    { href: RFQ_HREF, accessKey: INSURANCE_NAV_KEY, label: "RFQs", icon: FileQuestion, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.quotes.view"], flag: "insuranceRfq" },
     { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.claims.view"] },
     { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
     { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.commission.view"] },
-    { href: "/dashboard/reports/insurance", label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceDesk" },
+    { href: "/dashboard/reports/insurance", accessKey: INSURANCE_NAV_KEY, label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceReports" },
   ],
 };
 

@@ -1925,6 +1925,27 @@ and not WhatsApp with clients.
   message; a muted chat and the one being looked at stay quiet.
 - Not in the mobile app, and no editing, mentions, message search or calls.
 
+## RFQs — quotes from insurers
+
+Flag `insuranceRfq`, on for We Care only (the firm's rule of 2026-12-31: no
+other firm sees any of it). Code: `src/lib/insurance/rfq/` (migrations 0443,
+0444). A request belongs to one insurance opportunity and is worked on its
+page (`RfqPanel`); `/dashboard/insurance/rfq` lists them all (list, board, how
+each insurer answers), access following the client.
+
+- **Renewal RFQs** (`renewal.ts`): general and health policies only, never
+  life. By hand from the policy or the Renewals page; by itself so many days
+  before expiry when the owner sets it on the RFQ page (off by default, 100 a
+  run, every six hours). One per policy per due date. Nothing is mailed until
+  someone presses Email insurers.
+- **Won** (`settle.ts`): the old policy becomes `matured` and its
+  `insurance.renew` audit row carries `renewedPolicyId`, which `renewEvents`
+  leaves out so the premium counts once, on the new policy. The same policy
+  number renewed keeps its row, a year on. **Lost**: the old policy lapses with
+  the lost reason once its grace is over, not before.
+- **Reminders** (`scan.ts`, in the task reminder scanner) are notifications
+  only, once per date, never a task.
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over

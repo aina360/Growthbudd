@@ -79,7 +79,6 @@ export const NAV_ACCESS_GROUPS: NavAccessGroup[] = [
       { key: "/dashboard/insurance/renewals", label: "Insurance Renewals", module: "insurance" },
       { key: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", module: "insurance" },
       { key: "/dashboard/insurance/commission", label: "Insurance Commission", module: "insurance" },
-      { key: "/dashboard/reports/insurance", label: "Insurance Reports", module: "insurance" },
     ],
   },
   {

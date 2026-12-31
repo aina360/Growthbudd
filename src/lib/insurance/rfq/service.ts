@@ -6,7 +6,7 @@
 
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
-import { type ClientOpportunity, complianceDocuments, insuranceRfqQuotes, insuranceRfqs, type InsuranceRfqQuote } from "@/db/schema";
+import { type ClientOpportunity, complianceDocuments, insurancePolicies, insuranceRfqQuotes, insuranceRfqs, type InsuranceRfqQuote } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
@@ -16,10 +16,11 @@ import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { renderExportPdf } from "@/lib/export/pdf";
-import { loadViewableOpportunity } from "@/lib/opportunities/access";
+import { canWorkOpportunities, loadViewableOpportunity } from "@/lib/opportunities/access";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
 import { insuranceJourneyFor, journeyOf } from "@/lib/opportunities/stages";
 import { runStepAction, type StepResult } from "@/lib/opportunities/steps";
+import { createNotification } from "@/lib/notifications/create";
 import { getObjectBytes } from "@/lib/storage/s3";
 import { cleanDetails, clientMail, comparison, insurerMail, premiumOf, received, RFQ_FLAG, requestLines, type RfqNature, type RfqView, typeLabel, typesFor } from "./core";
 
@@ -33,6 +34,10 @@ export const FILES_MAX_BYTES = 15 * 1024 * 1024;
 export async function rfqEnabled(s: Pick<SessionUser, "tenantId" | "roles">): Promise<boolean> {
   return (await loadTenantLicense(s.tenantId, s.roles)).featureFlags?.[RFQ_FLAG] === true;
 }
+
+/** May this person raise one from a policy? The switch, the permission and opportunities. */
+export const mayRaiseRfq = async (s: SessionUser): Promise<boolean> =>
+  can(s.roles, "insurance.quotes.write", s.permissions) && canWorkOpportunities(s) && (await rfqEnabled(s));
 
 const sideOf = (opp: ClientOpportunity) => journeyOf(opp) ?? insuranceJourneyFor(opp.product);
 
@@ -55,7 +60,12 @@ export async function loadRfq(tx: Tx, tenantId: string, opportunityId: string): 
   if (!r) return null;
   const quotes = await tx.select().from(insuranceRfqQuotes).where(and(eq(insuranceRfqQuotes.tenantId, tenantId), eq(insuranceRfqQuotes.rfqId, r.id)))
     .orderBy(asc(insuranceRfqQuotes.createdAt), asc(insuranceRfqQuotes.insurer));
+  const [old] = r.renewalOf
+    ? await tx.select({ id: insurancePolicies.id, policyNumber: insurancePolicies.policyNumber, insurer: insurancePolicies.insurer }).from(insurancePolicies)
+      .where(and(eq(insurancePolicies.tenantId, tenantId), eq(insurancePolicies.id, r.renewalOf))).limit(1)
+    : [];
   return {
+    quoteDueOn: r.quoteDueOn, validTill: r.validTill, renews: old ? { ...old, dueOn: r.renewalDueOn } : null,
     id: r.id, rfqNo: r.rfqNo, policyType: r.policyType, nature: r.nature, sumInsured: num(r.sumInsured), details: r.details, covers: r.covers,
     notes: r.notes, replyBy: r.replyBy, sharedAt: iso(r.sharedAt), quotes: quotes.map(quoteView),
   };
@@ -73,7 +83,7 @@ export async function insurerEmails(tx: Tx, tenantId: string): Promise<Record<st
 }
 
 /** RFQ-2627-0001: the financial year, then a running number. */
-async function nextNo(tx: Tx, tenantId: string): Promise<string> {
+export async function nextNo(tx: Tx, tenantId: string): Promise<string> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`rfq:${tenantId}`}, 0))`);
   const now = new Date(Date.now() + 330 * 60_000), y = now.getUTCFullYear() - (now.getUTCMonth() < 3 ? 1 : 0);
   const prefix = `RFQ-${String(y % 100).padStart(2, "0")}${String((y + 1) % 100).padStart(2, "0")}-`;
@@ -85,7 +95,7 @@ async function nextNo(tx: Tx, tenantId: string): Promise<string> {
 
 export type RfqInput = {
   policyType: string; nature: RfqNature; sumInsured?: number | null; details?: Record<string, unknown>; covers?: string[]; notes?: string | null;
-  replyBy?: string | null; insurers: Array<{ insurer: string; email?: string | null }>;
+  replyBy?: string | null; quoteDueOn?: string | null; validTill?: string | null; insurers: Array<{ insurer: string; email?: string | null }>;
 };
 
 /** Saves the request. An insurer that has answered stays even when it is left out of the list. */
@@ -100,7 +110,7 @@ export async function saveRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity, in
   const values = {
     policyType: input.policyType, nature: input.nature, sumInsured: input.sumInsured ? String(input.sumInsured) : null,
     details: cleanDetails(input.policyType, input.details ?? {}), covers: [...new Set((input.covers ?? []).map((c) => c.trim()).filter(Boolean))],
-    notes: input.notes?.trim() || null, replyBy: input.replyBy || null, updatedAt: new Date(),
+    notes: input.notes?.trim() || null, replyBy: input.replyBy || null, quoteDueOn: input.quoteDueOn || null, validTill: input.validTill || null, updatedAt: new Date(),
   };
   const before = await loadRfq(tx, s.tenantId, opp.id);
   let id = before?.id;
@@ -152,6 +162,14 @@ export async function recordQuote(tx: Tx, s: SessionUser, opp: ClientOpportunity
     ...(quoted ? {} : { recommended: false }), updatedAt: now,
   }).where(and(eq(insuranceRfqQuotes.id, quoteId), eq(insuranceRfqQuotes.tenantId, s.tenantId)));
   await audit(tx, s, opp.id, "insurance_rfq.reply", { insurer: q.insurer, status: input.status, premium: money.premium });
+  // The last insurer has answered: the owner can compare, unless they typed it in themselves.
+  const last = q.status === "awaited" && input.status !== "awaited" && r.quotes.every((x) => x.id === quoteId || x.status !== "awaited");
+  if (last && opp.ownerId && opp.ownerId !== s.userId && (quoted || received(r.quotes).length)) {
+    await createNotification(tx, {
+      tenantId: s.tenantId, userId: opp.ownerId, kind: "insurance_rfq.all_in", severity: "success",
+      title: `${r.rfqNo}: every insurer has replied`, body: (await people(tx, s, opp.investorId)).client, linkUrl: `/dashboard/opportunities/${opp.id}`,
+    });
+  }
 }
 
 /** Asked by phone, WhatsApp or the insurer's portal. */
@@ -234,7 +252,10 @@ export async function comparisonPdf(s: SessionUser, opportunityId: string): Prom
     firm: { name: firmName(d.brand), arn: null, logoUrl: d.brand.logoUrl, primaryColor: d.brand.primaryColor, secondaryColor: d.brand.secondaryColor },
     subtitles: [d.who.client, `${typeLabel(d.rfq.policyType)} insurance`, `${d.rfq.rfqNo}, ${new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}`],
     filtersLabel: "Quoted for",
-    filters: requestLines(d.rfq).filter(([k]) => !["Policy", "Covers wanted", "Notes"].includes(k)).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`),
+    filters: [
+      ...requestLines(d.rfq).filter(([k]) => !["Policy", "Covers wanted", "Notes"].includes(k)).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`),
+      ...(d.rfq.validTill ? [`Valid until: ${d.rfq.validTill.split("-").reverse().join("-")}`] : []),
+    ],
     columns: table.columns.map((label) => ({ label })), rows: table.rows,
   });
   return { pdf, name: `Quotation-${d.rfq.rfqNo}.pdf`, rfq: d.rfq, investorId: d.opp.investorId };

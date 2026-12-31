@@ -213,6 +213,23 @@ export function describeStageMove(from: string, to: string, remarks: string | nu
   }];
 }
 
+// ── Insurer quotes (lib/insurance/rfq), read from the audit log ─────────────
+
+export function describeRfqEvent(action: string, after: Record<string, unknown> | null): ChangeLine[] {
+  const a = after ?? {}, who = typeof a.insurer === "string" ? a.insurer : "";
+  const names = Array.isArray(a.insurers) ? a.insurers.map(String).join(", ") : who;
+  const line = (label: string, to: string | null = null): ChangeLine[] => [{ field: action, label, from: null, to: to ? clip(to, 200) : null, kind: "note", topic: "Insurer quotes" }];
+  switch (action.slice("insurance_rfq.".length)) {
+    case "create": return line(a.renewalOf ? "Renewal RFQ raised" : "RFQ raised");
+    case "update": return line("RFQ edited");
+    case "asked": return line("Quote asked", names);
+    case "reply": return a.status === "quoted" ? line("Quote received", `${who}, ${money(a.premium) ?? ""}`)
+      : a.status === "declined" ? line("Insurer declined", who) : line("Insurer's reply removed", who);
+    case "shared": return line("Comparison sent to the client", typeof a.to === "string" ? a.to : null);
+    default: return [];
+  }
+}
+
 // ── The opportunity's tasks (follow-ups, hand-offs, RTA check) ──────────────
 
 const TASK_FIELDS: Record<string, string> = {
