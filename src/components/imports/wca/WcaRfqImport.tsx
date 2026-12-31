@@ -106,7 +106,7 @@ export function WcaRfqImport() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Counts title="Where they stand" rows={result.byColumn.map((x) => [x.label, x.count])} />
               <Counts title="Category" rows={result.byType.map((x) => [x.label, x.count])} />
-              <Counts title="Assigned to" rows={result.owners.map((x) => [x.user ?? `${x.name} (no login in Aina: the client's RM)`, x.count])} />
+              <Counts title="Assigned to" rows={result.owners.map((x) => [x.user ?? `${x.name} (client's RM until they log in)`, x.count])} />
               <Counts title="Clients" rows={[["Found in Aina", result.clients.matched], ["Back from the Trash", result.clients.restored.length], ["New", result.clients.created.length]]} />
             </div>
             <Names title="Back from the Trash" names={result.clients.restored} />

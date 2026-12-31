@@ -151,7 +151,7 @@ function Report({ r }: { r: WcaResult }) {
       <Rows title="Clients to check" head={["Client", "Policies", "Why"]} rows={waiting.map((u) => [u.name, n(u.policies), u.why])} />
       <Rows title="Back from the Trash" head={["Client", "Policies", "Claims", "Recognised by"]} rows={r.restored.map((c) => [c.name, n(c.policies), n(c.claims), c.how])} />
       <Rows title="New clients" head={["Client", "Policies", "Claims"]} rows={added.map((u) => [u.name, n(u.policies), n(u.claims)])} />
-      <Rows title="Whose policies" head={["In WCA", "Aina user", "Policies"]} rows={r.owners.map((o) => [o.name, o.user ?? "Client's RM", n(o.policies)])} />
+      <Rows title="Whose policies" head={["In WCA", "Aina user", "Policies"]} rows={r.owners.map((o) => [o.name, o.user ?? "Client's RM until they log in", n(o.policies)])} />
     </div>
   );
 }

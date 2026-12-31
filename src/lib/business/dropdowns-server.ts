@@ -7,20 +7,21 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { masterValues } from "@/db/schema";
 import { withTenant } from "@/db/client";
 import {
-  PLATFORM_MASTER, PRODUCT_TYPE_MASTER, isBuiltInProduct, productLabels, type DropdownRow,
+  ASSOCIATE_MASTER, PLATFORM_MASTER, PRODUCT_TYPE_MASTER, isBuiltInProduct, productLabels, type DropdownRow,
 } from "./dropdowns";
 
 type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 
-export async function loadBusinessDropdowns(tx: Tx): Promise<{ products: DropdownRow[]; platforms: DropdownRow[] }> {
+export async function loadBusinessDropdowns(tx: Tx): Promise<{ products: DropdownRow[]; platforms: DropdownRow[]; associates: DropdownRow[] }> {
   const rows = await tx
     .select({ type: masterValues.masterType, key: masterValues.key, label: masterValues.label, isActive: masterValues.isActive, sortOrder: masterValues.sortOrder })
     .from(masterValues)
-    .where(inArray(masterValues.masterType, [PRODUCT_TYPE_MASTER, PLATFORM_MASTER]))
+    .where(inArray(masterValues.masterType, [PRODUCT_TYPE_MASTER, PLATFORM_MASTER, ASSOCIATE_MASTER]))
     .orderBy(asc(masterValues.sortOrder), asc(masterValues.label));
   return {
     products: rows.filter((r) => r.type === PRODUCT_TYPE_MASTER),
     platforms: rows.filter((r) => r.type === PLATFORM_MASTER),
+    associates: rows.filter((r) => r.type === ASSOCIATE_MASTER),
   };
 }
 

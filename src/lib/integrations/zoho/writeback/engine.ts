@@ -456,7 +456,7 @@ async function takeBaseline(env: Env): Promise<void> {
   for (const ids of await pages("business_entries", sql`e.notes LIKE 'Zoho MFT%'`)) {
     const rows = await env.db(async (tx) =>
       (await tx.execute(sql`
-        SELECT e.id, e.business_date::text AS business_date, e.rm_id, e.investor_id
+        SELECT e.id, e.business_date::text AS business_date, e.rm_id, e.investor_id, e.associate_name
           FROM business_entries e
          WHERE e.tenant_id = ${env.tenantId}::uuid AND e.id = ANY(${uuidArray(ids)}) AND e.updated_at <= ${until}::timestamptz`)).rows as Row[]
     );
@@ -860,7 +860,7 @@ async function processSimple(env: Env, def: SimpleDef, rows: Row[]): Promise<voi
  */
 const MFT = sql.raw(`COALESCE(CASE WHEN e.notes LIKE 'Zoho MFT%' THEN split_part(e.notes, ' ', 2) END, k.meta->>'mft')`);
 const ENTRY_COLS = sql.raw(`e.id, e.product_type, e.platform, e.cheque_no, e.business_date::text AS business_date, e.rm_id, e.investor_id,
-           e.notes, e.status, e.transaction_type, e.client_name, e.created_at, k.zoho_id AS link_zoho_id`);
+           e.notes, e.status, e.transaction_type, e.associate_name, e.client_name, e.created_at, k.zoho_id AS link_zoho_id`);
 const ENTRY_LINK = sql.raw(`LEFT JOIN zoho_sync_links k ON k.tenant_id = e.tenant_id AND k.entity_type = 'wb_business' AND k.entity_id = e.id::text`);
 
 function businessSelect(env: Env, where: SQL, limit: number): SQL {

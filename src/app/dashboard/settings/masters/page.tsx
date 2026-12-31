@@ -1,4 +1,7 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { requireSession } from "@/lib/auth/session";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { ENTRY_ASSOCIATE_FLAG } from "@/lib/business/entry-options";
 import Link from "next/link";
 import { Database } from "lucide-react";
 
@@ -20,17 +23,22 @@ const MASTER_TYPES = [
   { type: "relationship", label: "Family Relationships", desc: "Used in family mapping module." },
   { type: "business_product_type", label: "Business Product Types", desc: "The Product type list on a business entry." },
   { type: "business_platform", label: "Business Platforms", desc: "The Platform list on a business entry." },
+  { type: "business_associate", label: "Associate Names", desc: "The Associate Name list on a business entry.", flag: ENTRY_ASSOCIATE_FLAG },
 ];
 
 export const dynamic = "force-dynamic";
 
-export default function MastersPage() {
+export default async function MastersPage() {
+  const session = await requireSession();
+  const flags = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags ?? {};
+  // A list behind a firm switch shows only where the switch is on.
+  const types = MASTER_TYPES.filter((m) => !("flag" in m) || flags[m.flag as string] === true);
   return (
     <div className="space-y-6 max-w-5xl">
       <PageHeaderCard title={<>Master settings</>} />
 
       <div className="grid grid-cols-2 gap-3">
-        {MASTER_TYPES.map((m) => (
+        {types.map((m) => (
           <Link
             key={m.type}
             href={`/dashboard/settings/masters/${m.type}`}

@@ -149,3 +149,4 @@ export * from "./insurance_agencies";
 export * from "./nse";
 export * from "./booking_pages";
 export * from "./saved_filters";
+export * from "./waiting_owners";

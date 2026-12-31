@@ -51,6 +51,8 @@ export const businessEntries = pgTable(
     clientBank: text("client_bank"),
     /** "physical" or "online" (firm flag entryTransactionType; migration 0430). */
     transactionType: text("transaction_type"),
+    /** Who the business came through, by name (flag entryAssociateName). */
+    associateName: text("associate_name"),
     /** Business / closing date. */
     businessDate: date("business_date").notNull(),
     status: text("status", { enum: BUSINESS_ENTRY_STATUSES }).notNull().default("draft"),

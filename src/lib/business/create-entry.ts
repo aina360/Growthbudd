@@ -135,6 +135,7 @@ export async function insertBusinessEntry(
     clientBank: b.clientBank || null,
     pan: b.pan || null,
     transactionType: b.transactionType ?? null,
+    associateName: b.associateName || null,
     businessDate: b.businessDate,
     status: b.status,
     rmId,

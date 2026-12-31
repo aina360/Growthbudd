@@ -50,6 +50,7 @@ export const masterValues = pgTable(
         "relationship",
         "business_product_type",
         "business_platform",
+        "business_associate",
         // Settings → Company master (lib/product-companies).
         "company_life",
         "company_general",

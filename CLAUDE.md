@@ -1456,6 +1456,16 @@ Four per-firm switches, on for ARN-249212 by migration 0430 (`lib/business/entry
   Daily SIP / SIP Pause with their `typeLabel`). A new one goes in `FINANCIAL_TASK_TYPES` and `KIND_SQL` too.
   `mobile/src/features/tasks/request-types.ts` is the verbatim copy.
 
+## Business Entry — We Care's shorter form and Associate Name (2026-12-31)
+
+Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU, NSE, CAMS, KFintech, AMC first on its Platform list):
+
+- `entryShortForm`: no Asset class box on any line, no One-time frequency, and Type drops Additional Purchase, SIP Top-Up, Others,
+  Switch, STP, SWP and COB (a line already holding one keeps it) and adds **SIF** / **SIF Redemption**. A SIF row typed in a mutual
+  fund section is saved on a `sif` entry (`moveSifLines`); editing an entry cannot mix the two. Tasks still book their own types.
+- `entryAssociateName`: `business_entries.associate_name`, chosen from the firm's list (Settings → Dropdown options → Associate
+  Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
+
 ## Task requests — each Financial row's status (2026-12-28, every firm)
 
 A Financial row is **Pending** (nothing stored), **Completed** or **Rejected** (`meta.request.lines[].txnStatus`; older `rows` and
