@@ -71,7 +71,7 @@ function RowActions({ r, canWork }: { r: RfqRow; canWork: boolean }) {
 export function RfqTable({ rows, today, canWork }: { rows: RfqRow[]; today: string; canWork: boolean }) {
   const router = useRouter();
   const columns: Column<RfqRow>[] = [
-    { key: "no", header: "RFQ no.", cell: (r) => <><Link href={href(r)} className="whitespace-nowrap font-medium tabular-nums text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.rfqNo}</Link><span className="block"><Badge tone={PRIORITY_TONE[r.priority ?? "medium"]} raw title="Priority">{priorityLabel(r)}</Badge></span></> },
+    { key: "no", header: "RFQ no.", cell: (r) => <><Link href={href(r)} className="whitespace-nowrap font-medium tabular-nums text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.rfqNo}</Link><span className="block" title="Priority"><Badge tone={PRIORITY_TONE[r.priority ?? "medium"]} raw>{priorityLabel(r)}</Badge></span></> },
     { key: "client", header: "Client", cell: (r) => <><span className="font-medium text-foreground">{r.client}</span>{r.ownerName && <span className="block text-xs text-muted-foreground">{r.ownerName}</span>}</> },
     { key: "type", header: "Category", cell: (r) => <>{typeLabel(r.policyType)}<span className="block text-xs text-muted-foreground">{nature(r.nature)}{r.oldPolicyNumber ? `, ${r.oldPolicyNumber}` : ""}</span></> },
     { key: "risk", header: "Product, IDV / SI", hideWhenEmpty: true, hideOnMobile: true, cell: (r) => (r.risk || r.wanted ? <>{r.risk}{r.wanted ? <span className="block text-xs tabular-nums text-muted-foreground">{formatMoneyFull(r.wanted)}</span> : null}</> : null) },
