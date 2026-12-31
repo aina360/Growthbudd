@@ -22,6 +22,7 @@ import { mobileMeetingScope } from "@/lib/mobile/access";
 import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { MeetingCreateBody, createMeeting } from "@/lib/review-meetings/create";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
+import { dayTileSql, parseDayTile } from "@/lib/mobile/day-list";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +79,8 @@ export async function GET(req: NextRequest) {
         if (rmFilter.length) filters.push(sql`(m.rm_id IN (${sql.join(rmFilter.map((v) => sql`${v}::uuid`), sql`, `)}) OR ${attendeeIsAnyUser(rmFilter)})`);
         if (isDate(mFrom)) filters.push(sql`m.meeting_date >= ${mFrom}::date`);
         if (isDate(mTo)) filters.push(sql`m.meeting_date < (${mTo}::date + interval '1 day')`);
+        const day = parseDayTile(g("my_day"), "meetings");
+        if (day) filters.push(await dayTileSql(tx, session, day.tile, day.date, "m"));
         const whereSql = sql.join(filters, sql` AND `);
 
         const meetings = await tx.execute(sql`

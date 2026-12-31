@@ -110,9 +110,11 @@ export async function buildCommandQueue(
     clientId?: string;
     /** False when attendance is not enabled for this user: no clock-in nudge. */
     includeClockIn?: boolean;
+    /** How many items each group carries (its count is always the whole group). */
+    maxItems?: number;
   }
 ): Promise<ActionGroup[]> {
-  const { userId, firmWide, clientId, includeClockIn = true } = opts;
+  const { userId, firmWide, clientId, includeClockIn = true, maxItems = 5 } = opts;
   const groups: ActionGroup[] = [];
 
   // Per-user snooze/dismiss set — items the user deferred or dismissed are
@@ -147,7 +149,7 @@ export async function buildCommandQueue(
         AND sla_resolution_at < now()
         ${scope("assigned_to_user_id", userId, firmWide)}${cscope("investor_id")}
       ORDER BY sla_resolution_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -180,7 +182,7 @@ export async function buildCommandQueue(
         AND s.status <> 'stopped'
         ${scope("s.rm_id", userId, firmWide)}${cscope("s.investor_id")}
       ORDER BY COALESCE(NULLIF(s.consecutive_failures,''),'0')::int DESC, s.amount DESC NULLS LAST
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -212,7 +214,7 @@ export async function buildCommandQueue(
         AND deleted_at IS NULL
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY aum DESC NULLS LAST, redemption_risk_flagged_at DESC NULLS LAST
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -247,7 +249,7 @@ export async function buildCommandQueue(
         AND ${reviewCountedSql("investors")}
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY aum DESC NULLS LAST, next_review_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -284,7 +286,7 @@ export async function buildCommandQueue(
         AND m.meeting_date::date = current_date
         ${scope("m.rm_id", userId, firmWide)}${cscope("m.investor_id")}
       ORDER BY m.meeting_date ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -315,7 +317,7 @@ export async function buildCommandQueue(
       LEFT JOIN users u ON u.id = la.employee_user_id
       WHERE la.status = 'requested'
       ORDER BY la.created_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -377,7 +379,7 @@ export async function buildCommandQueue(
         )
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY ckyc_expiry_at ASC NULLS FIRST
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -417,7 +419,7 @@ export async function buildCommandQueue(
         AND due_at < ${TASK_TODAY_START}
         ${scope("assignee_id", userId, firmWide)}${cscope("related_investor_id")}
       ORDER BY due_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       // Link each task to the RECORD it's about (client / lead / meeting / service
@@ -463,7 +465,7 @@ export async function buildCommandQueue(
           AND due_at >= now() - interval '30 days'
           ${scope("assignee_id", userId, firmWide)}${cscope("related_investor_id")}
         ORDER BY due_at ASC
-        LIMIT 5
+        LIMIT ${maxItems}
       `);
       const recentCount = Number(recent.rows[0]?.total ?? 0);
       const older =
@@ -512,7 +514,7 @@ export async function buildCommandQueue(
         AND next_follow_up_at < now()
         ${scope("owner_id", userId, firmWide)}
       ORDER BY next_follow_up_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -547,7 +549,7 @@ export async function buildCommandQueue(
         AND (${riskBucketSql("due")} OR ${riskBucketSql("expired")})
         ${scope("i.rm_id", userId, firmWide)}${cscope("i.id")}
       ORDER BY i.risk_profile_signed_at ASC NULLS FIRST
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -579,7 +581,7 @@ export async function buildCommandQueue(
         AND to_char(dob, 'MM-DD') = to_char(current_date, 'MM-DD')
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY name ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -615,7 +617,7 @@ export async function buildCommandQueue(
                                       AND to_char(current_date + interval '7 days', 'MM-DD')
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY to_char(dob, 'MM-DD') ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -645,7 +647,7 @@ export async function buildCommandQueue(
         AND deleted_at IS NULL
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY updated_at DESC NULLS LAST
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -678,7 +680,7 @@ export async function buildCommandQueue(
         AND stage_changed_at < now() - interval '3 days'
         ${scope("owner_id", userId, firmWide)}
       ORDER BY stage_changed_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -713,7 +715,7 @@ export async function buildCommandQueue(
         AND sent_at < now() - interval '7 days'
         ${propScope}${cscope("investor_id")}
       ORDER BY sent_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -761,7 +763,7 @@ export async function buildCommandQueue(
         )
         ${inScope}${cscope("c.investor_id")}
       ORDER BY c.created_at ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({
@@ -795,7 +797,7 @@ export async function buildCommandQueue(
         AND to_char(anniversary_date, 'MM-DD') = to_char(current_date, 'MM-DD')
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY name ASC
-      LIMIT 5
+      LIMIT ${maxItems}
     `);
     if (r.rows.length) {
       groups.push({

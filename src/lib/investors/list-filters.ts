@@ -245,6 +245,8 @@ export function buildInvestorConditions(
     conditions.push(sql`(COALESCE(${investors.aum}, 0) > 0 AND NOT EXISTS (
       SELECT 1 FROM sips s WHERE s.investor_id = ${investors.id} AND s.status = 'active'))`);
   }
+  // sip=active: the clients behind the "Monthly SIP" figure.
+  if (sp.sip === "active") conditions.push(sql`COALESCE(${investors.activeSipAmount}, 0) > 0`);
 
   // A birthday or anniversary within the next N days, by NEXT occurrence —
   // the action centre's rule, so the week of Christmas does not empty out.

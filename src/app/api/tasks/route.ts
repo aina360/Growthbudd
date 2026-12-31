@@ -39,6 +39,7 @@ import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { timeRangeCond } from "@/lib/filters/date-range";
 import { teamStripEnabled } from "@/lib/tasks/team-strip";
 import { teamCountChips } from "@/lib/mobile/team-counts";
+import { dayTileSql, parseDayTile } from "@/lib/mobile/day-list";
 import { assertPerson } from "@/lib/company-master/link";
 
 export const dynamic = "force-dynamic";
@@ -255,6 +256,8 @@ export async function GET(req: NextRequest) {
         else if (due === "upcoming") conds.push(sql`(due_at AT TIME ZONE 'Asia/Kolkata')::date > (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         if (isDate(createdFrom)) conds.push(sql`${tasks.createdAt} >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`${tasks.createdAt} < (${createdTo}::date + interval '1 day')`);
+        const day = parseDayTile(g("my_day"), "tasks");
+        if (day) conds.push(await dayTileSql(tx, session, day.tile, day.date, "tasks"));
         const where = and(...conds);
         if (wantTeam) {
           const perPerson = await tx.select({ id: tasks.assigneeId, n: sql<number>`count(*)::int` }).from(tasks)

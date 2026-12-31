@@ -10,6 +10,7 @@ import { handleApiError } from "@/lib/api/error-handler";
  * Query params:
  *   ?user=<uuid>   — owner-only: scope the board to one user's book
  *   ?client=<uuid> — scope to a single client
+ *   ?group=<key>   — that group alone, with up to 200 of its items (the app's "See all")
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -33,6 +34,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const userParam = ownerView ? url.searchParams.get("user") : null;
     const clientId = url.searchParams.get("client") || undefined;
+    const only = url.searchParams.get("group");
 
     // Owner sees firm-wide unless they scope to one user; everyone else is scoped
     // to their own book (buildCommandQueue applies the owner-column predicate).
@@ -42,7 +44,8 @@ export async function GET(req: NextRequest) {
     const data = await withTenant(
       session.tenantId,
       async (tx) => {
-        const groups = await buildCommandQueue(tx as any, { userId: effectiveUserId, firmWide, clientId });
+        const all = await buildCommandQueue(tx as any, { userId: effectiveUserId, firmWide, clientId, maxItems: only ? 200 : undefined });
+        const groups = only ? all.filter((x) => x.key === only) : all;
         let clientName: string | null = null;
         if (clientId) {
           const [c] = await tx.select({ name: investors.name }).from(investors).where(and(eq(investors.id, clientId), session.mobile ? mobileOwnerScope(session, "investors.rm_id") : undefined)).limit(1);

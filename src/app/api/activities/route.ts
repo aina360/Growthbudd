@@ -37,6 +37,7 @@ import { activityScopeSql } from "@/lib/activities/scope";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
 import { CALL_PURPOSE_KEYS, CALL_RESULT_KEYS } from "@/lib/activities/call-fields";
+import { dayTileSql, parseDayTile } from "@/lib/mobile/day-list";
 
 export const dynamic = "force-dynamic";
 
@@ -114,6 +115,8 @@ export async function GET(req: NextRequest) {
         if (from) conds.push(sql`a.occurred_at >= ${from}::timestamptz`);
         // End of the India day (a bare date would be midnight UTC = 05:30 IST).
         if (to) conds.push(sql`a.occurred_at < ((${to}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`);
+        const day = parseDayTile(sp.get("my_day"), "calls");
+        if (day) conds.push(await dayTileSql(tx, session, day.tile, day.date, "a"));
         if (mine || (!session.mobile && !firmWide)) conds.push(sql`a.owner_user_id = ${session.userId}::uuid`);
         // Own entries, or (firm-wide) entries whose client / lead / family is
         // in the viewer's scope (lib/activities/scope.ts).
