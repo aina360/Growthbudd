@@ -1526,6 +1526,15 @@ Entry and Due on a task, and **Request received** on a service request, are date
   India time; `CompactFilter` `date_range` has `withTime`. Used for Tasks (entry / due), Service Requests (received), and
   their exports. The Advanced filter's date-time fields use `DateTimeField` and the compiler binds a typed minute as `+05:30`.
 
+## Task times from now, typed times, no Follow-up Meeting (We Care, 2026-12-31)
+
+Two firm switches, on for ARN-249212 by migration 0448. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
+at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them, and the Entry /
+Due time boxes (New task and the task page) can be typed into as well as picked from (`DateTimeField typeableTime`,
+`parseTypedTime`). The app's New task sets the same due (`features/tasks/task-times.ts`). `noFollowUpMeeting`
+(`lib/review-meetings/type-choices.ts`): New meeting offers New Meeting and Review Meeting only; a screen that asks for a
+follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list filters and the import keep the type.
+
 ## Tasks — entry date and closed date
 
 2026-10-30. `tasks.entry_date` (migration 0254) is the day the task was ENTERED:

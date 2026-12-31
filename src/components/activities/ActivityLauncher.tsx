@@ -31,6 +31,7 @@ import {
   channelForHref,
   type ContactChannel,
   type ContactLaunched,
+  type ContactLogSubject,
   type ContactOutcome,
 } from "@/lib/activities/contact-log";
 
@@ -112,8 +113,8 @@ export function ActivityLauncher() {
       if (d?.id && d.channel) launch(d);
     };
     const onOpen = (e: Event) => {
-      const kind = (e as CustomEvent<{ kind?: string }>).detail?.kind ?? "call";
-      setDrawer({ kind });
+      const d = (e as CustomEvent<{ kind?: string; subject?: ContactLogSubject }>).detail;
+      setDrawer({ kind: d?.kind ?? "call", subject: d?.subject });
     };
     document.addEventListener("click", onClick, true);
     window.addEventListener(CONTACT_LAUNCHED_EVENT, onAnnounce);

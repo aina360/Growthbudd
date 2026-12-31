@@ -112,3 +112,27 @@ export function formatTimeLabel(hhmm: string): string {
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${m[2]} ${suffix}`;
 }
+
+/**
+ * A time as someone types it → "HH:MM" (24-hour); null when it cannot be read.
+ * "5pm", "5:30 p.m.", "1745", "9.05", "17:30". Without am / pm it is read as office hours:
+ * 8 to 11 is morning, 12 is noon, 1 to 7 is afternoon / evening. 13 and above, or an hour
+ * written with a leading zero ("07:30"), is the 24-hour clock.
+ */
+export function parseTypedTime(text: string): string | null {
+  const t = text.trim().toLowerCase().replace(/\s+/g, "");
+  const m = /^(\d{1,2})(?:[:.h]?(\d{2}))?(a\.?m?\.?|p\.?m?\.?)?$/.exec(t);
+  if (!m) return null;
+  const [, hours, mins = "00", half] = m;
+  let h = Number(hours);
+  const min = Number(mins);
+  if (min > 59) return null;
+  if (half) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (half.startsWith("p") ? 12 : 0);
+  } else {
+    if (h > 23) return null;
+    if (h >= 1 && h <= 7 && !(hours.length === 2 && hours.startsWith("0"))) h += 12;
+  }
+  return `${String(h).padStart(2, "0")}:${mins}`;
+}

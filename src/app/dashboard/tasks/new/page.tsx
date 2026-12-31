@@ -47,7 +47,8 @@ import { RmSelector } from "@/components/common/RmSelector";
 import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
 import { DateTimeField } from "@/components/ui/DateTimeField";
-import { fromIstInput, istDayInput, istNowInput } from "@/lib/dates/ist-input";
+import { addMinutesInput, fromIstInput, istDayInput, istMinuteInput, istNowInput } from "@/lib/dates/ist-input";
+import { DUE_AFTER_MINUTES, TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
 import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 import { RequestTable } from "@/components/tasks/RequestTable";
@@ -90,8 +91,10 @@ const KNOWN_TYPES = ["follow_up"];
 
 export default function NewTaskPage() {
   const router = useRouter();
+  /** The firm's `taskTimesFromNow` flag: entry this minute, due 15 minutes later, times can be typed. */
+  const fromNow = useFirmFlag(TASK_TIMES_FLAG);
   // The entry moment the form opens on. Left alone, the server stamps the real "now".
-  const [entryDefault] = useState(() => istNowInput());
+  const [entryDefault] = useState(() => (fromNow ? istMinuteInput() : istNowInput()));
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -99,7 +102,8 @@ export default function NewTaskPage() {
     customType: "", // name entered when type === "custom"
     priority: "normal",
     entryDate: entryDefault, // now (India); the person may change the day and time
-    dueDate: istDayInput(3), // date and time, India — 10:00 am unless changed
+    // Date and time, India: 3 days on at 10:00 am — or, from now, 15 minutes after entry.
+    dueDate: fromNow ? addMinutesInput(entryDefault, DUE_AFTER_MINUTES) : istDayInput(3),
     assigneeId: "",
     ownerId: "", // who the task is from (flag taskOwnerPicker); blank = me
     collaboratorIds: [] as string[],
@@ -197,7 +201,9 @@ export default function NewTaskPage() {
   // Opened from the calendar's "+ Task" on a day: that day is the due date.
   useEffect(() => {
     const due = new URLSearchParams(window.location.search).get("due") ?? "";
-    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) setForm((s) => ({ ...s, dueDate: `${due}T10:00` }));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
+    dueTouched.current = true;
+    setForm((s) => ({ ...s, dueDate: `${due}T${fromNow ? s.dueDate.slice(11, 16) : "10:00"}` }));
   }, []);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -328,7 +334,11 @@ export default function NewTaskPage() {
       }
       if (t.priority && ["low", "normal", "high", "urgent"].includes(t.priority))
         next.priority = t.priority;
-      if (t.dueOffsetDays != null) next.dueDate = istDayInput(t.dueOffsetDays);
+      // A template's days on; from now, at 15 minutes past the entry time rather than 10:00.
+      if (t.dueOffsetDays != null && !(fromNow && t.dueOffsetDays === 0)) {
+        dueTouched.current = true;
+        next.dueDate = istDayInput(t.dueOffsetDays, fromNow ? s.dueDate.slice(11, 16) : undefined);
+      }
       return next;
     });
     setChecklist(
@@ -342,6 +352,33 @@ export default function NewTaskPage() {
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((s) => ({ ...s, [k]: v }));
+  }
+
+  // From now: until the person sets them, the entry moment keeps up with the clock and the due time
+  // follows the entry, so what is on screen is what gets saved.
+  const entryTouched = useRef(false);
+  const dueTouched = useRef(false);
+  useEffect(() => {
+    if (!fromNow) return;
+    const tick = () => {
+      if (entryTouched.current) return;
+      const now = istMinuteInput();
+      setForm((s) => {
+        const dueDate = dueTouched.current ? s.dueDate : addMinutesInput(now, DUE_AFTER_MINUTES);
+        return s.entryDate === now && s.dueDate === dueDate ? s : { ...s, entryDate: now, dueDate };
+      });
+    };
+    tick();
+    const timer = setInterval(tick, 10_000);
+    return () => clearInterval(timer);
+  }, [fromNow]);
+  function pickEntry(v: string) {
+    entryTouched.current = true;
+    setForm((s) => ({ ...s, entryDate: v, dueDate: fromNow && !dueTouched.current && v ? addMinutesInput(v, DUE_AFTER_MINUTES) : s.dueDate }));
+  }
+  function pickDue(v: string) {
+    dueTouched.current = true;
+    set("dueDate", v);
   }
 
   function changeCategory(c: TaskCategory) {
@@ -468,6 +505,8 @@ export default function NewTaskPage() {
     }
     setBusy(true);
     setErr(null);
+    // From now, an untouched due time counts from the moment of saving, as the entry does.
+    const due = fromNow && !entryTouched.current && !dueTouched.current ? addMinutesInput(istMinuteInput(), DUE_AFTER_MINUTES) : form.dueDate;
     try {
       const payload: any = {
         title: form.title,
@@ -475,8 +514,8 @@ export default function NewTaskPage() {
         type: form.type === "custom" ? form.customType.trim() : form.type,
         priority: form.priority,
         // Untouched, the server stamps the real moment of entry.
-        entryAt: form.entryDate && form.entryDate !== entryDefault ? fromIstInput(form.entryDate) ?? undefined : undefined,
-        dueAt: fromIstInput(form.dueDate) ?? undefined,
+        entryAt: form.entryDate && (fromNow ? entryTouched.current : form.entryDate !== entryDefault) ? fromIstInput(form.entryDate) ?? undefined : undefined,
+        dueAt: fromIstInput(due) ?? undefined,
         assigneeId: form.assigneeId || undefined,
         ownerId: ownerOn && form.ownerId ? form.ownerId : undefined,
         // The assignee is already on the task, however they got into this list.
@@ -485,7 +524,7 @@ export default function NewTaskPage() {
         requiresApproval: form.requiresApproval || undefined,
       };
       // Reminder — the time picked, or one worked out from the due date.
-      const dueInstant = fromIstInput(form.dueDate);
+      const dueInstant = fromIstInput(due);
       if (picked) {
         payload.remindAt = picked.at;
       } else if (form.reminder !== "none" && dueInstant) {
@@ -752,7 +791,9 @@ export default function NewTaskPage() {
             <div className="text-xs font-medium mb-1">Entry date &amp; time</div>
             <DateTimeField
               value={form.entryDate}
-              onChange={(e) => set("entryDate", e.target.value)}
+              onChange={(e) => pickEntry(e.target.value)}
+              typeableTime={fromNow}
+              aria-label="Entry"
               className="w-full"
             />
             <div className="mt-1.5 text-2xs text-muted-foreground">When this task was entered. Now unless you change it.</div>
@@ -762,7 +803,9 @@ export default function NewTaskPage() {
             <div className="text-xs font-medium mb-1">Due date &amp; time</div>
             <DateTimeField
               value={form.dueDate}
-              onChange={(e) => set("dueDate", e.target.value)}
+              onChange={(e) => pickDue(e.target.value)}
+              typeableTime={fromNow}
+              aria-label="Due"
               className="w-full"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -774,7 +817,7 @@ export default function NewTaskPage() {
                   <button
                     key={label}
                     type="button"
-                    onClick={() => set("dueDate", v)}
+                    onClick={() => pickDue(v)}
                     className={`rounded-full border px-2 py-0.5 text-2xs transition ${
                       on ? "bg-brand-cyan-light/50 border-brand-cyan/40 text-brand-cyan-deep font-medium" : "bg-card hover:bg-secondary"
                     }`}

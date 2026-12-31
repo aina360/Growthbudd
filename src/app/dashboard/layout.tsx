@@ -98,6 +98,8 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
+import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
 import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
@@ -863,6 +865,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [OWN_STEP_FLAG]: license.featureFlags?.[OWN_STEP_FLAG] === true,
       [PROPOSAL_PORTFOLIO_FLAG]: license.featureFlags?.[PROPOSAL_PORTFOLIO_FLAG] === true,
       [TASK_CLIENT_COLUMN_FIRST_FLAG]: license.featureFlags?.[TASK_CLIENT_COLUMN_FIRST_FLAG] === true,
+      [TASK_TIMES_FLAG]: license.featureFlags?.[TASK_TIMES_FLAG] === true,
+      [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on
           :root. Rendered after globals.css in document order, so it wins. */}
