@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
 import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
-import { cleanDetails, comparison, coversFor, fieldsFor, insurerMail, premiumOf, received, rfqStage, startingType, typesFor, type QuoteView, type RfqView } from "@/lib/insurance/rfq/core";
+import { cleanDetails, coversFor, fieldsFor, insurerMail, premiumOf, received, rfqStage, startingType, typesFor, type QuoteView, type RfqView } from "@/lib/insurance/rfq/core";
 import { GENERAL_POLICY_TYPES, LIFE_POLICY_TYPES } from "@/lib/opportunities/insurance-journey-data";
 
 const mail = vi.hoisted(() => ({ sent: [] as Array<{ recipient: string; rendered: { subject: string; text: string } }>, refuse: "" }));
@@ -40,12 +40,8 @@ describe("a request for quotation", () => {
     expect(received(quotes).map((q) => q.id)).toEqual(["2", "1"]);
     expect([rfqStage(rfq()), rfqStage(rfq({ quotes: [quote({ status: "awaited", askedAt: "2026-12-30" })] })), rfqStage(rfq({ quotes })), rfqStage(rfq({ quotes, sharedAt: "2026-12-30" }))]).toEqual(["draft", "sent", "replies", "shared"]);
   });
-  it("compares insurers side by side, and tells an insurer nothing about the others", () => {
+  it("tells an insurer nothing about the others", () => {
     const r = rfq({ covers: ["OPD"], details: { members: "Self 40" }, quotes: [quote({ insurer: "Star", premium: 900, covers: ["OPD"], recommended: true }), quote({ insurer: "Care", premium: 800 })] });
-    const t = comparison(r);
-    expect(t.columns).toEqual(["Insurer", "Care", "Star (our suggestion)"]);
-    expect(t.rows).toContainEqual(["OPD", "No", "Yes"]);
-    expect(t.rows).toContainEqual(["Total premium", "Rs. 800", "Rs. 900"]);
     const m = insurerMail({ rfq: r, client: "Asha", firm: "Firm", sender: "Me", files: [] });
     expect(m.text).toContain("Members with age: Self 40");
     expect(m.text + m.subject).not.toMatch(/Star|Care/);
@@ -134,7 +130,7 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
   it("makes the comparison PDF", async () => {
     const { pdf, name } = await svc.comparisonPdf(me, OPP);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(name).toMatch(/^Quotation-RFQ-/);
+    expect(name).toBe("Asha.pdf");
   });
 
   it("counts replies per insurer in the report", async () => {

@@ -24,6 +24,7 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Kpi } from "@/components/dashboards/DashboardShared";
 import { NewQuotation } from "@/components/insurance/rfq/NewQuotation";
+import { PdfDetails } from "@/components/insurance/rfq/PdfDetails";
 import { QuotationBoard, QuotationTable } from "@/components/insurance/rfq/QuotationViews";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { buttonClass } from "@/components/ui/button-class";
@@ -59,6 +60,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
     <div className="space-y-5">
       <PageHeaderCard title={<><FileSignature className="size-6 text-muted-foreground" aria-hidden /> Quotations</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "Quotations" }]} actions={<>
         {issuance && <Link href="/dashboard/insurance/client-forms" className={buttonClass()}><ClipboardList className="size-4" aria-hidden /> Client forms</Link>}
+        {session.roles.includes("owner") && <PdfDetails />}
         {canWork && <NewQuotation />}
       </>} />
       {all.length === 0 ? (

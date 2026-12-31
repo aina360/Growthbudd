@@ -179,12 +179,17 @@ export function DirectQuotationForm({ me, saved }: {
                   <Button size="sm" variant="ghost" onClick={() => { setNewName(null); setMobile(""); setEmail(""); }}>Search</Button>
                 </div>
               ) : (
-                <InvestorLookup
-                  includeLeads value={who?.id ?? null} displayName={who?.name ?? null} displayKind={who?.kind} placeholder="Search clients and leads"
-                  onSelect={(rid, name, kind, r) => void pick({ kind: kind ?? "investor", id: rid, name, phone: r?.phone ?? null, email: r?.email ?? null })}
-                  onClear={clearWho}
-                  onCreate={(q) => { const isNumber = /^[+0-9 -]{6,}$/.test(q); setNewName(isNumber ? "" : q); setMobile(isNumber ? q : ""); setEmail(""); }}
-                />
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <InvestorLookup
+                      includeLeads value={who?.id ?? null} displayName={who?.name ?? null} displayKind={who?.kind} placeholder="Search clients and leads"
+                      onSelect={(rid, name, kind, r) => void pick({ kind: kind ?? "investor", id: rid, name, phone: r?.phone ?? null, email: r?.email ?? null })}
+                      onClear={clearWho}
+                      onCreate={(q) => { const isNumber = /^[+0-9 -]{6,}$/.test(q); setNewName(isNumber ? "" : q); setMobile(isNumber ? q : ""); setEmail(""); }}
+                    />
+                  </div>
+                  {!who && <Button variant="ghost" icon={<Plus className="size-4" />} onClick={() => { setNewName(""); setMobile(""); setEmail(""); }}>New</Button>}
+                </div>
               ))}
             </Field>
             <Field label="Mobile" required={!who}>{(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode="tel" disabled={phoneOnFile} value={mobile} onChange={(e) => setMobile(e.target.value)} />}</Field>

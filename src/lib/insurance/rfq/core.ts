@@ -1,10 +1,10 @@
 /**
  * Quotes from insurers: what each policy type asks for, the mail an insurer
- * gets, and the comparison the client gets. Pure, for the server and the card.
+ * gets, and the mail the client gets with the quotation. Pure, for the server and the card.
  */
 
 import { GENERAL_POLICY_TYPES, LIFE_POLICY_TYPES } from "@/lib/opportunities/insurance-journey-data";
-import { askedSections, quoteTermsFor, type Answers, type Priority, type Rows, type RfqTable, type Schedules } from "./form";
+import { askedSections, type Answers, type Priority, type Rows, type RfqTable, type Schedules } from "./form";
 
 export { cleanDetails, coversFor, fieldsFor } from "./form";
 
@@ -123,20 +123,4 @@ export function clientMail(v: { rfq: RfqView; client: string; firm: string; send
       "", "Please tell us which one you would like to take, or call us with any question.", "", "Regards,", v.sender, v.firm,
     ].join("\n"),
   };
-}
-
-/** The comparison as a table: one line per point, one column per insurer. */
-export function comparison(r: RfqView): { columns: string[]; rows: string[][] } {
-  const quotes = received(r.quotes);
-  const line = (label: string, of: (q: QuoteView) => string | null) => [label, ...quotes.map((q) => of(q) || "-")];
-  const covers = [...new Set([...r.covers, ...quotes.flatMap((q) => q.covers)])];
-  const money = (n: number | null) => (n == null ? null : inr(n));
-  const rows = [
-    line("Plan", (q) => q.plan), line("Sum insured", (q) => money(q.sumInsured ?? r.sumInsured)),
-    ...quoteTermsFor(r.policyType).map((t) => line(t.label.replace(/ \(₹\)$/, ""), (q) => (q.terms?.[t.key] ? shown(q.terms[t.key], t.kind) : null))),
-    line("Net premium", (q) => money(q.netPremium)), line("GST", (q) => money(q.gst)), line("Total premium", (q) => money(q.premium)),
-    ...covers.map((c) => line(c, (q) => (q.covers.includes(c) ? "Yes" : "No"))),
-    line("Notes", (q) => q.notes),
-  ].filter((row) => row.slice(1).some((v) => v !== "-"));
-  return { columns: ["Insurer", ...quotes.map((q) => `${q.insurer}${q.recommended ? " (our suggestion)" : ""}`)], rows };
 }
