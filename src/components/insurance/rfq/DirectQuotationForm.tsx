@@ -38,19 +38,21 @@ const MAX_FILE = 15 * 1024 * 1024;
 let keys = 0;
 const blank = (): Option => ({ key: ++keys, insurer: "", plan: "", premium: "", sum: "", terms: {}, covers: "", notes: "", recommended: false, file: null });
 
-export function DirectQuotationForm({ me, saved }: {
+export function DirectQuotationForm({ me, saved, client }: {
   me?: Person;
+  /** Started from a client's page. */
+  client?: Who;
   saved?: { opportunityId: string; rfq: RfqView; client: Person; journey: string | null };
 }) {
   const router = useRouter();
   const rfq = saved?.rfq;
   const allowed = saved ? new Set(typesFor(saved.journey).map(([k]) => k)) : null;
   const categories = RFQ_CATEGORIES.filter((c) => !allowed || allowed.has(c.type));
-  const [who, setWho] = useState<Who | null>(null);
+  const [who, setWho] = useState<Who | null>(client ?? null);
   /** Someone the CRM does not know yet; null while searching. */
   const [newName, setNewName] = useState<string | null>(null);
-  const [mobile, setMobile] = useState("");
-  const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState(client?.phone ?? "");
+  const [email, setEmail] = useState(client?.email ?? "");
   const [category, setCategory] = useState(rfq ? categoryOf(rfq.policyType, rfq.details.line) : "");
   const [nature, setNature] = useState<DirectInput["nature"]>(rfq && rfq.nature !== "endorsement" ? rfq.nature : "new");
   const [plan, setPlan] = useState(rfq?.plan ?? "");

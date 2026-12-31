@@ -35,6 +35,9 @@ export const scope = (s: SessionUser) => ({ userId: s.userId, branchId: s.branch
 /** Mail boxes refuse more than this together. */
 export const FILES_MAX_BYTES = 15 * 1024 * 1024;
 
+/** May open the RFQs and Quotations of the clients they can see. */
+export const seesQuotes = async (s: SessionUser): Promise<boolean> => can(s.roles, "insurance.quotes.view", s.permissions) && (await rfqEnabled(s));
+
 export async function rfqEnabled(s: Pick<SessionUser, "tenantId" | "roles">): Promise<boolean> {
   return (await loadTenantLicense(s.tenantId, s.roles)).featureFlags?.[RFQ_FLAG] === true;
 }
