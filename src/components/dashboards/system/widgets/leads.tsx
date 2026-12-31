@@ -15,7 +15,7 @@ import {
 } from "@/lib/metrics";
 import { formatCount, formatMoney, formatPercent, humanise } from "@/lib/format";
 import type { WidgetCtx, WidgetImpl } from "../types";
-import { leadsHref } from "../links";
+import { leadsHref, qs } from "../links";
 import { Drill } from "../Drill";
 import { FlowSankey, type SankeyLink, type SankeyNode } from "../../charts/FlowSankey";
 import { CHART } from "@/lib/dashboard/chart-palette";
@@ -269,7 +269,7 @@ async function leadSources(tx: Tx, ctx: WidgetCtx) {
 
 const PROPOSAL_GROUPS: Array<{ key: string; label: string; statuses: string[] }> = [
   { key: "draft", label: "Draft", statuses: ["draft", "ready"] },
-  { key: "sent", label: "Sent", statuses: ["sent", "viewed"] },
+  { key: "sent", label: "Sent", statuses: ["sent", "viewed", "changes_requested"] },
   { key: "accepted", label: "Accepted", statuses: ["accepted", "partially_approved", "executed"] },
   { key: "lost", label: "Declined or expired", statuses: ["rejected", "expired"] },
 ];
@@ -281,12 +281,20 @@ async function proposalRows(tx: Tx, ctx: WidgetCtx) {
     SELECT p.status, COUNT(*)::int AS n, COALESCE(SUM(p.total_investment), 0) AS amount
       FROM proposals p
      WHERE p.tenant_id = ${ctx.tenantId}::uuid
+       -- An older version of a proposal that is counted already.
+       AND p.status <> 'superseded'
        AND (p.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date
        ${rms.length ? sql`AND p.prepared_by_user_id IN (${uuidList(rms)})` : sql``}
        ${branches.length ? sql`AND p.prepared_by_user_id IN (SELECT id FROM users WHERE tenant_id = ${ctx.tenantId}::uuid AND branch_id IN (${uuidList(branches)}))` : sql``}
      GROUP BY p.status
   `)).rows as Array<{ status: string; n: number; amount: string }>;
 }
+
+/** The Proposals list on the period's proposals, by the person who prepared them. */
+const proposalsHref = (ctx: WidgetCtx, statuses: string[]) => `/dashboard/proposals${qs({
+  created_from: ctx.period.from, created_to: ctx.period.to, status: statuses,
+  preparer: ctx.scope.rmIds, pbranch: ctx.scope.branchIds,
+})}`;
 
 async function proposalPipeline(tx: Tx, ctx: WidgetCtx) {
   const rows = await proposalRows(tx, ctx);
@@ -301,14 +309,14 @@ async function proposalPipeline(tx: Tx, ctx: WidgetCtx) {
   return {
     body: (
       <div className="space-y-3">
-        {/* Not links: the Proposals list cannot narrow to the period's preparers,
-            and a link must open the rows it counts. */}
         <ul className="grid grid-cols-2 gap-2">
           {groups.map((g) => (
-            <li key={g.key} className="dash-tile">
-              <div className="text-xs text-muted-foreground">{g.label}</div>
-              <div className="text-xl font-semibold tabular-nums tracking-tight">{formatCount(g.n)}</div>
-              <div className="text-xs text-muted-foreground tabular-nums">{g.amount > 0 ? formatMoney(g.amount) : "—"}</div>
+            <li key={g.key}>
+              <Link href={proposalsHref(ctx, g.statuses)} className="dash-tile block">
+                <div className="text-xs text-muted-foreground">{g.label}</div>
+                <div className="text-xl font-semibold tabular-nums tracking-tight">{formatCount(g.n)}</div>
+                <div className="text-xs text-muted-foreground tabular-nums">{g.amount > 0 ? formatMoney(g.amount) : "—"}</div>
+              </Link>
             </li>
           ))}
         </ul>
@@ -319,7 +327,7 @@ async function proposalPipeline(tx: Tx, ctx: WidgetCtx) {
       </div>
     ),
     subtitle: `${formatCount(total)} proposals`,
-    href: "/dashboard/proposals",
+    href: proposalsHref(ctx, PROPOSAL_GROUPS.flatMap((g) => g.statuses)),
     hrefLabel: "All proposals",
   };
 }

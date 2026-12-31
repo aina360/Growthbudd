@@ -41,6 +41,7 @@ export const OPS_LIST_VIEWS = {
     label: "High-value pending",
     cond: (_w: OpsWindow, highValue: number) => sql`(is_open AND value >= ${highValue})`,
   },
+  no_remarks: { label: "Pending requests without remarks", cond: () => sql`(is_open AND NOT has_remarks)` },
   received: {
     label: "Requests received",
     cond: (w: OpsWindow) => sql`received_day BETWEEN ${w.from}::date AND ${w.to}::date`,

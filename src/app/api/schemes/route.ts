@@ -4,7 +4,8 @@ import { handleApiError, isUniqueViolation } from "@/lib/api/error-handler";
  *
  *   GET  /api/schemes   — list (RLS-scoped)
  *   POST /api/schemes   — manually add a scheme (for schemes not in the AMFI /
- *                          RTA feed, or bespoke entries). IC / compliance only.
+ *                          RTA feed, or bespoke entries). Needs "Add new
+ *                          schemes" (scheme.add).
  *
  * Most schemes are seeded from feeds; this is the manual escape hatch + the
  * create path for the Scheme Master catalog.
@@ -64,7 +65,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    requireCap(session.roles, "compliance.edit", session.permissions);
+    requireCap(session.roles, "scheme.add", session.permissions);
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) {
       const first = parse.error.issues[0];

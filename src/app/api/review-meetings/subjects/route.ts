@@ -1,6 +1,6 @@
 import { handleApiError } from "@/lib/api/error-handler";
 /**
- * GET /api/review-meetings/subjects — the investor / lead / family lists the
+ * GET /api/review-meetings/subjects — the investor / lead lists the
  * Schedule-Meeting form needs for its subject pickers. Same query the
  * /dashboard/review-meetings/new page runs server-side, exposed so the
  * meeting form can be opened in a modal (e.g. from the lead blueprint) without
@@ -24,14 +24,14 @@ export async function GET(req: NextRequest) {
     requireAny(session.roles, ["review_meeting.manage.all", "review_meeting.manage.assigned"], session.permissions);
 
     // Fast path: when the form is locked to one preselected subject (e.g. the
-    // lead-blueprint modal), fetch ONLY that row — skip the 300×3 lists so the
+    // lead-blueprint modal), fetch ONLY that row — skip the 300×2 lists so the
     // popup opens instantly. Every list goes through the viewer's client /
     // lead scope (lib/review-meetings/scope.ts).
-    // ?kind=client|lead|family&q=… — the picker's typed search: matches across
+    // ?kind=client|lead&q=… — the picker's typed search: matches across
     // the whole book the viewer may see, not just the list that opened first.
     const kind = req.nextUrl.searchParams.get("kind");
     const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
-    if (kind === "client" || kind === "lead" || kind === "family") {
+    if (kind === "client" || kind === "lead") {
       const found = await withTenant(session.tenantId, (tx) => loadMeetingSubjects(tx, session, { search: { kind, q: q.slice(0, 80) } }));
       return NextResponse.json(found);
     }

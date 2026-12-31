@@ -14,7 +14,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { withTenant } from "@/db/client";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import {
-  branchSql, bookedOnSql, groupSql, inList, installmentSql, lineSql, natureSql, ownerSql, typesOfGroups, typesOfLine,
+  branchSql, bookedOnSql, CLAIM_FNR, CLAIM_OPEN, CLAIM_QUERY, CLAIM_SETTLED, claimClosedOnSql, groupSql, inList, installmentSql, lineSql, natureSql, ownerSql, typesOfGroups, typesOfLine,
   type Line,
 } from "@/lib/insurance/book";
 
@@ -116,6 +116,15 @@ export function fyStartOf(iso: string): string {
   return `${Number(iso.slice(5, 7)) < 4 ? y - 1 : y}-04-01`;
 }
 
+/** 1 April of the FY we are in: targets are set for it, so achievement is always measured from it — whatever period is picked. */
+export const todayFyStart = (w: Pick<InsWindow, "today">): string => fyStartOf(w.today);
+
+/** The last day of the picked period's FY that has happened. */
+export function fyEndSoFar(w: Pick<InsWindow, "fyStart" | "today">): string {
+  const end = `${Number(w.fyStart.slice(0, 4)) + 1}-03-31`;
+  return w.today < end ? w.today : end;
+}
+
 /** 'YYYY-YY' — the annual_targets / kra_targets key for the FY containing `iso`. */
 export function fyLabelOf(iso: string): string {
   const s = Number(fyStartOf(iso).slice(0, 4));
@@ -154,7 +163,7 @@ export function polBase(w: InsWindow): SQL {
            (p.annual_premium IS NULL OR p.annual_premium = 0) AS premium_missing,
            ${installmentSql("p")} AS inst,
            p.premium_frequency AS freq,
-           p.next_premium_due_date AS due,
+           p.next_premium_due_date AS due, p.renews_here AS renews,
            COALESCE(p.grace_period_days, 30) AS grace,
            p.maturity_date AS expiry,
            NULLIF(btrim(p.insurer), '') AS insurer,
@@ -228,6 +237,8 @@ export function polWhere(w: InsWindow, opts: { nature?: boolean; status?: boolea
  * policy's second year: a monthly policy's installments 2–12 are first-year
  * premium, already booked with the policy. (15 days' slack, because an annual
  * policy's renewal date is often its expiry — one day short of a year.)
+ * A renewal issued as a new policy (lib/insurance/rfq/renewal.ts) is that new
+ * policy's premium, so its event is left out here and counts for retention only.
  */
 export function renewEvents(w: InsWindow, from: string, to: string): SQL {
   return sql`
@@ -235,6 +246,7 @@ export function renewEvents(w: InsWindow, from: string, to: string): SQL {
            NULLIF(a.before->>'nextPremiumDueDate', '')::date AS due_cleared
       FROM audit_log a
      WHERE a.tenant_id = ${w.tenantId}::uuid AND a.action = 'insurance.renew' AND a.entity_type = 'insurance_policy'
+       AND a.after->>'renewedPolicyId' IS NULL
        AND a.at >= (${from}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'
        AND a.at < ((${to}::date + 1))::timestamp AT TIME ZONE 'Asia/Kolkata'`;
 }
@@ -276,6 +288,9 @@ export function claimBase(w: InsWindow): SQL {
            COALESCE(c.claimed_amount, 0)::numeric AS claimed, COALESCE(c.settled_amount, 0)::numeric AS settled,
            c.intimation_date, c.submission_date, c.settlement_date,
            COALESCE(c.intimation_date, ${istDay(sql`c.created_at`)}) AS opened_on, c.updated_at AS upd,
+           -- The Claims Dashboard's closing day (lib/dashboard/claims/set.ts): the settlement date,
+           -- else the day the status was recorded, else the last edit.
+           ${claimClosedOnSql("c", w.tenantId)} AS closed_on,
            c.rm_id AS handler_id, i.rm_id AS client_rm, ${branchSql("c", "i")} AS branch_id,
            ${lineSql("p")} AS line, ${groupSql("p")} AS grp, p.policy_type, p.status AS policy_status,
            p.next_premium_due_date AS policy_due, p.sold_by_user_id AS seller_id,
@@ -303,6 +318,23 @@ export function claimWhere(w: InsWindow, a = "cl"): SQL {
   if (f.ownerId) parts.push(sql`(${c("handler_id")} = ${f.ownerId}::uuid OR ${c("client_rm")} = ${f.ownerId}::uuid)`);
   if (f.insurer) parts.push(sql`${c("insurer_key")} = ${f.insurer.trim().toLowerCase()}`);
   if (f.claimType) parts.push(sql`${c("claim_type")} = ${f.claimType}`);
+  switch (f.claimGroup) {
+    case "open": parts.push(sql`${c("status")} IN (${inList(CLAIM_OPEN)})`); break;
+    case "fnr": parts.push(sql`${c("status")} IN (${inList(CLAIM_FNR)})`); break;
+    case "query": parts.push(sql`${c("status")} IN (${inList(CLAIM_QUERY)})`); break;
+    case "settled": parts.push(sql`${c("status")} IN (${inList(CLAIM_SETTLED)})`); break;
+    case "rejected": parts.push(sql`${c("status")} = 'rejected'`); break;
+  }
+  if (f.categories?.length) {
+    const letters = f.categories.filter((x) => x !== "none");
+    parts.push(sql`(${letters.length ? sql`${c("cat")} IN (${inList(letters)})` : sql`FALSE`}${f.categories.includes("none") ? sql` OR ${c("cat")} = ''` : sql``})`);
+  }
+  // The filters that describe the POLICY reach a claim through its policy.
+  const own: InsFilter = { nature: f.nature, execId: f.execId, clientType: f.clientType, mf: f.mf, statuses: f.statuses, band: f.band, source: f.source, industry: f.industry, lossReason: f.lossReason };
+  if (hasFilter({ ...w, filter: own })) {
+    const pw: InsWindow = { ...w, scope: { kind: "firm" }, filter: own };
+    parts.push(sql`${c("policy_id")} IN (SELECT cp.id FROM (${polBase(pw)}) cp WHERE ${polWhere(pw, {}, "cp")})`);
+  }
   return parts.length ? sql.join(parts, sql` AND `) : sql`TRUE`;
 }
 
@@ -368,6 +400,18 @@ export function registerHref(w: InsWindow, extra: Record<string, string | undefi
   if (f.groups?.length) q.set("grp", f.groups.join(","));
   if (f.branchId) q.set("branch", f.branchId);
   if (f.ownerId) q.set("owner", f.ownerId);
+  if (f.execId) q.set("seller", f.execId);
+  if (f.mf) q.set("mf", f.mf);
+  if (f.clientType) q.set("ctype", f.clientType);
+  if (f.source) q.set("lsrc", f.source);
+  if (f.industry) q.set("ind", f.industry);
+  if (f.lossReason) q.set("loss", f.lossReason);
+  if (f.statuses?.length) q.set("status", f.statuses.join(","));
+  const band = PREMIUM_BANDS.find((x) => x.key === f.band);
+  if (band) {
+    q.set("prem_min", String(band.min));
+    if (band.max != null) q.set("prem_max", String(band.max));
+  }
   if (f.insurer) q.set("insurer", f.insurer);
   if (f.categories?.length) q.set("cat", f.categories.join(","));
   for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);

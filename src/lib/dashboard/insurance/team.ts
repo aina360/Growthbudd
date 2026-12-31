@@ -102,7 +102,7 @@ export async function loadInsuranceTeam(tx: Tx, w: InsWindow): Promise<ExecRow[]
     WITH pol AS (${polBase(w)})
     SELECT seller_id::text AS seller_id,
            COUNT(*) FILTER (WHERE status IN (${inList(STATUS_PENDING)}))::int AS pending,
-           COUNT(*) FILTER (WHERE status IN (${inList(STATUS_IN_FORCE)}) AND freq <> 'single' AND due IS NOT NULL
+           COUNT(*) FILTER (WHERE status IN (${inList(STATUS_IN_FORCE)}) AND renews AND freq <> 'single' AND due IS NOT NULL
                               AND due <= ${w.today}::date + 30)::int AS due30
       FROM pol WHERE ${polWhere(w, { nature: false, status: false }, "pol")} AND seller_ins
      GROUP BY 1
@@ -155,6 +155,8 @@ export async function loadMeetings(tx: Tx, w: InsWindow): Promise<Meetings> {
             OR EXISTS (SELECT 1 FROM lead_blueprint_instances b WHERE b.lead_id = m.lead_id AND b.current_stage_key LIKE 'insurance_%'))
        AND ${scope}
        ${w.filter.ownerId ? sql`AND m.rm_id = ${w.filter.ownerId}::uuid` : sql``}
+       ${w.filter.execId ? sql`AND m.rm_id = ${w.filter.execId}::uuid` : sql``}
+       ${w.filter.branchId ? sql`AND u.branch_id = ${w.filter.branchId}::uuid` : sql``}
      GROUP BY 1, 2
      ORDER BY total_n DESC
   `)).rows as Row[];

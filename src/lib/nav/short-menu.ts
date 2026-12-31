@@ -148,7 +148,26 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
   },
 ];
 
-export const MENU_HREFS = new Set(MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href)));
+/** Every policy on one list (lib/insurance/one-policy-list.ts): one item in place of the two sides. */
+export const POLICIES_HREF = "/dashboard/insurance";
+/** Requests for quotation: offered only to a firm with the switch "insuranceRfq". */
+export const RFQ_HREF = "/dashboard/insurance/rfq";
+/** What clients were offered: the same switch. */
+export const QUOTATIONS_HREF = "/dashboard/insurance/quotations";
+export const POLICY_SIDES = ["/dashboard/insurance/life", "/dashboard/insurance/general"];
+export const onePolicyItem = (hrefs: string[]): string[] => [...new Set(hrefs.map((h) => (POLICY_SIDES.includes(h) ? POLICIES_HREF : h)))];
+
+/** The settings page's choices; a firm with one policy list is offered Policies. */
+export function menuChoices(oneList: boolean, rfq = false): typeof MENU_CHOICES {
+  if (!oneList && !rfq) return MENU_CHOICES;
+  return MENU_CHOICES.map((g) => {
+    if (g.title !== "Insurance") return g;
+    const items = oneList ? [{ href: POLICIES_HREF, label: "Policies" }, ...g.items.filter((i) => !POLICY_SIDES.includes(i.href))] : g.items;
+    return { ...g, items: rfq ? items.flatMap((i) => (i.href === "/dashboard/insurance/renewals" ? [i, { href: RFQ_HREF, label: "RFQs" }, { href: QUOTATIONS_HREF, label: "Quotations" }] : [i])) : items };
+  });
+}
+
+export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, QUOTATIONS_HREF, "/dashboard/reports/insurance", ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
 
 /** The firm's starting lists. Attendance is on each: it is where people punch in. */
 export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
@@ -204,16 +223,19 @@ export type FirmMenuSettings = {
 export const INSURANCE_DESK_MENU = [
   "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
   "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
-  "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
-  "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
+  RFQ_HREF, QUOTATIONS_HREF, "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
+  "/dashboard/reports/insurance", "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
 ];
 
-/** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins. */
+/** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins.
+ *  Its policies are one list, so Life and General in any role's menu are the one Policies item. */
 export function withInsuranceDesk(firm: FirmMenuSettings | null, desk: boolean): FirmMenuSettings | null {
   if (!desk) return firm;
+  const menus: FirmMenuSettings["menus"] = { insurance_team: INSURANCE_DESK_MENU, ...(firm?.menus ?? {}) };
+  for (const { key } of MENU_ROLES) if (menus[key]) menus[key] = onePolicyItem(menus[key]!);
   return {
     enabled: firm?.enabled !== false,
-    menus: { insurance_team: INSURANCE_DESK_MENU, ...(firm?.menus ?? {}) },
+    menus,
     only: firm?.only ?? ["insurance_team"],
   };
 }

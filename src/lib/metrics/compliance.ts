@@ -58,7 +58,7 @@ export async function getExpiryPipeline(tx: Tx, scope: MetricScope): Promise<Exp
     UNION ALL
     SELECT 'premium', ${buckets(sql`p.next_premium_due_date`)}
       FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
-     WHERE p.tenant_id = ${scope.tenantId}::uuid AND ${live} AND p.status IN ('active', 'claim_filed', 'claim_settled')
+     WHERE p.tenant_id = ${scope.tenantId}::uuid AND ${live} AND p.status IN ('active', 'claim_filed', 'claim_settled') AND p.renews_here
     ${firmWide ? sql`
     UNION ALL
     SELECT 'registration', ${buckets(sql`r.expiry_at::date`)}
@@ -88,19 +88,23 @@ export async function getComplianceGaps(tx: Tx, scope: MetricScope): Promise<Com
     `),
   );
   const g = r.rows[0] as Record<string, number> | undefined;
+  /** The client filters as the lists read them (list-scope.ts). */
+  const narrow = (p: URLSearchParams) => {
+    const put = (k: string, v?: string[]) => { if (v?.length) p.set(k, v.join(",")); };
+    put("rm", scope.rmIds); put("branch", scope.branchIds); put("segment", scope.segments); put("category", scope.categories);
+    put("fam", scope.familyIds); put("tag", scope.tags); put("src", scope.leadSources);
+  };
   const q = (extra: string) => {
     const p = new URLSearchParams(extra);
     // The same clients the counts are taken over: live AND active.
     p.set("alive", "1");
     p.set("status", "active,redemption_risk");
-    if (scope.rmIds?.length) p.set("rm", scope.rmIds.join(","));
-    if (scope.branchIds?.length) p.set("branch", scope.branchIds.join(","));
+    narrow(p);
     return `/dashboard/investors?${p.toString()}`;
   };
   const rp = (filter: string) => {
     const p = new URLSearchParams({ filter });
-    if (scope.rmIds?.length) p.set("rm", scope.rmIds.join(","));
-    if (scope.branchIds?.length) p.set("branch", scope.branchIds.join(","));
+    narrow(p);
     return `/dashboard/risk-profiles?${p.toString()}`;
   };
   return [

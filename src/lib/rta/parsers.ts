@@ -57,7 +57,11 @@ export type CanonicalSipRow = {
   schemeCode: string;
   schemeName: string;
   amount: number;
-  frequency: "monthly" | "quarterly" | "weekly" | "fortnightly" | "half_yearly" | "yearly";
+  frequency: "daily" | "monthly" | "quarterly" | "weekly" | "fortnightly" | "half_yearly" | "yearly";
+  /** False when the file says nothing about it and `frequency` is only the default. */
+  frequencyGiven: boolean;
+  /** The registrar's own number for the registration (CAMS AUTO_TRNO, KFintech IHNO). */
+  registrationNo?: string;
   sipDate?: string;
   startDate?: string;
   endDate?: string;
@@ -241,6 +245,7 @@ const SIP_BOOK_ALIASES: Record<string, string[]> = {
   // stay out of the SIP book, as CAMS's do.
   registrationType: ["AUT_TRNTYP", "AUTO_TRNTYP", "AUTO_TRN_TYPE", "REGISTRATION_TYPE", "TRTYPE", "TR_TYPE"],
   targetScheme: ["TARGET_SCH", "TARGET_SCHEME", "TARGET_SCHEME_CODE", "TO_SCHEME"],
+  registrationNo: ["AUTO_TRNO", "AUTO_TRN_NO", "IHNO", "REGISTRATION_NO", "SIP_REG_NO"],
 };
 
 const DEFAULT_MANDATE_STATUS_MAP = {
@@ -321,8 +326,7 @@ export function parseSipRejectionReport(
     const line = lines[i].trim();
     if (!line) continue;
     const cols = splitLine(line, delim);
-    const maxIdx = Math.max(...Object.values(indexMap));
-    if (cols.length <= maxIdx) continue;
+    if (cutShort(cols, indexMap, ["folioNumber", "amount"])) continue;
 
     const val = (field: string) => cols[indexMap[field as keyof typeof indexMap]]?.trim() ?? "";
     const reasonCode = val("reasonCode");
@@ -370,6 +374,26 @@ export function parseAmount(raw: string | null | undefined): number {
   return negative ? -n : n;
 }
 
+/**
+ * Units, a NAV or a value: "1,234.567" is 1234.567 (parseFloat stops at the comma and read it as 1,
+ * so a holding of 12,50,000 rupees was imported as 12). A plain number, "1.2e-5" included, is itself.
+ */
+export function figure(raw: string | null | undefined): number {
+  const t = String(raw ?? "").replace(/[, ]/g, "");
+  if (!t) return 0;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : parseAmount(raw);
+}
+
+/**
+ * Is this line too short to hold the columns a row cannot do without? A line is often shorter than
+ * its header because an exporter cuts off empty cells at the end; only the columns named here decide,
+ * where every column of the header used to, and the line was dropped without a word.
+ */
+function cutShort(cols: string[], indexMap: Record<string, number>, needed: string[]): boolean {
+  return needed.some((f) => indexMap[f] !== undefined && cols.length <= indexMap[f]);
+}
+
 /** A statement's own "Total" / "Grand total" / "Sub total" line — not a row of brokerage. */
 export function isStatementTotalRow(cells: Array<string | null | undefined>): boolean {
   return cells.some((c) => /^\s*(grand\s*|sub\s*|net\s*)?totals?\b/i.test(String(c ?? "")));
@@ -398,8 +422,7 @@ export function parseBrokerageStatement(
     const line = lines[i].trim();
     if (!line) continue;
     const cols = splitLine(line, delim);
-    const maxIdx = Math.max(...Object.values(indexMap));
-    if (cols.length <= maxIdx) continue;
+    if (cutShort(cols, indexMap, ["brokerageAmount"])) continue;
 
     const val = (field: string) => cols[indexMap[field as keyof typeof indexMap]]?.trim() ?? "";
 
@@ -447,8 +470,7 @@ export function parseFolioMasterDump(
     const line = lines[i].trim();
     if (!line) continue;
     const cols = splitLine(line, delim);
-    const maxIdx = Math.max(...Object.values(indexMap));
-    if (cols.length <= maxIdx) continue;
+    if (cutShort(cols, indexMap, ["folioNumber", "units"])) continue;
 
     const val = (field: string) => cols[indexMap[field as keyof typeof indexMap]]?.trim() ?? "";
 
@@ -459,10 +481,10 @@ export function parseFolioMasterDump(
       amcName: val("amcName") || val("amcCode"),
       schemeCode: val("schemeCode"),
       schemeName: val("schemeName"),
-      units: parseFloat(val("units") ?? "0") || 0,
+      units: figure(val("units")),
       openedAt: normaliseDate(val("openedAt")) ?? undefined,
       closedAt: normaliseDate(val("closedAt")) ?? undefined,
-      value: parseFloat(val("value") ?? "0") || undefined,
+      value: figure(val("value")) || undefined,
     });
   }
   return out;
@@ -534,6 +556,8 @@ export function parseSipBook(
       // and imported an active SIP of nothing.
       amount: Math.abs(parseAmount(val("amount"))),
       frequency: normaliseFrequency(val("frequency")),
+      frequencyGiven: !!val("frequency"),
+      registrationNo: val("registrationNo") || undefined,
       sipDate: val("sipDate") || undefined,
       startDate: realDate(val("startDate")),
       endDate: realDate(val("endDate")),
@@ -550,7 +574,7 @@ export function parseSipBook(
   return out;
 }
 
-const OPTIONAL_SIP_COLUMNS = new Set(["registrarStatus", "registrarRemark", "registrarEndDate"]);
+const OPTIONAL_SIP_COLUMNS = new Set(["registrarStatus", "registrarRemark", "registrarEndDate", "registrationNo"]);
 
 /**
  * A date that means something. A blank spreadsheet cell comes out as Excel's
@@ -626,8 +650,7 @@ export function parseMandateStatus(
     const line = lines[i].trim();
     if (!line) continue;
     const cols = splitLine(line, delim);
-    const maxIdx = Math.max(...Object.values(indexMap));
-    if (cols.length <= maxIdx) continue;
+    if (cutShort(cols, indexMap, ["mandateRefNo", "status"])) continue;
 
     const val = (field: string) => cols[indexMap[field as keyof typeof indexMap]]?.trim() ?? "";
 
@@ -636,7 +659,7 @@ export function parseMandateStatus(
       mandateRefNo: val("mandateRefNo"),
       bankAccountMasked: val("bankAccountMasked") || undefined,
       ifsc: val("ifsc") || undefined,
-      amountLimit: parseFloat(val("amountLimit") ?? "0") || undefined,
+      amountLimit: figure(val("amountLimit")) || undefined,
       registeredAt: normaliseDate(val("registeredAt")) ?? undefined,
       expiresAt: normaliseDate(val("expiresAt")) ?? undefined,
       status: normaliseMandateStatus(val("status")),
@@ -662,8 +685,7 @@ export function parseAumStatement(
     const line = lines[i].trim();
     if (!line) continue;
     const cols = splitLine(line, delim);
-    const maxIdx = Math.max(...Object.values(indexMap));
-    if (cols.length <= maxIdx) continue;
+    if (cutShort(cols, indexMap, ["folioNumber", "units"]) && cutShort(cols, indexMap, ["folioNumber", "aumValue"])) continue;
 
     const val = (field: string) => cols[indexMap[field as keyof typeof indexMap]]?.trim() ?? "";
 
@@ -673,9 +695,9 @@ export function parseAumStatement(
       folioNumber: val("folioNumber"),
       schemeCode: val("schemeCode"),
       schemeName: val("schemeName"),
-      units: parseFloat(val("units") ?? "0") || 0,
-      nav: parseFloat(val("nav") ?? "0") || undefined,
-      aumValue: parseFloat(val("aumValue") ?? "0") || 0,
+      units: figure(val("units")),
+      nav: figure(val("nav")) || undefined,
+      aumValue: figure(val("aumValue")),
       // Absent from statements that don't name the broker — the merge treats a
       // missing ARN as "unknown slice" rather than inventing one.
       arn: val("arn") || undefined,
@@ -755,11 +777,13 @@ function splitLine(line: string, delim: string): string[] {
   return line.split(delim);
 }
 
-function normaliseFrequency(freq: string): "monthly" | "quarterly" | "weekly" | "fortnightly" | "half_yearly" | "yearly" {
+function normaliseFrequency(freq: string): "daily" | "monthly" | "quarterly" | "weekly" | "fortnightly" | "half_yearly" | "yearly" {
   const f = freq.toLowerCase();
   // CAMS WBR49 codes: OM once a month, OW once a week, Q quarterly, OF / FN
-  // fortnightly, OY / Y yearly. (D, daily, has no slot and stays monthly.)
+  // fortnightly, OY / Y yearly, D daily (on business days). Daily used to be
+  // read as monthly, so a ₹500-a-day SIP counted as ₹500 a month.
   const code = f.trim();
+  if (code === "d" || code === "od" || /\bdaily\b|business\s*day/.test(code)) return "daily";
   if (code === "ow" || code === "w") return "weekly";
   if (code === "q" || code === "oq") return "quarterly";
   if (code === "of" || code === "fn") return "fortnightly";

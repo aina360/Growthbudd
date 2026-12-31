@@ -1533,6 +1533,20 @@ Entry and Due on a task, and **Request received** on a service request, are date
   India time; `CompactFilter` `date_range` has `withTime`. Used for Tasks (entry / due), Service Requests (received), and
   their exports. The Advanced filter's date-time fields use `DateTimeField` and the compiler binds a typed minute as `+05:30`.
 
+## Task times from now, typed times, no Follow-up Meeting (We Care, 2026-12-31)
+
+Two firm switches, on for ARN-249212 by migration 0448. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
+at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them (a person changing the Entry TIME never moves Due; a new Entry date takes an
+unset Due to that date), and the Entry /
+Due time boxes (New task and the task page) can be typed into as well as picked from (`DateTimeField typeableTime`,
+`parseTypedTime`). The app's New task sets the same due (`features/tasks/task-times.ts`). `noFollowUpMeeting`
+(`lib/review-meetings/type-choices.ts`): New meeting offers New Meeting and Review Meeting only; a screen that asks for a
+follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list filters and the import keep the type.
+
+**"Assign To" and the title's place** (We Care, 2026-12-31): firm switch `taskAssignToLayout` (`lib/tasks/form-layout.ts`; on for
+ARN-249212 by migration 0454). New task and the task page say **Assign To** (not Assignee), as does the app's filter, and New task
+(web and app) asks What needs doing after the type of task and its request table.
+
 ## Tasks — entry date and closed date
 
 2026-10-30. `tasks.entry_date` (migration 0254) is the day the task was ENTERED:
@@ -1749,6 +1763,38 @@ and `…/import/sample`.
   back (central directory, CRC of every part, headings, dropdown ranges); open a regenerated sample in Excel
   after any change to the writer.
 
+## Claims — the claim process (2026-12-31, flag `insuranceClaimProcess`)
+
+On for We Care only (migration 0449; the firm's rule of 2026-12-31: no other
+firm). It adds to the claims register, never replaces it. Code:
+`src/lib/insurance/claim-process/` (`core.ts` pure and tested, `service.ts`,
+`scan.ts`), UI `src/components/insurance/claims/`, page
+`/dashboard/insurance-claims/guide`.
+
+- **One row per claim** in `insurance_claim_process`: the route (cashless ·
+  reimbursement · pre / post hospitalisation), the steps done, the insurer's
+  queries, the papers and the bills. A claim that is not a health claim has no
+  route, only the details its kind of policy needs (`fields.ts`), which live in
+  `insurance_claims.details`.
+- **A step writes the claim's own dates and status**, so the register, the
+  Claims Dashboard and the reports keep reading `insurance_claims`. Never read
+  a status from the process.
+- **Whose turn it is** (`clockOf`) comes from the steps and an open query. Say
+  "Reply due", never SLA.
+- **"File checked"** is for the owner and the people chosen in the claim guide.
+- **Mails go only when a person presses Send.** To a client through
+  `composeAndSendEmail` (consent and compliance), to an insurer from the
+  sender's own mailbox.
+
+## Reviews — heads only, and no self-booking (2026-12-31, per firm)
+
+- `dashboard_settings.reviewClients` = `heads` (We Care, migration 0453) counts
+  a review as due only for a family head, a client with no family, or a family
+  whose head is not live. Every review-due count and list goes through
+  `lib/investors/review-clients.ts`; a new one must too.
+- `tenants.feature_flags.autoNextReview` = false (We Care) stops a completed
+  review from booking the next one. Settings, Task templates holds the switch.
+
 ## Daily habits — the cues that bring people back (2026-10-08)
 
 Built from an Atomic Habits review of adoption: make the cue obvious, the
@@ -1932,6 +1978,33 @@ and not WhatsApp with clients.
   message; a muted chat and the one being looked at stay quiet.
 - Not in the mobile app, and no editing, mentions, message search or calls.
 
+## RFQs — quotes from insurers
+
+Flag `insuranceRfq`, on for We Care only (the firm's rule of 2026-12-31: no
+other firm sees any of it). Code: `src/lib/insurance/rfq/` (migrations 0443,
+0444). A request belongs to one insurance opportunity and is worked on its
+page (`RfqPanel`); `/dashboard/insurance/rfq` lists them all (list, board, how
+each insurer answers), access following the client.
+
+- **Renewal RFQs** (`renewal.ts`): general and health policies only, never
+  life. By hand from the policy or the Renewals page; by itself so many days
+  before expiry when the owner sets it on the RFQ page (off by default, 100 a
+  run, every six hours). One per policy per due date. Nothing is mailed until
+  someone presses Email insurers.
+- **Won** (`settle.ts`): the old policy becomes `matured` and its
+  `insurance.renew` audit row carries `renewedPolicyId`, which `renewEvents`
+  leaves out so the premium counts once, on the new policy. The same policy
+  number renewed keeps its row, a year on. **Lost**: the old policy lapses with
+  the lost reason once its grace is over, not before.
+- **Quotations** (`quotations.ts`, `/dashboard/insurance/quotations`, same
+  switch and right): the client's side of the same records, no tables of its
+  own. One row per insurance opportunity with a premium on it, from its RFQ or
+  entered on the Quotation step: Not sent, With client, Expired, Client
+  approved, Policy issued, Not taken (`quotationStatus`). "Mark sent" on the
+  opportunity is for a comparison that went by WhatsApp or by hand.
+- **Reminders** (`scan.ts`, in the task reminder scanner) are notifications
+  only, once per date, never a task.
+
 ## Meetings — attendees and action items
 
 **View Timeline** (2026-12-18, migration 0380): the meeting page's button opens the shared popup (`components/common/TimelineDialog.tsx`) over
@@ -1947,6 +2020,9 @@ client, lead or family — with the name typed (`review_meetings.with_name`; exa
 It raises no `review_meeting.scheduled` event, its tasks are `internal` ones (`meetingTaskSubject`), and it has no prep
 pack, portfolio review or next review date. The form moves the meeting type to New Meeting (Review meetings count toward
 review targets). A new query that names a meeting reads `COALESCE(i.name, l.name, m.with_name)`.
+**No Family choice** (2026-12-31, every firm): New meeting offers Client · Lead · Other, on the web and in the app. The
+family page's "Schedule family review" still opens it (`?familyId=`) with the head picked as the client and sends
+`familyId`, so it stays a family review. The API still takes `familyId` (that button, and older app builds).
 
 **Statuses a person can pick** (2026-12-02, `lib/review-meetings/status-choices.ts`): the meeting's Status box and
 the list's "Set status" offer Scheduled · Completed · Cancelled, and so does New meeting's Initial status. A meeting
@@ -2118,6 +2194,47 @@ the DPDP Act allow a distributor to show.
     sit on top of Orders with "Approve on NSE" / "Choose how to pay". The same
     sync, reminders and follow-through as a staff order; the RM is notified
     (`nse.client_order`). Every attempt is audited (`client_login.nse_order`).
+
+### Teams links on online meetings
+
+Firm flag `teamsMeetings` (We Care, migration 0439) plus a connected Microsoft
+365 account (Settings → Integrations → Microsoft Teams, owner only; provider
+`microsoft_teams`, encrypted). Code: `lib/integrations/teams/`.
+
+- An ONLINE, scheduled meeting saved with a blank link gets a Teams link.
+  `prepareTeamsLink` runs BEFORE the save, `syncTeamsMeeting(s)` after an edit:
+  never call Microsoft inside an open transaction.
+- `review_meetings.teams_meeting_id` marks a link we made. Moving the meeting
+  moves it; cancelling it or changing the mode removes it. A link somebody
+  typed is never touched.
+- A Teams failure never blocks the save: the API returns `teamsError`.
+- The Teams title never carries the client's name.
+- Not covered: the public booking page and the `schedule_meeting` workflow step.
+
+### The day's MF business to Teams
+
+Firm flag `dailyBusinessMessage` (We Care, migration 0440; it replaced their
+n8n + Zoho message). Code: `lib/business/daily-message/`, worker
+`daily-business-message.ts`, card in Settings → Integrations (owner only).
+
+- Figures: `getDayMfBusiness` (`lib/metrics/entries.ts`) — what the team
+  ENTERED for the day, so a Draft entry counts here (unlike the dashboards);
+  cancelled and rejected ones do not. Purchases and switches are the lumpsum;
+  SIP is the amount as booked. The client's RM gets it.
+- One saved webhook address (encrypted, never sent back to the browser): a
+  Teams Workflows address gets an Adaptive Card, any other (n8n) gets JSON with
+  `text` and `html` ready to post.
+- Once a day at the firm's time; the day is claimed before the send and given
+  back on failure, at most three tries. Saved after today's time: starts
+  tomorrow.
+
+### Secrets never reach the audit log
+
+`recordAudit` runs every payload through `stripSecrets`
+(`lib/strip-secrets.ts`): password and token hashes, 2-step keys, saved
+connection secrets, by field name at any depth. A new secret column whose name
+its pattern misses must be added there. Use the same function on any API or
+page that returns a whole user row.
 
 ## Fixed deposits
 
@@ -2353,6 +2470,51 @@ refresh), migration 0237.
   daily refresh on; live clients with a valid PAN, oldest check first, every
   3 days until verified then every 30; 400 a firm a night, one call at a
   time, outside any transaction; a refused login stops the firm's run.
+
+## One Policies module (firms with an insurance desk)
+
+Where the `insuranceDesk` flag is on (2026-12-31), Life and General are one
+"Policies" menu item and one list, `/dashboard/insurance`, as in the firm's old
+insurance CRM. Every other firm keeps its two items.
+
+- Life / General (`?segment=`) and Personal / Commercial Lines (`?line=`) are
+  chips on the list; the status and type chips count what those two leave. The
+  halves' own addresses redirect there (`lib/insurance/one-policy-list.ts`), so
+  keep linking to them with `registerHref`.
+- A stored menu (Menu by role, a sidebar someone arranged) that names Life or
+  General shows Policies in its place (`onePolicyItem`, `replaces`).
+- `lib/insurance/line-filter.ts` is the one `?line=` filter for the register,
+  Renewals, Claims and their exports. What a line IS comes from `book.ts`. A
+  claim takes its linked policy's line, else the one it was recorded under
+  (`details.line`).
+
+## Insurance commission — payin, payout and agreed rates
+
+Flag `insuranceCommissionFlow`, on for We Care only (2026-12-31, migration
+0447): the commission flow of its old insurance CRM on Aina's Insurance
+Commission page. Any other firm keeps the plain receipts list
+(`insurance_commission_entries`, `CommissionLedger`). Code:
+`src/lib/insurance/commission/` (`core.ts` rules, `service.ts` access and what
+happens by itself, `list.ts` list · tiles · report, `statement.ts`), APIs
+`/api/insurance/commissions`, UI `src/components/insurance/commission/`.
+
+- **One row per commission** (`insurance_commissions`): a payin (what the
+  insurer pays) goes Pending → Received, a payout (an associate or agency) goes
+  Pending → Paid. `amount` is what is expected, `received_amount` what came;
+  the difference is worked out, never stored.
+- **Agreed rates** (`insurance_commission_rates`) make the commission. The most
+  exact rate wins: insurer, then product, then new / renewal. The premium is one
+  payment's NET premium, or its OD premium when the rate says so. A payout needs
+  the policy's associate (`details.associate`) to have a rate.
+- **A new path that writes a policy's status or number must call
+  `policySaved`** (`policyRenewed` for a renewal), in the same transaction: issue
+  makes the commission once, a cancellation cancels what is pending and claws
+  back what was received, bringing the policy back undoes both. Bulk imports of
+  old policies do not call it.
+- **Access**: `insurance.commission.view`, and the policies the person sees on
+  the register plus what they entered. Rates are set by the owner, a branch head
+  or someone with `settings.dashboard`.
+- The nightly scan alerts once per overdue commission (`alertOverdue`).
 
 ## Website complaint form
 
@@ -2681,6 +2843,14 @@ firm that hides Direct plans also drop a row the completed name shows to be Dire
 A NAV is held twice: `scheme_nav` (AMFI, daily) and `mf_schemes.nav` (mfapi, re-read in batches, weeks behind).
 Read it through `latestNavSql` / `latestNavDateSql` (`lib/finance/latest-nav.ts`: the later date wins, AMFI on a tie),
 never `COALESCE(m.nav, sn.nav)` — the pickers showed two-month-old prices that way.
+
+## Adding a scheme is its own permission (2026-12-31, every firm)
+
+`scheme.add` ("Add new schemes", Customize Access Permissions → Settings) guards **New scheme** and **Sync from AMFI**
+(`POST /api/schemes` and `/api/schemes/sync`); a new way of adding to `scheme_master` must ask it too. By default the
+owner and compliance hold it, as before (migration 0438 added it to custom lists that had `compliance.edit`). Ticked for
+someone else, it also shows them the Scheme Master in the menu and Settings (their Sidebar Access must still include it).
+Editing, shortlisting and evaluating a scheme stay with `compliance.edit`.
 
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
@@ -3304,6 +3474,29 @@ and `tests/rta-sip-register-import.test.ts`:
   ticked row never follows you to another page, and "Select all N matching" fetches the ids from `GET /api/sip-rejections/ids`
   — the page and that route share ONE filter, `lib/sip-rejections/list-filter.ts`; at most 1,000 (the bulk route's limit).)
   A completed file is kept 14 days — re-upload it, or use Re-import on its row, to apply the fixes.
+
+### The SIP book fell with every register imported (2026-12-26, all firms)
+
+- **Live rows are applied first and CLAIM the stored SIP they are** (`planRegister`, `lib/rta/sip-match.ts`); an ended row may
+  only stop a SIP no live row of the same file claimed. A SIP rejected and registered again with the same start date is two rows
+  told apart by the status alone: in file order the rejected one stopped the live SIP of the last import, and it was never opened
+  again. Claiming also keeps two live SIPs of one start date and day apart. An exact repeat of a line is one SIP unless the
+  registrar's numbers differ (CAMS AUTO_TRNO, KFintech IHNO).
+- **A closed SIP the register lists live is opened** only when the registrar's own words had closed it, or its term is now later
+  (`reopensOnRegister`) — never by an OLD register run again after a newer one. One a person stopped stays stopped.
+- **Daily SIPs** are `frequency = 'daily'`: 21 debits a month (`SIP_PER_MONTH`). They were stored as monthly.
+- **`completeExpiredSips` counts its 120 quiet days back from the last day the registrar's ledger REACHES**, not from today: a firm
+  whose transaction file is refused has no instalments for anybody. Migration 0460 reopened what the old count closed.
+- **A daily mailback register is only that day's changes** (1–2 rows, or empty). It imports correctly and cannot bring the book to
+  the registrar's figure; a full one (ALL registrations) must be requested once. The import says so (`partialRegisterNote`) and
+  the SIP Book page compares with the newest WHOLE register.
+- **Rows no longer lost quietly**: a line whose empty end cells were cut off is read (feed, AUM, folio master, rejections,
+  mandates); a feed line that cannot be read is counted as skipped; `'D'SOUZA, JOHN'` is one cell; a quoted line break does not cut
+  a row in two; "12,50,000" in an AUM statement is not 12 (`figure`).
+- **Net business is Business Entries, not these files.** What the RTA does to it: a booking whose payment was rejected is taken back.
+  That now needs the same AMOUNT (`rta-match-core`); an older SIP failing in the same scheme used to take back a new booking.
+- **`scripts/review-firm-figures.ts [--firm name]`** (read only, no personal data) prints both stories for every firm.
+- The kept registers (14 days) are re-applied once at the first boot (`rta-reapply-sip-register-2026-12-26`).
 
 ### The SIP book counted SIPs the registrar had terminated (2026-11-24, Ahpal)
 
@@ -4141,6 +4334,22 @@ dashboard filters, each only narrowing). Client facts follow
   version is `lib/dashboard/my/booked.ts`). Never read `transactions` for a
   business figure. AUM, the SIP book BALANCE and SIP rejections stay the
   registrar's, as do the Operations Dashboard's feed views and Brokerage.
+- **A filter reaches every card that can honour it, and a figure opens onto
+  its own rows** (2026-12-30 audit). List pages read the dashboards' filter
+  params through `listClientScope` (`metrics/list-scope.ts`) — with
+  `clientWhere` / `srWhere` / `policyWhere`, never their own SQL — and the RM
+  desk's client filters travel as `cf_*` params. Business Entries opened from a
+  card carries `booked=1` (`bookedEntryIdsSql`). Build links with `links.ts`,
+  `bookHref` / `policiesHref` / `newClientsHref`, `registerHref` or the ops
+  `srList`; a bare `/dashboard/…` link drops the filter.
+- **Days are India's.** The database runs in UTC: use `INDIA_TODAY`, a
+  `AT TIME ZONE 'Asia/Kolkata'` date, `timeRangeCond` on lists, and
+  `onIndiaTime` around the RM / Branch loaders — never `current_date` or a bare
+  `created_at >= '…'::date`.
+- `tests/dashboard-numbers-db.test.ts` (needs TEST_DATABASE_URL) checks the
+  figures against hand sums under every filter, that team and branch columns
+  add up to the tiles, that the six dashboards agree, and runs every card and
+  loader under every filter. Add a new card's filter there.
 - **No data is not zero**: a firm that has never confirmed a business entry
   has no booked figure (`getBookedBusiness().hasData`), so the card says "—"
   + Record business, not ₹0.
@@ -4288,7 +4497,9 @@ transactions, SIPs, queries and insurance are scoped THROUGH that spine, not
 by who keyed the record. Three things are scoped to the user instead, because
 they are their work rather than their book: `leads.owner_id`,
 `tasks.assignee_id`, `proposals.prepared_by_user_id`. Insurance is scoped both
-ways on purpose — premium booked is `sold_by_user_id`, the relationship view is
+ways on purpose — premium booked is the policy's business owner (the seller when
+they hold a sales role, else the client's RM: `ownerSql`, the same rule and the
+same issued policies on every dashboard), the relationship view is
 my clients' policies whoever sold them.
 
 Loaders live in `src/lib/dashboard/my/` (window · kpis · clients · pipeline ·

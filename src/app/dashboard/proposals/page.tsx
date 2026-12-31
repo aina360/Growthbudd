@@ -20,7 +20,7 @@ import { proposalScopeSql } from "@/lib/proposals/access";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { formatINR } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -37,6 +37,7 @@ import { PROPOSAL_PDF_UPLOAD_FLAG } from "@/lib/proposals/uploaded-pdf-core";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
+import { staffWhere, type MetricScope } from "@/lib/metrics/scope";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 const PROPOSALS_COLUMNS = [
@@ -155,7 +156,11 @@ export default async function ProposalsPage({
         sql`p.risk_rating IN (${sql.join(riskFilter.map((v) => sql`${v}`), sql`, `)})`
       );
     }
-    const dr = dateRangeCond(sp, "created", "p.created_at");
+    // preparer / pbranch — the dashboard's Proposals card counts by the person
+    // who prepared a proposal (and their branch).
+    const by: MetricScope = { tenantId: session.tenantId, rmIds: (sp.preparer ?? "").split(","), branchIds: (sp.pbranch ?? "").split(",") };
+    if (sp.preparer || sp.pbranch) filters.push(staffWhere(by, sql`p.prepared_by_user_id`));
+    const dr = timeRangeCond(sp, "created", "p.created_at");
     if (dr) filters.push(dr);
     if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "proposal", sql`p.id`));
     // Tab counts are taken over every other filter, before the tab narrows.
@@ -277,7 +282,7 @@ export default async function ProposalsPage({
   };
   const anyProposal = TABS.some((t) => Number(data.counts[t.key] ?? 0) > 0);
   const hasFilters = !!q || statusFilter.length > 0 || typeFilter.length > 0 || riskFilter.length > 0 || !!advancedFilter
-    || !!dateRangeCond(sp, "created", "p.created_at");
+    || !!timeRangeCond(sp, "created", "p.created_at");
   const tabLabel = tab ? TABS.find((t) => t.key === tab)!.label.toLowerCase() : null;
   const viewHref = (v: "list" | "board") => {
     const p = new URLSearchParams();

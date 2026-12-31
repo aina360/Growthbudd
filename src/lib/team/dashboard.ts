@@ -110,7 +110,7 @@ export async function getTeamDashboard(
            WHERE status IN ('open','in_progress','waiting_customer','escalated')${srWho}) AS open_srs,
         (SELECT count(*)::int FROM sips WHERE status = 'rejected'${investorOf}) AS sip_rejections,
         (SELECT count(*)::int FROM insurance_policies
-           WHERE status = 'active' AND next_premium_due_date IS NOT NULL
+           WHERE status = 'active' AND renews_here AND next_premium_due_date IS NOT NULL
              AND next_premium_due_date >= current_date
              AND next_premium_due_date <= current_date + 30${investorOf}) AS insurance_renewals,
         (SELECT count(*)::int FROM activities

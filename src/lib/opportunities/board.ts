@@ -15,6 +15,7 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
+import { clientRecordWhere, hasClientFilter, type MetricScope } from "@/lib/metrics/scope";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { textList } from "@/lib/metrics";
@@ -69,6 +70,8 @@ export type BoardFilters = {
   /** The CLIENT's relationship manager / branch (a dashboard card's RM and branch filters). Only ever narrows. */
   rm?: string[];
   branch?: string[];
+  /** A dashboard card's client filters: segment, category, family, tags, lead source. Only ever narrows. */
+  client?: MetricScope | null;
   /** The Advanced filter popover's conditions (lib/filter/url-ast.ts). */
   advanced?: Group | null;
 };
@@ -167,6 +170,9 @@ function filterSql(f: BoardFilters, userId: string): SQL[] {
   if (rms.length) w.push(sql`i.rm_id::text IN (${textList(rms)})`);
   const branches = (f.branch ?? []).filter((x) => UUID.test(x));
   if (branches.length) w.push(sql`i.branch_id::text IN (${textList(branches)})`);
+  if (f.client && hasClientFilter(f.client)) {
+    w.push(clientRecordWhere({ ...f.client, rmIds: undefined, branchIds: undefined }, "i"));
+  }
   if (f.advanced) w.push(astExistsCondition(f.advanced, "opportunity", sql`o.id`));
   return w;
 }

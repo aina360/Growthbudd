@@ -13,7 +13,9 @@
  *  · NATURE — details.businessType: renewal / portability is Renewal; anything
  *    else, blank included, is New. The form stores it as free text.
  *  · BOOKED ON — COALESCE(risk_cover_start_date, policy_start_date), the
- *    production report's date.
+ *    production report's date. A renewal brought over from the WCA CRM is one
+ *    record that kept the policy's first start date and moved its period on,
+ *    so it is booked on the period it renewed (details.periodFrom).
  *  · ISSUED — not proposed / in underwriting / cancelled (the team scorecard's
  *    and the targets' rule). IN FORCE — active, claim filed, claim settled: a
  *    claim moves an in-force policy OFF 'active'. LOST — lapsed, surrendered,
@@ -104,7 +106,10 @@ export function natureSql(p = "p"): SQL {
 }
 
 export function bookedOnSql(p = "p"): SQL {
-  return sql`COALESCE(${col(p, "risk_cover_start_date")}, ${col(p, "policy_start_date")})`;
+  const details = col(p, "details");
+  return sql`CASE WHEN ${details}->>'wcaId' IS NOT NULL AND ${details}->>'businessType' = 'renewal' AND ${details}->>'periodFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  THEN (${details}->>'periodFrom')::date
+                  ELSE COALESCE(${col(p, "risk_cover_start_date")}, ${col(p, "policy_start_date")}) END`;
 }
 
 /**
@@ -135,6 +140,22 @@ export const CLAIM_FNR = ["file_awaited", "empty"] as const;
 /** The insurer has asked for something. */
 export const CLAIM_QUERY = ["add_info_awaited", "query", "query_replied"] as const;
 export const CLAIM_SETTLED = ["settled_fully", "settled_partially"] as const;
+
+/**
+ * The day a claim closed, over an insurance_claims alias — the Claims
+ * Dashboard's rule (lib/dashboard/claims/set.ts): the settlement date, else
+ * the day the status was recorded, else the last edit. Null while open.
+ */
+export function claimClosedOnSql(alias: string, tenantId: string): SQL {
+  const c = (x: string) => sql.raw(`${alias}.${x}`);
+  return sql`(CASE WHEN ${c("claim_status")} IN ('settled_fully', 'settled_partially', 'rejected', 'withdrawn') THEN COALESCE(
+    CASE WHEN ${c("claim_status")} IN ('settled_fully', 'settled_partially') THEN ${c("settlement_date")} END,
+    (SELECT (max(al.at) AT TIME ZONE 'Asia/Kolkata')::date FROM audit_log al
+      WHERE al.tenant_id = ${tenantId}::uuid AND al.entity_type = 'insurance_claim' AND al.entity_id = ${c("id")}
+        AND al.after->>'claimStatus' = ${c("claim_status")}::text
+        AND al.before->>'claimStatus' IS DISTINCT FROM al.after->>'claimStatus'),
+    (${c("updated_at")} AT TIME ZONE 'Asia/Kolkata')::date) END)`;
+}
 
 export const CLAIM_STATUS_LABEL: Record<string, string> = {
   empty: "Status not set", claim_intimated: "Intimated", file_awaited: "File awaited", file_received: "File received",

@@ -81,7 +81,7 @@ export function ProcessingQueue({
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3">
         <h2 className="section-title flex min-w-0 items-center gap-2"><ListChecks className="size-4 shrink-0 text-muted-foreground" aria-hidden /> Today&apos;s processing queue</h2>
         <div className="flex items-center gap-2">
-          <DownloadButton url={`/api/ops/export?kind=pending&${exportQuery}`} filename="operations-pending.csv"
+          <DownloadButton url={`/api/ops/export?export=pending&${exportQuery}`} filename="operations-pending.csv"
             className={buttonClass("secondary", "sm")} ariaLabel="Export the pending queue as CSV">
             <Download className="size-3.5" aria-hidden /> Export
           </DownloadButton>

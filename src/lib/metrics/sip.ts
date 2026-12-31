@@ -79,6 +79,17 @@ export async function getSipBookByRm(tx: Tx, scope: MetricScope): Promise<Map<st
   return new Map(rows.map((r) => [r.rm_id, Number(r.monthly)]));
 }
 
+/** Monthly SIP book per branch (client spine), for the branch table. */
+export async function getSipBookByBranch(tx: Tx, scope: MetricScope): Promise<Map<string | null, number>> {
+  const rows = (await tx.execute(sql`
+    SELECT i.branch_id, COALESCE(SUM(${sipMonthlySql("s")}), 0) AS monthly
+      FROM sips s JOIN investors i ON i.id = s.investor_id
+     WHERE ${activeSipWhere(scope)}
+     GROUP BY i.branch_id
+  `)).rows as Array<{ branch_id: string | null; monthly: string }>;
+  return new Map(rows.map((r) => [r.branch_id, Number(r.monthly)]));
+}
+
 /**
  * Recompute `investors.active_sip_amount` from the SIP rows — the ONLY writer
  * of that cache. Pass `investorIds` after touching a few SIPs; pass a

@@ -8,7 +8,7 @@ import { communications, investors, leads } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
-import { dateRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
+import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { Pager } from "@/components/common/Pager";
 import { rowsPerPage } from "@/lib/list-rows/server";
@@ -97,7 +97,7 @@ export default async function CommunicationsPage({
     if (channels.length) conds.push(inArray(communications.channel, channels as any));
     if (statuses.length) conds.push(inArray(communications.status, statuses as any));
     if (flagged) conds.push(sql`${communications.flaggedAt} IS NOT NULL`);
-    const dr = dateRangeCond(sp, "created", "communications.created_at");
+    const dr = timeRangeCond(sp, "created", "communications.created_at");
     if (dr) conds.push(dr);
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "communication", communications.id));
     if (q) {

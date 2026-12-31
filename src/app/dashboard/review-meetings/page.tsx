@@ -10,7 +10,7 @@ import { can } from "@/lib/auth/rbac";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { Avatar } from "@/components/ui/Avatar";
-import { dateRangeCond } from "@/lib/filters/date-range";
+import { timeRangeCond } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
@@ -160,7 +160,7 @@ export default async function ReviewMeetingsPage({
         sql`(m.rm_id IN (${sql.join(rmFilter.map((v) => sql`${v}::uuid`), sql`, `)}) OR ${attendeeIsAnyUser(rmFilter)})`
       );
     }
-    const dr = dateRangeCond(sp, "meeting", "m.meeting_date");
+    const dr = timeRangeCond(sp, "meeting", "m.meeting_date");
     if (dr) filters.push(dr);
     if (advancedFilter) filters.push(astExistsCondition(advancedFilter, "review_meeting", sql`m.id`));
     const whereSql = filters.length ? sql` WHERE ${sql.join(filters, sql` AND `)}` : sql``;

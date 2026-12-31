@@ -18,10 +18,10 @@ import { CLAIM_OPEN, CLAIM_STATUS_LABEL, GROUP_LABEL, STATUS_IN_FORCE, groupSql,
 import { formatCount, formatDate, formatMoney } from "@/lib/format";
 import { indiaToday } from "@/lib/dashboards/system/period";
 import type { WidgetCtx, WidgetImpl } from "../types";
-import { qs, sipsHref } from "../links";
+import { policiesHref, qs, sipsHref } from "../links";
 import { Drill } from "../Drill";
 
-const insScope = (ctx: WidgetCtx) => ({ tenantId: ctx.tenantId, rmIds: ctx.scope.rmIds, branchIds: ctx.scope.branchIds });
+const insScope = (ctx: WidgetCtx) => ctx.scope;
 
 function addDays(iso: string, n: number): string {
   return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -60,17 +60,16 @@ async function insuranceBook(tx: Tx, ctx: WidgetCtx) {
     () => getInsuranceInForce(tx, s), () => getInsurancePremium(tx, s, ctx.period, ctx.period.prev), () => inForceByGroup(tx, ctx),
   );
   if (!booked.hasData) return { body: null };
-  const owner = { owner: ctx.scope.rmIds, branch: ctx.scope.branchIds };
   return {
     body: (
       <div className="grid grid-cols-2 gap-2">
-        <Stat label="Policies in force" value={formatCount(force.policies)} href={`/dashboard/insurance${qs({ status: STATUS_IN_FORCE.join(","), ...owner })}`} />
+        <Stat label="Policies in force" value={formatCount(force.policies)} href={policiesHref(ctx, { status: STATUS_IN_FORCE.join(",") })} />
         <Stat label="Annual premium in force" value={formatMoney(force.annualPremium)} />
         <Stat
           label="Premium booked"
           value={formatMoney(booked.premium)}
           sub={`${formatCount(booked.policies)} policies`}
-          href={`/dashboard/insurance${qs({ booked_from: ctx.period.from, booked_to: ctx.period.to, ...owner })}`}
+          href={policiesHref(ctx, { booked_from: ctx.period.from, booked_to: ctx.period.to })}
         />
         <Stat label="New · Renewal" value={`${formatMoney(booked.newPremium)} · ${formatMoney(booked.renewalPremium)}`} />
         {groups.length > 0 && (
@@ -87,7 +86,7 @@ async function insuranceBook(tx: Tx, ctx: WidgetCtx) {
       </div>
     ),
     subtitle: ctx.period.label,
-    href: "/dashboard/insurance",
+    href: policiesHref(ctx),
     hrefLabel: "Insurance",
   };
 }
@@ -98,7 +97,7 @@ async function renewalRows(tx: Tx, ctx: WidgetCtx, limit: number) {
   return (await tx.execute(sql`
     SELECT p.id, p.policy_type, p.next_premium_due_date AS due, p.annual_premium, i.name AS client
       FROM ${POLICY_FROM}
-     WHERE ${policyWhere(insScope(ctx))} AND p.status IN (${inList(STATUS_IN_FORCE)})
+     WHERE ${policyWhere(insScope(ctx))} AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.renews_here
        AND COALESCE(p.premium_frequency, 'annual') <> 'single'
        AND p.next_premium_due_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date + 90
      ORDER BY p.next_premium_due_date ASC

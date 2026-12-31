@@ -9,7 +9,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { cleanIds, hasClientFilter, uuidList, type MetricScope } from "./scope";
+import { cleanIds, hasClientFilter, INDIA_TODAY, uuidList, type MetricScope } from "./scope";
 
 export type StockThen = { date: string; aum: number; sip: number } | null;
 
@@ -62,12 +62,12 @@ export async function getStockMonthAgo(tx: Tx, scope: MetricScope): Promise<Stoc
     WITH days AS (
       SELECT snapshot_date, SUM(${aumCol}) AS aum, SUM(monthly_sip) AS sip, COUNT(*) AS n
         FROM ${source}
-         AND snapshot_date BETWEEN current_date - 42 AND current_date - 18
+         AND snapshot_date BETWEEN ${INDIA_TODAY} - 42 AND ${INDIA_TODAY} - 18
        GROUP BY snapshot_date
     )
     SELECT to_char(snapshot_date, 'YYYY-MM-DD') AS d, aum, sip FROM days
      WHERE n >= ${want}
-     ORDER BY abs(snapshot_date - (current_date - 30)) LIMIT 1
+     ORDER BY abs(snapshot_date - (${INDIA_TODAY} - 30)) LIMIT 1
   `)).rows[0] as { d: string; aum: string; sip: string } | undefined;
   return r ? { date: r.d, aum: Number(r.aum), sip: Number(r.sip) } : null;
 }

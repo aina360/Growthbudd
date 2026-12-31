@@ -55,6 +55,7 @@ import {
   LineChart,
   DoorOpen,
   Truck,
+  FileQuestion,
   FileText,
   CalendarClock,
   HeartPulse,
@@ -97,16 +98,22 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
+import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { TASK_ASSIGN_TO_FLAG } from "@/lib/tasks/form-layout";
+import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
 import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
 import { PREMIUM_YEARS_FLAG } from "@/lib/insurance/premium-years";
+import { COMMISSION_FLOW_FLAG } from "@/lib/insurance/commission/core";
+import { POLICY_CARE_FLAG } from "@/lib/insurance/policy-care/core";
 import { POLICY_BASIS_FLAG } from "@/lib/insurance/policy-basis";
 import { MEMBERS_FROM_CLIENTS_FLAG } from "@/lib/insurance/insured-members";
 import { PROPOSER_FROM_CLIENT_FLAG } from "@/lib/insurance/proposer-from-client";
 import { TASK_BOARD_BLOCKED_LAST_FLAG } from "@/lib/tasks/board-order";
 import { TASK_MIS_FLAG } from "@/lib/reports/task-mis-core";
 import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
+import { TEAMS_MEETINGS_FLAG } from "@/lib/integrations/teams/rules";
 import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { PROPOSAL_PORTFOLIO_FLAG } from "@/lib/proposals/portfolio-flag";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG } from "@/lib/tasks/client-column-first";
@@ -117,7 +124,7 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
-import { onlyTheirModules, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, QUOTATIONS_HREF, RFQ_HREF, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
 import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
@@ -135,6 +142,8 @@ type NavItem = {
   caps?: Capability[];
   /** Capabilities (any of) that show the item to a person whose role is not in `roles`. */
   grant?: Capability[];
+  /** As `grant`, but only when ticked for this person: a role's default does not count. */
+  orTicked?: Capability;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
   /** The key access is granted by, when it differs from `href` — a page that
@@ -148,7 +157,7 @@ type NavItem = {
   movedFrom?: string;
   /** The item this one took over from: a saved sidebar or pin that holds it
    *  shows this one in its place (CustomizableNav expandReplaced). */
-  replaces?: string;
+  replaces?: string | string[];
 };
 
 type NavSection = { title: string; items: NavItem[] };
@@ -370,18 +379,29 @@ const INSURANCE_FOLDER: NavSection = {
     { href: "/dashboard/insurance/life", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "Life Insurance", icon: HeartPulse, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/general", accessKey: INSURANCE_NAV_KEY, replaces: INSURANCE_NAV_KEY, label: "General Insurance", icon: Umbrella, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools" },
     { href: "/dashboard/insurance/renewals", label: "Insurance Renewals", icon: CalendarClock, module: "insurance", roles: INSURANCE_ROLES },
+    { href: RFQ_HREF, accessKey: INSURANCE_NAV_KEY, label: "RFQs", icon: FileQuestion, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.quotes.view"], flag: "insuranceRfq" },
+    { href: QUOTATIONS_HREF, accessKey: INSURANCE_NAV_KEY, label: "Quotations", icon: FileSignature, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.quotes.view"], flag: "insuranceRfq" },
     { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.claims.view"] },
     { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
     { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.commission.view"] },
+    { href: "/dashboard/reports/insurance", accessKey: INSURANCE_NAV_KEY, label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceReports" },
   ],
 };
 
+/** One item for every policy, where a firm keeps one list (lib/insurance/one-policy-list.ts). */
+const POLICIES_ITEM: NavItem = {
+  href: POLICIES_HREF, accessKey: INSURANCE_NAV_KEY, replaces: POLICY_SIDES, label: "Policies", icon: Shield, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools",
+};
+
 /** NAV with the Insurance folder in place of the two items under Planning Tools. */
-function navWithInsuranceFolder(nav: NavSection[]): NavSection[] {
+function navWithInsuranceFolder(nav: NavSection[], oneList: boolean): NavSection[] {
+  const folder = oneList
+    ? { ...INSURANCE_FOLDER, items: [POLICIES_ITEM, ...INSURANCE_FOLDER.items.filter((i) => !POLICY_SIDES.includes(i.href))] }
+    : INSURANCE_FOLDER;
   const out: NavSection[] = [];
   for (const section of nav) {
     out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
-    if (section.title === "Business") out.push(INSURANCE_FOLDER);
+    if (section.title === "Business") out.push(folder);
   }
   return out;
 }
@@ -438,7 +458,7 @@ const PALETTE_ONLY: NavSection[] = [
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, caps: ["investor.merge"] },
       { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
-      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
+      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES, orTicked: "scheme.add" },
       { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/settings/company-master", accessKey: INSURANCE_NAV_KEY, label: "Company master", icon: Building2, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/amc-empanelments", label: "AMC Empanelments", icon: Building2, roles: DATA_ADMIN_ROLES },
@@ -667,9 +687,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // The short menu (lib/nav/short-menu.ts): items outside this person's role
   // list wait under "All modules". null = the full menu (the owner). A role set
   // to "only these modules" has no "All modules", and the rest does not open.
-  const menuSettings = withInsuranceDesk(firmMenu, license.featureFlags?.[INSURANCE_DESK_FLAG] === true);
+  const deskOn = license.featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const menuSettings = withInsuranceDesk(firmMenu, deskOn);
   const shortSet = shortMenuFor(session.roles, menuSettings);
-  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV) : NAV;
+  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV, deskOn) : NAV;
   const onlyKeys = shortSet && onlyTheirModules(session.roles, menuSettings)
     ? new Set(navSections.flatMap((s) => s.items).filter((i) => shortSet.has(i.href)).map((i) => i.accessKey ?? i.href))
     : null;
@@ -708,7 +729,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
     // everyone, whether it is switched off by its own href or its access key.
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
-    if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
+    const ticked = !!i.orTicked && !!session.permissions?.includes(i.orTicked);
+    if (i.roles && !ticked && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
       && !i.grant?.some((c) => can(session.roles, c, session.permissions))) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
     if (!amounts && isMoneyPath(i.href)) return false;
@@ -831,16 +853,22 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <FirmFlagsProvider flags={{
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
       [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,
+      [COMMISSION_FLOW_FLAG]: license.featureFlags?.[COMMISSION_FLOW_FLAG] === true,
+      [POLICY_CARE_FLAG]: license.featureFlags?.[POLICY_CARE_FLAG] === true,
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
       [MEMBERS_FROM_CLIENTS_FLAG]: license.featureFlags?.[MEMBERS_FROM_CLIENTS_FLAG] === true,
       [PROPOSER_FROM_CLIENT_FLAG]: license.featureFlags?.[PROPOSER_FROM_CLIENT_FLAG] === true,
       [TASK_BOARD_BLOCKED_LAST_FLAG]: license.featureFlags?.[TASK_BOARD_BLOCKED_LAST_FLAG] === true,
       [TASK_MIS_FLAG]: license.featureFlags?.[TASK_MIS_FLAG] === true,
+      [TEAMS_MEETINGS_FLAG]: license.featureFlags?.[TEAMS_MEETINGS_FLAG] === true,
       [MANUAL_SUB_TASKS_FLAG]: license.featureFlags?.[MANUAL_SUB_TASKS_FLAG] === true,
       [OWN_STEP_FLAG]: license.featureFlags?.[OWN_STEP_FLAG] === true,
       [PROPOSAL_PORTFOLIO_FLAG]: license.featureFlags?.[PROPOSAL_PORTFOLIO_FLAG] === true,
       [TASK_CLIENT_COLUMN_FIRST_FLAG]: license.featureFlags?.[TASK_CLIENT_COLUMN_FIRST_FLAG] === true,
+      [TASK_TIMES_FLAG]: license.featureFlags?.[TASK_TIMES_FLAG] === true,
+      [TASK_ASSIGN_TO_FLAG]: license.featureFlags?.[TASK_ASSIGN_TO_FLAG] === true,
+      [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on
           :root. Rendered after globals.css in document order, so it wins. */}

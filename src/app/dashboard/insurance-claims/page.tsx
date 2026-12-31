@@ -2,8 +2,8 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ClientFilterNote, clientFilterId } from "@/components/investors/ClientFilterNote";
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
-import { FileText, Plus, IndianRupee, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { BookOpen, FileText, Plus, IndianRupee, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { insuranceClaims, investors, insurancePolicies, users, CLAIM_STATUSES, CLAIM_MODES } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -17,12 +17,19 @@ import { Avatar } from "@/components/ui/Avatar";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle, withSegment } from "@/lib/insurance/segment";
 import { claimSegmentSql } from "@/lib/insurance/segment-sql";
+import { claimLineKeySql, claimLineSql, lineChips, parseLine } from "@/lib/insurance/line-filter";
+import { StatusChips } from "@/components/common/StatusChips";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { CLAIM_OPEN } from "@/lib/insurance/book";
 import { clientRecordWhere } from "@/lib/metrics";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { claimClosedOnSql } from "@/lib/insurance/book";
+import { claimProcessEnabled, clocksOf, parseQueue, QUEUES, queueSql } from "@/lib/insurance/claim-process/service";
+import { ReplyDue } from "@/components/insurance/claims/ReplyDue";
 
 export const dynamic = "force-dynamic";
 
@@ -50,12 +57,21 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   requireCap(session.roles, "insurance.claims.view", session.permissions);
   const sp = await searchParams;
   const status = sp.status && (CLAIM_STATUSES as readonly string[]).includes(sp.status) ? sp.status : "";
+  // A dashboard figure over several statuses: a comma list, or "open" for every open one.
+  const statusSet = !status && sp.status
+    ? (sp.status === "open" ? [...OPEN_CLAIM_STATUSES] : sp.status.split(",").filter((s) => (CLAIM_STATUSES as readonly string[]).includes(s))) as string[]
+    : [];
   // Claim-MODE filter (cashless / reimbursement / grievance) — a separate axis
   // from the status pipeline. Only one of status/mode is active at a time.
   const mode = sp.mode && (CLAIM_MODES as readonly string[]).includes(sp.mode) ? sp.mode : "";
   const q = (sp.q ?? "").trim();
   // Life or General (by the linked policy's type; no linked policy is General).
   const segment = parseSegment(sp.segment);
+  const line = parseLine(sp.line);
+  const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  // Whose turn it is on each claim (insuranceClaimProcess).
+  const processOn = await claimProcessEnabled(session);
+  const queue = processOn ? parseQueue(sp.queue) : null;
   const af = sp[ADVANCED_FILTER_PARAM] ?? "";
   const advancedFilter = decodeAdvancedFilter(af);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
@@ -76,16 +92,35 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const scope = await claimClientScopeSql(tx, session, sql`${insuranceClaims.investorId}`, sql`${insuranceClaims.rmId}`);
     const bareClientScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
     // The chips and headline figures cover the same side as the list.
-    const bareScope = sql`${bareClientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
+    const bothLines = sql`${bareClientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
+    const bareScope = sql`${bothLines} AND ${claimLineSql("insurance_claims", session.tenantId, line)}`;
     const conds: any[] = [eq(insuranceClaims.tenantId, session.tenantId), scope,
-      claimSegmentSql(sql`${insuranceClaims.policyId}`, session.tenantId, segment)];
+      claimSegmentSql(sql`${insuranceClaims.policyId}`, session.tenantId, segment),
+      claimLineSql("insurance_claims", session.tenantId, line)];
     // status — one value, any CLAIM_STATUSES key ("empty" included): the
     // dashboard's Claims card links each of its status rows here.
     if (mode) conds.push(eq(insuranceClaims.claimMode, mode as any));
     else if (status) conds.push(eq(insuranceClaims.claimStatus, status as any));
+    else if (statusSet.length) conds.push(inArray(insuranceClaims.claimStatus, statusSet as Array<typeof insuranceClaims.$inferSelect.claimStatus>));
+    if (queue) conds.push(queueSql(queue, session.tenantId));
     if (openOver != null) {
       conds.push(sql`COALESCE(${insuranceClaims.claimStatus}, 'empty') IN (${sql.join(CLAIM_OPEN.map((s) => sql`${s}`), sql`, `)})
-        AND COALESCE(${insuranceClaims.intimationDate}, ${insuranceClaims.createdAt}::date) < (now() AT TIME ZONE 'Asia/Kolkata')::date - ${openOver}::int`);
+        AND COALESCE(${insuranceClaims.intimationDate}, (${insuranceClaims.createdAt} AT TIME ZONE 'Asia/Kolkata')::date) < (now() AT TIME ZONE 'Asia/Kolkata')::date - ${openOver}::int`);
+    }
+    // Dashboard links: logged (intimated, else recorded) and closed between two
+    // days, and "who" — the handler or the client's RM.
+    const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(sp[k] ?? "") ? sp[k]! : null);
+    const opened = sql`COALESCE(insurance_claims.intimation_date, (insurance_claims.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
+    if (day("logged_from")) conds.push(sql`${opened} >= ${day("logged_from")}::date`);
+    if (day("logged_to")) conds.push(sql`${opened} <= ${day("logged_to")}::date`);
+    if (day("closed_from") || day("closed_to")) {
+      const closed = claimClosedOnSql("insurance_claims", session.tenantId);
+      if (day("closed_from")) conds.push(sql`${closed} >= ${day("closed_from")}::date`);
+      if (day("closed_to")) conds.push(sql`${closed} <= ${day("closed_to")}::date`);
+    }
+    if (/^[0-9a-f-]{36}$/i.test(sp.who ?? "")) {
+      conds.push(sql`(insurance_claims.rm_id = ${sp.who}::uuid OR insurance_claims.investor_id IN
+        (SELECT id FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND rm_id = ${sp.who}::uuid))`);
     }
     if (rmFilter.length || branchFilter.length) {
       conds.push(sql`${insuranceClaims.investorId} IN (SELECT i.id FROM investors i
@@ -121,6 +156,17 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const modeCounts: Record<string, number> = {};
     for (const r of byMode.rows as any[]) modeCounts[r.claim_mode] = Number(r.c);
 
+    const byLine = !lineChipsOn ? [] : (await tx.execute(sql`
+      SELECT ${claimLineKeySql("insurance_claims", session.tenantId)} AS line, count(*)::int AS c
+        FROM insurance_claims WHERE insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bothLines} GROUP BY 1
+    `)).rows as Array<{ line: string | null; c: number }>;
+
+    const clocks = processOn ? await clocksOf(tx, session.tenantId, rows.map((r) => r.c.id)) : null;
+    const byQueue = !processOn ? null : (await tx.execute(sql`
+      SELECT ${sql.join(QUEUES.map(([k]) => sql`count(*) FILTER (WHERE ${queueSql(k, session.tenantId)})::int AS ${sql.raw(k)}`), sql`, `)}
+        FROM insurance_claims WHERE ${bareScope}
+    `)).rows[0] as Record<string, number>;
+
     const stats = await tx.execute(sql`
       SELECT
         count(*)::int AS total,
@@ -134,7 +180,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const advancedOptions = await loadAdvancedFilterOptions(
       tx, "claim", "insurance_claims", sql`insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bareScope}`,
     );
-    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, s: stats.rows[0] as any, advancedOptions };
+    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, byLine, clocks, byQueue, s: stats.rows[0] as any, advancedOptions };
   });
 
   const statusTabs = [{ key: "", label: "All", count: Number(data.s.total ?? 0) }, ...CLAIM_STATUSES.map((k) => ({ key: k, label: STATUS_META[k].label, count: data.statusCounts[k] ?? 0 }))];
@@ -146,6 +192,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     const u = new URLSearchParams();
     if (q) u.set("q", q);
     if (segment) u.set("segment", segment);
+    if (line) u.set("line", line);
+    if (queue) u.set("queue", queue);
     if (af) u.set(ADVANCED_FILTER_PARAM, af);
     Object.entries(next).forEach(([k, v]) => (v ? u.set(k, v) : u.delete(k)));
     const s = u.toString();
@@ -156,6 +204,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     <div className="space-y-5 max-w-7xl">
       <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance-claims" params={segment ? { segment } : undefined} />
+          {processOn && <Link href="/dashboard/insurance-claims/guide" className="btn-secondary"><BookOpen className="size-4" /> Claim guide</Link>}
           <Link href={withSegment("/dashboard/insurance-claims/scorecard", segment)} className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
           <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="btn-primary"><Plus className="size-4" /> New claim</Link>
         </div></>} />
@@ -179,6 +228,11 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         </div>
       </div>
 
+      {lineChipsOn && <StatusChips basePath="/dashboard/insurance-claims" paramKey="line" current={line ?? ""} params={{ ...sp, page: undefined }} chips={lineChips(data.byLine)} />}
+
+      {data.byQueue && <StatusChips basePath="/dashboard/insurance-claims" paramKey="queue" current={queue ?? ""} params={{ ...sp, page: undefined }}
+        chips={[{ value: "", label: "All claims", count: Number(data.s.total ?? 0), tone: "slate" }, ...QUEUES.map(([value, label]) => ({ value, label, count: Number(data.byQueue![value] ?? 0), tone: value === "overdue" ? "rose" as const : "sky" as const }))]} />}
+
       {openOver != null && (
         <p className="text-xs text-muted-foreground">
           Open claims intimated more than {openOver} days ago ·{" "}
@@ -190,6 +244,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       <div className="flex flex-wrap items-center gap-2">
       <form className="w-full max-w-sm">
         {segment && <input type="hidden" name="segment" value={segment} />}
+        {line && <input type="hidden" name="line" value={line} />}
+        {queue && <input type="hidden" name="queue" value={queue} />}
         {af && <input type="hidden" name={ADVANCED_FILTER_PARAM} value={af} />}
         {status && <input type="hidden" name="status" value={status} />}
         {mode && <input type="hidden" name="mode" value={mode} />}
@@ -220,6 +276,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
                   <th className="text-right py-2 font-medium">Settled</th>
                   <th className="text-left py-2 font-medium pl-4">Status</th>
                   <th className="text-left py-2 font-medium">Type</th>
+                  {data.clocks && <th className="text-left py-2 font-medium">Next</th>}
                   <th className="text-left py-2 font-medium">TAT</th>
                   <th className="text-left py-2 font-medium pr-4">RM</th>
                 </tr>
@@ -246,6 +303,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
                       <td className="py-2.5 text-right tabular-nums">{formatINR(Number(c.settledAmount ?? 0))}</td>
                       <td className="py-2.5 pl-4"><span className={`chip ${meta.tone}`}>{meta.label}</span></td>
                       <td className="py-2.5 text-xs">{c.claimType ? TYPE_LABEL[c.claimType] ?? c.claimType : "—"}</td>
+                      {data.clocks && <td className="py-2.5 pr-3 text-xs"><ReplyDue clock={data.clocks.get(c.id) ?? null} closed={!OPEN_SET.includes(c.claimStatus)} /></td>}
                       <td className="py-2.5 text-xs"><TatCell status={c.claimStatus} intimationDate={c.intimationDate} settlementDate={c.settlementDate} /></td>
                       <td className="py-2.5 text-xs pr-4">{rmName ?? "—"}</td>
                     </tr>

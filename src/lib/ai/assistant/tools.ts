@@ -295,7 +295,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
             SELECT
               COUNT(*) FILTER (WHERE status = 'active')::int AS active_policies,
               COALESCE(SUM(annual_premium::numeric) FILTER (WHERE status = 'active'),0)::numeric AS annual_premium,
-              COUNT(*) FILTER (WHERE status = 'active' AND next_premium_due_date IS NOT NULL
+              COUNT(*) FILTER (WHERE status = 'active' AND renews_here AND next_premium_due_date IS NOT NULL
                 AND next_premium_due_date BETWEEN current_date AND current_date + interval '30 days')::int AS renewals_30d
             FROM insurance_policies WHERE tenant_id = ${ctx.tenantId}::uuid AND ${sc.clientOf("insurance_policies.investor_id")}
           `);
@@ -471,7 +471,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
                    COALESCE(p.annual_premium, 0)::numeric AS premium, p.next_premium_due_date AS due
             FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
             WHERE p.tenant_id = ${ctx.tenantId}::uuid AND p.status = 'active' AND ${sc.inv("i")}
-              AND p.next_premium_due_date IS NOT NULL
+              AND p.renews_here AND p.next_premium_due_date IS NOT NULL
               AND p.next_premium_due_date BETWEEN current_date AND current_date + make_interval(days => ${days})
             ORDER BY p.next_premium_due_date ASC LIMIT ${limit}
           `);

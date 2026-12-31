@@ -7,6 +7,8 @@
  */
 export const SIP_PER_MONTH: Record<string, readonly [number, number]> = {
   monthly: [1, 1],
+  // A daily SIP debits on business days: about 21 a month.
+  daily: [21, 1],
   weekly: [52, 12],
   fortnightly: [26, 12],
   quarterly: [1, 3],

@@ -14,6 +14,9 @@ import { requireSession } from "@/lib/auth/session";
 import { policyForViewer, seesCommission } from "@/lib/insurance/privacy";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
+import { policySaved } from "@/lib/insurance/commission/service";
+import { keepFiles } from "@/lib/insurance/policy-care/core";
+import { assertOwner, policyCareOn } from "@/lib/insurance/policy-care/service";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
@@ -22,22 +25,25 @@ import {
   POLICY_STATUSES,
   POLICY_TYPES,
   PREMIUM_FREQUENCIES,
+  users,
 } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
 
 const Patch = z
   .object({
+    /** The edit form sends the client back; a saved policy stays with them. */
+    investorId: z.string().uuid().optional(),
     policyNumber: z.string().max(60).optional(),
     insurer: z.string().min(1).max(120).optional(),
     planName: z.string().min(1).max(200).optional(),
     policyType: z.enum(POLICY_TYPES).optional(),
-    livesCovered: z.number().int().min(1).max(20).optional(),
+    livesCovered: z.number().int().min(1).max(9999).optional(),
     sumAssured: z.number().min(0).optional(),
     annualPremium: z.number().min(0).optional(),
     premiumFrequency: z.enum(PREMIUM_FREQUENCIES).optional(),
-    premiumPayingTermYears: z.number().int().min(0).max(99).optional(),
-    policyTermYears: z.number().int().min(0).max(99).optional(),
+    premiumPayingTermYears: z.number().int().min(0).max(150).optional(),
+    policyTermYears: z.number().int().min(0).max(150).optional(),
     policyStartDate: z.string().optional(),
     riskCoverStartDate: z.string().optional(),
     maturityDate: z.string().optional(),
@@ -51,13 +57,29 @@ const Patch = z
     riders: z.array(z.any()).optional(),
     documents: z.array(z.object({ name: z.string(), url: z.string() })).optional(),
     details: z.record(z.any()).optional(),
-    remarks: z.string().max(1000).optional(),
+    remarks: z.string().max(8000).optional(),
     lapseReason: z.string().max(300).optional(),
     surrenderValue: z.number().min(0).optional(),
     commissionPaisa: z.number().min(0).optional(),
     status: z.enum(POLICY_STATUSES).optional(),
+    /** The policy's owner (flag insurancePolicyCare; someone who sees every policy). */
+    soldByUserId: z.string().uuid().optional(),
   })
   .strict();
+
+/** The stored values of the fields that were sent and differ, plus the status and plan. */
+function changedFrom(before: Record<string, any>, sent: Record<string, any>) {
+  const same = (a: unknown, b: unknown) => (a == null && b === "") || String(a ?? "") === String(b ?? "") || (a != null && b !== "" && Number(a) === Number(b));
+  const out: Record<string, unknown> = { status: before.status, planName: before.planName };
+  for (const k of Object.keys(sent)) {
+    if (k === "details") {
+      const was = (before.details ?? {}) as Record<string, unknown>, now = sent.details as Record<string, unknown>;
+      const diff = Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(now)])].filter((d) => JSON.stringify(was[d] ?? null) !== JSON.stringify(now[d] ?? null)).map((d) => [d, was[d] ?? null]));
+      if (Object.keys(diff).length) out.details = diff;
+    } else if (typeof sent[k] !== "object" && !same(before[k], sent[k])) out[k] = before[k] ?? null;
+  }
+  return out;
+}
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -84,6 +106,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       return {
         ...p,
         investorName: inv?.name ?? null,
+        ownerName: p.soldByUserId ? (await tx.select({ name: users.name }).from(users).where(eq(users.id, p.soldByUserId)).limit(1))[0]?.name ?? null : null,
       };
     });
     if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -107,6 +130,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       );
     }
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const care = await policyCareOn(session);
 
     const result = await withTenant(session.tenantId, async (tx) => {
       // Same scope as GET (own book unless a manager, client in scope) — the
@@ -114,9 +138,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const before = await loadViewablePolicy(tx, session, id);
       if (!before) return null;
 
-      const patch: any = { ...parse.data, updatedAt: new Date() };
+      const { investorId, ...sent } = parse.data;
+      if (investorId && investorId !== before.investorId) {
+        throw Object.assign(new Error("A saved policy stays with its client. Cancel it and add it under the right client."), { status: 400 });
+      }
+      const patch: any = { ...sent, updatedAt: new Date() };
       // Someone who is not shown the commission cannot change it either.
       if (!seesCommission(session)) delete patch.commissionPaisa;
+      if (patch.documents) patch.documents = keepFiles(before.documents, patch.documents);
+      if (!care || patch.soldByUserId === before.soldByUserId) delete patch.soldByUserId;
+      if (patch.soldByUserId) await assertOwner(tx, session, patch.soldByUserId);
+      // In force again: whatever ended its renewal is over.
+      if (care && before.renewalOutcome && before.status !== "active" && patch.status === "active") Object.assign(patch, { renewalOutcome: null, renewalReason: null });
       // Coerce numerics → strings for numeric() columns
       for (const k of [
         "sumAssured",
@@ -139,10 +172,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "insurance.update",
         entityType: "insurance_policy",
         entityId: id,
-        before: { status: before.status, planName: before.planName } as any,
-        after: parse.data as any,
+        // The policy care firm's history shows what each field was.
+        before: (care ? changedFrom(before, sent) : { status: before.status, planName: before.planName }) as any,
+        after: sent as any,
         ...clientMeta,
       });
+      await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, before);
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -179,6 +214,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         before: { planName: before.planName, status: before.status },
         ...clientMeta,
       });
+      await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, before);
       return true;
     });
     if (!found) return NextResponse.json({ error: "not found" }, { status: 404 });

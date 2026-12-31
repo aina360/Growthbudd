@@ -15,8 +15,11 @@ import { and, ilike, inArray, or, sql } from "drizzle-orm";
 import { investors } from "@/db/schema";
 import { aliveClient, cleanIds, textList, uuidList } from "@/lib/metrics/scope";
 import { missingDataSql, reviewOverdueSql } from "@/lib/metrics/attention";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { investorFieldFilterConds } from "@/lib/investors/field-filters";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql, panAadhaarGapSql } from "@/lib/investors/type-rules";
+import { clientFilterFromParams, clientFilterWhere } from "@/lib/dashboard/my/window";
+import { expandLeadSources } from "@/lib/leads/sources";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 
@@ -203,7 +206,16 @@ export function buildInvestorConditions(
   if (src.length) {
     conditions.push(sql`${investors.id} IN (SELECT l.converted_investor_id FROM leads l
       WHERE l.tenant_id = ${investors.tenantId} AND l.converted_investor_id IS NOT NULL
-        AND l.source IN (${textList(src)}))`);
+        AND l.source IN (${textList(expandLeadSources(src))}))`);
+  }
+  // cf_* — the RM desk's client filters, by the desk's own rule.
+  const desk = clientFilterFromParams(sp);
+  if (desk) conditions.push(clientFilterWhere(desk, "investors"));
+  // amc — the dashboard's AMC filter: clients holding money with that fund house.
+  const amc = csv(sp.amc);
+  if (amc.length) {
+    conditions.push(sql`${investors.id} IN (SELECT f.investor_id FROM folios f
+      WHERE f.tenant_id = ${investors.tenantId} AND f.aum > 0 AND f.amc_name IN (${textList(amc)}))`);
   }
   // needs_data=1 — "Needs attention", the dashboard's "clients missing data"
   // count: live clients missing PAN, date of birth, nominee, bank, a verified
@@ -220,7 +232,11 @@ export function buildInvestorConditions(
     // today's India date (lib/metrics/attention.ts reviewOverdueSql).
     conditions.push(sql`(${reviewOverdueSql("investors")})`);
   } else if (sp.review === "due") {
-    conditions.push(sql`(${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt}::date <= current_date)`);
+    conditions.push(sql`(${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt}::date <= current_date AND ${reviewCountedSql("investors")})`);
+  }
+  // review_on=<day> — the dashboards' "Reviews due today / tomorrow".
+  if (/^\d{4}-\d{2}-\d{2}$/.test(sp.review_on ?? "")) {
+    conditions.push(sql`(${investors.nextReviewAt} AT TIME ZONE 'Asia/Kolkata')::date = ${sp.review_on}::date AND ${reviewCountedSql("investors")}`);
   }
 
   // Investing, but no active SIP in the SIP register — the relationship
@@ -248,7 +264,7 @@ export function buildInvestorConditions(
   if (qf.hni) conditions.push(sql`${investors.segmentTag} = 'HNI'`);
   if (qf.reviews_due) {
     conditions.push(
-      sql`${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt} <= now()`
+      sql`${investors.nextReviewAt} IS NOT NULL AND ${investors.nextReviewAt} <= now() AND ${reviewCountedSql("investors")}`
     );
   }
   if (qf.kyc_expiring) {

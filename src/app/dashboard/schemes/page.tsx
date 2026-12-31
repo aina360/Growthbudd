@@ -38,6 +38,7 @@ export default async function SchemesPage({
   const session = await requireSession();
   const PAGE_SIZE = await rowsPerPage("schemes", DEFAULT_ROWS);
   const canManage = can(session.roles, "compliance.edit", (session as any).permissions);
+  const canAdd = can(session.roles, "scheme.add", session.permissions);
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const amc = (sp.amc ?? "").split(",").filter(Boolean);
@@ -130,7 +131,7 @@ export default async function SchemesPage({
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<><Boxes className="size-6 text-muted-foreground" /> Scheme Master</>} actions={<><ExportButton module="schemes" />{canManage && <SyncSchemesButton />}</>} />
+      <PageHeaderCard title={<><Boxes className="size-6 text-muted-foreground" /> Scheme Master</>} actions={<><ExportButton module="schemes" />{canAdd && <SyncSchemesButton />}</>} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat icon={Boxes} label={onlyRegularGrowth ? "Schemes (regular growth)" : showDirect ? "Schemes (all plans)" : "Schemes (regular plans)"} value={s.total ?? 0} />
@@ -178,7 +179,7 @@ export default async function SchemesPage({
         </p>
       )}
 
-      <SchemesCatalog rows={data.rows} amcs={data.amcs} canManage={canManage} />
+      <SchemesCatalog rows={data.rows} amcs={data.amcs} canManage={canManage} canAdd={canAdd} />
 
       <Pager
         page={page}

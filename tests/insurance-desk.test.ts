@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { INSURANCE_DESK_PERMISSIONS, permissionsAfterChange, startingPermissions } from "@/lib/auth/insurance-desk";
 import { areKnownCapabilities, can, type Capability } from "@/lib/auth/rbac";
-import { cleanRoles, INSURANCE_DESK_MENU, MENU_HREFS, onlyTheirModules, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
+import { cleanMenu, cleanRoles, INSURANCE_DESK_MENU, MENU_CHOICES, MENU_HREFS, menuChoices, onePolicyItem, onlyTheirModules, POLICIES_HREF, POLICY_SIDES, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
+import { expandReplaced } from "@/lib/nav/insurance-items";
 import { registerSeesAll } from "@/lib/insurance/register-access";
 import type { SessionUser } from "@/lib/auth/session";
 
@@ -51,11 +52,35 @@ describe("an insurance desk login", () => {
   });
 });
 
+describe("one Policies item", () => {
+  it("stands for Life and General in every role's menu, saved ones too", () => {
+    const saved = { enabled: true, menus: { rm: ["/dashboard/tasks", ...POLICY_SIDES], back_office: ["/dashboard/insurance/general"] } };
+    const firm = withInsuranceDesk(saved, true);
+    expect([...shortMenuFor(["rm"], firm)!]).toEqual(["/dashboard", "/dashboard/tasks", POLICIES_HREF]);
+    expect(shortMenuFor(["back_office"], firm)!.has(POLICIES_HREF)).toBe(true);
+    expect(shortMenuFor(["insurance_team"], firm)!.has("/dashboard/insurance/life")).toBe(false);
+    // Another firm keeps its two items.
+    expect(shortMenuFor(["rm"], withInsuranceDesk(saved, false))!.has("/dashboard/insurance/life")).toBe(true);
+  });
+
+  it("is what Settings offers and stores there", () => {
+    const offered = (one: boolean) => menuChoices(one).flatMap((g) => g.items.map((i) => i.href));
+    expect(offered(true).filter((h) => h === POLICIES_HREF || POLICY_SIDES.includes(h))).toEqual([POLICIES_HREF]);
+    expect(menuChoices(false)).toBe(MENU_CHOICES);
+    expect(cleanMenu([POLICIES_HREF])).toEqual([POLICIES_HREF]);
+  });
+
+  it("takes the place of both in a sidebar someone arranged", () => {
+    const items = [{ href: POLICIES_HREF, replaces: POLICY_SIDES }, { href: "/dashboard/insurance/renewals" }];
+    expect(expandReplaced(["/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals"], items)).toEqual([POLICIES_HREF, "/dashboard/insurance/renewals"]);
+  });
+});
+
 describe("only these modules", () => {
   it("is the insurance team's rule where the firm has the desk", () => {
     const firm = withInsuranceDesk(null, true);
     expect(onlyTheirModules(["insurance_team"], firm)).toBe(true);
-    expect([...shortMenuFor(["insurance_team"], firm)!].sort()).toEqual(["/dashboard", ...INSURANCE_DESK_MENU].sort());
+    expect([...shortMenuFor(["insurance_team"], firm)!].sort()).toEqual(["/dashboard", ...onePolicyItem(INSURANCE_DESK_MENU)].sort());
     expect(onlyTheirModules(["rm"], firm)).toBe(false);
     expect(onlyTheirModules(["insurance_team", "rm"], firm)).toBe(false);
     expect(onlyTheirModules(["owner"], firm)).toBe(false);
@@ -80,7 +105,7 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 describe.skipIf(!TEST_DB)("what the insurance desk sees, on a database", () => {
   const T = crypto.randomUUID(), RM = crypto.randomUUID(), I1 = crypto.randomUUID(), I2 = crypto.randomUUID();
   const ids = { mf: crypto.randomUUID(), policy: crypto.randomUUID(), team: crypto.randomUUID(), opp: crypto.randomUUID() };
-  const leadIds = { mf: crypto.randomUUID(), asks: crypto.randomUUID(), team: crypto.randomUUID() };
+  const leadIds = { mf: crypto.randomUUID(), asks: crypto.randomUUID(), form: crypto.randomUUID(), team: crypto.randomUUID() };
   const me = { userId: I1, tenantId: T, branchId: null, roles: ["insurance_team"], permissions: DESK, email: "i1@x.test", name: "I1" } as unknown as SessionUser;
   const plain = { ...me, permissions: DESK.filter((c) => !c.endsWith(".insurance")) } as SessionUser;
   let db: typeof import("@/db/client"), inv: typeof import("@/lib/investors/access"), lead: typeof import("@/lib/leads/access");
@@ -99,6 +124,7 @@ describe.skipIf(!TEST_DB)("what the insurance desk sees, on a database", () => {
       await tx.execute(sql`INSERT INTO client_opportunities (id, tenant_id, investor_id, product, pipeline) VALUES (gen_random_uuid(), ${T}::uuid, ${ids.opp}::uuid, 'health_insurance', 'insurance')`);
       await tx.execute(sql`INSERT INTO leads (id, tenant_id, name, owner_id) VALUES (${leadIds.mf}::uuid, ${T}::uuid, 'mf', ${RM}::uuid)`);
       await tx.execute(sql`INSERT INTO leads (id, tenant_id, name, owner_id, interest_products) VALUES (${leadIds.asks}::uuid, ${T}::uuid, 'asks', ${RM}::uuid, '["sip","insurance"]'::jsonb)`);
+      await tx.execute(sql`INSERT INTO leads (id, tenant_id, name, owner_id, interest_products) VALUES (${leadIds.form}::uuid, ${T}::uuid, 'form', ${RM}::uuid, '["Insurance"]'::jsonb)`);
       await tx.execute(sql`INSERT INTO leads (id, tenant_id, name, owner_id) VALUES (${leadIds.team}::uuid, ${T}::uuid, 'team', ${I2}::uuid)`);
     });
   });
@@ -129,12 +155,14 @@ describe.skipIf(!TEST_DB)("what the insurance desk sees, on a database", () => {
   });
 
   it("sees and works insurance leads, not the investment ones", async () => {
-    expect(await leadNames(me)).toEqual(["asks", "team"]);
+    expect(await leadNames(me)).toEqual(["asks", "form", "team"]);
     expect(await leadNames(plain)).toEqual([]);
     await db.withTenant(T, async (tx) => {
       expect(await lead.loadViewableLead(tx, me, leadIds.team)).not.toBeNull();
       expect(await lead.loadViewableLead(tx, me, leadIds.mf)).toBeNull();
       expect((await lead.loadEditableLead(tx, me, leadIds.asks)).id).toBe(leadIds.asks);
+      // As the New lead form saves it.
+      expect((await lead.loadEditableLead(tx, me, leadIds.form)).id).toBe(leadIds.form);
       await expect(lead.loadEditableLead(tx, me, leadIds.mf)).rejects.toThrow("not assigned to you");
     });
   });

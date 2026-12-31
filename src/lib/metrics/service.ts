@@ -34,11 +34,13 @@ export function srOverdueSql(alias = "sr"): SQL {
 /** Tenant + the client scope on a service_requests alias `sr` (investor alias `i`, LEFT JOINed). */
 export function srWhere(scope: MetricScope): SQL {
   const restricted = cleanIds(scope.rmIds).length || cleanIds(scope.branchIds).length || hasClientFilter(scope);
+  // A feedback-form answer is stored as a closed ticket; it is not a request
+  // anyone raised, so it is in no count (the list leaves it out too).
   // Unrestricted = every ticket of the firm, exactly as the Service Requests
   // page counts them (it neither joins nor filters on the client).
   return restricted
-    ? sql`sr.tenant_id = ${scope.tenantId}::uuid AND ${clientRecordWhere(scope, "i")}`
-    : sql`sr.tenant_id = ${scope.tenantId}::uuid`;
+    ? sql`sr.tenant_id = ${scope.tenantId}::uuid AND sr.type IS DISTINCT FROM 'feedback' AND ${clientRecordWhere(scope, "i")}`
+    : sql`sr.tenant_id = ${scope.tenantId}::uuid AND sr.type IS DISTINCT FROM 'feedback'`;
 }
 
 export type ServiceRequestCounts = {

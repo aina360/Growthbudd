@@ -20,7 +20,10 @@
  *   - sets investor.lastReviewAt + nextReviewAt
  */
 
+import { useTeamsLinks } from "./useTeamsLinks";
+import { notify } from "@/components/ui/Toast";
 import { MeetingAttachments, type MeetingAttachment } from "./MeetingAttachments";
+import { FormActions } from "@/components/ui/FormActions";
 import { useId, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -106,6 +109,7 @@ export function ReviewMeetingDetailEditor({
   const initDT = splitLocal(meeting.meetingDate);
   const [meetingDay, setMeetingDay] = useState<string>(initDT.day);
   const [meetingTime, setMeetingTime] = useState<string>(initDT.time);
+  const teams = useTeamsLinks();
   const [meetingMode, setMeetingMode] = useState<string>(meeting.meetingMode ?? "office");
   const [location, setLocation] = useState<string>(meeting.locationOrLink ?? "");
   const [rescheduleReason, setRescheduleReason] = useState<string>("");
@@ -207,7 +211,8 @@ export function ReviewMeetingDetailEditor({
         attendees: attendees.filter((a) => a.name.trim().length > 0),
         nextReviewDate: nextReview || undefined,
         meetingMode: meetingMode || undefined,
-        locationOrLink: location || undefined,
+        // Emptied: say so, or the old address stays (and no Teams link is made).
+        locationOrLink: location || (meeting.locationOrLink ? "" : undefined),
         // Only send a (reschedule) date + reason when the date actually changed.
         ...(dateMoved
           ? {
@@ -230,6 +235,8 @@ export function ReviewMeetingDetailEditor({
       // so the next save edits those tasks instead of creating new ones.
       if (Array.isArray(j.actionItems)) setItems(j.actionItems);
       if (Array.isArray(j.attendees)) setAttendees(j.attendees);
+      if ("locationOrLink" in j) setLocation(j.locationOrLink ?? "");
+      if (j.teamsError) notify.error(`Saved, but the Teams meeting was not updated: ${j.teamsError}.`);
       if (overrideStatus === "completed" || j.completed) {
         setStatus("completed");
         // Say who ELSE this covered. The review now lands on the whole
@@ -394,7 +401,7 @@ export function ReviewMeetingDetailEditor({
             <input
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="Office / address / video link"
+              placeholder={teams && meetingMode === "online" ? "Leave blank for a Teams link" : "Office / address / video link"}
               className="input-base"
             />
           </label>
@@ -576,6 +583,20 @@ export function ReviewMeetingDetailEditor({
           </p>
         </div>
       )}
+
+      {/* Save again at the bottom, pinned there, with the outcome beside it: the
+          banners at the top are out of sight from here. */}
+      <FormActions
+        className="card-surface rounded-xl"
+        status={
+          err ? <span role="alert" className="text-destructive">{err}</span> : ok ? <span role="status" className="text-success">{ok}</span> : null
+        }
+      >
+        <button onClick={() => save()} disabled={busy} className="btn-primary text-xs">
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+          Save
+        </button>
+      </FormActions>
     </div>
   );
 }

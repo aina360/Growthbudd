@@ -23,6 +23,7 @@ import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
 import { resolveAgeBands } from "@/lib/risk-profile/age-bands";
 import { Avatar } from "@/components/ui/Avatar";
 import { PdfRow } from "@/components/common/ClickableRow";
+import { listClientScope } from "@/lib/metrics/list-scope";
 import { riskProfileBaseSql } from "@/lib/metrics/risk";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
@@ -98,7 +99,7 @@ export default async function RiskProfilesPage({
     // book for non-managers, narrowed by a dashboard drill-down's rm / branch
     // (lib/metrics/risk.ts: the same base every risk-profile count uses).
     const baseOnly = riskProfileBaseSql({
-      tenantId: session.tenantId,
+      ...listClientScope(session.tenantId, sp),
       rmIds: canViewAll ? (sp.rm ? sp.rm.split(",") : undefined) : [session.userId],
       branchIds: sp.branch ? sp.branch.split(",") : undefined,
     });

@@ -48,6 +48,8 @@ import { taskStaffMatch, myTasksHref,
   taskInvestor,
 } from "./window";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
+import { bookHref, IN_FORCE, policiesHref, SR_WITH_US } from "./window";
 
 export type Severity = "critical" | "attention" | "normal";
 
@@ -133,7 +135,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date)::int                                          AS overdue,
       COUNT(*) FILTER (WHERE next_review_at IS NULL)::int                                                           AS unscheduled
       FROM investors
-     WHERE ${clientsWhere(w.scope)}
+     WHERE ${clientsWhere(w.scope)} AND ${reviewCountedSql("investors")}
   `)).rows[0] as Row | undefined;
   const reviewNames = (await tx.execute(sql`
     SELECT id, name, client_category, next_review_at,
@@ -142,6 +144,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
      WHERE ${clientsWhere(w.scope)}
        AND next_review_at IS NOT NULL
        AND next_review_at::date <= (${w.today}::date + 7)
+       AND ${reviewCountedSql("investors")}
      ORDER BY next_review_at ASC
      LIMIT 6
   `)).rows as Array<Record<string, unknown>>;
@@ -250,16 +253,16 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       (SELECT COUNT(*)::int FROM insurance_policies WHERE investor_id IN ${MINE}) AS any_ever
       FROM insurance_policies
      WHERE investor_id IN ${MINE}
-       AND status = 'active'
-       AND next_premium_due_date IS NOT NULL
+       AND status IN (${IN_FORCE})
+       AND renews_here AND next_premium_due_date IS NOT NULL
        AND next_premium_due_date >= ${w.today}::date
   `)).rows[0] as Row | undefined;
   const renewalNames = (await tx.execute(sql`
     SELECT p.id, i.name, p.insurer, p.next_premium_due_date, p.annual_premium
       FROM insurance_policies p
       JOIN investors i ON i.id = p.investor_id
-     WHERE p.investor_id IN ${MINE} AND p.status = 'active'
-       AND p.next_premium_due_date BETWEEN ${w.today}::date AND (${w.today}::date + 30)
+     WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
+       AND p.renews_here AND p.next_premium_due_date BETWEEN ${w.today}::date AND (${w.today}::date + 30)
      ORDER BY p.next_premium_due_date ASC
      LIMIT 6
   `)).rows as Array<Record<string, unknown>>;
@@ -356,7 +359,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       unavailable: "You have not created a proposal yet.",
       detail: num(proposals?.n) > 0 ? `${inr(num(proposals?.amount))} in play` : null,
       severity: num(proposals?.stale) > 0 ? "critical" : num(proposals?.n) > 0 ? "attention" : "normal",
-      href: "/dashboard/proposals?mine=1",
+      href: `/dashboard/proposals?status=sent,viewed&preparer=${staffParam(w)}`,
       names: proposalNames.map((p) => ({
         id: String(p.id),
         name: String(p.name ?? "—"),
@@ -373,7 +376,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       // SIP book and must not be read as one.
       detail: num(rejections?.n) > 0 ? `${inr(num(rejections?.amount))} of SIP value bounced` : "Last 90 days",
       severity: num(rejections?.n) > 0 ? "critical" : "normal",
-      href: "/dashboard/sip-rejections",
+      href: bookHref(w.scope, "/dashboard/sip-rejections"),
       names: rejectionNames.map((r) => ({
         id: String(r.id),
         name: String(r.name ?? "—"),
@@ -389,7 +392,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
         ? `${inr(num(rejections?.pending_amount))} not yet re-processed`
         : "Every rejection has been closed off",
       severity: num(rejections?.pending) > 0 ? "critical" : "normal",
-      href: "/dashboard/sip-rejections?recovery=pending",
+      href: bookHref(w.scope, "/dashboard/sip-rejections", "recovery=pending"),
       names: [],
     },
     {
@@ -400,7 +403,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
         ? `Oldest ${pluralDays(num(queries.oldest_days))}${num(queries.late) > 0 ? ` · ${num(queries.late)} complaint${num(queries.late) === 1 ? "" : "s"} overdue` : ""}`
         : "Nothing waiting on us",
       severity: num(queries?.late) > 0 ? "critical" : num(queries?.n) > 0 ? "attention" : "normal",
-      href: "/dashboard/service-requests?mine=1",
+      href: bookHref(w.scope, "/dashboard/service-requests", SR_WITH_US),
       names: queryNames.map((q) => ({
         id: String(q.id),
         name: String(q.name ?? "—"),
@@ -433,7 +436,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
         ? `${num(renewals?.d7)} in 7d · ${num(renewals?.d15)} in 15d · ${num(renewals?.d30)} in 30d`
         : "Nothing due in 30 days",
       severity: num(renewals?.d7) > 0 ? "critical" : num(renewals?.d30) > 0 ? "attention" : "normal",
-      href: "/dashboard/insurance?due=1",
+      href: policiesHref(w.scope, "due=1"),
       names: renewalNames.map((p) => ({
         id: String(p.id),
         name: String(p.name ?? "—"),

@@ -59,7 +59,7 @@ const VERDICT_TONE: Record<string, string> = { pass: "bg-emerald-100 text-emeral
 
 type Scheme = Record<string, any>;
 
-export function SchemesCatalog({ rows, amcs, canManage }: { rows: Scheme[]; amcs: Array<{ code: string; name: string }>; canManage: boolean }) {
+export function SchemesCatalog({ rows, amcs, canManage, canAdd }: { rows: Scheme[]; amcs: Array<{ code: string; name: string }>; canManage: boolean; canAdd: boolean }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rowBusy, setRowBusy] = useState<string | null>(null);
@@ -100,10 +100,10 @@ export function SchemesCatalog({ rows, amcs, canManage }: { rows: Scheme[]; amcs
 
   return (
     <div className="space-y-3">
-      {canManage && (
+      {(canManage || canAdd) && (
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            {selected.size > 0 ? (
+            {!canManage ? null : selected.size > 0 ? (
               <>
                 <span className="text-sm font-semibold">{selected.size} selected</span>
                 <button onClick={() => setBulkOpen((o) => !o)} className="btn-ghost text-xs"><Star className="size-3.5" /> Bulk shortlist</button>
@@ -113,7 +113,7 @@ export function SchemesCatalog({ rows, amcs, canManage }: { rows: Scheme[]; amcs
               <span className="text-xs text-muted-foreground">Select rows for a bulk IC shortlist update.</span>
             )}
           </div>
-          <button onClick={() => setEdit({ mode: "new", scheme: null })} className="btn-primary text-sm"><Plus className="size-4" /> New scheme</button>
+          {canAdd && <button onClick={() => setEdit({ mode: "new", scheme: null })} className="btn-primary text-sm ml-auto"><Plus className="size-4" /> New scheme</button>}
         </div>
       )}
 
@@ -128,7 +128,7 @@ export function SchemesCatalog({ rows, amcs, canManage }: { rows: Scheme[]; amcs
 
       <div className="card-surface table-scroll">
         {rows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-muted-foreground">No schemes yet. {canManage && "Click “Sync from AMFI” (top-right) to pull the full AMFI scheme universe, or add one manually with “New scheme”."}</div>
+          <div className="p-12 text-center text-sm text-muted-foreground">No schemes yet. {canAdd && "Click “Sync from AMFI” (top-right) to pull the full AMFI scheme universe, or add one manually with “New scheme”."}</div>
         ) : (
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground border-b sticky top-0 bg-card z-10">

@@ -13,6 +13,7 @@ import { inList, STATUS_IN_FORCE } from "@/lib/insurance/book";
 import { phaseFraction } from "@/lib/dashboard/my/kpis";
 import { byDim, loadBiz, userNames } from "./business";
 import { fyLabelOf, num, numOrNull, polBase, polWhere, str, type InsWindow, type Row, type Tx } from "./window";
+import { todayFyStart } from "./window";
 
 export type AttentionCard = {
   key: string; label: string; count: number; amount: number | null; oldestDays: number | null;
@@ -36,7 +37,7 @@ export async function loadRenewalAttention(tx: Tx, w: InsWindow): Promise<Renewa
                   ) AS last_contact
              FROM pol
             WHERE ${polWhere(w, { nature: false, status: false }, "pol")} AND pol.status IN (${inList(STATUS_IN_FORCE)})
-              AND pol.freq <> 'single' AND pol.due IS NOT NULL AND pol.due <= ${w.today}::date + 30
+              AND pol.renews AND pol.freq <> 'single' AND pol.due IS NOT NULL AND pol.due <= ${w.today}::date + 30
          )
     SELECT COUNT(*) FILTER (WHERE due BETWEEN ${w.today}::date AND ${w.today}::date + 7)::int AS d7_n,
            COALESCE(SUM(inst) FILTER (WHERE due BETWEEN ${w.today}::date AND ${w.today}::date + 7), 0) AS d7_p,
@@ -70,7 +71,7 @@ export type BranchGap = { branchId: string; name: string; target: number; expect
  * pace, so nothing is judged.
  */
 export async function loadBranchGaps(tx: Tx, w: InsWindow): Promise<BranchGap[]> {
-  const pace = phaseFraction(w.fyStart, w.today, w.fyStart, w.t.targetPhasing);
+  const pace = phaseFraction(todayFyStart(w), w.today, todayFyStart(w), w.t.targetPhasing);
   if (pace == null || w.scope.kind === "self") return [];
   const targets = (await tx.execute(sql`
     SELECT t.scope_id::text AS branch_id, b.name, t.target_value AS v FROM annual_targets t JOIN branches b ON b.id = t.scope_id
@@ -79,7 +80,7 @@ export async function loadBranchGaps(tx: Tx, w: InsWindow): Promise<BranchGap[]>
        ${w.scope.kind === "branch" ? sql`AND t.scope_id = ${w.scope.branchId}::uuid` : sql``}
   `)).rows as Row[];
   if (!targets.length) return [];
-  const actual = byDim(await loadBiz(tx, { ...w, filter: {} }, [{ k: "fy", from: w.fyStart, to: w.today }], ["branch"]), "fy", "branch");
+  const actual = byDim(await loadBiz(tx, { ...w, filter: {} }, [{ k: "fy", from: todayFyStart(w), to: w.today }], ["branch"]), "fy", "branch");
   return targets.map((t) => {
     const target = num(t.v);
     return { branchId: String(t.branch_id), name: String(t.name), target, expected: target * pace, actual: actual.get(String(t.branch_id))?.total ?? 0 };

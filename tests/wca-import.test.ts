@@ -1,5 +1,6 @@
 /** WCA CRM → Aina: how a policy, a claim and a client are read (lib/imports/wca/map.ts), and the import itself on a database. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { lineChips, lineOfType, parseLine } from "@/lib/insurance/line-filter";
 import { findWcaClients, mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaInsurer, wcaPolicyType, type AinaClient, type WcaExport } from "@/lib/imports/wca/map";
 
 const TODAY = "2026-12-30";
@@ -28,6 +29,8 @@ describe("a WCA policy", () => {
     expect(status({ ...over, insurance_type: "Marine Cargo" })).toBe("lapsed");
     expect(status({ policy_status: "Cancelled" })).toBe("cancelled");
     expect(status({ renewal_status: "Lost" })).toBe("lapsed");
+    expect(mapWcaPolicy(policy({ renewal_status: "Lost", lost_reason: "Price" }), TODAY).notRenewed).toBe("Price");
+    expect(mapWcaPolicy(policy(over), TODAY).notRenewed).toBeNull();
   });
 
   it("does not leave a policy active for ever, or call it lost, when WCA has no end date", () => {
@@ -60,6 +63,23 @@ describe("a WCA policy", () => {
     const car = (id: number, reg_no: string, period_from: string, period_to: string) => policy({ id, insurance_type: "Motor", reg_no, period_from, period_to });
     const ids = renewedIds([car(1, "GJ 06 AB 1111", "2024-06-01", "2025-05-31"), car(2, "GJ06AB1111", "2025-06-01", "2026-05-31"), car(3, "GJ06CD2222", "2024-06-01", "2025-05-31")]);
     expect([...ids]).toEqual(["1"]);
+  });
+});
+
+describe("Personal and Commercial Lines", () => {
+  // server/departments.js of the WCA CRM: these are Personal Lines, every other product is Commercial.
+  const PERSONAL = ["Health", "Term", "Personal Accident", "Travel", "Super Top Up", "SISO", "Critical Illness", "ULIP"];
+  const COMMERCIAL = ["Motor", "Workmen Compensation", "Fire & Property", "Marine Cargo", "Group Health", "Group Personal Accident", "Liability", "Householder", "Engineering", "Money Insurance", "CPM", "Office Premises", "Boiler Insurance"];
+
+  it("are the ones WCA has, product by product", () => {
+    const lineOf = (product: string) => lineOfType(wcaPolicyType(product));
+    expect(PERSONAL.filter((p) => lineOf(p) !== "personal")).toEqual([]);
+    expect(COMMERCIAL.filter((p) => lineOf(p) !== "commercial")).toEqual([]);
+  });
+
+  it("are counted, and a record with no line is in neither", () => {
+    expect(lineChips([{ line: "personal", c: 3 }, { line: "commercial", c: 2 }, { line: null, c: 1 }]).map((c) => [c.value, c.count])).toEqual([["", 6], ["personal", 3], ["commercial", 2]]);
+    expect([parseLine("commercial"), parseLine("x"), parseLine(undefined)]).toEqual(["commercial", null, null]);
   });
 });
 
@@ -157,7 +177,7 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
       policy({ id: 4, client_id: null, insured_name: "ASHA MEHTA", policy_number: "P/4", final_premium: 700 }),
       policy({ id: 5, client_id: null, insured_name: "", policy_number: "P/5", final_premium: 300 }),
     ],
-    claims: [{ id: 1, client_id: 10, policy_id: 1, status: "Settled", claim_amount: 1000, settlement_amount: 900 }, { id: 2, client_name: "Somebody", status: "Pending", claim_amount: 50 }],
+    claims: [{ id: 1, client_id: 10, policy_id: 1, status: "Settled", claim_amount: 1000, settlement_amount: 900 }, { id: 2, client_name: "Somebody", status: "Pending", claim_amount: 50, department: "Commercial Lines" }],
     agencies: [{ id: 1, agency_name: "We Care", type: "General" }],
   };
   let mod: typeof import("@/lib/imports/wca/run"), db: typeof import("@/db/client"), sql: typeof import("drizzle-orm").sql;
@@ -191,6 +211,13 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     expect(first.claims).toMatchObject({ created: 2, noClient: 1, claimed: { wca: 1050, aina: 1050 } });
     const again = await run(false);
     expect(again.policies).toMatchObject({ created: 0, updated: 0, already: 4, skipped: 1 });
+    const sum = (k: "policies" | "claims" | "premium" | "claimed", r = first) => r.lines.reduce((n, l) => n + l[k], 0);
+    expect([sum("policies"), sum("premium"), sum("claims"), sum("claimed")]).toEqual([4, first.policies.premium.aina, 2, 1050]);
+    expect(again.lines).toEqual(first.lines);
+    // A claim with no policy keeps the line WCA had it under, on the lists too.
+    const { claimLineSql } = await import("@/lib/insurance/line-filter");
+    const claimants = async (line: "personal" | "commercial") => (await db.withSystem((tx) => tx.execute(sql`SELECT c.proposer_name AS n FROM insurance_claims c WHERE c.tenant_id = ${T}::uuid AND ${claimLineSql("c", T, line)}`))).rows.map((r) => r.n);
+    expect([await claimants("personal"), await claimants("commercial")]).toEqual([["ASHA K MEHTA"], ["Somebody"]]);
     expect(again.claims).toMatchObject({ created: 0, updated: 0, already: 2 });
     expect(again.agencies).toMatchObject({ created: 0, already: 1 });
     expect(again.clients.created).toBe(0);

@@ -21,9 +21,9 @@ export default async function NewReviewMeetingPage({
 
   // Load both subject lists in parallel — the form decides which to show
   // based on the Lead | Client toggle.
-  // Only clients / leads / families this viewer may see
+  // Only the clients / leads this viewer may see
   // (lib/review-meetings/scope.ts) — the picker used to list 300 of the firm's.
-  const { investors, leads, families } = await withTenant(session.tenantId, (tx) =>
+  const { investors, leads, family } = await withTenant(session.tenantId, (tx) =>
     loadMeetingSubjects(tx, session, { familyId }),
   );
 
@@ -46,10 +46,9 @@ export default async function NewReviewMeetingPage({
       <ScheduleMeetingForm
         investors={investors}
         leads={leads}
-        families={families}
         preselectedInvestorId={sp.investorId}
         preselectedLeadId={sp.leadId}
-        preselectedFamilyId={familyId ?? undefined}
+        family={family}
         preselectedCategory={sp.category}
         preselectedDate={sp.date}
       />

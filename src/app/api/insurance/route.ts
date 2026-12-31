@@ -16,6 +16,8 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { policySaved } from "@/lib/insurance/commission/service";
+import { assertOwner, closeRenewed, policyCareOn, renewedByNew } from "@/lib/insurance/policy-care/service";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
   insurancePolicies,
@@ -33,14 +35,14 @@ const CreateBody = z.object({
   insurer: z.string().min(1).max(120),
   planName: z.string().min(1).max(200),
   policyType: z.enum(POLICY_TYPES),
-  livesCovered: z.number().int().min(1).max(20).optional(),
+  livesCovered: z.number().int().min(1).max(9999).optional(),
   sumAssured: z.number().min(0).optional(),
   annualPremium: z.number().min(0).optional(),
   /** Advisor commission for this policy (rupees; 1-time or trail). */
   commissionPaisa: z.number().min(0).optional(),
   premiumFrequency: z.enum(PREMIUM_FREQUENCIES).default("annual"),
-  premiumPayingTermYears: z.number().int().min(0).max(99).optional(),
-  policyTermYears: z.number().int().min(0).max(99).optional(),
+  premiumPayingTermYears: z.number().int().min(0).max(150).optional(),
+  policyTermYears: z.number().int().min(0).max(150).optional(),
   policyStartDate: z.string().optional(),
   riskCoverStartDate: z.string().optional(),
   maturityDate: z.string().optional(),
@@ -63,9 +65,11 @@ const CreateBody = z.object({
   documents: z
     .array(z.object({ name: z.string(), url: z.string() }))
     .optional(),
-  remarks: z.string().max(1000).optional(),
+  remarks: z.string().max(8000).optional(),
   status: z.enum(POLICY_STATUSES).optional(),
   soldByUserId: z.string().uuid().optional(),
+  /** The client's policy this one renews (flag insurancePolicyCare). */
+  renewedFromId: z.string().uuid().optional(),
   /** Category-specific extras (motor/health/general) + businessType + proposer
    *  when different from holder. Free-form JSON, capped to keep payloads sane. */
   details: z.record(z.any()).optional(),
@@ -108,7 +112,10 @@ export async function POST(req: NextRequest) {
     }
     const body = parse.data;
     const id = uuid();
+    /** The policy this one turned out to renew, for the form to say. */
+    let renewed: string | null = null;
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const care = await policyCareOn(session);
 
     await withTenant(session.tenantId, async (tx) => {
       // The client must be in the caller's book.
@@ -117,8 +124,15 @@ export async function POST(req: NextRequest) {
         throw Object.assign(new Error("Client investor not found in this tenant context"), { status: 404 });
       }
 
+      if (care && body.soldByUserId && body.soldByUserId !== session.userId) await assertOwner(tx, session, body.soldByUserId);
+      const startOn = body.riskCoverStartDate || body.policyStartDate || null;
+      const renewal = care
+        ? await renewedByNew(tx, session, { investorId: body.investorId, policyType: body.policyType, startOn, details: body.details ?? null, status: body.status }, body.renewedFromId)
+        : { old: null, details: body.details ?? null };
+
       await tx.insert(insurancePolicies).values({
         id,
+        renewedFromId: renewal.old?.id ?? null,
         tenantId: session.tenantId,
         branchId: session.branchId ?? null,
         investorId: body.investorId,
@@ -146,7 +160,7 @@ export async function POST(req: NextRequest) {
         nomineeShare: body.nomineeShare ?? 100,
         riders: body.riders ?? [],
         documents: body.documents ?? [],
-        details: body.details ?? {},
+        details: renewal.details ?? {},
         remarks: body.remarks ?? null,
         status: body.status ?? "active",
         soldByUserId: body.soldByUserId ?? session.userId,
@@ -164,12 +178,18 @@ export async function POST(req: NextRequest) {
           planName: body.planName,
           policyType: body.policyType,
           sumAssured: body.sumAssured,
+          ...(renewal.old ? { renewedFromId: renewal.old.id } : {}),
         },
         ...clientMeta,
       });
+      await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, null);
+      if (renewal.old) {
+        await closeRenewed(tx, { tenantId: session.tenantId, userId: session.userId }, renewal.old, id, { renewalOn: body.nextPremiumDueDate || body.maturityDate || null, startOn });
+        renewed = renewal.old.policyNumber || renewal.old.planName;
+      }
     });
 
-    return NextResponse.json({ id }, { status: 201 });
+    return NextResponse.json({ id, ...(renewed ? { renewed } : {}) }, { status: 201 });
   } catch (err: any) {
     return handleApiError(err);
   }

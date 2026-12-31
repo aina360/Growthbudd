@@ -23,7 +23,7 @@ import {
   // ── nav module icons (rendered here by name; see ICONS map) ──
   Activity, AlertTriangle, BarChart3, Bot, Boxes, Briefcase, Cake, Calculator,
   Calendar, CalendarCheck, CalendarOff, ClipboardCheck, Copy, CreditCard,
-  FileSignature, FileText, FolderArchive, GitBranch, HeartHandshake, Image as ImageIcon,
+  FileQuestion, FileSignature, FileText, FolderArchive, GitBranch, HeartHandshake, Image as ImageIcon,
   Inbox, LayoutDashboard, ListChecks, Megaphone, MessageSquare, PhoneCall, PieChart,
   Radio, Repeat, Scale, ScrollText, Shield, ShieldCheck, Sparkles, Target, TrendingUp,
   UserCog, Users, Users2, Wallet, ReceiptText, Workflow, XOctagon,
@@ -50,7 +50,7 @@ import { expandReplaced, insuranceSideItem } from "@/lib/nav/insurance-items";
 const ICON_LIST: LucideIcon[] = [
   Activity, AlertTriangle, BarChart3, Bot, Boxes, Briefcase, Cake, Calculator,
   Calendar, CalendarCheck, CalendarOff, ClipboardCheck, Copy, CreditCard,
-  FileSignature, FileText, FolderArchive, GitBranch, HeartHandshake, ImageIcon,
+  FileQuestion, FileSignature, FileText, FolderArchive, GitBranch, HeartHandshake, ImageIcon,
   Inbox, LayoutDashboard, ListChecks, Megaphone, MessageSquare, PhoneCall, PieChart,
   Radio, Repeat, Scale, ScrollText, Shield, ShieldCheck, Sparkles, Target, TrendingUp,
   UserCog, Users, Users2, Wallet, ReceiptText, Workflow, XOctagon,
@@ -92,7 +92,7 @@ export type NavItemData = {
   movedFrom?: string;
   /** The item this one took over from. A saved layout or pin that holds that
    *  item shows this one in its place (Life and General for Insurance). */
-  replaces?: string;
+  replaces?: string | string[];
   /** Outside this person's short menu (lib/nav/short-menu.ts): shown only under
    *  "All modules", or while it is the open page or carries a count. */
   more?: boolean;

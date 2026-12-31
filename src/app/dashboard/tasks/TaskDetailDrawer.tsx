@@ -34,6 +34,8 @@ import {
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { TASK_ASSIGN_TO_FLAG } from "@/lib/tasks/form-layout";
 import { YourSubTask } from "./YourSubTask";
 
 interface TaskDetailDrawerProps {
@@ -89,6 +91,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
 
   // Someone given only a sub-task works on that, not on the task (lib/tasks/own-step).
   const ownStep = useFirmFlag(OWN_STEP_FLAG);
+  const typeableTime = useFirmFlag(TASK_TIMES_FLAG);
+  const assignToLabel = useFirmFlag(TASK_ASSIGN_TO_FLAG);
   const stepOnly = ownStep && !canManageAll && isStepOnly(task, currentUserId);
 
   // Per-task reminder state. Default to "custom" (pre-filled) when one is set so
@@ -656,6 +660,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               <DateTimeField id={`${uid}-entry-date`}
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
+                typeableTime={typeableTime}
+                aria-label="Entry"
                 size="sm"
                 className="w-full"
               />
@@ -675,6 +681,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
               <DateTimeField id={`${uid}-due-date`}
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
+                typeableTime={typeableTime}
+                aria-label="Due"
                 size="sm"
                 className="w-full"
               />
@@ -748,7 +756,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
           )}
 
           <div>
-            <label className="text-2xs uppercase font-bold text-muted-foreground block mb-1">{ownerOn ? "Assignee" : "Assigned To"}</label>
+            <label className="text-2xs uppercase font-bold text-muted-foreground block mb-1">{assignToLabel ? "Assign To" : ownerOn ? "Assignee" : "Assigned To"}</label>
             <RmSelector
               value={assigneeId || null}
               onChange={(id) => setAssigneeId(id ?? "")}

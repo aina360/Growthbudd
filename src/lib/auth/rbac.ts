@@ -226,6 +226,9 @@ export type Capability =
   | "settings.users"
   | "settings.billing"
   | "settings.masters"
+  // Adding schemes to the firm's Scheme Master: "New scheme" and "Sync from AMFI".
+  // Changing or shortlisting a scheme stays with compliance.edit.
+  | "scheme.add"
   | "settings.dashboard"
   | "settings.security"
   | "settings.desks"
@@ -455,6 +458,8 @@ const MATRIX: Record<Capability, Role[]> = {
   "payroll.view": [],
   "settings.billing": [],
   "settings.masters": ["compliance", "back_office", "ops"],
+  // The same people who could add a scheme when it went with compliance.edit (migration 0438).
+  "scheme.add": ["compliance"],
   "settings.security": ["compliance"],
   // Dashboard judgement thresholds (target bands, stale-lead days, proposal
   // ageing…). Firm-wide policy, so owner-only unless explicitly granted.
@@ -680,7 +685,7 @@ export function requirePlatform(userRoles: string[] | undefined, cap: PlatformCa
 export function primaryRoleLabel(roles: string[]): string {
   if (roles.includes("platform_admin")) return ROLE_LABELS.platform_admin;
   if (roles.includes("platform_support")) return ROLE_LABELS.platform_support;
-  for (const r of ["owner", "compliance", "marketing", "back_office", "ops", "rm", "branch_head", "insurance_team", "service_team", "team_member"]) {
+  for (const r of ["owner", "branch_head", "compliance", "marketing", "back_office", "ops", "rm", "insurance_team", "service_team", "team_member"]) {
     if (roles.includes(r)) return ROLE_LABELS[r] ?? r;
   }
   return roles[0] ?? "User";

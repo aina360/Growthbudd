@@ -39,8 +39,14 @@ import {
   staffMatch, TASK_DEAD, type MyWindow, type TargetKey, onboardedInSql,
 } from "../my/window";
 import { bookedLinesOnBook } from "../my/booked";
+import { premiumMatch } from "../my/window";
+import { bookedOnSql, ownerSql } from "@/lib/insurance/book";
+import { POLICY_FROM } from "@/lib/metrics/insurance";
 import { bookedFigureColumns, readBookedFigures } from "@/lib/metrics/entries";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { sipMonthlySql } from "@/lib/metrics/sip";
+import { missingDobSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 export const OTHER_BRANCH = "__other__";
 export const NO_RM = "__none__";
@@ -190,17 +196,17 @@ export async function loadRmLedger(
     SELECT bucket,
       COUNT(*)::int                                                          AS clients,
       COALESCE(SUM(aum::numeric), 0)                                         AS aum,
-      COALESCE(SUM(active_sip_amount::numeric), 0)                           AS sip_book,
+      COALESCE(SUM(sip_live), 0)                                             AS sip_book,
       COUNT(*) FILTER (WHERE upper(COALESCE(client_category,'')) IN ('A','B'))::int AS ab,
-      COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date)::int  AS reviews_overdue,
-      COUNT(*) FILTER (WHERE next_review_at::date <= ${w.to}::date)::int     AS reviews_due,
+      COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date AND ${reviewCountedSql("x")})::int AS reviews_overdue,
+      COUNT(*) FILTER (WHERE next_review_at::date <= ${w.to}::date AND ${reviewCountedSql("x")})::int AS reviews_due,
       COUNT(*) FILTER (WHERE last_review_at IS NULL)::int                    AS never_reviewed,
       COUNT(*) FILTER (WHERE d <= 30)::int                                   AS c30,
       COUNT(*) FILTER (WHERE d > 30 AND d <= 60)::int                        AS c60,
       COUNT(*) FILTER (WHERE d > 60 AND d <= 90)::int                        AS c90,
       COUNT(*) FILTER (WHERE d > 90)::int                                    AS c90p,
       COUNT(*) FILTER (WHERE d IS NULL)::int                                 AS cnone,
-      COUNT(*) FILTER (WHERE (pan IS NOT NULL AND btrim(pan) <> '') AND dob IS NOT NULL
+      COUNT(*) FILTER (WHERE (pan IS NOT NULL AND btrim(pan) <> '') AND NOT ${missingDobSql("x")}
                          AND (email IS NOT NULL AND btrim(email) <> '')
                          AND (phone IS NOT NULL AND btrim(phone) <> '')
                          AND (client_category IS NOT NULL AND btrim(client_category) <> ''))::int AS complete,
@@ -210,7 +216,11 @@ export async function loadRmLedger(
       COUNT(*) FILTER (WHERE COALESCE(risk_profile_provisional, false))::int AS risk_provisional,
       COUNT(*) FILTER (WHERE risk_profile IS NOT NULL AND risk_profile_signed_at IS NOT NULL
                          AND ${riskExpiresOnSql("x")} < CURRENT_DATE)::int AS risk_due
-      FROM (SELECT bc.*, (${w.today}::date - last_contact_at::date) AS d FROM bc) x
+      FROM (SELECT bc.*, (${w.today}::date - last_contact_at::date) AS d, sv.sip AS sip_live
+              FROM bc
+              LEFT JOIN (SELECT s.investor_id, SUM(${sipMonthlySql("s")}) AS sip FROM sips s
+                          WHERE s.status = 'active' AND s.investor_id IN (SELECT id FROM bc)
+                          GROUP BY 1) sv ON sv.investor_id = bc.id) x
      GROUP BY bucket
   `)).rows as Array<Record<string, unknown>>;
 
@@ -314,7 +324,7 @@ export async function loadRmLedger(
       FROM (
         SELECT p0.*, (p0.created_at >= ${w.from}::date AND p0.created_at < (${w.to}::date + 1)) AS in_window
           FROM proposals p0
-         WHERE ${staffMatch("prepared_by_user_id", w, "p0")}
+         WHERE ${staffMatch("prepared_by_user_id", w, "p0")} AND p0.status <> 'superseded'
       ) p
      GROUP BY p.prepared_by_user_id
   `)).rows as Array<Record<string, unknown>>;
@@ -372,19 +382,18 @@ export async function loadRmLedger(
      GROUP BY t.assignee_id
   `)).rows as Array<Record<string, unknown>>;
 
-  // Premium booked TO THIS BRANCH, split by who sold it. A policy booked here
-  // by someone outside the branch lands in the "other branches" row, so the
-  // column still sums to the branch's premium.
+  // Premium of the branch's policies (premiumMatch), split by business owner. An
+  // owner outside the branch lands in the "other branches" row, so the column
+  // still sums to the branch's premium.
   const premium = (await tx.execute(sql`
-    SELECT CASE WHEN p.sold_by_user_id IS NULL THEN ${NO_RM}
-                WHEN ${staffMatch("sold_by_user_id", w, "p")} THEN p.sold_by_user_id::text
+    SELECT CASE WHEN x.owner_id IS NULL THEN ${NO_RM}
+                WHEN ${staffMatch("owner_id", w, "x")} THEN x.owner_id::text
                 ELSE ${OTHER_BRANCH} END AS id,
-           COALESCE(SUM(p.annual_premium::numeric), 0) AS premium
-      FROM insurance_policies p
-     WHERE p.branch_id = ${branchId}::uuid
-       ${rmId ? sql`AND p.sold_by_user_id = ${rmId}::uuid` : sql``}
-       AND p.status NOT IN ('lapsed','surrendered','cancelled')
-       AND p.policy_start_date >= ${w.from}::date AND p.policy_start_date <= ${w.to}::date
+           COALESCE(SUM(x.premium), 0) AS premium
+      FROM (SELECT ${ownerSql("p", "i", "su")} AS owner_id, p.annual_premium::numeric AS premium
+              FROM ${POLICY_FROM}
+             WHERE ${premiumMatch(w, "p")}
+               AND ${bookedOnSql("p")} BETWEEN ${w.from}::date AND ${w.to}::date) x
      GROUP BY 1
   `)).rows as Array<Record<string, unknown>>;
 

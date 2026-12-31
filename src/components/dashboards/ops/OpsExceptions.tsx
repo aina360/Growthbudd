@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 function ExportButton({ kind, query, label }: { kind: string; query: string; label: string }) {
   return (
-    <DownloadButton url={`/api/ops/export?kind=${kind}&${query}`} filename={`operations-${kind}.csv`}
+    <DownloadButton url={`/api/ops/export?export=${kind}&${query}`} filename={`operations-${kind}.csv`}
       className={buttonClass("secondary", "sm")} ariaLabel={`Export ${label} as CSV`}>
       <Download className="size-3.5" aria-hidden /> Export
     </DownloadButton>
@@ -260,7 +260,7 @@ export function HighValuePanel({ rows, threshold, presets, customAction, customH
 
 /* ───────────────────────────── §23–24 ───────────────────────────── */
 
-export function QueriesPanel({ d, periodLabel, exportQuery }: { d: QueryDesk; periodLabel: string; exportQuery: string }) {
+export function QueriesPanel({ d, periodLabel, exportQuery, hrefs }: { d: QueryDesk; periodLabel: string; exportQuery: string; hrefs: Record<string, string> }) {
   return (
     <Section
       title="Service requests"
@@ -268,16 +268,16 @@ export function QueriesPanel({ d, periodLabel, exportQuery }: { d: QueryDesk; pe
       action={
         <span className="flex items-center gap-2">
           {d.open > 0 && <ExportButton kind="queries" query={exportQuery} label="service request ageing" />}
-          <Link href="/dashboard/service-requests" className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">All service requests ↗</Link>
+          <Link href={hrefs.queriesOpen} className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">All service requests ↗</Link>
         </span>
       }
       note={`Average resolution covers service requests resolved ${inPeriod(periodLabel)}.`}
     >
       <StatGrid cols={6}>
         <Stat label="Received today" value={d.receivedToday} />
-        <Stat label="Open" value={d.open} href="/dashboard/service-requests" />
+        <Stat label="Open" value={d.open} href={hrefs.queriesOpen} />
         <Stat label="Solved today" value={d.solvedToday} tone={d.solvedToday ? "good" : "neutral"} />
-        <Stat label="Complaints overdue" value={d.overdue} tone={d.overdue ? "bad" : "neutral"} href="/dashboard/service-requests?breached=1" />
+        <Stat label="Complaints overdue" value={d.overdue} tone={d.overdue ? "bad" : "neutral"} href={hrefs.queriesOverdue} />
         <Stat label="Average resolution" display={d.avgResolutionDays == null ? "—" : `${d.avgResolutionDays.toFixed(1)} d`} />
         <Stat label="Oldest open" display={d.oldestDays == null ? "—" : `${d.oldestDays} d`} tone={d.oldestDays != null && d.oldestDays > 15 ? "warn" : "neutral"} />
       </StatGrid>
@@ -374,11 +374,11 @@ export function UnassignedPanel({ u, hrefs }: { u: Unassigned; hrefs: Record<str
   return (
     <Section title="Unassigned records" icon={<Inbox className="size-4" />}>
       <StatGrid cols={5}>
-        <Stat label="Transactions" value={u.transactions} tone={u.transactions ? "warn" : "neutral"} href={hrefs.unassigned} />
-        <Stat label="Tasks" value={u.tasks} tone={u.tasks ? "warn" : "neutral"} href={hrefs.unassigned} />
-        <Stat label="Service requests" value={u.queries} tone={u.queries ? "warn" : "neutral"} href="/dashboard/service-requests" />
-        <Stat label="Documentation" value={u.documentation} tone={u.documentation ? "warn" : "neutral"} href={hrefs.unassigned} />
-        <Stat label="SIP rejections" value={u.sipRejections} tone={u.sipRejections ? "warn" : "neutral"} href="/dashboard/sip-rejections" hint="no RM assigned" />
+        <Stat label="Transactions" value={u.transactions} tone={u.transactions ? "warn" : "neutral"} href={hrefs.unassignedTxn} />
+        <Stat label="Tasks" value={u.tasks} tone={u.tasks ? "warn" : "neutral"} href={hrefs.unassignedTasks} />
+        <Stat label="Service requests" value={u.queries} tone={u.queries ? "warn" : "neutral"} href={hrefs.queriesUnassigned} />
+        <Stat label="Documentation" value={u.documentation} tone={u.documentation ? "warn" : "neutral"} href={hrefs.unassignedDocs} />
+        <Stat label="SIP rejections" value={u.sipRejections} tone={u.sipRejections ? "warn" : "neutral"} href={hrefs.sipOpen} hint="no RM assigned" />
       </StatGrid>
     </Section>
   );
