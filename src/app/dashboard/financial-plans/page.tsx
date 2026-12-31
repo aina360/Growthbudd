@@ -22,6 +22,7 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
 import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { Avatar } from "@/components/ui/Avatar";
 import { PdfRow } from "@/components/common/ClickableRow";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -59,7 +60,7 @@ export default async function FinancialPlansPage({
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("financial-plans", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // The "Advanced filter" popover (AdvancedFilterButton).
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
@@ -322,6 +323,7 @@ export default async function FinancialPlansPage({
                   totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)}
                   total={data.filteredTotal}
                   pageSize={PAGE_SIZE}
+                  rows={{ list: "financial-plans", fallback: 50 }}
                 />
               </div>
             </div>

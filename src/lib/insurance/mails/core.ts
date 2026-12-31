@@ -1,0 +1,62 @@
+/**
+ * Insurance mails and alerts: the list of what the CRM sends by itself, pure,
+ * for the settings page, its API and the scanner (scan.ts).
+ *
+ * Built for We Care (2026-12-31) from the "Email map" of their old insurance
+ * CRM. A mail goes only while its switch is on, and only for what happened
+ * after it was turned on, so switching one on never mails old records.
+ */
+
+export const MAILS_FLAG = "insuranceMails";
+export const MAILS_PATH = "/dashboard/settings/insurance-mails";
+
+export const RENEWAL_LEAD_DAYS = 30;
+export const CLAIM_MARKS = [30, 60, 90] as const;
+/** A record saved a moment ago may still be corrected: its mail waits this long. */
+export const SETTLE_MINUTES = 10;
+
+export type MailItem = {
+  key: string;
+  label: string;
+  /** "mail" goes to the client; "bell" is an alert inside the CRM. */
+  kind: "mail" | "bell";
+  when: string;
+};
+export type MailGroup = { title: string; items: MailItem[] };
+
+export const MAIL_GROUPS: MailGroup[] = [
+  { title: "Renewals", items: [
+    { key: "ins_renewal_due", label: "Renewal due", kind: "mail", when: `${RENEWAL_LEAD_DAYS} days before the policy expires` },
+    { key: "bell_renewal_week", label: "Renewal in 7 days", kind: "bell", when: "7 days before the policy expires" },
+    { key: "bell_renewal_overdue", label: "Renewal overdue", kind: "bell", when: "The day after the policy expires" },
+  ] },
+  { title: "Claims", items: [
+    { key: "ins_claim_registered", label: "Claim registered", kind: "mail", when: "A new claim has its claim or intimation number" },
+    { key: "ins_claim_settled", label: "Claim settled", kind: "mail", when: "The claim is marked settled" },
+    { key: "bell_claim_open", label: "Claim still open", kind: "bell", when: `A claim is open for ${CLAIM_MARKS.join(", ").replace(/, (\d+)$/, " and $1")} days` },
+  ] },
+];
+export const MAIL_ITEMS: MailItem[] = MAIL_GROUPS.flatMap((g) => g.items);
+export const mailItem = (key: string): MailItem | undefined => MAIL_ITEMS.find((m) => m.key === key);
+
+/** Mails to clients go between 9 AM and 8 PM, India time. */
+export function mailHours(now: Date = new Date()): boolean {
+  const hour = new Date(now.getTime() + 5.5 * 3600_000).getUTCHours();
+  return hour >= 9 && hour < 20;
+}
+
+/** The mark a claim open this many days has reached: 30, 60 or 90. */
+export const claimMark = (days: number): number | null => [...CLAIM_MARKS].reverse().find((m) => days >= m) ?? null;
+
+const NOT_SENT: Record<string, string> = {
+  skipped_consent: "the client has opted out of email", skipped_compliance: "the compliance check stopped it", template_not_approved: "its wording is not approved",
+  render_error: "its wording has an error",
+};
+/** Why a mail did not go, in words. */
+export const notSentReason = (reason: string | null): string | null =>
+  !reason ? null : NOT_SENT[reason] ?? (reason.startsWith("Failed query") ? "it could not be recorded" : reason);
+
+export type MailSettings = { personalSender: string | null; commercialSender: string | null; copyTo: string | null };
+/** Whose mailbox a mail leaves from: the line's own sender, else the person looking after the record. */
+export const senderFor = (line: string, ownerId: string | null, s: MailSettings): string | null =>
+  (line === "personal" ? s.personalSender : line === "commercial" ? s.commercialSender : null) ?? ownerId;

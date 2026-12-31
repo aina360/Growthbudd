@@ -33,6 +33,7 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { rowsPerPage } from "@/lib/list-rows/server";
 
 const MEETINGS_COLUMNS = [
   { key: "date", label: "Date", required: true },
@@ -51,7 +52,7 @@ const MEETINGS_COLUMNS = [
 export const dynamic = "force-dynamic";
 
 /** Rows per page — the Upcoming and Past lists each page on their own (`upage`, `ppage`). */
-const MEETINGS_PAGE_SIZE = 25;
+const DEFAULT_ROWS = 25;
 
 const TYPE_LABEL: Record<string, string> = {
   portfolio_review: "Portfolio Review",
@@ -92,6 +93,7 @@ export default async function ReviewMeetingsPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const MEETINGS_PAGE_SIZE = await rowsPerPage("meetings", DEFAULT_ROWS);
   const sp = await searchParams;
   // The person's saved column order and the fields they added (More fields in the column menu).
   const colPrefs = await readColumnPrefs("meetings-upcoming");

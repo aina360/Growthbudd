@@ -34,7 +34,7 @@ import { SelectField } from "@/components/ui/SelectField";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { Pager } from "@/components/common/Pager";
-import { DOCS_PER_PAGE, ZIP_MAX_DOCS, type VaultDoc, type VaultFolder } from "@/lib/compliance/vault-view";
+import { DOCS_PER_PAGE, FOLDERS_PER_PAGE, ZIP_MAX_DOCS, type VaultDoc, type VaultFolder } from "@/lib/compliance/vault-view";
 
 const CATEGORY_COLORS: Record<string, string> = {
   arn: "bg-purple-50 text-purple-700 border-purple-200",
@@ -451,7 +451,7 @@ export function DocumentsFeed({
             );
           })}
           <div className="print:hidden">
-            <Pager page={page} totalPages={Math.ceil(totalFolders / pageSize)} total={totalFolders} pageSize={pageSize} />
+            <Pager page={page} totalPages={Math.ceil(totalFolders / pageSize)} total={totalFolders} pageSize={pageSize} rows={{ list: "documents", fallback: FOLDERS_PER_PAGE }} />
           </div>
         </div>
       )}

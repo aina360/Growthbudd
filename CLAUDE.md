@@ -881,6 +881,20 @@ totals beside Aina's → import. `map.ts` is pure (types, insurers, status, clie
 - One number and period can be two records (cancelled, then issued again): only a full copy counts as a repeat.
 - Guard: `tests/wca-import.test.ts`.
 
+## Insurance mails — each with its own switch (2026-12-31, flag `insuranceMails`)
+
+Settings → Insurance mails (`lib/insurance/mails/`): what the CRM sends by itself about insurance. `core.ts` lists the mails
+and alerts, `templates.ts` their starting wording (the firm edits its own copy under Message templates), `scan.ts` sends
+what is due, called by the task reminder scanner.
+
+- Every switch starts off and keeps the moment it was turned on: nothing from before then is mailed.
+- A row in `insurance_mail_log` is written BEFORE a mail goes (unique per mail, record and `stamp`), so none goes twice. A
+  new mail needs a stamp that changes when it should go again, such as the due date.
+- Imported records (`details.wcaId`) get renewal mails, never "claim registered". A policy with `renews_here` false gets none.
+- "Settled" is read from the audit log, so editing an old settled claim mails no one.
+- Sender: the line's own person (Personal / Commercial), else whoever looks after the record. No mailbox: the mail waits.
+- Guard: `tests/insurance-mails.test.ts`.
+
 ## Blueprints — a Sidebar Access item (2026-12-12)
 
 Aina Admin > firm > Sidebar Access has **Blueprints** (key `/dashboard/settings/blueprints`, group Clients): off for a firm
@@ -1327,6 +1341,13 @@ reads the cookie; one `<module>-fields.ts` per module).
   `investor-fields.ts` / `lead-fields.ts` / `family-fields.ts`, with the licence gate the profile page uses;
   `tests/manage-columns.test.ts` checks its column names without a database. A family's head and member fields are
   cut to the viewer's client book. Up to 40 added fields; the cookie is compact (`v2|order|fields`).
+
+## Records per page
+
+Every paged list lets the person pick 10 · 20 · 30 · 40 · 50 · 100 rows (2026-12-31): the "N per page" button beside
+"Showing 1–50 of …". The choice is per list and per browser (cookie `aina_rows_<list>`, `lib/list-rows/`). A new paged list
+reads `rowsPerPage(list, default)` for its LIMIT / OFFSET and passes the same key to `<Pager rows={{ list, fallback }}>`
+(`tests/records-per-page.test.ts` fails when the two differ). Not the sheet view (100), boards or charts.
 
 ## Overdue tasks — the escalation ladder
 

@@ -14,8 +14,11 @@ import { ExportButton } from "@/components/export/ExportButton";
 import { DailyReportButton } from "@/components/tasks/DailyReportButton";
 import { canDownloadAttendanceReport } from "@/lib/attendance/daily-report/access";
 import { indiaDay, previousDay } from "@/lib/tasks/daily-report/core";
+import { rowsPerPage } from "@/lib/list-rows/server";
+import { RowsPerPage } from "@/components/common/RowsPerPage";
+import { ROW_CHOICES } from "@/lib/list-rows/core";
 
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 
 /** India wall clock: today's date (yyyy-mm-dd) and the time (HH:MM). */
 function indiaNow(now = new Date()) {
@@ -32,6 +35,7 @@ export default async function AttendancePage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("attendance", DEFAULT_ROWS);
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
@@ -207,8 +211,9 @@ export default async function AttendancePage({
         }
       />
 
-      {pageCount > 1 && (
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
+      {data.total > ROW_CHOICES[0] && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <RowsPerPage list="attendance" value={PAGE_SIZE} fallback={DEFAULT_ROWS} />
           <span>
             Page {page} of {pageCount} · {data.total} record{data.total === 1 ? "" : "s"}
           </span>

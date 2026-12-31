@@ -29,6 +29,7 @@ import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedProposalExtraKeys, loadProposalExtra, proposalExtraOptions } from "@/lib/list-columns/proposal-fields";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ProposalsBulkTable } from "@/components/proposals/ProposalsBulkTable";
 import { ProposalsBoard, boardTotals, type BoardRow } from "@/components/proposals/ProposalsBoard";
 import { UploadProposalButton } from "@/components/proposals/UploadProposalButton";
@@ -114,7 +115,7 @@ export default async function ProposalsPage({
   const riskFilter = (sp.risk ?? "").split(",").filter(Boolean);
   // The Zoho-style "Advanced filter" popover (AdvancedFilterButton).
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("proposals", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // Sort — by created date or investment amount, ascending or descending.
   const sortKey = (["created_desc", "created_asc", "invest_desc", "invest_asc"] as const).includes(
@@ -444,6 +445,7 @@ export default async function ProposalsPage({
                 totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)}
                 total={data.filteredTotal}
                 pageSize={PAGE_SIZE}
+                rows={{ list: "proposals", fallback: 50 }}
               />
             </div>
           </div>

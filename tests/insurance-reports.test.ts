@@ -4,7 +4,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
 import { AHEAD_PERIODS, calendarWeeks, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
 import { INSURANCE_REPORTS } from "@/lib/reports/insurance/specs";
-import { BLANK, mayOpen, readInsQuery, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
+import { BLANK, mayOpen, readInsQuery, reportHref, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
 import { fyStartOfMonth, lastDay, loadInsuranceTargets, targetRows } from "@/lib/reports/insurance/targets";
 
 const desk = (over: Partial<SessionUser> = {}) => ({ userId: crypto.randomUUID(), tenantId: crypto.randomUUID(), branchId: null, roles: ["insurance_team"], permissions: INSURANCE_DESK_PERMISSIONS as string[], email: "a@x.test", name: "A", ...over }) as unknown as SessionUser;
@@ -51,6 +51,14 @@ describe("opening an insurance report", () => {
     expect(mayOpen(desk(), INSURANCE_REPORTS.attendance)).toBe(false);
     expect(mayOpen(desk({ roles: ["owner"], permissions: undefined }), INSURANCE_REPORTS.leave)).toBe(true);
   });
+  it("opens where the firm keeps it, and not at all without its switch", () => {
+    const { commission, business } = INSURANCE_REPORTS, quotes = INSURANCE_REPORTS["insurer-quotes"];
+    expect(reportHref("commission", commission, {})).toBe("/dashboard/reports/insurance/commission");
+    expect(reportHref("commission", commission, { insuranceCommissionFlow: true })).toBe("/dashboard/insurance/commission?view=report");
+    expect(reportHref("business", business, { insuranceCommissionFlow: true })).toBe("/dashboard/reports/insurance/business");
+    expect([reportHref("insurer-quotes", quotes, {}), reportHref("insurer-quotes", quotes, { insuranceRfq: true })]).toEqual([null, "/dashboard/reports/insurance/insurer-quotes"]);
+  });
+
   it("names a default grouping, a sort and chart figures that exist", () => {
     for (const [key, r] of Object.entries(INSURANCE_REPORTS)) {
       const figures = r.metrics.map((m) => m.key);
@@ -147,6 +155,12 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     expect(opened.rows).toHaveLength(2);
     expect(opened.rows.every((r) => r.outcome === "Renewed" && r.__policy)).toBe(true);
     expect((await run("renewals", { ...june, by: "day" })).groups.map((g) => g.value)).toEqual(["2026-06-20", "2026-06-15", "2026-06-10"]);
+    // One that cannot be renewed was never due.
+    const renewable = (v: string) => db.withTenant(T, (tx) => tx.execute(sql`UPDATE insurance_policies SET details = details || jsonb_build_object('renewable', ${v}::text) WHERE tenant_id = ${T}::uuid AND policy_type = 'motor'`));
+    await renewable("No");
+    expect((await run("renewals", june)).totals).toMatchObject({ due: 2, renewed: 1 });
+    await renewable("Yes");
+    expect((await run("renewals", june)).totals).toMatchObject({ due: 3, renewed: 2 });
   });
 
   it("adds up claims, leads and lost business", async () => {

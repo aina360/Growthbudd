@@ -68,9 +68,10 @@ export const isImportedState = (s: ReceivedState) => s === "imported" || s === "
  */
 export async function loadReceivedMail(
   tx: Tx,
-  opts: { days: ReceivedDays; show: ReceivedShow; source: ReceivedSource; page: number },
+  opts: { days: ReceivedDays; show: ReceivedShow; source: ReceivedSource; page: number; size?: number },
 ): Promise<ReceivedMail> {
   const page = Math.max(1, Math.floor(opts.page) || 1);
+  const size = opts.size ?? RECEIVED_PAGE_SIZE;
   const base = sql`
     WITH att AS (
       SELECT m.id AS mail_id, m.received_at, m.created_at, m.subject,
@@ -110,7 +111,7 @@ export async function loadReceivedMail(
   const nAll = Number(c?.n_all ?? 0);
   const nImported = Number(c?.n_imported ?? 0);
   const total = opts.show === "imported" ? nImported : opts.show === "not_imported" ? nAll - nImported : nAll;
-  const totalPages = Math.max(1, Math.ceil(total / RECEIVED_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / size));
   const safePage = Math.min(page, totalPages);
 
   const stateFilter =
@@ -126,7 +127,7 @@ export async function loadReceivedMail(
         FROM scoped
        WHERE ${stateFilter}
        ORDER BY created_at DESC, filename NULLS LAST
-       LIMIT ${RECEIVED_PAGE_SIZE} OFFSET ${(safePage - 1) * RECEIVED_PAGE_SIZE}`)
+       LIMIT ${size} OFFSET ${(safePage - 1) * size}`)
   ).rows as Array<Record<string, string | null>>;
 
   return {

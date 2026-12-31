@@ -32,10 +32,14 @@ export function seesInsuranceReports(s: SessionUser): boolean {
 }
 export const mayOpen = (s: SessionUser, r: InsuranceReport) => seesInsuranceReports(s) && (!r.cap || can(s.roles, r.cap, s.permissions));
 
-/** The feature switches of the person's firm: some reports need one. */
-export async function firmReports(s: SessionUser): Promise<(r: InsuranceReport) => boolean> {
+/** The address a report opens at, for a firm with these switches; null when the firm does not have it. */
+export function reportHref(key: string, r: InsuranceReport, flags: Record<string, unknown>): string | null {
+  if (r.flag && flags[r.flag] !== true) return null;
+  return r.elsewhere && flags[r.elsewhere.flag] === true ? r.elsewhere.href : `/dashboard/reports/insurance/${key}`;
+}
+export async function firmReports(s: SessionUser): Promise<(key: string, r: InsuranceReport) => string | null> {
   const flags = (await loadTenantLicense(s.tenantId, s.roles)).featureFlags ?? {};
-  return (r) => !r.flag || flags[r.flag] === true;
+  return (key, r) => reportHref(key, r, flags);
 }
 
 export type InsQuery = {
@@ -61,7 +65,7 @@ export function readInsQuery(key: string, sp: SP): InsQuery | null {
   };
 }
 
-async function accessSql(tx: any, s: SessionUser, r: InsuranceReport): Promise<SQL> {
+export async function accessSql(tx: any, s: SessionUser, r: InsuranceReport): Promise<SQL> {
   const tenant = sql`${s.tenantId}::uuid`, me = sql`${s.userId}::uuid`, all = registerSeesAll(s);
   switch (r.access) {
     case "policy": return sql`p.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(p.sold_by_user_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`p.investor_id`)}`;

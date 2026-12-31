@@ -16,6 +16,7 @@ import { indiaDay, previousDay } from "@/lib/tasks/daily-report/core";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { TaskViewSelect } from "./TaskViewSelect";
@@ -136,7 +137,7 @@ export default async function TasksPage({
     ? (sp.sort as (typeof SORTS)[number])
     : "smart";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("tasks", 50);
 
   // Users with task.view.all see the whole firm; everyone else (RM, team
   // member) sees only what they're assigned to or created — matching the
@@ -551,7 +552,7 @@ export default async function TasksPage({
         ) : (
           <div>
             <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} />
-            <Pager page={page} totalPages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} pageSize={PAGE_SIZE} />
+            <Pager page={page} totalPages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} pageSize={PAGE_SIZE} rows={{ list: "tasks", fallback: 50 }} />
           </div>
         );
       })()}

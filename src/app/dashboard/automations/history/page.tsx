@@ -21,6 +21,7 @@ import { getAutomationHealth, canViewMonitor } from "@/lib/automation/control-to
 import { RetryButton } from "@/components/automation/RetryButton";
 import { RefreshButton } from "@/components/automation/RefreshButton";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { buttonClass } from "@/components/ui/button-class";
 import { formatDate } from "@/lib/format";
 
@@ -31,7 +32,7 @@ const WINDOWS = [
   { v: 7, label: "7 days", short: "7 days" },
   { v: 30, label: "30 days", short: "30 days" },
 ];
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 
 const RESULT: Record<string, { label: string; tone: string }> = {
   succeeded: { label: "Done", tone: "bg-secondary text-foreground border-border" },
@@ -64,6 +65,7 @@ export default async function AutomationRunHistoryPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("automation-runs", DEFAULT_ROWS);
   if (!canViewMonitor(session.roles, session.permissions)) {
     return (
       <div className="max-w-2xl card-surface p-8 text-center text-sm text-muted-foreground">
@@ -275,7 +277,7 @@ export default async function AutomationRunHistoryPage({
               </table>
             </div>
             <div className="px-4 pb-3">
-              <Pager page={page} totalPages={Math.ceil(total / PAGE_SIZE)} total={total} pageSize={PAGE_SIZE} />
+              <Pager page={page} totalPages={Math.ceil(total / PAGE_SIZE)} total={total} pageSize={PAGE_SIZE} rows={{ list: "automation-runs", fallback: DEFAULT_ROWS }} />
             </div>
           </>
         )}
