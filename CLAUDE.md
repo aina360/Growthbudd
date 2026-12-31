@@ -1363,6 +1363,9 @@ reads the cookie; one `<module>-fields.ts` per module).
   `investor-fields.ts` / `lead-fields.ts` / `family-fields.ts`, with the licence gate the profile page uses;
   `tests/manage-columns.test.ts` checks its column names without a database. A family's head and member fields are
   cut to the viewer's client book. Up to 40 added fields; the cookie is compact (`v2|order|fields`).
+- **Tasks has the same pop-up** (2026-12-31, the list only, not the board). Its added fields are the Tasks export's
+  columns plus a few of its own (`task-fields.ts`), so give a new task field to the export and the list gets it. The
+  list is rows of flex cells, not a table: each column is a cell carrying `data-col` (`task-columns.ts`).
 
 ## Records per page
 

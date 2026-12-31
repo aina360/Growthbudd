@@ -19,6 +19,12 @@ import { Pager } from "@/components/common/Pager";
 import { rowsPerPage } from "@/lib/list-rows/server";
 import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
+import { ColumnManager } from "@/components/common/ColumnManager";
+import { readColumnPrefs } from "@/lib/list-columns/server";
+import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
+import { taskColumns, taskPinned } from "@/lib/list-columns/task-columns";
+import { loadTaskExtra, taskExtraColumns, taskExtraOptions } from "@/lib/list-columns/task-fields";
+import { TASK_CLIENT_COLUMN_FIRST_FLAG } from "@/lib/tasks/client-column-first";
 import { TaskViewSelect } from "./TaskViewSelect";
 import { TaskList } from "./TaskList";
 import { TaskKanban } from "./TaskKanban";
@@ -148,6 +154,13 @@ export default async function TasksPage({
   const showTeam = !isKanban && (await teamStripEnabled(session));
   // The client's PAN beside their name — a firm switch, and only where the licence shows PAN.
   const showPan = await taskClientPanShown(session);
+  // "Manage columns" (list only): the person's order and added fields.
+  const colPrefs = await readColumnPrefs("tasks");
+  const extraCols = isKanban ? [] : await taskExtraColumns(session);
+  const extraKeys = colPrefs.extra.filter((k) => extraCols.some((c) => c.key === k));
+  const clientFirst = tenantFlags[TASK_CLIENT_COLUMN_FIRST_FLAG] === true;
+  const columnDefs = taskColumns({ clientFirst, showPan });
+  const pinned = taskPinned(clientFirst);
 
   const result = await withTenant(session.tenantId, async (tx) => {
     // Tenant predicate is mandatory under the superuser/RLS-bypass model.
@@ -394,11 +407,15 @@ export default async function TasksPage({
       investorPan: taskRowPan(r.investorPan, showPan),
       collaborators: collaboratorsOf(r.task).map((id) => nameOf.get(id) ?? "A former colleague"),
     }));
-    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team, advancedOptions };
+    const extraValues = await loadTaskExtra(tx, session, withNames.map((r) => r.task.id), extraKeys, extraCols);
+    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team, advancedOptions, extraValues };
   });
 
   const rmOptions = (result.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
   const tagOptions = (result.tags ?? []).map((t: any) => ({ value: String(t.tag), label: String(t.tag) }));
+  const extraOptions = taskExtraOptions(extraCols);
+  const colOrder = orderKeys([...columnDefs.map((c) => c.key), ...extraKeys.map((k) => EXTRA_PREFIX + k)], colPrefs.order, pinned);
+  const extraLabels = Object.fromEntries(extraOptions.map((o) => [EXTRA_PREFIX + o.key, o.label]));
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -527,6 +544,9 @@ export default async function TasksPage({
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
+          {!isKanban && (
+            <ColumnManager dialog moduleKey="tasks" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} pinFirst={pinned} />
+          )}
           <AdvancedFilterButton subject="task" fieldOptions={result.advancedOptions} />
           <CustomViews
             compact
@@ -551,7 +571,7 @@ export default async function TasksPage({
           </>
         ) : (
           <div>
-            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} />
+            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} columns={colOrder} extraLabels={extraLabels} extraValues={result.extraValues} />
             <Pager page={page} totalPages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} pageSize={PAGE_SIZE} rows={{ list: "tasks", fallback: 50 }} />
           </div>
         );
