@@ -157,7 +157,8 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
             )}
             {quotes.length > 0 && (<>
               <Button size="sm" onClick={() => setOpen("compare")}>Compare</Button>
-              <OpenDocButton url={`${url}/pdf`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> Comparison PDF</OpenDocButton>
+              <OpenDocButton url={`${url}/pdf`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> {direct || rfq.policyType === "motor" ? "Quotation PDF" : "Comparison PDF"}</OpenDocButton>
+              {!direct && rfq.policyType !== "motor" && <OpenDocButton url={`${url}/pdf?kind=quotation`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> Quotation PDF</OpenDocButton>}
               {canWork && (
                 <Button size="sm" onClick={() => setOpen("share")}>
                   {rfq.sharedAt ? "Email client again" : "Email client"}

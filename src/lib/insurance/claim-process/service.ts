@@ -16,7 +16,8 @@ import { loadPdfBrand } from "@/lib/client-portal/pdf";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
 import { resolveEmailSender } from "@/lib/comms/sender";
-import { renderExportPdf } from "@/lib/export/pdf";
+import { billSheetDocument } from "../pdf/bill-sheet";
+import { loadLetterhead } from "../pdf/letterhead-server";
 import { deleteObject, getObjectBytes, putObject } from "@/lib/storage/s3";
 import { policyStatusForClaim } from "../claim-status";
 import { loadViewableClaim } from "../register-access";
@@ -314,28 +315,18 @@ export async function sendClaimMail(s: SessionUser, id: string, m: { kind: MailK
   return { sent, failed: sent.length < to.length ? why : null, view };
 }
 
-/** The bill sheet that goes on top of the claim file. */
+/** The bill sheet that goes on top of the claim file, for the policy holder to sign. */
 export async function billSheetPdf(s: SessionUser, id: string): Promise<{ pdf: Buffer; name: string }> {
-  const { o, brand } = await withTenant(s.tenantId, async (tx) => ({ o: await open(tx, s, id), brand: await loadPdfBrand(tx, s.tenantId) }), scope(s));
+  const { o, head } = await withTenant(s.tenantId, async (tx) => ({ o: await open(tx, s, id), head: await loadLetterhead(tx, s.tenantId) }), scope(s));
   const { bills } = o.process, d = (k: string) => String(o.facts.details[k] ?? "").trim();
   if (!bills.length) throw new ClaimError("Add the bills first.");
-  const flags = bills.map((b) => (o.route ? billFlag(o.route, b.date, o.facts.admissionDate, d("dischargeDate"), o.times) : ""));
-  const pdf = await renderExportPdf({
-    title: "Bill sheet",
-    firm: { name: brand.displayName || brand.legalName || "", arn: null, logoUrl: brand.logoUrl, primaryColor: brand.primaryColor, secondaryColor: brand.secondaryColor },
-    subtitles: [
-      [d("patientName") || o.claim.proposerName, o.route ? ROUTE_LABEL[o.route] : ""].filter(Boolean).join(", "),
-      [o.insurerName, o.claim.policyNumber && `Policy ${o.claim.policyNumber}`, d("claimNo") && `Claim ${d("claimNo")}`].filter(Boolean).join(", "),
-      [d("hospitalName"), o.facts.admissionDate && `Admitted ${dmy(o.facts.admissionDate)}`, d("dischargeDate") && `Discharged ${dmy(d("dischargeDate").slice(0, 10))}`].filter(Boolean).join(", "),
-    ].filter(Boolean),
-    filters: [`${bills.length} bill${bills.length === 1 ? "" : "s"}`, `Total ₹${billTotal(bills).toLocaleString("en-IN")}`], filtersLabel: "Bills",
-    columns: [{ label: "No." }, { label: "Date" }, { label: "Bill no." }, { label: "From" }, { label: "Type" }, { label: "Amount (₹)" }, ...(flags.some(Boolean) ? [{ label: "Note" }] : [])],
-    rows: [
-      ...bills.map((b, i) => [String(i + 1), dmy(b.date), b.no, b.from, b.type, b.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 }), ...(flags.some(Boolean) ? [flags[i]] : [])]),
-      ["", "", "", "", "Total", billTotal(bills).toLocaleString("en-IN", { minimumFractionDigits: 2 }), ...(flags.some(Boolean) ? [""] : [])],
-    ],
+  const patient = d("patientName") || o.claim.proposerName;
+  const pdf = await billSheetDocument(head, {
+    facts: [["Insured", o.claim.proposerName], ["Patient", d("patientName")], ["Policy no.", o.claim.policyNumber], ["Insurer", o.insurerName], ["Claim / intimation no.", d("claimNo") || d("intimationNo")],
+      ["Hospital", d("hospitalName")], ["Admission", dmy(o.facts.admissionDate)], ["Discharge", dmy(d("dischargeDate").slice(0, 10))], ["Claim type", o.route ? ROUTE_LABEL[o.route] : ""]],
+    bills: bills.map((b) => ({ ...b, date: dmy(b.date), note: o.route ? billFlag(o.route, b.date, o.facts.admissionDate, d("dischargeDate"), o.times) : "" })), total: billTotal(bills),
   });
-  return { pdf, name: "Bill-sheet.pdf" };
+  return { pdf, name: `Claim bills - ${patient}.pdf` };
 }
 
 // ── The list ────────────────────────────────────────────────────────────────
