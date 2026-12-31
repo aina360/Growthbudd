@@ -263,6 +263,16 @@ The firm asked for Zoho CRM's Reports; what that became:
 
 ---
 
+## Birthday report — one firm only (2026-12-31)
+
+Reports → **Birthday Report** (`/dashboard/reports/birthdays`), Investment Options: switch `birthdayReport` (group Reports;
+migration 0466). Current people (`aliveClient`, not deceased, types with a date of birth) whose birthday falls in this month,
+or in a From–To month range that may cross the new year: name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
+The report access rules apply (own book, RM / Branch filter), a field the licence hides is left out (a hidden date of birth
+shows day and month), and the PDF / Excel download (`/api/reports/birthdays`) needs **Bulk export clients** and is audited.
+
+---
+
 ## The Workflow Engine
 
 ### Graph shape

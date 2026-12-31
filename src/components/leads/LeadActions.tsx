@@ -34,7 +34,7 @@ type Props = {
    *  Convert waits for it (lib/blueprints/wcfw-flow). */
   convertOnlyAtWon?: boolean;
   /** An insurance lead (lib/insurance/leads): it converts from any status with only a name. */
-  insurance?: { product: string; company: string | null } | null;
+  insurance?: { product: string; company: string | null; clientInvestorId: string | null } | null;
 };
 
 const ACTIVITY_TYPES = [
@@ -212,7 +212,7 @@ export function LeadActions(props: Props) {
       )}
       {dialog === "convert" && props.insurance && (
         <InsuranceConvertDialog
-          lead={{ id: props.leadId, name: props.leadName, phone: props.leadPhone, email: props.leadEmail, leadType: props.leadType, insuranceProduct: props.insurance.product, companyName: props.insurance.company }}
+          lead={{ id: props.leadId, name: props.leadName, phone: props.leadPhone, email: props.leadEmail, leadType: props.leadType, insuranceProduct: props.insurance.product, companyName: props.insurance.company, clientInvestorId: props.insurance.clientInvestorId }}
           onClose={() => setDialog(null)}
           onDone={(investorId) => router.push(`/dashboard/investors/${investorId}`)}
         />

@@ -90,6 +90,9 @@ import { churnForInvestor } from "@/lib/churn/scan";
 import { TransactionLedger } from "@/components/investors/TransactionLedger";
 import { SipHealthCard, type SipHealth } from "@/components/investors/SipHealthCard";
 import { ExpectedInflowsCard } from "@/components/investors/ExpectedInflowsCard";
+import { InsuranceCrossSell } from "@/components/investors/InsuranceCrossSell";
+import { INSURANCE_LEADS_FLAG } from "@/lib/insurance/leads/core";
+import { loadInsuranceCrossSell } from "@/lib/insurance/leads/cross-sell";
 import { CrossSellCard } from "@/components/investors/CrossSellCard";
 import { OpportunitiesPanel } from "@/components/opportunities/OpportunitiesPanel";
 import { ClientFdPanel } from "@/components/fixed-deposits/ClientFdPanel";
@@ -188,6 +191,7 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
   // Overview
   { key: "attention", label: "Needs attention" },
   { key: "opportunities", label: "Opportunities — products the client wants next" },
+  { key: "insurance_cross_sell", label: "Insurance cross-sell" },
   { key: "notes", label: "Notes" },
   { key: "recent", label: "Recent activity" },
   { key: "summary", label: "Review schedule" },
@@ -229,7 +233,7 @@ const INVESTOR_DETAIL_SECTIONS: RelatedListDef[] = [
  */
 function investorDetailTabs(counts: { holdings: number }, amounts: boolean) {
   const tabs = [
-    { key: "overview", label: "Overview", sections: ["attention", "opportunities", "notes", "recent", "summary"] },
+    { key: "overview", label: "Overview", sections: ["attention", "opportunities", "insurance_cross_sell", "notes", "recent", "summary"] },
     {
       key: "portfolio",
       label: "Portfolio",
@@ -292,6 +296,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const showAddress = isFieldAllowed(license, "investor", "address") || showCity || showState || showPincode;
   // Referrals / Referred By with PAN, mobile, relationship and a profile link (a firm switch).
   const referralDetails = license.featureFlags?.[REFERRAL_DETAILS_FLAG] === true;
+  const insuranceLeads = license.featureFlags?.[INSURANCE_LEADS_FLAG] === true;
   const canEditClient =
     can(session.roles, "investor.edit.all", session.permissions) || can(session.roles, "investor.edit.assigned", session.permissions);
   const showSegment = isFieldAllowed(license, "investor", "segment_tag") || isFieldAllowed(license, "investor", "segment");
@@ -525,6 +530,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       txCount: txCountRow,
       sipHealth,
       activityRows,
+      insuranceCrossSell: insuranceLeads ? await loadInsuranceCrossSell(tx, session, inv) : null,
     };
   }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
 
@@ -535,6 +541,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
   const canUnmerge = canMergeClients(session);
 
   const inv = data.investor;
+  const insuranceCrossSell = data.insuranceCrossSell;
+  const canAddLead = can(session.roles, "lead.edit.all", session.permissions) || can(session.roles, "lead.edit.assigned", session.permissions);
   // The client type decides which details this page shows (lib/investors/client-types.ts):
   // a company has no gender, a minor no employer, only an individual nominates.
   const typeKind = clientTypeDef(inv.investorCategory).kind;
@@ -740,7 +748,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 <ClientLoginButton investorId={inv.id} canEdit={canEditClient} triggerClassName={MENU_ITEM} />
                 <ChangeLogButton entityType="investor" entityId={inv.id} triggerClassName={MENU_ITEM} />
                 <ClientMasterDownload investorId={inv.id} name={inv.name} triggerClassName={MENU_ITEM} />
-                <RelatedListsManager moduleKey="investors-detail" sections={INVESTOR_DETAIL_SECTIONS} triggerClassName={MENU_ITEM} />
+                <RelatedListsManager moduleKey="investors-detail" sections={INVESTOR_DETAIL_SECTIONS.filter((x) => insuranceLeads || x.key !== "insurance_cross_sell")} triggerClassName={MENU_ITEM} />
                 <RecordMenuSeparator />
                 {canEditClient && <ClientActiveToggle menuItem investorId={inv.id} name={inv.name} status={inv.status ?? null} />}
                 {canEditClient && <ClientExitButton investorId={inv.id} name={inv.name} status={inv.status ?? null} />}
@@ -922,6 +930,12 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       <RelatedListSection moduleKey="investors-detail" sectionKey="opportunities">
         <OpportunitiesPanel investorId={inv.id} investorName={inv.name} quiet />
       </RelatedListSection>
+
+      {insuranceCrossSell && (
+        <RelatedListSection moduleKey="investors-detail" sectionKey="insurance_cross_sell">
+          <InsuranceCrossSell client={{ id: inv.id, name: inv.name }} data={insuranceCrossSell} canAdd={canAddLead} />
+        </RelatedListSection>
+      )}
 
       {/* Every note on the client — added here, or on a logged call or visit —
           with the record's internal note under them. */}

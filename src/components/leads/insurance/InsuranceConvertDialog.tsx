@@ -12,20 +12,23 @@ import { lineOfLeadProduct } from "@/lib/insurance/leads/core";
 export type ConvertLead = {
   id: string; name: string; phone?: string | null; email?: string | null; leadType?: string | null;
   companyName?: string | null; insuranceProduct?: string | null;
+  /** The client it was opened for, from their page; the lead carries their name. */
+  clientInvestorId?: string | null;
 };
 type Match = { id?: string; name?: string; rmName?: string | null; matchedOn: string[]; outsideBook?: boolean };
 const NEW = "new";
 
 export function InsuranceConvertDialog({ lead, onClose, onDone }: { lead: ConvertLead; onClose: () => void; onDone: (investorId: string) => void }) {
   const forCompany = !!lead.companyName && lineOfLeadProduct(lead.insuranceProduct) === "commercial";
-  const [matches, setMatches] = useState<Match[] | null>(null);
-  const [pick, setPick] = useState(NEW);
+  const [matches, setMatches] = useState<Match[] | null>(lead.clientInvestorId ? [{ id: lead.clientInvestorId, name: lead.name, matchedOn: [] }] : null);
+  const [pick, setPick] = useState(lead.clientInvestorId ?? NEW);
   const [name, setName] = useState(forCompany ? lead.companyName! : lead.name);
   const [type, setType] = useState<string>(() => (forCompany ? "corporate" : clientTypeForLead(lead.leadType)));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
+    if (lead.clientInvestorId) return;
     let gone = false;
     const phone = (lead.phone ?? "").replace(/[^0-9]/g, "").length >= 10 ? lead.phone : undefined;
     const email = lead.email?.trim() || undefined;
@@ -41,7 +44,7 @@ export function InsuranceConvertDialog({ lead, onClose, onDone }: { lead: Conver
       })
       .catch(() => { if (!gone) setMatches([]); });
     return () => { gone = true; };
-  }, [lead.phone, lead.email]);
+  }, [lead.clientInvestorId, lead.phone, lead.email]);
 
   async function convert() {
     setBusy(true);
@@ -80,7 +83,7 @@ export function InsuranceConvertDialog({ lead, onClose, onDone }: { lead: Conver
               <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
                 <input type="radio" name="client" className="accent-primary" checked={pick === m.id} onChange={() => setPick(m.id!)} />
                 <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
-                <span className="text-xs text-muted-foreground">same {m.matchedOn.join(" and ")}</span>
+                {m.matchedOn.length > 0 && <span className="text-xs text-muted-foreground">same {m.matchedOn.join(" and ")}</span>}
               </label>
             ))}
             <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
