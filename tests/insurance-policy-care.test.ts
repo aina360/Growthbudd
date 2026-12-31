@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { POLICY_TYPES } from "@/db/schema";
 import {
   careFieldsFor, cleanNewValue, effectOf, ENDORSEMENT_KINDS, filesOf, guessRenewed, keepFiles, mergeEndorsement, NotRenewedBody, productOf, PRODUCTS, productsOf,
-  renewalDraft, renewsHere, saysNo, typeOfProduct, whyNoOutcome,
+  productFromText, renewalDraft, renewsHere, saysNo, typeOfProduct, variantFills, variantsFor, whyNoOutcome,
 } from "@/lib/insurance/policy-care/core";
 import { policyFileType, whyNotFile } from "@/lib/insurance/policy-care/files";
 
@@ -23,6 +23,30 @@ describe("products", () => {
   });
 });
 
+describe("the kinds of a product", () => {
+  it("are the list of that product, and what an import wrote stays on it", () => {
+    expect(variantsFor("Motor")).toEqual(["Package (Comprehensive)", "Own Damage Only", "Third Party Only", "Bundled (1+3)", "Bundled (1+5)"]);
+    expect(variantsFor("Householder")).toEqual(["Fresh", "Renewal", "Rollover", "Portability"]);
+    expect(variantsFor("ULIP", "Growth")).toEqual(["Equity", "Balanced", "Debt", "Growth"]);
+    expect(variantsFor("ULIP", "Debt")).toHaveLength(3);
+  });
+  it("fill the field that asks the same", () => {
+    expect(variantsFor("Motor").map((v) => variantFills("Motor", v).coverType)).toEqual(["comprehensive", "od_only", "third_party", "comprehensive", "comprehensive"]);
+    expect(variantsFor("Travel").map((v) => variantFills("Travel", v).tripType)).toEqual(["single", "multi", "student"]);
+    expect([variantFills("Motor", ""), variantFills("Health", "Individual")]).toEqual([{}, {}]);
+  });
+});
+
+describe("a product as a spreadsheet writes it", () => {
+  it("goes to its own policy type", () => {
+    const type = (s: string) => productFromText(s)?.type;
+    expect(PRODUCTS.map((p) => productFromText(p.label.toUpperCase())?.label)).toEqual(PRODUCTS.map((p) => p.label));
+    expect(["Marine cargo", "group mediclaim", "GPA", "WC", "Workmen's Compensation", "Fire", "Child plan", "Professional indemnity"].map(type))
+      .toEqual(["marine", "group_health", "group_personal_accident", "workmen_comp", "workmen_comp", "fire", "life_other", "general_other"]);
+    expect([type(""), type("Private car"), type("Mediclaim")]).toEqual([undefined, undefined, undefined]);
+  });
+});
+
 describe("what renews here", () => {
   it("is every policy that does not say no", () => {
     expect(["No", "no ", "false", "Yes", "", null, undefined, "None"].map(saysNo)).toEqual([true, true, true, false, false, false, false, false]);
@@ -34,6 +58,13 @@ describe("what renews here", () => {
     expect(keys("health")).toEqual(["planVariant", "gstAmount", "cumulativeBonus", "roomRent", "nomineeAge", "addOnsText", "paymentRef"]);
     expect(keys("term")).not.toContain("roomRent");
     expect(keys("motor")).toEqual(["planVariant", "gstAmount", "addOnsText", "paymentRef"]);
+  });
+  it("asks a group health policy whom it covers, then only what goes with the answer", () => {
+    const keys = (d?: Record<string, unknown>) => careFieldsFor("group_health", d).map((f) => f.key).filter((k) => /^cover|Count$/.test(k));
+    expect(keys()).toEqual(["coverFor"]);
+    expect(keys({ coverFor: "Employee", parentsCount: "2" })).toEqual(["coverFor", "coversSpouse", "coversKids"]);
+    expect(keys({ coverFor: "Not an employee" })).toEqual(["coverFor", "spouseCount", "childrenCount", "parentsCount"]);
+    expect(careFieldsFor("health").map((f) => f.key)).not.toContain("coverFor");
   });
   it("needs a reason, and a policy that could renew", () => {
     expect(NotRenewedBody.safeParse({ outcome: "lost", reason: " " }).success).toBe(false);
@@ -255,6 +286,21 @@ describe.skipIf(!TEST_DB)("on a database", () => {
     expect(await refused((t) => svc.renewedByNew(t, OWNER, entry, theirs))).toBe("Choose a policy of this client to renew.");
     expect(await refused((t) => svc.renewedByNew(t, RM, { ...entry, investorId: second }, theirs))).toBe("Choose a policy of this client to renew.");
     expect(await svc.renewableOf(tx, RM, second)).toEqual([]);
+  });
+
+  it("ties a saved policy to the one it renews, never to itself or in a circle", async () => {
+    await tx.execute(sql`DELETE FROM insurance_policies WHERE tenant_id = ${T}::uuid`);
+    const { loadViewablePolicy } = await import("@/lib/insurance/register-access");
+    const old = await policy({ policy_number: "OLD/2" }), next = await policy({ policy_number: "NEW/2" }, { businessType: "new", a: 1 });
+    const saved = async (id: string) => (await loadViewablePolicy(tx, RM, id))!;
+    const now = await saved(next);
+    const hit = await svc.linkRenewed(tx, RM, now, {}, today, old);
+    expect([hit.old.id, hit.details]).toEqual([old, { businessType: "renewal", a: 1 }]);
+    expect(await refused((t) => svc.linkRenewed(t, RM, now, {}, today, next))).toBe("A policy cannot renew itself.");
+    expect(await refused((t) => svc.linkRenewed(t, RM, now, { status: "cancelled" }, today, old))).toBe("A cancelled policy cannot renew another.");
+    await tx.execute(sql`UPDATE insurance_policies SET renewed_from_id = ${old}::uuid WHERE id = ${next}::uuid`);
+    const back = await saved(old);
+    expect(await refused((t) => svc.linkRenewed(t, RM, back, {}, today, next))).toBe("That policy was made to renew this one.");
   });
 
   it("changes the owner only for someone who sees every policy, to someone who sells", async () => {

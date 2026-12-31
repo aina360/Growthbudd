@@ -221,6 +221,34 @@ describe.skipIf(!TEST_DB)("a policy and its commission (behavioural)", () => {
     expect((await of(byHand)).map((c) => c.amount)).toEqual([999]);
   });
 
+  it("makes what was missing when a rate or an associate comes later, but not what someone deleted", async () => {
+    const id = await addPolicy({ insurer: "Late Insurer" }, { basicPremium: 10000 }), issued = { status: "active", policyNumber: "x" };
+    await svc.policySaved(tx, who, id, null);
+    expect(await of(id)).toHaveLength(0);
+    await ins("insurance_commission_rates", { kind: "payin", insurer: "Late Insurer", rate: 12 });
+    await tx.execute(sql`UPDATE insurance_policies SET details = details || '{"associate":"Ravi Agency"}' WHERE id = ${id}::uuid`);
+    for (let i = 0; i < 2; i++) await svc.policySaved(tx, who, id, issued);
+    expect((await of(id)).map((c) => [c.kind, c.amount])).toEqual([["payin", 1200], ["payout", 500]]);
+    await tx.execute(sql`DELETE FROM insurance_commissions WHERE policy_id = ${id}::uuid`);
+    await tx.execute(sql`INSERT INTO audit_log (tenant_id, action, entity_type, before) VALUES (${T}::uuid, 'insurance_commission.delete', 'insurance_commission', ${JSON.stringify({ kind: "payin", policyId: id })}::jsonb)`);
+    await svc.policySaved(tx, who, id, issued);
+    expect((await of(id)).map((c) => c.kind)).toEqual(["payout"]);
+  });
+
+  it("a rate on the OD premium uses the OD of the insurer's quote, and says when there is none", async () => {
+    const { quotedPremium } = await import("@/lib/insurance/rfq/settle");
+    await ins("insurance_commission_rates", { kind: "payin", insurer: "Motor Co", rate: 20, on_od: true });
+    const o = await ins("client_opportunities", { investor_id: client, product: "general_insurance", pipeline: "insurance", status: "open", owner_id: rm });
+    const rfq = await ins("insurance_rfqs", { opportunity_id: o, rfq_no: `R-${randomUUID().slice(0, 6)}`, policy_type: "motor", nature: "new" });
+    await ins("insurance_rfq_quotes", { rfq_id: rfq, insurer: "Motor Co", status: "quoted", net_premium: 10000, gst: 1800, premium: 11800, terms: JSON.stringify({ od: "6,000", tp: "4000" }) });
+    const quoted = await quotedPremium(tx, T, rfq, "motor co", 11800);
+    expect(quoted).toEqual({ basicPremium: 10000, gstAmount: 1800, odPremium: 6000, tpPremium: 4000 });
+    const made = async (details: Record<string, unknown>) => { const id = await addPolicy({ insurer: "Motor Co", policy_type: "motor" }, details); await svc.policySaved(tx, who, id, null); return (await of(id))[0]; };
+    expect((await made(quoted)).amount).toBe(1200);
+    const none = await made({ basicPremium: 10000 });
+    expect([none.amount, none.remarks]).toEqual([2000, expect.stringContaining("OD premium")]);
+  });
+
   it("makes one per renewal at the renewal rate, and first-year instalments at the first-year rate", async () => {
     const id = await addPolicy({ policy_start_date: "2025-12-31", next_premium_due_date: "2026-12-31" }, { basicPremium: 8000 });
     const before = { status: "active", policyNumber: "x", nextPremiumDueDate: "2026-12-31" };

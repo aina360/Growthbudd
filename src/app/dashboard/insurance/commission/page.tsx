@@ -2,6 +2,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { sql } from "drizzle-orm";
 import { IndianRupee, TrendingUp, FileText, Repeat, Shield, Wallet } from "lucide-react";
 import { withTenant } from "@/db/client";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, can } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
@@ -28,7 +29,10 @@ export default async function InsuranceCommissionPage({ searchParams }: { search
   // WHOLE firm's earnings to any role. Require the view capability and scope
   // non-managers to their own book.
   requireCap(session.roles, "insurance.commission.view", session.permissions);
-  if (await commissionFlowOn(session)) return <CommissionFlow session={session} sp={sp} />;
+  if (await commissionFlowOn(session)) {
+    const fixedHeads = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.fixedReportHeads === true;
+    return <div className={fixedHeads ? "report-heads contents" : "contents"}><CommissionFlow session={session} sp={sp} /></div>;
+  }
   const seesAll = registerSeesAll(session);
   const canWrite = can(session.roles, "insurance.write", session.permissions);
 

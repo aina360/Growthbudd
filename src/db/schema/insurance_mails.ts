@@ -33,7 +33,7 @@ export const insuranceMailLog = pgTable(
     id,
     tenantId: tenantId.references(() => tenants.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
-    entityType: text("entity_type", { enum: ["policy", "claim"] }).notNull(),
+    entityType: text("entity_type", { enum: ["policy", "claim", "quote", "opportunity"] }).notNull(),
     entityId: uuid("entity_id").notNull(),
     stamp: text("stamp").notNull().default(""),
     status: text("status", { enum: ["sending", "sent", "skipped", "failed"] }).notNull().default("sending"),

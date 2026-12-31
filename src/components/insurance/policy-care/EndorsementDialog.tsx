@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/Button";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { FileDrop } from "@/components/ui/FileDrop";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import {
-  effectOf, ENDORSEMENT_KINDS, ENDORSEMENT_STATUS_LABEL, ENDORSEMENT_STATUSES, EndorsementBody, mergeEndorsement, NEW_VALUE_LABEL,
+  effectOf, ENDORSEMENT_KINDS, ENDORSEMENT_STATUS_LABEL, ENDORSEMENT_STATUSES, EndorsementBody, mergeEndorsement, NEW_VALUE_LABEL, POLICY_FILE_ACCEPT,
   type EndorsementInput, type EndorsementStatus, type EndorsementValues,
 } from "@/lib/insurance/policy-care/core";
 import { messageOf, send } from "../commission/api";
@@ -32,6 +33,7 @@ export function EndorsementDialog({ policyId, endorsement: e }: { policyId: stri
   const hint = useId();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(() => start(e));
+  const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof Form>(k: K) => (v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -56,7 +58,15 @@ export function EndorsementDialog({ policyId, endorsement: e }: { policyId: stri
     setSaving(true);
     setError(null);
     try {
-      await send(`/api/insurance/${policyId}/endorsements${e ? `/${e.id}` : ""}`, e ? "PATCH" : "POST", body);
+      const saved = await send<{ id: string }>(`/api/insurance/${policyId}/endorsements${e ? `/${e.id}` : ""}`, e ? "PATCH" : "POST", body);
+      if (file) {
+        const form = new FormData();
+        form.set("file", file);
+        form.set("kind", "endorsement");
+        form.set("endorsementId", saved.id);
+        // The endorsement is saved by now: saving again must not add a second one.
+        await send(`/api/insurance/${policyId}/files`, "POST", form).catch((x) => toast.error(`The endorsement is saved, but its file is not: ${messageOf(x)}`));
+      }
       toast.success(e ? "Endorsement saved." : "Endorsement added.");
       setOpen(false);
       router.refresh();
@@ -68,7 +78,7 @@ export function EndorsementDialog({ policyId, endorsement: e }: { policyId: stri
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (next) { setF(start(e)); setError(null); } setOpen(next); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (next) { setF(start(e)); setFile(null); setError(null); } setOpen(next); }}>
       <DialogTrigger asChild>
         {e ? <button type="button" className="btn-icon" aria-label="Edit endorsement" title="Edit"><Pencil className="size-4" /></button>
           : <Button size="sm" icon={<Plus className="size-4" aria-hidden />}>Add endorsement</Button>}
@@ -106,6 +116,13 @@ export function EndorsementDialog({ policyId, endorsement: e }: { policyId: stri
           <Field label="Remarks">
             {(id) => <textarea id={id} rows={2} className="input-base" maxLength={500} value={f.remarks} onChange={(x) => set("remarks")(x.target.value)} />}
           </Field>
+          <FileDrop className="rounded-lg border border-dashed border-border p-3">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+              <span className="min-w-0 truncate">{file?.name ?? "Endorsement copy"}</span>
+              <span className="shrink-0 text-xs font-medium text-primary">{file ? "Replace" : "Add"}</span>
+              <input type="file" accept={POLICY_FILE_ACCEPT} className="sr-only" onChange={(x) => setFile(x.target.files?.[0] ?? null)} />
+            </label>
+          </FileDrop>
           {warns && <p id={hint} className="text-sm text-warning-foreground">{warns}</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>

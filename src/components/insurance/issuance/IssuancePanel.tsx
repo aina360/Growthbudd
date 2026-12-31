@@ -186,6 +186,7 @@ function Quotation({ view, q, canWork, busy, send, reject }: { view: IssuanceVie
         {facts.length > 0 && <span className="mt-0.5 block text-xs text-muted-foreground">{facts.join(" · ")}</span>}
       </div>
       {open && (q.status === "rejected" || q.status === "expired") && <Button size="sm" loading={busy === "quotation:reopen"} disabled={!!busy} onClick={() => void send("quotation", { do: "reopen" }, { done: "Open for 7 more days" })}>Open again</Button>}
+      {open && q.status === "client" && q.validTill && <Button size="sm" variant="ghost" loading={busy === "quotation:extend"} disabled={!!busy} onClick={() => void send("quotation", { do: "extend" }, { done: "Extended by 7 days" })}>Extend</Button>}
       {open && (q.status === "client" || q.status === "expired") && <Button size="sm" variant="ghost" disabled={!!busy} onClick={reject}>Client said no</Button>}
       {open && q.canRevise && q.status !== "draft" && (
         <Button size="sm" variant="ghost" loading={busy === "quotation:revise"} disabled={!!busy} onClick={async () => {

@@ -126,6 +126,9 @@ export const DEFAULT_DASHBOARD_THRESHOLDS = {
   /** Who a review is counted for (lib/investors/review-clients.ts): every client
    *  ("all"), or only family heads and clients without a family ("heads"). */
   reviewClients: "all" as "all" | "heads",
+  /** A client onboarded fewer than this many days ago is not counted as overdue
+   *  for a review (same file). 0: everyone counts from the first day. */
+  reviewNewClientDays: 0,
 };
 
 export type DashboardThresholds = typeof DEFAULT_DASHBOARD_THRESHOLDS;
@@ -181,6 +184,7 @@ export const CONFIGURABLE_THRESHOLDS: Array<{
       { value: "all", label: "Every client" },
       { value: "heads", label: "Family heads and clients without a family" },
     ] },
+  { key: "reviewNewClientDays", label: "Reviews: new clients are not overdue for", hint: "Days from onboarding before a missed review is counted; 0 counts everyone", kind: "days", min: 0, max: 365 },
 ];
 
 /**

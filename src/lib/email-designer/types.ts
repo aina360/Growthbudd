@@ -280,6 +280,9 @@ export const EmailFooterSchema = z.object({
 });
 
 export type EmailFooter = z.infer<typeof EmailFooterSchema>;
+/** Under a mail about insurance, in place of the mutual fund line and the ARN. */
+export const INSURANCE_DISCLAIMER =
+  "Insurance is the subject matter of solicitation. For more details on risk factors, terms and conditions, please read the policy document carefully.";
 
 // ---------------------------------------------------------------------------
 // Designer body — what gets stored in `template_versions.body` for emails

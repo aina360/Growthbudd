@@ -50,7 +50,7 @@ const Form = z.discriminatedUnion("do", [
   z.object({ do: z.literal("apply"), maps: z.array(z.string().max(20)).min(1).max(20) }),
 ]);
 const Quotation = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("revise") }), z.object({ do: z.literal("reopen") }), z.object({ do: z.literal("reject"), reason: note.min(1).max(300) }),
+  z.object({ do: z.literal("revise") }), z.object({ do: z.literal("reopen") }), z.object({ do: z.literal("extend") }), z.object({ do: z.literal("reject"), reason: note.min(1).max(300) }),
 ]);
 
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });

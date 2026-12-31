@@ -14,10 +14,9 @@ import { FileDrop } from "@/components/ui/FileDrop";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
-import { FILE_KIND_LABEL, FILE_KINDS, type FileKind, type PolicyFile } from "@/lib/insurance/policy-care/core";
+import { FILE_KIND_LABEL, FILE_KINDS, POLICY_FILE_ACCEPT, type FileKind, type PolicyFile } from "@/lib/insurance/policy-care/core";
 import { messageOf, send } from "../commission/api";
 
-const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx";
 const MAX = 25 * 1024 * 1024;
 const size = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -75,7 +74,7 @@ export function PolicyFiles({ policyId, files, canWrite }: { policyId: string; f
             <div className="flex flex-wrap items-center gap-2">
               <Select ariaLabel="What the file is" className="w-44" value={kind} onChange={(v) => setKind(v as FileKind)} options={FILE_KINDS.map((k) => ({ value: k, label: FILE_KIND_LABEL[k] }))} />
               <Button size="sm" loading={busy} icon={<Upload className="size-4" aria-hidden />} onClick={() => input.current?.click()}>Add file</Button>
-              <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" aria-label="Add a file to this policy" disabled={busy} onChange={(e) => upload(e.target.files)} />
+              <input ref={input} type="file" multiple accept={POLICY_FILE_ACCEPT} className="hidden" aria-label="Add a file to this policy" disabled={busy} onChange={(e) => upload(e.target.files)} />
             </div>
           )}
         </div>
