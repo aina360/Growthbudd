@@ -32,10 +32,14 @@ export function seesInsuranceReports(s: SessionUser): boolean {
 }
 export const mayOpen = (s: SessionUser, r: InsuranceReport) => seesInsuranceReports(s) && (!r.cap || can(s.roles, r.cap, s.permissions));
 
-/** The feature switches of the person's firm: some reports need one. */
-export async function firmReports(s: SessionUser): Promise<(r: InsuranceReport) => boolean> {
+/** The address a report opens at, for a firm with these switches; null when the firm does not have it. */
+export function reportHref(key: string, r: InsuranceReport, flags: Record<string, unknown>): string | null {
+  if (r.flag && flags[r.flag] !== true) return null;
+  return r.elsewhere && flags[r.elsewhere.flag] === true ? r.elsewhere.href : `/dashboard/reports/insurance/${key}`;
+}
+export async function firmReports(s: SessionUser): Promise<(key: string, r: InsuranceReport) => string | null> {
   const flags = (await loadTenantLicense(s.tenantId, s.roles)).featureFlags ?? {};
-  return (r) => !r.flag || flags[r.flag] === true;
+  return (key, r) => reportHref(key, r, flags);
 }
 
 export type InsQuery = {

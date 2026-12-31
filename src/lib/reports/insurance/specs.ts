@@ -53,6 +53,8 @@ export type InsuranceReport = {
   cap?: Capability;
   /** Listed only for a firm with this feature switched on. */
   flag?: string;
+  /** A firm with this switch has the report on another page: its card opens that one, so there is never a second. */
+  elsewhere?: { flag: string; href: string };
   period: InsPeriodKey;
   from: SQL;
   where: SQL;
@@ -266,6 +268,8 @@ const claims: InsuranceReport = {
 
 const commission: InsuranceReport = {
   title: "Commission", group: "Business", period: "fy", access: "commission", cap: "insurance.commission.view",
+  // Payin and payout are kept in a table of their own there (lib/insurance/commission).
+  elsewhere: { flag: "insuranceCommissionFlow", href: "/dashboard/insurance/commission?view=report" },
   from: sql`insurance_commission_entries ce
     LEFT JOIN insurance_policies p ON p.id = ce.policy_id
     LEFT JOIN investors i ON i.id = COALESCE(ce.investor_id, p.investor_id)
