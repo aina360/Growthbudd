@@ -13,7 +13,7 @@ import { InsuranceReportFilters } from "@/components/reports/insurance/Insurance
 import { LIST_LIMIT } from "@/lib/reports/access";
 import { registerSeesAll } from "@/lib/insurance/register-access";
 import { LINE_LABEL } from "@/lib/insurance/book";
-import { firmReports, mayOpen, readInsQuery, runEarlier, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
+import { firmReports, readInsQuery, runEarlier, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
 import { AHEAD_PERIODS, COMPARE, looksAhead, PAST_PERIODS, periodName } from "@/lib/reports/insurance/period";
 import type { RecordKind } from "@/lib/reports/insurance/specs";
 
@@ -40,7 +40,8 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
   const sp = await searchParams;
   const session = await requireSession();
   const q = readInsQuery(key, sp);
-  const href = q && mayOpen(session, q.report) ? (await firmReports(session))(key, q.report) : null;
+  const mine = await firmReports(session);
+  const href = q && mine.hrefOf(key, q.report);
   if (!q || !href) notFound();
   if (q.report.elsewhere?.href === href) redirect(href);
   const r = q.report;
@@ -116,7 +117,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
             <span className="text-xs text-muted-foreground">
               {rows.length >= LIST_LIMIT ? `First ${LIST_LIMIT.toLocaleString("en-IN")} rows` : `${rows.length.toLocaleString("en-IN")} rows`}
             </span>
-            <ReportExportButtons rows={rows} columns={columns.map((c) => ({ key: c.key, label: c.label }))} filename={`insurance-${key}`} />
+            {mine.exports && <ReportExportButtons rows={rows} columns={columns.map((c) => ({ key: c.key, label: c.label }))} filename={`insurance-${key}`} />}
           </div>
         }
       />

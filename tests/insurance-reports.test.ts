@@ -5,7 +5,8 @@ import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
 import { AHEAD_PERIODS, calendarWeeks, earlierPeriod, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
 import { INSURANCE_REPORTS } from "@/lib/reports/insurance/specs";
 import { BLANK, mayOpen, readInsQuery, reportHref, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
-import { fyStartOfMonth, lastDay, loadInsuranceTargets, targetRows } from "@/lib/reports/insurance/targets";
+import { inReportAccess, isAccessKey, loadReportAccess } from "@/lib/reports/insurance/access";
+import { fyStartOfMonth, lastDay, loadInsuranceTargets, loadMonthTargets, saveMonthTargets, targetRows } from "@/lib/reports/insurance/targets";
 
 const desk = (over: Partial<SessionUser> = {}) => ({ userId: crypto.randomUUID(), tenantId: crypto.randomUUID(), branchId: null, roles: ["insurance_team"], permissions: INSURANCE_DESK_PERMISSIONS as string[], email: "a@x.test", name: "A", ...over }) as unknown as SessionUser;
 
@@ -206,6 +207,37 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
       expect(rows).toMatchObject([{ name: "Asha", monthDone: 2000, policies: 4, yearDone: 2000, monthTarget: null }]);
       await tx.execute(sql`UPDATE users SET status = 'active' WHERE id = ${A}::uuid`);
     });
+  });
+
+  it("holds a person to the month's own target, and to a twelfth of the year without one", async () => {
+    await db.withTenant(T, async (tx) => {
+      const mine = async (month = "2026-01") => (await loadInsuranceTargets(tx, owner, month)).find((r) => r.id === A);
+      await tx.execute(sql`INSERT INTO kra_targets (tenant_id, user_id, fiscal_year, metric_key, annual_target) VALUES (${T}::uuid, ${A}::uuid, '2025-26', 'insurance_business', 48000)`);
+      expect(await mine()).toMatchObject({ monthTarget: 4000, monthPct: 50, policyTarget: null, policyPct: null });
+      // Someone from another firm is left out.
+      expect(await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: 2500, policies: 5 }, { userId: crypto.randomUUID(), premium: 1, policies: 1 }])).toEqual([A]);
+      expect(await mine()).toMatchObject({ monthTarget: 2500, monthPct: 80, policyTarget: 5, policies: 4, policyPct: 80, yearTarget: 48000 });
+      expect(await mine("2026-02")).toMatchObject({ monthTarget: 4000, policyTarget: null });
+      // Only the policies: the premium goes back to the year's twelfth.
+      await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: null, policies: 8 }]);
+      expect(await mine()).toMatchObject({ monthTarget: 4000, policyTarget: 8 });
+      await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: null, policies: null }]);
+      expect((await loadMonthTargets(tx, T, "2026-01")).size).toBe(0);
+      await tx.execute(sql`DELETE FROM kra_targets WHERE tenant_id = ${T}::uuid`);
+      // One's own row, even for someone who sees everybody.
+      expect((await loadInsuranceTargets(tx, { ...owner, userId: A }, "2026-01", { mine: true })).map((r) => [r.id, r.policies])).toEqual([[A, 4]]);
+    });
+  });
+
+  it("keeps a report to the people named, and always opens it for the owner", async () => {
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`INSERT INTO insurance_report_access (tenant_id, report_key, user_ids) VALUES (${T}::uuid, 'commission', ARRAY[${A}]::uuid[]), (${T}::uuid, 'export', '{}')`);
+      const access = await loadReportAccess(tx, T), opens = (userId: string, roles: string[], key: string) => inReportAccess({ userId, roles } as SessionUser, access, key);
+      expect([opens(A, ["insurance_team"], "commission"), opens(rm.userId, ["rm"], "commission"), opens(owner.userId, ["owner"], "commission")]).toEqual([true, false, true]);
+      expect([opens(rm.userId, ["rm"], "business"), opens(A, ["insurance_team"], "export")]).toEqual([true, false]);
+      await tx.execute(sql`DELETE FROM insurance_report_access WHERE tenant_id = ${T}::uuid`);
+    });
+    expect(["business", "targets", "export", "toString", "nothing"].map(isAccessKey)).toEqual([true, true, true, false, false]);
   });
 
   it("shows an RM their own book only", async () => {

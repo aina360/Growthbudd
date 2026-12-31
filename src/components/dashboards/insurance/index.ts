@@ -3,7 +3,7 @@ export { InsClientDrawer, ClientLink } from "./InsClientDrawer";
 export { KpiStrip, MomPanel, YoyPanel, LinesPanel, CompareTable } from "./InsKpis";
 export { InsTrend } from "./InsTrend";
 export { InsMix } from "./InsMix";
-export { TargetsPanel, FyScorecard } from "./InsTargets";
+export { MyTargetPanel, TargetsPanel, FyScorecard } from "./InsTargets";
 export { BranchPanel, RmPanel, TeamPanel, MeetingsPanel, InsurerPanel, DrillSummary } from "./InsPeople";
 export { PipelinePanel, CorporatePanel, IssuancePanel } from "./InsPipeline";
 export { RenewalCommand, RenewalCyclePanel, RetentionPanel, AtRiskPanel } from "./InsRenewals";

@@ -8,12 +8,14 @@ import { Flag, Trophy } from "lucide-react";
 import type { FyRow, TargetMeter } from "@/lib/dashboard/insurance/targets";
 import { Meter, Num, Section, Table } from "@/components/dashboards/my/Shared";
 import { formatCount, formatMoney, formatPercent } from "@/lib/format";
+import { monthName } from "@/lib/reports/insurance/specs";
+import { lastDay, type TargetRow } from "@/lib/reports/insurance/targets";
 import { LinkToggle } from "./parts";
 
 export function TargetsPanel({ span, meters, spanHrefs, settingsHref, href, canSet }: {
   span: "mtd" | "qtd" | "fytd"; meters: TargetMeter[]; spanHrefs: Record<string, string>; settingsHref: string; href: string; canSet: boolean;
 }) {
-  const noneSet = meters.every((m) => m.annual == null);
+  const noneSet = meters.every((m) => m.annual == null && m.target == null);
   return (
     <Section title="Target vs achievement"
       icon={<Flag className="size-4" />}
@@ -28,9 +30,23 @@ export function TargetsPanel({ span, meters, spanHrefs, settingsHref, href, canS
       )}
       <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         {meters.map((m) => (
-          <Meter key={m.key} label={m.label} target={m.target} actual={m.actual} format={m.format} pace={span === "fytd" ? m.pace : null}
+          <Meter key={m.key} label={m.label} target={m.target} actual={m.actual} format={m.format} pace={m.pace}
             href={href} missing={m.missing} />
         ))}
+      </div>
+    </Section>
+  );
+}
+
+/** The viewer's own targets for this month. */
+export function MyTargetPanel({ row, today }: { row: TargetRow; today: string }) {
+  const month = today.slice(0, 7), pace = Number(today.slice(8)) / Number(lastDay(month).slice(8));
+  const href = `/dashboard/reports/insurance/targets?month=${month}`;
+  return (
+    <Section title={`My target · ${monthName(month)}`} icon={<Flag className="size-4" />}>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <Meter label="Premium" target={row.monthTarget} actual={row.monthDone} format="currency" pace={pace} href={href} neutralShortfall behindLabel="Remaining" />
+        <Meter label="Policies" target={row.policyTarget} actual={row.policies} format="count" pace={pace} href={href} neutralShortfall behindLabel="Remaining" />
       </div>
     </Section>
   );
