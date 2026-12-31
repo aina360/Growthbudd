@@ -139,6 +139,11 @@ const PUBLIC_PATH_PREFIXES = [
   // /book/* — a team member's meeting booking page. The random per-person token is
   // the only credential; /api/public/booking/ is rate-limited and honeypotted.
   "/book/",
+  // /policy-form/* and /policy-check/* - the client fills the insurer's details, and
+  // checks the proposal (lib/insurance/issuance/client-form.ts). The random token is
+  // the only credential; /api/public/insurance-form and -check are rate-limited.
+  "/policy-form/",
+  "/policy-check/",
   "/portal/",
   "/knowledge-base/",
   "/solutions/",

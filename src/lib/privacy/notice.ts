@@ -153,5 +153,6 @@ export const CONSENT_PURPOSE = {
   lead_form: "contact me about my enquiry and tell me about its services",
   docs_form: "complete my KYC and open and service my investments",
   discovery_form: "understand my finances and recommend suitable investments",
+  insurance_form: "arrange my insurance policy with the insurer I have chosen",
 } as const;
 export type ConsentSource = keyof typeof CONSENT_PURPOSE | "email_notice";

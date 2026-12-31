@@ -6,11 +6,12 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, CheckCircle2, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Timer } from "lucide-react";
+import { CalendarX, CheckCircle2, ClipboardList, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Timer } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { can } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { requireInvestorView } from "@/lib/investors/access";
+import { issuanceEnabled } from "@/lib/insurance/issuance/service";
 import { NATURES } from "@/lib/insurance/rfq/core";
 import { LIST_MAX } from "@/lib/insurance/rfq/list";
 import { loadQuotationRows } from "@/lib/insurance/rfq/quotations";
@@ -25,6 +26,7 @@ import { Kpi } from "@/components/dashboards/DashboardShared";
 import { QuotationBoard, QuotationTable } from "@/components/insurance/rfq/QuotationViews";
 import { RfqPageActions } from "@/components/insurance/rfq/RfqPageActions";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { buttonClass } from "@/components/ui/button-class";
 import { formatCount } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -35,9 +37,9 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
   const session = await requireSession();
   if (!(await rfqEnabled(session)) || !can(session.roles, "insurance.quotes.view", session.permissions)) notFound();
   requireInvestorView(session);
-  const sp = await searchParams, today = istToday(), board = sp.view === "board";
+  const sp = await searchParams, today = istToday(), board = sp.view === "board", issuance = await issuanceEnabled(session);
   const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), valid: sp.valid, closed: sp.closed, status: sp.status };
-  const all = await withTenant(session.tenantId, (tx) => loadQuotationRows(tx, session), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
+  const all = await withTenant(session.tenantId, (tx) => loadQuotationRows(tx, session, issuance), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   const rows = filterQuotations(all, filters, today), t = quotationTiles(all, today);
   const canWork = canWorkOpportunities(session) && can(session.roles, "insurance.quotes.write", session.permissions);
 
@@ -55,7 +57,10 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-5">
-      <PageHeaderCard title={<><FileSignature className="size-6 text-muted-foreground" aria-hidden /> Quotations</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "Quotations" }]} actions={<RfqPageActions canWork={canWork} isOwner={false} label="New quotation" />} />
+      <PageHeaderCard title={<><FileSignature className="size-6 text-muted-foreground" aria-hidden /> Quotations</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "Quotations" }]} actions={<>
+        {issuance && <Link href="/dashboard/insurance/client-forms" className={buttonClass()}><ClipboardList className="size-4" aria-hidden /> Client forms</Link>}
+        <RfqPageActions canWork={canWork} isOwner={false} label="New quotation" />
+      </>} />
       {all.length === 0 ? (
         <EmptyState icon={FileSignature} title="No quotations yet" description="A quotation appears here as soon as an insurer's premium is entered." />
       ) : (

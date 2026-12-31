@@ -45,6 +45,7 @@ import { runEscalationLadder } from "@/lib/tasks/escalation-run";
 import { runQaSampling } from "@/lib/qa/sampling";
 import { runRfqScan } from "@/lib/insurance/rfq/scan";
 import { runClaimScan } from "@/lib/insurance/claim-process/scan";
+import { runIssuanceScan } from "@/lib/insurance/issuance/scan";
 import { TASK_OVERDUE_ALERT_BEFORE } from "@/lib/tasks/due-sql";
 import { workingDayStarted } from "@/lib/tasks/due";
 import { dueWithReminder, momentLabel, reminderBody } from "@/lib/tasks/due-label";
@@ -294,6 +295,13 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (claims.told) console.log(`[task-scan] claims tenant=${t} told=${claims.told}`);
     } catch (err) {
       console.error(`[task-scan] claim times failed for tenant ${t}:`, (err as Error).message);
+    }
+    try {
+      // Approved quotes on their way to a policy (lib/insurance/issuance/scan.ts), only a firm with that switch on.
+      const issuance = await runIssuanceScan(t);
+      if (issuance.sent || issuance.told) console.log(`[task-scan] issuance tenant=${t} sent=${issuance.sent} told=${issuance.told}`);
+    } catch (err) {
+      console.error(`[task-scan] policy issuance failed for tenant ${t}:`, (err as Error).message);
     }
     try {
       await createMeetingReminders(t);

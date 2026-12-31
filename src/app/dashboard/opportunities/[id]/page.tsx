@@ -23,6 +23,8 @@ import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { OpportunityDetailsCard, OpportunityJourney } from "@/components/opportunities/OpportunityWorkspace";
 import { RfqPanel } from "@/components/opportunities/RfqPanel";
+import { IssuancePanel } from "@/components/insurance/issuance/IssuancePanel";
+import { issuanceEnabled } from "@/lib/insurance/issuance/service";
 import { rfqEnabled } from "@/lib/insurance/rfq/service";
 import { DeleteOpportunityButton } from "@/components/opportunities/DeleteOpportunityButton";
 import { OpportunityTimelineButton } from "@/components/opportunities/OpportunityTimelineButton";
@@ -85,6 +87,7 @@ export default async function OpportunityPage({ params, searchParams }: { params
   const { view: o, client, history, tasks, staff, assignees } = data;
   const nowMs = Date.now();
   const asksInsurers = o.pipeline === "insurance" && (await rfqEnabled(session));
+  const issues = o.pipeline === "insurance" && !!o.journey && (await issuanceEnabled(session));
 
   return (
     <div className="space-y-5">
@@ -108,6 +111,7 @@ export default async function OpportunityPage({ params, searchParams }: { params
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <OpportunityJourney o={o} canWork={canWork} staff={staff} />
           {asksInsurers && <RfqPanel opportunityId={id} product={o.product} journey={o.journey} stage={o.current.key} canWork={canWork && o.status === "open"} askNow={(await searchParams).ask === "1"} />}
+          {issues && <IssuancePanel opportunityId={id} stage={o.current.key} canWork={canWork} />}
 
           <section className="card-surface p-5">
             <h2 className="section-title">History</h2>

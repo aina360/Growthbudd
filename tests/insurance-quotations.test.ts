@@ -14,7 +14,7 @@ const DAY = "2026-12-31";
 const opt = (insurer: string, premium: number, recommended = false) => ({ insurer, plan: null, premium, recommended });
 const row = (o: Partial<QuotationRow> = {}): QuotationRow => ({
   opportunityId: "o", rfqNo: "RFQ-2627-0001", client: "Asha", policy: "Health", nature: "new", sumInsured: null, status: "open", stage: "gi_quotation", stageName: "Quotation prepared",
-  lostReason: null, later: false, ownerId: "u", ownerName: "U", sharedOn: null, validTill: null, closedOn: null, policyNumber: null, options: [opt("Star", 100)], chosen: null, ...o,
+  lostReason: null, later: false, ownerId: "u", ownerName: "U", sharedOn: null, validTill: null, closedOn: null, policyNumber: null, options: [opt("Star", 100)], chosen: null, version: 1, rejected: null, next: null, ...o,
 });
 
 describe("where a quotation stands", () => {
