@@ -53,6 +53,8 @@ export type InsuranceReport = {
   cap?: Capability;
   /** Listed only for a firm with this feature switched on. */
   flag?: string;
+  /** A firm with this switch has the report on another page: its card opens that one, so there is never a second. */
+  elsewhere?: { flag: string; href: string };
   period: InsPeriodKey;
   from: SQL;
   where: SQL;
@@ -191,7 +193,9 @@ const OUTCOME: Record<string, string> = { renewed: "Renewed", lost: "Lost", pend
 
 const renewals: InsuranceReport = {
   title: "Renewals", group: "Service", period: "whole_month", access: "policy",
-  from: RENEWAL_ROWS, where: sql`TRUE`, date: sql`p.due`, dateLabel: "Renewal due",
+  from: RENEWAL_ROWS,
+  // As in the old CRM: a policy that cannot be renewed (a single trip, say) was never due. The weekly sheet does count it.
+  where: sql`lower(btrim(COALESCE(p.details->>'renewable', 'yes'))) NOT IN ('no', 'false')`, date: sql`p.due`, dateLabel: "Renewal due",
   owner: sql`ow.id`, branch: branchSql("p", "i"), line: lineSql("p"),
   dims: {
     status: { label: "Renewal status", by: sql`p.outcome`, words: (v) => OUTCOME[v] ?? v },
@@ -267,6 +271,8 @@ const claims: InsuranceReport = {
 
 const commission: InsuranceReport = {
   title: "Commission", group: "Business", period: "fy", access: "commission", cap: "insurance.commission.view",
+  // Payin and payout are kept in a table of their own there (lib/insurance/commission).
+  elsewhere: { flag: "insuranceCommissionFlow", href: "/dashboard/insurance/commission?view=report" },
   from: sql`insurance_commission_entries ce
     LEFT JOIN insurance_policies p ON p.id = ce.policy_id
     LEFT JOIN investors i ON i.id = COALESCE(ce.investor_id, p.investor_id)

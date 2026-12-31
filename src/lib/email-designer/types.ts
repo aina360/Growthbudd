@@ -275,6 +275,8 @@ export const EmailFooterSchema = z.object({
   includeAddress: z.boolean().default(true),
   includeUnsubscribe: z.boolean().default(true),
   customText: z.string().optional(),
+  /** A mail about insurance carries the insurance line, not the mutual fund one. */
+  about: z.literal("insurance").optional(),
 });
 
 export type EmailFooter = z.infer<typeof EmailFooterSchema>;

@@ -7,6 +7,8 @@ import { requireSession } from "@/lib/auth/session";
 import { navEnabledForUser } from "@/lib/nav/enabled-for-user";
 import { canViewAgencies } from "@/lib/agencies/access";
 import { can } from "@/lib/auth/rbac";
+import { MAILS_PATH } from "@/lib/insurance/mails/core";
+import { mailsEnabled } from "@/lib/insurance/mails/service";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +49,7 @@ export default async function SettingsPage() {
   }
   if (!canViewAgencies(session)) hidden.push("/dashboard/agencies", "/dashboard/settings/company-master");
   if (!can(session.roles, "settings.users", session.permissions)) hidden.push("/dashboard/settings/menu-by-role");
+  if (!can(session.roles, "settings.dashboard", session.permissions) || !(await mailsEnabled(session))) hidden.push(MAILS_PATH);
   return (
     <div className="space-y-6 max-w-6xl">
       <PageHeaderCard title={<>Settings</>} />

@@ -19,7 +19,7 @@ import { DEFAULT_ROLE_MENUS, menuChoices, MENU_ROLES, onePolicyItem, type MenuRo
 
 type State = { enabled: boolean; menus: Record<MenuRole, string[]>; only: MenuRole[] };
 
-export function MenuByRoleForm({ initial, onePolicyList, rfq }: { initial: State; onePolicyList: boolean; rfq: boolean }) {
+export function MenuByRoleForm({ initial, onePolicyList, rfq, reports }: { initial: State; onePolicyList: boolean; rfq: boolean; reports: boolean }) {
   const router = useRouter();
   const [state, setState] = useState<State>(initial);
   const [role, setRole] = useState<MenuRole>("rm");
@@ -119,7 +119,7 @@ export function MenuByRoleForm({ initial, onePolicyList, rfq }: { initial: State
             </span>
           </label>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {menuChoices(onePolicyList, rfq).map((g) => (
+            {menuChoices(onePolicyList, rfq, reports).map((g) => (
               <fieldset key={g.title} className="space-y-1.5">
                 <legend className="text-2xs font-bold uppercase tracking-wide text-muted-foreground mb-1">{g.title}</legend>
                 {g.items.map((it) => (
