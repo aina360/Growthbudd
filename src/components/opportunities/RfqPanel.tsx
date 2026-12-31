@@ -28,6 +28,7 @@ import {
   coversFor, DECLINE_REASONS, premiumOf, received, rfqStage, STAGE_LABEL, typeLabel,
   type QuoteView, type RfqFile, type RfqStage, type RfqView,
 } from "@/lib/insurance/rfq/core";
+import { QUOTATIONS_HREF } from "@/lib/nav/short-menu";
 import { FILE_ACCEPT, NOT_SENT_BY_ITSELF, papersFor, quoteTermsFor } from "@/lib/insurance/rfq/form";
 
 type Doc = { id: string; name: string };
@@ -79,19 +80,22 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
 
   if (!data) return null;
   const { rfq } = data;
+  // Typed in as a quotation: no insurer is asked, and its own form edits it until the client has it.
+  const direct = !!rfq?.direct;
   if (!rfq && !canWork) return null;
   const quotes = received(rfq?.quotes ?? []), best = quotes[0]?.id;
   const atQuotation = stage === "gi_quotation" || stage === "li_quotation";
   const asking = rfq?.quotes.filter((q) => q.status === "awaited") ?? [];
+  const editHref = !direct ? form : rfq?.sharedAt || stage === "gi_review" ? null : `${QUOTATIONS_HREF}/${opportunityId}`;
 
   return (
     <Card>
       <CardHeader
-        title="Insurer quotes"
-        subtitle={rfq ? `${rfq.rfqNo} · ${typeLabel(rfq.policyType)}${rfq.renews ? ` · renewal of ${rfq.renews.policyNumber ?? rfq.renews.insurer}, due ${formatDate(rfq.renews.dueOn)}` : ""}${rfq.replyBy ? ` · reply by ${formatDate(rfq.replyBy)}` : ""}${rfq.quoteDueOn && !rfq.sharedAt ? ` · due to client ${formatDate(rfq.quoteDueOn)}` : ""}${rfq.validTill ? ` · valid until ${formatDate(rfq.validTill)}` : ""}` : undefined}
+        title={direct ? "Quotation" : "Insurer quotes"}
+        subtitle={rfq ? `${rfq.rfqNo} · ${typeLabel(rfq.policyType)}${rfq.plan ? `, ${rfq.plan}` : ""}${rfq.renews ? ` · renewal of ${rfq.renews.policyNumber ?? rfq.renews.insurer}, due ${formatDate(rfq.renews.dueOn)}` : ""}${rfq.replyBy ? ` · reply by ${formatDate(rfq.replyBy)}` : ""}${rfq.quoteDueOn && !rfq.sharedAt ? ` · due to client ${formatDate(rfq.quoteDueOn)}` : ""}${rfq.validTill ? ` · valid until ${formatDate(rfq.validTill)}` : ""}` : undefined}
         action={rfq ? (<>
-          <Badge tone={TONE[rfqStage(rfq)]} raw>{STAGE_LABEL[rfqStage(rfq)]}</Badge>
-          {canWork && <Link href={form} className={buttonClass("ghost", "sm")}><Pencil className="size-3.5" aria-hidden /> Edit</Link>}
+          <Badge tone={TONE[rfqStage(rfq)]} raw>{direct && !rfq.sharedAt ? "Not sent" : STAGE_LABEL[rfqStage(rfq)]}</Badge>
+          {canWork && editHref && <Link href={editHref} className={buttonClass("ghost", "sm")}><Pencil className="size-3.5" aria-hidden /> Edit</Link>}
         </>) : (
           <Link href={form} className={buttonClass("primary", "sm")}><Plus className="size-3.5" aria-hidden /> Ask insurers</Link>
         )}
@@ -106,9 +110,10 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
                     {q.insurer}
                     {q.id === best && quotes.length > 1 && <span className="ml-2 text-xs font-normal text-success">Lowest</span>}
                     {q.recommended && <span className="ml-2 text-xs font-normal text-primary">Our suggestion</span>}
+                    {q.offered === false && q.status === "quoted" && <span className="ml-2 text-xs font-normal text-muted-foreground">Not offered</span>}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {q.status === "quoted" ? [q.plan, q.repliedAt && `replied ${formatDate(q.repliedAt)}`].filter(Boolean).join(" · ")
+                    {q.status === "quoted" ? [q.plan, !direct && q.repliedAt && `replied ${formatDate(q.repliedAt)}`].filter(Boolean).join(" · ")
                       : q.status === "declined" ? `Declined: ${q.declineReason}`
                       : q.askedAt ? `Asked ${formatDate(q.askedAt)}${q.askedByMail ? " by email" : ""}` : q.email ?? "No email"}
                   </div>
@@ -123,12 +128,13 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
                     {q.status === "quoted" && !q.recommended && (
                       <Button size="sm" variant="ghost" icon={<Star className="size-3.5" />} loading={busy === `suggest${q.id}`} onClick={() => act({ do: "suggest", quoteId: q.id })}>Suggest</Button>
                     )}
-                    <Button size="sm" onClick={() => setReplyTo(q)}>{q.status === "awaited" ? "Enter reply" : "Edit"}</Button>
+                    {!direct && <Button size="sm" onClick={() => setReplyTo(q)}>{q.status === "awaited" ? "Enter reply" : "Edit"}</Button>}
                   </div>
                 )}
               </li>
             ))}
           </ul>
+          {rfq.clientNote && <p className="whitespace-pre-line border-t border-border/60 pt-3 text-sm text-muted-foreground">{rfq.clientNote}</p>}
           {(rfq.internalNotes || rfq.paymentLink || !!rfq.files?.length) && (
             <div className="space-y-2 border-t border-border/60 pt-3 text-sm">
               {rfq.internalNotes && <p className="whitespace-pre-line text-muted-foreground">{rfq.internalNotes}</p>}
@@ -141,7 +147,7 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
             </div>
           )}
           <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
-            <OpenDocButton url={`${url}/pdf?kind=request`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> RFQ PDF</OpenDocButton>
+            {!direct && <OpenDocButton url={`${url}/pdf?kind=request`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> RFQ PDF</OpenDocButton>}
             {canWork && asking.length > 0 && (
               <Button size="sm" variant={quotes.length ? "secondary" : "primary"} icon={<Send className="size-3.5" />} onClick={() => setSending(true)}>Email insurers</Button>
             )}
@@ -151,15 +157,15 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
                 <Button size="sm" loading={busy === "share"} onClick={async () => {
                   const pick = quotes.find((q) => q.recommended);
                   if (!(await confirm({ title: "Email the comparison to the client?", message: `${quotes.length} quote${quotes.length === 1 ? "" : "s"}${pick ? `, suggesting ${pick.insurer}` : ""}.`, confirmLabel: "Send" }))) return;
-                  const r = await act({ do: "share" }); if (r) notify.success(`Sent to ${r.to}`);
+                  const r = await act({ do: "share" }); if (r) { notify.success(`Sent to ${r.to}`); if (direct) router.refresh(); }
                 }}>
                   {rfq.sharedAt ? "Email client again" : "Email client"}
                 </Button>
               )}
               {canWork && !rfq.sharedAt && (
-                <Button size="sm" variant="ghost" loading={busy === "shared"} onClick={() => act({ do: "shared" }, "Marked as sent to the client")}>Mark sent</Button>
+                <Button size="sm" variant="ghost" loading={busy === "shared"} onClick={async () => { if (await act({ do: "shared" }, "Marked as sent to the client") && direct) router.refresh(); }}>Mark sent</Button>
               )}
-              {canWork && atQuotation && (
+              {canWork && atQuotation && !(direct && stage === "gi_quotation") && (
                 <Button size="sm" variant="primary" loading={busy === "carry"} onClick={async () => { if (await act({ do: "carry" }, "Quotation step done")) router.refresh(); }}>Use these quotes</Button>
               )}
             </>)}

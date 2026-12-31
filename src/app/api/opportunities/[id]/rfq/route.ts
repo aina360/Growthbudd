@@ -19,6 +19,7 @@ import { can } from "@/lib/auth/rbac";
 import { requireSession, type SessionUser } from "@/lib/auth/session";
 import { RfqSave, rfqInputError } from "@/lib/insurance/rfq/input";
 import { carryQuotes, deleteRfq, loadRfq, markAllAsked, markAsked, markShared, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
+import { followShared } from "@/lib/insurance/rfq/direct";
 import { requireWorkOpportunities } from "@/lib/opportunities/access";
 
 export const dynamic = "force-dynamic";
@@ -112,6 +113,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           if (!step.ok) throw Object.assign(new Error(step.error), { status: step.status });
         }
       }
+      if (act.do === "share" || act.do === "shared") await followShared(tx, session, await quotableOpportunity(tx, session, id));
       return loadRfq(tx, session.tenantId, id);
     }, scope(session));
     return NextResponse.json({ rfq, ...extra });

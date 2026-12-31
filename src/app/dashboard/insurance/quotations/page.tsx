@@ -23,8 +23,8 @@ import { canWorkOpportunities } from "@/lib/opportunities/access";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Kpi } from "@/components/dashboards/DashboardShared";
+import { NewQuotation } from "@/components/insurance/rfq/NewQuotation";
 import { QuotationBoard, QuotationTable } from "@/components/insurance/rfq/QuotationViews";
-import { RfqPageActions } from "@/components/insurance/rfq/RfqPageActions";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { buttonClass } from "@/components/ui/button-class";
 import { formatCount } from "@/lib/format";
@@ -59,7 +59,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
     <div className="space-y-5">
       <PageHeaderCard title={<><FileSignature className="size-6 text-muted-foreground" aria-hidden /> Quotations</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "Quotations" }]} actions={<>
         {issuance && <Link href="/dashboard/insurance/client-forms" className={buttonClass()}><ClipboardList className="size-4" aria-hidden /> Client forms</Link>}
-        <RfqPageActions canWork={canWork} isOwner={false} label="New quotation" />
+        {canWork && <NewQuotation />}
       </>} />
       {all.length === 0 ? (
         <EmptyState icon={FileSignature} title="No quotations yet" description="A quotation appears here as soon as an insurer's premium is entered." />
@@ -77,7 +77,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
             <CompactFilterBar
               bare
               totalCount={rows.length}
-              searchPlaceholder="Search client, RFQ no., policy no. or insurer…"
+              searchPlaceholder="Search client, quotation or RFQ no., policy no. or insurer…"
               filters={[
                 { type: "select", key: "status", label: "Open or closed", allLabel: "Open", options: [{ value: "won", label: "Policy issued" }, { value: "lost", label: "Not taken" }, { value: "all", label: "All" }] },
                 { type: "multi", key: "stage", label: "Status", options: QUOTATION_COLUMNS.map((c) => ({ value: c.key, label: c.label })) },

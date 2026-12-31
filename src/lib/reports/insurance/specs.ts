@@ -396,7 +396,8 @@ const insurerQuotes: InsuranceReport = {
     JOIN client_opportunities o ON o.id = r.opportunity_id AND o.tenant_id = r.tenant_id
     JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
     LEFT JOIN users ow ON ow.id = o.owner_id`,
-  where: sql`TRUE`, date: ASKED_ON, dateLabel: "Asked",
+  // A direct quotation asked nobody.
+  where: sql`NOT r.direct`, date: ASKED_ON, dateLabel: "Asked",
   owner: sql`o.owner_id`, branch: sql`i.branch_id`,
   dims: {
     insurer: { label: "Insurer", by: text("q.insurer") },
