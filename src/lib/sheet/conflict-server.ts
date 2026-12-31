@@ -39,6 +39,30 @@ export async function findSheetClash(
   return { conflicts, by: last?.name ?? null };
 }
 
+/** The column of the task's history (migration 0284) that each sheet cell is kept in. */
+const TASK_FIELD: Record<string, string[]> = {
+  name: ["title"], status: ["status", "meta"], reason: ["meta", "status"], priority: ["priority"],
+  dueDate: ["due_at"], dueTime: ["due_at"], assigneeId: ["assignee_id"], description: ["description"],
+};
+
+/** The same for a task, naming the person from the task's own history. */
+export async function findTaskSheetClash(
+  tx: Tx,
+  args: { tenantId: string; taskId: string; now: Record<string, string>; expected: Record<string, string> },
+): Promise<SheetClash | null> {
+  const conflicts = sheetConflicts(args.now, args.expected);
+  if (!conflicts) return null;
+  const fields = [...new Set(Object.keys(conflicts).flatMap((k) => TASK_FIELD[k] ?? [k]))];
+  const last = (await tx.execute(sql`
+    SELECT u.name FROM task_history h
+      JOIN users u ON u.id = h.actor_user_id AND u.tenant_id = h.tenant_id
+     WHERE h.tenant_id = ${args.tenantId}::uuid AND h.task_id = ${args.taskId}::uuid
+       AND h.at > now() - interval '1 day'
+       AND EXISTS (SELECT 1 FROM unnest(ARRAY[${sql.join(fields.map((f) => sql`${f}::text`), sql`, `)}]) AS f(k) WHERE h.changes -> f.k IS NOT NULL)
+     ORDER BY h.at DESC LIMIT 1`)).rows[0] as { name: string | null } | undefined;
+  return { conflicts, by: last?.name ?? null };
+}
+
 /** The 409 body the grid reads. */
 export const clashBody = (c: SheetClash) => ({
   error: "Someone changed this while you were editing.",

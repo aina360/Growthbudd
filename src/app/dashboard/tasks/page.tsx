@@ -39,6 +39,12 @@ import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { taskTagConds, taskTagsInUseSql } from "@/lib/tasks/tags-filter";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { TeamTaskStrip } from "./TeamTaskStrip";
+import { SheetGrid } from "@/components/sheet/SheetGrid";
+import { SheetFill, SheetPage } from "@/components/sheet/SheetPage";
+import { SHEET_PAGE_SIZE, canUseSheet, sheetPageKey, taskSheet } from "@/lib/sheet/page-data";
+import { indiaToday } from "@/lib/sheet/core";
+import { TASK_LIST_STATUS_FLAG, TASK_SHEET_FLAG } from "@/lib/tasks/status-choices";
+import { TASK_WORK_STATUS_FLAG } from "@/lib/tasks/work-status";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -125,8 +131,11 @@ export default async function TasksPage({
   const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
-  const layout = legacyKanban || sp.layout === "kanban" ? "kanban" : "list";
+  // Sheet view (a firm switch) needs its own permission, as on Clients; without it, the list.
+  const canSheet = tenantFlags[TASK_SHEET_FLAG] === true && canUseSheet(session, "tasks");
+  const layout = legacyKanban || sp.layout === "kanban" ? "kanban" : sp.layout === "sheet" && canSheet ? "sheet" : "list";
   const isKanban = layout === "kanban";
+  const isSheet = layout === "sheet";
   // Sort (list and board) + pagination (list only; the kanban shows a wide unpaged slice).
   // Sort key carries its own direction (asc/desc) so the dropdown can offer both
   // without a separate dir param. Default = overdue first, then soonest due:
@@ -137,7 +146,7 @@ export default async function TasksPage({
     ? (sp.sort as (typeof SORTS)[number])
     : "smart";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const PAGE_SIZE = await rowsPerPage("tasks", 50);
+  const PAGE_SIZE = isSheet ? SHEET_PAGE_SIZE : await rowsPerPage("tasks", 50);
 
   // Users with task.view.all see the whole firm; everyone else (RM, team
   // member) sees only what they're assigned to or created — matching the
@@ -394,14 +403,24 @@ export default async function TasksPage({
       investorPan: taskRowPan(r.investorPan, showPan),
       collaborators: collaboratorsOf(r.task).map((id) => nameOf.get(id) ?? "A former colleague"),
     }));
-    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team, advancedOptions };
+    const sheet = isSheet ? await taskSheet(tx, session, withNames, tenantFlags) : null;
+    return { rows: withNames, rms: rmRows.rows as any[], total, tags: tagRows.rows as any[], tabCounts, team, advancedOptions, sheet };
   });
 
   const rmOptions = (result.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
   const tagOptions = (result.tags ?? []).map((t: any) => ({ value: String(t.tag), label: String(t.tag) }));
 
+  // A Status box on each row of the list — a firm switch; the save keeps its own rules.
+  const statusInList = tenantFlags[TASK_LIST_STATUS_FLAG] === true
+    ? {
+        workStatus: tenantFlags[TASK_WORK_STATUS_FLAG] === true,
+        canEdit: can(session.roles, "task.edit.all", session.permissions) || can(session.roles, "task.edit.assigned", session.permissions),
+        canEditAll: can(session.roles, "task.edit.all", session.permissions),
+      }
+    : null;
+
   return (
-    <div className="space-y-6 max-w-6xl">
+    <div className={`space-y-6 ${isSheet ? "" : "max-w-6xl"}`}>
       <PageHeaderCard
         title={<><ListChecks className="size-6 text-muted-foreground" /> Tasks</>}
         actions={
@@ -422,8 +441,10 @@ export default async function TasksPage({
       />
       {investorFilter && <ClientFilterNote session={session} investorId={investorFilter} what="tasks" clearHref="/dashboard/tasks" />}
 
-      {/* When (quick tabs) · whose (dropdown) · how (List / Board). */}
-      <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} />
+      {/* In Sheet view this covers the whole window, filters and view switch still at hand. */}
+      <SheetPage sheet={isSheet}>
+      {/* When (quick tabs) · whose (dropdown) · how (List / Board / Sheet). */}
+      <TaskViewSelect current={view === "" && mineDefault ? "all" : view} allValue={mineDefault ? "all" : ""} layout={layout} tab={tab} counts={result.tabCounts} sheet={canSheet} />
 
       {showTeam && <TeamTaskStrip chips={result.team} selected={assigneeFilter} params={sp} />}
 
@@ -544,18 +565,27 @@ export default async function TasksPage({
         }
       />
         );
-        return isKanban ? (
+        return result.sheet ? (
+          <>
+            <div className="card-surface p-2.5">{toolbar}</div>
+            <SheetFill>
+              <SheetGrid module="tasks" {...result.sheet} pageKey={sheetPageKey(sp, "layout")} viewParam="layout" today={indiaToday()} viewer={session.userId} below={result.total > SHEET_PAGE_SIZE ? 56 : 0} />
+              <Pager page={page} totalPages={Math.ceil(result.total / SHEET_PAGE_SIZE)} total={result.total} pageSize={SHEET_PAGE_SIZE} />
+            </SheetFill>
+          </>
+        ) : isKanban ? (
           <>
             <div className="card-surface p-2.5">{toolbar}</div>
             <TaskKanban initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} showPan={showPan} />
           </>
         ) : (
           <div>
-            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} />
+            <TaskList initialRows={result.rows} currentUserId={session.userId} canManageAll={canViewAll} initialOpenTaskId={sp.task} total={result.total} toolbar={toolbar} showPan={showPan} statusInList={statusInList} />
             <Pager page={page} totalPages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} pageSize={PAGE_SIZE} rows={{ list: "tasks", fallback: 50 }} />
           </div>
         );
       })()}
+      </SheetPage>
     </div>
   );
 }
