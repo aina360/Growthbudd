@@ -26,7 +26,7 @@ export const RequestLineInput = z.object({
   allUnits: z.boolean().optional(),
   folio: z.string().max(60).optional(),
   sipDay: z.string().regex(/^([1-9]|[12]\d|2[0-8])$/).optional(),
-  frequency: z.enum(["weekly", "monthly", "quarterly", "half_yearly", "yearly"]).optional(),
+  frequency: z.enum(["daily", "weekly", "monthly", "quarterly", "half_yearly", "yearly"]).optional(),
   mode: z.enum(["online", "offline", "physical", "nse", "cams"]).optional(),
   /** How the client pays for a Financial row that takes money in. */
   paymentMode: z.enum(["mandate", "upi", "cheque", "rtgs_neft", "netbanking"]).optional(),

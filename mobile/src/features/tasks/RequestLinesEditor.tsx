@@ -15,7 +15,7 @@ import { TextField } from "../../components/ui/TextField";
 import { SelectField } from "../../components/ui/SelectField";
 import { inr } from "../../lib/format";
 import { palette, radius, spacing } from "../../theme/tokens";
-import { FREQUENCIES, REQUEST_TYPE_BY_KEY, requestTypesFor, type TaskCategory } from "./request-types";
+import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, type TaskCategory } from "./request-types";
 import { asksMode, lineColumnLabel, lineColumns, modeOptions, type ModeChoices } from "./request-lines";
 import { MAX_LINES, changeLineRequest, copyLine, emptyLine, lineNum, type FamilyMember, type LineValues } from "./line-values";
 import { Pick, SchemePicker } from "./pickers";
@@ -111,8 +111,8 @@ function LineCard({ index, line: l, members, family, defaultMember, options, onC
       ) : null}
       {cols.has("sipDay") || cols.has("frequency") ? (
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          {cols.has("sipDay") ? <View style={{ flex: 1 }}><SelectField label={lineColumnLabel("sipDay", req)} value={l.sipDay || null} placeholder="Day" options={SIP_DAYS} onChange={(v) => onChange({ sipDay: v })} /></View> : null}
-          {cols.has("frequency") ? <View style={{ flex: 1 }}><SelectField label="Frequency" value={l.frequency} options={FREQUENCIES.map(([value, label]) => ({ value, label }))} onChange={(v) => onChange({ frequency: v })} /></View> : null}
+          {cols.has("sipDay") && l.frequency !== "daily" ? <View style={{ flex: 1 }}><SelectField label={lineColumnLabel("sipDay", req)} value={l.sipDay || null} placeholder="Day" options={SIP_DAYS} onChange={(v) => onChange({ sipDay: v })} /></View> : null}
+          {cols.has("frequency") ? <View style={{ flex: 1 }}><SelectField label="Frequency" value={l.frequency} options={frequenciesFor(l.requestKey).map(([value, label]) => ({ value, label }))} onChange={(v) => onChange({ frequency: v, ...(v === "daily" ? { sipDay: "" } : {}) })} /></View> : null}
         </View>
       ) : null}
       {cols.has("folio") ? <TextField label={lineColumnLabel("folio", req)} value={l.folio} onChangeText={(v) => onChange({ folio: v.slice(0, 60) })} autoCapitalize="characters" /> : null}

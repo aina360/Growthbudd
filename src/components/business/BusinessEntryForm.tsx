@@ -89,7 +89,7 @@ const TXN_OPTS: [string, string][] = [
   ["switch", "Switch"], ["stp", "STP"], ["swp", "SWP"], ["redemption", "Redemption"],
 ];
 const FREQ_OPTS: [string, string][] = [
-  ["one_time", "One-time"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["quarterly", "Quarterly"], ["half_yearly", "Half-yearly"], ["yearly", "Yearly"],
+  ["one_time", "One-time"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["quarterly", "Quarterly"], ["half_yearly", "Half-yearly"], ["yearly", "Yearly"],
 ];
 const CLASS_OPTS: [string, string][] = [
   ["equity", "Equity"], ["hybrid", "Hybrid"], ["debt", "Debt"], ["liquid", "Liquid"], ["gold", "Gold"], ["other", "Other"],
@@ -661,7 +661,7 @@ function ProductLines({
                   onChange={(e) => {
                     // A Zoho type sets the standard type it counts as, and keeps its own label.
                     const z = zohoTypeFromValue(e.target.value);
-                    patchLine(i, z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" });
+                    patchLine(i, z ? { txnType: z.txnType, typeLabel: z.label, ...(z.label === "Daily SIP" ? { frequency: "daily" } : {}) } : { txnType: e.target.value, typeLabel: "" });
                   }}
                   className="w-full"
                 >
@@ -736,7 +736,8 @@ function ProductLines({
                       <Label sm>Frequency</Label>
                       <SelectField size="sm" value={l.frequency} onChange={(e) => patchLine(i, { frequency: e.target.value })} className="w-full">
                         <option value="">Select…</option>
-                        {FREQ_OPTS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                        {/* Daily is a SIP's; a line already holding it keeps it. */}
+                        {FREQ_OPTS.filter(([v]) => v !== "daily" || l.txnType === "sip" || l.txnType === "sip_stop" || l.frequency === "daily").map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
                       </SelectField>
                     </div>
                   )}

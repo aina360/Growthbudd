@@ -19,7 +19,7 @@ import { ThemeSelect } from "@/components/ui/ThemeSelect";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   CATEGORY_LABEL,
-  FREQUENCIES,
+  FREQUENCY_LABELS,
   REQUEST_TYPE_BY_KEY,
   categoryOfType,
   type RequestDetails,
@@ -29,7 +29,6 @@ import { modeLabel } from "@/lib/tasks/request-lines";
 import { TXN_STATUSES, hasTxnStatus, paymentModeLabel, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
 
-const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCIES);
 
 function legacyRow(r: RequestDetails, amount: number | null): RequestRow | null {
   if (!r.scheme && !r.toScheme && !r.units && !r.allUnits && !r.sipDate) return null;
@@ -147,7 +146,7 @@ export function TaskRequestSummary({ type, meta, status }: { type: string | null
                   {hasUnits && <td className="py-1.5 pr-3 text-right tabular-nums">{x.allUnits ? "All" : x.units ?? "—"}</td>}
                   {hasDay && (
                     <td className="py-1.5 pr-3">
-                      {[x.sipDay ? `Day ${x.sipDay}` : null, x.frequency ? FREQ_LABEL[x.frequency] ?? x.frequency : null].filter(Boolean).join(" · ") || "—"}
+                      {[x.sipDay ? `Day ${x.sipDay}` : null, x.frequency ? FREQUENCY_LABELS[x.frequency] ?? x.frequency : null].filter(Boolean).join(" · ") || "—"}
                     </td>
                   )}
                   {hasFolio && <td className="py-1.5">{x.folio ?? "—"}</td>}
@@ -270,7 +269,7 @@ function LinesSummary({
                 {hasUnits && <td className="py-1.5 pr-3 text-right tabular-nums">{l.allUnits ? "All" : l.units ?? "—"}</td>}
                 {hasDay && (
                   <td className="py-1.5 pr-3">
-                    {[l.sipDay ? `Day ${l.sipDay}` : null, l.frequency ? FREQ_LABEL[l.frequency] ?? l.frequency : null].filter(Boolean).join(" · ") || "—"}
+                    {[l.sipDay ? `Day ${l.sipDay}` : null, l.frequency ? FREQUENCY_LABELS[l.frequency] ?? l.frequency : null].filter(Boolean).join(" · ") || "—"}
                   </td>
                 )}
                 {hasStart && <td className="whitespace-nowrap py-1.5 pr-3">{l.startDate ? formatDate(l.startDate) : "—"}</td>}

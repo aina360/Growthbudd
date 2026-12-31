@@ -28,8 +28,8 @@ import { taskEntryStaysDraft } from "./task-draft";
  *  maps to itself — half-yearly used to fall through to monthly, which counted
  *  a ₹60,000 half-yearly SIP as ₹60,000 a month in the SIP book. `one_time`
  *  is not a SIP frequency at all; it stays monthly as before. */
-export function toSipFrequency(f: string | null | undefined): "monthly" | "quarterly" | "weekly" | "fortnightly" | "half_yearly" | "yearly" {
-  return f === "quarterly" || f === "weekly" || f === "fortnightly" || f === "half_yearly" || f === "yearly" ? f : "monthly";
+export function toSipFrequency(f: string | null | undefined): "daily" | "monthly" | "quarterly" | "weekly" | "fortnightly" | "half_yearly" | "yearly" {
+  return f === "daily" || f === "quarterly" || f === "weekly" || f === "fortnightly" || f === "half_yearly" || f === "yearly" ? f : "monthly";
 }
 
 /** First debit date: the next occurrence of `sipDay` (1..28) on/after the SIP's
