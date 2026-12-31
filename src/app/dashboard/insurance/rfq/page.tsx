@@ -67,8 +67,8 @@ export default async function RfqPage({ searchParams }: { searchParams: Promise<
             <Kpi icon={FileQuestion} label="Open RFQs" value={formatCount(t.open)} href={tile({})} />
             <Kpi icon={Hourglass} accent="amber" label="Awaiting quotes" value={formatCount(t.sent)} href={tile({ stage: "sent" })} />
             <Kpi icon={Inbox} accent="violet" label="Quotes received" value={formatCount(t.replies)} href={tile({ stage: "replies" })} />
-            <Kpi icon={Send} accent="emerald" label="Quoted" value={formatCount(t.shared)} sub="Ready for the client" href={tile({ stage: "shared" })} />
-            <Kpi icon={CheckCircle2} label="Awaiting policy" value={formatCount(t.policy)} sub="Not issued yet" href={tile({ stage: "policy" })} />
+            <Kpi icon={Send} accent="emerald" label="Quoted" value={formatCount(t.shared)} href={tile({ stage: "shared" })} />
+            <Kpi icon={CheckCircle2} label="Awaiting policy" value={formatCount(t.policy)} href={tile({ stage: "policy" })} />
           </div>
           <div className="card-surface relative z-30 p-2.5">
             <CompactFilterBar

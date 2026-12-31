@@ -108,7 +108,7 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
                     {q.recommended && <span className="ml-2 text-xs font-normal text-primary">Our suggestion</span>}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {q.status === "quoted" ? [q.plan, `replied ${formatDate(q.repliedAt)}`].filter(Boolean).join(" · ")
+                    {q.status === "quoted" ? [q.plan, q.repliedAt && `replied ${formatDate(q.repliedAt)}`].filter(Boolean).join(" · ")
                       : q.status === "declined" ? `Declined: ${q.declineReason}`
                       : q.askedAt ? `Asked ${formatDate(q.askedAt)}${q.askedByMail ? " by email" : ""}` : q.email ?? "No email"}
                   </div>

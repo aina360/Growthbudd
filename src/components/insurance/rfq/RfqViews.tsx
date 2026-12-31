@@ -57,7 +57,7 @@ function RowActions({ r, canWork }: { r: RfqRow; canWork: boolean }) {
     if (await send(r, "DELETE", "rfq")) { notify.success(`${r.rfqNo} deleted`); router.refresh(); }
   }
   return (
-    <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+    <div className="-mr-2 flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
       <OpenDocButton url={`${pdf}?kind=request`} className="btn-icon" title="RFQ PDF" ariaLabel={`${r.rfqNo} PDF`}><FileText className="size-4" /></OpenDocButton>
       {work && r.quotes.length > 0 && <Link href={`${href(r)}?send=1`} className="btn-icon" title="Email insurers" aria-label={`Email insurers for ${r.rfqNo}`}><Mail className="size-4" /></Link>}
       {hasQuotes(r) && <OpenDocButton url={pdf} className="btn-icon" title="Comparison PDF" ariaLabel={`Comparison for ${r.rfqNo}`}><Scale className="size-4" /></OpenDocButton>}
@@ -71,19 +71,15 @@ function RowActions({ r, canWork }: { r: RfqRow; canWork: boolean }) {
 export function RfqTable({ rows, today, canWork }: { rows: RfqRow[]; today: string; canWork: boolean }) {
   const router = useRouter();
   const columns: Column<RfqRow>[] = [
-    { key: "no", header: "RFQ no.", cell: (r) => <Link href={href(r)} className="whitespace-nowrap font-medium tabular-nums text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.rfqNo}</Link> },
+    { key: "no", header: "RFQ no.", cell: (r) => <><Link href={href(r)} className="whitespace-nowrap font-medium tabular-nums text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.rfqNo}</Link><span className="block"><Badge tone={PRIORITY_TONE[r.priority ?? "medium"]} raw title="Priority">{priorityLabel(r)}</Badge></span></> },
     { key: "client", header: "Client", cell: (r) => <><span className="font-medium text-foreground">{r.client}</span>{r.ownerName && <span className="block text-xs text-muted-foreground">{r.ownerName}</span>}</> },
-    { key: "type", header: "Category", cell: (r) => typeLabel(r.policyType) },
-    { key: "risk", header: "Product / risk", hideWhenEmpty: true, hideOnMobile: true, cell: (r) => r.risk },
-    { key: "nature", header: "Nature", cell: (r) => <>{nature(r.nature)}{r.oldPolicyNumber && <span className="block text-xs text-muted-foreground">{r.oldPolicyNumber}</span>}</> },
-    { key: "wanted", header: "Req. IDV / SI", align: "right", hideWhenEmpty: true, hideOnMobile: true, cell: (r) => (r.wanted ? <span className="tabular-nums">{formatMoneyFull(r.wanted)}</span> : null) },
-    { key: "replies", header: "Responses", align: "right", cell: (r) => { const p = lowest(r); return <span className="tabular-nums">{answered(r)}/{r.quotes.length}{p && <span className="block text-xs text-muted-foreground">{formatMoneyFull(p)}</span>}</span>; } },
-    { key: "priority", header: "Priority", hideOnMobile: true, cell: (r) => <Badge tone={PRIORITY_TONE[r.priority ?? "medium"]} raw>{priorityLabel(r)}</Badge> },
-    { key: "due", header: "Due to client", hideWhenEmpty: true, cell: (r) => (dueState(r, today) ? <Due r={r} today={today} /> : null) },
-    { key: "step", header: "Status", cell: (r) => { const c = columnOf(r); return <Badge tone={TONE[c]} raw>{r.later && r.status === "open" ? "Later" : COLUMNS.find((x) => x.key === c)!.label}</Badge>; } },
+    { key: "type", header: "Category", cell: (r) => <>{typeLabel(r.policyType)}<span className="block text-xs text-muted-foreground">{nature(r.nature)}{r.oldPolicyNumber ? `, ${r.oldPolicyNumber}` : ""}</span></> },
+    { key: "risk", header: "Product, IDV / SI", hideWhenEmpty: true, hideOnMobile: true, cell: (r) => (r.risk || r.wanted ? <>{r.risk}{r.wanted ? <span className="block text-xs tabular-nums text-muted-foreground">{formatMoneyFull(r.wanted)}</span> : null}</> : null) },
+    { key: "replies", header: "Replies", align: "right", cell: (r) => { const p = lowest(r); return <span className="tabular-nums">{answered(r)}/{r.quotes.length}{p && <span className="block text-xs text-muted-foreground">{formatMoneyFull(p)}</span>}</span>; } },
+    { key: "step", header: "Status", cell: (r) => { const c = columnOf(r); return <><Badge tone={TONE[c]} raw>{r.later && r.status === "open" ? "Later" : COLUMNS.find((x) => x.key === c)!.label}</Badge><span className="mt-0.5 block whitespace-nowrap text-xs"><Due r={r} today={today} /></span></>; } },
     { key: "act", header: "Action", align: "right", cell: (r) => <RowActions r={r} canWork={canWork} /> },
   ];
-  return <DataTable rows={rows} columns={columns} rowKey={(r) => r.opportunityId} onRowClick={(r) => router.push(href(r))} caption="Requests for quotation" empty={<p className="dash-empty">No RFQ matches these filters.</p>} />;
+  return <DataTable density="compact" rows={rows} columns={columns} rowKey={(r) => r.opportunityId} onRowClick={(r) => router.push(href(r))} caption="Requests for quotation" empty={<p className="dash-empty">No RFQ matches these filters.</p>} />;
 }
 
 /** What dropping a card on a column does. Anything else needs details, so the request is opened for it. */

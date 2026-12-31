@@ -30,7 +30,7 @@ async function addClient(tx: Tx, s: SessionUser, c: NewClient): Promise<string> 
     SELECT i.name, (${visible}) AS mine FROM investors i
      WHERE i.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND i.merged_into_id IS NULL
        AND (right(regexp_replace(COALESCE(i.phone, ''), '[^0-9]', '', 'g'), 10) = ${mobile} OR (${email}::text IS NOT NULL AND lower(i.email) = ${email}))
-     ORDER BY (${visible}) DESC LIMIT 1`)).rows as Array<{ name: string; mine: boolean }>;
+     ORDER BY mine DESC LIMIT 1`)).rows as Array<{ name: string; mine: boolean }>;
   if (has) throw fail(has.mine ? `${has.name} already has this mobile or email. Pick them as the client.` : "Someone with this mobile or email is already a client.", 409);
   const id = crypto.randomUUID();
   await tx.insert(investors).values({
