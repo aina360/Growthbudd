@@ -26,6 +26,7 @@ import {
   type RelatedRow,
 } from "@/lib/investors/related-lists";
 import { can } from "@/lib/auth/rbac";
+import { seesQuotes } from "@/lib/insurance/rfq/service";
 import { amountFields, MONEY_LISTS } from "@/lib/investors/amounts";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const hidden = new Set<RelatedListKey>();
     if (!amounts) for (const k of MONEY_LISTS) if (isRelatedListKey(k)) hidden.add(k);
     if (!can(session.roles, "insurance.claims.view", session.permissions)) hidden.add("claims");
+    if (!(await seesQuotes(session))) for (const k of ["rfqs", "quotations"] as const) hidden.add(k);
     if (!(isFieldAllowed(license, "investor", "risk_profile") || isFieldAllowed(license, "investor", "risk"))) hidden.add("risk_profiles");
     if (!showSip) hidden.add("sips");
     if (!(isFieldAllowed(license, "investor", "nominee_name") || isFieldAllowed(license, "investor", "nominee"))) hidden.add("nominees");

@@ -1,6 +1,6 @@
 /** Every quotation the viewer can see (access follows the client): open ones, and those closed in the last year. */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
@@ -27,7 +27,13 @@ function optionsOf(rfq: unknown, step: unknown): QuotationOption[] {
 
 /** `issuance`: the firm follows a quotation to its policy here too, so versions and the step it waits at are shown. */
 export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false): Promise<QuotationRow[]> {
-  const scope = await investorScopeSql(tx, s, "i");
+  return quotationRows(tx, s.tenantId, sql`${await investorScopeSql(tx, s, "i")} AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, o.created_at) > now() - interval '1 year')`, issuance);
+}
+
+/** Every quotation ever made for one client, whom the caller has already been allowed to open. */
+export const loadClientQuotations = (tx: Tx, tenantId: string, investorId: string) => quotationRows(tx, tenantId, sql`o.investor_id = ${investorId}::uuid`, false);
+
+async function quotationRows(tx: Tx, tenantId: string, which: SQL, issuance: boolean): Promise<QuotationRow[]> {
   const rows = (await tx.execute(sql`
     SELECT o.id AS opportunity_id, r.rfq_no, COALESCE(r.direct, FALSE) AS direct, i.name AS client, r.policy_type, o.product, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage, o.parked_at IS NOT NULL AS later, r.valid_till::text AS valid_till,
@@ -49,8 +55,7 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false
         SELECT p.policy_number FROM insurance_policies p
          WHERE p.tenant_id = o.tenant_id AND p.investor_id = o.investor_id AND (p.id = r.renewed_policy_id OR p.details->>'opportunityId' = o.id::text)
          ORDER BY p.created_at DESC LIMIT 1) pol ON TRUE
-     WHERE o.tenant_id = ${s.tenantId}::uuid AND o.pipeline = 'insurance' AND i.deleted_at IS NULL AND ${scope}
-       AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, o.created_at) > now() - interval '1 year')
+     WHERE o.tenant_id = ${tenantId}::uuid AND o.pipeline = 'insurance' AND i.deleted_at IS NULL AND ${which}
        AND (EXISTS (SELECT 1 FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.offered AND q.premium > 0)
             OR o.step_details->'gi_quotation'->'quotes' IS NOT NULL OR o.step_details->'li_quotation'->'quotes' IS NOT NULL)
      ORDER BY (o.status = 'open') DESC, r.valid_till ASC NULLS LAST, COALESCE(r.shared_at, o.updated_at) DESC

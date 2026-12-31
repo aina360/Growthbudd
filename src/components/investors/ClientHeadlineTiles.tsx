@@ -17,7 +17,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** "13 Dec" this year, "13 Dec 2025" otherwise. */
-function day(iso: string): string {
+export function day(iso: string): string {
   const d = new Date(iso);
   return formatDate(d).slice(-4) === formatDate(new Date()).slice(-4) ? formatDate(d, "dayMonth") : formatDate(d);
 }
@@ -34,7 +34,7 @@ function ago(iso: string): string {
 /** India calendar day, for "is the review late". */
 const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
-function Tile({ label, value, sub, href, empty, tone }: {
+export function Tile({ label, value, sub, href, empty, tone }: {
   label: string; value: ReactNode; sub?: ReactNode; href?: string; empty?: boolean; tone?: "danger" | "warning";
 }) {
   const body = (
@@ -59,6 +59,8 @@ function Tile({ label, value, sub, href, empty, tone }: {
     <div className="card-surface min-w-0 px-4 py-3">{body}</div>
   );
 }
+
+export const tileGrid = (tiles: number) => cn("grid grid-cols-2 gap-3", tiles === 4 ? "lg:grid-cols-4" : tiles === 3 ? "md:grid-cols-3" : "");
 
 export async function ClientHeadlineTiles({
   session, investorId, show,
@@ -109,6 +111,5 @@ export async function ClientHeadlineTiles({
       sub={next ?? (reviewLate ? "Overdue" : s.nextReview ? undefined : "Not scheduled")} />,
   );
 
-  const cols = tiles.length === 4 ? "lg:grid-cols-4" : tiles.length === 3 ? "md:grid-cols-3" : "";
-  return <div className={cn("grid grid-cols-2 gap-3", cols)}>{tiles}</div>;
+  return <div className={tileGrid(tiles.length)}>{tiles}</div>;
 }

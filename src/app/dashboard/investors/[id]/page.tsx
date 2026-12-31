@@ -90,9 +90,13 @@ import { churnForInvestor } from "@/lib/churn/scan";
 import { TransactionLedger } from "@/components/investors/TransactionLedger";
 import { SipHealthCard, type SipHealth } from "@/components/investors/SipHealthCard";
 import { ExpectedInflowsCard } from "@/components/investors/ExpectedInflowsCard";
+import { ClientInsuranceTiles } from "@/components/investors/ClientInsuranceTiles";
 import { InsuranceCrossSell } from "@/components/investors/InsuranceCrossSell";
 import { INSURANCE_LEADS_FLAG } from "@/lib/insurance/leads/core";
 import { loadInsuranceCrossSell } from "@/lib/insurance/leads/cross-sell";
+import { loadClientRfqs } from "@/lib/insurance/rfq/list";
+import { loadClientQuotations } from "@/lib/insurance/rfq/quotations";
+import { mayRaiseRfq, seesQuotes } from "@/lib/insurance/rfq/service";
 import { CrossSellCard } from "@/components/investors/CrossSellCard";
 import { OpportunitiesPanel } from "@/components/opportunities/OpportunitiesPanel";
 import { ClientFdPanel } from "@/components/fixed-deposits/ClientFdPanel";
@@ -168,9 +172,13 @@ import { reviewCountedSql } from "@/lib/investors/review-clients";
  */
 async function loadRelatedListItems(props: {
   tenantId: string; investorId: string; nominees: number; nominates: boolean; referrals: number;
-  showRisk: boolean; showSip: boolean; amounts: boolean; seesClaims: boolean; notesInline?: boolean;
+  showRisk: boolean; showSip: boolean; amounts: boolean; seesClaims: boolean; notesInline?: boolean; quotes: boolean; canQuote: boolean;
 }): Promise<RelatedItem[]> {
-  const counts = await withTenant(props.tenantId, (tx) => loadRelatedCounts(tx, props.tenantId, props.investorId));
+  const counts = await withTenant(props.tenantId, async (tx) => {
+    const c = await loadRelatedCounts(tx, props.tenantId, props.investorId);
+    if (!props.quotes) return c;
+    return { ...c, rfqs: (await loadClientRfqs(tx, props.tenantId, props.investorId)).length, quotations: (await loadClientQuotations(tx, props.tenantId, props.investorId)).length };
+  });
   return relatedItems(props.investorId, counts, props).filter(
     (i) => (i.key !== "risk_profiles" || props.showRisk) && (i.key !== "sips" || props.showSip)
       && (props.amounts || !MONEY_LISTS.includes(i.key)) && (i.key !== "claims" || props.seesClaims),
@@ -561,6 +569,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
         amounts,
         seesClaims,
         notesInline: true,
+        quotes: await seesQuotes(session),
+        canQuote: await mayRaiseRfq(session),
       });
   // A failed count load shows no list; it never breaks the page.
   relatedItemsPromise.catch(() => {});
@@ -873,10 +883,15 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
 
       <div className="client-b-main">
       {/* The four headline figures, streamed in on their own. */}
-      <div className="cb-tiles">
+      <div className="cb-tiles space-y-3">
         <Suspense fallback={<div className="card-surface h-20 animate-pulse" aria-hidden />}>
           <ClientHeadlineTiles session={session} investorId={inv.id} show={{ aum: showAum, sip: showSip }} />
         </Suspense>
+        {insuranceLeads && (
+          <Suspense fallback={null}>
+            <ClientInsuranceTiles session={session} investorId={inv.id} />
+          </Suspense>
+        )}
       </div>
 
       {/* The client journey (blueprint): where this client is, on every tab. */}

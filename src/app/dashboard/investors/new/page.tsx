@@ -42,6 +42,10 @@ import { FormActions } from "@/components/ui/FormActions";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { usePincodeAutofill } from "@/components/investors/usePincodeAutofill";
 import { PincodeHint } from "@/components/investors/PincodeHint";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { confirmDialog } from "@/components/ui/ConfirmProvider";
+import { INSURANCE_LEADS_FLAG } from "@/lib/insurance/leads/core";
+import { contactToCheck, sameContactMessage } from "@/lib/investors/same-contact";
 import { useClientCategoryOptions, useCategoryAuto } from "@/lib/investors/use-client-categories";
 
 function NewInvestorPageInner() {
@@ -49,6 +53,8 @@ function NewInvestorPageInner() {
   const categoryChoices = useClientCategoryOptions();
   // The firm grades clients automatically: no category is asked here.
   const categoryAuto = useCategoryAuto();
+  // An insurance firm adds a client with only a name, and is told when the mobile or email is already someone's.
+  const insuranceFirm = useFirmFlag(INSURANCE_LEADS_FLAG);
   const sp = useSearchParams();
   const familyId = sp.get("familyId");
   const familyRole = sp.get("familyRole") ?? "";
@@ -244,6 +250,13 @@ function NewInvestorPageInner() {
           note: (r.note ?? "").trim() || undefined,
         }))
         .filter((r) => r.name);
+      const ask = insuranceFirm ? contactToCheck(form) : null;
+      if (ask) {
+        const found = await fetch("/api/leads/check-duplicate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) })
+          .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const message = found && sameContactMessage(found);
+        if (message && !(await confirmDialog({ title: "Add this client anyway?", message, confirmLabel: "Add anyway", cancelLabel: "Go back" }))) return;
+      }
       const res = await fetch("/api/investors", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -375,7 +388,7 @@ function NewInvestorPageInner() {
         <Section title={personal ? "Identity & personal" : "Identity"}>
           <SelectField label="Client type" value={form.investorCategory} onChange={setType} options={clientTypeOptions()} />
           <Field label={kind === "huf" ? "HUF name" : kind === "entity" ? "Entity name" : kind === "minor" ? "Minor's full name" : "Full name"} value={form.name} onChange={(v) => set("name", v)} required />
-          <Field label={kind === "minor" ? "Minor's PAN (if any)" : "PAN card no"} value={form.pan} onChange={(v) => set("pan", v.toUpperCase())} required={kind !== "minor"} placeholder="ABCDE1234F" />
+          <Field label={kind === "minor" ? "Minor's PAN (if any)" : "PAN card no"} value={form.pan} onChange={(v) => set("pan", v.toUpperCase())} required={kind !== "minor" && !insuranceFirm} placeholder="ABCDE1234F" />
           {personal && (<>
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end">
             <Field label="Date of birth" type="date" value={form.dob} onChange={(v) => set("dob", v)} required={kind === "minor"} />
