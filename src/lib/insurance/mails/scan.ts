@@ -17,8 +17,11 @@ import { resolveEmailSender } from "@/lib/comms/sender";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createNotification } from "@/lib/notifications/create";
 import { CLAIM_OPEN, CLAIM_SETTLED, inList, lineSql, ownerSql, policyTypeLabel, STATUS_IN_FORCE } from "../book";
-import { istToday, RENEWABLE_TYPES } from "../rfq/renewal-core";
-import { claimMark, ISSUED_WITHIN_DAYS, mailHours, MAILS_FLAG, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, type MailSettings } from "./core";
+import { AFTER } from "../issuance/scan";
+import { startingType, typeLabel } from "../rfq/core";
+import { splitEmails } from "../rfq/input";
+import { addDays, istToday, RENEWABLE_TYPES } from "../rfq/renewal-core";
+import { claimMark, endsTrip, ISSUED_WITHIN_DAYS, mailHours, MAILS_FLAG, PAPERS_EVERY_DAYS, PAPERS_TIMES, papersOf, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, startsTrip, type MailSettings } from "./core";
 import { loadSettings, loadSwitches } from "./service";
 
 const SYS = { roles: ["system"] };
@@ -27,7 +30,7 @@ const PER_RUN = 20;
 const BELLS_PER_RUN = 200;
 
 type Row = Record<string, any>;
-type Due = { entityType: "policy" | "claim"; entityId: string; stamp: string; investorId: string; to: string; line: string; ownerId: string | null; variables: Record<string, string> };
+type Due = { entityType: "policy" | "claim" | "quote" | "opportunity"; entityId: string; stamp: string; /** Left out for a mail to an insurer. */ investorId?: string; to: string; cc?: string[]; line: string; ownerId: string | null; variables: Record<string, string> };
 
 const said = (v: unknown, or = "Not given") => (v == null || String(v).trim() === "" ? or : String(v).trim());
 const notLogged = (tenantId: string, key: string, id: SQL, stamp: SQL) =>
@@ -88,17 +91,18 @@ async function policiesIssued(tx: Tx, tenantId: string, since: Date): Promise<Du
   }));
 }
 
-async function claimRows(tx: Tx, tenantId: string, key: string, cond: SQL): Promise<Row[]> {
+/** `more` adds columns; `stamp` is what the mail is about, where one claim can get it more than once. */
+async function claimRows(tx: Tx, tenantId: string, key: string, cond: SQL, more: SQL = sql``, stamp: SQL = sql`''`): Promise<Row[]> {
   return (await tx.execute(sql`
     SELECT c.id, c.investor_id, ${CLAIM_NO} AS claim_no, COALESCE(NULLIF(btrim(c.policy_number), ''), p.policy_number) AS policy_number, COALESCE(NULLIF(btrim(c.insurer), ''), p.insurer) AS insurer,
            COALESCE(c.intimation_date, (c.created_at AT TIME ZONE 'Asia/Kolkata')::date)::text AS reported_on, c.settled_amount::float8 AS settled, c.settlement_date::text AS settled_on,
-           i.name AS client, COALESCE(NULLIF(btrim(i.email), ''), c.email) AS email, CASE WHEN p.id IS NULL THEN 'unclassified' ELSE ${lineSql("p")} END AS line, ow.id AS owner_id
+           i.name AS client, COALESCE(NULLIF(btrim(i.email), ''), c.email) AS email, CASE WHEN p.id IS NULL THEN 'unclassified' ELSE ${lineSql("p")} END AS line, ow.id AS owner_id${more}
       FROM ${CLAIMS}
-     WHERE c.tenant_id = ${tenantId}::uuid AND COALESCE(NULLIF(btrim(i.email), ''), c.email) LIKE '%_@_%' AND ${cond} AND ${notLogged(tenantId, key, sql`c.id`, sql`''`)}
+     WHERE c.tenant_id = ${tenantId}::uuid AND COALESCE(NULLIF(btrim(i.email), ''), c.email) LIKE '%_@_%' AND ${cond} AND ${notLogged(tenantId, key, sql`c.id`, stamp)}
      ORDER BY c.created_at, c.id LIMIT ${PER_RUN}::int`)).rows as Row[];
 }
-const claimDue = (r: Row, variables: Record<string, string>): Due => ({
-  entityType: "claim", entityId: r.id, stamp: "", investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+const claimDue = (r: Row, variables: Record<string, string>, stamp = ""): Due => ({
+  entityType: "claim", entityId: r.id, stamp, investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
   variables: { client_name: r.client, claim_number: said(r.claim_no), policy_number: said(r.policy_number), insurer: said(r.insurer, "the insurer"), ...variables },
 });
 
@@ -120,8 +124,93 @@ async function claimsSettled(tx: Tx, tenantId: string, since: Date): Promise<Due
   return rows.map((r) => claimDue(r, { settled_amount: formatMoney(r.settled, { scale: "full" }), settled_on: r.settled_on ? formatDate(r.settled_on) : formatDate(istToday()) }));
 }
 
+/**
+ * Papers a claim still needs, noted since the switch. The first goes at once,
+ * unless they came with an insurer's query: the team tells the client of that
+ * itself (claim-process), so the reminder follows it. A changed list starts
+ * the count again.
+ */
+async function claimPapers(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const key = "ins_claim_papers", from = since.toISOString(), quiet = addDays(istToday(), -PAPERS_EVERY_DAYS);
+  const papers = sql`btrim(COALESCE(c.details->>'pendingDocuments', ''))`, list = sql`substr(md5(${papers}), 1, 8)`;
+  const sent = sql`SELECT count(*) FROM insurance_mail_log g WHERE g.tenant_id = ${tenantId}::uuid AND g.key = ${key} AND g.entity_id = c.id`;
+  const round = sql`((${sent} AND g.stamp LIKE ${list} || ':%') + 1)`, stamp = sql`(${list} || ':' || ${round}::text)`;
+  const rows = await claimRows(tx, tenantId, key, sql`
+    c.claim_status IN (${inList(CLAIM_OPEN)}) AND ${papers} !~* '^(no|none|nil|na|n/a|-+|[.]+|0)?$' AND c.updated_at < now() - make_interval(mins => ${SETTLE_MINUTES}::int)
+    AND ((c.created_at >= ${from}::timestamptz AND NOT (COALESCE(c.details, '{}'::jsonb) ? 'wcaId')) OR EXISTS (
+      SELECT 1 FROM audit_log a WHERE a.tenant_id = ${tenantId}::uuid AND a.entity_type = 'insurance_claim' AND a.entity_id = c.id AND a.action = 'insurance_claim.update' AND a.at >= ${from}::timestamptz
+         AND btrim(COALESCE(a.after->>'pendingDocuments', a.after->'details'->>'pendingDocuments', '')) = ${papers}))
+    AND ${round} <= ${PAPERS_TIMES}::int
+    AND (${sent} AND (g.created_at AT TIME ZONE 'Asia/Kolkata')::date > ${quiet}::date) = 0
+    AND NOT EXISTS (SELECT 1 FROM insurance_claim_process pr, jsonb_array_elements(COALESCE(pr.process->'queries', '[]'::jsonb)) q
+       WHERE pr.claim_id = c.id AND pr.tenant_id = c.tenant_id AND COALESCE(q->>'repliedAt', '') = '' AND left(GREATEST(q->>'at', COALESCE(q->>'toldAt', '')), 10) > ${quiet})`,
+    sql`, ${papers} AS papers, ${stamp} AS stamp`, stamp);
+  // One paper to a line; a line break in a value is kept in the mail.
+  return rows.map((r) => claimDue(r, { documents: papersOf(r.papers).map((x) => `• ${x}`).join("\n") }, r.stamp));
+}
+
+/** Travel policies whose trip starts or ends now. The dates typed for the trip come first, else the policy's own. */
+async function trips(tx: Tx, tenantId: string, key: string, since: Date): Promise<Due[]> {
+  const today = istToday(), start = key === "ins_trip_start";
+  const day = (field: string, own: SQL) => sql`COALESCE(CASE WHEN p.details->>${field}::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN p.details->>${field}::text END, ${own}::text)`;
+  const from = day("tripStart", sql`COALESCE(p.risk_cover_start_date, p.policy_start_date)`), to = day("tripEnd", sql`COALESCE(p.maturity_date, p.next_premium_due_date)`), on = start ? from : to;
+  const rows = (await tx.execute(sql`
+    SELECT p.id, p.investor_id, p.policy_number, p.insurer, ${from} AS start, ${to} AS "end", COALESCE(p.details->>'tripType', p.details->>'planVariant', '') AS type, (p.details->>'tripStart') IS NOT NULL AS typed,
+           i.name AS client, i.email, ${lineSql("p")} AS line, ow.id AS owner_id
+      FROM ${POLICIES}
+     WHERE p.tenant_id = ${tenantId}::uuid AND p.policy_type = 'travel' AND p.status IN (${inList([...STATUS_IN_FORCE, ...(start ? [] : ["matured"])])}) AND COALESCE(btrim(p.policy_number), '') <> '' AND i.email LIKE '%_@_%'
+       -- A day or two late still counts: the policy came in late, or the CRM was down.
+       AND ${on} BETWEEN ${addDays(today, start ? 0 : -3)} AND ${addDays(today, start ? 1 : -1)} AND ${on} >= ${sinceDay(since)}::text AND ${notLogged(tenantId, key, sql`p.id`, on)}
+     ORDER BY ${on}, p.id LIMIT ${BELLS_PER_RUN}::int`)).rows as Row[];
+  return rows.filter((r) => (start ? startsTrip : endsTrip)({ start: r.start ?? "", end: r.end ?? "", type: r.type, typed: r.typed })).slice(0, PER_RUN).map((r) => ({
+    entityType: "policy", entityId: r.id, stamp: start ? r.start : r.end, investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+    variables: { client_name: r.client, policy_number: r.policy_number, insurer: said(r.insurer, "the insurer"), ...(start ? { trip_start: formatDate(r.start), trip_end: r.end ? formatDate(r.end) : "your return" } : {}) },
+  }));
+}
+
+/** An RFQ or an opportunity, with the client and the person looking after it. */
+const OPPORTUNITY = sql`JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id AND i.deleted_at IS NULL AND i.date_of_demise IS NULL
+  LEFT JOIN users ow ON ow.id = COALESCE(o.owner_id, i.rm_id) AND ow.status = 'active' AND ow.deleted_at IS NULL`;
+const money = (v: unknown) => formatMoney(Number(v), { scale: "full" });
+const product = (type: string) => `${typeLabel(type).toLowerCase()} insurance`;
+
+/** Thanks to an insurer for its quote, once. Not for a request brought in from the old CRM. */
+async function quotesReceived(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const rows = (await tx.execute(sql`
+    SELECT q.id, q.insurer, q.email, q.premium::float8 AS premium, r.rfq_no, r.policy_type, i.name AS client, ${lineSql("r")} AS line, ow.id AS owner_id
+      FROM insurance_rfq_quotes q JOIN insurance_rfqs r ON r.id = q.rfq_id AND r.tenant_id = q.tenant_id JOIN client_opportunities o ON o.id = r.opportunity_id AND o.tenant_id = r.tenant_id ${OPPORTUNITY}
+     WHERE q.tenant_id = ${tenantId}::uuid AND q.status = 'quoted' AND q.premium > 0 AND q.email LIKE '%_@_%' AND r.source_ref IS NULL
+       AND q.replied_at >= ${since.toISOString()}::timestamptz AND q.updated_at < now() - make_interval(mins => ${SETTLE_MINUTES}::int) AND ${notLogged(tenantId, "ins_quote_thanks", sql`q.id`, sql`''`)}
+     ORDER BY q.replied_at, q.id LIMIT ${PER_RUN}::int`)).rows as Row[];
+  return rows.map((r) => {
+    // One desk, several addresses: the first is written to, the others are copied, as with the request.
+    const [to, ...cc] = splitEmails(r.email);
+    return { entityType: "quote", entityId: r.id, stamp: "", to, cc, line: r.line, ownerId: r.owner_id, variables: { client_name: r.client, insurer: r.insurer, premium: money(r.premium), product: product(r.policy_type), rfq_no: r.rfq_no } };
+  });
+}
+
+/** The client's choice of quote. Choosing another insurer later is said again. */
+async function quotesChosen(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const chosen = sql`COALESCE(NULLIF(o.step_details #> '{gi_review,chosen}', 'null'::jsonb), o.step_details #> '{li_quotation,chosen}')`, insurer = sql`btrim(COALESCE(${chosen} ->> 'insurer', ''))`;
+  const rows = (await tx.execute(sql`
+    SELECT o.id, o.investor_id, ${insurer} AS insurer, ${chosen} ->> 'premium' AS premium, r.policy_type, o.product, i.name AS client, i.email, ${lineSql("r")} AS line, ow.id AS owner_id
+      FROM client_opportunities o ${OPPORTUNITY} LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
+      JOIN blueprint_instances bi ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id AND bi.current_stage_key IN (${inList(AFTER)})
+     WHERE o.tenant_id = ${tenantId}::uuid AND o.pipeline = 'insurance' AND o.status = 'open' AND r.source_ref IS NULL AND i.email LIKE '%_@_%' AND ${insurer} <> ''
+       AND (SELECT max(x.entered_at) FROM blueprint_stage_history x WHERE x.tenant_id = o.tenant_id AND x.subject_type = 'opportunity' AND x.subject_id = o.id AND x.stage_key IN ('gi_boe', 'li_submitted'))
+           BETWEEN ${since.toISOString()}::timestamptz AND now() - make_interval(mins => ${SETTLE_MINUTES}::int)
+       AND ${notLogged(tenantId, "ins_quote_chosen", sql`o.id`, sql`lower(${insurer})`)}
+     ORDER BY o.created_at, o.id LIMIT ${PER_RUN}::int`)).rows as Row[];
+  return rows.filter((r) => Number(r.premium) > 0).map((r) => ({
+    entityType: "opportunity", entityId: r.id, stamp: r.insurer.toLowerCase(), investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+    variables: { client_name: r.client, insurer: r.insurer, premium: money(r.premium), product: product(r.policy_type ?? startingType(r.product)) },
+  }));
+}
+
 const DUE: Record<string, (tx: Tx, tenantId: string, since: Date) => Promise<Due[]>> = {
-  ins_policy_issued: policiesIssued, ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled,
+  ins_policy_issued: policiesIssued, ins_quote_thanks: quotesReceived, ins_quote_chosen: quotesChosen,
+  ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled, ins_claim_papers: claimPapers,
+  ins_trip_start: (tx, t, since) => trips(tx, t, "ins_trip_start", since), ins_trip_end: (tx, t, since) => trips(tx, t, "ins_trip_end", since),
 };
 
 /** Who each mail leaves from, looked up once a run. A person with no mailbox, in a firm with none, holds the mail back. */
@@ -143,11 +232,12 @@ async function sendOne(tenantId: string, key: string, d: Due, from: { id: string
     INSERT INTO insurance_mail_log (tenant_id, key, entity_type, entity_id, stamp) VALUES (${tenantId}::uuid, ${key}, ${d.entityType}, ${d.entityId}::uuid, ${d.stamp})
     ON CONFLICT DO NOTHING RETURNING id`)).rows as Array<{ id: string }>, SYS);
   if (!log) return null;
+  const copies = [...(d.cc ?? []), ...(copyTo ? [copyTo] : [])];
   let status: "sent" | "failed" | "skipped" = "failed", reason: string | null = null, comm: string | null = null, again = false;
   try {
     const r = await withTenant(tenantId, (tx) => dispatch(tx, {
       tenantId, channel: "email", templateKey: key, category: "transactional", recipient: d.to, investorId: d.investorId, actorUserId: from.id ?? undefined,
-      variables: { ...d.variables, signed_by: from.name }, idempotencyKey: log.id, meta: { trigger: key, [`${d.entityType}Id`]: d.entityId, ...(copyTo ? { cc: [copyTo] } : {}) },
+      variables: { ...d.variables, signed_by: from.name }, idempotencyKey: log.id, meta: { trigger: key, [`${d.entityType}Id`]: d.entityId, ...(copies.length ? { cc: copies } : {}) },
     }), SYS);
     status = r.status === "queued" ? "sent" : r.status;
     reason = r.error ?? r.skipped?.reason ?? null;

@@ -75,6 +75,8 @@ export const insuranceIssuanceSettings = pgTable("insurance_issuance_settings", 
   linkDays: integer("link_days").notNull().default(30),
   /** The firm's changes to the forms (FormChanges in lib/insurance/issuance/forms.ts). */
   forms: jsonb("forms").$type<Record<string, unknown>>().notNull().default({}),
+  /** The name, address and logo insurance goes out under (migration 0476; lib/insurance/brand.ts). */
+  letterhead: jsonb("letterhead").$type<Record<string, unknown>>().notNull().default({}),
   updatedBy: uuid("updated_by").references(() => users.id),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

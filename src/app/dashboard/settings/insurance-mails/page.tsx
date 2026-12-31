@@ -3,8 +3,9 @@ import { MailCheck } from "lucide-react";
 import { can } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { EmptyState } from "@/components/common/EmptyState";
+import { Card, CardHeader } from "@/components/ui/Card";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
-import { MAIL_GROUPS } from "@/lib/insurance/mails/core";
+import { MAIL_GROUPS, SCREEN_MAILS } from "@/lib/insurance/mails/core";
 import { asPerson, loadMailPage, mailsEnabled } from "@/lib/insurance/mails/service";
 import { InsuranceMailsForm } from "./InsuranceMailsForm";
 
@@ -30,6 +31,19 @@ export default async function InsuranceMailsPage() {
         groups={MAIL_GROUPS.map((g) => ({ title: g.title, items: g.items.map((m) => ({ ...m, ...state(m.key) })) }))}
         people={people} settings={settings} alsoBy={alsoBy}
       />
+      <Card>
+        <CardHeader title="Sent from other screens" />
+        <div className="grid gap-x-10 gap-y-5 px-5 pb-5 text-sm md:grid-cols-2">
+          {SCREEN_MAILS.map((g) => (
+            <section key={g.title}>
+              <h3 className="mb-1.5 font-medium">{g.title}</h3>
+              <ul className="space-y-1.5">
+                {g.items.map((m) => <li key={m.label}>{m.label} <span className="text-muted-foreground">to the {m.to} · {m.when}</span></li>)}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </Card>
     </div>
   );
 }

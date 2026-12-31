@@ -17,8 +17,8 @@
  * Collaborators (CRM 0301) work on the task with the assignee; the assignee,
  * the creator or a task.edit.all user changes who is on it (others see the
  * names). A comment's author may edit or delete it. Files: open (shared to
- * the phone's apps), attach (camera / photos / files — several at once with
- * the taskAttachmentsMulti flag), and remove your own.
+ * the phone's apps), attach (camera / photos / files — several photos or files
+ * at once), and remove your own.
  */
 
 import { celebrate } from "../../../../src/components/Celebration";
@@ -56,7 +56,7 @@ import {
 import { CollaboratorPicker } from "../../../../src/features/tasks/CollaboratorPicker";
 import { collaboratorsOf, cleanCollaborators, worksOnTask } from "../../../../src/features/tasks/collaborators";
 import { canEditComment, keptMentions, wasEdited } from "../../../../src/features/tasks/comment-edit";
-import { TASK_ATTACHMENTS_FLAG, fileSize, pickTaskFiles, uploadSummary, uploadTaskFiles, type PickSource, type TaskAttachment } from "../../../../src/features/tasks/attachments";
+import { fileSize, pickTaskFiles, uploadSummary, uploadTaskFiles, type PickSource, type TaskAttachment } from "../../../../src/features/tasks/attachments";
 import { modeOptions } from "../../../../src/features/tasks/request-lines";
 import { downloadAndShare } from "../../../../src/lib/download";
 import { titleCase, fmtDate, timeAgo, inr, parseDate } from "../../../../src/lib/format";
@@ -217,14 +217,13 @@ export default function TaskDetail() {
     deleteComment.mutate(c.id, { onError: (e: any) => toast.error(e?.message ?? "Couldn't delete the comment") }));
 
   // ── Files ──
-  const multiFiles = me?.license?.featureFlags?.[TASK_ATTACHMENTS_FLAG] === true;
   /** Who the server lets attach: whoever works on it, its creator, or task.edit.all. */
   const mayAttach = canEditAll || (!!myId && (worksOnTask(task, myId) || myId === task.createdById));
   /** Resolves true when every picked file uploaded. */
   const attach = async (source: PickSource): Promise<boolean> => {
     setAttachOpen(false);
     let picked;
-    try { picked = await pickTaskFiles(source, multiFiles); }
+    try { picked = await pickTaskFiles(source, true); }
     catch (e: any) { toast.error(e?.message ?? "Couldn't open the picker"); return false; }
     if (!picked.length) return false;
     setUploading(true);
@@ -522,10 +521,10 @@ export default function TaskDetail() {
         onAsk={(question, askToId) => info.mutate({ action: "ask", question, ...(askToId ? { askToId } : {}) }, { onSuccess: () => { setAskOpen(false); toast.success("Asked — the task waits for the answer"); } })} />
       <RejectApprovalSheet visible={rejectOpen} onClose={() => setRejectOpen(false)} busy={update.isPending}
         onReject={(note) => patch({ approvalAction: "reject", ...(note ? { approvalNote: note } : {}) }, () => { setRejectOpen(false); toast.success("Sent back"); })} />
-      <BottomSheet visible={attachOpen} onClose={() => setAttachOpen(false)} title={multiFiles ? "Attach files" : "Attach a file"}>
+      <BottomSheet visible={attachOpen} onClose={() => setAttachOpen(false)} title="Attach files">
         <Button label="Take photo" variant="secondary" full icon={<Feather name="camera" size={15} color={palette.ink} />} onPress={() => attach("camera")} style={{ marginBottom: spacing.sm }} />
-        <Button label={multiFiles ? "Photos" : "Photo"} variant="secondary" full icon={<Feather name="image" size={15} color={palette.ink} />} onPress={() => attach("library")} style={{ marginBottom: spacing.sm }} />
-        <Button label={multiFiles ? "Files" : "File"} variant="secondary" full icon={<Feather name="file" size={15} color={palette.ink} />} onPress={() => attach("files")} />
+        <Button label="Photos" variant="secondary" full icon={<Feather name="image" size={15} color={palette.ink} />} onPress={() => attach("library")} style={{ marginBottom: spacing.sm }} />
+        <Button label="Files" variant="secondary" full icon={<Feather name="file" size={15} color={palette.ink} />} onPress={() => attach("files")} />
       </BottomSheet>
       <LinkSheet visible={linkOpen} onClose={() => setLinkOpen(false)} onLink={(field, value) => { setLinkOpen(false); patch({ [field]: value }); }} />
       {editItem ? <SubtaskSheet item={editItem} people={people} onClose={() => setEditItem(null)} onSave={saveItem} /> : null}

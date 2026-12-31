@@ -6,7 +6,7 @@
  * the verbatim copy.
  */
 
-import { REQUEST_TYPE_BY_KEY, type TaskCategory } from "./request-types";
+import { frequenciesFor, REQUEST_TYPE_BY_KEY, type TaskCategory } from "./request-types";
 import { lineColumns, lineProblem, modeOptions, type LineMode, type ModeChoices, type RequestLine } from "./request-lines";
 
 /** A row as edited (strings, so a half-typed number survives). */
@@ -81,7 +81,8 @@ export function changeLineRequest(l: LineValues, key: string, modes: ModeChoices
     ...(cols.has("fromScheme") ? {} : { fromSchemeName: "", fromSchemeCode: "" }),
     ...(cols.has("units") ? {} : { units: "", allUnits: false }),
     ...(cols.has("sipDay") ? {} : { sipDay: "" }),
-    ...(cols.has("frequency") ? { frequency: l.frequency || "monthly" } : {}),
+    // Daily is a SIP's only: an STP or SWP row goes back to Monthly.
+    ...(cols.has("frequency") ? { frequency: frequenciesFor(key).some(([f]) => f === l.frequency) ? l.frequency : "monthly" } : {}),
     ...(cols.has("amount") ? {} : { amount: "" }),
     ...(cols.has("folio") ? {} : { folio: "" }),
     // Online/Offline and Online/Physical KYC are different choices.
