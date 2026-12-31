@@ -131,6 +131,8 @@ type NavItem = {
   module?: string;
   /** Required capability (any of) — for pages a role grant cannot express (payroll). */
   caps?: Capability[];
+  /** A permission that, ticked for this person, shows the item outside `roles` too. */
+  orTicked?: Capability;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
   /** The key access is granted by, when it differs from `href` — a page that
@@ -434,7 +436,7 @@ const PALETTE_ONLY: NavSection[] = [
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, caps: ["investor.merge"] },
       { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
-      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
+      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES, orTicked: "scheme.add" },
       { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/settings/company-master", accessKey: INSURANCE_NAV_KEY, label: "Company master", icon: Building2, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/amc-empanelments", label: "AMC Empanelments", icon: Building2, roles: DATA_ADMIN_ROLES },
@@ -694,7 +696,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
     // everyone, whether it is switched off by its own href or its access key.
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
-    if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")) return false;
+    const ticked = !!i.orTicked && !!session.permissions?.includes(i.orTicked);
+    if (i.roles && !ticked && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
     if (!amounts && isMoneyPath(i.href)) return false;
     if (i.flag && license.featureFlags?.[i.flag] !== true) return false;
