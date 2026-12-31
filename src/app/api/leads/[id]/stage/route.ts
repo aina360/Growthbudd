@@ -18,6 +18,7 @@ import { loadEditableLead } from "@/lib/leads/access";
 import { CANONICAL_LEAD_STAGES, normalizeLeadStage } from "@/lib/leads/normalize";
 import { scoreFields } from "@/lib/leads/score";
 import { transitionTo } from "@/lib/blueprints/engine";
+import { assertInsuranceStage } from "@/lib/insurance/leads/service";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // the journey card and leads.stage disagree and the next automatic step
       // rewrites the stage from where the journey still is.
       if (nextStage !== before.stage) {
+        assertInsuranceStage(before, nextStage);
         const moved = await transitionTo(tx, session.tenantId, id, nextStage, {
           actorUserId: session.userId,
           actorRoles: session.roles ?? [],

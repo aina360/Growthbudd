@@ -31,6 +31,7 @@ import { scoreFields } from "@/lib/leads/score";
 import { CANONICAL_LEAD_STAGES } from "@/lib/leads/normalize";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
+import { MOVABLE_STAGES } from "@/lib/insurance/leads/core";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -117,9 +118,10 @@ export async function POST(req: NextRequest) {
       let targetIds = ids;
       const refused: string[] = [];
       if (action === "stage" || action === "lost") {
-        const visible = await tx.select({ id: leads.id }).from(leads).where(inArray(leads.id, ids));
+        const visible = await tx.select({ id: leads.id, insuranceProduct: leads.insuranceProduct }).from(leads).where(inArray(leads.id, ids));
         targetIds = [];
-        for (const { id } of visible) {
+        for (const { id, insuranceProduct } of visible) {
+          if (insuranceProduct && !MOVABLE_STAGES.includes(patch.stage)) { refused.push(id); continue; }
           const moved = await transitionTo(tx, session.tenantId, id, patch.stage, {
             actorUserId: session.userId,
             actorRoles: session.roles ?? [],

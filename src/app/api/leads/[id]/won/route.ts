@@ -22,6 +22,7 @@ import { clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { productToPipeline } from "@/lib/blueprints/lead_to_client";
 import { leads, eventsOutbox } from "@/db/schema";
+import { assertInsuranceStage } from "@/lib/insurance/leads/service";
 import { loadEditableLead } from "@/lib/leads/access";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const clientMeta = clientMetaFromHeaders(req.headers);
 
     const result = await withTenant(session.tenantId, async (tx) => {
-      await loadEditableLead(tx, session, id);
+      assertInsuranceStage(await loadEditableLead(tx, session, id), "won_lead");
 
       // Snapshot BEFORE so workflow rules can detect the stage change to won_lead.
       const [before] = await tx.select().from(leads).where(and(eq(leads.id, id), eq(leads.tenantId, session.tenantId))).limit(1);

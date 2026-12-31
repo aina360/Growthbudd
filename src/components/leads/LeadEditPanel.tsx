@@ -20,6 +20,9 @@ import { RecordNotes } from "@/components/common/RecordNotes";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import { LEAD_TYPE_KEYS, LEAD_TYPE_LABELS } from "@/lib/leads/conversion";
 import { panProblem } from "@/lib/leads/pan-field";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
+import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
 
 /** "Existing Client Reference" was a second Client Referral; an old lead opens as Client Referral. */
 const editableSource = (s: string | null | undefined) => (s === "existing_client" ? "referral" : s ?? "manual");
@@ -47,10 +50,14 @@ export function LeadEditPanel({ lead }: { lead: any }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const isConverted = !!lead.convertedInvestorId;
+  const insuranceFirm = useFirmFlag(INSURANCE_LEADS_FLAG);
 
   const fromLead = () => ({
     name: lead.name ?? "",
     leadType: lead.leadType ?? "",
+    insuranceProduct: lead.insuranceProduct ?? "",
+    policyNature: lead.policyNature ?? "New",
+    companyName: lead.companyName ?? "",
     email: lead.email ?? "",
     phone: lead.phone ?? "",
     pan: lead.pan ?? "",
@@ -96,6 +103,11 @@ export function LeadEditPanel({ lead }: { lead: any }) {
         intendedAmount: form.intendedAmount || undefined,
         followUpNotes: form.followUpNotes || undefined,
         notes: form.notes || undefined,
+        ...(insuranceFirm ? {
+          insuranceProduct: form.insuranceProduct || null,
+          policyNature: form.insuranceProduct ? form.policyNature : null,
+          companyName: form.companyName.trim() || null,
+        } : {}),
       };
       if (form.nextFollowUpAt) payload.nextFollowUpAt = new Date(form.nextFollowUpAt).toISOString();
       if (lead.stage === "lost") payload.lostReason = form.lostReason;
@@ -198,6 +210,39 @@ export function LeadEditPanel({ lead }: { lead: any }) {
               <span>{LEAD_TYPE_LABELS[lead.leadType as keyof typeof LEAD_TYPE_LABELS] ?? "—"}</span>
             )}
           </Row>
+
+          {insuranceFirm && (
+            <>
+              <Row label="Insurance product">
+                {editing ? (
+                  <select value={form.insuranceProduct} onChange={(e) => set("insuranceProduct", e.target.value)} className="w-full border rounded-md px-2 py-1 text-sm bg-background">
+                    <option value="">Not an insurance lead</option>
+                    <ProductOptions />
+                  </select>
+                ) : (
+                  <span>{lead.insuranceProduct ?? "—"}</span>
+                )}
+              </Row>
+              {(editing ? form.insuranceProduct : lead.insuranceProduct) && (
+                <Row label="Policy nature">
+                  {editing ? (
+                    <select value={form.policyNature} onChange={(e) => set("policyNature", e.target.value)} className="w-full border rounded-md px-2 py-1 text-sm bg-background">
+                      {POLICY_NATURES.map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  ) : (
+                    <span>{lead.policyNature ?? "—"}</span>
+                  )}
+                </Row>
+              )}
+              <Row label="Company">
+                {editing ? (
+                  <input value={form.companyName} maxLength={200} onChange={(e) => set("companyName", e.target.value)} className="w-full border rounded-md px-2 py-1 text-sm bg-background" />
+                ) : (
+                  <span>{lead.companyName ?? "—"}</span>
+                )}
+              </Row>
+            </>
+          )}
 
           <Row label="Mobile">
             {editing ? (

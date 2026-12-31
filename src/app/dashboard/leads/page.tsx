@@ -49,6 +49,7 @@ import { readColumnPrefs } from "@/lib/list-columns/server";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
 import { allowedLeadExtraKeys, leadExtraOptions, loadLeadExtra } from "@/lib/list-columns/lead-fields";
 import { leadFieldFilterConds, leadFieldFilterDefs, loadLeadFilterOptions } from "@/lib/leads/field-filters";
+import { INSURANCE_LEADS_FLAG, insuranceLeadStatus, isInsuranceLead } from "@/lib/insurance/leads/core";
 import { leadChipHref, leadTeamStripEnabled } from "@/lib/leads/team-strip";
 import { teamChips, type TeamPerson } from "@/lib/team-strip";
 import { TeamStrip } from "@/components/common/TeamStrip";
@@ -205,7 +206,9 @@ export default async function LeadsPage({
   // "By team member" — the Owner / Admin of a firm with the switch.
   const showTeam = await leadTeamStripEnabled(session);
   // We Care's own journey: its columns, and its steps up to Won on the board.
-  const wcfw = (await loadTenantLicense(session.tenantId)).featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
+  const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
+  const wcfw = flags?.[WCFW_LEAD_FLOW_FLAG] === true;
+  const insurance = flags?.[INSURANCE_LEADS_FLAG] === true;
   const stages = wcfw ? WCFW_STAGES : STAGES;
 
   const data = await withTenant(session.tenantId, async (tx) => {
@@ -237,7 +240,7 @@ export default async function LeadsPage({
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "lead", leads.id));
     if (q) {
       conds.push(
-        sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`
+        sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`
       );
     }
     if (stageFilter.length) {
@@ -436,7 +439,7 @@ export default async function LeadsPage({
   // Enrich rows for the table view with a deterministic priority score, and
   // sort hottest-first by default (or most-recent when ?sort=recent).
   const toIso = (v: any) => (v ? new Date(v as any).toISOString() : null);
-  const extraColumns = leadExtraColumns(data.customDefs);
+  const extraColumns = leadExtraColumns(data.customDefs, insurance);
   const anyFiltering = filtering || data.fieldFilterCount > 0;
   const columnDefs = [
     ...LEADS_COLUMNS,
@@ -463,7 +466,7 @@ export default async function LeadsPage({
       phone: l.phone ?? null,
       email: l.email ?? null,
       stage: l.stage,
-      stageLabel: wcfw ? wcfwStageDisplay(l.stage) : leadStageDisplay(l.stage),
+      stageLabel: insurance && isInsuranceLead(l) && insuranceLeadStatus(l) ? insuranceLeadStatus(l)!.label : wcfw ? wcfwStageDisplay(l.stage) : leadStageDisplay(l.stage),
       stageTone: column?.tone ?? "slate",
       source: l.source,
       intendedAmount: l.intendedAmount ?? null,
@@ -528,7 +531,7 @@ export default async function LeadsPage({
             ? [{ type: "multi" as const, key: "owner", label: "Owner (RM)", options: rmOptions }]
             : []),
           dateRangeFilter("created", "Created"),
-          ...leadFieldFilterDefs(data.filterOptions, data.customDefs),
+          ...leadFieldFilterDefs(data.filterOptions, data.customDefs, insurance),
         ]}
         rightSlot={
           <div className="flex items-center gap-2">
@@ -649,6 +652,9 @@ export default async function LeadsPage({
                 id: r.lead.id,
                 name: r.lead.name,
                 phone: (r.lead as any).phone ?? null,
+                ...(insurance && isInsuranceLead(r.lead)
+                  ? { email: r.lead.email, insuranceProduct: r.lead.insuranceProduct, policyNature: r.lead.policyNature, companyName: r.lead.companyName, lostReason: r.lead.lostReason }
+                  : {}),
                 stage: r.lead.stage,
                 source: r.lead.source,
                 updatedAt: r.lead.updatedAt,

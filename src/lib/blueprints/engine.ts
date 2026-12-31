@@ -427,9 +427,12 @@ export async function transitionTo(
   // Mirror the new stage back onto leads.stage so the Kanban + filters + any
   // other consumer that still reads the legacy column stays in sync. Explicit
   // tenant_id predicate (not RLS-only) for defense-in-depth.
-  await tx.execute(
-    sql`UPDATE leads SET stage = ${toStageKey}, stage_changed_at = ${now}, updated_at = ${now} WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid` as any
+  const mirrored = await tx.execute(
+    sql`UPDATE leads SET stage = ${toStageKey}, stage_changed_at = ${now}, updated_at = ${now} WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid RETURNING insurance_product` as any
   );
+  // An insurance lead only carries a status (lib/insurance/leads): the
+  // investment journey's messages, checklists and tasks are not for it.
+  const quiet = opts.suppressAutomations || !!(mirrored.rows[0] as { insurance_product?: string | null } | undefined)?.insurance_product;
 
   // Re-score the lead off the freshly-mirrored stage. Every blueprint
   // transition (call-outcome, advance, sync) flows through here, so this is
@@ -458,7 +461,7 @@ export async function transitionTo(
   // intermediate hop of a multi-stage walk). Each event carries a deterministic
   // dedup key (the new history row id) so a retried emit is a no-op while a
   // genuine second entry into a looped stage still fires.
-  if (!opts.suppressAutomations) {
+  if (!quiet) {
     const onExit = (fromStage?.automationsOnExit as string[]) ?? [];
     const onEnter = (toStage.automationsOnEnter as string[]) ?? [];
     for (const recipe of [...onExit.map((r) => ({ phase: "exit", r })), ...onEnter.map((r) => ({ phase: "enter", r }))]) {
@@ -488,7 +491,7 @@ export async function transitionTo(
   // their own task (mandate_reject) skip.
   let journeyTask: JourneyTaskResult | undefined;
   if (
-    !opts.suppressAutomations &&
+    !quiet &&
     isOnboardingStage(toStageKey, toStage.stageOrder) &&
     disposition === "in_progress" &&
     stageFlavour(toStageKey) !== "terminal_failure" &&
@@ -510,7 +513,7 @@ export async function transitionTo(
   // Family Mapping: the family is served by its head's RM (lib/families/head-rm.ts).
   // When the client reaches this step, the head's RM goes to every member — or, for a
   // member, to this client. Not on a pass-through hop.
-  if (!opts.suppressAutomations && toStageKey === "family_mapping") {
+  if (!quiet && toStageKey === "family_mapping") {
     const inv = (await tx.execute(
       sql`SELECT converted_investor_id AS id FROM leads WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid`,
     )).rows[0] as { id: string | null } | undefined;

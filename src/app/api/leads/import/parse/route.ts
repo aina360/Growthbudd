@@ -11,6 +11,7 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { customFieldDefs } from "@/db/schema";
+import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
 
 export const dynamic = "force-dynamic";
 
@@ -42,9 +43,21 @@ const OUR_FIELDS = [
   { key: "notes", label: "Notes" },
 ];
 
-function suggestMapping(headers: string[]): Record<string, string> {
+/** For a firm with insurance leads (lib/insurance/leads). */
+const INSURANCE_FIELDS = [
+  { key: "insuranceProduct", label: "Insurance product (Health, Motor, Marine Cargo…)" },
+  { key: "policyNature", label: "Policy nature (New / Renewal / Rollover / Endorsement)" },
+  { key: "companyName", label: "Company" },
+];
+
+function suggestMapping(headers: string[], insurance: boolean): Record<string, string> {
   const m: Record<string, string> = {};
   const patterns: Array<[RegExp, string]> = [
+    ...(insurance ? [
+      [/business.?type|insurance.?(type|product)/i, "insuranceProduct"],
+      [/nature/i, "policyNature"],
+      [/company|firm.?name/i, "companyName"],
+    ] as Array<[RegExp, string]> : []),
     // Specific (alt/lead-type/etc.) BEFORE the generic phone/email/amount.
     [/alt.*phone|secondary.*phone|phone.?2/i, "altPhone"],
     [/alt.*e.?mail|secondary.*e.?mail|email.?2/i, "altEmail"],
@@ -111,12 +124,13 @@ export async function POST(req: NextRequest) {
         .where(and(eq(customFieldDefs.tenantId, session.tenantId), eq(customFieldDefs.entity, "lead")))
         .orderBy(asc(customFieldDefs.sortOrder))
     );
-    const ourFields = [...OUR_FIELDS, ...cfDefs.map((d) => ({ key: d.key, label: `${d.label} (custom)` }))];
+    const insurance = await hasInsuranceLeads(session);
+    const ourFields = [...OUR_FIELDS, ...(insurance ? INSURANCE_FIELDS : []), ...cfDefs.map((d) => ({ key: d.key, label: `${d.label} (custom)` }))];
 
     return NextResponse.json({
       headers,
       ourFields,
-      suggestedMapping: suggestMapping(headers),
+      suggestedMapping: suggestMapping(headers, insurance),
       rows: rows.slice(0, 200),
       total: rows.length,
     });

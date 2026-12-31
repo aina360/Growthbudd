@@ -16,6 +16,9 @@ import { CustomFieldsSection, missingRequired, type CustomFieldDef } from "@/com
 import { settleHidden } from "@/lib/custom-fields/visibility";
 import { fromLeadProduct } from "@/lib/opportunities/products";
 import { panProblem } from "@/lib/leads/pan-field";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
+import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
 
 type DupMatch = {
   id: string;
@@ -61,6 +64,7 @@ const AUM_BANDS: [string, string][] = [
 
 export default function NewLeadPage() {
   const router = useRouter();
+  const insuranceFirm = useFirmFlag(INSURANCE_LEADS_FLAG);
   const [form, setForm] = useState({
     name: "",
     avatarUrl: "",
@@ -86,6 +90,9 @@ export default function NewLeadPage() {
     ownerId: "" as string | null | "",
     subDistributorId: "" as string | null | "",
     subDistributorName: "" as string | null | "",
+    insuranceProduct: "",
+    policyNature: "New",
+    companyName: "",
   });
   const [customFields, setCustomFields] = useState<Record<string, any>>({});
   const [cfDefs, setCfDefs] = useState<CustomFieldDef[]>([]);
@@ -203,6 +210,11 @@ export default function NewLeadPage() {
         // datetime-local is local + tz-naive; send a proper ISO instant.
         followUpDate: form.followUpDate ? new Date(form.followUpDate).toISOString() : undefined,
       };
+      if (form.insuranceProduct) {
+        payload.insuranceProduct = form.insuranceProduct;
+        payload.policyNature = form.policyNature;
+        payload.companyName = form.companyName.trim() || undefined;
+      }
       if (form.referredByInvestorId) {
         payload.referredByInvestorId = form.referredByInvestorId;
         payload.referredByName = form.referredByName;
@@ -294,6 +306,29 @@ export default function NewLeadPage() {
           />
           {panProblem(form.pan) && form.pan.length === 10 && <div className="text-xs text-rose-600 mt-1">{panProblem(form.pan)}</div>}
         </label>
+
+        {insuranceFirm && (
+          <>
+            <label className="block">
+              <div className="text-xs font-medium mb-1">Insurance product</div>
+              <select value={form.insuranceProduct} onChange={(e) => set("insuranceProduct", e.target.value)} className="input-base">
+                <option value="">Not an insurance lead</option>
+                <ProductOptions />
+              </select>
+            </label>
+            {form.insuranceProduct && (
+              <>
+                <label className="block">
+                  <div className="text-xs font-medium mb-1">Policy nature</div>
+                  <select value={form.policyNature} onChange={(e) => set("policyNature", e.target.value)} className="input-base">
+                    {POLICY_NATURES.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+                <Row label="Company" value={form.companyName} setValue={(v) => set("companyName", v)} />
+              </>
+            )}
+          </>
+        )}
 
         {/* Already a client — another product is an opportunity on their
             record, not a new lead (a lead would duplicate the person and fail
@@ -486,16 +521,16 @@ export default function NewLeadPage() {
 
         <div className="sm:col-span-2">
           <div className="text-xs font-medium mb-1">
-            Assign RM
+            {form.insuranceProduct ? "Owner" : "Assign RM"}
             <span className="ml-1 text-2xs text-muted-foreground font-normal">
-              · leave blank for auto round-robin
+              · {form.insuranceProduct ? "leave blank to keep it yourself" : "leave blank for auto round-robin"}
             </span>
           </div>
           <RmSelector
             value={form.ownerId || null}
             onChange={(id) => setForm((s) => ({ ...s, ownerId: id ?? "" }))}
-            role="rm"
-            placeholder="Auto-assign via round-robin"
+            role={form.insuranceProduct ? undefined : "rm"}
+            placeholder={form.insuranceProduct ? "Me" : "Auto-assign via round-robin"}
           />
         </div>
 

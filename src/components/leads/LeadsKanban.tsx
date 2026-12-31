@@ -28,6 +28,8 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { Loader2, CalendarClock, PhoneCall, ShieldCheck } from "lucide-react";
+import { InsuranceConvertDialog } from "@/components/leads/insurance/InsuranceConvertDialog";
+import { INSURANCE_LEAD_STAGES, insuranceLeadStatus, JUNK_REASON, LOST_REASONS, productAndNature } from "@/lib/insurance/leads/core";
 import { boardColumnKey, countByColumn } from "@/lib/leads/board-counts";
 import { RowActions } from "@/components/common/RowActions";
 import { leadTemperature, stageAgingDays } from "@/lib/leads/scoring";
@@ -54,6 +56,12 @@ type LeadRow = {
     lastFollowUpAt?: string | null;
     nextFollowUpAt?: string | null;
     intendedAmount?: string | null;
+    /** Insurance leads only (lib/insurance/leads). */
+    email?: string | null;
+    insuranceProduct?: string | null;
+    policyNature?: string | null;
+    companyName?: string | null;
+    lostReason?: string | null;
     convertedInvestorId?: string | null;
     /** What the lead form recorded (individual, minor …) — starts the convert dialog on it. */
     leadType?: string | null;
@@ -330,6 +338,17 @@ export function LeadsKanban({
     const homeColumn = stages.find((s) => s.key === currentStage || s.aliases.includes(currentStage))?.key;
     if (homeColumn === dest) return;
 
+    if (current.lead.insuranceProduct && !INSURANCE_LEAD_STAGES.includes(dest)) {
+      setError("An insurance lead has no such step. Move it to Won to make it a client.");
+      return;
+    }
+    if (current.lead.insuranceProduct && dest === "meeting_scheduled") {
+      // "Qualified" for an insurance lead: no meeting has to be booked.
+      setRows((prev) => prev.map((r) => (r.lead.id === leadId ? { ...r, lead: { ...r.lead, stage: dest } } : r)));
+      await advanceLeadStage(leadId, dest, currentStage);
+      return;
+    }
+
     // Handle interactive transitions first
     if (dest === "not_qualified") {
       setPendingTransition({
@@ -387,6 +406,8 @@ export function LeadsKanban({
     );
     await advanceLeadStage(leadId, dest, currentStage);
   }
+
+  const pendingLead = pendingTransition ? rows.find((r) => r.lead.id === pendingTransition.leadId)?.lead : undefined;
 
   return (
     <>
@@ -476,6 +497,7 @@ export function LeadsKanban({
       {pendingTransition?.dest === "not_qualified" && (
         <LostReasonDialog
           leadName={pendingTransition.leadName}
+          reasons={pendingLead?.insuranceProduct ? [...LOST_REASONS, JUNK_REASON, "Other"] : undefined}
           onClose={handleCancelTransition}
           onConfirm={handleConfirmLost}
         />
@@ -495,7 +517,14 @@ export function LeadsKanban({
       )}
 
       {/* Winning a lead → convert to client (PAN required, except for a minor) */}
-      {pendingTransition?.dest === "won_lead" && (
+      {pendingTransition?.dest === "won_lead" && pendingLead?.insuranceProduct && (
+        <InsuranceConvertDialog
+          lead={pendingLead}
+          onClose={handleCancelTransition}
+          onDone={() => { setPendingTransition(null); router.refresh(); }}
+        />
+      )}
+      {pendingTransition?.dest === "won_lead" && !pendingLead?.insuranceProduct && (
         <ConvertDialog
           leadName={pendingTransition.leadName}
           leadType={rows.find((r) => r.lead.id === pendingTransition.leadId)?.lead.leadType}
@@ -565,7 +594,7 @@ function DraggableCard({
 }) {
   const { lead: l, owner } = row;
   // The step inside the column ("Call Back Later", "Video KYC in Process").
-  const stageTag = flow === "wcfw" ? wcfwStageTag(l.stage) : LEAD_STAGE_TAG[l.stage];
+  const stageTag = l.insuranceProduct ? insuranceLeadStatus(l)?.label ?? null : flow === "wcfw" ? wcfwStageTag(l.stage) : LEAD_STAGE_TAG[l.stage];
   const { attributes, listeners, setNodeRef } = useDraggable({ id: l.id });
 
   const temp = leadTemperature(l);
@@ -628,6 +657,10 @@ function DraggableCard({
           </div>
         )}
       </div>
+
+      {l.insuranceProduct && (
+        <div className="mt-1.5 truncate text-2xs font-medium">{[productAndNature(l), l.companyName].filter(Boolean).join(" · ")}</div>
+      )}
 
       {/* A loop stage is an outcome of the step, not a step of its own; Risk
           Profile Done sits in the Meeting Done column the same way. */}
@@ -752,17 +785,20 @@ function Sentinel({ onVisible }: { onVisible: () => void }) {
 
 function LostReasonDialog({
   leadName,
+  reasons,
   onClose,
   onConfirm,
 }: {
   leadName: string;
+  /** The reasons offered; an insurance lead has its own. */
+  reasons?: string[];
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState("");
   const [customReason, setCustomReason] = useState("");
 
-  const presetReasons = [
+  const presetReasons = reasons ?? [
     "Not interested in mutual funds/investing",
     "Already has another advisor/distributor",
     "High fees/pricing concerns",

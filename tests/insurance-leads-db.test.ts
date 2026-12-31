@@ -1,0 +1,163 @@
+/** Insurance leads against a database: status, conversion to a client, and the follow-up bell. */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+let session: any = null;
+vi.mock("@/lib/auth/session", async (orig) => ({ ...(await orig<object>()), requireSession: async () => session, getSession: async () => session }));
+
+describe.skipIf(!TEST_DB)("insurance leads — database", () => {
+  const [on, off, pkg] = Array.from({ length: 3 }, () => randomUUID());
+  const firm: Record<string, { admin: string; agent: string }> = {
+    [on]: { admin: randomUUID(), agent: randomUUID() }, [off]: { admin: randomUUID(), agent: randomUUID() },
+  };
+  let withSystem: typeof import("@/db/client").withSystem;
+  let withTenant: typeof import("@/db/client").withTenant;
+  let sql: typeof import("drizzle-orm").sql;
+  const q = (t: any) => withSystem((tx) => tx.execute(t));
+  const one = async (t: any) => (await q(t)).rows[0] as any;
+  const as = (t: string, who: "admin" | "agent" = "admin") => {
+    session = { tenantId: t, userId: firm[t][who], branchId: null, roles: [who === "admin" ? "owner" : "insurance_team"], permissions: who === "agent" ? INSURANCE_DESK_PERMISSIONS : null, email: "", name: "U" };
+  };
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = TEST_DB!;
+    process.env.APP_DATABASE_URL = "";
+    process.env.ALLOW_SYSTEM_TX = "1";
+    ({ withSystem, withTenant } = await import("@/db/client"));
+    ({ sql } = await import("drizzle-orm"));
+    await q(sql`INSERT INTO packages (id, key, name) VALUES (${pkg}::uuid, ${"il-" + pkg.slice(0, 6)}, 'Il')`);
+    for (const t of [on, off]) {
+      await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${t}::uuid, 'Il', 'Il', ${"ARN-IL-" + t.slice(0, 6)})`);
+      await q(sql`INSERT INTO subscriptions (tenant_id, package_id, package_key, status, feature_flags_override)
+                  VALUES (${t}::uuid, ${pkg}::uuid, 'il', 'active', ${JSON.stringify(t === on ? { insuranceLeads: true } : {})}::jsonb)`);
+      for (const [u, role] of [[firm[t].admin, "owner"], [firm[t].agent, "insurance_team"]]) {
+        await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status)
+                    VALUES (${u}::uuid, ${t}::uuid, ${"il-" + u.slice(0, 8) + "@t.in"}, 'U', ARRAY[${role}]::text[], 'active')`);
+      }
+    }
+  }, 90_000);
+
+  afterAll(async () => {
+    if (!withSystem) return;
+    for (const t of [on, off]) {
+      for (const table of ["notifications", "events_outbox", "activities", "tasks", "lead_stage_history", "lead_blueprint_instances", "leads", "investors", "users", "subscriptions"]) {
+        await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${t}::uuid`).catch(() => {});
+      }
+      await q(sql`DELETE FROM tenants WHERE id = ${t}::uuid`).catch(() => {});
+    }
+    await q(sql`DELETE FROM packages WHERE id = ${pkg}::uuid`).catch(() => {});
+  }, 60_000);
+
+  const call = async (path: string, id: string | null, body: unknown, method: "POST" | "PATCH" = "POST") => {
+    const { NextRequest } = await import("next/server");
+    const mod: any = await (path === "create" ? import("@/app/api/leads/route")
+      : path === "edit" ? import("@/app/api/leads/[id]/route")
+      : path === "status" ? import("@/app/api/leads/[id]/insurance-status/route")
+      : path === "advance" ? import("@/app/api/leads/[id]/blueprint/advance/route")
+      : import("@/app/api/leads/[id]/convert/route"));
+    const req = new NextRequest("http://localhost/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await mod[method](req, { params: Promise.resolve({ id }) });
+    return { status: res.status, json: await res.json() };
+  };
+  const phone = () => "9" + String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
+  const make = async (t: string, extra: object = {}) => {
+    const r = await call("create", null, { name: "Asha Test", phone: phone(), source: "referral", insuranceProduct: "Health", ...extra });
+    expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
+    return (await one(sql`SELECT * FROM leads WHERE tenant_id = ${t}::uuid ORDER BY created_at DESC LIMIT 1`));
+  };
+
+  it("saves the product for a firm with the switch and ignores it for others", async () => {
+    as(on, "agent");
+    const l = await make(on, { companyName: "Test Mills" });
+    expect(l).toMatchObject({ insurance_product: "Health", policy_nature: "New", company_name: "Test Mills", pipeline: "insurance", owner_id: firm[on].agent });
+    as(off);
+    const o = await make(off, { companyName: "Test Mills" });
+    expect(o).toMatchObject({ insurance_product: null, policy_nature: null, company_name: null, pipeline: "mf" });
+    expect((await call("status", o.id, { status: "contacted" })).status).toBe(404);
+  });
+
+  it("moves the status by hand, needs a reason for lost, and has no KYC step", async () => {
+    as(on);
+    const l = await make(on);
+    const now = () => one(sql`SELECT stage, lost_reason, lost_at FROM leads WHERE id = ${l.id}::uuid`);
+    expect((await call("status", l.id, { status: "qualified" })).status).toBe(200);
+    expect(await now()).toMatchObject({ stage: "meeting_scheduled" });
+    expect((await call("status", l.id, { status: "lost" })).status).toBe(400);
+    expect((await call("status", l.id, { status: "junk" })).status).toBe(200);
+    expect(await now()).toMatchObject({ stage: "not_qualified", lost_reason: "Duplicate or junk" });
+    expect((await call("status", l.id, { status: "lost", reason: "Premium too high" })).status).toBe(200);
+    expect(await now()).toMatchObject({ lost_reason: "Premium too high" });
+    expect((await call("status", l.id, { status: "follow_up" })).status).toBe(200);
+    expect(await now()).toEqual({ stage: "contact_in_future", lost_reason: null, lost_at: null });
+    for (const toStageKey of ["kyc_validated", "won_lead"]) {
+      expect((await call("advance", l.id, { toStageKey, force: true })).status).toBe(409);
+    }
+    expect((await one(sql`SELECT count(*)::int AS n FROM tasks WHERE tenant_id = ${on}::uuid`)).n).toBe(0);
+  });
+
+  it("becomes a client from New with only a name, notes and tasks along", async () => {
+    as(on);
+    const l = await make(on, { companyName: "Test Mills", insuranceProduct: "Marine Cargo" });
+    await q(sql`INSERT INTO activities (tenant_id, subject_type, subject_id, kind, notes) VALUES (${on}::uuid, 'lead', ${l.id}::uuid, 'note', 'Asked for a quote')`);
+    await q(sql`INSERT INTO tasks (tenant_id, type, title, subject_type, subject_id, related_lead_id, assignee_id) VALUES (${on}::uuid, 'follow_up', 'Send quote', 'lead', ${l.id}::uuid, ${l.id}::uuid, ${firm[on].agent}::uuid)`);
+    const r = await call("convert", l.id, { clientName: "Test Mills", investorCategory: "corporate" });
+    expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
+    const c = await one(sql`SELECT name, pan, notes, status FROM investors WHERE id = ${r.json.investorId}::uuid`);
+    expect(c.name).toBe("Test Mills");
+    expect(c.notes).toContain("Contact person: Asha Test");
+    expect(await one(sql`SELECT stage, converted_investor_id FROM leads WHERE id = ${l.id}::uuid`)).toEqual({ stage: "won_lead", converted_investor_id: r.json.investorId });
+    expect((await one(sql`SELECT subject_type, subject_id FROM activities WHERE notes = 'Asked for a quote' AND tenant_id = ${on}::uuid`))).toEqual({ subject_type: "investor", subject_id: r.json.investorId });
+    expect((await one(sql`SELECT related_investor_id, related_lead_id FROM tasks WHERE title = 'Send quote' AND tenant_id = ${on}::uuid`))).toEqual({ related_investor_id: r.json.investorId, related_lead_id: l.id });
+
+    // The same person asks again: linked, never a twin.
+    const again = await make(on);
+    const linked = await call("convert", again.id, { linkInvestorId: r.json.investorId });
+    expect(linked.json.investorId).toBe(r.json.investorId);
+    expect((await one(sql`SELECT count(*)::int AS n FROM investors WHERE tenant_id = ${on}::uuid`)).n).toBe(1);
+    // Another firm's client, or an ordinary lead, cannot be linked this way.
+    as(off);
+    const plain = await make(off);
+    expect((await call("convert", plain.id, { linkInvestorId: r.json.investorId })).status).toBe(400);
+  });
+
+  it("the insurance desk converts its own lead and can open the client", async () => {
+    as(on, "agent");
+    const l = await make(on, { name: "Desk Test" });
+    const r = await call("convert", l.id, {});
+    expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
+    const { loadViewableInvestor } = await import("@/lib/investors/access");
+    expect(await withTenant(on, (tx) => loadViewableInvestor(tx, session, r.json.investorId))).toMatchObject({ name: "Desk Test" });
+  });
+
+  it("keeps a lead already in the investment steps off the insurance path", async () => {
+    as(on);
+    const l = await make(on, { insuranceProduct: undefined });
+    await q(sql`UPDATE leads SET stage = 'documents_pending' WHERE id = ${l.id}::uuid`);
+    expect((await call("edit", l.id, { insuranceProduct: "Health" }, "PATCH")).status).toBe(409);
+    await q(sql`UPDATE leads SET stage = 'new' WHERE id = ${l.id}::uuid`);
+    expect((await call("edit", l.id, { insuranceProduct: "Health" }, "PATCH")).status).toBe(200);
+    expect(await one(sql`SELECT insurance_product, policy_nature, pipeline FROM leads WHERE id = ${l.id}::uuid`)).toEqual({ insurance_product: "Health", policy_nature: "New", pipeline: "insurance" });
+    expect((await call("edit", l.id, { insuranceProduct: null }, "PATCH")).status).toBe(200);
+    expect(await one(sql`SELECT insurance_product, policy_nature, pipeline FROM leads WHERE id = ${l.id}::uuid`)).toEqual({ insurance_product: null, policy_nature: null, pipeline: "mf" });
+  });
+
+  it("rings once per follow-up date, from 9 in the morning, only for that firm", async () => {
+    const { runLeadFollowUpScan } = await import("@/lib/insurance/leads/scan");
+    const scan = (t: string, at: string) => withTenant(t, (tx) => runLeadFollowUpScan(tx, t, new Date(at)));
+    as(on);
+    await q(sql`UPDATE leads SET next_follow_up_at = NULL WHERE tenant_id IN (${on}::uuid, ${off}::uuid)`);
+    const l = await make(on);
+    await q(sql`UPDATE leads SET next_follow_up_at = '2026-12-31T05:00:00Z', owner_id = ${firm[on].agent}::uuid WHERE id = ${l.id}::uuid`);
+    await q(sql`UPDATE leads SET next_follow_up_at = '2026-12-31T05:00:00Z' WHERE tenant_id = ${off}::uuid`);
+    expect((await scan(on, "2026-12-31T03:00:00Z")).told).toBe(0); // 8:30 in India
+    expect((await scan(on, "2026-12-31T04:00:00Z")).told).toBe(1);
+    expect((await scan(on, "2027-01-01T04:00:00Z")).told).toBe(0); // told already
+    expect((await scan(off, "2026-12-31T04:00:00Z")).told).toBe(0);
+    await q(sql`UPDATE leads SET next_follow_up_at = '2027-01-01T05:00:00Z' WHERE id = ${l.id}::uuid`);
+    expect((await scan(on, "2027-01-02T04:00:00Z")).told).toBe(1); // a new date rings again
+    const rows = (await q(sql`SELECT user_id, title FROM notifications WHERE tenant_id = ${on}::uuid AND kind = 'lead.follow_up' ORDER BY created_at`)).rows;
+    expect(rows).toEqual([{ user_id: firm[on].agent, title: "Lead follow-up today" }, { user_id: firm[on].agent, title: "Lead follow-up overdue" }]);
+  });
+});

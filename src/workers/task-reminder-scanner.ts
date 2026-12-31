@@ -45,6 +45,7 @@ import { runEscalationLadder } from "@/lib/tasks/escalation-run";
 import { runQaSampling } from "@/lib/qa/sampling";
 import { runRfqScan } from "@/lib/insurance/rfq/scan";
 import { runClaimScan } from "@/lib/insurance/claim-process/scan";
+import { runLeadFollowUpScan } from "@/lib/insurance/leads/scan";
 import { TASK_OVERDUE_ALERT_BEFORE } from "@/lib/tasks/due-sql";
 import { workingDayStarted } from "@/lib/tasks/due";
 import { dueWithReminder, momentLabel, reminderBody } from "@/lib/tasks/due-label";
@@ -294,6 +295,13 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (claims.told) console.log(`[task-scan] claims tenant=${t} told=${claims.told}`);
     } catch (err) {
       console.error(`[task-scan] claim times failed for tenant ${t}:`, (err as Error).message);
+    }
+    try {
+      // Insurance leads (lib/insurance/leads/scan.ts): follow-ups due today, only a firm with that switch on.
+      const lead = await withTenant(t, (tx) => runLeadFollowUpScan(tx, t));
+      if (lead.told) console.log(`[task-scan] lead follow-ups tenant=${t} told=${lead.told}`);
+    } catch (err) {
+      console.error(`[task-scan] lead follow-ups failed for tenant ${t}:`, (err as Error).message);
     }
     try {
       await createMeetingReminders(t);

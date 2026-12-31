@@ -18,6 +18,7 @@ import { ProductInterestDialog } from "@/components/leads/ProductInterestDialog"
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { buttonClass } from "@/components/ui/button-class";
 import { CONVERT_CLIENT_TYPES, clientTypeForLead } from "@/lib/leads/conversion";
+import { InsuranceConvertDialog } from "@/components/leads/insurance/InsuranceConvertDialog";
 
 type Props = {
   leadId: string;
@@ -32,6 +33,8 @@ type Props = {
   /** We Care's journey: a lead becomes a client at Won Lead, so the header's
    *  Convert waits for it (lib/blueprints/wcfw-flow). */
   convertOnlyAtWon?: boolean;
+  /** An insurance lead (lib/insurance/leads): it converts from any status with only a name. */
+  insurance?: { product: string; company: string | null } | null;
 };
 
 const ACTIVITY_TYPES = [
@@ -207,7 +210,14 @@ export function LeadActions(props: Props) {
           }}
         />
       )}
-      {dialog === "convert" && (
+      {dialog === "convert" && props.insurance && (
+        <InsuranceConvertDialog
+          lead={{ id: props.leadId, name: props.leadName, phone: props.leadPhone, email: props.leadEmail, leadType: props.leadType, insuranceProduct: props.insurance.product, companyName: props.insurance.company }}
+          onClose={() => setDialog(null)}
+          onDone={(investorId) => router.push(`/dashboard/investors/${investorId}`)}
+        />
+      )}
+      {dialog === "convert" && !props.insurance && (
         <ConvertDialog
           leadId={props.leadId}
           leadName={props.leadName}

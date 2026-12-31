@@ -28,6 +28,8 @@ import { transitionTo } from "@/lib/blueprints/engine";
 import { leads, tasks } from "@/db/schema";
 import { v4 as uuid } from "uuid";
 import { loadEditableLead } from "@/lib/leads/access";
+import { CLOSED_STAGES } from "@/lib/insurance/leads/core";
+import { assertInsuranceStage } from "@/lib/insurance/leads/service";
 import {
   normalizeEmail,
   normalizeLeadSource,
@@ -242,6 +244,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const res = await withTenant(session.tenantId, async (tx) => {
       const lead = await loadEditableLead(tx, session, id);
+      assertInsuranceStage(lead, toStageKey);
       if (parsed.data.expectedStage !== undefined) {
         const clash = await findSheetClash(tx, {
           tenantId: session.tenantId, entityType: "lead", entityId: id,
@@ -265,7 +268,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // Force mode — admin override — (e.g. Kanban drag). Skip the SOP graph
       // and just move directly. No walk, no intermediate history rows. The move
       // is audit-logged (forced=true) by transitionTo.
-      if (force) {
+      // An insurance lead has a plain status, no SOP graph to walk.
+      if (lead.insuranceProduct && lead.lostReason && !CLOSED_STAGES.includes(toStageKey)) {
+        await tx.update(leads).set({ lostReason: null, lostAt: null }).where(and(eq(leads.id, id), eq(leads.tenantId, session.tenantId)));
+      }
+      if (force || lead.insuranceProduct) {
         return await transitionTo(tx, session.tenantId, id, toStageKey, {
           actorUserId: session.userId,
           actorRoles: session.roles ?? [],
