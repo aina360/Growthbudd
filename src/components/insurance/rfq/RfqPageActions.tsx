@@ -12,7 +12,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/ui/Field";
 import { SelectField } from "@/components/ui/SelectField";
 import { notify } from "@/components/ui/Toast";
-import { PdfDetails } from "./PdfDetails";
 
 type Setting = { days: number; choices: Array<{ days: number; count: number }> };
 
@@ -31,7 +30,6 @@ export function RfqPageActions({ canWork, isOwner, due }: { canWork: boolean; is
   return (
     <div className="flex flex-wrap items-center gap-2">
       {!!due?.count && <Link href={due.href} className={buttonClass("secondary")}><Timer className="size-4" aria-hidden /> {due.count} quote{due.count === 1 ? "" : "s"} due</Link>}
-      {isOwner && <PdfDetails />}
       {isOwner && <Button icon={<CalendarClock className="size-4" />} loading={loading} onClick={openSetting}>Renewal RFQs</Button>}
       {canWork && <Link href="/dashboard/insurance/rfq/new" className={buttonClass("primary")}><Plus className="size-4" aria-hidden /> New RFQ</Link>}
       {setting && <RenewalDialog setting={setting} onClose={() => setSetting(null)} onSaved={() => { setSetting(null); router.refresh(); }} />}

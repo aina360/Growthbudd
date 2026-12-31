@@ -4,5 +4,3 @@ ALTER TABLE insurance_rfqs ADD COLUMN IF NOT EXISTS direct boolean NOT NULL DEFA
 ALTER TABLE insurance_rfqs ADD COLUMN IF NOT EXISTS plan text;
 ALTER TABLE insurance_rfqs ADD COLUMN IF NOT EXISTS client_note text;
 ALTER TABLE insurance_rfq_quotes ADD COLUMN IF NOT EXISTS offered boolean NOT NULL DEFAULT true;
--- What the RFQ and quotation PDFs print: the desk's name, address, contacts, logo and team.
-ALTER TABLE insurance_rfq_settings ADD COLUMN IF NOT EXISTS pdf_profile jsonb;

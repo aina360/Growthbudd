@@ -3,7 +3,6 @@
  * days before expiry (0 = off). Owner only; flag "insuranceRfq".
  *   GET    the setting, and how many each choice would raise today
  *   PATCH  { days }
- *   PUT    what the RFQ and quotation PDFs print (GET ?pdf=1 reads it)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -11,8 +10,6 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
 import { requireSession } from "@/lib/auth/session";
-import { loadPdfProfile, savePdfProfile } from "@/lib/insurance/rfq/pdf/profile";
-import { PdfProfileSave, profileError } from "@/lib/insurance/rfq/pdf/profile-core";
 import { renewalPreview, saveRenewalDays } from "@/lib/insurance/rfq/renewal";
 import { rfqEnabled } from "@/lib/insurance/rfq/service";
 
@@ -26,11 +23,10 @@ async function owner() {
   return { session };
 }
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     const { no, session } = await owner();
     if (no) return no;
-    if (req.nextUrl.searchParams.get("pdf")) return NextResponse.json(await withTenant(session.tenantId, (tx) => loadPdfProfile(tx, session.tenantId)));
     return NextResponse.json(await withTenant(session.tenantId, (tx) => renewalPreview(tx, session.tenantId)));
   } catch (err) {
     return handleApiError(err);
@@ -45,19 +41,6 @@ export async function PATCH(req: NextRequest) {
     if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     await withTenant(session.tenantId, (tx) => saveRenewalDays(tx, session.tenantId, session.userId, parsed.data.days));
     return NextResponse.json({ days: parsed.data.days });
-  } catch (err) {
-    return handleApiError(err);
-  }
-}
-
-export async function PUT(req: NextRequest) {
-  try {
-    const { no, session } = await owner();
-    if (no) return no;
-    const parsed = PdfProfileSave.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return NextResponse.json({ error: profileError(parsed.error.issues) }, { status: 400 });
-    await withTenant(session.tenantId, (tx) => savePdfProfile(tx, session.tenantId, session.userId, parsed.data));
-    return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);
   }

@@ -8,7 +8,6 @@ import { insurancePolicies } from "./insurance";
 import { clientOpportunities } from "./opportunities";
 import { tenants } from "./tenants";
 import { users } from "./users";
-import type { PdfProfile } from "@/lib/insurance/rfq/pdf/profile-core";
 
 export const insuranceRfqs = pgTable("insurance_rfqs", {
   id,
@@ -55,8 +54,6 @@ export const insuranceRfqSettings = pgTable("insurance_rfq_settings", {
   tenantId: uuid("tenant_id").primaryKey().references(() => tenants.id, { onDelete: "cascade" }),
   renewalDays: integer("renewal_days").notNull().default(0),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
-  /** What the PDFs print, where it differs from the firm's own details (lib/insurance/rfq/pdf/profile.ts). */
-  pdfProfile: jsonb("pdf_profile").$type<PdfProfile>(),
   updatedBy: uuid("updated_by").references(() => users.id),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
