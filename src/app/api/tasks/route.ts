@@ -300,7 +300,7 @@ export async function GET(req: NextRequest) {
           .leftJoin(investors, eq(investors.id, tasks.relatedInvestorId))
           .leftJoin(leads, eq(leads.id, tasks.relatedLeadId))
           .where(where as any)
-          .orderBy(orderByExpr)
+          .orderBy(orderByExpr, tasks.id)
           .limit(isKanban ? 300 : PAGE_SIZE)
           .offset(isKanban ? 0 : (page - 1) * PAGE_SIZE);
 

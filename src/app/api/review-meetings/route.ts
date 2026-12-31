@@ -29,9 +29,9 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
-    // Was wide-open to any session. Require the meeting capability, and scope
-    // RMs (manage.assigned, not .all) to their OWN meetings.
-    requireAny(session.roles, ["review_meeting.manage.all", "review_meeting.manage.assigned"], session.permissions);
+    // Own and attended meetings for everyone; the rest only with manage.all
+    // (meetingScopeSql). A teammate without a meeting capability can be asked to a
+    // meeting, and gets a notification that opens it.
 
     // Full filter set, mirroring the web list page (/dashboard/review-meetings).
     const url = req.nextUrl;
@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
           LEFT JOIN leads l ON l.id = m.lead_id
           LEFT JOIN users u ON u.id = m.rm_id
           WHERE ${whereSql}
-          ORDER BY ${sortAsc ? sql`m.meeting_date ASC` : sql`m.meeting_date DESC`}
+          ORDER BY ${sortAsc ? sql`m.meeting_date ASC, m.id` : sql`m.meeting_date DESC, m.id`}
           LIMIT 500
         `);
 

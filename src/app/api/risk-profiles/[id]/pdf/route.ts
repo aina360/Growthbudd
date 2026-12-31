@@ -33,7 +33,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       // profile id. The subject can be an investor (i.rm_id) OR a lead (the
       // response stores a lead id in investor_id polymorphically) — allow the
       // owning RM of either. Anything else yields no row (→ 404).
-      const ownerScope = canViewAll
+      // The app follows its own register: riskSubjectScopeSql below.
+      const ownerScope = canViewAll || session.mobile
         ? sql`TRUE`
         : sql`(i.rm_id = ${session.userId}::uuid OR EXISTS (
             SELECT 1 FROM leads l WHERE l.id = r.investor_id AND l.owner_id = ${session.userId}::uuid

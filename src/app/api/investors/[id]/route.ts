@@ -255,7 +255,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         if (inv.branchId !== session.branchId) {
           throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
         }
-      } else if (!seesAll && seesAssigned && inv.rmId !== session.userId && !seesInsuranceClients(session)) {
+      } else if (!seesAll && !session.mobile && seesAssigned && inv.rmId !== session.userId && !seesInsuranceClients(session)) {
+        // (In the app assertInvestorAccess above already decided: the clients on their list.)
         throw Object.assign(new Error("forbidden: client not assigned to you"), { status: 403 });
       }
 

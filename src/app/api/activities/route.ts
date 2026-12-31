@@ -132,7 +132,7 @@ export async function GET(req: NextRequest) {
           FROM activities a
           LEFT JOIN users u ON u.id = a.owner_user_id
           ${whereSql}
-          ORDER BY a.occurred_at DESC
+          ORDER BY a.occurred_at DESC, a.id
           LIMIT 300
         `);
 

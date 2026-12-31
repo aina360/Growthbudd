@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { mobileMeetingScope, mobileMetricScope, mobileSeesAll, mobileTaskScope } from "@/lib/mobile/access";
 import { requireSession } from "@/lib/auth/session";
+import { mobileBookScope } from "@/lib/investors/access";
 import { seesAmounts } from "@/lib/auth/money-access";
 import { getActiveClients, getAUM, getOpenLeads, getReviewsDue, getSipBook } from "@/lib/metrics";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -45,10 +46,12 @@ export async function GET() {
       const soft = async <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
       const count = (query: any) => soft(tx.execute(query).then((r) => Number((r.rows[0] as any)?.v ?? 0)), 0);
 
+      // Clients, AUM and SIP over the app's Clients list: the tile opens the rows it counted.
+      const book = session.mobile ? await mobileBookScope(tx, session) : scope;
       const [clients, aum, sip, leads, reviews, tasksOverdue, tasksToday, meetingsToday, holdings, sipRows] = await Promise.all([
-        soft(getActiveClients(tx, scope), { clients: 0, active: 0, funded: 0 }),
-        soft(getAUM(tx, scope), { aum: 0, funded: 0 }),
-        soft(getSipBook(tx, scope), { monthly: 0, sips: 0, clients: 0, average: null }),
+        book && soft(getActiveClients(tx, book), { clients: 0, active: 0, funded: 0 }),
+        book && soft(getAUM(tx, book), { aum: 0, funded: 0 }),
+        book && soft(getSipBook(tx, book), { monthly: 0, sips: 0, clients: 0, average: null }),
         soft(getOpenLeads(tx, scope), { open: 0, followUpDue: 0 }),
         soft(getReviewsDue(tx, scope, 0), { overdue: 0, dueThisMonth: 0, due30: 0, unscheduled: 0, rows: [] }),
         count(sql`SELECT count(*)::int AS v FROM tasks WHERE tenant_id = ${session.tenantId}::uuid AND status IN ('open','in_progress','blocked') AND deleted_at IS NULL AND due_at < ${TASK_TODAY_START} AND ${taskScope}`),
@@ -61,7 +64,7 @@ export async function GET() {
       ]);
 
       return {
-        clients: clients.active, aum: holdings && seesAmounts(session) ? aum.aum : null, sipBook: sipRows && seesAmounts(session) ? sip.monthly : null, leadsOpen: leads.open,
+        clients: clients ? clients.active : null, aum: aum && holdings && seesAmounts(session) ? aum.aum : null, sipBook: sip && sipRows && seesAmounts(session) ? sip.monthly : null, leadsOpen: leads.open,
         followupsDue: leads.followUpDue, reviewsDue: reviews.overdue, tasksOverdue, tasksToday, meetingsToday,
       };
     }, { userId: session.userId, branchId: session.branchId, roles: session.roles });
@@ -69,7 +72,7 @@ export async function GET() {
     return NextResponse.json({
       scope: seesAll ? "firm" : session.mobile && roles.includes("branch_head") ? "branch" : "me",
       kpis: [
-        // null = the firm has no registrar data yet, or the person may not see amounts; the app shows "—", never ₹0.
+        // null = the firm has no registrar data yet, or the person may not see amounts (or clients); the app shows "—", never ₹0.
         { key: "aum", label: "Total AUM", value: data.aum, format: "inr" },
         { key: "clients", label: "Active Clients", value: data.clients, format: "number" },
         { key: "sipBook", label: "Monthly SIP", value: data.sipBook, format: "inr" },

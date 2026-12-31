@@ -145,6 +145,8 @@ export async function GET(req: NextRequest) {
         if (qf.unassigned) conds.push(sql`leads.owner_id IS NULL`);
         if (qf.hot) conds.push(sql`leads.score_band = 'hot'`);
         if (qf.stuck) conds.push(sql`COALESCE(leads.stage_changed_at, leads.updated_at, leads.created_at) < now() - interval '14 days'`);
+        // A lost lead has no follow-up left to do.
+        if (qf.followup_today || qf.followup_overdue) conds.push(leadOpenSql("leads"));
         if (qf.followup_today) conds.push(sql`(leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         // The app Home's "Open Leads" (1) and "Follow-ups due" (due), by the rule of getOpenLeads (lib/metrics/leads).
         if (g("open") === "1" || g("open") === "due") conds.push(leadOpenSql("leads"));
@@ -167,7 +169,7 @@ export async function GET(req: NextRequest) {
           return { team: await teamCountChips(tx, session.tenantId, perPerson), rows: [], total: 0 };
         }
 
-        const orderBy = sortKey === "recent" ? sql`leads.updated_at ${dirSql}` : sortKey === "created" ? sql`leads.created_at ${dirSql}, leads.id` : sql`leads.lead_score ${dirSql}, leads.updated_at DESC`;
+        const orderBy = sortKey === "recent" ? sql`leads.updated_at ${dirSql}, leads.id` : sortKey === "created" ? sql`leads.created_at ${dirSql}, leads.id` : sql`leads.lead_score ${dirSql}, leads.updated_at DESC, leads.id`;
 
         const totalRes = await tx.select({ c: sql<number>`count(*)::int` }).from(leads).leftJoin(users, eq(users.id, leads.ownerId)).where(whereClause as any);
         const rows = await tx

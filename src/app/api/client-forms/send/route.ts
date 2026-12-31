@@ -29,7 +29,9 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
-import { investors, leads, tenants, templates, templateVersions } from "@/db/schema";
+import { tenants, templates, templateVersions } from "@/db/schema";
+import { loadViewableInvestor } from "@/lib/investors/access";
+import { loadViewableLead } from "@/lib/leads/access";
 import { createShareToken, type ShareTokenKind } from "@/lib/share-tokens";
 import { ensureClientFormTemplate, type ClientFormKind } from "@/lib/client-forms/templates";
 import { ensureDocCollectionTemplate } from "@/lib/onboarding/doc-template";
@@ -109,10 +111,10 @@ export async function POST(req: NextRequest) {
 
     // Resolve the recipient + firm branding + the firm's own mail sender.
     const ctx = await withTenant(session.tenantId, async (tx) => {
-      const row =
-        subjectType === "investor"
-          ? (await tx.select().from(investors).where(and(eq(investors.id, subjectId), eq(investors.tenantId, session.tenantId))).limit(1))[0]
-          : (await tx.select().from(leads).where(and(eq(leads.id, subjectId), eq(leads.tenantId, session.tenantId))).limit(1))[0];
+      // Only to a client or lead the sender may open.
+      const row = subjectType === "investor"
+        ? await loadViewableInvestor(tx, session, subjectId)
+        : await loadViewableLead(tx, session, subjectId);
       const tenant = (await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1))[0] ?? null;
       let sender: Awaited<ReturnType<typeof resolveEmailSender>>;
       try {

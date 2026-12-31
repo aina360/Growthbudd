@@ -281,7 +281,9 @@ export function gateFor(target: string, opp: ClientOpportunity, f: Facts): Prere
     }];
   }
   const out: Prerequisite[] = [];
-  if (AFTER_ACCEPTED.has(target)) {
+  // With no proposal in the CRM (a quote shared outside it), the client's
+  // acceptance was recorded by hand to reach this step.
+  if (AFTER_ACCEPTED.has(target) && (f.proposal || !sharedOutside(opp))) {
     const status = f.proposal?.status ?? null;
     out.push({
       label: "The client has approved the proposal",
@@ -327,6 +329,10 @@ export function gateFor(target: string, opp: ClientOpportunity, f: Facts): Prere
   }
   return out;
 }
+
+/** The quote was shared outside the CRM ("Quote shared outside the CRM" on the Proposal step). */
+const sharedOutside = (opp: ClientOpportunity) =>
+  (opp.stepDetails as Record<string, { action?: unknown }> | null)?.proposal?.action === "quote_shared";
 
 function mandateCovers(opp: ClientOpportunity, f: Facts): boolean {
   if (f.mandateStatus !== "active") return false;

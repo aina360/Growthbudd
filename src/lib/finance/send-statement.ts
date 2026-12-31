@@ -72,6 +72,10 @@ export async function sendInvestorStatement(
   if (!inv) return { ok: false, error: "not found", status: 404 };
 
   const valuation = await valueInvestor(tx, args.investorId);
+  // No holdings with a value is "not known", never "your portfolio is worth ₹0".
+  if (!(valuation.currentValue > 0)) {
+    return { ok: false, error: "This client's holdings have no current value yet, so there is no statement to send.", status: 422 };
+  }
   const [t] = await tx.select().from(tenants).where(eq(tenants.id, args.tenantId)).limit(1);
   const tenant = t as any;
   const lang = (inv as any).languagePref ?? "en";
@@ -179,7 +183,7 @@ export async function sendInvestorStatement(
       `Hi ${inv.name ?? ""},`,
       `Your portfolio is currently valued at ₹${Math.round(valuation.currentValue).toLocaleString("en-IN")}` +
         (valuation.xirr != null ? ` (XIRR ${(valuation.xirr * 100).toFixed(1)}% p.a.)` : "") + ".",
-      "We've emailed your detailed statement. Reply here if you'd like to review it together.",
+      "Reply here if you'd like your detailed statement or a review together.",
     ];
     const translated = await translateText(summary, lang, [inv.name]);
     const lines = [...translated, "", `— ${tenant?.displayName ?? ""}`, `ARN ${tenant?.arn ?? "—"}`];

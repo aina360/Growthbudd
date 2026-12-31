@@ -59,7 +59,6 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   try {
     const session = await requireSession();
-    requireAny(session.roles, ["review_meeting.manage.all", "review_meeting.manage.assigned"], session.permissions);
     const canAll = can(session.roles, "review_meeting.manage.all", session.permissions);
     const data = await withTenant(
       session.tenantId,
@@ -76,7 +75,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         `);
         const m = r.rows[0] as any;
         if (!m) return null;
-        // RMs (manage.assigned) may only view their own meetings — or one they attend.
+        // Without manage.all: only their own meetings, or one they attend — whatever their role.
         if (!canAll && m.rm_id !== session.userId && !hasUserAttendee(m.attendees, session.userId)) return { forbidden: true as const };
         // manage.all reaches only meetings whose client / lead is in scope.
         if (!(await canSeeMeeting(tx, session, id))) return null;
@@ -160,7 +159,8 @@ const Patch = z.object({
     .array(z.object({ name: z.string(), url: z.string(), size: z.number().optional(),
       fileId: z.string().uuid().optional(), uploadedAt: z.string().optional() }))
     .optional(),
-  nextReviewDate: z.string().optional(),
+  /** null clears it. */
+  nextReviewDate: z.string().nullable().optional(),
   /** Post-meeting outcome — drives the lead-to-client funnel. */
   outcome: z.enum(REVIEW_MEETING_OUTCOMES).optional(),
   outcomeNotes: z.string().max(2000).optional(),
@@ -177,7 +177,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   try {
     const session = await requireSession();
-    requireAny(session.roles, ["review_meeting.manage.all", "review_meeting.manage.assigned"], session.permissions);
     const canAll = can(session.roles, "review_meeting.manage.all", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parse = Patch.safeParse(await req.json().catch(() => ({})));
@@ -190,7 +189,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const result = await withTenant(session.tenantId, async (tx) => {
       const before = (await tx.select().from(reviewMeetings).where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId))).limit(1))[0];
       if (!before) return null;
-      // RMs (manage.assigned) may only touch meetings they own — or attend.
+      // Without manage.all: only meetings they own — or attend.
       if (!canAll && before.rmId !== session.userId && !hasUserAttendee(before.attendees, session.userId)) {
         return { forbidden: true as const };
       }
@@ -199,6 +198,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       const patch: any = { ...body, updatedAt: new Date() };
       const meetingLabel = (body.subject ?? before.subject) || "a meeting";
+      // An emptied box is no value, so every screen falls back as for one never filled.
+      for (const k of ["subject", "locationOrLink", "discussionPoints"] as const) if (patch[k] === "") patch[k] = null;
 
       // Attendees: only real clients / leads / team members keep their link.
       const cleanedAttendees = body.attendees ? await cleanAttendees(tx, session.tenantId, body.attendees as any) : null;
@@ -316,7 +317,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           actorId: session.userId,
           before,
           reviewedAt: patch.meetingDate ?? before.meetingDate,
-          explicitNextReview: body.nextReviewDate,
+          explicitNextReview: body.nextReviewDate ?? undefined,
           items: syncedItems,
           itemsSent: !!(body.actionItems && body.actionItems.length > 0),
         });

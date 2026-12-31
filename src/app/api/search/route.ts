@@ -26,6 +26,7 @@ import { leadScopeSql } from "@/lib/leads/access";
 import { captureError } from "@/lib/observability/capture";
 import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { mobileMeetingScope, mobileTaskScope } from "@/lib/mobile/access";
 import { customFieldDefs } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -174,7 +175,8 @@ export async function GET(req: NextRequest) {
             AND (p.policy_number ILIKE ${like} OR p.insurer ILIKE ${like} OR p.plan_name ILIKE ${like} OR i.name ILIKE ${like})
           LIMIT 5
         `);
-      const taskScope = cap("task.view.all")
+      // The app searches what its lists show; anything else would open as "not found".
+      const taskScope = session.mobile ? mobileTaskScope(session, "t") : cap("task.view.all")
         ? sql`TRUE`
         : cap("task.view.assigned")
           ? sql`(${worksOnSql(session.userId, "t")} OR t.created_by_id = ${session.userId})`
@@ -218,9 +220,9 @@ export async function GET(req: NextRequest) {
           LEFT JOIN leads ON leads.id = m.lead_id
           LEFT JOIN users u ON u.id = m.rm_id
           WHERE m.tenant_id = ${session.tenantId}::uuid
-            AND (m.rm_id = ${session.userId}::uuid
+            AND ${session.mobile ? mobileMeetingScope(session, "m") : sql`(m.rm_id = ${session.userId}::uuid
                  OR (i.id IS NOT NULL AND ${invScope})
-                 OR (leads.id IS NOT NULL AND ${leadScope}))
+                 OR (leads.id IS NOT NULL AND ${leadScope}))`}
             AND (i.name ILIKE ${like} OR leads.name ILIKE ${like} OR m.with_name ILIKE ${like} OR m.subject ILIKE ${like})
           ORDER BY (m.meeting_date >= now()) DESC,
                    CASE WHEN m.meeting_date >= now() THEN m.meeting_date END ASC,
