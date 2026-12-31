@@ -22,7 +22,7 @@ export type ProductTypeKey = (typeof PRODUCT_TYPES)[number] | (string & {});
 /** "none" and "rejected" are offered only with a firm's switch (lib/business/entry-options). */
 export const BUSINESS_ENTRY_STATUSES = ["none", "draft", "confirmed", "emailed", "rejected", "cancelled"] as const;
 export const TXN_TYPES = ["sip", "sip_topup", "sip_stop", "lumpsum", "additional_purchase", "switch", "stp", "swp", "redemption", "other"] as const;
-export const TXN_FREQUENCIES = ["one_time", "weekly", "monthly", "quarterly", "half_yearly", "yearly"] as const;
+export const TXN_FREQUENCIES = ["one_time", "daily", "weekly", "monthly", "quarterly", "half_yearly", "yearly"] as const;
 /** Normalised asset bucket (derived from the master scheme category). */
 export const ASSET_CLASSES = ["equity", "debt", "liquid", "hybrid", "gold", "other"] as const;
 /** A line's RTA outcome — see migration 0228 and lib/business/rta-match.ts. */

@@ -13,7 +13,7 @@ import { runDetailed, runMatrix, runSummary, type DetailedResult, type MatrixRes
 import { users, type SavedReport } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { CategoryColumn } from "./categories";
-import { aoaToXlsx, fileSlug, reportAoa } from "./workbook";
+import { sheetsToXlsx, fileSlug, reportSheets } from "./workbook";
 import { realEmail } from "@/lib/auth/username-login";
 
 const MAX_EMAIL_ROWS = 50;
@@ -153,7 +153,7 @@ export async function deliverReport(report: SavedReport): Promise<{ sent: number
     const rendered = await renderReportEmail(tx, report);
     // The Excel file is the full report (up to the file limit), not the email's first rows.
     const file = report.schedule?.attach
-      ? { filename: `${fileSlug(report.name)}.xlsx`, content: aoaToXlsx(await reportAoa(tx, report, { tenantId: report.tenantId })) }
+      ? { filename: `${fileSlug(report.name)}.xlsx`, content: sheetsToXlsx(await reportSheets(tx, report, { tenantId: report.tenantId })) }
       : null;
     return { emails, ...rendered, file };
   });
