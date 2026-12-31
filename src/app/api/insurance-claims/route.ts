@@ -12,6 +12,8 @@ import { cleanClaimDetails } from "@/lib/insurance/extra-fields";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
+import { ringClaim } from "@/lib/insurance/claim-process/bell";
+import { claimProcessEnabled } from "@/lib/insurance/claim-process/service";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -181,6 +183,7 @@ export async function POST(req: NextRequest) {
         after: { proposerName: b.proposerName, policyNumber: b.policyNumber, claimStatus: b.claimStatus, claimedAmount: b.claimedAmount },
         ...clientMeta,
       });
+      if (await claimProcessEnabled(session)) await ringClaim(tx, session.tenantId, session.userId, id, "new");
     });
     return NextResponse.json({ id }, { status: 201 });
   } catch (err: any) {

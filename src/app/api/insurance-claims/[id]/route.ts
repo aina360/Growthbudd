@@ -13,6 +13,8 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { claimForViewer, seesClaimPapers } from "@/lib/insurance/privacy";
 import { require as requireCap } from "@/lib/auth/rbac";
+import { ringClaim } from "@/lib/insurance/claim-process/bell";
+import { claimProcessEnabled } from "@/lib/insurance/claim-process/service";
 import { insuranceClientScopeSql, loadViewableClaim } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -158,6 +160,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         after: parse.data as any,
         ...clientMeta,
       });
+      if (/^settled/.test(d.claimStatus ?? "") && !/^settled/.test(before.claimStatus) && (await claimProcessEnabled(session))) await ringClaim(tx, session.tenantId, session.userId, id, "settled");
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });

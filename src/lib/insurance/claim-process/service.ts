@@ -25,6 +25,7 @@ import {
   type Action, applyAction, billFlag, billTotal, CLAIM_PROCESS_FLAG, ClaimError, type ClaimFacts, cleanTimes, type Clock, clockOf, dmy, emailList, insurerKey, instant,
   isClosed, isHealthClaim, istNow, mailDraft, type MailKind, type Process, readProcess, type Route, ROUTE_LABEL, routeOfMode, seed, type Times, timesFor, valueOf, withFields,
 } from "./core";
+import { ringClaim } from "./bell";
 import { type ClaimForm, cleanFields, formOf } from "./fields";
 
 type Row = Record<string, any>;
@@ -201,6 +202,7 @@ async function writeClaim(tx: Tx, s: SessionUser, o: Open, set: Record<string, u
     before: { ...(moved ? { claimStatus: o.claim.claimStatus } : {}), settledAmount: o.claim.settledAmount },
     after: { ...(note ? { process: note } : {}), ...Object.fromEntries(changed.map(([k, v]) => [k === "status" ? "claimStatus" : k.replace("details.", ""), v])) },
   });
+  if (moved && /^settled/.test(o.facts.status) && !/^settled/.test(o.claim.claimStatus)) await ringClaim(tx, s.tenantId, s.userId, o.claim.id, "settled");
 }
 
 async function writeProcess(tx: Tx, s: SessionUser, o: Open, log?: string): Promise<void> {

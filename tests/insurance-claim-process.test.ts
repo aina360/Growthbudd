@@ -294,6 +294,13 @@ describe.skipIf(!TEST_DB)("the claim process on a database", () => {
     expect((await as(owner, (tx) => svc.loadSettings(tx, T))).insurers).toEqual([]);
   });
 
+  it("rings for a new and a settled claim: its people, once each, never the one who did it", async () => {
+    const { ringClaim } = await import("@/lib/insurance/claim-process/bell");
+    expect(await as(owner, (tx) => ringClaim(tx, T, OWNER, CLAIM, "new"))).toBe(1);
+    expect(await as(rm, (tx) => ringClaim(tx, T, RM, CLAIM, "settled"))).toBe(0);
+    expect(await rows(sql`SELECT user_id, title, link_url FROM notifications WHERE tenant_id = ${T}::uuid AND kind = 'insurance_claim.new'`)).toEqual([{ user_id: RM, title: "New claim: Asha", link_url: `/dashboard/insurance-claims/${CLAIM}` }]);
+  });
+
   it("prints the bill sheet", async () => {
     await act(rm, { do: "bills", bills: [{ date: "2026-12-21", no: "1", from: "Civil", type: "Hospital", amount: 5000 }], useTotal: true });
     expect((await claimRow()).claimed).toBe(5000);
