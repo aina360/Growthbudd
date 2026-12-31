@@ -27,6 +27,8 @@ import {
 } from "@/lib/auth/jwt";
 import { RECORD_DELETE_MESSAGE, canDeleteRecords, needsRecordDelete } from "@/lib/auth/record-delete";
 import { AMOUNTS_MESSAGE, insurancePageRefused, isMoneyPath, seesAmounts } from "@/lib/auth/money-access";
+import { asksAmounts } from "@/lib/filter/amount-fields";
+import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 
 export const config = {
   /**
@@ -363,6 +365,16 @@ export async function middleware(req: NextRequest) {
     return tag(pathname.startsWith("/api/")
       ? NextResponse.json({ error: AMOUNTS_MESSAGE }, { status: 403 })
       : NextResponse.redirect(new URL("/dashboard/no-access", req.url)));
+  }
+  // The same rule for a list filtered by AUM or SIP: the page opens without the filter.
+  if (!onAdminSurface && !session.isPlatformAdmin && req.nextUrl.searchParams.has(ADVANCED_FILTER_PARAM) && !seesAmounts(session)) {
+    const filter = decodeAdvancedFilter(req.nextUrl.searchParams.get(ADVANCED_FILTER_PARAM));
+    if (filter && asksAmounts(filter)) {
+      if (pathname.startsWith("/api/")) return tag(NextResponse.json({ error: AMOUNTS_MESSAGE }, { status: 403 }));
+      const open = new URL(req.url);
+      open.searchParams.delete(ADVANCED_FILTER_PARAM);
+      return tag(NextResponse.redirect(open));
+    }
   }
   if (!onAdminSurface && !session.isPlatformAdmin && insurancePageRefused(pathname, session)) {
     return tag(NextResponse.redirect(new URL("/dashboard/no-access", req.url)));

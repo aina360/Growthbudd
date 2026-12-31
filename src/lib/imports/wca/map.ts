@@ -28,7 +28,8 @@ export type WcaExport = {
   companies?: WcaRow[];
 };
 
-const txt = (v: unknown): string => (v == null ? "" : String(v).replace(/\s+/g, " ").trim());
+/** One line of text. WCA has non-breaking spaces read as Latin-1 ("RIVER\u00c2\u00a0WORKS"): the stray letter goes with the space. */
+export const txt = (v: unknown): string => (v == null ? "" : String(v).replace(/\u00c2\u00a0/g, " ").replace(/\s+/g, " ").trim());
 const orNull = (v: unknown): string | null => txt(v) || null;
 const num = (v: unknown): number => {
   const n = Number(String(v ?? "").replace(/[,₹\s]/g, ""));
@@ -156,13 +157,21 @@ export type WcaPolicy = {
   end: "known" | "assumed" | "none";
 };
 
+/** The end WCA has, unless it falls before the start: 43 policies end the day before they begin, the year never moved on. */
+const endOf = (p: WcaRow): string | null => {
+  const end = day(p.period_to), start = day(p.period_from);
+  return end && start && end < start ? null : end;
+};
+
 const MONTHS = { monthly: 1, quarterly: 3, semi_annual: 6, annual: 12, single: 12 } as const;
-/** WCA left the end date blank on some policies (mostly marine): one period from the start, a year for a single premium. */
+/** WCA left the end date blank on some policies (mostly marine) or before the start: one period from the start, a year for a single premium. */
 function assumedEnd(p: WcaRow): string | null {
   const start = day(p.commencement_date) ?? day(p.period_from);
-  if (day(p.period_to) || !start) return null;
+  if (endOf(p) || !start) return null;
   const d = new Date(`${start}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + MONTHS[FREQ[txt(p.policy_mode).toLowerCase()] ?? "annual"]);
+  // An end one day before the start is a full year with the old year typed, however it is paid.
+  const typo = !!day(p.period_to);
+  d.setUTCMonth(d.getUTCMonth() + (typo ? 12 : MONTHS[FREQ[txt(p.policy_mode).toLowerCase()] ?? "annual"]));
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
@@ -171,7 +180,7 @@ function assumedEnd(p: WcaRow): string | null {
 export function wcaPolicyStatus(p: WcaRow, today: string, renewed: ReadonlySet<string>): Pick<WcaPolicy, "status" | "lapseReason"> {
   const state = txt(p.policy_status).toLowerCase();
   if (state === "cancelled") return { status: "cancelled", lapseReason: orNull(p.lost_reason) };
-  const due = day(p.period_to);
+  const due = endOf(p);
   const word = txt(p.renewal_status).toLowerCase();
   const over = !!due && at(due) + 30 * DAY < at(today);
   // No end date in WCA: over is over, but nothing says the business was lost.
@@ -211,8 +220,8 @@ export function mapWcaPolicy(p: WcaRow, today: string, renewed: ReadonlySet<stri
     frequency,
     start: day(p.commencement_date) ?? day(p.period_from),
     // An assumed end is a renewal date only while the policy runs.
-    due: day(p.period_to) ?? (state.status === "active" ? guess : null),
-    end: day(p.period_to) ? "known" : guess ? "assumed" : "none",
+    due: endOf(p) ?? (state.status === "active" ? guess : null),
+    end: endOf(p) ? "known" : guess ? "assumed" : "none",
     maturity: life ? day(p.maturity_date) : null,
     termYears: int(p.term_years),
     payingTermYears: int(p.ppt_years),
@@ -248,7 +257,7 @@ export function mapWcaPolicy(p: WcaRow, today: string, renewed: ReadonlySet<stri
       renewalNote: txt(p.renewal_note),
       withUs: txt(p.policy_with_us),
     }),
-    remarks: [p.remarks == null ? "" : String(p.remarks).trim(), guess ? `No end date in WCA; read as ${guess} from the start date.` : ""].filter(Boolean).join("\n").slice(0, 8000) || null,
+    remarks: [p.remarks == null ? "" : String(p.remarks).trim(), guess ? `${day(p.period_to) ? `End date in WCA is ${day(p.period_to)}, before the start` : "No end date in WCA"}; read as ${guess} from the start date.` : ""].filter(Boolean).join("\n").slice(0, 8000) || null,
     createdAt: day(txt(p.created_at).slice(0, 10)),
   };
 }
@@ -259,7 +268,7 @@ export function renewedIds(policies: WcaRow[]): Set<string> {
   const by = new Map<string, Array<{ id: string; start: number; end: number }>>();
   for (const p of policies) {
     if (txt(p.renewal_of)) out.add(txt(p.renewal_of));
-    const s = day(p.period_from), e = day(p.period_to), c = txt(p.client_id);
+    const s = day(p.period_from), e = endOf(p) ?? assumedEnd(p), c = txt(p.client_id);
     if (!s || !e || !c) continue;
     // Two cars of one owner are two policies: the vehicle is part of the match.
     const key = [c, wcaPolicyType(p.insurance_type, p.insurance_line), txt(p.reg_no).toUpperCase().replace(/[^A-Z0-9]/g, "")].join("|");
@@ -340,6 +349,8 @@ export function mapWcaClaim(c: WcaRow): WcaClaim {
     policyDetails: [txt(c.claim_category), txt(c.claim_type), txt(c.policy_type)].filter(Boolean).join(" · ") || null,
     details: prune({
       wcaId: txt(c.id),
+      // Its line, for a claim with no policy to take it from (lib/insurance/line-filter.ts).
+      line: /^personal/i.test(txt(c.department)) ? "personal" : /^commercial/i.test(txt(c.department)) ? "commercial" : undefined,
       recentStatus: unclear ? "Closed in the old CRM, outcome not recorded" : word,
       claimNo: txt(c.claim_no),
       intimationNo: txt(c.intimation_no),
@@ -373,8 +384,26 @@ export const cleanPan = (v: unknown): string => {
   return PAN.test(p) ? p : "";
 };
 const last10 = (v: unknown): string => txt(v).replace(/\D/g, "").slice(-10);
-/** "MR. RAMESH  SHAH" and "Ramesh Shah" are one name. */
-export const personKey = (v: unknown): string => nameKey(txt(v).replace(/^(mr|mrs|ms|miss|dr|smt|shri|master|m\/s)\.?\s+/i, ""));
+/** "MR. RAMESH  SHAH" and "Ramesh Shah" are one name; so are "X Private Limited" and "X Pvt Ltd". */
+export const personKey = (v: unknown): string =>
+  nameKey(txt(v).replace(/^(mr|mrs|ms|miss|dr|smt|shri|master|m\/s)\.?\s+/i, "")).replace(/\bprivate\b/g, "pvt").replace(/\blimited\b/g, "ltd");
+
+/** Of several clients with the PAN asked for (an owner and the owner's firm share one), the one the name says; a date of birth settles two of one name. */
+function byNameOf(w: WcaRow, hits: AinaClient[]): AinaClient | null {
+  const key = personKey(w.client_name), dob = day(w.dob);
+  const same = hits.filter((c) => personKey(c.name) === key);
+  if (same.length > 1) {
+    const born = same.filter((c) => dob && day(c.dob) === dob);
+    return born.length === 1 ? born[0] : null;
+  }
+  if (same.length) return same[0];
+  // "Meera Meena Rao" and "Meera Rao": every word of one is in the other.
+  const words = (s: string) => new Set(s.split(" ").filter(Boolean));
+  const within = (a: Set<string>, b: Set<string>) => a.size > 1 && [...a].every((x) => b.has(x));
+  const mine = words(key);
+  const near = hits.filter((c) => { const its = words(personKey(c.name)); return within(its, mine) || within(mine, its); });
+  return near.length === 1 ? near[0] : null;
+}
 
 export type AinaClient = { id: string; name: string; pan: string | null; phone: string | null; email: string | null; dob: string | null; rm_id: string | null; branch_id: string | null };
 export type ClientMatch = { client: AinaClient; how: "PAN" | "name + mobile" | "name + date of birth" | "name + email" | "only client with the name" } | { why: string };
@@ -404,9 +433,8 @@ export function matchWcaClients(wca: WcaRow[], aina: AinaClient[]): Map<string, 
       if (pan) {
         const hits = byPan.get(pan) ?? [];
         if (hits.length === 1) return { client: hits[0], how: "PAN" as const };
-        // One PAN on two records (a firm and its owner): the name says which.
-        const same = hits.filter((c) => personKey(c.name) === key);
-        if (same.length === 1) return { client: same[0], how: "PAN" as const };
+        const one = byNameOf(w, hits);
+        if (one) return { client: one, how: "PAN" as const };
         if (hits.length > 1) return { why: "several clients carry this PAN" };
       }
       // By name, a different PAN on the other side rules a client out.
@@ -424,6 +452,35 @@ export function matchWcaClients(wca: WcaRow[], aina: AinaClient[]): Map<string, 
           ? { client: open[0], how: "only client with the name" as const }
           : { why: "several clients have this name" });
     })());
+  }
+  return out;
+}
+
+export type ClientFind = (Extract<ClientMatch, { client: AinaClient }> & { trashed: boolean }) | { why: string };
+
+/**
+ * The live clients first, then the Trash (the firm's decision, 2026-12-30: its
+ * insurance clients had been moved there five days before). A client in the
+ * Trash is taken on a second fact that agrees, or on the name alone when no
+ * live client has it. Two that fit are left for a person: never a new record.
+ * Where several live clients carry the PAN and none has the name, the one in the
+ * Trash with both is the one (a firm whose owner is still a client).
+ */
+export function findWcaClients(wca: WcaRow[], live: AinaClient[], trashed: AinaClient[]): Map<string, ClientFind> {
+  const inBook = matchWcaClients(wca, live), inTrash = matchWcaClients(wca, trashed);
+  const out = new Map<string, ClientFind>();
+  for (const w of wca) {
+    const id = txt(w.id), a = inBook.get(id)!, b = inTrash.get(id)!;
+    const both = "client" in b && b.how === "PAN" && personKey(b.client.name) === personKey(w.client_name);
+    const sure = "client" in b && b.how !== "only client with the name";
+    if ("client" in a) {
+      // The PAN itself, in the Trash, beats a live client who only shares the name.
+      out.set(id, a.how === "only client with the name" && "client" in b && b.how === "PAN" ? { ...b, trashed: true } : { ...a, trashed: false });
+    } else if ("client" in b && (a.why === "several clients carry this PAN" ? both : sure || a.why === "not in Aina")) {
+      out.set(id, { ...b, trashed: true });
+    } else if (a.why === "not in Aina" && "why" in b && b.why.startsWith("several")) {
+      out.set(id, { why: "several clients in the Trash fit" });
+    } else out.set(id, a);
   }
   return out;
 }

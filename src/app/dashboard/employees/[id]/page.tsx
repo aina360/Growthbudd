@@ -8,6 +8,7 @@ import { users, branches, complianceDocuments, tasks, reviewMeetings } from "@/d
 import { requireSession } from "@/lib/auth/session";
 import { maskAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
+import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { tenantAccessibleNavKeys } from "@/config/nav-access";
 import { formatINR, formatDate } from "@/lib/utils";
@@ -295,6 +296,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
 
       {/* Edit form */}
       <EmployeeEditForm
+        insuranceDesk={license.featureFlags?.[INSURANCE_DESK_FLAG] === true}
         // Changing a profile (roles above all) is `settings.users` — the same rule
         // the save route enforces. Without it the form is read-only instead of
         // letting someone fill it in and meet a "forbidden" on Save.

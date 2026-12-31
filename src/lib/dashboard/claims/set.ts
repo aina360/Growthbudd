@@ -23,7 +23,8 @@
  */
 
 import { sql } from "drizzle-orm";
-import { groupSql, lineSql } from "@/lib/insurance/book";
+import { groupSql } from "@/lib/insurance/book";
+import { claimLineKeySql } from "@/lib/insurance/line-filter";
 import { CLAIM_OPEN, PENDING_WITH, REACHED_STATUSES, ageBucketOf } from "@/lib/insurance/claims-book";
 import { checklistFor } from "@/lib/insurance/claim-checklist";
 import { daysBetween, istDate, num, recordedWhere, str, type ClaimWindow, type Row, type Tx } from "./window";
@@ -141,7 +142,7 @@ export async function loadClaimSet(tx: Tx, w: ClaimWindow, lo: string, opts: { i
              NULLIF(btrim(COALESCE(c.insurer, p.insurer, '')), '') AS insurer,
              lower(btrim(COALESCE(c.insurer, p.insurer, ''))) AS insurer_key,
              NULLIF(btrim(COALESCE(c.policy_number, p.policy_number, '')), '') AS policy_number,
-             p.plan_name, p.policy_type, ${groupSql("p")} AS grp, ${lineSql("p")} AS line,
+             p.plan_name, p.policy_type, ${groupSql("p")} AS grp, ${claimLineKeySql("c", t)} AS line,
              COALESCE(c.claimed_amount, 0)::numeric AS claimed, COALESCE(c.settled_amount, 0)::numeric AS settled,
              c.intimation_date::text AS intimation_date, c.submission_date::text AS submission_date,
              c.settlement_date::text AS settlement_date,
@@ -246,7 +247,7 @@ export function deriveClaim(r: Row, w: ClaimWindow): ClaimRec {
     plan: str(r.plan_name),
     policyType: str(r.policy_type),
     group: String(r.grp ?? "unclassified"),
-    line: r.policy_id ? String(r.line ?? "unclassified") : "unlinked",
+    line: String(r.line ?? "unlinked"),
     claimed,
     claimedMissing: claimed <= 0,
     settled: num(r.settled),

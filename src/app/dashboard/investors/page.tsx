@@ -13,6 +13,7 @@ import { categoryOptions } from "@/lib/investors/client-categories";
 import { customFieldDefs, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { amountFields } from "@/lib/investors/amounts";
+import { seesAmounts } from "@/lib/auth/money-access";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeCondition, investorScopeSql, requireInvestorView } from "@/lib/investors/access";
 import { RecomputeTiersButton } from "@/components/investors/RecomputeTiersButton";
@@ -165,7 +166,7 @@ export default async function InvestorsPage({
   // JS, so it can't be ordered in SQL — the page sorts the fetched rows
   // locally (worst health first, to triage at-risk clients on the visible page).
   // Default to newest-first so a just-created client appears in the first row.
-  const sortKey = ["name", "sip", "review", "health", "created", "aum"].includes(sp.sort ?? "")
+  const sortKey = ["name", "review", "health", "created", ...(seesAmounts(session) ? ["aum", "sip"] : [])].includes(sp.sort ?? "")
     ? (sp.sort as string)
     : "created";
 

@@ -60,10 +60,34 @@ export function isLeadBranchScoped(session: SessionUser): boolean {
   return isBranchScoped(session) && !hasExplicitGrant(session, "lead.view.all");
 }
 
+/**
+ * `leads <alias>` is an insurance lead: on the insurance pipeline, asking for
+ * insurance, or owned by someone on the insurance team.
+ */
+export function insuranceLeadSql(alias: string) {
+  const col = (c: string) => sql.raw(`${alias}.${c}`);
+  return sql`(
+    ${col("pipeline")} = 'insurance'
+    OR ${col("interest_products")} ?| ARRAY['insurance', 'life_insurance', 'general_insurance', 'health_insurance']
+    OR ${col("owner_id")} IN (SELECT desk_u.id FROM users desk_u WHERE desk_u.tenant_id = ${col("tenant_id")} AND 'insurance_team' = ANY(desk_u.roles))
+  )`;
+}
+
+const seesInsuranceLeads = (s: SessionUser) => can(s.roles, "lead.view.insurance", s.permissions);
+
+async function isInsuranceLead(tx: Tx, session: SessionUser, leadId: string): Promise<boolean> {
+  if (!seesInsuranceLeads(session)) return false;
+  const r = await tx.execute(sql`
+    SELECT 1 FROM leads l WHERE l.id = ${leadId}::uuid AND l.tenant_id = ${session.tenantId}::uuid AND ${insuranceLeadSql("l")} LIMIT 1
+  `);
+  return r.rows.length > 0;
+}
+
 export function leadScopeCondition(session: SessionUser) {
   requireLeadView(session);
   if (isLeadBranchScoped(session)) return eq(leads.branchId, session.branchId!);
   if (canViewAllLeads(session)) return undefined;
+  if (seesInsuranceLeads(session)) return leadScopeSql(session);
   return eq(leads.ownerId, session.userId);
 }
 
@@ -71,7 +95,8 @@ export function leadScopeSql(session: SessionUser, alias = "leads") {
   requireLeadView(session);
   if (isLeadBranchScoped(session)) return sql`${sql.raw(`${alias}.branch_id`)} = ${session.branchId}::uuid`;
   if (canViewAllLeads(session)) return sql`TRUE`;
-  return sql`${sql.raw(`${alias}.owner_id`)} = ${session.userId}::uuid`;
+  const own = sql`${sql.raw(`${alias}.owner_id`)} = ${session.userId}::uuid`;
+  return seesInsuranceLeads(session) ? sql`(${own} OR ${insuranceLeadSql(alias)})` : own;
 }
 
 export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: string) {
@@ -83,7 +108,7 @@ export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: str
     throw Object.assign(new Error("forbidden: lead is in another branch"), { status: 403 });
   }
   if (canEditAllLeads(session)) return lead;
-  if (lead.ownerId === session.userId) return lead;
+  if (lead.ownerId === session.userId || (await isInsuranceLead(tx, session, leadId))) return lead;
   throw Object.assign(new Error("forbidden: lead is not assigned to you"), { status: 403 });
 }
 
@@ -92,6 +117,6 @@ export async function loadViewableLead(tx: Tx, session: SessionUser, leadId: str
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, session.tenantId))).limit(1);
   if (!lead) return null;
   if (isBranchScoped(session)) return lead.branchId === session.branchId ? lead : null;
-  if (canViewAllLeads(session) || lead.ownerId === session.userId) return lead;
+  if (canViewAllLeads(session) || lead.ownerId === session.userId || (await isInsuranceLead(tx, session, leadId))) return lead;
   return null;
 }

@@ -18,6 +18,7 @@ import { withSystem, withTenant } from "@/db/client";
 import { branches } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap, areAssignableRoles } from "@/lib/auth/rbac";
+import { startingPermissions } from "@/lib/auth/insurance-desk";
 import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
 import { handleApiError } from "@/lib/api/error-handler";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
@@ -84,6 +85,7 @@ export async function POST(req: NextRequest) {
     const username = loginLabel(address);
     const passwordHash = await bcrypt.hash(b.password, 12);
     const userId = uuid();
+    const start = startingPermissions(b.roles, license.featureFlags);
     const roles = sql`ARRAY[${sql.join(b.roles.map((r) => sql`${r}`), sql`, `)}]::text[]`;
 
     // System context: "is this username taken?" has to look across every firm. The lock stops two
@@ -93,10 +95,10 @@ export async function POST(req: NextRequest) {
       const taken = (await tx.execute(sql`SELECT 1 FROM users WHERE lower(email) = ${address} OR lower(login_username) = ${username} LIMIT 1`)).rows.length;
       if (taken) throw fail("That username is already taken. Try another.", 409);
       await tx.execute(sql`
-        INSERT INTO users (id, tenant_id, branch_id, email, login_username, name, phone, password_hash, roles, status,
+        INSERT INTO users (id, tenant_id, branch_id, email, login_username, name, phone, password_hash, roles, permissions, status,
                            email_verified_at, activated_at, created_at, updated_at)
         VALUES (${userId}::uuid, ${session.tenantId}::uuid, ${branchId}, ${address}, ${username}, ${b.name},
-                ${b.phone || null}, ${passwordHash}, ${roles}, 'active', now(), now(), now(), now())
+                ${b.phone || null}, ${passwordHash}, ${roles}, ${start ? JSON.stringify(start) : null}::jsonb, 'active', now(), now(), now(), now())
       `);
     });
 

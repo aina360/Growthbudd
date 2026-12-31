@@ -8,6 +8,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { CATALOGS, type FieldDef, type SubjectCatalog } from "@/lib/filter/catalog";
+import { isAmountField } from "@/lib/filter/amount-fields";
+import { useSeesAmounts } from "@/components/common/SeesAmounts";
 import type { FilterOperator } from "@/lib/filter/ast";
 import { SelectField } from "@/components/ui/SelectField";
 import { MultiSelectField } from "@/components/ui/MultiSelectField";
@@ -102,7 +104,9 @@ export function FilterBuilder({
   fieldOptions?: FieldOptions;
   teamLookup?: boolean;
 }) {
-  const base = CATALOGS[subject] ?? CATALOGS.investor;
+  const all = CATALOGS[subject] ?? CATALOGS.investor;
+  const amounts = useSeesAmounts();
+  const base = amounts ? all : { ...all, fields: all.fields.filter((f) => !isAmountField(f.key)) };
   const custom = useCustomFields(subject);
   const tags = useFirmTags(base.fields.some((f) => f.listSql));
   const cat = {

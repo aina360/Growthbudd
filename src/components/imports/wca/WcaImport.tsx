@@ -44,7 +44,7 @@ export function WcaImport() {
     if (!file || !result) return;
     const ok = await confirmDialog({
       title: "Import from WCA CRM?",
-      message: `${n(result.policies.created)} policies and ${n(result.claims.created)} claims are added${result.clients.created ? `, with ${n(result.clients.created)} new clients` : ""}. No message is sent to anyone.`,
+      message: `${n(result.policies.created)} policies and ${n(result.claims.created)} claims are added${result.clients.created ? `, with ${n(result.clients.created)} new clients` : ""}.${result.clients.restored ? ` ${n(result.clients.restored)} clients come back from the Trash.` : ""} No message is sent to anyone.`,
       confirmLabel: "Import",
     });
     if (ok) await send(file, false, createClients);
@@ -105,7 +105,7 @@ export function WcaImport() {
 function Report({ r }: { r: WcaResult }) {
   const p = r.policies, c = r.claims;
   const rows: Array<[string, string, string, string]> = [
-    ["Clients", n(r.clients.total), `${n(r.clients.matched)} found · ${n(r.clients.created)} new`, n(r.clients.left)],
+    ["Clients", n(r.clients.total), `${n(r.clients.matched)} found${r.clients.restored ? ` · ${n(r.clients.restored)} from Trash` : ""} · ${n(r.clients.created)} new`, n(r.clients.left)],
     ["Policies", n(p.total), `${n(p.created)} new${p.already + p.updated + p.keptAsEdited ? ` · ${n(p.already + p.updated + p.keptAsEdited)} already here` : ""}`, n(p.skipped)],
     ["Premium", rs(p.premium.wca), rs(p.premium.aina), rs(p.premium.skipped)],
     ["Claims", n(c.total), `${n(c.created)} new${c.already + c.updated + c.keptAsEdited ? ` · ${n(c.already + c.updated + c.keptAsEdited)} already here` : ""}`, n(c.skipped)],
@@ -128,6 +128,20 @@ function Report({ r }: { r: WcaResult }) {
           </tbody>
         </table>
       </div>
+      {r.lines.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr><th className="text-left">Line</th><th className="text-right">Policies</th><th className="text-right">Premium</th><th className="text-right">Claims</th><th className="text-right">Claimed</th></tr>
+            </thead>
+            <tbody>
+              {r.lines.map((l) => (
+                <tr key={l.label}><td>{l.label}</td><td className="text-right tabular-nums">{n(l.policies)}</td><td className="text-right tabular-nums">{rs(l.premium)}</td><td className="text-right tabular-nums">{n(l.claims)}</td><td className="text-right tabular-nums">{rs(l.claimed)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {r.notes.length > 0 && <ul className="list-disc pl-5 text-sm space-y-1">{r.notes.map((t) => <li key={t}>{t}</li>)}</ul>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Counts title="Policies by status" items={p.byStatus} />
@@ -135,6 +149,7 @@ function Report({ r }: { r: WcaResult }) {
       </div>
       <Rows title="Policies left out" head={["Policy", "Insured", "Why"]} rows={r.skipped.map((s) => [s.ref, s.who || "—", s.why])} />
       <Rows title="Clients to check" head={["Client", "Policies", "Why"]} rows={waiting.map((u) => [u.name, n(u.policies), u.why])} />
+      <Rows title="Back from the Trash" head={["Client", "Policies", "Claims", "Recognised by"]} rows={r.restored.map((c) => [c.name, n(c.policies), n(c.claims), c.how])} />
       <Rows title="New clients" head={["Client", "Policies", "Claims"]} rows={added.map((u) => [u.name, n(u.policies), n(u.claims)])} />
       <Rows title="Whose policies" head={["In WCA", "Aina user", "Policies"]} rows={r.owners.map((o) => [o.name, o.user ?? "Client's RM", n(o.policies)])} />
     </div>

@@ -26,9 +26,9 @@ import { can } from "@/lib/auth/rbac";
 import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { isBranchScoped } from "@/lib/leads/access";
 
-/** The register's "manager" test (rule 1 off). */
+/** The register's "manager" test (rule 1 off): firm-wide client access, or the Insurance Head's grant of the whole insurance book. */
 export function registerSeesAll(session: SessionUser) {
-  return can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "compliance.view", session.permissions);
+  return (["investor.view.all", "compliance.view", "insurance.view.all"] as const).some((c) => can(session.roles, c, session.permissions));
 }
 
 /**

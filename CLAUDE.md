@@ -2347,6 +2347,23 @@ refresh), migration 0237.
   3 days until verified then every 30; 400 a firm a night, one call at a
   time, outside any transaction; a refused login stops the firm's run.
 
+## One Policies module (firms with an insurance desk)
+
+Where the `insuranceDesk` flag is on (2026-12-31), Life and General are one
+"Policies" menu item and one list, `/dashboard/insurance`, as in the firm's old
+insurance CRM. Every other firm keeps its two items.
+
+- Life / General (`?segment=`) and Personal / Commercial Lines (`?line=`) are
+  chips on the list; the status and type chips count what those two leave. The
+  halves' own addresses redirect there (`lib/insurance/one-policy-list.ts`), so
+  keep linking to them with `registerHref`.
+- A stored menu (Menu by role, a sidebar someone arranged) that names Life or
+  General shows Policies in its place (`onePolicyItem`, `replaces`).
+- `lib/insurance/line-filter.ts` is the one `?line=` filter for the register,
+  Renewals, Claims and their exports. What a line IS comes from `book.ts`. A
+  claim takes its linked policy's line, else the one it was recorded under
+  (`details.line`).
+
 ## Website complaint form
 
 Each firm gets one public link, `/complaint/<token>` (`tenants.complaint_form_token`,

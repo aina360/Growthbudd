@@ -47,8 +47,8 @@ const ROUTES = [
   "portfolio-intelligence", "goals", "financial-plans", "reconciliation", "commission-reconciliation", "rta", "rta-imports",
   "proposals", "discovery", "practice/strategy",
   "ai/ask", "ai/ask-book", "ai/chats", "ai/client-brief", "ai/qrr-commentary", "ai/retention-action",
-  "reports/branch-rm", "reports/equity-team", "reports/net-sales", "reports/redemption", "reports/sif-status", "reports/sip-health",
-  "reports/sip-rejection", "reports/systematic-recon", "reports/systematic-sheet",
+  "reports/branch-rm", "reports/equity-team", "reports/net-sales", "reports/redemption", "reports/saved", "reports/sif-status",
+  "reports/sip-health", "reports/sip-rejection", "reports/systematic-recon", "reports/systematic-sheet",
 ];
 
 /** Money pages and routes that hang under a record the person may open. */

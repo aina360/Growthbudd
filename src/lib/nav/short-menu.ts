@@ -56,6 +56,9 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
       { href: "/dashboard/service-requests", label: "Service Requests" },
       { href: "/dashboard/visitors", label: "Visitor Register" },
       { href: "/dashboard/couriers", label: "Couriers" },
+      { href: "/dashboard/whatsapp", label: "WhatsApp Chats" },
+      { href: "/dashboard/daily-activities", label: "Daily Activities" },
+      { href: "/dashboard/companies", label: "Company Master" },
     ],
   },
   {
@@ -145,7 +148,20 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
   },
 ];
 
-export const MENU_HREFS = new Set(MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href)));
+/** Every policy on one list (lib/insurance/one-policy-list.ts): one item in place of the two sides. */
+export const POLICIES_HREF = "/dashboard/insurance";
+export const POLICY_SIDES = ["/dashboard/insurance/life", "/dashboard/insurance/general"];
+export const onePolicyItem = (hrefs: string[]): string[] => [...new Set(hrefs.map((h) => (POLICY_SIDES.includes(h) ? POLICIES_HREF : h)))];
+
+/** The settings page's choices; a firm with one policy list is offered Policies. */
+export function menuChoices(oneList: boolean): typeof MENU_CHOICES {
+  if (!oneList) return MENU_CHOICES;
+  return MENU_CHOICES.map((g) => (g.title === "Insurance"
+    ? { ...g, items: [{ href: POLICIES_HREF, label: "Policies" }, ...g.items.filter((i) => !POLICY_SIDES.includes(i.href))] }
+    : g));
+}
+
+export const MENU_HREFS = new Set([POLICIES_HREF, ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
 
 /** The firm's starting lists. Attendance is on each: it is where people punch in. */
 export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
@@ -192,7 +208,31 @@ export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
 export type FirmMenuSettings = {
   enabled: boolean;
   menus: Partial<Record<MenuRole, string[]>>;
+  /** Roles whose people get their list and nothing else: no "All modules", and
+   *  the other modules do not open by their address either. */
+  only?: MenuRole[] | null;
 };
+
+/** The insurance desk's items (lib/auth/insurance-desk.ts), in the order of the work. */
+export const INSURANCE_DESK_MENU = [
+  "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
+  "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
+  "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
+  "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
+];
+
+/** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins.
+ *  Its policies are one list, so Life and General in any role's menu are the one Policies item. */
+export function withInsuranceDesk(firm: FirmMenuSettings | null, desk: boolean): FirmMenuSettings | null {
+  if (!desk) return firm;
+  const menus: FirmMenuSettings["menus"] = { insurance_team: INSURANCE_DESK_MENU, ...(firm?.menus ?? {}) };
+  for (const { key } of MENU_ROLES) if (menus[key]) menus[key] = onePolicyItem(menus[key]!);
+  return {
+    enabled: firm?.enabled !== false,
+    menus,
+    only: firm?.only ?? ["insurance_team"],
+  };
+}
 
 /** `ops` is back_office's alias everywhere else in the CRM. */
 function menuRoleOf(role: string): MenuRole | null {
@@ -219,6 +259,18 @@ export function shortMenuFor(roles: string[], firm: FirmMenuSettings | null): Se
   const out = new Set<string>(ALWAYS_SHOWN);
   for (const k of keys) for (const h of roleMenu(k, firm)) out.add(h);
   return out;
+}
+
+/** True when every role this person holds is limited to its list (FirmMenuSettings.only). */
+export function onlyTheirModules(roles: string[], firm: FirmMenuSettings | null): boolean {
+  if (!firm?.only?.length || !shortMenuFor(roles, firm)) return false;
+  return roles.every((r) => { const k = menuRoleOf(r); return k !== null && firm.only!.includes(k); });
+}
+
+/** Keep only known roles, once each. */
+export function cleanRoles(roles: unknown): MenuRole[] {
+  if (!Array.isArray(roles)) return [];
+  return MENU_ROLES.map((r) => r.key).filter((k) => roles.includes(k));
 }
 
 /** Keep only known menu items, once each — what the settings API stores. */

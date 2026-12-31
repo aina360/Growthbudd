@@ -32,6 +32,7 @@ import { DateField } from "@/components/ui/DateField";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { AmcMultiSelect } from "@/components/mf/AmcSelect";
+import { INSURANCE_DESK_FLAG, startingPermissions } from "@/lib/auth/insurance-desk";
 
 const DEPARTMENTS = [
   { value: "sales", label: "Sales" },
@@ -52,6 +53,7 @@ const ROLES = [
   { key: "back_office", label: "Back Office" },
   { key: "marketing", label: "Marketing" },
   { key: "compliance", label: "Compliance / DDQ" },
+  { key: "insurance_team", label: "Insurance Team" },
   { key: "team_member", label: "Limited Team Member" },
 ];
 
@@ -114,6 +116,7 @@ export function EmployeeEditForm({
   stats = {},
   tenantNavKeys = [],
   hiddenCapabilities = [],
+  insuranceDesk = false,
   canManage = true,
   isSelf = false,
 }: {
@@ -127,6 +130,8 @@ export function EmployeeEditForm({
   branches?: { id: string; name: string }[];
   /** Sidebar item hrefs the firm can open (the pool an owner can grant). */
   tenantNavKeys?: string[];
+  /** The firm's insurance team works as its own desk (lib/auth/insurance-desk.ts). */
+  insuranceDesk?: boolean;
   /** Permissions this firm does not have (a one-firm feature), so they are not offered. */
   hiddenCapabilities?: string[];
   docs?: any[];
@@ -577,10 +582,11 @@ export function EmployeeEditForm({
                   onChange={(e) => {
                     setCustomActive(e.target.checked);
                     if (e.target.checked && (!v.permissions || v.permissions.length === 0)) {
+                      const start = startingPermissions(v.roles, { [INSURANCE_DESK_FLAG]: insuranceDesk });
                       const defaults: string[] = [];
                       capabilityGroups.forEach((grp) => {
                         grp.items.forEach((item) => {
-                          if (can(v.roles, item.key as Capability)) {
+                          if (start ? start.includes(item.key) : can(v.roles, item.key as Capability)) {
                             defaults.push(item.key);
                           }
                         });
