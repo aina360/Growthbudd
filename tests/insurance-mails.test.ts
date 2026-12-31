@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
-import { claimMark, mailHours, MAIL_ITEMS, notSentReason, senderFor } from "@/lib/insurance/mails/core";
+import { claimMark, endsTrip, mailHours, MAIL_ITEMS, notSentReason, papersOf, senderFor, startsTrip } from "@/lib/insurance/mails/core";
 import { INSURANCE_MAIL_TEMPLATES } from "@/lib/insurance/mails/templates";
 import { getStarterTemplate } from "@/lib/templates/starters";
 import { addDays, istToday } from "@/lib/insurance/rfq/renewal-core";
@@ -35,6 +35,13 @@ describe("the list of insurance mails", () => {
       expect(used.filter((k) => !given.has(k)), key).toEqual([]);
       expect([...given].filter((k) => !used.includes(k)), key).toEqual([]);
     }
+  });
+  it("reads the papers one by one, and knows a trip from a yearly policy", () => {
+    expect(papersOf("Reports (lab, X-ray), Final bill;\nPAN card\r\n , ")).toEqual(["Reports (lab, X-ray)", "Final bill", "PAN card"]);
+    const t = (type: string, end: string, typed = false) => ({ start: "2026-12-31", end, type, typed });
+    const cases = [t("single", "2027-01-20"), t("", "2027-01-20"), t("", "2027-12-30"), t("Annual Multi Trip", "2027-12-30"), t("multi", "2027-12-30", true), t("student", "2027-12-30"), t("", "")];
+    expect(cases.map(startsTrip)).toEqual([true, true, false, false, true, true, false]);
+    expect(cases.map(endsTrip)).toEqual([true, true, false, false, false, false, false]);
   });
   it("goes in India's working hours only", () => {
     expect(["03:29", "03:30", "14:29", "14:30"].map((t) => mailHours(new Date(`2026-12-31T${t}:00Z`)))).toEqual([false, true, true, false]);
@@ -96,7 +103,7 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     if (!db) return;
     await run(async (tx) => {
       await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
-      for (const t of ["insurance_mail_log", "insurance_mail_switches", "insurance_mail_settings", "notifications", "communications", "consents", "insurance_claims", "insurance_policies", "audit_log"]) {
+      for (const t of ["insurance_mail_log", "insurance_mail_switches", "insurance_mail_settings", "notifications", "communications", "consents", "insurance_claim_process", "insurance_claims", "insurance_policies", "audit_log"]) {
         try { await tx.transaction((sp: any) => sp.execute(sql`DELETE FROM ${sql.identifier(t)} WHERE tenant_id = ${T}::uuid`)); } catch { /* another table still points at it */ }
       }
     });
@@ -170,6 +177,58 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     expect(r.mails[0].rendered.text).toContain("25,000");
     expect((await go()).mails).toEqual([]);
     await off();
+  }, 60_000);
+
+  it("reminds the client of a claim's papers every 3 days, 5 times, and starts again for a new list", async () => {
+    await all(sql`DELETE FROM insurance_claims WHERE tenant_id = ${T}::uuid`);
+    await run((tx) => svc.setSwitch(tx, session, "ins_claim_papers", true)); await on("ins_claim_papers");
+    const papers = (pendingDocuments: string, o: object = {}) => ({ details: { pendingDocuments, ...o } });
+    const id = await claim("D-1", papers("Discharge summary, Final bill"));
+    // Not these: nothing named, closed, brought in and not touched since, just saved.
+    await claim("D-2", papers("NIL")); await claim("D-3", { ...papers("PAN card"), status: "rejected" }); await claim("D-5", { ...papers("PAN card"), fresh: true });
+    const old = await claim("D-4", papers("PAN card", { wcaId: "11" }));
+    const r = await go();
+    expect(r.mails.map((m) => m.rendered.subject)).toEqual(["Papers still needed for your claim D-1"]);
+    expect(r.mails[0].rendered.text).toMatch(/• Discharge summary\s*\n\s*• Final bill/);
+    expect((await go()).mails).toEqual([]);
+    const later = (days: number) => all(sql`UPDATE insurance_mail_log SET created_at = created_at - make_interval(days => ${days}::int) WHERE tenant_id = ${T}::uuid AND key = 'ins_claim_papers'`);
+    await later(2); expect((await go()).sent).toBe(0);
+    let n = 1; for (let i = 0; i < 6; i++) { await later(3); n += (await go()).sent; }
+    expect(n).toBe(5);
+    await all(sql`UPDATE insurance_claims SET details = details || '{"pendingDocuments":"PAN card"}'::jsonb WHERE id = ${id}::uuid`);
+    expect((await go()).mails[0].rendered.text).toContain("• PAN card");
+    // Someone saves the old claim here with its papers: now it counts. An insurer's query from today waits, as the team tells the client of it.
+    await all(sql`INSERT INTO audit_log (id, tenant_id, actor_type, action, entity_type, entity_id, after, at) VALUES (gen_random_uuid(), ${T}::uuid, 'user', 'insurance_claim.update', 'insurance_claim', ${old}::uuid, '{"details":{"pendingDocuments":"PAN card"}}'::jsonb, now())`);
+    const query = (day: number, replied = "") => all(sql`INSERT INTO insurance_claim_process (claim_id, tenant_id, route, process) VALUES (${old}::uuid, ${T}::uuid, 'reimbursement', ${JSON.stringify({ queries: [{ id: "q", at: `${addDays(today, day)} 10:00`, documents: "PAN card", ...(replied ? { repliedAt: replied } : {}) }] })}::jsonb)
+      ON CONFLICT (claim_id) DO UPDATE SET process = excluded.process`);
+    await query(-1); expect((await go()).mails).toEqual([]);
+    await query(-3); expect((await go()).mails.map((m) => m.rendered.subject)).toEqual(["Papers still needed for your claim D-4"]);
+    await off();
+  }, 60_000);
+
+  it("writes the day before a trip and the day after it, once each", async () => {
+    await all(sql`DELETE FROM insurance_policies WHERE tenant_id = ${T}::uuid`);
+    for (const k of ["ins_trip_start", "ins_trip_end"]) { await run((tx) => svc.setSwitch(tx, session, k, true)); await on(k); }
+    const trip = (no: string, from: number, to: number, o: { details?: object; status?: string; type?: string } = {}) =>
+      policy(no, to, { type: "travel", ...o }).then((id) => all(sql`UPDATE insurance_policies SET policy_start_date = ${addDays(today, from)}::date WHERE id = ${id}::uuid`));
+    await trip("GO", 1, 15, { details: { wcaId: "21" } }); await trip("BACK", -10, -1, { status: "matured" });
+    // Typed trip dates come before the policy's own; the yearly policy's end is nobody's return.
+    await trip("YEAR", -90, 275, { details: { tripType: "multi", tripStart: addDays(today, 1), tripEnd: addDays(today, 9) } });
+    await trip("X", 5, 20); await trip("X", 1, 366); await trip("X", -366, -1); await trip("X", -30, -9); await trip("X", 1, 15, { status: "cancelled" }); await trip("X", 1, 15, { type: "health" }); await trip("", 1, 15);
+    const r = await go();
+    expect(r.mails.map((m) => m.rendered.subject).sort()).toEqual(["Have a safe trip: your travel policy GO", "Have a safe trip: your travel policy YEAR", "Welcome back, Asha"]);
+    expect(r.mails.find((m) => m.rendered.subject.endsWith("GO"))!.rendered.text).toContain(`${formatDate(addDays(today, 1))}`);
+    for (const m of r.mails) expect(m.rendered.text).not.toMatch(/\{\{|undefined|null|mutual fund|ARN-/i);
+    expect((await go()).mails).toEqual([]);
+    await off();
+  }, 60_000);
+
+  it("puts the insurance line, not the mutual fund one, under a mail written on an insurance screen", async () => {
+    const { composeAndSendEmail } = await import("@/lib/comms/compose");
+    const send = async (about?: "insurance") => { mail.sent = []; await run((tx) => composeAndSendEmail(tx, { tenantId: T, subject: "Hello", body: "Dear Asha", category: "transactional", recipient: "asha@c.test", recipientName: "Asha", investorId: ASHA, actorUserId: RM, about })); return (mail.sent as Mail[])[0].rendered.text; };
+    const ins = await send("insurance"), mf = await send();
+    expect(ins).toContain("Insurance is the subject matter of solicitation"); expect(ins).toContain("Mail test firm"); expect(ins).not.toMatch(/mutual fund|ARN-/i);
+    expect(mf).toContain("Mutual fund investments are subject to market risks"); expect(mf).toContain("ARN-");
   }, 60_000);
 
   it("alerts the person looking after it, once at each mark", async () => {

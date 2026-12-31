@@ -11,7 +11,7 @@
  * Call `renderEmailHtml(body, ctx)` to produce the final HTML.
  */
 
-import type { EmailDesignerBody, EmailTheme, EmailBlock, EmailFooter } from "./types";
+import { INSURANCE_DISCLAIMER, type EmailDesignerBody, type EmailTheme, type EmailBlock, type EmailFooter } from "./types";
 import { absoluteEmailUrl } from "@/lib/comms/email-logo";
 
 export interface RenderContext {
@@ -585,7 +585,7 @@ function arnDisplay(arn?: string | null): string {
 
 /** The regulator's line at the foot of a mail: insurance on insurance mails, mutual funds on every other. */
 const riskLine = (footer: EmailFooter): string => footer.about === "insurance"
-  ? "Insurance is the subject matter of solicitation. For more details on risk factors, terms and conditions, please read the policy document carefully."
+  ? INSURANCE_DISCLAIMER
   : "Mutual fund investments are subject to market risks. Please read the scheme information document carefully before investing.";
 
 /**

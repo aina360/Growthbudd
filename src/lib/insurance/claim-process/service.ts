@@ -289,7 +289,7 @@ export async function sendClaimMail(s: SessionUser, id: string, m: { kind: MailK
       } else {
         // To the client: with the consent and compliance checks every client mail gets.
         const r = await withTenant(s.tenantId, (tx) => composeAndSendEmail(tx, {
-          tenantId: s.tenantId, subject: m.subject, body: m.body, category: "transactional", recipient, recipientName: plan.client, investorId: plan.investorId, actorUserId: s.userId,
+          tenantId: s.tenantId, subject: m.subject, body: m.body, about: "insurance", category: "transactional", recipient, recipientName: plan.client, investorId: plan.investorId, actorUserId: s.userId,
           replyTo: plan.myEmail, attachments,
         }), scope(s));
         if (r.status !== "sent" && r.status !== "queued") throw new Error((r.reason ?? r.status).replace(/_/g, " "));

@@ -27,6 +27,7 @@ import { consentDecision } from "./consent-rule";
 import { resolveEmailSender } from "./sender";
 import { emailLogoHeaderHtml } from "./email-logo";
 import { durableDelivery } from "./durable-delivery";
+import { INSURANCE_DISCLAIMER } from "@/lib/email-designer/types";
 
 
 const MF_DISCLAIMER =
@@ -48,6 +49,8 @@ export interface ComposeEmailInput {
   inReplyTo?: string | null;
   /** Reply-To override — routes the client's reply to the sending RM's inbox. */
   replyTo?: string | null;
+  /** What the mail is about, for the disclaimer under it. Left out: mutual funds. */
+  about?: "insurance";
   /** Files sent with the mail (e.g. a MOM's supporting documents). Send-now
    *  only — the bytes are not stored, so a scheduled or retried send has none. */
   attachments?: Array<{ filename: string; content: Buffer }>;
@@ -82,7 +85,8 @@ function buildEmailContent(
   tenantRow: any,
   recipientName: string | null | undefined,
   subjectRaw: string,
-  bodyRaw: string
+  bodyRaw: string,
+  about?: "insurance"
 ): RenderedEmail {
   const tokens: Record<string, string> = {
     name: recipientName ?? "",
@@ -95,17 +99,19 @@ function buildEmailContent(
 
   const sigParts = [
     tenantRow?.legalName ? `— ${tenantRow.legalName}` : "",
-    tenantRow?.arn ? `ARN-${tenantRow.arn}` : "",
+    // The ARN is a mutual fund number.
+    tenantRow?.arn && about !== "insurance" ? `ARN-${tenantRow.arn}` : "",
   ].filter(Boolean);
+  const disclaimer = about === "insurance" ? INSURANCE_DISCLAIMER : MF_DISCLAIMER;
   const signature = sigParts.join(", ");
 
-  const text = [bodyText, "", MF_DISCLAIMER, signature].filter((l) => l !== undefined).join("\n");
+  const text = [bodyText, "", disclaimer, signature].filter((l) => l !== undefined).join("\n");
 
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a;line-height:1.55">
   ${emailLogoHeaderHtml(tenantRow?.logoUrl, tenantRow?.displayName ?? tenantRow?.legalName)}
   <p style="white-space:pre-wrap;margin:0 0 16px">${linkify(escapeHtml(bodyText))}</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0"/>
-  <p style="font-size:12px;color:#6b7280;margin:0 0 4px">${escapeHtml(MF_DISCLAIMER)}</p>
+  <p style="font-size:12px;color:#6b7280;margin:0 0 4px">${escapeHtml(disclaimer)}</p>
   ${signature ? `<p style="font-size:12px;color:#6b7280;margin:0">${escapeHtml(signature)}</p>` : ""}
 </div>`;
 
@@ -247,7 +253,7 @@ async function performEmailSend(
 /** Insert a row + send immediately. */
 export async function composeAndSendEmail(tx: Tx, input: ComposeEmailInput): Promise<ComposeResult> {
   const tenantRow = await loadTenant(tx, input.tenantId);
-  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body);
+  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body, input.about);
   const commId = uuid();
   const threadId = input.threadId ?? uuid(); // reuse the conversation, or start one
 
@@ -295,7 +301,7 @@ export async function scheduleEmail(
   scheduledAt: Date
 ): Promise<ComposeResult> {
   const tenantRow = await loadTenant(tx, input.tenantId);
-  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body);
+  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body, input.about);
 
   const compliance = runComplianceChecks({
     channel: "email",

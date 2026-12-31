@@ -32,10 +32,29 @@ export const INSURANCE_MAIL_TEMPLATES: StarterTemplate[] = [
       "Claim / intimation no.: <b>{{claim_number}}</b><br>Policy no.: {{policy_number}}<br>Reported on: {{reported_on}}",
       "We will follow it up with the insurer and tell you if any documents are needed. Please quote the claim number in all messages.",
     ], ["claim_number", "policy_number", "insurer", "reported_on"]),
+  mail("ins_claim_papers", "Insurance: claim papers still needed", "Sent every 3 days, up to 5 times, while a claim has pending documents.",
+    "Papers still needed for your claim {{claim_number}}", [
+      "To take your claim <b>{{claim_number}}</b> with {{insurer}} forward, we still need:",
+      "{{documents}}",
+      "Please send them by replying to this email. If you have already sent them, thank you, and please ignore this reminder.",
+    ], ["claim_number", "insurer", "documents"]),
   mail("ins_claim_settled", "Insurance: claim settled", "Sent when a claim is marked settled.",
     "Your claim {{claim_number}} is settled", [
       "{{insurer}} has settled your claim <b>{{claim_number}}</b>.",
       "Settled amount: <b>{{settled_amount}}</b><br>Settled on: {{settled_on}}",
       "If the amount does not reach your account within a few working days, or you have a question about it, please reply to this email.",
     ], ["claim_number", "insurer", "settled_amount", "settled_on"]),
+  mail("ins_trip_start", "Insurance: before a trip", "Sent the day before a travel policy's trip starts.",
+    "Have a safe trip: your travel policy {{policy_number}}", [
+      "We wish you a good trip. Your travel policy with {{insurer}} covers you from <b>{{trip_start}}</b> to <b>{{trip_end}}</b>.",
+      "Policy number: <b>{{policy_number}}</b>",
+      "Before you leave, keep the policy on your phone and a printout in your hand luggage, and save the insurer's 24-hour helpline printed on it.",
+      "If anything goes wrong, call the helpline first and then tell us.",
+    ], ["policy_number", "insurer", "trip_start", "trip_end"]),
+  mail("ins_trip_end", "Insurance: after a trip", "Sent the day after a single trip ends.",
+    "Welcome back, {{client_name}}", [
+      "We hope you had a good trip.",
+      "If anything happened that you may claim for, such as a medical bill, lost baggage or a delayed flight, please tell us within <b>30 days of your return</b>. Your policy is {{policy_number}} with {{insurer}}.",
+      "Travelling again? Reply with your dates and we will arrange the cover.",
+    ], ["policy_number", "insurer"]),
 ];

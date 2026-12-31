@@ -287,7 +287,7 @@ export async function mailClient(s: Pick<SessionUser, "tenantId" | "userId" | "b
     const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw new IssuanceError(NO_MAILBOX, 409);
     return composeAndSendEmail(tx, {
-      tenantId: s.tenantId, subject: mail.subject, body: mail.text, category: "transactional", recipient: who.email!, recipientName: who.client, investorId, actorUserId: s.userId, replyTo: who.senderEmail,
+      tenantId: s.tenantId, subject: mail.subject, body: mail.text, about: "insurance", category: "transactional", recipient: who.email!, recipientName: who.client, investorId, actorUserId: s.userId, replyTo: who.senderEmail,
       ...(attachments.length ? { attachments } : {}),
     });
   }, scopeOf(s));

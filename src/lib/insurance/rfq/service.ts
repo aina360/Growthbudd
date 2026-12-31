@@ -346,7 +346,7 @@ export async function shareWithClient(s: SessionUser, opportunityId: string): Pr
     if (!sender.smtp && !sender.apiKey) throw fail("No mailbox is connected. Download the PDF and send it yourself.", 409);
     const mail = clientMail({ rfq, client: who.client, firm: firmName(await loadPdfBrand(tx, s.tenantId)), sender: who.sender });
     const out = await composeAndSendEmail(tx, {
-      tenantId: s.tenantId, subject: mail.subject, body: mail.text, category: "transactional", recipient: who.client_email, recipientName: who.client,
+      tenantId: s.tenantId, subject: mail.subject, body: mail.text, about: "insurance", category: "transactional", recipient: who.client_email, recipientName: who.client,
       investorId, actorUserId: s.userId, attachments: [{ filename: name, content: pdf }],
     });
     if (out.status !== "sent" && out.status !== "queued") return { to: "", why: out.reason ?? out.status };

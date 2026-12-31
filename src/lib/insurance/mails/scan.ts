@@ -17,8 +17,8 @@ import { resolveEmailSender } from "@/lib/comms/sender";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createNotification } from "@/lib/notifications/create";
 import { CLAIM_OPEN, CLAIM_SETTLED, inList, lineSql, ownerSql, policyTypeLabel, STATUS_IN_FORCE } from "../book";
-import { istToday, RENEWABLE_TYPES } from "../rfq/renewal-core";
-import { claimMark, mailHours, MAILS_FLAG, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, type MailSettings } from "./core";
+import { addDays, istToday, RENEWABLE_TYPES } from "../rfq/renewal-core";
+import { claimMark, endsTrip, mailHours, MAILS_FLAG, PAPERS_EVERY_DAYS, PAPERS_TIMES, papersOf, RENEWAL_LEAD_DAYS, senderFor, SETTLE_MINUTES, startsTrip, type MailSettings } from "./core";
 import { loadSettings, loadSwitches } from "./service";
 
 const SYS = { roles: ["system"] };
@@ -65,17 +65,18 @@ async function renewalsDue(tx: Tx, tenantId: string, since: Date): Promise<Due[]
   }));
 }
 
-async function claimRows(tx: Tx, tenantId: string, key: string, cond: SQL): Promise<Row[]> {
+/** `more` adds columns; `stamp` is what the mail is about, where one claim can get it more than once. */
+async function claimRows(tx: Tx, tenantId: string, key: string, cond: SQL, more: SQL = sql``, stamp: SQL = sql`''`): Promise<Row[]> {
   return (await tx.execute(sql`
     SELECT c.id, c.investor_id, ${CLAIM_NO} AS claim_no, COALESCE(NULLIF(btrim(c.policy_number), ''), p.policy_number) AS policy_number, COALESCE(NULLIF(btrim(c.insurer), ''), p.insurer) AS insurer,
            COALESCE(c.intimation_date, (c.created_at AT TIME ZONE 'Asia/Kolkata')::date)::text AS reported_on, c.settled_amount::float8 AS settled, c.settlement_date::text AS settled_on,
-           i.name AS client, COALESCE(NULLIF(btrim(i.email), ''), c.email) AS email, CASE WHEN p.id IS NULL THEN 'unclassified' ELSE ${lineSql("p")} END AS line, ow.id AS owner_id
+           i.name AS client, COALESCE(NULLIF(btrim(i.email), ''), c.email) AS email, CASE WHEN p.id IS NULL THEN 'unclassified' ELSE ${lineSql("p")} END AS line, ow.id AS owner_id${more}
       FROM ${CLAIMS}
-     WHERE c.tenant_id = ${tenantId}::uuid AND COALESCE(NULLIF(btrim(i.email), ''), c.email) LIKE '%_@_%' AND ${cond} AND ${notLogged(tenantId, key, sql`c.id`, sql`''`)}
+     WHERE c.tenant_id = ${tenantId}::uuid AND COALESCE(NULLIF(btrim(i.email), ''), c.email) LIKE '%_@_%' AND ${cond} AND ${notLogged(tenantId, key, sql`c.id`, stamp)}
      ORDER BY c.created_at, c.id LIMIT ${PER_RUN}::int`)).rows as Row[];
 }
-const claimDue = (r: Row, variables: Record<string, string>): Due => ({
-  entityType: "claim", entityId: r.id, stamp: "", investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+const claimDue = (r: Row, variables: Record<string, string>, stamp = ""): Due => ({
+  entityType: "claim", entityId: r.id, stamp, investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
   variables: { client_name: r.client, claim_number: said(r.claim_no), policy_number: said(r.policy_number), insurer: said(r.insurer, "the insurer"), ...variables },
 });
 
@@ -97,8 +98,53 @@ async function claimsSettled(tx: Tx, tenantId: string, since: Date): Promise<Due
   return rows.map((r) => claimDue(r, { settled_amount: formatMoney(r.settled, { scale: "full" }), settled_on: r.settled_on ? formatDate(r.settled_on) : formatDate(istToday()) }));
 }
 
+/**
+ * Papers a claim still needs, noted since the switch. The first goes at once,
+ * unless they came with an insurer's query: the team tells the client of that
+ * itself (claim-process), so the reminder follows it. A changed list starts
+ * the count again.
+ */
+async function claimPapers(tx: Tx, tenantId: string, since: Date): Promise<Due[]> {
+  const key = "ins_claim_papers", from = since.toISOString(), quiet = addDays(istToday(), -PAPERS_EVERY_DAYS);
+  const papers = sql`btrim(COALESCE(c.details->>'pendingDocuments', ''))`, list = sql`substr(md5(${papers}), 1, 8)`;
+  const sent = sql`SELECT count(*) FROM insurance_mail_log g WHERE g.tenant_id = ${tenantId}::uuid AND g.key = ${key} AND g.entity_id = c.id`;
+  const round = sql`((${sent} AND g.stamp LIKE ${list} || ':%') + 1)`, stamp = sql`(${list} || ':' || ${round}::text)`;
+  const rows = await claimRows(tx, tenantId, key, sql`
+    c.claim_status IN (${inList(CLAIM_OPEN)}) AND ${papers} !~* '^(no|none|nil|na|n/a|-+|[.]+|0)?$' AND c.updated_at < now() - make_interval(mins => ${SETTLE_MINUTES}::int)
+    AND ((c.created_at >= ${from}::timestamptz AND NOT (COALESCE(c.details, '{}'::jsonb) ? 'wcaId')) OR EXISTS (
+      SELECT 1 FROM audit_log a WHERE a.tenant_id = ${tenantId}::uuid AND a.entity_type = 'insurance_claim' AND a.entity_id = c.id AND a.action = 'insurance_claim.update' AND a.at >= ${from}::timestamptz
+         AND btrim(COALESCE(a.after->>'pendingDocuments', a.after->'details'->>'pendingDocuments', '')) = ${papers}))
+    AND ${round} <= ${PAPERS_TIMES}::int
+    AND (${sent} AND (g.created_at AT TIME ZONE 'Asia/Kolkata')::date > ${quiet}::date) = 0
+    AND NOT EXISTS (SELECT 1 FROM insurance_claim_process pr, jsonb_array_elements(COALESCE(pr.process->'queries', '[]'::jsonb)) q
+       WHERE pr.claim_id = c.id AND pr.tenant_id = c.tenant_id AND COALESCE(q->>'repliedAt', '') = '' AND left(GREATEST(q->>'at', COALESCE(q->>'toldAt', '')), 10) > ${quiet})`,
+    sql`, ${papers} AS papers, ${stamp} AS stamp`, stamp);
+  // One paper to a line; a line break in a value is kept in the mail.
+  return rows.map((r) => claimDue(r, { documents: papersOf(r.papers).map((x) => `• ${x}`).join("\n") }, r.stamp));
+}
+
+/** Travel policies whose trip starts or ends now. The dates typed for the trip come first, else the policy's own. */
+async function trips(tx: Tx, tenantId: string, key: string, since: Date): Promise<Due[]> {
+  const today = istToday(), start = key === "ins_trip_start";
+  const day = (field: string, own: SQL) => sql`COALESCE(CASE WHEN p.details->>${field}::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN p.details->>${field}::text END, ${own}::text)`;
+  const from = day("tripStart", sql`COALESCE(p.risk_cover_start_date, p.policy_start_date)`), to = day("tripEnd", sql`COALESCE(p.maturity_date, p.next_premium_due_date)`), on = start ? from : to;
+  const rows = (await tx.execute(sql`
+    SELECT p.id, p.investor_id, p.policy_number, p.insurer, ${from} AS start, ${to} AS "end", COALESCE(p.details->>'tripType', p.details->>'planVariant', '') AS type, (p.details->>'tripStart') IS NOT NULL AS typed,
+           i.name AS client, i.email, ${lineSql("p")} AS line, ow.id AS owner_id
+      FROM ${POLICIES}
+     WHERE p.tenant_id = ${tenantId}::uuid AND p.policy_type = 'travel' AND p.status IN (${inList([...STATUS_IN_FORCE, ...(start ? [] : ["matured"])])}) AND COALESCE(btrim(p.policy_number), '') <> '' AND i.email LIKE '%_@_%'
+       -- A day or two late still counts: the policy came in late, or the CRM was down.
+       AND ${on} BETWEEN ${addDays(today, start ? 0 : -3)} AND ${addDays(today, start ? 1 : -1)} AND ${on} >= ${sinceDay(since)}::text AND ${notLogged(tenantId, key, sql`p.id`, on)}
+     ORDER BY ${on}, p.id LIMIT ${BELLS_PER_RUN}::int`)).rows as Row[];
+  return rows.filter((r) => (start ? startsTrip : endsTrip)({ start: r.start ?? "", end: r.end ?? "", type: r.type, typed: r.typed })).slice(0, PER_RUN).map((r) => ({
+    entityType: "policy", entityId: r.id, stamp: start ? r.start : r.end, investorId: r.investor_id, to: r.email, line: r.line, ownerId: r.owner_id,
+    variables: { client_name: r.client, policy_number: r.policy_number, insurer: said(r.insurer, "the insurer"), ...(start ? { trip_start: formatDate(r.start), trip_end: r.end ? formatDate(r.end) : "your return" } : {}) },
+  }));
+}
+
 const DUE: Record<string, (tx: Tx, tenantId: string, since: Date) => Promise<Due[]>> = {
-  ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled,
+  ins_renewal_due: renewalsDue, ins_claim_registered: claimsRegistered, ins_claim_settled: claimsSettled, ins_claim_papers: claimPapers,
+  ins_trip_start: (tx, t, since) => trips(tx, t, "ins_trip_start", since), ins_trip_end: (tx, t, since) => trips(tx, t, "ins_trip_end", since),
 };
 
 /** Who each mail leaves from, looked up once a run. A person with no mailbox, in a firm with none, holds the mail back. */
