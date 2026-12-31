@@ -3,11 +3,11 @@ import { ClientFilterNote, clientFilterId } from "@/components/investors/ClientF
 import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { BookOpen, FileText, Plus, IndianRupee, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { BookOpen, FileText, Plus, Upload, IndianRupee, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { insuranceClaims, investors, insurancePolicies, users, CLAIM_STATUSES, CLAIM_MODES } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { can, require as requireCap } from "@/lib/auth/rbac";
 import { claimClientScopeSql } from "@/lib/insurance/register-access";
 import { formatINR } from "@/lib/utils";
 import { claimTatDays, claimAgeDays, OPEN_CLAIM_STATUSES } from "@/lib/insurance/claim-status";
@@ -29,6 +29,10 @@ import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { claimClosedOnSql } from "@/lib/insurance/book";
 import { claimProcessEnabled, clocksOf, parseQueue, QUEUES, queueSql } from "@/lib/insurance/claim-process/service";
+import { claimOwners } from "@/lib/insurance/claim-process/bulk";
+import { setsOwner } from "@/lib/insurance/policy-care/service";
+import { canDeleteRecords } from "@/lib/auth/record-delete";
+import { ClaimSelection, Tick, TickAll } from "@/components/insurance/policy-care/BulkOwner";
 import { ReplyDue } from "@/components/insurance/claims/ReplyDue";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +75,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
   // Whose turn it is on each claim (insuranceClaimProcess).
   const processOn = await claimProcessEnabled(session);
+  const mayWrite = processOn && can(session.roles, "insurance.claims.write", session.permissions);
+  const ticks = mayWrite && (setsOwner(session) || canDeleteRecords(session));
   const queue = processOn ? parseQueue(sp.queue) : null;
   const af = sp[ADVANCED_FILTER_PARAM] ?? "";
   const advancedFilter = decodeAdvancedFilter(af);
@@ -128,7 +134,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     }
     // One client's claims (the client page's Related List links here). Only narrows.
     if (sp.investor && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.investor)) conds.push(eq(insuranceClaims.investorId, sp.investor));
-    if (q) conds.push(or(ilike(insuranceClaims.proposerName, `%${q}%`), ilike(insuranceClaims.policyNumber, `%${q}%`), ilike(insuranceClaims.insurer, `%${q}%`))!);
+    if (q) conds.push(or(ilike(insuranceClaims.proposerName, `%${q}%`), ilike(insuranceClaims.policyNumber, `%${q}%`), ilike(insuranceClaims.insurer, `%${q}%`),
+      ...(processOn ? ["claimNo", "intimationNo", "claimTitle", "vehicleNo", "patientName"].map((k) => sql`insurance_claims.details->>${k} ILIKE ${`%${q}%`}`) : []))!);
     if (advancedFilter) conds.push(astExistsCondition(advancedFilter, "claim", insuranceClaims.id));
     const where = conds.length ? and(...conds) : undefined;
 
@@ -177,10 +184,11 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       FROM insurance_claims
       WHERE ${bareScope}
     `);
+    const owners = ticks && setsOwner(session) ? await claimOwners(tx, session.tenantId) : [];
     const advancedOptions = await loadAdvancedFilterOptions(
       tx, "claim", "insurance_claims", sql`insurance_claims.tenant_id = ${session.tenantId}::uuid AND ${bareScope}`,
     );
-    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, byLine, clocks, byQueue, s: stats.rows[0] as any, advancedOptions };
+    return { rows, filteredTotal: Number(cnt[0]?.c ?? 0), statusCounts, modeCounts, byLine, clocks, byQueue, s: stats.rows[0] as any, advancedOptions, owners };
   });
 
   const statusTabs = [{ key: "", label: "All", count: Number(data.s.total ?? 0) }, ...CLAIM_STATUSES.map((k) => ({ key: k, label: STATUS_META[k].label, count: data.statusCounts[k] ?? 0 }))];
@@ -205,6 +213,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
       <PageHeaderCard title={<><FileText className="size-6 text-muted-foreground" /> {segmentTitle(segment, "Claims", "Insurance Claims")}</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <ExportButton module="insurance-claims" params={segment ? { segment } : undefined} />
           {processOn && <Link href="/dashboard/insurance-claims/guide" className="btn-secondary"><BookOpen className="size-4" /> Claim guide</Link>}
+          {mayWrite && <Link href={withSegment("/dashboard/insurance-claims/import", segment)} className="btn-secondary"><Upload className="size-4" /> Import</Link>}
           <Link href={withSegment("/dashboard/insurance-claims/scorecard", segment)} className="btn-secondary"><Clock className="size-4" /> Settlement scorecard</Link>
           <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="btn-primary"><Plus className="size-4" /> New claim</Link>
         </div></>} />
@@ -252,7 +261,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         {openOver != null && <input type="hidden" name="open_over" value={openOver} />}
         {rmFilter.length > 0 && <input type="hidden" name="rm" value={rmFilter.join(",")} />}
         {branchFilter.length > 0 && <input type="hidden" name="branch" value={branchFilter.join(",")} />}
-        <input name="q" defaultValue={q} placeholder="Search proposer, policy no., insurer…" className="input-base" />
+        <input name="q" defaultValue={q} placeholder={processOn ? "Search name, policy, claim or vehicle no…" : "Search proposer, policy no., insurer…"} className="input-base" />
       </form>
       <AdvancedFilterButton subject="claim" fieldOptions={data.advancedOptions} />
       {(q || advancedFilter) && <span className="text-sm text-muted-foreground">{data.filteredTotal} results</span>}
@@ -266,10 +275,12 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
             <Link href={withSegment("/dashboard/insurance-claims/new", segment)} className="text-brand-cyan-deep hover:underline text-xs mt-1 inline-block">+ Log a claim</Link>
           </div>
         ) : (
+          <ClaimSelection ids={data.rows.map((r) => r.c.id)} owners={data.owners}>
           <div className="table-scroll">
             <table className="w-full text-sm">
               <thead className="text-xs text-muted-foreground border-b bg-secondary/30">
                 <tr>
+                  {ticks && <th className="w-8 py-2 pl-4"><TickAll /></th>}
                   <th className="text-left px-4 py-2 font-medium">Proposer</th>
                   <th className="text-left py-2 font-medium">Policy</th>
                   <th className="text-right py-2 font-medium">Claimed</th>
@@ -286,12 +297,14 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
                   const meta = STATUS_META[c.claimStatus] ?? STATUS_META.empty;
                   return (
                     <tr key={c.id} className="border-b last:border-0 hover:bg-secondary/40 transition-colors">
+                      {ticks && <td className="py-2.5 pl-4"><Tick id={c.id} name={c.proposerName} /></td>}
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
                           <Avatar src={investorAvatarUrl && investorId ? `/api/investors/${investorId}/avatar` : null} name={investorName ?? c.proposerName} size={26} />
                           <div>
                             <Link href={withSegment(`/dashboard/insurance-claims/${c.id}`, segment)} className="font-medium hover:underline">{c.proposerName}</Link>
                             {investorName && <div className="text-2xs text-muted-foreground">{investorName}</div>}
+                            {processOn && no(c.details) && <div className="text-2xs text-muted-foreground">Claim <span className="font-mono">{no(c.details)}</span></div>}
                           </div>
                         </div>
                       </td>
@@ -315,12 +328,15 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
               <Pager page={page} totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)} total={data.filteredTotal} pageSize={PAGE_SIZE} rows={{ list: "claims", fallback: DEFAULT_ROWS }} />
             </div>
           </div>
+          </ClaimSelection>
         )}
       </div>
     </div>
   );
 }
 
+/** The claim number, else the intimation number. */
+const no = (d: unknown): string => { const x = (d ?? {}) as Record<string, unknown>; return String(x.claimNo || x.intimationNo || ""); };
 const OPEN_SET = OPEN_CLAIM_STATUSES as readonly string[];
 function TatCell({ status, intimationDate, settlementDate }: { status: string; intimationDate: string | null; settlementDate: string | null }) {
   if (OPEN_SET.includes(status)) {

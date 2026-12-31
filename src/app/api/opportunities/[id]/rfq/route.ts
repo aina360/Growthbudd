@@ -17,8 +17,10 @@ import { complianceDocuments } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
 import { can } from "@/lib/auth/rbac";
 import { requireSession, type SessionUser } from "@/lib/auth/session";
+import { whatsappNumber } from "@/lib/insurance/rfq/client-core";
 import { RfqSave, rfqInputError } from "@/lib/insurance/rfq/input";
-import { carryQuotes, deleteRfq, loadRfq, markAllAsked, markAsked, markShared, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
+import { carryQuotes, deleteRfq, loadRfq, markAllAsked, markAsked, markShared, people, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
+import { followShared } from "@/lib/insurance/rfq/direct";
 import { requireWorkOpportunities } from "@/lib/opportunities/access";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +39,7 @@ const Act = z.discriminatedUnion("do", [
     covers: z.array(line(80)).max(60).default([]), terms: z.record(z.string().max(40), z.string().max(200)).optional(), notes: line(2000).nullish(), declineReason: line(200).nullish(),
   }),
   z.object({ do: z.literal("askedAll") }),
-  z.object({ do: z.literal("share") }),
+  z.object({ do: z.literal("share"), validTill: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), clientNote: line(2000).nullish() }),
   z.object({ do: z.literal("shared") }),
   z.object({ do: z.literal("carry") }),
 ]);
@@ -62,7 +64,11 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
           eq(complianceDocuments.tenantId, session.tenantId), eq(complianceDocuments.relatedEntityType, "investor"),
           eq(complianceDocuments.relatedEntityId, opp.investorId), isNull(complianceDocuments.supersededById))).orderBy(desc(complianceDocuments.createdAt)).limit(60)
         : [];
-      return { rfq: await loadRfq(tx, session.tenantId, id), documents };
+      const who = await people(tx, session, opp.investorId), chosen = (opp.stepDetails?.gi_review?.chosen ?? opp.stepDetails?.li_quotation?.chosen) as { insurer?: string; premium?: unknown } | undefined;
+      return {
+        rfq: await loadRfq(tx, session.tenantId, id), documents, client: who.client, whatsapp: whatsappNumber(who.client_mobile),
+        chosen: chosen?.insurer ? { insurer: chosen.insurer, premium: Number(chosen.premium) || null } : null,
+      };
     }, scope(session));
     return NextResponse.json(out);
   } catch (err) {
@@ -98,7 +104,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const act = parsed.data;
     let extra: Record<string, unknown> = {};
     if (act.do === "send") extra = await sendToInsurers(session, id, act.quoteIds, act.documentIds);
-    else if (act.do === "share") extra = await shareWithClient(session, id);
+    else if (act.do === "share") extra = await shareWithClient(session, id, { validTill: act.validTill, clientNote: act.clientNote });
     const rfq = await withTenant(session.tenantId, async (tx) => {
       if (act.do !== "send" && act.do !== "share") {
         const opp = await quotableOpportunity(tx, session, id);
@@ -112,6 +118,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           if (!step.ok) throw Object.assign(new Error(step.error), { status: step.status });
         }
       }
+      if (act.do === "share" || act.do === "shared") await followShared(tx, session, await quotableOpportunity(tx, session, id));
       return loadRfq(tx, session.tenantId, id);
     }, scope(session));
     return NextResponse.json({ rfq, ...extra });

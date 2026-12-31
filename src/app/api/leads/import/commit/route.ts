@@ -4,7 +4,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  */
 
 import { transitionTo } from "@/lib/blueprints/engine";
-import { CANONICAL_LEAD_STAGES, normalizeLeadStage } from "@/lib/leads/normalize";
+import { readYes } from "@/lib/leads/do-not-contact";
+import { CANONICAL_LEAD_STAGES, normalizeEmail, normalizeLeadStage, normalizePhoneLast10 } from "@/lib/leads/normalize";
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
 import { sql } from "drizzle-orm";
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest) {
 
     const insurance = await hasInsuranceLeads(session);
     let inserted = 0;
-    const skipped = 0;
+    let skipped = 0;
     const errors: Array<{ rowIndex: number; error: string }> = [];
 
     await withTenant(session.tenantId, async (tx) => {
@@ -117,6 +118,18 @@ export async function POST(req: NextRequest) {
 
         const emailVal = pick(row, reverse.email) || null;
         const phoneVal = pick(row, reverse.phone) || null;
+        const phoneNorm = normalizePhoneLast10(phoneVal), emailNorm = normalizeEmail(emailVal);
+        // Insurance leads: a mobile or email that an open lead has already is that lead, not a second one.
+        if (insurance && ((phoneNorm?.length === 10) || emailNorm)) {
+          const [open] = (await tx.execute(sql`
+            SELECT 1 FROM leads l WHERE l.tenant_id = ${session.tenantId}::uuid AND l.stage NOT IN ('won_lead', 'converted', 'lost', 'not_qualified', 'not_interested') AND l.converted_investor_id IS NULL AND l.lost_reason IS DISTINCT FROM '__deleted__'
+               AND (l.phone_normalized = ${phoneNorm?.length === 10 ? phoneNorm : null}::text OR l.email_normalized = ${emailNorm}::text) LIMIT 1`)).rows;
+          if (open) {
+            skipped++;
+            errors.push({ rowIndex: i, error: "Left out: already an open lead with this mobile or email" });
+            continue;
+          }
+        }
         const intendedVal = pick(row, reverse.intendedAmount) || null;
         // New-lead-form fields.
         const aumRaw = pick(row, reverse.aumPotential).toLowerCase().replace(/\s+/g, "_");
@@ -150,7 +163,7 @@ export async function POST(req: NextRequest) {
               expected_business_amount, aum_potential, lead_type, interest_products, profile,
               referred_by_name, next_follow_up_at, tags,
               lead_score, score_band, scored_at,
-              owner_id, notes, custom_fields, pipeline, insurance_product, policy_nature, company_name, created_at, updated_at
+              owner_id, notes, custom_fields, pipeline, insurance_product, policy_nature, company_name, phone_normalized, email_normalized, do_not_contact, created_at, updated_at
             )
             VALUES (
               ${leadId}, ${session.tenantId}, ${session.branchId ?? null},
@@ -178,6 +191,7 @@ export async function POST(req: NextRequest) {
               ${pick(row, reverse.notes) || null},
               ${cfJson}::jsonb,
               ${product ? "insurance" : "mf"}, ${product}, ${nature}, ${company},
+              ${phoneNorm}, ${emailNorm}, ${insurance && readYes(pick(row, reverse.doNotContact))},
               now(), now()
             )
           `);
@@ -214,12 +228,12 @@ export async function POST(req: NextRequest) {
         action: "lead.bulk_import",
         entityType: "lead",
         entityId: null,
-        meta: { inserted, skipped, errored: errors.length, totalRows: parse.data.rows.length },
+        meta: { inserted, skipped, errored: errors.length - skipped, totalRows: parse.data.rows.length },
         ...clientMeta,
       });
     });
 
-    return NextResponse.json({ inserted, skipped, errored: errors.length, errors: errors.slice(0, 50) });
+    return NextResponse.json({ inserted, skipped, errored: errors.length - skipped, errors: errors.slice(0, 50) });
   } catch (err: any) {
     return handleApiError(err);
   }

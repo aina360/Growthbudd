@@ -5,6 +5,8 @@ import type { SessionUser } from "@/lib/auth/session";
 import {
   type Action, applyAction, currentVersion, dueRefunds, type Facts, formReminder, fresh, IssuanceError, nextOf, type Process, remindersOf, stepsOf, tripOf,
 } from "@/lib/insurance/issuance/core";
+import { carryFromForm, carryFromRfq, formStart, tripDetails } from "@/lib/insurance/issuance/carry";
+import { renewalDetails } from "@/lib/insurance/rfq/renewal-core";
 import { answerBlocks, type Answers, bmi, checkAnswers, compareWithClient, fieldShown, keepAnswers, uploadsOwn } from "@/lib/insurance/issuance/form-check";
 import { changesIn, cleanChange, effectiveForm, FORM_KEYS, type FormField, FORMS, suggestForm } from "@/lib/insurance/issuance/forms";
 import { policyMail, requestMail } from "@/lib/insurance/issuance/mails";
@@ -76,6 +78,26 @@ describe("whose turn it is", () => {
     const undone = run(no, { do: "undo_decline" });
     expect([undone.refunds, undone.rejections, undone.uw.status]).toEqual([[], [], "with"]);
   });
+  it("a premium sent back while the insurer waits is paid again, one that never left is not", () => {
+    const wait: Action = { do: "underwriting", status: "postponed", again: "2027-03-01", refund: 20000 }, held = play([REQUESTED, PROPOSAL, FINAL, PAID, wait]);
+    expect([nextOf(held, OPEN).text, dueRefunds(held).length, dueRefunds(run(held, { ...wait, refund: 18000 })).map((r) => r.amount)]).toEqual(["Submit again on 01-03-2027", 1, [18000]]);
+    // Still on its way: nothing is owed once the proposal goes again, and the payment stands.
+    const kept = run(held, { do: "resubmit" });
+    expect([kept.refunds, kept.paid?.amount, nextOf(kept, OPEN).step]).toEqual([[], 20000, "medical"]);
+    const back = run(held, { do: "refunded", index: 0, amount: 20000, on: TODAY });
+    expect(refuses(() => run(back, { do: "underwriting", status: "accepted" }))).toMatch(/submitted again first/);
+    const again = run(back, { do: "resubmit" });
+    expect([again.paid, nextOf(again, OPEN).step, dueRefunds(run(back, { do: "underwriting", status: "rejected", note: "x" }))]).toEqual([undefined, "payment", []]);
+    // Paid again, then postponed again: that is a new refund.
+    expect(dueRefunds(play([PAID, wait], again))).toHaveLength(1);
+  });
+  it("the extra premium has a link of its own, once the client accepts the terms", () => {
+    const link: Action = { do: "link", url: "https://pay.star.test/e", to: "a@x.test", extra: true }, terms = play([REQUESTED, PROPOSAL, FINAL, PAID, { do: "underwriting", status: "conditions", extra: 1500 }]);
+    expect(refuses(() => run(terms, link))).toMatch(/not accepted/);
+    const sent = play([{ do: "agreed" }, link], terms);
+    expect([sent.uw.extraLink?.url, sent.link, nextOf(sent, OPEN).on]).toEqual(["https://pay.star.test/e", undefined, "client"]);
+    expect(refuses(() => play([{ ...PAID, amount: 1500, extra: true } as Action, link], sent))).toMatch(/already recorded/);
+  });
 });
 
 describe("reminders", () => {
@@ -86,7 +108,7 @@ describe("reminders", () => {
   });
   it("watches the trip's date and a refund still owed", () => {
     const trip = tripOf("travel", { depart: "2027-01-03" }, { destination: "Dubai" });
-    expect(trip).toEqual({ from: "2027-01-03", to: "", where: "Dubai" });
+    expect(trip).toEqual({ from: "2027-01-03", to: "", where: "Dubai", renews: false });
     expect(remindersOf(fresh("Star", "travel", T0), OPEN, "2026-12-31", trip).map((r) => r.key)).toEqual(["trip"]);
     const no = play([REQUESTED, PROPOSAL, FINAL, PAID, { do: "underwriting", status: "rejected", note: "x" }]);
     expect(remindersOf(no, { ...OPEN, open: false }, "2027-01-04", null).map((r) => r.key)).toEqual(["refund_Star"]);
@@ -170,6 +192,30 @@ it("writes the mails with what is known and nothing empty", () => {
   expect(a.subject).toContain("RFQ-1");
   expect(a.text).toContain("Name: Asha");
   for (const m of [a, b]) expect(m.text).not.toMatch(/undefined|null|NaN|\n\n\n/);
+});
+
+const CAR = { reg_no: "gj01ab1234", make: "Maruti Suzuki", model: "Swift", variant: "VXi", year: "2022", fuel: "CNG", ncb: "20%", idv: "500000", cover_type: "Own Damage (OD) Only", hypothecation: "Yes", financier: "SBI" };
+describe("what the policy takes from the request and the client's form", () => {
+  it("a vehicle: the insurer's own IDV and NCB win, and next year's request starts from it", () => {
+    const d = carryFromRfq("motor", CAR, { terms: { idv: "4,80,000", ncb: "25" }, covers: ["Zero Depreciation", "NCB Protection", "Towing"] });
+    expect(d).toMatchObject({ vehicleRegNo: "GJ01AB1234", makeModel: "Maruti Suzuki Swift", fuelType: "cng", ncbPercent: "25", idv: "480000", coverType: "od_only", planVariant: "Own Damage Only", addOns: ["zero_dep", "ncb_protect"], addOnsText: "Zero Depreciation, NCB Protection, Towing" });
+    expect(carryFromRfq("motor", { ncb: "0%" }, null)).toEqual({ ncbPercent: "0" });
+    const { idv: _, ...kept } = d;
+    expect(renewalDetails({ policyType: "motor", policyNumber: "M/1", insurer: "Bajaj", sumAssured: 480000, dueOn: "2027-12-30", details: kept }, []).details)
+      .toMatchObject({ reg_no: "GJ01AB1234", make: "Maruti Suzuki", model: "Swift", ncb: "35%", idv: "480000", fuel: "CNG" });
+  });
+  it("a single trip is not renewed; a yearly one is, and the client's answers win", () => {
+    const asked = { trip: "Single Trip", destination: "Dubai", depart_date: "2027-02-01", return_date: "2027-02-10" };
+    expect(tripDetails(null, asked)).toEqual({ destination: "Dubai", tripStart: "2027-02-01", tripEnd: "2027-02-10", tripType: "single", planVariant: "Single Trip", renewable: "No" });
+    expect(tripDetails({ multi_trip: "Yes", depart: "2027-02-03" }, asked)).toMatchObject({ tripStart: "2027-02-03", tripType: "multi" });
+    expect(tripDetails({ multi_trip: "Yes" }, asked).renewable).toBeUndefined();
+    expect(formStart("travel", { ...asked, si_usd: "50000", purpose: "Employment" })).toEqual({ destination: "Dubai", depart: "2027-02-01", return: "2027-02-10", travel_si: "USD 50,000", purpose: "Other", multi_trip: "No" });
+  });
+  it("the nominee comes from the client's form", () => {
+    expect(carryFromForm("motor", { reg_no: "GJ05", engine_no: "E1", nominee_name: "Ravi", nominee_relation: "Son", nominee_dob: "2000-01-02" }))
+      .toEqual({ details: { vehicleRegNo: "GJ05", engineNo: "E1" }, nominees: [{ name: "Ravi", relation: "Son", dob: "2000-01-02", share: "100" }] });
+    expect(carryFromForm("health", {})).toEqual({ details: {}, nominees: [] });
+  });
 });
 
 // ── On a database ────────────────────────────────────────────────────────
@@ -281,6 +327,9 @@ describe.skipIf(!TEST_DB)("the whole way, on a database", () => {
     await act(id, { do: "medical", need: true, status: "done", mail: false }, [pdf("report.pdf")]);
     await act(id, { do: "underwriting", status: "conditions", note: "Two-year wait", extra: 1500, mail: true });
     await act(id, { do: "agreed" });
+    await act(id, { do: "link", url: "https://pay.star.test/extra", mail: true, extra: true });
+    expect(mails.at(-1)!.recipient).toBe("asha@x.test");
+    expect(JSON.stringify(mails.at(-1))).toMatch(/Extra premium for your .*pay\.star\.test\/extra/);
     view = await act(id, { do: "paid", on: svc.istDay(), amount: 1500, mode: "online", extra: true, mail: false });
     expect(view.next).toMatchObject({ step: "policy", on: "insurer" });
 
@@ -288,14 +337,36 @@ describe.skipIf(!TEST_DB)("the whole way, on a database", () => {
     mails.length = 0;
     const r = await svc.act(rm, id, { do: "policy", no: "SH/77", startOn: svc.istDay(), premium: 21500, frequency: "annual", checks: ["name_dob", "cover", "nominee", "premium"], mail: true }, [pdf("policy.pdf")]);
     expect(r.warnings).toEqual([]);
-    const [pol] = await q(sql`SELECT policy_number, insurer, documents, details, investor_id FROM insurance_policies WHERE tenant_id = ${T}::uuid AND policy_number = 'SH/77'`);
-    expect(pol).toMatchObject({ insurer: "Star Health", investor_id: C, details: { insuredMembers: [{ relation: "Self" }] } });
+    const [pol] = await q(sql`SELECT policy_number, insurer, documents, details, investor_id, nominee_name FROM insurance_policies WHERE tenant_id = ${T}::uuid AND policy_number = 'SH/77'`);
+    expect(pol).toMatchObject({ insurer: "Star Health", investor_id: C, nominee_name: expect.any(String), details: { businessType: expect.any(String), opportunityId: id, insuredMembers: [{ relation: "Self" }] } });
     expect(pol.documents).toHaveLength(1);
     expect(mails.at(-1)).toMatchObject({ recipient: "asha@x.test", attachments: [expect.anything()] });
     expect((await q(sql`SELECT status FROM client_opportunities WHERE id = ${id}::uuid`))[0].status).toBe("won");
     expect(r.view.next.step).toBe("");
     expect(r.view.process.log.length).toBeGreaterThan(12);
     await expect(svc.act(rm, id, { do: "final" })).rejects.toMatchObject({ status: 409 });
+  }, 120_000);
+
+  it("a car's policy carries its vehicle and nominee; a single trip's is not renewed", async () => {
+    const issue = async (type: string, asked: Record<string, string>, terms: Record<string, string>, no: string, over: Answers) => {
+      const id = await approved("health_insurance"), R = crypto.randomUUID();
+      await tx(async (t) => {
+        await t.execute(sql`INSERT INTO insurance_rfqs (id, tenant_id, opportunity_id, rfq_no, policy_type, nature, details) VALUES (${R}::uuid, ${T}::uuid, ${id}::uuid, ${`RFQ-${no}`}, ${type}, 'new', ${JSON.stringify(asked)}::jsonb)`);
+        await t.execute(sql`INSERT INTO insurance_rfq_quotes (tenant_id, rfq_id, insurer, status, premium, terms, covers) VALUES (${T}::uuid, ${R}::uuid, 'Star Health', 'quoted', 20000, ${JSON.stringify(terms)}::jsonb, ARRAY['Zero Depreciation'])`);
+      });
+      const link = (await cf.formAct(rm, id, { do: "create", formKey: type, mail: false })).url!, f = await fill(link, over);
+      await act(id, { do: "requested", to: null });
+      await act(id, { do: "no_proposal" });
+      await act(id, { do: "paid", on: svc.istDay(), amount: 20000, mode: "online", mail: false });
+      await act(id, { do: "policy", no, startOn: svc.istDay(), renewalOn: asked.return_date ?? null, premium: 20000, checks: ["name_dob", "cover", "nominee", "premium"], mail: false }, [pdf("policy.pdf")]);
+      const [p] = await q(sql`SELECT details, nominee_name, sum_assured, renews_here FROM insurance_policies WHERE tenant_id = ${T}::uuid AND policy_number = ${no}`);
+      return { f, p };
+    };
+    const car = await issue("motor", CAR, { idv: "480000", ncb: "25" }, "MO/1", { nominee_name: "Ravi", engine_no: "E9" });
+    expect(car.f.values).toMatchObject({ reg_no: "gj01ab1234", make_model: "Maruti Suzuki Swift VXi" });
+    expect(car.p).toMatchObject({ nominee_name: "Ravi", renews_here: true, details: { vehicleRegNo: "GJ01AB1234", ncbPercent: "25", engineNo: "E9", addOns: ["zero_dep"], nominees: [{ name: "Ravi" }] } });
+    const trip = await issue("travel", { trip: "Single Trip", destination: "Dubai", depart_date: "2027-02-01", return_date: "2027-02-10" }, {}, "TR/1", { multi_trip: "No" });
+    expect(trip.p).toMatchObject({ renews_here: false, details: { tripType: "single", tripStart: "2027-02-01", tripEnd: "2027-02-10", renewable: "No" } });
   }, 120_000);
 
   it("a refusal goes to the other insurer, and the refund can be recorded after the end", async () => {

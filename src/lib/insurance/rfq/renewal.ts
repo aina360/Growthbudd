@@ -14,6 +14,7 @@ import { createNotification } from "@/lib/notifications/create";
 import { createOpportunity } from "@/lib/opportunities/journey";
 import { formatDate } from "@/lib/format";
 import { addDays, istToday, productForType, quoteDueFor, renewalDetails, RENEWABLE_TYPES, RENEWAL_DAY_CHOICES } from "./renewal-core";
+import { attachPolicyCopy } from "./files";
 import { emailFor, insurerEmails, nextNo } from "./service";
 
 const fail = (message: string, status = 400, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), { status, ...extra });
@@ -105,6 +106,7 @@ export async function raiseRenewalRfq(tx: Tx, tenantId: string, policyId: string
   if (p.insurer.trim()) {
     await tx.insert(insuranceRfqQuotes).values({ tenantId, rfqId: rfq.id, insurer: p.insurer.trim(), email: emailFor(await insurerEmails(tx, tenantId), p.insurer, p.policyType) });
   }
+  await attachPolicyCopy(tx, { id: rfq.id, rfqNo, tenantId, investorId: p.investorId, userId: by ?? owner.id }, p);
   await recordAudit(tx, {
     tenantId, actorUserId: by, action: "insurance_rfq.create", entityType: "opportunity", entityId: opportunity.id,
     after: { policyType: p.policyType, renewalOf: p.id, automatic: !by },

@@ -38,6 +38,9 @@ export type RelatedCounts = {
   expectedInflows: number;
   insurance: number;
   claims: number;
+  /** Requests to insurers and what the client was offered; absent where the firm or the viewer has neither. */
+  rfqs?: number;
+  quotations?: number;
   riskProfiles: number;
   emails: number;
   whatsapp: number;
@@ -74,6 +77,8 @@ export function relatedItems(
     nominees: number; referrals: number; nominates: boolean;
     /** Notes jump to the page's own Notes card (with its Add box) instead of a card of their own (Design B). */
     notesInline?: boolean;
+    /** The viewer may raise an RFQ or a quotation. */
+    canQuote?: boolean;
   },
 ): RelatedItem[] {
   const p = (key: string) => (key === "notes" && extra.notesInline ? "#rl-sec-notes" : `#rp-${key}`);
@@ -91,6 +96,8 @@ export function relatedItems(
     { key: "sips", group: "Money", label: "Active SIPs", count: c.sips, href: p("sips") },
     { key: "business_entries", group: "Money", label: "Business entries", count: c.businessEntries, href: p("business_entries"), newHref: `/dashboard/business-entries/new?investorId=${investorId}`, newLabel: "New entry" },
     { key: "insurance", group: "Money", label: "Insurance", count: c.insurance, href: p("insurance"), newHref: "/dashboard/insurance/new", newLabel: "New policy" },
+    ...(c.rfqs == null ? [] : [{ key: "rfqs", group: "Money" as const, label: "RFQs", count: c.rfqs, href: p("rfqs"), ...(extra.canQuote ? { newHref: `/dashboard/insurance/rfq/new?investorId=${investorId}&nature=new`, newLabel: "New RFQ" } : {}) }]),
+    ...(c.quotations == null ? [] : [{ key: "quotations", group: "Money" as const, label: "Quotations", count: c.quotations, href: p("quotations"), ...(extra.canQuote ? { newHref: `/dashboard/insurance/quotations/new?investorId=${investorId}`, newLabel: "New quotation" } : {}) }]),
     { key: "claims", group: "Money", label: "Claims", count: c.claims, href: p("claims"), newHref: "/dashboard/insurance-claims/new", newLabel: "New claim" },
     { key: "fixed_deposits", group: "Money", label: "Fixed deposits", count: c.fixedDeposits, href: p("fixed_deposits"), newHref: `/dashboard/fixed-deposits/new?investorId=${investorId}`, newLabel: "New FD" },
     { key: "expected_inflows", group: "Money", label: "Expected inflows", count: c.expectedInflows, href: p("expected_inflows") },

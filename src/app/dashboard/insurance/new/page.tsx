@@ -45,7 +45,7 @@ import {
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { AssociateField } from "@/components/insurance/commission/AssociateField";
 import { COMMISSION_FLOW_FLAG } from "@/lib/insurance/commission/core";
-import { careFieldsFor, POLICY_CARE_FLAG, productOf, productsOf, renewalDraft, saysNo, typeOfProduct } from "@/lib/insurance/policy-care/core";
+import { careFieldsFor, POLICY_CARE_FLAG, productOf, productsOf, renewalDraft, saysNo, typeOfProduct, variantFills, variantsFor } from "@/lib/insurance/policy-care/core";
 import { usePolicyOwners } from "@/components/insurance/policy-care/OwnerSelect";
 import { usePolicyCopy, useRenewable } from "@/components/insurance/policy-care/form-hooks";
 import { notify } from "@/components/ui/Toast";
@@ -206,6 +206,8 @@ function NewInsuranceForm() {
   // The renewed policy's owner may not sell here any more; then it is whoever enters this one.
   const ownerId = owners.some((o) => o.id === chosenOwner) || (editId && savedOwner?.id === chosenOwner) ? chosenOwner : "";
   const [renewsId, setRenewsId] = useState("");
+  // A saved policy that already says what it renews keeps that.
+  const [linked, setLinked] = useState(false);
   const policyCopy = usePolicyCopy(careFirm);
 
   const [investor, setInvestor] = useState<{ id: string; name: string } | null>(null);
@@ -303,6 +305,7 @@ function NewInsuranceForm() {
   }
   const category: InsuranceCategory = CATEGORY_BY_TYPE[form.policyType] ?? "general";
   const isLife = category === "life";
+  const careProduct = productOf(form.policyType, details.product);
   const isHealth = category === "health";
   const isMotor = category === "motor";
   const showMaturity = isLife;
@@ -387,6 +390,7 @@ function NewInsuranceForm() {
           status: data.status || "active",
           remarks: data.remarks || "",
         });
+        setLinked(!!data.renewedFromId);
         setSavedOwner(data.soldByUserId ? { id: data.soldByUserId, name: data.ownerName || "Current owner" } : null);
         setOwnerId(data.soldByUserId || "");
         savedUnlinked.current = unlinkedNames(data.details?.insuredMembers);
@@ -436,7 +440,7 @@ function NewInsuranceForm() {
   }, [renewParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The policies of this client that a new one can renew. */
-  const renewable = useRenewable(careFirm && !editId ? investor?.id ?? null : null);
+  const renewable = useRenewable(careFirm && !linked ? investor?.id ?? null : null, editId);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((s) => ({ ...s, [k]: v }));
@@ -852,7 +856,7 @@ function NewInsuranceForm() {
       const payload: any = {
         investorId: investor.id,
         ...(careFirm && ownerId && ownerId !== (editId ? savedOwner?.id : undefined) && owners.length ? { soldByUserId: ownerId } : {}),
-        ...(careFirm && !editId && renewsId ? { renewedFromId: renewsId } : {}),
+        ...(careFirm && renewsId && !linked ? { renewedFromId: renewsId } : {}),
         policyNumber: form.policyNumber || undefined,
         insurer: form.insurer,
         planName: form.planName,
@@ -1200,12 +1204,21 @@ function NewInsuranceForm() {
             setValue={(v) => set("policyNumber", v)}
           />
           {careFirm ? (
-            <Select
-              label="Policy type *" value={productOf(form.policyType, details.product)}
-              setValue={(v) => { setD("product", v); pickType(typeOfProduct(v) ?? form.policyType); }}
-            >
-              {productsOf(side).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
-            </Select>
+            <>
+              <Select
+                label="Policy *" value={careProduct}
+                setValue={(v) => { setD("product", v); if (!variantsFor(v).includes(d("planVariant"))) setD("planVariant", ""); pickType(typeOfProduct(v) ?? form.policyType); }}
+              >
+                {productsOf(side).map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
+              </Select>
+              <Select
+                label="Policy type" value={d("planVariant")}
+                setValue={(v) => { setD("planVariant", v); for (const [k, x] of Object.entries(variantFills(careProduct, v))) setD(k, x); }}
+              >
+                <option value="">Select…</option>
+                {variantsFor(careProduct, details.planVariant).map((v) => <option key={v} value={v}>{v}</option>)}
+              </Select>
+            </>
           ) : (
           <Select label="Policy type *" value={form.policyType} setValue={pickType}>
             {POLICY_TYPES.filter(([k]) => segmentOfType(k) === side).map(([k, l]) => (
@@ -1221,7 +1234,7 @@ function NewInsuranceForm() {
             <option value="renewal">Renewal</option>
             <option value="portability">Portability</option>
           </Select>
-          {careFirm && !editId && renewable.length > 0 && (
+          {careFirm && !linked && renewable.length > 0 && (
             <Select label="Renews policy" value={renewsId} setValue={(v) => { setRenewsId(v); if (v && d("businessType") !== "portability") setD("businessType", "renewal"); }}>
               <option value="">None</option>
               {renewable.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
@@ -1809,8 +1822,13 @@ function NewInsuranceForm() {
       {careFirm && (
         <Section title="More details">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {careFieldsFor(form.policyType).map((f) => (
-              <Field key={f.key} label={f.label} type={f.money ? "number" : undefined} value={d(f.key)} setValue={(v) => setD(f.key, v)} />
+            {careFieldsFor(form.policyType, details).filter((f) => f.key !== "planVariant").map((f) => f.options ? (
+              <Select key={f.key} label={f.label} value={d(f.key)} setValue={(v) => setD(f.key, v)}>
+                <option value="">Select…</option>
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </Select>
+            ) : (
+              <Field key={f.key} label={f.label} type={f.money || f.count ? "number" : undefined} value={d(f.key)} setValue={(v) => setD(f.key, v)} />
             ))}
           </div>
         </Section>

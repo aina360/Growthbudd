@@ -48,6 +48,7 @@ const INSURANCE_FIELDS = [
   { key: "insuranceProduct", label: "Insurance product (Health, Motor, Marine Cargo…)" },
   { key: "policyNature", label: "Policy nature (New / Renewal / Rollover / Endorsement)" },
   { key: "companyName", label: "Company" },
+  { key: "doNotContact", label: "Do not contact (Yes / No)" },
 ];
 
 function suggestMapping(headers: string[], insurance: boolean): Record<string, string> {
@@ -55,6 +56,7 @@ function suggestMapping(headers: string[], insurance: boolean): Record<string, s
   const patterns: Array<[RegExp, string]> = [
     ...(insurance ? [
       [/business.?type|insurance.?(type|product)/i, "insuranceProduct"],
+      [/do.?not.?contact|\bdnd\b|opt.?out/i, "doNotContact"],
       [/nature/i, "policyNature"],
       [/company|firm.?name/i, "companyName"],
     ] as Array<[RegExp, string]> : []),
@@ -131,7 +133,8 @@ export async function POST(req: NextRequest) {
       headers,
       ourFields,
       suggestedMapping: suggestMapping(headers, insurance),
-      rows: rows.slice(0, 200),
+      // Every row: the wizard sends these back to be saved.
+      rows,
       total: rows.length,
     });
   } catch (err: any) {

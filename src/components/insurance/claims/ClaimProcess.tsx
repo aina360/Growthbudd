@@ -178,6 +178,7 @@ function StepDialog({ step, view, act, onClose }: { step: StepDef; view: View; a
   const [at, setAt] = useState(toField(view.now)), [note, setNote] = useState(""), [ref, setRef] = useState(""), [via, setVia] = useState("");
   const [amount, setAmount] = useState(step.amount === "settled" && view.claim.settledAmount ? String(view.claim.settledAmount) : "");
   const [saving, setSaving] = useState(false);
+  const missing = step.check && view.route ? missingPapers(view, view.route) : [];
   async function save() {
     setSaving(true);
     const ok = await act({ do: "step", key: step.key, at, note, ref, ...(step.via ? { via } : {}), ...(step.amount ? { amount: amountOf(amount) } : {}) }, "Saved");
@@ -189,6 +190,7 @@ function StepDialog({ step, view, act, onClose }: { step: StepDef; view: View; a
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>{step.label}</DialogTitle></DialogHeader>
         <div className="mt-4 space-y-4">
+          {missing.length > 0 && <p className="rounded-lg border border-warning/50 bg-warning/5 px-3 py-2.5 text-sm">Not ticked in the file: {missing.join(", ")}</p>}
           <Field label="When">{(id) => <DateTimeField id={id} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>
           {step.via && <Field label="Sent by" required>{(id, d) => <SelectField id={id} aria-describedby={d} className="w-full" value={via} onChange={(e) => setVia(e.target.value)}><option value="">Choose</option>{SENT_VIA.map((v) => <option key={v} value={v}>{v}</option>)}</SelectField>}</Field>}
           {step.ref && <Field label={step.ref}>{(id, d) => <input id={id} aria-describedby={d} className="input-base" value={ref} onChange={(e) => setRef(e.target.value)} />}</Field>}
@@ -270,9 +272,11 @@ function QueryDialog({ title, now, withDocuments, onSave, onClose }: { title: st
 
 // ── Papers ──────────────────────────────────────────────────────────────────
 
+const papersOf = (view: View, route: Route) => [...PAPERS[route], ...view.process.extraPapers.map((x) => ({ ...x, group: "Added", extra: true }))];
+const missingPapers = (view: View, route: Route) => papersOf(view, route).filter((x) => !view.process.papers[x.key]?.state).map((x) => x.label);
+
 function Papers({ view, act, busy, route }: CardProps & { route: Route }) {
-  const { papers, extraPapers } = view.process;
-  const all = [...PAPERS[route], ...extraPapers.map((x) => ({ ...x, group: "Added", extra: true }))];
+  const { papers } = view.process, all = papersOf(view, route);
   const groups = [...new Set(all.map((x) => x.group))], needed = all.filter((x) => papers[x.key]?.state !== "na"), got = needed.filter((x) => papers[x.key]?.state === "got");
   async function add() {
     const label = await promptDialog({ title: "Add a document", label: "Name", confirmLabel: "Add", maxLength: 120 });

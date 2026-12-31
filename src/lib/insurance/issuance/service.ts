@@ -17,10 +17,9 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { ensureInstanceFor } from "@/lib/blueprints/poly-engine";
-import { loadPdfBrand } from "@/lib/client-portal/pdf";
+import { insuranceSender, loadInsuranceBrand } from "../brand";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
 import { composeAndSendEmail } from "@/lib/comms/compose";
-import { resolveEmailSender } from "@/lib/comms/sender";
 import { loadViewableOpportunity } from "@/lib/opportunities/access";
 import { INSURANCE_JOURNEY_PATHS, type InsuranceJourney, journeyOf } from "@/lib/opportunities/stages";
 import { runStepAction, type StepInput } from "@/lib/opportunities/steps";
@@ -31,9 +30,11 @@ import { policyFileKey, policyFileType, whyNotFile } from "../policy-care/files"
 import { received, type RfqView, startingType } from "../rfq/core";
 import { emailFor, insurerEmails, loadRfq } from "../rfq/service";
 import {
+  cameBack,
   type Action, applyAction, currentVersion, declinedBefore, type Facts, type FileRef, filesOf, fresh, ISSUANCE_FLAG, IssuanceError, isPaid, type MedicalStatus, type Next, nextOf, type PayMode,
   type Process, readProcess, type StepView, stepsOf, type Trip, tripOf, type UwStatus, VALID_DAYS, type VersionRow, withLog,
 } from "./core";
+import { carryFromForm, tripDetails } from "./carry";
 import { answerBlocks, type AnswerBlock } from "./form-check";
 import { changesIn, cleanChange, effectiveForm, type FormChange, type FormChanges, suggestForm } from "./forms";
 import * as mails from "./mails";
@@ -149,7 +150,7 @@ export async function peopleOf(tx: Tx, tenantId: string, investorId: string, use
   const r = (await tx.execute(sql`
     SELECT i.name AS client, i.email, i.phone, i.investor_category AS type, u.name AS sender, u.email AS sender_email FROM investors i LEFT JOIN users u ON u.id = ${userId}::uuid AND u.tenant_id = i.tenant_id
      WHERE i.id = ${investorId}::uuid AND i.tenant_id = ${tenantId}::uuid`)).rows[0] as Record<string, string | null> | undefined;
-  const b = await loadPdfBrand(tx, tenantId);
+  const b = await loadInsuranceBrand(tx, tenantId);
   return {
     client: r?.client ?? "", email: text(r?.email), phone: text(r?.phone), investorType: r?.type ?? null, sender: r?.sender?.replace(/\s*\([^)]*\)\s*$/, "") ?? "", senderEmail: text(r?.sender_email), firm: b.displayName || b.legalName || "",
   };
@@ -264,7 +265,7 @@ const addresses = (raw: string | null | undefined): string[] => {
 };
 /** To the insurer, from the person's own mailbox. */
 export async function mailInsurer(s: Pick<SessionUser, "tenantId" | "userId" | "branchId" | "roles">, to: string[], mail: mails.Mail, attachments: Attachment[], replyTo: string | null): Promise<void> {
-  const sender = await withTenant(s.tenantId, (tx) => resolveEmailSender(tx, s.tenantId, s.userId), scopeOf(s));
+  const sender = await withTenant(s.tenantId, (tx) => insuranceSender(tx, s.tenantId, s.userId), scopeOf(s));
   if (!sender.smtp && !sender.apiKey) throw new IssuanceError(NO_MAILBOX, 409);
   const [first, ...copy] = to;
   for (const recipient of [first, ...copy]) {
@@ -284,10 +285,10 @@ export async function mailInsurer(s: Pick<SessionUser, "tenantId" | "userId" | "
 export async function mailClient(s: Pick<SessionUser, "tenantId" | "userId" | "branchId" | "roles">, investorId: string, who: People, mail: mails.Mail, attachments: Attachment[] = []): Promise<string> {
   if (!who.email) throw new IssuanceError("This client has no email. Share it another way.", 409);
   const out = await withTenant(s.tenantId, async (tx) => {
-    const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
+    const sender = await insuranceSender(tx, s.tenantId, s.userId);
     if (!sender.smtp && !sender.apiKey) throw new IssuanceError(NO_MAILBOX, 409);
     return composeAndSendEmail(tx, {
-      tenantId: s.tenantId, subject: mail.subject, body: mail.text, category: "transactional", recipient: who.email!, recipientName: who.client, investorId, actorUserId: s.userId, replyTo: who.senderEmail,
+      tenantId: s.tenantId, subject: mail.subject, body: mail.text, about: "insurance", category: "transactional", recipient: who.email!, recipientName: who.client, investorId, actorUserId: s.userId, replyTo: who.senderEmail,
       ...(attachments.length ? { attachments } : {}),
     });
   }, scopeOf(s));
@@ -304,7 +305,7 @@ export type ActInput =
   | { do: "changes"; note: string; to?: string | null }
   | { do: "check"; mail: boolean }
   | { do: "check_answer"; ok: boolean; note?: string | null }
-  | { do: "link"; url?: string | null; dueOn?: string | null; mail: boolean }
+  | { do: "link"; url?: string | null; dueOn?: string | null; mail: boolean; extra?: boolean }
   | { do: "paid"; on: string; amount: number; mode: PayMode; ref?: string | null; extra?: boolean; to?: string | null; mail: boolean }
   | { do: "medical"; need: boolean; status: MedicalStatus; on?: string | null; note?: string | null; mail: boolean }
   | { do: "underwriting"; status: UwStatus; note?: string | null; extra?: number | null; again?: string | null; refund?: number | null; mail: boolean }
@@ -324,7 +325,7 @@ function toAction(a: ActInput, files: FileRef[], who: People, policyId = ""): Ac
     case "changes": return { do: "changes", note: a.note, mailed: !!a.to };
     case "check": return { do: "check_sent", to: a.mail ? who.email ?? "" : "" };
     case "check_answer": return { do: "check_answer", ok: a.ok, note: a.note, by: `${who.client} (told to ${who.sender || "us"})` };
-    case "link": return { do: "link", url: a.url, dueOn: a.dueOn, to: a.mail ? who.email ?? "" : "" };
+    case "link": return { do: "link", url: a.url, dueOn: a.dueOn, extra: a.extra, to: a.mail ? who.email ?? "" : "" };
     case "paid": return { do: "paid", on: a.on, amount: a.amount, mode: a.mode, ref: a.ref, extra: a.extra, files };
     case "medical": return { do: "medical", need: a.need, status: a.status, on: a.on, note: a.note, files };
     case "policy": return { do: "policy", id: policyId, no: a.no.trim(), file: files[0] };
@@ -342,6 +343,8 @@ export async function perform(tx: Tx, who: Actor, o: Open, action: Action, extra
   const before = o.process, r = applyAction(before, action, ctxOf(o));
   const p = withLog(r.process, { at: new Date().toISOString(), by: who.name, text: r.log });
   if (action.do === "another_insurer") await chooseAgain(tx, who, o, action.insurer);
+  // The premium came back and is paid again: the journey returns to that step.
+  if (action.do === "resubmit" && cameBack(before)) await backTo(tx, who, o, o.journey === "ins_life" ? KEY.ins_life.proposal : KEY.ins_general.paid);
   await followJourney(tx, who, o, before, p);
   o.process = p;
   await writeProcess(tx, o, p, extra);
@@ -396,6 +399,18 @@ async function issuePolicy(tx: Tx, s: SessionUser, who: Actor, o: Open, a: Extra
   const form = answered(await latestForm(tx, s.tenantId, o.opp.id)), insured = PEOPLE_COVER.has(o.policyType) ? insuredFrom(form?.answers) : [];
   const fileId = randomUUID(), entry = { fileId, name: file.name, url: "", size: file.size, kind: "policy", uploadedAt: new Date().toISOString() };
   await putObject(policyFileKey(s.tenantId, policyId, fileId), await getObjectBytes(file.key), file.type);
+  // Its vehicle, trip and nominee, as the client wrote them, where the policy has nothing yet.
+  const [made] = await tx.select({ details: insurancePolicies.details, nominee: insurancePolicies.nomineeName }).from(insurancePolicies).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId))).limit(1);
+  const theirs = form ? carryFromForm(o.policyType, form.answers) : { details: {}, nominees: [] }, had = (made?.details ?? {}) as Record<string, unknown>;
+  const blanks = Object.fromEntries(Object.entries(theirs.details).filter(([k]) => had[k] == null || had[k] === ""));
+  const trip = o.policyType === "travel" ? tripDetails(form?.answers ?? null, o.rfq?.details ?? null) : {};
+  const first = made?.nominee ? undefined : theirs.nominees[0];
+  const more = { ...blanks, ...trip, ...(first ? { nominees: theirs.nominees.map((x) => ({ ...x, email: "" })) } : {}) };
+  if (Object.keys(more).length) {
+    await tx.update(insurancePolicies).set({
+      details: { ...had, ...more }, ...(first ? { nomineeName: first.name, nomineeRelation: first.relation || null, nomineeDob: first.dob || null, nomineeShare: Number(first.share) || 100 } : {}),
+    }).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId)));
+  }
   await tx.update(insurancePolicies).set({
     documents: sql`COALESCE(${insurancePolicies.documents}, '[]'::jsonb) || ${JSON.stringify([entry])}::jsonb`,
     ...(insured.length ? { details: sql`CASE WHEN jsonb_typeof(${insurancePolicies.details} -> 'insuredMembers') = 'array' AND ${insurancePolicies.details} -> 'insuredMembers' <> '[]'::jsonb THEN ${insurancePolicies.details}
@@ -451,7 +466,7 @@ export async function act(s: SessionUser, id: string, a: ActInput, uploads: Uplo
       await mailClient(s, o.opp.investorId, who, mails.checkMail(f, { url, till: istDay(till), version: o.process.proposals.at(-1)!.v }), await attach(plan.docs));
     }
   } else if (a.do === "link" && a.mail) {
-    await mailClient(s, o.opp.investorId, who, mails.linkMail(f, { url: a.url?.trim() ?? "", dueOn: a.dueOn ?? "" }));
+    await mailClient(s, o.opp.investorId, who, mails.linkMail(f, { url: a.url?.trim() ?? "", dueOn: a.dueOn ?? "", extra: a.extra ? o.process.uw.extra : null }));
   } else if (a.do === "policy_sent" && a.mail) {
     await mailClient(s, o.opp.investorId, who, mails.policyMail({ ...f, premium: num(plan.policy?.premium) ?? f.premium, sumInsured: num(plan.policy?.sum) ?? f.sumInsured }, { no: o.process.policy!.no, from: plan.policy?.from ?? "", to: plan.policy?.to ?? "" }), await attach(plan.docs));
   }
@@ -500,7 +515,7 @@ export async function act(s: SessionUser, id: string, a: ActInput, uploads: Uplo
 
 // ── The quotation's versions ─────────────────────────────────────────────
 
-export type QuotationInput = { do: "revise" } | { do: "reject"; reason: string } | { do: "reopen" };
+export type QuotationInput = { do: "revise" } | { do: "reject"; reason: string } | { do: "reopen" } | { do: "extend" };
 export async function quotationAct(s: SessionUser, id: string, a: QuotationInput): Promise<IssuanceView> {
   return withTenant(s.tenantId, async (tx) => {
     const o = await open(tx, s, id, true), who = await peopleOf(tx, s.tenantId, o.opp.investorId, s.userId), me: Actor = { tenantId: s.tenantId, userId: s.userId, name: who.sender };
@@ -518,6 +533,11 @@ export async function quotationAct(s: SessionUser, id: string, a: QuotationInput
       if (!a.reason.trim()) throw new IssuanceError("Pick why the client said no.");
       await tx.insert(insuranceQuotationVersions).values({ ...snapshot, status: "rejected", reason: a.reason.trim() });
       log = `Quotation v${at.version} turned down: ${a.reason.trim()}`;
+    } else if (a.do === "extend") {
+      if (!o.rfq || o.approved || at.rejected != null) throw new IssuanceError("This quotation can't be extended.", 409);
+      const till = addDays(o.rfq.validTill && o.rfq.validTill > today ? o.rfq.validTill : today, VALID_DAYS);
+      await rfqSet({ validTill: till, alerts: {} });
+      log = `Quotation v${at.version} valid until ${till.split("-").reverse().join("-")}`;
     } else if (a.do === "reopen") {
       const expired = !!o.rfq?.validTill && o.rfq.validTill < today;
       if (o.approved || (at.rejected == null && !expired)) throw new IssuanceError("This quotation is already open.", 409);

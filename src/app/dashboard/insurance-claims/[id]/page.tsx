@@ -26,6 +26,8 @@ import { ClaimDocuments } from "@/components/insurance/ClaimDocuments";
 import { claimDetailLines } from "@/lib/insurance/extra-fields";
 import { insuranceExtraFieldsOn } from "@/lib/insurance/extra-fields-server";
 import { segmentOfType, withSegment } from "@/lib/insurance/segment";
+import { ChangeLogButton } from "@/components/common/ChangeLog";
+import { DeleteClaim } from "@/components/insurance/claims/DeleteClaim";
 import { ClaimProcess } from "@/components/insurance/claims/ClaimProcess";
 import { claimProcessEnabled, loadClaimProcess } from "@/lib/insurance/claim-process/service";
 import { fieldsOf } from "@/lib/insurance/claim-process/fields";
@@ -96,6 +98,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
     extraLines.push({ label: "Difference (claimed − settled)", value: formatINR(Number(c.claimedAmount) - Number(c.settledAmount)) });
   }
 
+  const claimTitle = String((c.details as Record<string, unknown> | null)?.claimTitle ?? "");
   const isOpen = OPEN.includes(c.claimStatus);
   const tat = claimTatDays(c.intimationDate, c.settlementDate);
   const age = claimAgeDays(c.intimationDate);
@@ -152,12 +155,16 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
         >
           <ChevronLeft className="size-4" /> Back to claims
         </Link>
+        <div className="flex items-center gap-2">
+        {work && <DeleteClaim claimId={c.id} name={c.proposerName} backTo={withSegment("/dashboard/insurance-claims", side)} canWrite={work.canWrite} />}
+        {work && <ChangeLogButton entityType="insurance_claim" entityId={c.id} />}
         <Link
           href={withSegment(`/dashboard/insurance-claims/new?edit=${c.id}`, side)}
           className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5"
         >
           <Pencil className="size-3.5" /> Edit claim
         </Link>
+        </div>
       </div>
 
       {/* Hero */}
@@ -169,6 +176,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
                 Insurance Claim
               </div>
               <h1 className="page-title mt-1 text-white">{c.proposerName}</h1>
+              {work && claimTitle && <div className="mt-0.5 text-sm font-medium">{claimTitle}</div>}
               <div className="text-white/80 text-sm mt-1 flex items-center gap-3 flex-wrap">
                 <span>{c.insurer ?? policy?.insurer ?? "—"}</span>
                 {(c.policyNumber || policy?.policyNumber) && (
@@ -325,7 +333,11 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
           docType: d.docType,
           url: d.url,
           uploadedAt: d.uploadedAt,
+          fileId: d.fileId,
+          size: d.size,
         }))}
+        uploads={!!work}
+        canWrite={!work || work.canWrite}
         claimType={c.claimType ?? undefined}
         policyType={policy?.policyType ?? undefined}
         claimMode={c.claimMode ?? undefined}

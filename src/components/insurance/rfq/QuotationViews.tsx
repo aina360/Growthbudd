@@ -25,7 +25,7 @@ function Offer({ r }: { r: QuotationRow }) {
 export function QuotationTable({ rows, today }: { rows: QuotationRow[]; today: string }) {
   const router = useRouter();
   const columns: Column<QuotationRow>[] = [
-    { key: "client", header: "Client", cell: (r) => <><Link href={href(r)} className="font-medium text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.client}</Link><span className="block text-xs tabular-nums text-muted-foreground">{r.rfqNo ?? "Without RFQ"}{r.version > 1 ? `, version ${r.version}` : ""}</span></> },
+    { key: "client", header: "Client", cell: (r) => <><Link href={href(r)} className="font-medium text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{r.client}</Link><span className="block text-xs tabular-nums text-muted-foreground">{r.rfqNo ?? "Without RFQ"}{r.version > 1 ? `, version ${r.version}` : ""}{r.direct && <Badge tone="neutral" raw className="ml-1.5">Direct</Badge>}</span></> },
     { key: "policy", header: "Policy", cell: (r) => <>{r.policy}{nature(r.nature) && <span className="block text-xs text-muted-foreground">{nature(r.nature)}</span>}</> },
     { key: "offer", header: "Offered", cell: (r) => <Offer r={r} /> },
     { key: "options", header: "Options", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{r.options.length}</span> },

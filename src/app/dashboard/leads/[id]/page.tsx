@@ -46,6 +46,7 @@ import { leadSourceLabel } from "@/lib/leads/sources";
 import { INSURANCE_LEADS_FLAG, insuranceLeadStatus, isInsuranceLead } from "@/lib/insurance/leads/core";
 import { InsuranceLeadStatus } from "@/components/leads/insurance/InsuranceLeadStatus";
 import { bandBadgeClass, bandLabel } from "@/lib/leads/score";
+import { Badge } from "@/components/ui/Badge";
 import { OnboardingActions } from "@/components/leads/OnboardingActions";
 import { BlueprintStageBar } from "@/components/leads/BlueprintStageBar";
 import { blueprintVisible } from "@/lib/blueprints/visibility";
@@ -261,6 +262,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             <span className={`chip ${bandBadgeClass(scoreBand)}`} title="Lead score, 0–100, from the lead's own details and activity">
               <Flame className="size-3" /> {bandLabel(scoreBand)} · {l.leadScore ?? 0}
             </span>
+            {l.doNotContact && <Badge tone="danger">Do not contact</Badge>}
             <span className="text-muted-foreground">{leadSourceLabel(l.source)}</span>
             {data.owner && <span className="text-muted-foreground">· {data.owner.name}</span>}
             <span className="text-muted-foreground">

@@ -41,6 +41,47 @@ export function productOf(policyType: string, stored: unknown): string {
 /** The policy type for a product name that was picked. */
 export const typeOfProduct = (label: string): string | null => PRODUCTS.find((p) => p.label === label)?.type ?? null;
 
+/** A product as a spreadsheet writes it. The narrower name comes first: "Group Health" is not "Health", and "Marine Cargo" has no car in it. */
+const WRITTEN: ReadonlyArray<[RegExp, string]> = [
+  [/group.*(health|medic|floater)|^gmc$/i, "Group Health"], [/group.*accident|^gpa$/i, "Group Personal Accident"], [/group.*(term|life)|^gtl$/i, "Group Term Life"],
+  [/work(m[ae]n|er).*comp|employee.*comp|^wc$/i, "Workmen Compensation"], [/marine|cargo/i, "Marine Cargo"], [/burglary/i, "Burglary"], [/office/i, "Office Premises"],
+  [/engineering|contractor|erection|machinery/i, "Engineering"], [/liabilit|indemnity/i, "Liability"], [/house.?hold|^home/i, "Householder"], [/fire|property/i, "Fire & Property"],
+  [/super.?top/i, "Super Top Up"], [/\bsiso\b/i, "SISO"], [/pension|annuity/i, "Pension / Annuity"], [/child/i, "Child Plan"], [/whole.?life/i, "Whole Life"],
+];
+export function productFromText(v: unknown): { label: string; type: string } | null {
+  const s = text(v), label = PRODUCTS.find((p) => p.label.toLowerCase() === s.toLowerCase())?.label ?? WRITTEN.find(([re]) => re.test(s))?.[1];
+  return PRODUCTS.find((p) => p.label === label) ?? null;
+}
+
+/** The kinds of each product; one not listed is told apart by where the business came from. */
+const VARIANTS: Readonly<Record<string, readonly string[]>> = {
+  Motor: ["Package (Comprehensive)", "Own Damage Only", "Third Party Only", "Bundled (1+3)", "Bundled (1+5)"],
+  Health: ["Individual", "Family Floater", "Top-up", "Super Top-up"],
+  "Group Health": ["Group Mediclaim", "Group Floater"],
+  "Fire & Property": ["Standard Fire & Special Perils", "Burglary", "Bharat Griha Raksha"],
+  "Marine Cargo": ["Open Policy (Annual)", "Single Transit", "Sales Turnover Policy"],
+  Engineering: ["Contractors All Risks (CAR)", "Erection All Risks (EAR)", "Machinery Breakdown"],
+  Liability: ["Professional Indemnity", "Public Liability", "Product Liability", "D&O"],
+  Term: ["Level Term", "Increasing Term", "Return of Premium"],
+  Endowment: ["With Profit", "Without Profit"],
+  ULIP: ["Equity", "Balanced", "Debt"],
+  Travel: ["Single Trip", "Annual Multi-Trip", "Student Travel"],
+};
+const OTHER_VARIANTS = ["Fresh", "Renewal", "Rollover", "Portability"];
+
+/** The list a policy's kind is picked from. What an import wrote differently stays on it. */
+export function variantsFor(product: string, current?: unknown): string[] {
+  const list = VARIANTS[product] ?? OTHER_VARIANTS, own = text(current);
+  return own && !list.includes(own) ? [...list, own] : [...list];
+}
+
+/** What a kind already says about the cover or the trip, for the fields that ask the same thing. */
+export function variantFills(product: string, variant: string): Record<string, string> {
+  if (product === "Motor") return /third/i.test(variant) ? { coverType: "third_party" } : /^own/i.test(variant) ? { coverType: "od_only" } : variant ? { coverType: "comprehensive" } : {};
+  if (product === "Travel") return /multi/i.test(variant) ? { tripType: "multi", renewable: "Yes" } : /student/i.test(variant) ? { tripType: "student", renewable: "Yes" } : /single/i.test(variant) ? { tripType: "single", renewable: "No" } : {};
+  return {};
+}
+
 /* ───────────────────────────── yes / no ───────────────────────────── */
 
 const text = (v: unknown): string => (v == null ? "" : String(v).trim());
@@ -51,12 +92,23 @@ export const saysNo = (v: unknown): boolean => /^(no|false)$/i.test(text(v));
 type PolicyBits = { details: Record<string, unknown> | null | undefined; renewalOutcome?: string | null };
 export const renewsHere = (p: PolicyBits): boolean => !p.renewalOutcome && !saysNo(p.details?.withUs) && !saysNo(p.details?.renewable);
 
-/** What the form asks and the page shows on top of the schedule, all in `details`; `on` says for which policy types. */
-export type CareField = { key: string; label: string; money?: boolean; on?: (type: string) => boolean };
+/** What the form asks and the page shows on top of the schedule, all in `details`; `on` says for which policy types, `when` for which cover. */
+export type CareField = {
+  key: string; label: string; money?: boolean; count?: boolean; options?: readonly string[];
+  on?: (type: string) => boolean; when?: (details: Record<string, unknown>) => boolean;
+};
+const onGroupHealth = (t: string) => t === "group_health";
+const coversEmployee = (d: Record<string, unknown>) => d.coverFor === "Employee", coversOthers = (d: Record<string, unknown>) => d.coverFor === "Not an employee";
 const HEALTH = ["health", "critical_illness", "group_health"];
 const HAS_NOMINEE = ["personal_accident", "group_personal_accident", "travel"];
 export const CARE_FIELDS: readonly CareField[] = [
-  { key: "planVariant", label: "Plan variant" },
+  { key: "planVariant", label: "Policy type" },
+  { key: "coverFor", label: "Cover for", options: ["Employee", "Not an employee"], on: onGroupHealth },
+  { key: "coversSpouse", label: "Also covers spouse", options: ["Yes", "No"], on: onGroupHealth, when: coversEmployee },
+  { key: "coversKids", label: "Also covers kids", options: ["Yes", "No"], on: onGroupHealth, when: coversEmployee },
+  { key: "spouseCount", label: "No. of spouses", count: true, on: onGroupHealth, when: coversOthers },
+  { key: "childrenCount", label: "No. of children", count: true, on: onGroupHealth, when: coversOthers },
+  { key: "parentsCount", label: "No. of parents", count: true, on: onGroupHealth, when: coversOthers },
   { key: "gstAmount", label: "GST (₹)", money: true },
   { key: "cumulativeBonus", label: "Cumulative bonus (₹)", money: true, on: (t) => HEALTH.includes(t) || segmentOfType(t) === "life" },
   { key: "roomRent", label: "Room rent", on: (t) => HEALTH.includes(t) },
@@ -64,7 +116,8 @@ export const CARE_FIELDS: readonly CareField[] = [
   { key: "addOnsText", label: "Add-ons (as written)" },
   { key: "paymentRef", label: "Payment reference" },
 ];
-export const careFieldsFor = (policyType: string) => CARE_FIELDS.filter((f) => !f.on || f.on(policyType));
+export const careFieldsFor = (policyType: string, details: Record<string, unknown> = {}) =>
+  CARE_FIELDS.filter((f) => (!f.on || f.on(policyType)) && (!f.when || f.when(details)));
 
 /* ───────────────────────────── endorsements ───────────────────────────── */
 
@@ -219,6 +272,7 @@ export type FileKind = (typeof FILE_KINDS)[number];
 export const FILE_KIND_LABEL: Record<FileKind, string> = {
   policy: "Policy copy", proposal: "Proposal form", quote: "Quotation", kyc: "KYC papers", payment: "Payment receipt", endorsement: "Endorsement copy", other: "Other",
 };
+export const POLICY_FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx";
 export type PolicyFile = { fileId: string; name: string; url: string; size: number; kind: FileKind; uploadedAt: string; endorsementId?: string };
 
 /** The uploaded files among a policy's documents (older entries are links). */

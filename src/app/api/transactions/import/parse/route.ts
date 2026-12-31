@@ -96,7 +96,8 @@ export async function POST(req: NextRequest) {
       headers,
       ourFields: OUR_FIELDS,
       suggestedMapping: suggestMapping(headers),
-      rows: rows.slice(0, 200),
+      // Every row: the wizard sends these back to be saved.
+      rows,
       total: rows.length,
     });
   } catch (err: any) {

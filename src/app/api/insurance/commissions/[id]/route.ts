@@ -83,7 +83,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       await tx.delete(insuranceCommissions).where(and(eq(insuranceCommissions.id, id), eq(insuranceCommissions.tenantId, session.tenantId)));
       await recordAudit(tx, {
         tenantId: session.tenantId, actorUserId: session.userId, action: "insurance_commission.delete",
-        entityType: "insurance_commission", entityId: id, before: { ...toValues(row), policyNumber: row.policyNumber },
+        entityType: "insurance_commission", entityId: id, before: { ...toValues(row), policyId: row.policyId, policyNumber: row.policyNumber },
         ...clientMetaFromHeaders(req.headers),
       });
       return true;

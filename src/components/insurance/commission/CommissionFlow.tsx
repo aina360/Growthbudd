@@ -12,6 +12,8 @@ import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { Pager } from "@/components/common/Pager";
 import { ExportButton } from "@/components/export/ExportButton";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
+import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
+import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { istToday } from "@/lib/dates/ist-input";
@@ -126,7 +128,15 @@ export async function CommissionFlow({ session, sp }: { session: SessionUser; sp
 
       {report ? (
         <>
-          <Pills items={Object.entries(REPORT_BY).map(([k, label]) => ({ label, href: hrefWith(sp, { by: k === "insurer" ? "" : k }), on: by === k }))} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Pills items={Object.entries(REPORT_BY).map(([k, label]) => ({ label, href: hrefWith(sp, { by: k === "insurer" ? "" : k }), on: by === k }))} />
+            {groups.length > 0 && <ReportExportButtons rows={groups} columns={[{ key: "label", label: REPORT_BY[by] }, ...COLS.map(([key, label]) => ({ key, label }))]} filename={`commission-by-${by}`} />}
+          </div>
+          {groups.length > 1 && (
+            <div className="card-surface p-4">
+              <ReportRowsChart rows={groups} x="label" series={[{ key: "payin", label: "Payin" }, { key: "payout", label: "Payout" }]} chronological={by === "month"} limit={by === "month" ? undefined : 12} />
+            </div>
+          )}
           <ReportTable by={REPORT_BY[by]} rows={groups} />
         </>
       ) : (

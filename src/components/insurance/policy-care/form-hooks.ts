@@ -7,8 +7,8 @@ import { messageOf, send } from "../commission/api";
 
 type Renewable = { id: string; policyType: string; planName: string; insurer: string; policyNumber: string | null; endsOn: string | null };
 
-/** The client's policies a new one can renew, as choices. */
-export function useRenewable(investorId: string | null): Array<{ id: string; label: string }> {
+/** The client's policies this one can renew, as choices; never itself. */
+export function useRenewable(investorId: string | null, self?: string | null): Array<{ id: string; label: string }> {
   const [list, setList] = useState<Array<{ id: string; label: string }>>([]);
   useEffect(() => {
     setList([]);
@@ -16,11 +16,11 @@ export function useRenewable(investorId: string | null): Array<{ id: string; lab
     let live = true;
     send<{ policies: Renewable[] }>(`/api/insurance/renewable?investorId=${investorId}`, "GET")
       .then((j) => {
-        if (live) setList(j.policies.map((p) => ({ id: p.id, label: [p.policyNumber || p.planName, p.insurer, p.endsOn ? `ends ${formatDate(p.endsOn)}` : null].filter(Boolean).join(" · ") })));
+        if (live) setList(j.policies.filter((p) => p.id !== self).map((p) => ({ id: p.id, label: [p.policyNumber || p.planName, p.insurer, p.endsOn ? `ends ${formatDate(p.endsOn)}` : null].filter(Boolean).join(" · ") })));
       })
       .catch(() => { /* the server still finds the renewed policy on its own */ });
     return () => { live = false; };
-  }, [investorId]);
+  }, [investorId, self]);
   return list;
 }
 

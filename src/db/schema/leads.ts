@@ -1,4 +1,4 @@
-import { date, index, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { users } from "./users";
@@ -16,6 +16,8 @@ export const leads = pgTable(
     emailNormalized: text("email_normalized"),
     phone: text("phone"),
     phoneNormalized: text("phone_normalized"),
+    /** Asked not to be contacted: nothing is sent to them (lib/leads/do-not-contact.ts). */
+    doNotContact: boolean("do_not_contact").notNull().default(false),
     pan: text("pan"),
     city: text("city"),
     pincode: text("pincode"),

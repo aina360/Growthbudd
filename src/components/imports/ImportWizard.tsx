@@ -23,12 +23,17 @@ export function ImportWizard({
   parseUrl,
   commitUrl,
   requiredOurFields,
+  maxRows = 5000,
+  requiredText,
 }: {
   entityLabel: string;
   backHref: string;
   parseUrl: string;
   commitUrl: string;
   requiredOurFields: string[];
+  maxRows?: number;
+  /** The required columns in words, when their keys would not read well. */
+  requiredText?: string;
 }) {
   const router = useRouter();
   const [parsed, setParsed] = useState<any>(null);
@@ -96,7 +101,7 @@ export function ImportWizard({
 
       <h1 className="page-title">Import {entityLabel} from Excel</h1>
       <p className="text-sm text-muted-foreground">
-        Upload a .xlsx or .csv file. Max 5,000 rows, 10MB. We auto-detect known column names.
+        Upload a .xlsx or .csv file. Max {maxRows.toLocaleString("en-IN")} rows, 10MB. We auto-detect known column names.
       </p>
 
       <ol className="flex items-center gap-4 text-xs">
@@ -125,7 +130,7 @@ export function ImportWizard({
           </label>
           {err && <div className="text-sm text-rose-600 mt-3">{err}</div>}
           <p className="text-xs text-muted-foreground mt-6">
-            Required columns: {requiredOurFields.join(", ")}.
+            Required columns: {requiredText ?? requiredOurFields.join(", ")}.
           </p>
         </div></FileDrop>
       )}

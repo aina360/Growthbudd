@@ -8,6 +8,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { requireSession } from "@/lib/auth/session";
+import { policyCareOn } from "@/lib/insurance/policy-care/service";
 
 export const dynamic = "force-dynamic";
 
@@ -176,7 +177,7 @@ function suggestMapping(headers: string[]): Record<string, string> {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireSession();
+    const session = await requireSession();
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "file required" }, { status: 400 });
@@ -195,7 +196,7 @@ export async function POST(req: NextRequest) {
       headers,
       ourFields: OUR_FIELDS,
       suggestedMapping: suggestMapping(headers),
-      rows: rows.slice(0, 1000),
+      rows: (await policyCareOn(session)) ? rows : rows.slice(0, 1000),
       total: rows.length,
     });
   } catch (err: any) {
