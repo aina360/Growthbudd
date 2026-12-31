@@ -2,11 +2,15 @@
  * SIP Health pack + EFFORTS snapshot (Finowise MIS ideas). SERVER-ONLY.
  *
  * SIP Health (firm-level, for a month):
- *   - Live SIP (₹ + count) from investors.active_sip_amount
+ *   - Live SIP (₹ + count of SIPs) is the SIP book every dashboard shows (getSipBook)
  *   - Net SIP = Fresh − Stopped (fresh = new SIP business this month; stopped =
  *     sip_stop entries this month), from business entries
  *   - SIP Maturing this month (count + ₹) from sips.end_date
  *   - SIP Bounced/Rejected this month (count + ₹) from SIP transactions
+ *
+ * Fresh, stopped and maturing SIPs are monthly equivalents, like the live SIP
+ * they are set against: a ₹500 daily SIP is not ₹500 a month. Bounced is the
+ * money that did not come in, so it is the debits as they were.
  *
  * EFFORTS snapshot (actuals this month): new leads + review meetings/tasks done.
  *
@@ -20,6 +24,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { monthBounds } from "@/lib/reports/board/periods";
 import { entryInBranch, tsInIndiaDays } from "@/lib/reports/board/sql";
+import { getSipBook, sipMonthlySql } from "@/lib/metrics/sip";
 
 const n = (v: unknown): number => {
   const x = Number(v);
@@ -47,24 +52,18 @@ async function one(tx: Tx, q: SQL): Promise<Row> {
   return (res.rows[0] as Row | undefined) ?? {};
 }
 
-export async function loadSipHealth(tx: Tx, period: string, opts: { branchId?: string | null } = {}): Promise<SipHealth> {
+export async function loadSipHealth(tx: Tx, period: string, opts: { tenantId: string; branchId?: string | null }): Promise<SipHealth> {
   const { start, end } = monthBounds(period);
   const b = opts.branchId ?? null;
-  const invBranch = b ? sql`AND branch_id = ${b}` : sql``;
   const entryBranch = b ? sql`AND ${entryInBranch(b)}` : sql``;
   const viaClient = (col: string) =>
     b ? sql`AND EXISTS (SELECT 1 FROM investors sh_i WHERE sh_i.id = ${sql.raw(col)} AND sh_i.branch_id = ${b})` : sql``;
 
-  const live = await one(tx, sql`
-    SELECT COALESCE(SUM(active_sip_amount),0)::numeric AS amt,
-           COUNT(*) FILTER (WHERE active_sip_amount > 0)::int AS cnt
-      FROM investors
-     WHERE deleted_at IS NULL
-       ${invBranch}
-  `);
+  const live = await getSipBook(tx, { tenantId: opts.tenantId, ...(b ? { branchIds: [b] } : {}) });
 
+  const monthly = sipMonthlySql("bel");
   const fresh = await one(tx, sql`
-    SELECT COALESCE(SUM(bel.amount),0)::numeric AS amt, COUNT(*)::int AS cnt
+    SELECT COALESCE(SUM(${monthly}),0)::numeric AS amt, COUNT(*)::int AS cnt
       FROM business_entries be JOIN business_entry_lines bel ON bel.entry_id = be.id
      WHERE bel.txn_type IN ('sip','sip_topup') AND be.status IN ('confirmed','emailed')
        AND be.business_date >= ${start} AND be.business_date < ${end}
@@ -74,11 +73,11 @@ export async function loadSipHealth(tx: Tx, period: string, opts: { branchId?: s
   // Fresh SIP split: new-to-firm (no prior SIP business) vs existing client.
   const freshSplit = await one(tx, sql`
     SELECT
-      COALESCE(SUM(bel.amount) FILTER (WHERE NOT EXISTS (
+      COALESCE(SUM(${monthly}) FILTER (WHERE NOT EXISTS (
         SELECT 1 FROM business_entries be2 JOIN business_entry_lines bel2 ON bel2.entry_id = be2.id
          WHERE be2.investor_id = be.investor_id AND bel2.txn_type IN ('sip','sip_topup') AND be2.business_date < ${start}
       )), 0)::numeric AS new_amt,
-      COALESCE(SUM(bel.amount) FILTER (WHERE EXISTS (
+      COALESCE(SUM(${monthly}) FILTER (WHERE EXISTS (
         SELECT 1 FROM business_entries be2 JOIN business_entry_lines bel2 ON bel2.entry_id = be2.id
          WHERE be2.investor_id = be.investor_id AND bel2.txn_type IN ('sip','sip_topup') AND be2.business_date < ${start}
       )), 0)::numeric AS existing_amt
@@ -89,7 +88,7 @@ export async function loadSipHealth(tx: Tx, period: string, opts: { branchId?: s
   `);
 
   const stopped = await one(tx, sql`
-    SELECT COALESCE(SUM(bel.amount),0)::numeric AS amt, COUNT(*)::int AS cnt
+    SELECT COALESCE(SUM(${monthly}),0)::numeric AS amt, COUNT(*)::int AS cnt
       FROM business_entries be JOIN business_entry_lines bel ON bel.entry_id = be.id
      WHERE bel.txn_type = 'sip_stop' AND be.status IN ('confirmed','emailed')
        AND be.business_date >= ${start} AND be.business_date < ${end}
@@ -97,7 +96,7 @@ export async function loadSipHealth(tx: Tx, period: string, opts: { branchId?: s
   `);
 
   const maturing = await one(tx, sql`
-    SELECT COALESCE(SUM(amount),0)::numeric AS amt, COUNT(*)::int AS cnt
+    SELECT COALESCE(SUM(${sipMonthlySql("sips")}),0)::numeric AS amt, COUNT(*)::int AS cnt
       FROM sips
      WHERE end_date >= ${start} AND end_date < ${end}
        ${viaClient("sips.investor_id")}
@@ -140,7 +139,7 @@ export async function loadSipHealth(tx: Tx, period: string, opts: { branchId?: s
 
   return {
     period,
-    liveSip: { amount: n(live.amt), count: n(live.cnt) },
+    liveSip: { amount: live.monthly, count: live.sips },
     fresh: { amount: n(fresh.amt), count: n(fresh.cnt) },
     freshNew: n(freshSplit.new_amt),
     freshExisting: n(freshSplit.existing_amt),

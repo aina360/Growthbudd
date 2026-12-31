@@ -39,6 +39,7 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { normalizePan } from "@/lib/leads/normalize";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
+import { shortenKycNumbers } from "@/lib/onboarding/short-numbers";
 import { CLIENT_TYPE_KEYS } from "@/lib/investors/client-types";
 import { isBusinessType } from "@/lib/investors/business-record";
 import {
@@ -316,7 +317,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             }
             await sp
               .update(investors)
-              .set({ ...upd, kycData: kyc, updatedAt: new Date() } as any)
+              .set({ ...upd, kycData: shortenKycNumbers(kyc), updatedAt: new Date() } as any)
               .where(eq(investors.id, investorId));
           }
         });

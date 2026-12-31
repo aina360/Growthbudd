@@ -40,6 +40,7 @@ import { resolveEmailSender } from "@/lib/comms/sender";
 import { nameAndLinkVariables, pickTemplateRow } from "@/lib/comms/template-variables";
 import { emailLogoHeaderHtml } from "@/lib/comms/email-logo";
 import { dispatch } from "@/lib/comms/pipeline";
+import { normalizeWaPhone } from "@/lib/calculators/share-helpers";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -264,7 +265,8 @@ export async function POST(req: NextRequest) {
 
     // Always hand back a wa.me fallback — Meta's 24h rule means a proactive
     // platform send can legitimately not deliver, and the RM still needs to send.
-    const waMeUrl = phone ? `https://wa.me/${phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(waText)}` : null;
+    const waPhone = phone ? normalizeWaPhone(phone) : null;
+    const waMeUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(waText)}` : null;
     const summary = [
       channel === "whatsapp" ? null : emailed ? "📧 Email sent" : `📧 Email — ${emailError ?? "not sent"}`,
       channel === "email" ? null : whatsapped ? "💬 WhatsApp sent" : phone ? `💬 WhatsApp — ${waStatus.replace(/_/g, " ")}` : "💬 no phone on file",

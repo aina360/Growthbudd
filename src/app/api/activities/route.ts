@@ -22,7 +22,7 @@ import { requireSession, type SessionUser } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { asksForFeedback, CONTACT_FAILED, sendVisitFeedbackEmail, VISIT_FEEDBACK_FLAG } from "@/lib/activities/visit-feedback";
 import { can } from "@/lib/auth/rbac";
-import { mobileActivityScope, mobileFirmAccess } from "@/lib/mobile/access";
+import { mobileActivityScope } from "@/lib/mobile/access";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { getClientHealth } from "@/lib/metrics/health";
 import { recordLeadContact } from "@/lib/leads/log-contact";
@@ -174,35 +174,17 @@ export async function POST(req: NextRequest) {
     const meta = clientMetaFromHeaders(req.headers);
     const id = uuid();
 
-    const seesAllInvestors = can(session.roles, "investor.view.all", session.permissions);
-    const seesAllLeads = can(session.roles, "lead.view.all", session.permissions);
-
     const result = await withIdempotentMutation(session, req, parse.data, async (tx) => {
         // Verify the subject exists in this tenant + capture denormalised name/phone.
         const subj = await tx.execute(subjectLookupSql(b.subjectType, b.subjectId));
         const sr = subj.rows[0] as any;
         if (!sr) return { notFound: true as const };
-        // In the app: a client or lead the app shows this person (own book,
-        // branch, the firm's shared-book switches, ticked access).
-        if (session.mobile && !mobileFirmAccess(session)) {
-          if (b.subjectType === "investor" && !(await loadViewableInvestor(tx, session, b.subjectId))) return { forbidden: true as const };
-          if (b.subjectType === "lead" && !(await loadViewableLead(tx, session, b.subjectId))) return { forbidden: true as const };
-        }
-
-        // The subject must be one the caller can see (client / lead scope).
-        if (b.subjectType === "investor" && seesAllInvestors && !(await loadViewableInvestor(tx, session, b.subjectId))) {
-          return { forbidden: true as const };
-        }
-        if (b.subjectType === "lead" && seesAllLeads && !(await loadViewableLead(tx, session, b.subjectId))) {
-          return { forbidden: true as const };
-        }
-        // Enforce RM assignment checking for non-manager RMs
-        if (b.subjectType === "investor" && !seesAllInvestors && sr.rm_id !== session.userId) {
-          return { forbidden: true as const };
-        }
-        if (b.subjectType === "lead" && !seesAllLeads && sr.owner_id !== session.userId) {
-          return { forbidden: true as const };
-        }
+        // A client or lead whose page this person can open: their own book, their
+        // branch, the firm's shared-book switches, ticked access. It used to ask
+        // for their own name on the record, so a branch head could open an RM's
+        // client and was then refused the call they had just made.
+        if (b.subjectType === "investor" && !(await loadViewableInvestor(tx, session, b.subjectId))) return { forbidden: true as const };
+        if (b.subjectType === "lead" && !(await loadViewableLead(tx, session, b.subjectId))) return { forbidden: true as const };
 
         // Another owner must be an active member of this firm.
         let ownerUserId = session.userId;

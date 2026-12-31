@@ -23,6 +23,7 @@ import { maskAmounts, seesAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
+import { serviceRequestScopeSql } from "@/lib/service-requests/access";
 import { captureError } from "@/lib/observability/capture";
 import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
@@ -74,8 +75,9 @@ export async function GET(req: NextRequest) {
       const invScope = investorAllowed ? await investorScopeSql(tx, session, "i") : sql`FALSE`;
       const listScope = investorAllowed ? await investorScopeSql(tx, session, "investors") : sql`FALSE`;
       const leadScope = leadAllowed ? leadScopeSql(session) : sql`FALSE`;
-      const requestScope = cap("service_request.view.all") ? sql`TRUE`
-        : cap("service_request.view.assigned") ? sql`sr.assigned_to_user_id = ${session.userId}` : sql`FALSE`;
+      // The requests the Service Requests list shows this person.
+      const requestScope = cap("service_request.view.all") || cap("service_request.view.assigned")
+        ? await serviceRequestScopeSql(tx, session, "sr") : sql`FALSE`;
       const docScope = cap("document.view") ? sql`(
         (d.related_entity_type = 'investor' AND EXISTS (SELECT 1 FROM investors i
           WHERE i.id = d.related_entity_id AND i.deleted_at IS NULL AND ${invScope})) OR

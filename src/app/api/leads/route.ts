@@ -42,6 +42,7 @@ import { leadOpenSql, leadWhere } from "@/lib/metrics";
 import { autoTasksOn } from "@/lib/tasks/auto";
 import { leadTeamStripEnabled } from "@/lib/leads/team-strip";
 import { teamCountChips } from "@/lib/mobile/team-counts";
+import { nameMatches, orPhoneMatches } from "@/lib/search/match";
 
 export const dynamic = "force-dynamic";
 
@@ -137,7 +138,7 @@ export async function GET(req: NextRequest) {
           sql`leads.converted_investor_id IS NULL`,
           leadScopeSql(session, "leads"),
         ];
-        if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
+        if (q) conds.push(sql`(${nameMatches(sql`leads.name`, q)} OR leads.phone ILIKE ${`%${q}%`}${orPhoneMatches(sql`leads.phone`, q)} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
         if (stageFilter.length) conds.push(sql`leads.stage IN (${sql.join(stageFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (sourceFilter.length) conds.push(sql`leads.source IN (${sql.join(sourceFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (ownerFilter.length && !wantTeam) conds.push(sql`leads.owner_id IN (${sql.join(ownerFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
