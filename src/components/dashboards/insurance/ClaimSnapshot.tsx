@@ -23,7 +23,7 @@ export function ClaimSnapshotPanel({ s, periodLabel, longDays, hrefs, lockedLine
   const tiles: Array<{ label: string; value: string; tone?: "bad" | "warn" | "good"; hint?: string; href: string }> = [
     { label: `Claims logged (${periodLabel})`, value: formatCount(f.logged), hint: formatMoney(f.loggedAmount), href: hrefs.claimsLogged },
     { label: `Claims settled (${periodLabel})`, value: formatCount(f.settled), hint: formatMoney(f.settledAmount), tone: f.settled ? "good" : undefined, href: hrefs.settled },
-    { label: "Claims pending", value: formatCount(f.pending), tone: f.pending ? "warn" : undefined, href: hrefs.pending },
+    { label: "Claims pending", value: formatCount(f.pending), tone: f.pending ? "warn" : undefined, href: hrefs.claimsPending },
     { label: "Files not received", value: formatCount(f.fnr), tone: f.fnr ? "bad" : undefined, href: hrefs.fnr },
     { label: "Claim amount (logged)", value: formatMoney(f.loggedAmount), href: hrefs.claimsLogged },
     { label: "Settled amount", value: formatMoney(f.settledAmount), href: hrefs.settled },

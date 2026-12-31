@@ -239,7 +239,7 @@ export async function InsuranceCommandCentre({
     // The Claims Dashboard when the viewer may open it; else the settlement scorecard.
     claimsDashboard: claimsHref ?? "/dashboard/insurance-claims/scorecard",
     open: claimList({ status: "open" }),
-    pending: claimList({ status: CLAIM_OPEN.filter((s) => !(CLAIM_FNR as readonly string[]).includes(s)).join(",") }),
+    claimsPending: claimList({ status: CLAIM_OPEN.filter((s) => !(CLAIM_FNR as readonly string[]).includes(s)).join(",") }),
     settled: claimList({ status: "settled_fully,settled_partially", closed_from: w.from, closed_to: w.to }),
     fnr: claimList({ status: "file_awaited,empty" }),
     // "Claims needing attention" was removed from this dashboard (2026-10-01);
