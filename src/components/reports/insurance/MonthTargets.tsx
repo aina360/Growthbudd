@@ -85,11 +85,11 @@ export function SetMonthTargets({ month, monthLabel, people, others, set, last, 
             <DialogDescription>A blank premium uses a twelfth of the yearly target.</DialogDescription>
           </DialogHeader>
           <div className="mt-4 space-y-2">
-            <div className="grid grid-cols-[1fr_8rem_5rem] gap-2 text-xs text-muted-foreground"><span>Team member</span><span>Premium (₹)</span><span>Policies</span></div>
+            <div className="grid grid-cols-[1fr_6.5rem_4rem] sm:grid-cols-[1fr_8rem_5rem] gap-2 text-xs text-muted-foreground"><span>Team member</span><span>Premium (₹)</span><span>Policies</span></div>
             <div className="max-h-[50vh] space-y-2 overflow-y-auto">
               {rows.map((p) => (
-                <div key={p.id} className="grid grid-cols-[1fr_8rem_5rem] items-center gap-2 text-sm">
-                  <span className="truncate">{p.name}</span>
+                <div key={p.id} className="grid grid-cols-[1fr_6.5rem_4rem] sm:grid-cols-[1fr_8rem_5rem] items-center gap-2 text-sm">
+                  <span>{p.name}</span>
                   <input aria-label={`Premium target of ${p.name}`} className="input-base tabular-nums" inputMode="decimal" value={shown(p.id).premium} placeholder={yearly[p.id] ? yearly[p.id].toLocaleString("en-IN") : ""} onChange={(e) => type(p.id, { premium: e.target.value })} />
                   <input aria-label={`Policies target of ${p.name}`} className="input-base tabular-nums" inputMode="numeric" value={shown(p.id).policies} onChange={(e) => type(p.id, { policies: e.target.value })} />
                 </div>

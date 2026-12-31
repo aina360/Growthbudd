@@ -52,6 +52,8 @@ export default async function InsuranceTargetsPage({ searchParams }: { searchPar
   }));
   const listed = new Set(rows.map((r) => r.id));
   const total = (k: "monthDone" | "yearDone" | "policies" | "monthTarget" | "policyTarget") => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+  // Not everyone has a target, so the firm's bookings are not measured against the sum.
+  const targets = [total("monthTarget") > 0 && formatINR(total("monthTarget")), total("policyTarget") > 0 && `${total("policyTarget").toLocaleString("en-IN")} policies`].filter(Boolean).join(", ");
   return (
     <div className="space-y-5 max-w-7xl">
       <Link href="/dashboard/reports/insurance" className="flex items-center gap-1 text-sm text-muted-foreground hover:underline print:hidden">
@@ -77,7 +79,7 @@ export default async function InsuranceTargetsPage({ searchParams }: { searchPar
         }
       />
       <p className="text-sm text-muted-foreground">
-        {total("policies").toLocaleString("en-IN")}{total("policyTarget") > 0 && <> of {total("policyTarget").toLocaleString("en-IN")}</>} policies · {formatINR(total("monthDone"))} booked{total("monthTarget") > 0 && <> of {formatINR(total("monthTarget"))}</>} · {formatINR(total("yearDone"))} this FY
+        {total("policies").toLocaleString("en-IN")} policies · {formatINR(total("monthDone"))} booked · {formatINR(total("yearDone"))} this FY{targets && <> · Targets: {targets}</>}
       </p>
       <div className="rounded-lg border bg-card"><ReportTable columns={COLUMNS} rows={rows} /></div>
     </div>
