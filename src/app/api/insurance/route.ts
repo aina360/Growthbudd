@@ -16,6 +16,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { policySaved } from "@/lib/insurance/commission/service";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
   insurancePolicies,
@@ -167,6 +168,7 @@ export async function POST(req: NextRequest) {
         },
         ...clientMeta,
       });
+      await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, null);
     });
 
     return NextResponse.json({ id }, { status: 201 });

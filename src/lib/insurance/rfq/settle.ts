@@ -2,9 +2,19 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { eventsOutbox, insurancePolicies, insuranceRfqs, type ClientOpportunity } from "@/db/schema";
+import { eventsOutbox, insurancePolicies, insuranceRfqQuotes, insuranceRfqs, type ClientOpportunity } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { policyRenewed } from "../commission/service";
 import { istToday } from "./renewal-core";
+
+/** The premium before GST, as the policy keeps it, when it was issued at the insurer's own quote: commission is worked on it. */
+export async function quotedPremium(tx: Tx, tenantId: string, rfqId: string, insurer: string, premium: number | null | undefined): Promise<{ basicPremium?: number; gstAmount?: number }> {
+  if (!premium) return {};
+  const [q] = await tx.select({ net: insuranceRfqQuotes.netPremium, gst: insuranceRfqQuotes.gst }).from(insuranceRfqQuotes)
+    .where(and(eq(insuranceRfqQuotes.tenantId, tenantId), eq(insuranceRfqQuotes.rfqId, rfqId), eq(insuranceRfqQuotes.premium, String(premium)),
+      sql`lower(btrim(${insuranceRfqQuotes.insurer})) = lower(${insurer.trim()})`)).limit(1);
+  return q?.net ? { basicPremium: Number(q.net), ...(q.gst ? { gstAmount: Number(q.gst) } : {}) } : {};
+}
 
 /**
  * The renewal was issued: the old policy is closed as renewed and points at
@@ -28,8 +38,10 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
 
   const same = newId === old.id;
   const next = same ? issued?.renewalOn || addYear(r.renewalDueOn!) : null;
+  const quoted = same ? await quotedPremium(tx, tenantId, r.id, old.insurer, issued?.premium) : {};
   await tx.update(insurancePolicies).set(same ? {
     status: "active", nextPremiumDueDate: next, lastPremiumDate: issued?.startOn || istToday(), lapseAlertedAt: null, updatedAt: new Date(),
+    ...(quoted.basicPremium ? { details: { ...(old.details as Record<string, unknown> | null), ...quoted } } : {}),
     ...(issued?.premium ? { annualPremium: String(issued.premium) } : {}), ...(issued?.sumAssured ? { sumAssured: String(issued.sumAssured) } : {}),
   } : { status: "matured", updatedAt: new Date() }).where(and(eq(insurancePolicies.id, old.id), eq(insurancePolicies.tenantId, tenantId)));
   await recordAudit(tx, {
@@ -37,6 +49,7 @@ export async function settleRenewal(tx: Tx, tenantId: string, actorUserId: strin
     before: { status: old.status, nextPremiumDueDate: r.renewalDueOn },
     after: same ? { status: "active", nextPremiumDueDate: next, rfqNo: r.rfqNo } : { status: "matured", renewedPolicyId: newId, rfqNo: r.rfqNo },
   });
+  if (same) await policyRenewed(tx, { tenantId, userId: actorUserId }, old.id, old);
   await tx.insert(eventsOutbox).values({
     tenantId, kind: "insurance.renewed", entityType: "investor", entityId: old.investorId,
     after: { policyId: newId, planName: old.planName, insurer: old.insurer, policyNumber: old.policyNumber, nextPremiumDueDate: next ?? issued?.renewalOn ?? null, paidOn: issued?.startOn ?? istToday(), wasLapsed: old.status === "lapsed" },

@@ -543,8 +543,8 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
   fromEnquiry?: boolean; openProducts?: Set<string>; staff?: Staff[];
   /** Who it may be assigned to (GET …/opportunities `assignees`), and the viewer — the default. */
   assignees?: { list: Staff[]; me: string | null };
-  /** Opened from the RFQ page: insurance only, and the insurers are asked next. */
-  forQuotes?: boolean;
+  /** Opened from the RFQ or Quotations page, whose title this is: insurance only, and the insurers come next. */
+  forQuotes?: string;
   onClose: () => void; onCreated: (opportunity?: OpportunityView) => void;
 }) {
   const [client, setClient] = useState<{ id: string; name: string } | null>(
@@ -630,8 +630,8 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{forQuotes ? "New RFQ" : fixedInvestorId ? `New opportunity for ${fixedInvestorName}` : "New opportunity"}</DialogTitle>
-          <DialogDescription>{forQuotes ? "What to ask the insurers comes next." : "An existing client wants another product. Steps already on file (KYC, UCC, mandate) will be skipped."}</DialogDescription>
+          <DialogTitle>{forQuotes ? forQuotes : fixedInvestorId ? `New opportunity for ${fixedInvestorName}` : "New opportunity"}</DialogTitle>
+          <DialogDescription>{forQuotes ? "The insurers and what the client needs come next." : "An existing client wants another product. Steps already on file (KYC, UCC, mandate) will be skipped."}</DialogDescription>
         </DialogHeader>
         <div className="mt-4 space-y-3">
           {!fixedInvestorId && (
