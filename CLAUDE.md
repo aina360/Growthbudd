@@ -1747,6 +1747,10 @@ entry carrying the time and their name; someone else's is its own entry
   predate 0284 show their creation from the task row and a note that earlier edits are not
   itemised. `/api/audit?entityType=task` does NOT check task access — do not build on it.
 
+**Removing a description** (2026-12-31, one firm only): switch `taskClearDescription` (ARN-249212, migration 0472). The task editor
+sends an emptied Description as removed (stored NULL) and the Timeline shows "Description was removed" with the old text. Other
+firms' empty box is not sent, so their old text stays.
+
 ## Tasks — the daily report, PDF and morning email (2026-12-17, Investment Options)
 
 Tasks → **Daily report** (before QA queue): pick a day, download a PDF — that day's tasks team member by team member (task,

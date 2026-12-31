@@ -99,6 +99,14 @@ function Sentence({ item, createdLabel }: { item: Item; createdLabel: string }) 
       </div>
     );
   }
+  if (c.field === "description" && c.from !== null && c.to === null) {
+    return (
+      <div>
+        <b className="font-semibold text-foreground">{c.label}</b> was removed
+        <div className="mt-1 whitespace-pre-wrap break-words border-l-2 pl-3 text-muted-foreground">“{c.from}”</div>
+      </div>
+    );
+  }
   const val = (v: string | null) => <b className="font-semibold text-foreground">{v ?? "blank value"}</b>;
   return <span><b className="font-semibold text-foreground">{c.label}</b> was updated from {val(c.from)} to {val(c.to)}</span>;
 }
