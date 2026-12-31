@@ -77,12 +77,15 @@ describe.skipIf(!TEST_DB)("company master against the database", () => {
   });
 
   it("gives a firm the General Insurance list once (migration 0426)", async () => {
-    const file = readFileSync(join(process.cwd(), "drizzle/migrations/0426_company_master_general_insurers.sql"), "utf8").replace(/\r\n/g, "\n");
-    // This firm only: the other test files add and delete firms at the same time.
-    const own = file.replace("FROM tenants t\n", `FROM (SELECT id FROM tenants WHERE id = '${other}') t\n`);
-    expect(own).not.toBe(file);
-    await withSystem((tx) => tx.execute(sql.raw(own)));
-    await withSystem((tx) => tx.execute(sql.raw(own)));
+    const file = readFileSync(join(process.cwd(), "drizzle/migrations/0426_company_master_general_insurers.sql"), "utf8");
+    // It writes a row for every firm. Other test files delete their firms at the
+    // same time, so hold the list of firms still while it runs.
+    const migrate = () => withSystem(async (tx) => {
+      await tx.execute(sql`LOCK TABLE tenants IN SHARE MODE`);
+      await tx.execute(sql.raw(file));
+    });
+    await migrate();
+    await migrate();
     const { GENERAL_COMPANIES } = await import("@/lib/product-companies/entry");
     const general = (await list(other)).filter((c) => c.section === "general").map((c) => c.name);
     expect(general.sort()).toEqual([...GENERAL_COMPANIES].sort());
