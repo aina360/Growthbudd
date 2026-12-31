@@ -91,7 +91,6 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
       { href: "/dashboard/insurance-claims", label: "Insurance Claims" },
       { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar" },
       { href: "/dashboard/insurance/commission", label: "Insurance Commission" },
-      { href: "/dashboard/reports/insurance", label: "Insurance Reports" },
     ],
   },
   {
@@ -166,7 +165,7 @@ export function menuChoices(oneList: boolean, rfq = false): typeof MENU_CHOICES 
   });
 }
 
-export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
+export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, "/dashboard/reports/insurance", ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
 
 /** The firm's starting lists. Attendance is on each: it is where people punch in. */
 export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {

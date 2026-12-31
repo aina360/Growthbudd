@@ -378,7 +378,7 @@ const INSURANCE_FOLDER: NavSection = {
     { href: "/dashboard/insurance-claims", label: "Insurance Claims", icon: FileText, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.claims.view"] },
     { href: "/dashboard/insurance/protection-gap", label: "Protection-Gap Radar", icon: ShieldAlert, module: "insurance", roles: INSURANCE_ROLES },
     { href: "/dashboard/insurance/commission", label: "Insurance Commission", icon: IndianRupee, module: "insurance", roles: INSURANCE_ROLES, caps: ["insurance.commission.view"] },
-    { href: "/dashboard/reports/insurance", label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceDesk" },
+    { href: "/dashboard/reports/insurance", accessKey: INSURANCE_NAV_KEY, label: "Insurance Reports", icon: BarChart3, module: "insurance", roles: INSURANCE_ROLES, caps: ["reports.insurance", "reports.business", "reports.manage"], flag: "insuranceReports" },
   ],
 };
 
