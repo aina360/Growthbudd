@@ -19,6 +19,7 @@ export function letterheadOf(firm: Firm, saved: LetterheadSettings): Letterhead 
   const a = firm.address, own = a ? [a.line1, a.line2, [a.city, a.state].filter(Boolean).join(", "), a.pincode].filter(Boolean).join(", ") : "";
   return {
     name: saved.name || firm.displayName || firm.legalName || "", address: saved.address || own, phone: saved.phone || firm.phone || "", email: saved.email || firm.email || "",
-    logo: saved.logo || null, firmLogoUrl: firm.logoUrl, team: saved.team ?? [], points: saved.points?.length ? saved.points : MOTOR_POINTS,
+    // Another name never goes under the firm's own logo.
+    logo: saved.logo || null, firmLogoUrl: saved.name && saved.name !== firm.displayName ? null : firm.logoUrl, team: saved.team ?? [], points: saved.points?.length ? saved.points : MOTOR_POINTS,
   };
 }

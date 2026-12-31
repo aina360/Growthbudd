@@ -72,6 +72,7 @@ describe("what the insurance PDFs say", () => {
   });
   it("falls back to the firm's own profile", () => {
     expect(letterheadOf(FIRM, {})).toMatchObject({ name: "Sample Assurance", address: "F-4, Sample Complex, Anand, Gujarat, 388001", phone: "98000 00000", team: [], points: MOTOR_POINTS });
+    expect([letterheadOf({ ...FIRM, logoUrl: "/l.png" }, { name: "Other" }).firmLogoUrl, letterheadOf({ ...FIRM, logoUrl: "/l.png" }, {}).firmLogoUrl]).toEqual([null, "/l.png"]);
     expect(letterheadOf(FIRM, { name: "Other", points: ["One"] })).toMatchObject({ name: "Other", points: ["One"] });
   });
 });
