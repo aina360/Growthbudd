@@ -31,6 +31,7 @@ const MASTER_TITLES: Record<string, string> = {
   relationship: "Family Relationships",
   business_product_type: "Business Product Types",
   business_platform: "Business Platforms",
+  business_associate: "Associate Names",
 };
 
 export const dynamic = "force-dynamic";

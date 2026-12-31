@@ -14,7 +14,7 @@ import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { visibleClientExists, visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
-import { ENTRY_TXN_TYPE_FLAG } from "@/lib/business/entry-options";
+import { ENTRY_ASSOCIATE_FLAG, ENTRY_TXN_TYPE_FLAG } from "@/lib/business/entry-options";
 import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
 import { ownPanSql } from "@/lib/business/entry-pan-server";
 import { goalClientScopeSql } from "@/lib/goal-planning/access";
@@ -342,6 +342,7 @@ export const businessEntriesExport: ExportModule = {
     { key: "platform", label: "Platform", group: "Entry", sql: raw("be.platform") },
     { key: "status", label: "Entry status", group: "Entry", sql: nice(raw("be.status")), default: true },
     { key: "transaction_type", label: "Transaction Type (Physical / Online)", group: "Entry", sql: nice(raw("be.transaction_type")), flag: ENTRY_TXN_TYPE_FLAG },
+    { key: "associate_name", label: "Associate Name", group: "Entry", sql: raw("be.associate_name"), flag: ENTRY_ASSOCIATE_FLAG },
     { key: "rm", label: "RM", group: "Entry", sql: userName(raw("be.rm_id")), default: true },
     { key: "entry_amc", label: "Entry AMC", group: "Entry", sql: raw("be.amc_name") },
     { key: "entry_folio", label: "Entry folio", group: "Entry", sql: raw("be.folio_no") },

@@ -87,6 +87,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
             {data.pan && <span>PAN: {data.pan}</span>}
             {entry.platform && <span>Platform: {entry.platform}</span>}
             {entry.transactionType && <span>Transaction Type: {TRANSACTION_TYPE_LABEL[entry.transactionType as EntryTransactionType] ?? entry.transactionType}</span>}
+            {entry.associateName && <span>Associate: {entry.associateName}</span>}
             {entry.clientBank && <span>Bank: {entry.clientBank}</span>}
             {(entry.chequeNo || entry.chequeDate) && (
               <span>Cheque {entry.chequeNo ?? ""}{entry.chequeDate ? ` · ${formatDate(String(entry.chequeDate))}` : ""}</span>

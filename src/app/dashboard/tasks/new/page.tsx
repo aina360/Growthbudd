@@ -37,8 +37,8 @@ import {
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
-import { EXTRA_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
-import { SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG } from "@/lib/tasks/request-table-rules";
+import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG } from "@/lib/tasks/request-table-rules";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
@@ -148,11 +148,14 @@ export default function NewTaskPage() {
   const [bankChoice, setBankChoice] = useState(false);
   /** The firm's `taskPlatform` flag: a Financial row picks its platform. */
   const [platformOn, setPlatformOn] = useState(false);
+  const [transactThrough, setTransactThrough] = useState(false);
+  const [rowStatuses, setRowStatuses] = useState(false);
   /** The firm's `manualSubTasks` flag: a request brings no sub-tasks. */
   const manualSubTasks = useFirmFlag(MANUAL_SUB_TASKS_FLAG);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
   const [ownList, setOwnList] = useState(false);
   const [extraMoney, setExtraMoney] = useState(false);
+  const [trimMoney, setTrimMoney] = useState(false);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   const [transactionModes, setTransactionModes] = useState(false);
   /** The firm's `taskNoFinancialMode` flag: a Financial row asks no Mode. */
@@ -184,10 +187,13 @@ export default function NewTaskPage() {
         setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
         setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
         setPlatformOn(j?.license?.featureFlags?.[TASK_PLATFORM_FLAG] === true);
+        setTransactThrough(j?.license?.featureFlags?.[TRANSACT_THROUGH_FLAG] === true);
+        setRowStatuses(j?.license?.featureFlags?.[ROW_STATUSES_FLAG] === true);
         setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
         setNoFinancialMode(j?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setExtraMoney(j?.license?.featureFlags?.[EXTRA_FINANCIAL_FLAG] === true);
+        setTrimMoney(j?.license?.featureFlags?.[TRIMMED_FINANCIAL_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
@@ -492,7 +498,7 @@ export default function NewTaskPage() {
       ? tableLinesOf(
           lines,
           { clientId: form.relatedInvestorId, clientName: form.relatedInvestorName, members },
-          { sipStartDate, bankChoice, redemptionRoute, platform: platformOn },
+          { sipStartDate, bankChoice, redemptionRoute, platform: platformOn || transactThrough },
         )
       : null;
     if (table && "error" in table) {
@@ -785,6 +791,9 @@ export default function NewTaskPage() {
               platform={platformOn}
               ownList={ownList}
               extraFinancial={extraMoney}
+              trimFinancial={trimMoney}
+              transactThrough={transactThrough}
+              rowStatuses={rowStatuses}
               transactionModes={transactionModes}
               noFinancialMode={noFinancialMode}
             />

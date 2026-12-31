@@ -27,7 +27,7 @@ import { formatMoney } from "@/lib/format";
 import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
-import { INSURANCE_TYPE_GROUPS, TXN_STATUSES, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -52,6 +52,9 @@ export function RequestTable({
   platform = false,
   ownList = false,
   extraFinancial = false,
+  trimFinancial = false,
+  transactThrough = false,
+  rowStatuses = false,
   transactionModes = false,
   noFinancialMode = false,
 }: {
@@ -75,6 +78,12 @@ export function RequestTable({
   ownList?: boolean;
   /** The firm's `extraFinancialRequests` flag: its own financial requests too, searchable. */
   extraFinancial?: boolean;
+  /** The firm's `taskTransactThrough` flag: the platform box is Transact Through, with its own list. */
+  transactThrough?: boolean;
+  /** The firm's `taskRowWorkStatuses` flag: a row's status also offers the steps in between. */
+  rowStatuses?: boolean;
+  /** The firm's `trimmedFinancialList` flag: leaves out the standard requests its own stand in for. */
+  trimFinancial?: boolean;
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   transactionModes?: boolean;
   /** The firm's `taskNoFinancialMode` flag: a Financial row has no Mode column. */
@@ -86,7 +95,7 @@ export function RequestTable({
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const offered = requestTypesFor(category, more, ownList, extraFinancial);
+  const offered = requestTypesFor(category, more, ownList, extraFinancial, trimFinancial);
   // A saved task may hold a request the firm's list no longer offers: it stays on the list.
   const options = [
     ...offered,
@@ -101,7 +110,9 @@ export function RequestTable({
   const banksOf = (l: LineValues) => banks[l.investorId || defaultMember] ?? [];
   const offersBank = (l: LineValues) => bankChoice && requestAsksBank(l.requestKey) && banksOf(l).length > 0;
 
-  const platforms = usePlatforms(platform);
+  const firmPlatforms = usePlatforms(platform && !transactThrough);
+  const platforms = transactThrough ? TRANSACT_THROUGH_OPTIONS : firmPlatforms;
+  const platformName = transactThrough ? "Transact Through" : "Platform";
 
   // Only the columns some row's request uses.
   const picked = lines.map((l) => REQUEST_TYPE_BY_KEY[l.requestKey]).filter((r): r is RequestType => !!r);
@@ -116,7 +127,7 @@ export function RequestTable({
     mode: picked.some(modeAsked),
     startDate: sipStartDate && picked.some((r) => asksStartDate(r.key)),
     bank: lines.some(offersBank),
-    platform: platform && picked.some((r) => asksPlatform(r.key)),
+    platform: (platform || transactThrough) && picked.some((r) => asksPlatform(r.key)),
     payment: picked.some((r) => asksPaymentMode(r.key)),
     status: category === "financial",
   };
@@ -128,7 +139,7 @@ export function RequestTable({
   const amountHead = [used.has("amount") ? `${head("amount", "Amount")} (₹)` : "", used.has("units") ? "units" : ""].filter(Boolean).join(" / ");
   const dayHead = [used.has("sipDay") ? head("sipDay", "Day") : "", used.has("frequency") ? "frequency" : ""].filter(Boolean).join(" · ");
   const minWidth =
-    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0) + (show.payment ? 150 : 0) + (show.status ? 140 : 0);
+    360 + (family ? 160 : 0) + (show.insuranceType ? 180 : 0) + (show.scheme ? 280 : 0) + (show.amount ? 140 : 0) + (show.day ? 180 : 0) + (show.folio ? 140 : 0) + (show.mode ? 140 : 0) + (show.oldNew ? 440 : 0) + (show.startDate ? 150 : 0) + (show.bank ? 220 : 0) + (show.platform ? 160 : 0) + (show.payment ? 150 : 0) + (show.status ? (rowStatuses ? 180 : 140) : 0);
   /** Columns left of Amount, and right of it, for the total row. */
   const beforeAmount = 2 + (family ? 1 : 0) + (show.insuranceType ? 1 : 0) + (show.scheme ? 1 : 0);
   const afterAmount = 2 + (show.day ? 1 : 0) + (show.folio ? 1 : 0) + (show.mode ? 1 : 0) + (show.oldNew ? 2 : 0) + (show.startDate ? 1 : 0) + (show.bank ? 1 : 0) + (show.platform ? 1 : 0) + (show.payment ? 1 : 0) + (show.status ? 1 : 0);
@@ -199,7 +210,7 @@ export function RequestTable({
               {show.folio && <th className="w-32 px-2 py-2 font-medium">{head("folio", category === "insurance" ? "Policy no." : "Folio")}</th>}
               {show.bank && <th className="w-56 px-2 py-2 font-medium">Preferred bank</th>}
               {show.mode && <th className="w-32 px-2 py-2 font-medium">{head("mode", "Mode")}</th>}
-              {show.platform && <th className="w-40 px-2 py-2 font-medium">Platform</th>}
+              {show.platform && <th className="w-40 px-2 py-2 font-medium">{platformName}</th>}
               {show.payment && <th className="w-36 px-2 py-2 font-medium">Mode of Payment</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">Old details</th>}
               {show.oldNew && <th className="w-52 px-2 py-2 font-medium">New details</th>}
@@ -423,7 +434,7 @@ export function RequestTable({
                   </td>}
                   {show.platform && <td className="px-2 py-1.5">
                     {asksPlatform(l.requestKey) ? (
-                      <ThemeSelect value={l.platform} onChange={(v) => setLine(i, { platform: v })} className={CELL} aria-label={`Row ${i + 1} platform`}>
+                      <ThemeSelect value={l.platform} onChange={(v) => setLine(i, { platform: v })} className={CELL} aria-label={`Row ${i + 1} ${platformName.toLowerCase()}`}>
                         <option value="">Not set</option>
                         {/* One the row already holds stays on offer, listed or not. */}
                         {[...platforms, ...(l.platform && !platforms.includes(l.platform) ? [l.platform] : [])].map((p) => (
@@ -476,7 +487,7 @@ export function RequestTable({
                       <ThemeSelect
                         value={l.txnStatus || "pending"}
                         onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
-                        options={TXN_STATUSES}
+                        options={txnStatusChoices(rowStatuses, l.txnStatus || "pending")}
                         className={CELL}
                         aria-label={`Row ${i + 1} transaction status`}
                       />

@@ -1,6 +1,6 @@
 /**
- * The two Business Entry dropdowns a firm edits under Settings → Dropdown
- * options (master_values): Product type and Platform. Pure, so pages, the form
+ * The Business Entry dropdowns a firm edits under Settings → Dropdown
+ * options (master_values): Product type, Platform and Associate Name. Pure, so pages, the form
  * and the settings API share it.
  *
  * A product type's KEY is stored on the entry, and the built-in keys carry their
@@ -13,7 +13,8 @@ import type { PRODUCT_TYPES } from "@/db/schema/business_entries";
 
 export const PRODUCT_TYPE_MASTER = "business_product_type";
 export const PLATFORM_MASTER = "business_platform";
-export const isBusinessMaster = (type: string): boolean => type === PRODUCT_TYPE_MASTER || type === PLATFORM_MASTER;
+export const ASSOCIATE_MASTER = "business_associate";
+export const isBusinessMaster = (type: string): boolean => type === PRODUCT_TYPE_MASTER || type === PLATFORM_MASTER || type === ASSOCIATE_MASTER;
 
 export const BUILT_IN_PRODUCT_LABELS: Record<(typeof PRODUCT_TYPES)[number], string> = {
   mutual_fund: "Mutual Fund", direct_equity: "Direct Equity / Demat", pms: "PMS", aif: "AIF", sif: "SIF",
@@ -67,5 +68,11 @@ export function platformOptions(rows: DropdownRow[], current?: string | null): s
   const names = rows.length
     ? rows.filter((r) => r.isActive !== false).map((r) => ({ label: r.label, order: r.sortOrder ?? 100 })).sort(byOrder).map((r) => r.label)
     : [...DEFAULT_PLATFORMS];
+  return current && !names.includes(current) ? [...names, current] : names;
+}
+
+/** The associate names to offer, plus the one the entry already holds. A platform list's defaults do not apply: none typed, none offered. */
+export function associateOptions(rows: DropdownRow[], current?: string | null): string[] {
+  const names = rows.filter((r) => r.isActive !== false).map((r) => ({ label: r.label, order: r.sortOrder ?? 100 })).sort(byOrder).map((r) => r.label);
   return current && !names.includes(current) ? [...names, current] : names;
 }

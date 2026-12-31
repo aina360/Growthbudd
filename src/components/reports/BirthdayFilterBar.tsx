@@ -1,16 +1,18 @@
 "use client";
 
 /**
- * The Birthday report's filters, kept in the URL: From month, To month and,
- * for whoever sees more than their own clients, RM and Branch.
+ * The Birthday report's filters, kept in the URL: From date, To date (the same
+ * calendar field as a task's dates) and, for whoever sees more than their own
+ * clients, RM and Branch.
  */
 
 import { useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { DateField } from "@/components/ui/DateField";
 import { SelectField } from "@/components/ui/SelectField";
-import { MONTHS, type MonthRange } from "@/lib/reports/birthdays-core";
+import { monthRange, type BirthdayRange } from "@/lib/reports/birthdays-core";
 
 type Option = { value: string; label: string };
 
@@ -23,8 +25,8 @@ export function BirthdayFilterBar({
   people,
   branches,
 }: {
-  range: MonthRange;
-  thisMonth: number;
+  range: BirthdayRange;
+  thisMonth: BirthdayRange;
   offerPeople: boolean;
   rm: string | null;
   branch: string | null;
@@ -46,33 +48,20 @@ export function BirthdayFilterBar({
     start(() => router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   }
 
-  // One month stays one month when "From" changes; a range keeps its end.
-  const pickFrom = (m: number) => go({ month: String(m), upto: range.from === range.to ? null : String(range.to) });
-  const narrowed = !!(rm || branch) || range.from !== thisMonth || range.to !== thisMonth;
-
-  const months = MONTHS.map((name, i) => (
-    <option key={name} value={i + 1}>
-      {name}
-    </option>
-  ));
+  // Picking one end past the other moves the other to that month's edge.
+  const pickFrom = (day: string) => go({ from: day || null, to: day && day > range.to ? monthRange(day).to : range.to });
+  const pickTo = (day: string) => go({ from: day && day < range.from ? monthRange(day).from : range.from, to: day || null });
+  const narrowed = !!(rm || branch) || range.from !== thisMonth.from || range.to !== thisMonth.to;
 
   return (
     <div className={`card-surface p-3 flex flex-wrap items-end gap-3 print:hidden ${pending ? "opacity-70" : ""}`}>
       <label className="space-y-1">
-        <span className="block text-xs text-muted-foreground">From month</span>
-        <SelectField value={range.from} onChange={(e) => pickFrom(Number(e.target.value))} className="min-w-36">
-          {months}
-        </SelectField>
+        <span className="block text-xs text-muted-foreground">From date</span>
+        <DateField value={range.from} onChange={(e) => pickFrom(e.target.value)} className="w-44" aria-label="From date" />
       </label>
       <label className="space-y-1">
-        <span className="block text-xs text-muted-foreground">To month</span>
-        <SelectField
-          value={range.to}
-          onChange={(e) => go({ month: String(range.from), upto: e.target.value })}
-          className="min-w-36"
-        >
-          {months}
-        </SelectField>
+        <span className="block text-xs text-muted-foreground">To date</span>
+        <DateField value={range.to} onChange={(e) => pickTo(e.target.value)} className="w-44" aria-label="To date" />
       </label>
       {offerPeople && (
         <label className="space-y-1">
@@ -105,7 +94,7 @@ export function BirthdayFilterBar({
           variant="ghost"
           size="sm"
           icon={<X className="size-3.5" />}
-          onClick={() => go({ month: null, upto: null, rm: null, branch: null })}
+          onClick={() => go({ from: null, to: null, rm: null, branch: null })}
         >
           This month
         </Button>
