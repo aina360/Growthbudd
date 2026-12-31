@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
 import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
-import { AHEAD_PERIODS, calendarWeeks, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
+import { AHEAD_PERIODS, calendarWeeks, earlierPeriod, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
 import { INSURANCE_REPORTS } from "@/lib/reports/insurance/specs";
 import { BLANK, mayOpen, readInsQuery, reportHref, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
 import { fyStartOfMonth, lastDay, loadInsuranceTargets, targetRows } from "@/lib/reports/insurance/targets";
@@ -25,6 +25,16 @@ describe("the period of an insurance report", () => {
     expect(at("nonsense", "fy")).toEqual(["fy", "2026-04-01", "2026-12-30"]);
     expect(at("custom", "fy", { from: "2026-13-40", to: "x" })).toEqual(["fy", "2026-04-01", "2026-12-30"]);
     for (const k of [...PAST_PERIODS, ...AHEAD_PERIODS]) expect(periodName(k), k).toBeTruthy();
+  });
+  it("steps back to an earlier period", () => {
+    const back = (from: string, to: string, how: "before" | "year" = "before") => { const p = earlierPeriod({ from, to, unbounded: false }, how)!; return [p.from, p.to]; };
+    expect(back("2026-12-01", "2026-12-31")).toEqual(["2026-11-01", "2026-11-30"]);
+    expect(back("2026-12-01", "2026-12-15")).toEqual(["2026-11-01", "2026-11-15"]);
+    expect(back("2026-04-01", "2027-03-31")).toEqual(["2025-04-01", "2026-03-31"]);
+    expect(back("2026-12-25", "2026-12-31")).toEqual(["2026-12-18", "2026-12-24"]);
+    expect(back("2028-02-01", "2028-02-29", "year")).toEqual(["2027-02-01", "2027-02-28"]);
+    expect(earlierPeriod({ from: "", to: "", unbounded: true }, "before")).toBeNull();
+    expect([readInsQuery("claims", { compare: "toString" })!.compare, readInsQuery("claims", { compare: "year" })!.compare]).toEqual([null, "year"]);
   });
   it("lays a month out in whole weeks", () => {
     const w = calendarWeeks("2026-12");

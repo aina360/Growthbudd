@@ -38,6 +38,7 @@ import { loadPolicyCare, PolicyEndorsements, PolicyRenewal } from "@/components/
 import { PolicyFiles } from "@/components/insurance/policy-care/PolicyFiles";
 import { careFieldsFor, filesOf, productOf } from "@/lib/insurance/policy-care/core";
 import { policyCareOn } from "@/lib/insurance/policy-care/service";
+import { DeletePolicies } from "@/components/insurance/policy-care/DeletePolicies";
 import { asksPolicyBasis, POLICY_BASIS_FLAG, POLICY_BASIS_LABEL, policyBasis } from "@/lib/insurance/policy-basis";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -104,7 +105,7 @@ export default async function InsuranceDetailPage({
   const pd = (p.details ?? {}) as Record<string, unknown>;
   const detailLines = [
     ...(extra ? policyDetailLines(p.policyType, pd) : []),
-    ...(care ? careFieldsFor(p.policyType).filter((f) => pd[f.key] != null && pd[f.key] !== "").map((f) => ({ label: f.label, value: String(pd[f.key]) })) : []),
+    ...(care ? careFieldsFor(p.policyType, pd).filter((f) => pd[f.key] != null && pd[f.key] !== "").map((f) => ({ label: f.label, value: String(pd[f.key]) })) : []),
   ];
   const license = await loadTenantLicense(session.tenantId, session.roles);
   // "Individual / Floater Policy": an Individual policy lists each member's sum insured.
@@ -164,6 +165,7 @@ export default async function InsuranceDetailPage({
           >
             <Pencil className="size-3.5" /> Edit Policy
           </Link>
+          {canWrite && <DeletePolicies ids={[p.id]} back={registerHref(side)} />}
         </div>
         <RecordProvenance
           entityType="insurance_policy"
@@ -414,7 +416,7 @@ export default async function InsuranceDetailPage({
         </div>
       )}
 
-      {care && <PolicyEndorsements policyId={p.id} rows={care.endorsements} canWrite={canWrite} />}
+      {care && <PolicyEndorsements policyId={p.id} premium={p.annualPremium} rows={care.endorsements} canWrite={canWrite} />}
       {care && <PolicyFiles policyId={p.id} files={filesOf(p.documents)} canWrite={canWrite} />}
 
       {commission && <PolicyCommissions session={session} data={commission} />}

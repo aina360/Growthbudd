@@ -10,7 +10,7 @@ import { Field } from "@/components/ui/Field";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { SelectField } from "@/components/ui/SelectField";
 import { formatMoneyFull } from "@/lib/format";
-import { MEDICAL_STATUS, PAY_MODES, REJECT_REASONS, UW_STATUS } from "@/lib/insurance/issuance/core";
+import { cameBack, MEDICAL_STATUS, PAY_MODES, REJECT_REASONS, UW_STATUS } from "@/lib/insurance/issuance/core";
 import type { IssuanceView } from "@/lib/insurance/issuance/service";
 import { VERIFY_CHECKS } from "@/lib/opportunities/insurance-journey-data";
 
@@ -20,7 +20,7 @@ type Ask = {
   k: string; label: string; type: "text" | "note" | "day" | "money" | "whole" | "pick" | "tick" | "ticks" | "files";
   req?: boolean; options?: readonly Option[]; hint?: string; show?: (v: Values) => boolean; many?: boolean;
 };
-export type StepKind = "requested" | "proposal" | "changes" | "check" | "client_change" | "link" | "paid" | "extra_paid" | "medical" | "underwriting" | "answered" | "refunded" | "another_insurer" | "policy" | "reject";
+export type StepKind = "requested" | "proposal" | "changes" | "check" | "client_change" | "link" | "extra_link" | "paid" | "extra_paid" | "medical" | "underwriting" | "answered" | "refunded" | "another_insurer" | "policy" | "reject";
 type Def = { title: string; text?: string; save: string; asks: Ask[]; start: Values; send: (v: Values) => Record<string, unknown> };
 
 const FREQUENCY: Option[] = [["annual", "Yearly"], ["semi_annual", "Half-yearly"], ["quarterly", "Quarterly"], ["monthly", "Monthly"], ["single", "One time"]];
@@ -35,7 +35,7 @@ const paying: Ask[] = [
 ];
 
 export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
-  const p = view.process, insurer = p.insurer || view.chosen?.insurer || "the insurer", life = view.journey === "ins_life", hasMail = !!view.client.email;
+  const p = view.process, insurer = p.insurer || view.chosen?.insurer || "the insurer", life = view.journey === "ins_life", hasMail = !!view.client.email, trip = view.trip;
   switch (kind) {
     case "requested":
       return {
@@ -59,10 +59,13 @@ export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
     case "client_change":
       return { title: "Client wants a correction", save: "Save", asks: [{ k: "note", label: "What to correct", type: "note", req: true }], start: { note: "" }, send: (v) => ({ do: "check_answer", ok: false, note: s(v.note) }) };
     case "link":
+    case "extra_link": {
+      const extra = kind === "extra_link", now = extra ? p.uw.extraLink : p.link;
       return {
-        title: "Payment link", save: "Save", asks: [{ k: "url", label: "Link from the insurer", type: "text", hint: `Leave it blank if ${insurer} sends it to the client.` }, { k: "dueOn", label: "Pay by", type: "day" }, ...mailAsk(view)],
-        start: { url: p.link?.url || view.paymentLink, dueOn: p.link?.dueOn ?? "", mail: hasMail }, send: (v) => ({ do: "link", url: s(v.url) || null, dueOn: s(v.dueOn) || null, mail: v.mail === true }),
+        title: extra ? "Link for the extra premium" : "Payment link", save: "Save", asks: [{ k: "url", label: "Link from the insurer", type: "text", hint: `Leave it blank if ${insurer} sends it to the client.` }, { k: "dueOn", label: "Pay by", type: "day" }, ...mailAsk(view)],
+        start: { url: now?.url || (extra ? "" : view.paymentLink), dueOn: now?.dueOn ?? "", mail: hasMail }, send: (v) => ({ do: "link", ...(extra ? { extra: true } : {}), url: s(v.url) || null, dueOn: s(v.dueOn) || null, mail: v.mail === true }),
       };
+    }
     case "paid":
     case "extra_paid": {
       const extra = kind === "extra_paid", amount = extra ? p.uw.extra : view.chosen?.premium;
@@ -91,13 +94,16 @@ export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
           { k: "status", label: "Decision", type: "pick", options: [...UW_STATUS, ...(p.uw.status === "" || p.uw.status === "with" ? [["none", "No underwriting needed"] as const] : [])], req: true },
           { k: "note", label: "What they said", type: "note", show: (v) => v.status !== "none" && v.status !== "with" && v.status !== "accepted" },
           { k: "extra", label: "Extra premium (₹)", type: "money", show: (v) => v.status === "conditions" }, { k: "again", label: "Submit again on", type: "day", show: (v) => v.status === "postponed" },
-          ...(p.paid ? [{ k: "refund", label: "Refund due (₹)", type: "money" as const, show: (v: Values) => v.status === "rejected" }] : []),
+          ...(p.paid && !cameBack(p) ? [
+            { k: "refund", label: "Refund due (₹)", type: "money" as const, show: (v: Values) => v.status === "rejected" },
+            { k: "sentBack", label: "Refund due (₹)", type: "money" as const, hint: "Leave it blank if the insurer keeps the premium.", show: (v: Values) => v.status === "postponed" },
+          ] : []),
           ...mailAsk(view).map((x): Ask => ({ ...x, show: (v) => told.includes(s(v.status)) })),
         ],
-        start: { status: p.uw.status && p.uw.status !== "rejected" ? p.uw.status : "with", note: p.uw.note, extra: p.uw.extra ? String(p.uw.extra) : "", again: p.uw.again, refund: p.paid ? String(p.paid.amount) : "", mail: false },
+        start: { status: p.uw.status && p.uw.status !== "rejected" ? p.uw.status : "with", note: p.uw.note, extra: p.uw.extra ? String(p.uw.extra) : "", again: p.uw.again, refund: p.paid ? String(p.paid.amount) : "", sentBack: String(p.refunds.find((r) => r.postponed && !r.on && r.insurer === p.insurer)?.amount ?? ""), mail: false },
         send: (v) => (v.status === "none" ? { do: "uw_off" } : {
           do: "underwriting", status: v.status, note: s(v.note), mail: v.mail === true && told.includes(s(v.status)),
-          ...(v.status === "conditions" ? { extra: money(v.extra) } : {}), ...(v.status === "postponed" ? { again: s(v.again) || null } : {}), ...(v.status === "rejected" ? { refund: money(v.refund) } : {}),
+          ...(v.status === "conditions" ? { extra: money(v.extra) } : {}), ...(v.status === "postponed" ? { again: s(v.again) || null, refund: money(v.sentBack) } : {}), ...(v.status === "rejected" ? { refund: money(v.refund) } : {}),
         }),
       };
     }
@@ -116,13 +122,13 @@ export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
       return {
         title: "Policy received", save: "Save",
         asks: [
-          { k: "files", label: "Policy copy", type: "files", req: true }, { k: "no", label: "Policy no.", type: "text", req: true }, { k: "startOn", label: "Starts on", type: "day", req: true }, { k: "renewalOn", label: life ? "Next premium on" : "Renewal on", type: "day" },
+          { k: "files", label: "Policy copy", type: "files", req: true }, { k: "no", label: "Policy no.", type: "text", req: true }, { k: "startOn", label: "Starts on", type: "day", req: true }, { k: "renewalOn", label: life ? "Next premium on" : trip && !trip.renews ? "Cover ends on" : "Renewal on", type: "day" },
           { k: "premium", label: "Premium (₹)", type: "money", req: true }, { k: "sumAssured", label: "Sum insured (₹)", type: "money" },
           ...(life ? [{ k: "frequency", label: "Premium paid", type: "pick" as const, options: FREQUENCY }, { k: "termYears", label: "Policy term (years)", type: "whole" as const }, { k: "payTermYears", label: "Premium paid for (years)", type: "whole" as const }, { k: "maturityOn", label: "Matures on", type: "day" as const }]
             : [{ k: "checks", label: "Checked against the proposal", type: "ticks" as const, options: VERIFY_CHECKS, req: true }]),
           ...mailAsk(view, "Email it to the client"),
         ],
-        start: { no: "", startOn: view.today, renewalOn: life ? "" : yearOn(view.today), premium: view.chosen?.premium ? String(view.chosen.premium) : "", sumAssured: view.chosen?.sumInsured ? String(view.chosen.sumInsured) : "", frequency: "annual", termYears: "", payTermYears: "", maturityOn: "", checks: [], mail: hasMail },
+        start: { no: "", startOn: trip?.from || view.today, renewalOn: life ? "" : trip && !trip.renews ? trip.to : yearOn(trip?.from || view.today), premium: view.chosen?.premium ? String(view.chosen.premium) : "", sumAssured: view.chosen?.sumInsured ? String(view.chosen.sumInsured) : "", frequency: "annual", termYears: "", payTermYears: "", maturityOn: "", checks: [], mail: hasMail },
         send: (v) => ({
           do: "policy", no: s(v.no), startOn: s(v.startOn), renewalOn: s(v.renewalOn) || null, premium: money(v.premium), sumAssured: money(v.sumAssured), checks: v.checks ?? [], mail: v.mail === true,
           ...(life ? { frequency: s(v.frequency), termYears: money(v.termYears), payTermYears: money(v.payTermYears), maturityOn: s(v.maturityOn) || null } : {}),
@@ -140,7 +146,7 @@ export function StepDialog({ kind, view, at, busy, onClose, onSend }: { kind: St
   const [v, setV] = useState<Values>(def.start);
   const [files, setFiles] = useState<File[]>([]);
   const [tried, setTried] = useState(false);
-  const set = (k: string, x: Values[string]) => setV((now) => ({ ...now, [k]: x, ...(k === "startOn" && kind === "policy" && view.journey === "ins_general" && typeof x === "string" && x ? { renewalOn: yearOn(x) } : {}) }));
+  const set = (k: string, x: Values[string]) => setV((now) => ({ ...now, [k]: x, ...(k === "startOn" && kind === "policy" && view.journey === "ins_general" && view.trip?.renews !== false && typeof x === "string" && x ? { renewalOn: yearOn(x) } : {}) }));
   const asks = def.asks.filter((a) => !a.show || a.show(v)), missing = asks.filter((a) => a.req && empty(a, v, files));
   const wide = (a: Ask) => a.type === "note" || a.type === "ticks" || a.type === "files" || a.type === "tick" || a.k === "to" || a.k === "url" || asks.length < 3;
   return (

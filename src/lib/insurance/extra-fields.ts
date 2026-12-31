@@ -22,6 +22,8 @@ export type ExtraField = {
   type?: "text" | "number" | "date" | "select" | "multi" | "team";
   options?: [string, string][];
   placeholder?: string;
+  /** A choice the person may add their own to. */
+  own?: true;
   /** Takes a whole row of the grid. */
   wide?: boolean;
   /** Bound to a policy COLUMN the form already holds, not to details. */

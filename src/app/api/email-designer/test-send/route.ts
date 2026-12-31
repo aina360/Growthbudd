@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
       apiKey: sender.apiKey,
       smtp: sender.smtp,
       fromOverride: sender.fromEmail ?? (sender.smtp ? sender.smtp.user : undefined),
-      fromNameOverride: sender.fromName,
+      fromNameOverride: ((body as EmailDesignerBody).footer?.about === "insurance" && ctx.tenant.insurance?.displayName) || sender.fromName,
       replyTo: sender.replyTo,
     });
 

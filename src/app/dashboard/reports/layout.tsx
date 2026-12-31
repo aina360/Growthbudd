@@ -37,5 +37,6 @@ export default async function ReportsLayout({ children }: { children: React.Reac
   if (path.startsWith("/dashboard/reports") && !path.startsWith("/dashboard/reports/custom") && !insurance && flags.reportsOwnOnly === true) {
     redirect("/dashboard/reports/custom");
   }
-  return <>{children}</>;
+  // The column headings stay in view while a report scrolls (globals.css, .report-heads).
+  return flags.fixedReportHeads === true ? <div className="report-heads contents">{children}</div> : <>{children}</>;
 }

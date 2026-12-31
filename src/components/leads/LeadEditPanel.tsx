@@ -58,6 +58,7 @@ export function LeadEditPanel({ lead }: { lead: any }) {
     insuranceProduct: lead.insuranceProduct ?? "",
     policyNature: lead.policyNature ?? "New",
     companyName: lead.companyName ?? "",
+    doNotContact: lead.doNotContact === true,
     email: lead.email ?? "",
     phone: lead.phone ?? "",
     pan: lead.pan ?? "",
@@ -107,6 +108,7 @@ export function LeadEditPanel({ lead }: { lead: any }) {
           insuranceProduct: form.insuranceProduct || null,
           policyNature: form.insuranceProduct ? form.policyNature : null,
           companyName: form.companyName.trim() || null,
+          doNotContact: form.doNotContact,
         } : {}),
       };
       if (form.nextFollowUpAt) payload.nextFollowUpAt = new Date(form.nextFollowUpAt).toISOString();
@@ -241,6 +243,15 @@ export function LeadEditPanel({ lead }: { lead: any }) {
                   <span>{lead.companyName ?? "—"}</span>
                 )}
               </Row>
+              {(editing || lead.doNotContact) && (
+                <Row label="Do not contact">
+                  {editing ? (
+                    <input type="checkbox" aria-label="Do not contact" checked={form.doNotContact} onChange={(e) => set("doNotContact", e.target.checked)} className="size-4 rounded" />
+                  ) : (
+                    <span>Yes</span>
+                  )}
+                </Row>
+              )}
             </>
           )}
 

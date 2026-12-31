@@ -30,6 +30,7 @@ import { healthFields } from "@/lib/investors/health";
 import { NomineesArray } from "@/lib/investors/nominee";
 import { ReferralsArray } from "@/lib/investors/referral";
 import { syncReferralLinks } from "@/lib/investors/referred-by";
+import { INSURANCE_LEADS_FLAG } from "@/lib/insurance/leads/core";
 import { registerNomineePanDocs } from "@/lib/investors/nominee-docs";
 import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
 import { computeNextReview } from "@/lib/investors/review-cadence";
@@ -232,7 +233,8 @@ export async function POST(req: NextRequest) {
     requireAny(session.roles, ["investor.edit.all", "investor.edit.assigned"], session.permissions);
     const canAssignAnyRm = can(session.roles, "investor.edit.all", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
-    const identityNominees = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[NOMINEE_IDENTITY_FLAG] === true;
+    const flags = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags;
+    const identityNominees = flags?.[NOMINEE_IDENTITY_FLAG] === true;
     // Plan client-count gate — enforce the maxInvestors the package advertises.
     await assertInvestorQuota(session.tenantId, session.roles, 1);
 
@@ -250,22 +252,23 @@ export async function POST(req: NextRequest) {
     // MINOR:<own PAN>, or — with no PAN of their own — MINOR:<guardian PAN>:<NAME>,
     // so a later import finds this client instead of creating a second one.
     const typedPan = (body.pan ?? "").trim().toUpperCase();
-    let storedPan: string;
+    let storedPan: string | null;
     if (body.investorCategory === "minor") {
       const gp = (body.typeDetails?.guardian?.pan ?? "").trim().toUpperCase();
       if (typedPan) storedPan = `MINOR:${typedPan}`;
       else if (gp) storedPan = `MINOR:${gp}:${body.name.toUpperCase().replace(/[^A-Z0-9]/g, "")}`;
       else return NextResponse.json({ error: "A minor needs their own PAN or the guardian's PAN.", field: "pan" }, { status: 400 });
     } else {
-      if (!typedPan) return NextResponse.json({ error: "PAN is required.", field: "pan" }, { status: 400 });
-      storedPan = typedPan;
+      // An insurance client is often only a name and a number: the PAN can follow on the client page.
+      if (!typedPan && flags?.[INSURANCE_LEADS_FLAG] !== true) return NextResponse.json({ error: "PAN is required.", field: "pan" }, { status: 400 });
+      storedPan = typedPan || null;
     }
 
     // A PAN already in the CRM is never a second client. Someone who left
     // (Exited / Closed) is brought back, someone in the Trash restored — with
     // their history, family and documents — rather than typed in again
     // (lib/investors/client-return.ts).
-    const existing = await withTenant(session.tenantId, async (tx) => {
+    const existing = storedPan && await withTenant(session.tenantId, async (tx) => {
       const visible = await investorScopeSql(tx, session, "i2").catch(() => sql`FALSE`);
       return existingClientForPan(tx, session.tenantId, storedPan, visible, isBusinessType(body.investorCategory));
     }, { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
@@ -322,7 +325,7 @@ export async function POST(req: NextRequest) {
       // A sole proprietorship and its owner are two clients on one PAN: the
       // business's record never holds the PAN slot, the owner's does.
       const business = isBusinessType(body.investorCategory);
-      if (!business) {
+      if (!business && storedPan) {
         await tx.execute(sql`
           UPDATE investors SET dedup_pan = false
            WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${storedPan} AND dedup_pan
@@ -336,8 +339,9 @@ export async function POST(req: NextRequest) {
           tenantId: session.tenantId,
           branchId: session.branchId,
           name: body.name,
+          // PAN is optional in the database (migration 0129) though the Drizzle type says NOT NULL.
           pan: storedPan,
-          dedupPan: !business,
+          dedupPan: !business && storedPan != null,
           email: body.email || null,
           phone: body.phone || null,
           whatsappPhone: body.whatsappPhone || null,

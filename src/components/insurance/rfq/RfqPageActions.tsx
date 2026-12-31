@@ -1,6 +1,6 @@
 "use client";
 
-/** The RFQ and Quotations pages' buttons: what is due, a new request, and the owner's renewal setting. */
+/** The RFQ page's buttons: what is due, a new request, and the owner's renewal setting. */
 
 import { useState } from "react";
 import Link from "next/link";
@@ -15,7 +15,7 @@ import { notify } from "@/components/ui/Toast";
 
 type Setting = { days: number; choices: Array<{ days: number; count: number }> };
 
-export function RfqPageActions({ canWork, isOwner, label = "New RFQ", due }: { canWork: boolean; isOwner: boolean; label?: string; due?: { count: number; href: string } }) {
+export function RfqPageActions({ canWork, isOwner, due }: { canWork: boolean; isOwner: boolean; due?: { count: number; href: string } }) {
   const router = useRouter();
   const [setting, setSetting] = useState<Setting | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,7 +31,7 @@ export function RfqPageActions({ canWork, isOwner, label = "New RFQ", due }: { c
     <div className="flex flex-wrap items-center gap-2">
       {!!due?.count && <Link href={due.href} className={buttonClass("secondary")}><Timer className="size-4" aria-hidden /> {due.count} quote{due.count === 1 ? "" : "s"} due</Link>}
       {isOwner && <Button icon={<CalendarClock className="size-4" />} loading={loading} onClick={openSetting}>Renewal RFQs</Button>}
-      {canWork && <Link href="/dashboard/insurance/rfq/new" className={buttonClass("primary")}><Plus className="size-4" aria-hidden /> {label}</Link>}
+      {canWork && <Link href="/dashboard/insurance/rfq/new" className={buttonClass("primary")}><Plus className="size-4" aria-hidden /> New RFQ</Link>}
       {setting && <RenewalDialog setting={setting} onClose={() => setSetting(null)} onSaved={() => { setSetting(null); router.refresh(); }} />}
     </div>
   );

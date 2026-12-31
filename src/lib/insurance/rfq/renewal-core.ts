@@ -54,8 +54,8 @@ export function renewalDetails(p: OldPolicy, claims: readonly OldClaim[]): { det
       prev_insurer: p.insurer, prev_policy_no: p.policyNumber, prev_expiry: p.dueOn, claim_taken: claims.length ? "Yes" : "",
       reg_no: d.vehicleRegNo, make: vehicle.make, model: vehicle.model, variant: d.variant, year: d.manufacturingYear,
       fuel: fieldsFor("motor").find((x) => x.key === "fuel")?.options?.find((o) => o.toLowerCase() === fuel),
-      idv: d.idv, ncb: nextNcb(d.ncbPercent, claims.length > 0) ?? "",
-      plan_type: d.familyFloater === true || d.familyFloater === "Yes" ? "Family Floater" : "",
+      idv: text(d.idv) || (p.policyType === "motor" ? p.sumAssured : null), ncb: nextNcb(d.ncbPercent, claims.length > 0) ?? "",
+      plan_type: d.familyFloater === true || d.familyFloater === "Yes" || d.planVariant === "Family Floater" ? "Family Floater" : "",
     }),
     schedules: cleanSchedules(p.policyType, {
       health_members: members.map((x) => ({ name: x.name, relation: x.relation, age: age(x) })), travellers: members.map((x) => ({ name: x.name, age: age(x) })),

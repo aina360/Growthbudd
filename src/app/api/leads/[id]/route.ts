@@ -55,6 +55,7 @@ const Patch = z.object({
   insuranceProduct: z.enum(LEAD_PRODUCTS as [string, ...string[]]).nullable().optional(),
   policyNature: z.enum(POLICY_NATURES).nullable().optional(),
   companyName: z.string().trim().max(200).nullable().optional(),
+  doNotContact: z.boolean().optional(),
   /** Sheet view: what these fields showed when it was opened (lib/sheet/conflict-server.ts). */
   expected: z.record(z.string(), z.string()).optional(),
 });
@@ -89,7 +90,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (clash) return { clash };
       const patch: Record<string, any> = { ...fields };
       if (!insurance) {
-        delete patch.insuranceProduct; delete patch.policyNature; delete patch.companyName;
+        delete patch.insuranceProduct; delete patch.policyNature; delete patch.companyName; delete patch.doNotContact;
       } else {
         if ("companyName" in patch) patch.companyName = patch.companyName || null;
         if ("insuranceProduct" in patch && patch.insuranceProduct !== before.insuranceProduct) Object.assign(patch, insurancePatch(before, patch.insuranceProduct));

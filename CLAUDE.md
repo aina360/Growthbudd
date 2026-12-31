@@ -914,6 +914,17 @@ what is due, called by the task reminder scanner.
   new mail needs a stamp that changes when it should go again, such as the due date.
 - Imported records (`details.wcaId`) get renewal mails, never "claim registered". A policy with `renews_here` false gets none.
 - "Settled" is read from the audit log, so editing an old settled claim mails no one.
+- "Papers still needed" reads the claim's `pendingDocuments`: every 3 days, 5 times for one list, a changed list starts again.
+  It waits 3 days after an insurer's query, as the team tells the client of that by hand.
+- Trip mails use `details.tripStart` / `tripEnd`, else the policy's own dates; a yearly policy's end is not a return.
+- A mail written on another insurance screen (quotes, proposal, policy, claim) goes through `composeAndSendEmail` with
+  `about: "insurance"`: the insurance line under it, no mutual fund line, no ARN. List a new one in `SCREEN_MAILS` (core.ts).
+- **The name on anything about insurance comes from `lib/insurance/brand.ts`**, never from the firm's profile: We Care's insurance is
+  We Care Assurance, its mutual funds We Care Freedom Wealth. The name, address and logo are `insurance_issuance_settings.letterhead`;
+  with no name there the firm's own stands. Mails to an insurer use `insuranceSender`, PDFs and client forms `loadInsuranceBrand`,
+  a template mail is about insurance when its footer says `about: "insurance"`. With a name but no logo, no logo is shown.
+- "Quote received, with thanks" goes to the INSURER (`to: "insurer"`), at the addresses on the quote; "Quote confirmed" goes to the
+  client once the choice is recorded, and again only if the insurer changes.
 - Sender: the line's own person (Personal / Commercial), else whoever looks after the record. No mailbox: the mail waits.
 - Guard: `tests/insurance-mails.test.ts`.
 

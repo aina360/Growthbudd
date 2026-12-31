@@ -27,6 +27,7 @@ import { withTenant, type Tx } from "@/db/client";
 import { referrerFromLead } from "@/lib/investors/referred-by";
 import { requireSession } from "@/lib/auth/session";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
+import { carryOptOut } from "@/lib/leads/do-not-contact";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
@@ -213,6 +214,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // never commit, and the API would return a bare "internal" 500 with no
       // client created. The client being created is far more important than a
       // perfect carryover; a partial-carryover failure is logged, not fatal.
+      if (lead.doNotContact) await carryOptOut(tx, session.tenantId, investorId);
       try {
         await tx.transaction(async (sp) => {
           // 1. Risk profile responses — the lead's responses used `lead_id` in

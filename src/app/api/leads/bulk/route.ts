@@ -134,6 +134,9 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Where each stood, so Trash can put it back there.
+      const stood = action === "delete" ? await tx.select({ id: leads.id, stage: leads.stage }).from(leads).where(inArray(leads.id, targetIds)) : [];
+
       // Tenant isolation is enforced by RLS (withTenant sets app.tenant_id);
       // matching the single-lead route convention — scope by id only, never
       // add a redundant tenant_id predicate. RLS guarantees only the caller's
@@ -196,6 +199,7 @@ export async function POST(req: NextRequest) {
         action: `lead.bulk_${action}`,
         entityType: "lead",
         entityId: session.tenantId,
+        ...(stood.length ? { before: { stages: Object.fromEntries(stood.map((l) => [l.id, l.stage])) } as any } : {}),
         after: { action, value: value ?? null, count: updated.length, ids, skipped: refused } as any,
         ...meta,
       });

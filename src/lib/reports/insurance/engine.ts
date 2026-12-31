@@ -15,7 +15,7 @@ import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { LIST_LIMIT } from "@/lib/reports/access";
 import { INSURANCE_REPORTS, type InsuranceReport, type RecordKind } from "./specs";
-import { resolveInsPeriod, type InsPeriod } from "./period";
+import { COMPARE, type CompareKey, earlierPeriod, resolveInsPeriod, type InsPeriod } from "./period";
 
 type SP = Record<string, string | string[] | undefined>;
 type Row = Record<string, unknown>;
@@ -46,13 +46,14 @@ export type InsQuery = {
   key: string; report: InsuranceReport; by: string; period: InsPeriod; ownerId: string | null; branchId: string | null; line: "personal" | "commercial" | null;
   /** A figure opened to its records: the group's value, and which figure. */
   is: string | null; only: string | null;
+  compare: CompareKey | null;
 };
 
 /** The address → what to run. An unknown report is null; any other unknown value falls back. */
 export function readInsQuery(key: string, sp: SP): InsQuery | null {
   const report = Object.hasOwn(INSURANCE_REPORTS, key) ? INSURANCE_REPORTS[key] : undefined;
   if (!report) return null;
-  const by = one(sp.by), rm = one(sp.rm), branch = one(sp.branch), line = one(sp.line), only = one(sp.only);
+  const by = one(sp.by), rm = one(sp.rm), branch = one(sp.branch), line = one(sp.line), only = one(sp.only), compare = one(sp.compare);
   return {
     key, report,
     by: by && Object.hasOwn(report.dims, by) ? by : report.defaultBy,
@@ -62,6 +63,7 @@ export function readInsQuery(key: string, sp: SP): InsQuery | null {
     line: report.line && (line === "personal" || line === "commercial") ? line : null,
     is: one(sp.is),
     only: only && report.metrics.some((m) => m.key === only && m.only) ? only : null,
+    compare: compare && Object.hasOwn(COMPARE, compare) ? (compare as CompareKey) : null,
   };
 }
 
@@ -109,6 +111,14 @@ export async function runInsuranceReport(tx: any, s: SessionUser, q: InsQuery): 
       return { ...numbers(r, row), value: v ?? BLANK, label: v === null ? BLANK_NAME : String(row.name ?? "") || (dim.words ? dim.words(v) : v) };
     }),
   };
+}
+
+/** The same figures over the earlier period asked for; null when there is none. */
+export async function runEarlier(tx: any, s: SessionUser, q: InsQuery): Promise<{ label: string; totals: Row } | null> {
+  const p = q.compare && earlierPeriod(q.period, q.compare);
+  if (!p) return null;
+  const where = await whereSql(tx, s, { ...q, period: { ...q.period, from: p.from, to: p.to } });
+  return { label: p.label, totals: numbers(q.report, ((await tx.execute(sql`SELECT ${figures(q.report)} FROM ${q.report.from} WHERE ${where}`)).rows[0] as Row) ?? {}) };
 }
 
 /** The id a record link opens, per kind. */

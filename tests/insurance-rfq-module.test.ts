@@ -14,6 +14,13 @@ vi.mock("@/lib/auth/license", async (load) => ({
 }));
 vi.mock("@/lib/tasks/due", async (load) => ({ ...(await load<typeof import("@/lib/tasks/due")>()), workingDayStarted: () => true }));
 
+const stored = vi.hoisted(() => new Map<string, string>());
+vi.mock("@/lib/storage/s3", async (load) => ({
+  ...(await load<typeof import("@/lib/storage/s3")>()),
+  putObject: async (key: string, bytes: Buffer) => { stored.set(key, bytes.toString()); },
+  getObjectBytes: async (key: string) => { if (key.endsWith("/gone")) throw new Error("no such file"); return Buffer.from(`from ${key.split("/").pop()}`); },
+}));
+
 const DAY = "2026-12-31";
 const row = (o: Partial<RfqRow> = {}): RfqRow => ({
   opportunityId: "o", rfqNo: "RFQ-2627-0001", client: "Asha", policyType: "health", nature: "new", sumInsured: null, status: "open", lostReason: null, stage: "gi_quotation",
@@ -166,8 +173,12 @@ describe.skipIf(!TEST_DB)("renewal RFQs on a database", () => {
     expect(await run((tx) => ren.autoRaiseRenewals(tx, T))).toBe(0);
   });
 
-  it("can be raised by hand once; a life policy cannot", async () => {
+  it("can be raised by hand once, with the policy's own copy on it; a life policy cannot", async () => {
+    const files = [{ fileId: "old", name: "2025.pdf", kind: "policy", size: 9, uploadedAt: "2025-01-01", url: "" }, { fileId: "new", name: "2026 policy.pdf", kind: "policy", size: 9, uploadedAt: "2026-01-01", url: "" }, { fileId: "kyc", name: "pan.pdf", kind: "kyc", size: 9, uploadedAt: "2026-02-01", url: "" }];
+    await all(sql`UPDATE insurance_policies SET documents = ${JSON.stringify(files)}::jsonb WHERE id = ${P.home}::uuid RETURNING 1`);
     const out = await run((tx) => ren.raiseRenewalRfq(tx, T, P.home, OWNER));
+    const [{ files: on }] = await all(sql`SELECT files FROM insurance_rfqs WHERE tenant_id = ${T}::uuid AND renewal_of = ${P.home}::uuid`);
+    expect([on, [...stored.values()]]).toEqual([[{ slot: "prev", documentId: expect.any(String), name: "2026 policy.pdf" }], ["from new"]]);
     expect(out.rfqNo).toMatch(/^RFQ-/);
     expect((await run((tx) => ren.renewalRfqsOf(tx, T, [P.home, P.far]))).get(P.home)).toEqual(out);
     await expect(run((tx) => ren.raiseRenewalRfq(tx, T, P.home, OWNER))).rejects.toMatchObject({ status: 409 });
@@ -228,6 +239,8 @@ describe.skipIf(!TEST_DB)("renewal RFQs on a database", () => {
 
   it("closes the renewal's RFQ when the policy is marked not renewed, and asks no more", async () => {
     const { markNotRenewed } = await import("@/lib/insurance/policy-care/service");
+    // A copy that cannot be read does not stop the request.
+    await all(sql`UPDATE insurance_policies SET documents = ${JSON.stringify([{ fileId: "gone", name: "a.pdf", kind: "policy", size: 9, uploadedAt: "2026-01-01", url: "" }])}::jsonb WHERE id = ${P.far}::uuid RETURNING 1`);
     const raised = await run((tx) => ren.raiseRenewalRfq(tx, T, P.far, RM));
     expect((await opp(P.far)).id).toBe(raised.opportunityId);
     await run((tx) => markNotRenewed(tx, { tenantId: T, userId: RM }, P.far, "elsewhere", "Went direct"));

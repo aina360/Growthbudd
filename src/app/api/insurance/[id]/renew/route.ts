@@ -8,6 +8,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  *   - recomputes next_premium_due_date SERVER-SIDE from the policy's frequency
  *     (advance by one period from the later of the current due date or today, so
  *      a long-overdue policy still lands in the future),
+ *   - with a body of { paidOn } (firms with policy care): stamps that day, and
+ *     advances one period from the due date it was paid FOR, so a premium paid
+ *     late does not move the policy's anniversary,
  *   - stamps last_premium_date = today and status = 'active',
  *   - CLEARS lapse_alerted_at so a future re-lapse alerts again (the scanner only
  *     fires when that marker is null — without this, a renewed-then-re-lapsed
@@ -17,16 +20,22 @@ import { handleApiError } from "@/lib/api/error-handler";
 
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { badBody } from "@/lib/insurance/policy-care/http";
+import { requirePolicyCare } from "@/lib/insurance/policy-care/service";
 import { policyRenewed } from "@/lib/insurance/commission/service";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insurancePolicies, investors, eventsOutbox } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
+
+const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const Body = z.object({ paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date it was paid").refine((d) => d <= today(), "The payment date is in the future").optional() });
 
 /** Months to advance per premium frequency. `single` has no renewal. */
 const FREQ_MONTHS: Record<string, number> = { annual: 12, semi_annual: 6, quarterly: 3, monthly: 1 };
@@ -37,6 +46,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const session = await requireSession();
     requireCap(session.roles, "insurance.write", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
+    const body = Body.safeParse(await req.json().catch(() => ({})));
+    if (!body.success) return badBody(body.error);
+    const paidOn = body.data.paidOn ?? null;
+    if (paidOn) await requirePolicyCare(session);
     const seesAll = registerSeesAll(session);
     const clientMeta = clientMetaFromHeaders(req.headers);
 
@@ -64,8 +77,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const [updated] = (
         await tx.execute(sql`
           UPDATE insurance_policies
-             SET next_premium_due_date = (GREATEST(next_premium_due_date, current_date) + (${months}::text || ' months')::interval)::date,
-                 last_premium_date = current_date,
+             SET next_premium_due_date = (CASE WHEN ${paidOn}::date IS NULL THEN GREATEST(next_premium_due_date, current_date) ELSE COALESCE(next_premium_due_date, ${paidOn}::date) END
+                   + (${months}::text || ' months')::interval)::date,
+                 last_premium_date = COALESCE(${paidOn}::date, current_date),
                  status = 'active',
                  lapse_alerted_at = NULL,
                  renewal_outcome = NULL,

@@ -42,7 +42,7 @@ export function InsuranceMailsForm({ groups, people, settings, alsoBy }: {
   }
 
   async function toggle(m: Item) {
-    if (!m.on && m.kind === "mail" && !(await confirm({ title: `Switch on "${m.label}"?`, message: "Clients get this mail from now on. Nothing is sent for older records.", confirmLabel: "Switch on" }))) return;
+    if (!m.on && m.kind === "mail" && !(await confirm({ title: `Switch on "${m.label}"?`, message: `${m.to === "insurer" ? "Insurers" : "Clients"} get this mail from now on. Nothing is sent for older records.`, confirmLabel: "Switch on" }))) return;
     if (await put(m.key, { key: m.key, on: !m.on }, `${m.label} is ${m.on ? "off" : "on"}.`)) router.refresh();
   }
   async function wording(m: Item) {
@@ -82,10 +82,10 @@ export function InsuranceMailsForm({ groups, people, settings, alsoBy }: {
           <ul className="divide-y divide-border px-5 pb-2">
             {g.items.map((m) => (
               <li key={m.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
-                {m.kind === "mail" ? <Mail className="size-4 shrink-0 text-muted-foreground" aria-label="Email to the client" /> : <Bell className="size-4 shrink-0 text-muted-foreground" aria-label="Alert to the team member" />}
+                {m.kind === "mail" ? <Mail className="size-4 shrink-0 text-muted-foreground" aria-label={`Email to the ${m.to ?? "client"}`} /> : <Bell className="size-4 shrink-0 text-muted-foreground" aria-label="Alert to the team member" />}
                 <div className="min-w-0 flex-1 text-sm">
                   <div className="font-medium">{m.label}</div>
-                  <div className="text-muted-foreground">{m.when} · {m.kind === "mail" ? "to the client" : "to the team member"}</div>
+                  <div className="text-muted-foreground">{m.when} · {m.kind === "mail" ? `to the ${m.to ?? "client"}` : "to the team member"}</div>
                   {m.on && m.since && <div className="text-xs text-muted-foreground">On since {formatDate(m.since)}{m.by ? `, ${m.by}` : ""}</div>}
                   {(m.sent > 0 || m.notSent > 0) && (
                     <div className="text-xs text-muted-foreground">
