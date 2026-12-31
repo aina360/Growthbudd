@@ -41,13 +41,18 @@ describe.skipIf(!TEST_DB)("birthday report — database", () => {
     await q(sql`DELETE FROM tenants WHERE id = ${tenant}::uuid`).catch(() => {});
   });
 
-  it("lists current people with a birthday in the months, in birthday order", async () => {
+  it("lists current people with a birthday between the dates, in birthday order", async () => {
     const { loadBirthdays } = await import("@/lib/reports/birthdays");
     const scope = { inv: () => sql`TRUE`, limit: sql.raw("2000") } as any;
     const show = { mobile: true, email: false, year: true };
-    const list = await withTenant(tenant, (tx) => loadBirthdays(tx, tenant, scope, { from: 12, to: 1 }, show));
+    const load = (from: string, to: string) => withTenant(tenant, (tx) => loadBirthdays(tx, tenant, scope, { from, to }, show));
+    const list = await load("2026-12-01", "2027-01-31");
     expect(list.rows.map((r) => r.name)).toEqual(["December Two", "December Thirty", "January Ten"]);
     expect(list.total).toBe(3);
     expect(list.rows[0]).toMatchObject({ mobile: "9800000000", email: null, dob: "2015-12-02" });
+    // The days count, not only the months; a year or more is everyone.
+    expect((await load("2026-12-03", "2027-01-09")).rows.map((r) => r.name)).toEqual(["December Thirty"]);
+    expect((await load("2026-12-30", "2026-12-30")).rows.map((r) => r.name)).toEqual(["December Thirty"]);
+    expect((await load("2026-03-01", "2027-03-01")).rows.map((r) => r.name)).toEqual(["March", "December Two", "December Thirty", "January Ten"]);
   });
 });

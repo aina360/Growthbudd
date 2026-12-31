@@ -279,7 +279,7 @@ The firm asked for Zoho CRM's Reports; what that became:
 
 Reports → **Birthday Report** (`/dashboard/reports/birthdays`), Investment Options: switch `birthdayReport` (group Reports;
 migration 0466). Current people (`aliveClient`, not deceased, types with a date of birth) whose birthday falls in this month,
-or in a From–To month range that may cross the new year: name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
+or between a From date and a To date picked on calendars (day and month only, so it may cross the new year; a year or more is everyone; a 29 February birthday counts on the 28th in other years): name, mobile, email, date of birth. Code `lib/reports/birthdays*.ts`.
 The report access rules apply (own book, RM / Branch filter), a field the licence hides is left out (a hidden date of birth
 shows day and month), and the PDF / Excel download (`/api/reports/birthdays`) needs **Bulk export clients** and is audited.
 
@@ -1466,6 +1466,15 @@ Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU,
 - `entryAssociateName`: `business_entries.associate_name`, chosen from the firm's list (Settings → Dropdown options → Associate
   Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
 
+**We Care's row statuses and Transact Through** (2026-12-31, ARN-249212, migration 0471): `taskRowWorkStatuses` adds Started, In
+Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. A row status never changes the task's own
+(unlike `taskFinancialWorkStatus`), and books like Pending. `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
+KFintech, Physical) on each Financial row, kept in the row's `platform`, so the booked entry takes it. Web only.
+
+**We Care's shorter Financial list** (2026-12-31): switch `trimmedFinancialList` (ARN-249212, migration 0471) leaves Purchase
+(lumpsum), Additional purchase, Redemption, SIP modification, New mandate, Mandate renewal and SIP rejection follow-up out of
+New task and Edit requests; a saved task keeps its request. Web only (the app's New task reads no firm list).
+
 ## Task requests — each Financial row's status (2026-12-28, every firm)
 
 A Financial row is **Pending** (nothing stored), **Completed** or **Rejected** (`meta.request.lines[].txnStatus`; older `rows` and
@@ -1726,6 +1735,10 @@ entry carrying the time and their name; someone else's is its own entry
 - `GET /api/tasks/[id]/history` follows the same access as opening the task. Tasks that
   predate 0284 show their creation from the task row and a note that earlier edits are not
   itemised. `/api/audit?entityType=task` does NOT check task access — do not build on it.
+
+**Removing a description** (2026-12-31, one firm only): switch `taskClearDescription` (ARN-249212, migration 0472). The task editor
+sends an emptied Description as removed (stored NULL) and the Timeline shows "Description was removed" with the old text. Other
+firms' empty box is not sent, so their old text stays.
 
 ## Tasks — the daily report, PDF and morning email (2026-12-17, Investment Options)
 

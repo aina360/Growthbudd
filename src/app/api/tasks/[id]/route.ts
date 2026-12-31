@@ -203,6 +203,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { checklist: sentChecklist, approvalAction, approvalNote, requestEdit, rowStatus, workStatus: _ws, workStatusReason: _wsr, ownerId, ...rest } = parse.data;
     let checklist = sentChecklist;
     const patch: any = { ...rest, updatedAt: new Date() };
+    // A removed description is stored as none, so the Timeline reads it as removed.
+    if (patch.description === "") patch.description = null;
     // The closed date is written by the database when the status BECOMES completed
     // (migration 0254), so re-saving a task that is already completed keeps it.
     // Drizzle timestamp columns require Date objects — coerce the ISO strings

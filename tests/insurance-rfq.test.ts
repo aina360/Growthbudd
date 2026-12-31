@@ -103,6 +103,10 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
 
   it("mails each insurer apart, and only marks the ones it reached", async () => {
     const r = (await now())!;
+    // A health request waits for the members' ages paper, as in the firm's old CRM.
+    await expect(svc.sendToInsurers(me, OPP, r.quotes.map((q) => q.id), [])).rejects.toThrow("Attach this first: Member / age details.");
+    expect(mail.sent).toEqual([]);
+    await db.withTenant(T, (tx) => tx.execute(sql`UPDATE insurance_rfqs SET files = ${JSON.stringify([{ slot: "rc", documentId: crypto.randomUUID(), name: "ages.pdf" }])}::jsonb WHERE tenant_id = ${T}::uuid`));
     mail.refuse = "care@x.test";
     const out = await svc.sendToInsurers(me, OPP, r.quotes.map((q) => q.id), []);
     expect(out).toEqual({ sent: ["Star"], failed: [{ insurer: "Care", why: "mailbox full" }] });

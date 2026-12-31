@@ -26,7 +26,7 @@ import {
   type RequestRow,
 } from "@/lib/tasks/request-types";
 import { modeLabel } from "@/lib/tasks/request-lines";
-import { TXN_STATUSES, hasTxnStatus, paymentModeLabel, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
+import { hasTxnStatus, paymentModeLabel, txnStatusChoices, txnStatusLabel, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
 
 const FREQ_LABEL: Record<string, string> = Object.fromEntries(FREQUENCIES);
@@ -50,28 +50,30 @@ export type RowStatusControl = {
   /** Chosen and not yet reloaded. */
   picked: Record<number, TxnStatus>;
   saving: boolean;
+  /** The firm's `taskRowWorkStatuses` flag. */
+  more: boolean;
 };
 
-const TXN_TONE = { pending: "neutral", completed: "success", rejected: "danger" } as const;
-const TXN_TEXT = { pending: "", completed: "text-success", rejected: "text-destructive" } as const;
+const TXN_TONE = { pending: "neutral", started: "info", in_process: "info", link_sent: "info", link_approved: "info", link_not_approved: "warning", not_solved: "warning", completed: "success", rejected: "danger" } as const;
+const TXN_TEXT: Partial<Record<TxnStatus, string>> = { completed: "text-success", rejected: "text-destructive" };
 
 function TxnCell({ row, stored, control }: { row: number; stored: TxnStatus; control?: RowStatusControl }) {
   const value = control?.picked[row] ?? stored;
-  if (!control) return <Badge tone={TXN_TONE[value]}>{TXN_STATUSES.find(([k]) => k === value)![1]}</Badge>;
+  if (!control) return <Badge tone={TXN_TONE[value]}>{txnStatusLabel(value)}</Badge>;
   return (
     <ThemeSelect
       value={value}
       onChange={(v) => control.set(row, v as TxnStatus)}
-      options={TXN_STATUSES}
+      options={txnStatusChoices(control.more, value)}
       disabled={control.saving}
-      className={`h-7 py-0 text-xs ${TXN_TEXT[value]}`}
-      wrapperClassName="w-32"
+      className={`h-7 py-0 text-xs ${TXN_TEXT[value] ?? ""}`}
+      wrapperClassName={control.more ? "w-44" : "w-32"}
       aria-label={`Row ${row + 1} transaction status`}
     />
   );
 }
 
-export function TaskRequestSummary({ type, meta, status }: { type: string | null | undefined; meta: unknown; status?: RowStatusControl }) {
+export function TaskRequestSummary({ type, meta, status, platformLabel = "Platform" }: { type: string | null | undefined; meta: unknown; status?: RowStatusControl; platformLabel?: string }) {
   const category = categoryOfType(type);
   if (category === "general") return null;
   const m = (meta && typeof meta === "object" ? meta : {}) as Record<string, any>;
@@ -86,7 +88,7 @@ export function TaskRequestSummary({ type, meta, status }: { type: string | null
     const entryIds = [
       ...new Set([...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : []), ...(entryId ? [entryId] : [])].filter((x): x is string => typeof x === "string")),
     ];
-    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} />;
+    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} platformLabel={platformLabel} />;
   }
 
   const legacy = !r.rows?.length ? legacyRow(r, amount) : null;
@@ -179,7 +181,9 @@ function LinesSummary({
   entryIds,
   label,
   status,
+  platformLabel,
 }: {
+  platformLabel: string;
   status?: RowStatusControl;
   category: Exclude<ReturnType<typeof categoryOfType>, "general">;
   lines: TableLine[];
@@ -240,7 +244,7 @@ function LinesSummary({
               {hasBank && <th className="py-1 pr-3 text-left font-medium">Preferred bank</th>}
               {hasFolio && <th className="py-1 pr-3 text-left font-medium">Folio / policy</th>}
               {hasMode && <th className="py-1 pr-3 text-left font-medium">{transactionMode ? "Transaction Mode" : "Mode"}</th>}
-              {hasPlatform && <th className="py-1 pr-3 text-left font-medium">Platform</th>}
+              {hasPlatform && <th className="py-1 pr-3 text-left font-medium">{platformLabel}</th>}
               {hasPayment && <th className="py-1 pr-3 text-left font-medium">Mode of Payment</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">Old details</th>}
               {hasOldNew && <th className="py-1 pr-3 text-left font-medium">New details</th>}

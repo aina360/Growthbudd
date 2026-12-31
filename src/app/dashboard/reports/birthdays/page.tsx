@@ -1,6 +1,6 @@
 /**
  * Birthday report (flag birthdayReport, Investment Options 2026-12-31): the
- * clients whose birthday falls this month, or in the months picked, with their
+ * clients whose birthday falls this month, or between the dates picked, with their
  * mobile, email and date of birth, and a PDF / Excel download.
  * List lib/reports/birthdays.ts; files birthdays-file.ts.
  */
@@ -17,7 +17,14 @@ import { BirthdayFilterBar } from "@/components/reports/BirthdayFilterBar";
 import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
 import { openReport, reportFilterOptions } from "@/lib/reports/access";
 import { birthdayShow, canDownloadBirthdays, canSeeBirthdays, loadBirthdays } from "@/lib/reports/birthdays";
-import { BIRTHDAY_REPORT_FLAG, rangeLabel, resolveMonthRange, showDob } from "@/lib/reports/birthdays-core";
+import {
+  BIRTHDAY_REPORT_FLAG,
+  birthdayFileName,
+  monthRange,
+  rangeTitle,
+  resolveBirthdayRange,
+  showDob,
+} from "@/lib/reports/birthdays-core";
 import { indiaDay } from "@/lib/tasks/daily-report/core";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +40,7 @@ export default async function BirthdayReportPage({ searchParams }: { searchParam
   if (license.featureFlags?.[BIRTHDAY_REPORT_FLAG] !== true || !canSeeBirthdays(session)) notFound();
 
   const today = indiaDay(new Date());
-  const range = resolveMonthRange(one(sp.month), one(sp.upto), today);
+  const range = resolveBirthdayRange(one(sp.from), one(sp.to), today);
   const { list, filters, options } = await withTenant(session.tenantId, async (tx) => {
     const ctx = await openReport(tx, session, sp, "month");
     const list = await loadBirthdays(tx, session.tenantId, ctx.scope, range, birthdayShow(license));
@@ -50,10 +57,11 @@ export default async function BirthdayReportPage({ searchParams }: { searchParam
   // A hidden year never reaches the browser.
   const rows = list.rows.map(({ dob, ...r }) => (show.year ? { ...r, dob } : { ...r, birthday: showDob(dob, false) }));
 
-  const query = new URLSearchParams({ month: String(range.from), upto: String(range.to) });
+  const query = new URLSearchParams(range);
   if (filters.rmId) query.set("rm", filters.rmId);
   if (filters.branchId) query.set("branch", filters.branchId);
-  const fileName = `client-birthdays-${rangeLabel(range).toLowerCase().replace(/\s+/g, "-")}`;
+  const fileName = birthdayFileName(range);
+  const title = rangeTitle(range);
 
   return (
     <div className="space-y-5 max-w-7xl">
@@ -75,7 +83,7 @@ export default async function BirthdayReportPage({ searchParams }: { searchParam
 
       <BirthdayFilterBar
         range={range}
-        thisMonth={Number(today.slice(5, 7))}
+        thisMonth={monthRange(today)}
         offerPeople={options.offerPeople}
         rm={filters.rmId}
         branch={filters.branchId}
@@ -85,7 +93,7 @@ export default async function BirthdayReportPage({ searchParams }: { searchParam
 
       <div className="card-surface overflow-hidden">
         <div className="border-b px-4 py-3 text-sm">
-          <span className="font-semibold">Birthdays in {rangeLabel(range)}</span>
+          <span className="font-semibold">{title}</span>
           <span className="ml-2 text-muted-foreground">
             {list.total > list.rows.length ? `${list.rows.length} of ${list.total}` : list.total} client{list.total === 1 ? "" : "s"}
           </span>
@@ -93,7 +101,7 @@ export default async function BirthdayReportPage({ searchParams }: { searchParam
         <ReportTable
           columns={columns}
           rows={rows}
-          emptyTitle={`No birthdays in ${rangeLabel(range)}`}
+          emptyTitle={title.replace("Birthdays", "No birthdays")}
           emptyDescription="Only current clients with a date of birth on record are listed."
         />
       </div>

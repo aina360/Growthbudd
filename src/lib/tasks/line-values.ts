@@ -7,7 +7,7 @@
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { REQUEST_TYPE_BY_KEY } from "./request-types";
 import { lineColumns, lineProblem, type LineMode } from "./request-lines";
-import { asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, redemptionRouteProblem, type PaymentMode, type TableLine } from "./request-table-rules";
+import { asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, redemptionRouteProblem, STORED_TXN_STATUS_KEYS, type PaymentMode, type StoredTxnStatus, type TableLine } from "./request-table-rules";
 
 /** A row as edited (strings, so a half-typed number survives). */
 export type LineValues = {
@@ -40,7 +40,7 @@ export type LineValues = {
   newDetails: string;
   note: string;
   /** How the transaction went (Financial rows); "" = Pending. */
-  txnStatus: "" | "completed" | "rejected";
+  txnStatus: "" | StoredTxnStatus;
 };
 
 export type FamilyMember = { id: string; name: string; role: string; isSelf: boolean };
@@ -108,7 +108,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
     oldDetails: s(l.oldDetails),
     newDetails: s(l.newDetails),
     note: s(l.note),
-    txnStatus: l.txnStatus === "completed" || l.txnStatus === "rejected" ? l.txnStatus : "",
+    txnStatus: STORED_TXN_STATUS_KEYS.find((k) => k === l.txnStatus) ?? "",
   };
 }
 

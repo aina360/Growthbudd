@@ -426,9 +426,20 @@ export const OWN_SERVICE_KEYS: string[] = [
 /** Flag `extraFinancialRequests`: the firm's own requests, after the financial list. */
 export const EXTRA_FINANCIAL_FLAG = "extraFinancialRequests";
 
-export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false, ownList = false, extraFinancial = false) => {
+/**
+ * Flag `trimmedFinancialList`: a firm with its own financial requests (Equity /
+ * Liquid Purchase, Equity Redemption …) does not offer the standard ones they
+ * stand in for. A saved task keeps the request it holds.
+ */
+export const TRIMMED_FINANCIAL_FLAG = "trimmedFinancialList";
+export const TRIMMED_FINANCIAL_KEYS: readonly string[] = [
+  "purchase", "additional_purchase", "redemption", "sip_modification",
+  "mandate_create", "mandate_renewal", "sip_rejection_followup",
+];
+
+export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false, ownList = false, extraFinancial = false, trimmed = false) => {
   if (ownList && c === "non_financial") return OWN_SERVICE_KEYS.map((k) => REQUEST_TYPE_BY_KEY[k]);
-  const list = REQUEST_TYPES.filter((r) => r.category === c && !r.own && (more || !r.more));
+  const list = REQUEST_TYPES.filter((r) => r.category === c && !r.own && (more || !r.more) && !(trimmed && TRIMMED_FINANCIAL_KEYS.includes(r.key)));
   return extraFinancial && c === "financial" ? [...list, ...REQUEST_TYPES.filter((r) => r.own && r.category === c)] : list;
 };
 
