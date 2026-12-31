@@ -68,7 +68,7 @@ describe("the notice text", () => {
   });
 
   it("every form source has a purpose to consent to", () => {
-    expect(Object.keys(CONSENT_PURPOSE).sort()).toEqual(["discovery_form", "docs_form", "lead_form"]);
+    expect(Object.keys(CONSENT_PURPOSE).sort()).toEqual(["discovery_form", "docs_form", "insurance_form", "lead_form"]);
   });
 });
 

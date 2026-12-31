@@ -31,12 +31,12 @@ import {
   BarChart3, TrendingUp, TrendingDown, Users, Filter, AlertTriangle, FileText,
   Calendar, Briefcase, Shield, ShieldCheck, Clock, CheckCircle2, ListChecks,
   Megaphone, X, RotateCcw, Search, ChevronRight, type LucideIcon,
-  Star, CalendarClock} from "lucide-react";
+  Star, CalendarClock, Cake} from "lucide-react";
 import { DEFAULT_MOST_USED, type ReportFrequency } from "@/lib/reports/catalog";
 
 const ICONS: Record<string, LucideIcon> = {
   BarChart3, TrendingUp, TrendingDown, Users, Filter, AlertTriangle, FileText,
-  Calendar, CalendarClock, Briefcase, Shield, ShieldCheck, Clock, CheckCircle2, ListChecks, Megaphone,
+  Calendar, CalendarClock, Briefcase, Shield, ShieldCheck, Clock, CheckCircle2, ListChecks, Megaphone, Cake,
 };
 
 type Item = { key: string; label: string; iconName: string; href: string; desc?: string; aliases?: string[] };

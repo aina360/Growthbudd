@@ -5,8 +5,10 @@ import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { productLabel } from "@/lib/opportunities/products";
-import { OPPORTUNITY_STAGES } from "@/lib/opportunities/stages";
-import { typeLabel } from "./core";
+import { journeyOf, OPPORTUNITY_STAGES } from "@/lib/opportunities/stages";
+import { currentVersion, nextOf } from "../issuance/core";
+import { processFor, standing } from "../issuance/service";
+import { startingType, typeLabel } from "./core";
 import { LIST_MAX } from "./list";
 import type { QuotationOption, QuotationRow } from "./quotations-core";
 
@@ -23,7 +25,8 @@ function optionsOf(rfq: unknown, step: unknown): QuotationOption[] {
   });
 }
 
-export async function loadQuotationRows(tx: Tx, s: SessionUser): Promise<QuotationRow[]> {
+/** `issuance`: the firm follows a quotation to its policy here too, so versions and the step it waits at are shown. */
+export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false): Promise<QuotationRow[]> {
   const scope = await investorScopeSql(tx, s, "i");
   const rows = (await tx.execute(sql`
     SELECT o.id AS opportunity_id, r.rfq_no, i.name AS client, r.policy_type, o.product, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
@@ -31,6 +34,7 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser): Promise<Quotati
            (r.shared_at AT TIME ZONE 'Asia/Kolkata')::date::text AS shared_on, (COALESCE(o.won_at, o.lost_at) AT TIME ZONE 'Asia/Kolkata')::date::text AS closed_on,
            pol.policy_number, COALESCE(o.step_details->'gi_review'->'chosen', o.step_details->'li_quotation'->'chosen') AS chosen,
            COALESCE(o.step_details->'gi_quotation'->'quotes', o.step_details->'li_quotation'->'quotes') AS step_quotes,
+           o.step_details->'_journey' AS journey, s.process, (s.opportunity_id IS NOT NULL) AS started, v.versions,
            (SELECT jsonb_agg(jsonb_build_object('insurer', q.insurer, 'plan', q.plan, 'premium', q.premium, 'recommended', q.recommended) ORDER BY q.premium, q.insurer)
               FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.premium > 0) AS rfq_quotes
       FROM client_opportunities o
@@ -38,6 +42,9 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser): Promise<Quotati
       LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
       LEFT JOIN users u ON u.id = o.owner_id
       LEFT JOIN blueprint_instances bi ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
+      LEFT JOIN insurance_issuance s ON s.opportunity_id = o.id AND s.tenant_id = o.tenant_id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('version', x.version, 'status', x.status, 'reason', x.reason)) AS versions FROM insurance_quotation_versions x WHERE x.tenant_id = o.tenant_id AND x.opportunity_id = o.id) v ON TRUE
       LEFT JOIN LATERAL (
         SELECT p.policy_number FROM insurance_policies p
          WHERE p.tenant_id = o.tenant_id AND p.investor_id = o.investor_id AND (p.id = r.renewed_policy_id OR p.details->>'opportunityId' = o.id::text)
@@ -49,12 +56,15 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser): Promise<Quotati
      ORDER BY (o.status = 'open') DESC, r.valid_till ASC NULLS LAST, COALESCE(r.shared_at, o.updated_at) DESC
      LIMIT ${LIST_MAX}::int`)).rows as Array<Record<string, any>>;
   return rows.map((r): QuotationRow => {
-    const insurer = text(r.chosen?.insurer);
+    const insurer = text(r.chosen?.insurer), at = currentVersion(r.versions ?? []), journey = issuance && insurer ? journeyOf({ stepDetails: { _journey: r.journey } }) : null;
+    const now = journey && standing(journey, r.status, r.stage, true, r.started), type = r.policy_type ?? startingType(r.product);
+    const next = now?.approved ? nextOf(processFor(r.process, insurer!, type, true, new Date().toISOString()), now.facts) : null;
     return {
       opportunityId: r.opportunity_id, rfqNo: r.rfq_no, client: r.client, policy: r.policy_type ? typeLabel(r.policy_type) : productLabel(r.product),
       nature: r.nature, sumInsured: num(r.sum_insured), status: r.status, stage: r.stage, stageName: STAGE_NAME.get(r.stage) ?? r.stage, lostReason: r.lost_reason, later: r.later === true,
       ownerId: r.owner_id, ownerName: r.owner_name?.replace(/\s*\([^)]*\)\s*$/, "") || null, sharedOn: r.shared_on, validTill: r.valid_till, closedOn: r.closed_on,
       policyNumber: r.policy_number, options: optionsOf(r.rfq_quotes, r.step_quotes), chosen: insurer ? { insurer, premium: num(r.chosen.premium) } : null,
+      version: at.version, rejected: at.rejected, next: next?.step ? { text: next.text, on: next.on } : null,
     };
   }).filter((r) => r.options.length > 0);
 }

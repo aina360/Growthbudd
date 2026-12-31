@@ -33,6 +33,7 @@ import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { panInput } from "@/lib/leads/pan-field";
 import { LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
+import { clientForLead } from "@/lib/insurance/leads/cross-sell";
 import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
 import { leadFieldFilterConds } from "@/lib/leads/field-filters";
 import { fieldDefs } from "@/lib/mobile/list-filters";
@@ -87,6 +88,8 @@ const CreateBody = z.object({
   insuranceProduct: z.enum(LEAD_PRODUCTS as [string, ...string[]]).optional(),
   policyNature: z.enum(POLICY_NATURES).optional(),
   companyName: z.string().trim().max(200).optional(),
+  /** The existing client an insurance lead is for: their name and contacts go on it. */
+  clientInvestorId: z.string().uuid().optional(),
 });
 
 // The stages the Leads module shows — the web page's own list (lib/leads/stages),
@@ -195,9 +198,10 @@ export async function POST(req: NextRequest) {
     const parse = CreateBody.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const body = parse.data;
-    if ((body.insuranceProduct || body.policyNature || body.companyName) && !(await hasInsuranceLeads(session))) {
-      delete body.insuranceProduct; delete body.policyNature; delete body.companyName;
+    if ((body.insuranceProduct || body.policyNature || body.companyName || body.clientInvestorId) && !(await hasInsuranceLeads(session))) {
+      delete body.insuranceProduct; delete body.policyNature; delete body.companyName; delete body.clientInvestorId;
     }
+    if (body.clientInvestorId && !body.insuranceProduct) return NextResponse.json({ error: "Choose the insurance product." }, { status: 400 });
 
     const id = uuid();
     const clientMeta = clientMetaFromHeaders(req.headers);
@@ -205,6 +209,8 @@ export async function POST(req: NextRequest) {
     let assignedVia: "manual" | "round_robin" | "creator" = "creator";
 
     const result = await withIdempotentMutation(session, req, body, async (tx) => {
+      const client = body.clientInvestorId ? await clientForLead(tx, session, body.clientInvestorId, body.insuranceProduct!) : null;
+      if (client) Object.assign(body, { name: client.name, email: client.email, phone: client.phone });
       // Resolve owner: explicit body.ownerId wins; otherwise auto-assign to an
       // RM via least-loaded round-robin; otherwise fall back to the creator.
       if (body.ownerId && (canEditAllLeads(session) || (session.mobile && session.roles.includes("rm")))) {
@@ -219,8 +225,8 @@ export async function POST(req: NextRequest) {
         assignedOwnerId = session.userId;
         assignedVia = "creator";
       } else if (body.insuranceProduct) {
-        // Not shared out among the investment RMs: it stays with whoever took it.
-        assignedOwnerId = session.userId;
+        // Not shared out among the investment RMs: the client's own RM, else whoever took it.
+        assignedOwnerId = client?.rmId ?? session.userId;
         assignedVia = "creator";
       } else {
         // Configurable Assignment Rules win when defined; else the built-in
@@ -251,7 +257,7 @@ export async function POST(req: NextRequest) {
 
       // Mobile branch visibility follows the assigned RM, including entries
       // made by a firm-wide Operations user for a different branch.
-      let assignedBranchId = session.branchId;
+      let assignedBranchId = client?.branchId ?? session.branchId;
       if (session.mobile && assignedOwnerId) {
         const assigned = (await tx.execute(sql`SELECT branch_id FROM users
           WHERE tenant_id = ${session.tenantId}::uuid AND id = ${assignedOwnerId}::uuid`)).rows[0];
@@ -292,6 +298,7 @@ export async function POST(req: NextRequest) {
           insuranceProduct: body.insuranceProduct ?? null,
           policyNature: body.insuranceProduct ? body.policyNature ?? "New" : null,
           companyName: body.companyName || null,
+          clientInvestorId: body.clientInvestorId ?? null,
           stageChangedAt: new Date(),
           intendedAmount,
           expectedBusinessAmount:

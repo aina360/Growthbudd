@@ -46,6 +46,7 @@ import { runQaSampling } from "@/lib/qa/sampling";
 import { runInsuranceMails } from "@/lib/insurance/mails/scan";
 import { runRfqScan } from "@/lib/insurance/rfq/scan";
 import { runClaimScan } from "@/lib/insurance/claim-process/scan";
+import { runIssuanceScan } from "@/lib/insurance/issuance/scan";
 import { runLeadFollowUpScan } from "@/lib/insurance/leads/scan";
 import { TASK_OVERDUE_ALERT_BEFORE } from "@/lib/tasks/due-sql";
 import { workingDayStarted } from "@/lib/tasks/due";
@@ -303,6 +304,13 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (claims.told) console.log(`[task-scan] claims tenant=${t} told=${claims.told}`);
     } catch (err) {
       console.error(`[task-scan] claim times failed for tenant ${t}:`, (err as Error).message);
+    }
+    try {
+      // Approved quotes on their way to a policy (lib/insurance/issuance/scan.ts), only a firm with that switch on.
+      const issuance = await runIssuanceScan(t);
+      if (issuance.sent || issuance.told) console.log(`[task-scan] issuance tenant=${t} sent=${issuance.sent} told=${issuance.told}`);
+    } catch (err) {
+      console.error(`[task-scan] policy issuance failed for tenant ${t}:`, (err as Error).message);
     }
     try {
       // Insurance leads (lib/insurance/leads/scan.ts): follow-ups due today, only a firm with that switch on.

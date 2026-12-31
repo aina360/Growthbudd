@@ -14,17 +14,22 @@ export type QuotationRow = {
   sharedOn: string | null; validTill: string | null; closedOn: string | null; policyNumber: string | null;
   options: QuotationOption[];
   chosen: { insurer: string; premium: number | null } | null;
+  /** Which version this is, and why the client turned it down (lib/insurance/issuance). */
+  version: number; rejected: string | null;
+  /** After the client's yes: what the policy waits for. */
+  next: { text: string; on: string } | null;
 };
 
 export const QUOTATION_COLUMNS = [
-  { key: "draft", label: "Not sent" }, { key: "client", label: "With client" }, { key: "expired", label: "Expired" },
+  { key: "draft", label: "Not sent" }, { key: "client", label: "With client" }, { key: "rejected", label: "Client said no" }, { key: "expired", label: "Expired" },
   { key: "approved", label: "Client approved" }, { key: "won", label: "Policy issued" }, { key: "lost", label: "Not taken" },
 ] as const;
 export type QuotationKey = (typeof QUOTATION_COLUMNS)[number]["key"];
 
-export function quotationStatus(r: Pick<QuotationRow, "status" | "stage" | "sharedOn" | "validTill">, today: string): QuotationKey {
+export function quotationStatus(r: Pick<QuotationRow, "status" | "stage" | "sharedOn" | "validTill"> & { rejected?: string | null }, today: string): QuotationKey {
   if (r.status !== "open") return r.status;
   if (AFTER_CHOICE.has(r.stage)) return "approved";
+  if (r.rejected != null) return "rejected";
   if (r.validTill && r.validTill < today) return "expired";
   // "Quotation reviewed with client": they have it, however it reached them.
   return r.sharedOn || r.stage === "gi_review" ? "client" : "draft";

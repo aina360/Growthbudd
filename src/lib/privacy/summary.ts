@@ -202,6 +202,7 @@ const SOURCE_LABEL: Record<string, string> = {
   lead_form: "Website enquiry form",
   docs_form: "Document upload form",
   discovery_form: "Financial health check form",
+  insurance_form: "Insurance form",
   email_notice: "Privacy notice sent by email",
 };
 
