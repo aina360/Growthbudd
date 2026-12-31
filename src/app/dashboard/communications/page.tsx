@@ -11,6 +11,7 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { timeRangeCond, dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { CommsList, type CommRow } from "@/components/communications/CommsList";
 import { commsScopeSql } from "@/lib/comms/inbox-scope";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -20,7 +21,7 @@ import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 const SKIPPED = ["skipped_consent", "skipped_compliance", "skipped_session", "skipped_rate_limit"];
 
 export default async function CommunicationsPage({
@@ -29,6 +30,7 @@ export default async function CommunicationsPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("communications", DEFAULT_ROWS);
   // Comms is the most PII-dense surface in the app (client message bodies +
   // inbound replies). Gate it to the roles that legitimately handle or oversee
   // comms; an investor-portal / unprivileged session is bounced.
@@ -244,6 +246,7 @@ export default async function CommunicationsPage({
         totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)}
         total={data.filteredTotal}
         pageSize={PAGE_SIZE}
+        rows={{ list: "communications", fallback: DEFAULT_ROWS }}
       />
     </div>
   );

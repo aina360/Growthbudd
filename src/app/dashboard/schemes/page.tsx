@@ -10,6 +10,7 @@ import { CustomViews } from "@/components/common/CustomViews";
 import { SchemesCatalog } from "@/components/schemes/SchemesCatalog";
 import { SyncSchemesButton } from "@/components/schemes/SyncSchemesButton";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { planSql, coarseSql } from "@/lib/schemes/classify";
 import { ExportButton } from "@/components/export/ExportButton";
 import { schemeRulesMasterSql } from "@/lib/schemes/regular-growth";
@@ -21,7 +22,7 @@ import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 100;
+const DEFAULT_ROWS = 100;
 
 const COARSE_OPTS = [
   { value: "equity", label: "Equity" }, { value: "hybrid", label: "Hybrid" }, { value: "debt", label: "Debt" },
@@ -35,6 +36,7 @@ export default async function SchemesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("schemes", DEFAULT_ROWS);
   const canManage = can(session.roles, "compliance.edit", (session as any).permissions);
   const canAdd = can(session.roles, "scheme.add", session.permissions);
   const sp = await searchParams;
@@ -184,6 +186,7 @@ export default async function SchemesPage({
         totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)}
         total={data.filteredTotal}
         pageSize={PAGE_SIZE}
+        rows={{ list: "schemes", fallback: DEFAULT_ROWS }}
       />
     </div>
   );

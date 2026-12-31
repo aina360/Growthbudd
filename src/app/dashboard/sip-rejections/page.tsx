@@ -14,6 +14,7 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { dateRangeFilter } from "@/lib/filters/date-range";
 import { CustomViews } from "@/components/common/CustomViews";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { ModuleTabs, SIP_TABS } from "@/components/common/ModuleTabs";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -41,7 +42,7 @@ const SIP_REJ_COLUMNS = [
 export const dynamic = "force-dynamic";
 
 /** Rows per page. The list used to stop at 200 with no way to see the rest. */
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 
 export default async function SipRejectionsPage({
   searchParams,
@@ -49,6 +50,7 @@ export default async function SipRejectionsPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("sip-rejections", DEFAULT_ROWS);
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const reasonCat = (sp.reason_cat ?? "").trim();
@@ -462,7 +464,7 @@ export default async function SipRejectionsPage({
         extraCols={extraCols}
         emptyNote={data.feedNote}
       />
-      <Pager page={data.page} totalPages={Math.max(1, Math.ceil(data.filteredTotal / PAGE_SIZE))} total={data.filteredTotal} pageSize={PAGE_SIZE} />
+      <Pager page={data.page} totalPages={Math.max(1, Math.ceil(data.filteredTotal / PAGE_SIZE))} total={data.filteredTotal} pageSize={PAGE_SIZE} rows={{ list: "sip-rejections", fallback: DEFAULT_ROWS }} />
     </div>
   );
 }

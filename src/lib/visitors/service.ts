@@ -109,6 +109,7 @@ export async function listVisitors(
   tx: Tx,
   tenantId: string,
   filter: VisitorFilter,
+  size: number = VISITOR_PAGE_SIZE,
 ): Promise<{ rows: VisitorRow[]; total: number; page: number; totalPages: number; hasAny: boolean }> {
   const where = and(...visitorConditions(tenantId, filter));
   const [count] = await tx
@@ -117,7 +118,7 @@ export async function listVisitors(
     .leftJoin(meetingWith, eq(meetingWith.id, visitorEntries.meetingWithUserId))
     .where(where);
   const total = Number(count?.n ?? 0);
-  const totalPages = Math.max(1, Math.ceil(total / VISITOR_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / size));
   // A page past the end (the last row of it was just deleted) shows the last page.
   const page = Math.min(filter.page, totalPages);
 
@@ -133,8 +134,8 @@ export async function listVisitors(
       desc(visitorEntries.createdAt),
       asc(visitorEntries.id),
     )
-    .limit(VISITOR_PAGE_SIZE)
-    .offset((page - 1) * VISITOR_PAGE_SIZE);
+    .limit(size)
+    .offset((page - 1) * size);
 
   let hasAny = total > 0;
   if (!hasAny && isFiltered(filter)) {

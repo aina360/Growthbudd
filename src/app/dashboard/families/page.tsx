@@ -16,6 +16,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { EmptyState } from "@/components/common/EmptyState";
 import { FamilyToolsGrid } from "@/components/families/FamilyToolsGrid";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { healthBandClasses } from "@/lib/investors/health";
 import { StatusChips, type StatusChip } from "@/components/common/StatusChips";
 import { wealthBand, WEALTH_BAND_META, bandCaseSql, WEALTH_BANDS } from "@/lib/families/wealth-band";
@@ -68,7 +69,7 @@ export default async function FamiliesPage({
   const userId = session.userId;
   const parsed = parseFamilyListParams(sp);
   const { q, band, categories, sortKey, narrowed, emptyAsked } = parsed;
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("families", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
   const { rows, total, bandCounts, memberlessCount, quickFilterOptions, coverage, bulkOptions, advancedOptions, extraValues } = await withTenant(session.tenantId, async (tx) => {
@@ -420,7 +421,7 @@ export default async function FamiliesPage({
         )}
         {rows.length > 0 && (
           <div className="px-4 pb-3">
-            <Pager page={page} totalPages={Math.ceil(total / PAGE_SIZE)} total={total} pageSize={PAGE_SIZE} />
+            <Pager page={page} totalPages={Math.ceil(total / PAGE_SIZE)} total={total} pageSize={PAGE_SIZE} rows={{ list: "families", fallback: 50 }} />
           </div>
         )}
       </div>

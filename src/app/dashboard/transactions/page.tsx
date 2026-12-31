@@ -27,6 +27,9 @@ import { Fragment, type ReactNode } from "react";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM } from "@/lib/filter/url-ast";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { rowsPerPage } from "@/lib/list-rows/server";
+import { RowsPerPage } from "@/components/common/RowsPerPage";
+import { ROW_CHOICES } from "@/lib/list-rows/core";
 
 
 const TRANSACTIONS_COLUMNS = [
@@ -115,6 +118,7 @@ export default async function TransactionsPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const size = await rowsPerPage("transactions", 50);
   // Transactions are client holdings — the same gate as the SIP book, for a
   // user whose permissions the owner customised (everyone else keeps the page
   // they had). A page never throws a 403.
@@ -217,19 +221,19 @@ export default async function TransactionsPage({
       ? await baseQ
         .where(sql.join(conds, sql` AND `) as any)
         .orderBy(sql`${dayKey} ${dirSql}`, sql`${transactions.createdAt} ${dirSql}`, sql`${transactions.id} ${dirSql}`)
-        .limit(51)
+        .limit(size + 1)
       : conds.length
       ? await baseQ
         .where(sql.join(conds, sql` AND `) as any)
         .orderBy(desc(transactions.orderDate), desc(transactions.createdAt), desc(transactions.id))
-        .limit(51)
+        .limit(size + 1)
       : await baseQ
         .orderBy(desc(transactions.orderDate), desc(transactions.createdAt), desc(transactions.id))
-        .limit(51);
+        .limit(size + 1);
 
-    const page = paging ? pageOf(rows.map((r) => ({ ...r, date: r.tx.orderDate, created: r.createdUs, id: r.tx.id })), 50, at) : null;
-    const hasMore = page ? page.next !== "" : rows.length > 50;
-    const displayRows = page ? page.rows : hasMore ? rows.slice(0, 50) : rows;
+    const page = paging ? pageOf(rows.map((r) => ({ ...r, date: r.tx.orderDate, created: r.createdUs, id: r.tx.id })), size, at) : null;
+    const hasMore = page ? page.next !== "" : rows.length > size;
+    const displayRows = page ? page.rows : hasMore ? rows.slice(0, size) : rows;
     const lastRow = displayRows[displayRows.length - 1];
     const nextCursor = page ? page.next : lastRow
       ? `${lastRow.tx.orderDate ?? "null"}:${lastRow.tx.createdAt.getTime()}:${lastRow.tx.id}`
@@ -559,8 +563,11 @@ export default async function TransactionsPage({
                 </tfoot>
               </table>
             </div>
-            {(data.hasMore || data.prevCursor) && (
+            {(data.hasMore || data.prevCursor || data.total > ROW_CHOICES[0]) && (
               <div className="p-4 border-t flex items-center justify-end gap-2">
+                <div className="mr-auto">
+                  <RowsPerPage list="transactions" value={size} fallback={50} reset={["cursor"]} />
+                </div>
                 {data.prevCursor && (
                   <Link
                     href={{ pathname: "/dashboard/transactions", query: { ...Object.fromEntries(filterEntries), cursor: data.prevCursor } }}

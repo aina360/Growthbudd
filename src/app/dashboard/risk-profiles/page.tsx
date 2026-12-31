@@ -9,6 +9,7 @@ import { requireAny, can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { formatDate } from "@/lib/utils";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { ExportButton } from "@/components/export/ExportButton";
 import { RiskProfileName, RiskProfilePdfButtons } from "@/components/risk-profile/RiskProfileName";
 import { SignedFormButton } from "@/components/risk-profile/SignedFormButton";
@@ -42,7 +43,7 @@ const CATEGORY_TONE: Record<string, string> = {
   very_aggressive: "bg-rose-50 text-rose-700",
 };
 
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 
 /** Ordering per tab, most actionable first. */
 function orderClause(key: RiskBucket) {
@@ -67,6 +68,7 @@ export default async function RiskProfilesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("risk-profiles", DEFAULT_ROWS);
   // Client PII (name, PAN, risk band) — require an investor-view capability and
   // scope RMs to their own book (the page previously showed the whole firm's
   // risk register to any role, including marketing).
@@ -429,6 +431,7 @@ export default async function RiskProfilesPage({
                 totalPages={Math.ceil(data.filterTotal / PAGE_SIZE)}
                 total={data.filterTotal}
                 pageSize={PAGE_SIZE}
+                rows={{ list: "risk-profiles", fallback: DEFAULT_ROWS }}
               />
             </div>
           </>

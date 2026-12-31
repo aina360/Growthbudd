@@ -82,6 +82,7 @@ export async function listActivities(
   tx: Tx,
   viewer: ActivityViewer,
   filter: ActivityFilter,
+  size: number = ACTIVITY_PAGE_SIZE,
 ): Promise<{ rows: ActivityRow[]; total: number; page: number; totalPages: number; hasAny: boolean }> {
   const where = and(...conditions(viewer, filter));
   const [count] = await tx
@@ -90,7 +91,7 @@ export async function listActivities(
     .leftJoin(member, eq(member.id, dailyActivities.userId))
     .where(where);
   const total = Number(count?.n ?? 0);
-  const totalPages = Math.max(1, Math.ceil(total / ACTIVITY_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / size));
   // A page past the end (the last row of it was just deleted) shows the last page.
   const page = Math.min(filter.page, totalPages);
 
@@ -101,8 +102,8 @@ export async function listActivities(
     .leftJoin(recordedBy, eq(recordedBy.id, dailyActivities.createdBy))
     .where(where)
     .orderBy(desc(dailyActivities.activityDate), asc(member.name), desc(dailyActivities.createdAt), asc(dailyActivities.id))
-    .limit(ACTIVITY_PAGE_SIZE)
-    .offset((page - 1) * ACTIVITY_PAGE_SIZE);
+    .limit(size)
+    .offset((page - 1) * size);
 
   let hasAny = total > 0;
   if (!hasAny && isFiltered(filter)) {

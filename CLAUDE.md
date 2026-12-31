@@ -1342,6 +1342,13 @@ reads the cookie; one `<module>-fields.ts` per module).
   `tests/manage-columns.test.ts` checks its column names without a database. A family's head and member fields are
   cut to the viewer's client book. Up to 40 added fields; the cookie is compact (`v2|order|fields`).
 
+## Records per page
+
+Every paged list lets the person pick 10 · 20 · 30 · 40 · 50 · 100 rows (2026-12-31): the "N per page" button beside
+"Showing 1–50 of …". The choice is per list and per browser (cookie `aina_rows_<list>`, `lib/list-rows/`). A new paged list
+reads `rowsPerPage(list, default)` for its LIMIT / OFFSET and passes the same key to `<Pager rows={{ list, fallback }}>`
+(`tests/records-per-page.test.ts` fails when the two differ). Not the sheet view (100), boards or charts.
+
 ## Overdue tasks — the escalation ladder
 
 Settings → Escalation (`/dashboard/settings/escalation`, 2026-10-24, CEO

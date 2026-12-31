@@ -21,6 +21,9 @@ import { useToast } from "@/components/ui/Toast";
 import { DeleteMeetingButton } from "./DeleteMeetingButton";
 import { MEETING_STATUS_CHOICES, statusOptions } from "@/lib/review-meetings/status-choices";
 
+/** Upcoming and Past share one choice; the page reads it with the same list key and default. */
+const MEETING_ROWS = { list: "meetings", fallback: 25 };
+
 const TYPE_LABEL: Record<string, string> = {
   portfolio_review: "Portfolio Review", goal_review: "Goal Review", new_investment_discussion: "New Investment",
   service_discussion: "Service Discussion", family_review: "Family Review", complaint_discussion: "Complaint Discussion",
@@ -318,7 +321,7 @@ export function MeetingsBulkTable({
             <div className="overflow-hidden">
               <BulkTable key={`upcoming-${upcomingPage}`} rows={upcoming} columns={upcomingCols} endpoint="/api/review-meetings/bulk" actions={actions} itemLabel="meeting" rowHref={meetingHref} tableKey="meetings-upcoming" />
               <div className="px-4 pb-3">
-                <Pager param="upage" page={upcomingPage} totalPages={Math.max(1, Math.ceil(upcomingTotal / pageSize))} total={upcomingTotal} pageSize={pageSize} />
+                <Pager param="upage" page={upcomingPage} totalPages={Math.max(1, Math.ceil(upcomingTotal / pageSize))} total={upcomingTotal} pageSize={pageSize} rows={MEETING_ROWS} />
               </div>
             </div>
           </div>
@@ -362,7 +365,7 @@ export function MeetingsBulkTable({
           <>
             <BulkTable key={`past-${pastPage}`} rows={past} columns={pastCols} endpoint="/api/review-meetings/bulk" actions={actions} itemLabel="meeting" scrollBody rowHref={meetingHref} tableKey="meetings-upcoming" />
             <div className="px-4 pb-3 border-t border-border">
-              <Pager param="ppage" page={pastPage} totalPages={Math.max(1, Math.ceil(pastTotal / pageSize))} total={pastTotal} pageSize={pageSize} />
+              <Pager param="ppage" page={pastPage} totalPages={Math.max(1, Math.ceil(pastTotal / pageSize))} total={pastTotal} pageSize={pageSize} rows={MEETING_ROWS} />
             </div>
           </>
         )}

@@ -24,6 +24,7 @@ import { monthlySipAmount } from "@/lib/metrics/sip-frequency";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { buttonClass } from "@/components/ui/button-class";
 import { NseOrdersBoard, type BoardMandate, type BoardOrder, type NseSummary, type Who } from "@/components/nse/NseOrdersBoard";
 
@@ -36,7 +37,7 @@ const VIEWS = ["waiting", "sips", "problems", "mandates", "all"] as const;
 type View = (typeof VIEWS)[number];
 const KINDS = ["purchase", "xsip", "redemption", "switch", "stp", "swp"];
 const WHO: Who[] = ["firm", "client", "nse"];
-const PAGE = 50;
+const DEFAULT_ROWS = 50;
 /** NSE's frequency words → the SIP book's (lib/metrics/sip-frequency). */
 const PER: Record<string, string> = { MONTHLY: "monthly", WEEKLY: "weekly", FORTNIGHTLY: "fortnightly", QUARTERLY: "quarterly", "SEMI-ANNUAL": "half_yearly", ANNUAL: "yearly" };
 /** "In progress" is read whole, so its groups are complete. */
@@ -54,6 +55,7 @@ const WHERE: Record<Exclude<View, "mandates">, SQL> = {
 
 export default async function NseOrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await requireSession();
+  const PAGE = await rowsPerPage("nse-orders", DEFAULT_ROWS);
   requireInvestorView(session);
   const sp = await searchParams;
   const view: View = (VIEWS as readonly string[]).includes(one(sp.view)) ? (one(sp.view) as View) : "waiting";
@@ -196,7 +198,7 @@ export default async function NseOrdersPage({ searchParams }: { searchParams: Pr
             mandates={JSON.parse(JSON.stringify(data.mandates)) as BoardMandate[]}
             cut={view === "waiting" && total > OPEN_LIMIT ? OPEN_LIMIT : null}
           />
-          {view !== "waiting" && <Pager page={page} totalPages={Math.ceil(total / PAGE)} total={total} pageSize={PAGE} />}
+          {view !== "waiting" && <Pager page={page} totalPages={Math.ceil(total / PAGE)} total={total} pageSize={PAGE} rows={{ list: "nse-orders", fallback: DEFAULT_ROWS }} />}
         </>
       )}
     </div>

@@ -28,6 +28,7 @@ import { buttonClass } from "@/components/ui/button-class";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { UnmappedClientsTable } from "@/components/families/UnmappedClientsTable";
 import { canMapFamilies } from "@/lib/families/access";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
@@ -36,7 +37,7 @@ import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 25;
+const DEFAULT_ROWS = 25;
 
 export default async function UnmappedClientsPage({
   searchParams,
@@ -45,6 +46,7 @@ export default async function UnmappedClientsPage({
 }) {
   const sp = await searchParams;
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("unmapped-clients", DEFAULT_ROWS);
   requireAny(
     session.roles,
     ["family.view", "family.map.view", "investor.view.all", "investor.view.assigned"],
@@ -173,7 +175,7 @@ export default async function UnmappedClientsPage({
           />
         )}
         {total > 0 && (
-          <Pager page={page} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} />
+          <Pager page={page} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} rows={{ list: "unmapped-clients", fallback: DEFAULT_ROWS }} />
         )}
       </div>
     </div>

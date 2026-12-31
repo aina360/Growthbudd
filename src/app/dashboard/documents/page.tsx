@@ -8,6 +8,7 @@ import { ddqScores, sops } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { canOpenVault, vaultScopeFragment } from "@/lib/compliance/document-access";
 import { loadVaultFolders } from "@/lib/compliance/vault-folders";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { FOLDERS_PER_PAGE, parsePage, parseVaultFilter } from "@/lib/compliance/vault-view";
 import { DocumentsFeed } from "@/components/compliance/DocumentsFeed";
 
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
+  const size = await rowsPerPage("documents", FOLDERS_PER_PAGE);
   const sp = await searchParams;
   const filter = parseVaultFilter(sp.q, sp.category);
 
@@ -47,7 +49,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     `);
     const s = stats.rows[0] as any;
     // Every folder the viewer may see, a page at a time (nothing is capped to the newest few).
-    const vault = await loadVaultFolders(tx, session, filter, parsePage(sp.page));
+    const vault = await loadVaultFolders(tx, session, filter, parsePage(sp.page), size);
 
     // Compliance-readiness signals: latest DDQ score + SOP library size.
     const [ddq] = await tx
@@ -90,7 +92,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
         folders={data.vault.folders}
         totalFolders={data.vault.total}
         page={data.vault.page}
-        pageSize={FOLDERS_PER_PAGE}
+        pageSize={size}
         q={filter.q}
         category={filter.category}
         stats={stats}

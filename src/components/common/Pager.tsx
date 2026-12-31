@@ -6,11 +6,14 @@
  * Reads/writes the `page` URL param while preserving every other filter/sort
  * param already on the URL (so paging a filtered, sorted list keeps the
  * filter + sort). Pure navigation — the server component re-queries with the
- * new offset. Hidden entirely when there's only one page.
+ * new offset. Hidden when there's only one page — unless the list offers
+ * records per page (`rows`), which must stay reachable to choose fewer again.
  */
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { RowsPerPage } from "@/components/common/RowsPerPage";
+import { ROW_CHOICES } from "@/lib/list-rows/core";
 
 export function Pager({
   page,
@@ -18,6 +21,7 @@ export function Pager({
   total,
   pageSize,
   param = "page",
+  rows,
 }: {
   /** The URL param that holds this list's page — a screen with two lists gives each its own. */
   param?: string;
@@ -25,12 +29,14 @@ export function Pager({
   totalPages: number;
   total: number;
   pageSize: number;
+  /** Offers "records per page" for this list. `fallback` is its size before anyone chose. */
+  rows?: { list: string; fallback: number };
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
-  if (totalPages <= 1) return null;
+  if (totalPages <= 1 && !(rows && total > ROW_CHOICES[0])) return null;
 
   const go = (n: number) => {
     const sp = new URLSearchParams(params.toString());
@@ -54,12 +60,15 @@ export function Pager({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-sm">
-      <span className="text-muted-foreground text-xs">
-        Showing <span className="font-medium text-foreground">{from.toLocaleString("en-IN")}</span>–
-        <span className="font-medium text-foreground">{to.toLocaleString("en-IN")}</span> of{" "}
-        <span className="font-medium text-foreground">{total.toLocaleString("en-IN")}</span>
-      </span>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-3">
+        {rows && <RowsPerPage list={rows.list} value={pageSize} fallback={rows.fallback} />}
+        <span className="text-muted-foreground text-xs">
+          Showing <span className="font-medium text-foreground">{from.toLocaleString("en-IN")}</span>–
+          <span className="font-medium text-foreground">{to.toLocaleString("en-IN")}</span> of{" "}
+          <span className="font-medium text-foreground">{total.toLocaleString("en-IN")}</span>
+        </span>
+      </div>
+      {totalPages > 1 && <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           onClick={() => go(page - 1)}
@@ -91,7 +100,7 @@ export function Pager({
         >
           Next <ChevronRight className="size-3.5" />
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

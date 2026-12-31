@@ -12,6 +12,7 @@ import { claimClientScopeSql } from "@/lib/insurance/register-access";
 import { formatINR } from "@/lib/utils";
 import { claimTatDays, claimAgeDays, OPEN_CLAIM_STATUSES } from "@/lib/insurance/claim-status";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { Avatar } from "@/components/ui/Avatar";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle, withSegment } from "@/lib/insurance/segment";
@@ -48,10 +49,11 @@ const STATUS_META: Record<string, { label: string; tone: string }> = {
 };
 const OPEN_STATUSES = ["claim_intimated", "file_awaited", "file_received", "add_info_awaited", "query", "query_replied", "under_process"];
 const TYPE_LABEL: Record<string, string> = { main_claim: "Main Claim", supplementary: "Supplementary", pre_authorization: "Pre-Auth", rider: "Rider", other: "Other" };
-const PAGE_SIZE = 50;
+const DEFAULT_ROWS = 50;
 
 export default async function ClaimsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
+  const PAGE_SIZE = await rowsPerPage("claims", DEFAULT_ROWS);
   requireCap(session.roles, "insurance.claims.view", session.permissions);
   const sp = await searchParams;
   const status = sp.status && (CLAIM_STATUSES as readonly string[]).includes(sp.status) ? sp.status : "";
@@ -310,7 +312,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
               </tbody>
             </table>
             <div className="px-4 pb-3 pt-1">
-              <Pager page={page} totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)} total={data.filteredTotal} pageSize={PAGE_SIZE} />
+              <Pager page={page} totalPages={Math.ceil(data.filteredTotal / PAGE_SIZE)} total={data.filteredTotal} pageSize={PAGE_SIZE} rows={{ list: "claims", fallback: DEFAULT_ROWS }} />
             </div>
           </div>
         )}

@@ -7,6 +7,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { Card } from "@/components/ui/Card";
 import { buttonClass } from "@/components/ui/button-class";
 import { DailyActivitiesTable } from "@/components/daily-activities/DailyActivitiesTable";
@@ -22,9 +23,10 @@ type SP = Record<string, string | string[] | undefined>;
 
 export default async function DailyActivitiesPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { session, viewer, canEdit, context } = await requireDailyActivityPage();
+  const size = await rowsPerPage("daily-activities", ACTIVITY_PAGE_SIZE);
   const filter = parseActivityFilter(await searchParams);
   const { rows, total, page, totalPages, hasAny, members } = await withTenant(session.tenantId, async (tx) => ({
-    ...(await listActivities(tx, viewer, filter)),
+    ...(await listActivities(tx, viewer, filter, size)),
     members: await listActivityFilterMembers(tx, viewer),
   }), context);
 
@@ -62,7 +64,7 @@ export default async function DailyActivitiesPage({ searchParams }: { searchPara
           />
           <Card className="space-y-4 p-4 sm:p-5">
             <DailyActivitiesTable rows={rows} canEdit={canEdit} empty={<InlineEmpty message="No entry matches these filters." />} />
-            <Pager page={page} totalPages={totalPages} total={total} pageSize={ACTIVITY_PAGE_SIZE} />
+            <Pager page={page} totalPages={totalPages} total={total} pageSize={size} rows={{ list: "daily-activities", fallback: ACTIVITY_PAGE_SIZE }} />
           </Card>
         </>
       )}

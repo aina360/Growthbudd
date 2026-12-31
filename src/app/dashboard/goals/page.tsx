@@ -11,6 +11,7 @@ import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
 import { GoalsBulkTable, type GoalLive } from "@/components/goals/GoalsBulkTable";
 import { Pager } from "@/components/common/Pager";
+import { rowsPerPage } from "@/lib/list-rows/server";
 import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { buttonClass } from "@/components/ui/button-class";
 import { computeStoredGoal } from "@/lib/goal-planning/stored";
@@ -34,7 +35,7 @@ export default async function GoalsPage({
   requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
   const canViewAll = can(session.roles, "investor.view.all", session.permissions);
   const sp = await searchParams;
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = await rowsPerPage("goals", 50);
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   // Sort the list — by target date or target amount, ascending or descending.
   const sortKey = (["target_date_asc", "target_date_desc", "target_amount_desc", "target_amount_asc"] as const).includes(
@@ -206,6 +207,7 @@ export default async function GoalsPage({
               totalPages={Math.ceil(listTotal / PAGE_SIZE)}
               total={listTotal}
               pageSize={PAGE_SIZE}
+              rows={{ list: "goals", fallback: 50 }}
             />
           </div>
         )}
