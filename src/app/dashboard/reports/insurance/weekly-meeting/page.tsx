@@ -50,7 +50,7 @@ export default async function WeeklyMeetingPage({ searchParams }: { searchParams
     `${nature === "new" ? "new-business" : "renewal-business"}?by=product&is=${group}&line=${line}&period=custom&from=${from}&to=${to}`;
   const rows = [
     ...sheet.rows.map((r) => ({
-      label: r.label, target: r.target, actual: r.actual, policies: r.policies, gap: r.gap, note: r.due ? "Due" : null,
+      label: r.label, target: r.target, actual: r.actual, policies: r.policies, gap: r.gap, note: r.due ? "Renewals due" : null,
       // SISO is counted apart from ULIP here only, so neither figure has a list of its own to open.
       open: r.policies > 0 && (r.nature === "new" || r.nature === "renewal") && r.group !== "siso" && !(ownSiso && r.group === "ulip") ? records(r.group, r.nature) : null,
     })),
