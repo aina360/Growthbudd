@@ -144,7 +144,7 @@ describe.skipIf(!TEST_DB)("a SIP register with twins", () => {
     };
     const pass = () => withTenant(tenant, (tx) => completeExpiredSips(tx));
     const migrate = () => withSystem((tx) =>
-      tx.execute(sql.raw(readFileSync(join(process.cwd(), "drizzle/migrations/0419_reopen_sips_closed_while_feed_was_late.sql"), "utf8"))));
+      tx.execute(sql.raw(readFileSync(join(process.cwd(), "drizzle/migrations/0448_reopen_sips_closed_while_feed_was_late.sql"), "utf8"))));
 
     it("is not closed by a transaction file that stopped arriving, and the migration puts back what was", async () => {
       await setup();
