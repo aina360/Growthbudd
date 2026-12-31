@@ -76,17 +76,18 @@ export function withBookers<P extends { id: string; name: string }>(people: P[],
   return [...people, ...[...booked].filter(([id]) => !known.has(id)).map(([id, b]) => blank(id, b.name))];
 }
 
-/** Everyone this person may see, or only themselves with `mine`. */
-export async function loadInsuranceTargets(tx: any, s: SessionUser, month: string, { mine = false } = {}): Promise<TargetRow[]> {
-  const everyone = !mine && registerSeesAll(s);
+/** Everyone this person may see: only themselves unless they see the whole register. `only` asks for one of them. */
+export async function loadInsuranceTargets(tx: any, s: SessionUser, month: string, only?: string): Promise<TargetRow[]> {
+  const seesAll = registerSeesAll(s), one = seesAll ? only : s.userId, everyone = !one;
+  if (only && one !== only) return [];
   const booked = async (from: string, to: string) => {
-    const { groups } = await runInsuranceReport(tx, s, readInsQuery("business", { by: "owner", period: "custom", from, to, ...(mine ? { rm: s.userId } : {}) })!);
+    const { groups } = await runInsuranceReport(tx, s, readInsQuery("business", { by: "owner", period: "custom", from, to, ...(only ? { rm: only } : {}) })!);
     return new Map(groups.map((g) => [g.value, { name: g.label, premium: Number(g.premium ?? 0), policies: Number(g.policies ?? 0) }]));
   };
   const people = (await tx.execute(sql`
     SELECT u.id, u.name, 'insurance_team' = ANY(u.roles) AS team, k.annual_target::numeric AS annual
       FROM users u LEFT JOIN kra_targets k ON k.tenant_id = u.tenant_id AND k.user_id = u.id AND k.fiscal_year = ${fyLabelOf(`${month}-01`)} AND k.metric_key = 'insurance_business'
-     WHERE u.tenant_id = ${s.tenantId}::uuid AND u.status IN ('active', 'invited') ${everyone ? sql`` : sql`AND u.id = ${s.userId}::uuid`}`)).rows as Array<{ id: string; name: string; team: boolean; annual: string | null }>;
+     WHERE u.tenant_id = ${s.tenantId}::uuid AND u.status IN ('active', 'invited') ${everyone ? sql`` : sql`AND u.id = ${one}::uuid`}`)).rows as Array<{ id: string; name: string; team: boolean; annual: string | null }>;
   const inMonth = await booked(`${month}-01`, lastDay(month));
   const inYear = await booked(fyStartOfMonth(month), lastDay(month));
   const set = await loadMonthTargets(tx, s.tenantId, month);

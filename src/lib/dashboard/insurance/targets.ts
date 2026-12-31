@@ -8,8 +8,6 @@
  *     the branch targets grid holds "Insurance" (insurance_business) only.
  *   · An RM (the owner filter, or someone's own book) reads their KRA target,
  *     insurance_business only.
- *   · A person's own target for this month (Insurance Reports → Targets) is what
- *     MTD compares with, whole, with the notch at today's day of the month.
  *   · A shorter period is held to the annual target phased by days (the firm's
  *     targetPhasing — off means "Not phased", never an invented target).
  *   · Any other filter (a line, a product, an insurer…) narrows the actuals but
@@ -19,7 +17,6 @@
 
 import { sql } from "drizzle-orm";
 import { phaseFraction } from "@/lib/dashboard/my/kpis";
-import { lastDay, loadMonthTargets } from "@/lib/reports/insurance/targets";
 import { loadBiz, pick } from "./business";
 import { loadCorporateClients, loadNewClients } from "./clients";
 import { fyLabelOf, num, type InsWindow, type Row, type Tx } from "./window";
@@ -61,13 +58,10 @@ export function targetsComparable(w: InsWindow): boolean {
     && !f.statuses?.length && !f.band && !f.source && !f.execId && !f.industry && !f.lossReason;
 }
 
-/** The one person this view is of, or null. */
-const personOf = (w: InsWindow) => w.filter.ownerId ?? (w.scope.kind === "self" ? w.scope.userId : null);
-
 export async function loadAnnualTargets(tx: Tx, w: InsWindow): Promise<Map<string, number>> {
   const fy = fyLabelOf(w.today);
   const branchId = w.scope.kind === "branch" ? w.scope.branchId : w.filter.branchId;
-  const userId = personOf(w);
+  const userId = w.filter.ownerId ?? (w.scope.kind === "self" ? w.scope.userId : null);
   if (userId) {
     const rows = (await tx.execute(sql`
       SELECT metric_key, annual_target AS v FROM kra_targets
@@ -109,16 +103,10 @@ export async function loadTargetMeters(tx: Tx, w: InsWindow, span: Span): Promis
   const comparable = targetsComparable(w);
   const phase = span === "fytd" ? 1 : phaseFraction(since, to, todayFyStart(w), w.t.targetPhasing);
   const pace = span === "fytd" ? phaseFraction(todayFyStart(w), to, todayFyStart(w), w.t.targetPhasing) : null;
-  const person = span === "mtd" && comparable ? personOf(w) : null, month = w.today.slice(0, 7);
-  const own = person ? (await loadMonthTargets(tx, w.tenantId, month)).get(person) : undefined;
-  const ownTarget: Partial<Record<InsTargetKey, number | null>> = { insurance_business: own?.premium, insurance_policies: own?.policies };
-  const monthPace = w.t.targetPhasing === "none" ? null : Number(w.today.slice(8)) / Number(lastDay(month).slice(8));
   return {
     span, since,
     meters: INS_TARGETS.map((d) => {
       const a = comparable ? annual.get(d.key) ?? null : null;
-      const set = ownTarget[d.key];
-      if (set != null) return { key: d.key, label: d.label, format: d.format, annual: a, target: set, actual: actual[d.key], pace: monthPace, missing: "Not set" };
       const missing = !comparable ? "Not for a filtered view" : a == null ? "Not set" : phase == null ? "Not phased" : "Not set";
       return {
         key: d.key, label: d.label, format: d.format,

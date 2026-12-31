@@ -224,8 +224,10 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
       await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: null, policies: null }]);
       expect((await loadMonthTargets(tx, T, "2026-01")).size).toBe(0);
       await tx.execute(sql`DELETE FROM kra_targets WHERE tenant_id = ${T}::uuid`);
-      // One's own row, even for someone who sees everybody.
-      expect((await loadInsuranceTargets(tx, { ...owner, userId: A }, "2026-01", { mine: true })).map((r) => [r.id, r.policies])).toEqual([[A, 4]]);
+      // One person's row, for someone who sees everybody; nobody else's for someone who does not.
+      expect((await loadInsuranceTargets(tx, owner, "2026-01", A)).map((r) => [r.id, r.policies])).toEqual([[A, 4]]);
+      expect(await loadInsuranceTargets(tx, rm, "2026-01", A)).toEqual([]);
+      expect((await loadInsuranceTargets(tx, rm, "2026-01", rm.userId)).every((r) => r.id === rm.userId)).toBe(true);
     });
   });
 
