@@ -8,6 +8,8 @@ import { insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/regist
 import { formatINR } from "@/lib/utils";
 import { AddCommissionEntry } from "@/components/insurance/AddCommissionEntry";
 import { CommissionLedger } from "@/components/insurance/CommissionLedger";
+import { CommissionFlow } from "@/components/insurance/commission/CommissionFlow";
+import { commissionFlowOn } from "@/lib/insurance/commission/service";
 import { ModuleTabs } from "@/components/common/ModuleTabs";
 import { insuranceTabs, parseSegment, segmentTitle } from "@/lib/insurance/segment";
 import { commissionSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
@@ -20,11 +22,13 @@ const RENEWAL_RATE = 0.05;
 export default async function InsuranceCommissionPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const session = await requireSession();
   // Life or General (the policy an entry names, else the page it was recorded from).
-  const segment = parseSegment((await searchParams).segment);
+  const sp = await searchParams;
+  const segment = parseSegment(sp.segment);
   // Commission is advisor/firm economics — the page had NO gate and showed the
   // WHOLE firm's earnings to any role. Require the view capability and scope
   // non-managers to their own book.
   requireCap(session.roles, "insurance.commission.view", session.permissions);
+  if (await commissionFlowOn(session)) return <CommissionFlow session={session} sp={sp} />;
   const seesAll = registerSeesAll(session);
   const canWrite = can(session.roles, "insurance.write", session.permissions);
 

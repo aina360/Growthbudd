@@ -5,6 +5,7 @@ import { withTenant } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 /**
  * Quick-filter chip strip for the Investors list page.
@@ -46,7 +47,7 @@ export async function InvestorQuickFilters({
             WHERE status = 'active' AND service_tier = 'A'
           )::int AS tier_a,
           COUNT(*) FILTER (
-            WHERE status = 'active' AND next_review_at IS NOT NULL AND next_review_at <= now()
+            WHERE status = 'active' AND next_review_at IS NOT NULL AND next_review_at <= now() AND ${reviewCountedSql("investors")}
           )::int AS reviews_due,
           COUNT(*) FILTER (
             WHERE status = 'active' AND (

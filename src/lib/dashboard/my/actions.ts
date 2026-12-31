@@ -48,6 +48,7 @@ import { taskStaffMatch, myTasksHref,
   taskInvestor,
 } from "./window";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { bookHref, IN_FORCE, policiesHref, SR_WITH_US } from "./window";
 
 export type Severity = "critical" | "attention" | "normal";
@@ -134,7 +135,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       COUNT(*) FILTER (WHERE next_review_at::date < ${w.today}::date)::int                                          AS overdue,
       COUNT(*) FILTER (WHERE next_review_at IS NULL)::int                                                           AS unscheduled
       FROM investors
-     WHERE ${clientsWhere(w.scope)}
+     WHERE ${clientsWhere(w.scope)} AND ${reviewCountedSql("investors")}
   `)).rows[0] as Row | undefined;
   const reviewNames = (await tx.execute(sql`
     SELECT id, name, client_category, next_review_at,
@@ -143,6 +144,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
      WHERE ${clientsWhere(w.scope)}
        AND next_review_at IS NOT NULL
        AND next_review_at::date <= (${w.today}::date + 7)
+       AND ${reviewCountedSql("investors")}
      ORDER BY next_review_at ASC
      LIMIT 6
   `)).rows as Array<Record<string, unknown>>;
@@ -252,7 +254,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       FROM insurance_policies
      WHERE investor_id IN ${MINE}
        AND status IN (${IN_FORCE})
-       AND next_premium_due_date IS NOT NULL
+       AND renews_here AND next_premium_due_date IS NOT NULL
        AND next_premium_due_date >= ${w.today}::date
   `)).rows[0] as Row | undefined;
   const renewalNames = (await tx.execute(sql`
@@ -260,7 +262,7 @@ export async function loadActionCentre(tx: Tx, w: MyWindow): Promise<ActionCard[
       FROM insurance_policies p
       JOIN investors i ON i.id = p.investor_id
      WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-       AND p.next_premium_due_date BETWEEN ${w.today}::date AND (${w.today}::date + 30)
+       AND p.renews_here AND p.next_premium_due_date BETWEEN ${w.today}::date AND (${w.today}::date + 30)
      ORDER BY p.next_premium_due_date ASC
      LIMIT 6
   `)).rows as Array<Record<string, unknown>>;

@@ -18,6 +18,7 @@
 
 import { sql } from "drizzle-orm";
 import { leadOpenSql } from "@/lib/metrics/leads";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { riskBucketSql } from "@/lib/risk-profile/buckets";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
@@ -243,6 +244,7 @@ export async function buildCommandQueue(
         AND deleted_at IS NULL
         AND next_review_at IS NOT NULL
         AND next_review_at < now()
+        AND ${reviewCountedSql("investors")}
         ${scope("rm_id", userId, firmWide)}${cscope("id")}
       ORDER BY aum DESC NULLS LAST, next_review_at ASC
       LIMIT 5

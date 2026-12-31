@@ -29,6 +29,8 @@ describe("a WCA policy", () => {
     expect(status({ ...over, insurance_type: "Marine Cargo" })).toBe("lapsed");
     expect(status({ policy_status: "Cancelled" })).toBe("cancelled");
     expect(status({ renewal_status: "Lost" })).toBe("lapsed");
+    expect(mapWcaPolicy(policy({ renewal_status: "Lost", lost_reason: "Price" }), TODAY).notRenewed).toBe("Price");
+    expect(mapWcaPolicy(policy(over), TODAY).notRenewed).toBeNull();
   });
 
   it("does not leave a policy active for ever, or call it lost, when WCA has no end date", () => {

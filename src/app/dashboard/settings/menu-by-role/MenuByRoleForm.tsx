@@ -12,14 +12,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
+import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { FormActions } from "@/components/ui/FormActions";
 import { notify } from "@/components/ui/Toast";
 import { DEFAULT_ROLE_MENUS, menuChoices, MENU_ROLES, onePolicyItem, type MenuRole } from "@/lib/nav/short-menu";
 
 type State = { enabled: boolean; menus: Record<MenuRole, string[]>; only: MenuRole[] };
 
-export function MenuByRoleForm({ initial, onePolicyList }: { initial: State; onePolicyList: boolean }) {
+export function MenuByRoleForm({ initial, onePolicyList, rfq }: { initial: State; onePolicyList: boolean; rfq: boolean }) {
   const router = useRouter();
   const [state, setState] = useState<State>(initial);
   const [role, setRole] = useState<MenuRole>("rm");
@@ -69,7 +69,7 @@ export function MenuByRoleForm({ initial, onePolicyList }: { initial: State; one
 
   return (
     <div className="space-y-4">
-      <Card>
+      <Card className="px-5 py-4">
         <label className="flex items-start gap-3 cursor-pointer">
           <input
             type="checkbox"
@@ -97,6 +97,7 @@ export function MenuByRoleForm({ initial, onePolicyList }: { initial: State; one
               </Button>
             }
           />
+          <CardBody>
           <div className="flex flex-wrap gap-1.5 mb-4" role="tablist" aria-label="Role">
             {MENU_ROLES.map((r) => (
               <Button
@@ -118,7 +119,7 @@ export function MenuByRoleForm({ initial, onePolicyList }: { initial: State; one
             </span>
           </label>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {menuChoices(onePolicyList).map((g) => (
+            {menuChoices(onePolicyList, rfq).map((g) => (
               <fieldset key={g.title} className="space-y-1.5">
                 <legend className="text-2xs font-bold uppercase tracking-wide text-muted-foreground mb-1">{g.title}</legend>
                 {g.items.map((it) => (
@@ -130,6 +131,7 @@ export function MenuByRoleForm({ initial, onePolicyList }: { initial: State; one
               </fieldset>
             ))}
           </div>
+          </CardBody>
         </Card>
       )}
 

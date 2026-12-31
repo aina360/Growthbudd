@@ -1386,7 +1386,8 @@ export async function runRerunJob(job: RtaRerunJob): Promise<{ requeued: number 
 }
 
 /**
- * SIP registers that already COMPLETED and whose file is still kept (14 days), newest ten per firm. Re-applying
+ * SIP registers that already COMPLETED and whose file is still kept (14 days), newest sixty per firm (a daily
+ * mailback sends one a day per registrar, so ten never reached the last FULL register). Re-applying
  * them gives every stored SIP the status the registrar's own file says (terminated / expired / cancelled, a past
  * cease or end date) without anyone re-uploading: the import used to ignore that, so the book kept counting
  * ended SIPs. Safe to repeat — the register upsert is idempotent and the newest file is applied last.
@@ -1397,11 +1398,11 @@ async function sipRegistersToReapply(tenantId: string) {
       SELECT f.id, f.source, f.kind, f.file_name, f.file_key
         FROM rta_file_imports f
        WHERE f.tenant_id = ${tenantId}::uuid AND f.deleted_at IS NULL AND f.file_key IS NOT NULL AND f.file_key <> ''
-         AND f.kind = 'monthly_sip_book' AND f.status = 'completed'
+         AND f.kind = 'monthly_sip_book' AND f.status IN ('completed', 'partial')
          AND f.created_at > now() - interval '14 days'
          AND COALESCE(f.file_size_bytes, 0) < ${RERUN_MAX_BYTES}
        ORDER BY f.created_at DESC
-       LIMIT 10`);
+       LIMIT 60`);
     return r.rows as Array<{ id: string; source: RtaSource; kind: RtaFileKind; file_name: string; file_key: string }>;
   });
 }
@@ -1412,7 +1413,7 @@ export async function enqueueSipReapplyForAllFirms(): Promise<{ firms: number }>
     const r = await tx.execute(sql`
       SELECT DISTINCT tenant_id FROM rta_file_imports
        WHERE deleted_at IS NULL AND file_key IS NOT NULL AND file_key <> '' AND kind = 'monthly_sip_book'
-         AND status = 'completed' AND created_at > now() - interval '14 days'`);
+         AND status IN ('completed', 'partial') AND created_at > now() - interval '14 days'`);
     return (r.rows as Array<{ tenant_id: string }>).map((x) => String(x.tenant_id));
   });
   for (const t of tenants) {

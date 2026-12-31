@@ -102,7 +102,7 @@ export async function loadInsuranceTeam(tx: Tx, w: InsWindow): Promise<ExecRow[]
     WITH pol AS (${polBase(w)})
     SELECT seller_id::text AS seller_id,
            COUNT(*) FILTER (WHERE status IN (${inList(STATUS_PENDING)}))::int AS pending,
-           COUNT(*) FILTER (WHERE status IN (${inList(STATUS_IN_FORCE)}) AND freq <> 'single' AND due IS NOT NULL
+           COUNT(*) FILTER (WHERE status IN (${inList(STATUS_IN_FORCE)}) AND renews AND freq <> 'single' AND due IS NOT NULL
                               AND due <= ${w.today}::date + 30)::int AS due30
       FROM pol WHERE ${polWhere(w, { nature: false, status: false }, "pol")} AND seller_ins
      GROUP BY 1

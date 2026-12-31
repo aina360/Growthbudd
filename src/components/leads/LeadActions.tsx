@@ -1,5 +1,6 @@
 "use client";
 
+import { useTeamsLinks } from "@/components/review-meetings/useTeamsLinks";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -499,6 +500,7 @@ export function ScheduleMeetingDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const teams = useTeamsLinks();
   const [meetingType, setMeetingType] = useState("new_investment_discussion");
   const [meetingMode, setMeetingMode] = useState("online");
   const [meetingDate, setMeetingDate] = useState(() => {
@@ -609,7 +611,7 @@ export function ScheduleMeetingDialog({
             onChange={(e) => setLocationOrLink(e.target.value)}
             placeholder={
               meetingMode === "online"
-                ? "Zoom / Meet / Teams URL"
+                ? (teams ? "Leave blank for a Teams link" : "Zoom / Meet / Teams URL")
                 : meetingMode === "phone"
                 ? "Phone number to call"
                 : "Address"

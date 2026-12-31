@@ -59,3 +59,16 @@ export function hiddenSipsNote(sips: number, clients: number): string | null {
     `${sips === 1 ? "it is" : "they are"} stored but not counted in the SIP book until the client is active again.`
   );
 }
+
+/**
+ * The note (errors row 0) for a register that lists only the last day's changes. A mailback set up
+ * for "registered in the last day" sends 1 or 2 rows a day; each imports correctly and the book still
+ * does not reach the registrar's figure, because only a register with EVERY registration can.
+ */
+export function partialRegisterNote(rows: number, activeSips: number): string | null {
+  if (!rows || activeSips < 50 || rows >= activeSips * 0.5) return null;
+  return (
+    `This file lists only ${rows.toLocaleString("en-IN")} registration${rows === 1 ? "" : "s"}; the book holds ${activeSips.toLocaleString("en-IN")} active SIPs. ` +
+    "It carries recent changes, not the whole register. To bring the SIP book in line with the registrar, request the same report once with ALL registrations (from the first date) and import that."
+  );
+}

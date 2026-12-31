@@ -107,7 +107,7 @@ export async function loadCoverage(tx: Tx, w: InsWindow): Promise<Coverage> {
              EXISTS (SELECT 1 FROM insurance_policies p WHERE p.tenant_id = ${w.tenantId}::uuid AND p.investor_id = i.id AND p.status <> 'cancelled'
                        AND p.policy_type NOT IN ('term', 'ulip', 'endowment', 'money_back', 'life_other', 'health', 'critical_illness', 'group_health')) AS general,
              EXISTS (SELECT 1 FROM insurance_policies p WHERE p.tenant_id = ${w.tenantId}::uuid AND p.investor_id = i.id
-                       AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${w.today}::date + 60) AS soon
+                       AND p.status IN (${inList(STATUS_IN_FORCE)}) AND p.renews_here AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${w.today}::date + 60) AS soon
         FROM investors i
        WHERE i.tenant_id = ${w.tenantId}::uuid AND i.deleted_at IS NULL AND i.merged_into_id IS NULL AND i.status <> 'closed'
          AND ${clientScope(w)} ${catCut}

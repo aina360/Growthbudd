@@ -58,6 +58,17 @@ export function istNowInput(now: Date = new Date()): string {
   return `${ist.toISOString().slice(0, 11)}${pad(ist.getUTCHours())}:${pad(q)}`;
 }
 
+/** Now on the India clock, to the minute, `yyyy-mm-ddTHH:mm`. */
+export function istMinuteInput(now: Date = new Date()): string {
+  return toIstInput(now);
+}
+
+/** A picker value moved by minutes (into the next day when it must be). Unreadable → unchanged. */
+export function addMinutesInput(s: string, minutes: number): string {
+  const iso = INPUT.test(s.trim()) ? fromIstInput(s) : null;
+  return iso ? toIstInput(new Date(Date.parse(iso) + minutes * 60_000)) : s;
+}
+
 /** `daysOut` days from today (India), at `time`, as a picker value. */
 export function istDayInput(daysOut: number, time: string = DEFAULT_PICK_TIME, now: Date = new Date()): string {
   const d = new Date(now.getTime() + IST_MS + daysOut * DAY_MS);

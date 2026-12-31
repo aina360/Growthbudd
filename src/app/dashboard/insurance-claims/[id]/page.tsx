@@ -26,6 +26,9 @@ import { ClaimDocuments } from "@/components/insurance/ClaimDocuments";
 import { claimDetailLines } from "@/lib/insurance/extra-fields";
 import { insuranceExtraFieldsOn } from "@/lib/insurance/extra-fields-server";
 import { segmentOfType, withSegment } from "@/lib/insurance/segment";
+import { ClaimProcess } from "@/components/insurance/claims/ClaimProcess";
+import { claimProcessEnabled, loadClaimProcess } from "@/lib/insurance/claim-process/service";
+import { fieldsOf } from "@/lib/insurance/claim-process/fields";
 
 export const dynamic = "force-dynamic";
 
@@ -76,12 +79,18 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
 
   if (!data) notFound();
   const { c, inv, policy, rmName } = data;
+  // The claim process (insuranceClaimProcess): route, steps, queries, bill sheet, details by kind.
+  const work = (await claimProcessEnabled(session))
+    ? await withTenant(session.tenantId, (tx) => loadClaimProcess(tx, session, id), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles })
+    : null;
   const meta = STATUS_META[c.claimStatus] ?? STATUS_META.empty;
   // By the linked policy's type; a claim with no linked policy is General.
   const side = segmentOfType(policy?.policyType);
   // The firm's extra claim fields (insuranceExtraFields): claim no., hospital, diagnosis…
   const extraOn = await insuranceExtraFieldsOn(session.tenantId, session.roles);
-  const extraLines = extraOn ? claimDetailLines(c.details as Record<string, unknown>) : [];
+  // Not the ones the process's own details card shows.
+  const onCard = new Set(work ? fieldsOf(work.form).map((f) => f.key) : []);
+  const extraLines = extraOn ? claimDetailLines(Object.fromEntries(Object.entries((c.details ?? {}) as Record<string, unknown>).filter(([k]) => !onCard.has(k)))) : [];
   // Zoho's "Difference Amount": what was claimed and not paid, once settled.
   if (extraOn && Number(c.claimedAmount) > 0 && Number(c.settledAmount) > 0) {
     extraLines.push({ label: "Difference (claimed − settled)", value: formatINR(Number(c.claimedAmount) - Number(c.settledAmount)) });
@@ -159,7 +168,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
               <div className="text-2xs uppercase tracking-[0.18em] text-white/70 font-semibold">
                 Insurance Claim
               </div>
-              <h1 className="page-title mt-1">{c.proposerName}</h1>
+              <h1 className="page-title mt-1 text-white">{c.proposerName}</h1>
               <div className="text-white/80 text-sm mt-1 flex items-center gap-3 flex-wrap">
                 <span>{c.insurer ?? policy?.insurer ?? "—"}</span>
                 {(c.policyNumber || policy?.policyNumber) && (
@@ -205,8 +214,10 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
         <Tile icon={Timer} label="TAT" value={tatValue} accent={isOpen ? "amber" : "muted"} />
       </div>
 
-      {/* Status timeline */}
-      {steps.length > 0 && (
+      {work && <ClaimProcess claimId={c.id} initial={work} />}
+
+      {/* Status timeline: the claim process has its own steps */}
+      {!work?.route && steps.length > 0 && (
         <div className="card-surface p-5">
           <div className="flex items-center gap-2 mb-4">
             <Timer className="size-4 text-muted-foreground" />
@@ -318,6 +329,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
         claimType={c.claimType ?? undefined}
         policyType={policy?.policyType ?? undefined}
         claimMode={c.claimMode ?? undefined}
+        linksOnly={!!work?.route}
         />
       )}
     </div>

@@ -9,6 +9,10 @@ import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
 import { MEETING_INITIAL_STATUS_CHOICES, statusOptions } from "@/lib/review-meetings/status-choices";
 import { formatDate as formatIst } from "@/lib/format";
+import { notify } from "@/components/ui/Toast";
+import { useTeamsLinks } from "./useTeamsLinks";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { meetingTypeChoices, NO_FOLLOW_UP_MEETING_FLAG, startMeetingType } from "@/lib/review-meetings/type-choices";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
 const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -25,16 +29,9 @@ const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
   return out;
 })();
 
-// User-facing meeting type = the three categories the firm cares about.
-const CATEGORY_OPTIONS = [
-  ["new", "New Meeting"],
-  ["review", "Review Meeting"],
-  ["follow_up", "Follow-up Meeting"],
-] as const;
-
 // The API still stores a granular `meetingType` (enum) alongside `category`;
 // map each user-facing category to one representative type so the UI stays to
-// the three options the user asked for.
+// the few options the user asked for.
 const TYPE_FOR_CATEGORY: Record<string, string> = {
   new: "new_investment_discussion",
   review: "portfolio_review",
@@ -118,6 +115,8 @@ export function ScheduleMeetingForm({
   preselectedDate?: string;
 }) {
   const router = useRouter();
+  const teams = useTeamsLinks();
+  const noFollowUp = useFirmFlag(NO_FOLLOW_UP_MEETING_FLAG);
   const [subjectKind, setSubjectKind] = useState<Kind>(preselectedLeadId ? "lead" : "client");
   const def = defaultDateTimeParts();
   const [form, setForm] = useState({
@@ -125,7 +124,7 @@ export function ScheduleMeetingForm({
     leadId: preselectedLeadId ?? "",
     withName: "",
     subject: defaultSubject ?? "",
-    category: (["new", "review", "follow_up"].includes(preselectedCategory ?? "") ? preselectedCategory! : "review"),
+    category: startMeetingType(preselectedCategory, noFollowUp, !!preselectedLeadId),
     meetingDay: preselectedDate && /^\d{4}-\d{2}-\d{2}$/.test(preselectedDate) ? preselectedDate : def.day,
     meetingTime: def.time,
     durationMinutes: "30",
@@ -217,6 +216,7 @@ export function ScheduleMeetingForm({
         setErr(j.error ?? `Save failed (${res.status})`);
         return;
       }
+      if (j.teamsError) notify.error(`The meeting is saved without a Teams link: ${j.teamsError}.`);
       if (onSuccess)
         onSuccess({
           id: j?.id,
@@ -225,7 +225,7 @@ export function ScheduleMeetingForm({
           subject: form.subject,
           startIso: body.meetingDate,
           durationMinutes: body.durationMinutes,
-          location: form.locationOrLink || undefined,
+          location: j?.locationOrLink || form.locationOrLink || undefined,
         });
       else router.push("/dashboard/review-meetings");
     } finally {
@@ -324,7 +324,7 @@ export function ScheduleMeetingForm({
       <div className="grid grid-cols-2 gap-3">
         <Field label="Meeting type">
           <SelectField value={form.category} onChange={(e) => { movedOffReview.current = false; set("category", e.target.value); }} className="w-full">
-            {CATEGORY_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            {meetingTypeChoices(noFollowUp).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </SelectField>
         </Field>
         <Field label="Mode">
@@ -376,10 +376,10 @@ export function ScheduleMeetingForm({
           <input
             value={form.locationOrLink}
             onChange={(e) => set("locationOrLink", e.target.value)}
-            placeholder={form.meetingMode === "online" ? "Zoom / Meet / Teams URL" : form.meetingMode === "phone" ? "Phone number to call" : "Address"}
+            placeholder={form.meetingMode === "online" ? (teams ? "Leave blank for a Teams link" : "Zoom / Meet / Teams URL") : form.meetingMode === "phone" ? "Phone number to call" : "Address"}
             className="input-base flex-1"
           />
-          {form.meetingMode === "online" && (
+          {form.meetingMode === "online" && !teams && (
             <button
               type="button"
               onClick={generateVideoLink}

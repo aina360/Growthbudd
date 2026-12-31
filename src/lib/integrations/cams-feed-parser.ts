@@ -341,6 +341,8 @@ export type ReverseFeedOptions = {
   /** Read systematic-transfer legs as STPs (see systematicLegOf) and CAMS's
    *  10-character `TRXN_NATUR` column. Flag `rtaSystematicLegs`. */
   systematicLegs?: boolean;
+  /** Filled with the lines that held data but could not be read as a transaction (1-based data row). */
+  unread?: number[];
 };
 
 export function parseReverseFeed(text: string, refPrefix = "feed", opts: ReverseFeedOptions = {}): CanonicalTransaction[] {
@@ -403,16 +405,32 @@ export function parseReverseFeed(text: string, refPrefix = "feed", opts: Reverse
     const line = lines[i];
     if (!line || !line.trim()) continue;
     const cols = split(line);
-    if (cols.length <= maxIdx) continue;
     const val = (field: string) =>
       indexMap[field] === undefined ? "" : (cols[indexMap[field]] ?? "").trim();
+    // A line shorter than the header has lost its empty cells at the end (an exporter trims them), not
+    // its data: read it as long as it says whose it is, when, and how much. Every short line used to be
+    // dropped with nothing said, so a file read "completed" with transactions missing.
+    if (cols.length <= maxIdx) {
+      // (a "Total" line is short too: it names no folio, and its date cell holds no date)
+      const whole = /\d/.test(val("folioNumber") || val("pan"))
+        && /^\d{4}-\d{2}-\d{2}$/.test(val("orderDate") ? normalizeDate(val("orderDate"), dateOrder) : "")
+        && (val("amount") || val("units"));
+      if (!whole) {
+        if (cols.filter((c) => c.trim()).length >= 4 && !cols.some((c) => /^\s*(grand\s*|sub\s*)?totals?\b/i.test(c))) opts.unread?.push(i - dataStart + 1);
+        continue;
+      }
+    }
 
     const ourType = classifyTransactionType(val("type"), val("typeDesc"), val("typeSub"));
     let direction = directionFor(ourType, val("type"), val("typeDesc"), val("typeSub"));
 
     const folioNumber = val("folioNumber");
     const pan = val("pan");
-    if (!folioNumber && !pan) continue; // unusable row
+    if (!folioNumber && !pan) {
+      // A total or footer has a few cells; a line full of data with nobody named on it is worth saying.
+      if (val("orderDate") && val("amount") && val("schemeCode")) opts.unread?.push(i - dataStart + 1);
+      continue;
+    }
 
     const amountRaw = val("amount");
     const unitsRaw = val("units");

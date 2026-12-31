@@ -22,6 +22,7 @@ import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
 import { assertActiveLicense } from "@/lib/auth/license";
+import { policyRenewed } from "@/lib/insurance/commission/service";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { insurancePolicies, investors, eventsOutbox } from "@/db/schema";
 
@@ -67,6 +68,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                  last_premium_date = current_date,
                  status = 'active',
                  lapse_alerted_at = NULL,
+                 renewal_outcome = NULL,
+                 renewal_reason = NULL,
                  updated_at = now()
            WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid
           RETURNING next_premium_due_date, last_premium_date
@@ -100,6 +103,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         after: { status: "active", nextPremiumDueDate: updated?.next_premium_due_date ?? null } as any,
         ...clientMeta,
       });
+
+      await policyRenewed(tx, { tenantId: session.tenantId, userId: session.userId }, id, p);
 
       return { ok: true as const, nextPremiumDueDate: updated?.next_premium_due_date ?? null };
     });

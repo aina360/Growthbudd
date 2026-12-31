@@ -102,6 +102,8 @@ export async function createMeeting(
      * already past Meeting Scheduled is not pulled back to it.
      */
     fromBookingPage?: { guests: MeetingAttendee[] };
+    /** The Teams meeting behind `body.locationOrLink`, when the CRM made it (lib/integrations/teams). */
+    teamsMeetingId?: string | null;
   },
 ): Promise<CreateMeetingResult> {
   const { clientMeta, fromBookingPage } = opts;
@@ -211,6 +213,7 @@ export async function createMeeting(
     durationMinutes: String(body.durationMinutes),
     meetingMode: body.meetingMode,
     locationOrLink: body.locationOrLink ?? null,
+    teamsMeetingId: opts.teamsMeetingId ?? null,
     discussionPoints: body.discussionPoints ?? null,
     status: body.status,
     attendees: [...coAttendees, ...(fromBookingPage?.guests ?? [])],

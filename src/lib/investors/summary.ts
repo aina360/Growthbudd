@@ -67,7 +67,7 @@ export async function loadClientSummary(tx: Tx, tenantId: string, investorId: st
            (SELECT COUNT(*)::int FROM insurance_policies ip
              WHERE ip.investor_id = i.id AND ip.status = 'active')                     AS policies,
            (SELECT MIN(ip.next_premium_due_date) FROM insurance_policies ip
-             WHERE ip.investor_id = i.id AND ip.status = 'active'
+             WHERE ip.investor_id = i.id AND ip.status = 'active' AND ip.renews_here
                AND ip.next_premium_due_date >= current_date)                           AS next_renewal,
            (SELECT COUNT(*)::int FROM insurance_claims c
              WHERE c.investor_id = i.id AND c.claim_status NOT IN (${asInList(CLAIM_DONE)})) AS open_claims

@@ -14,10 +14,10 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { formatINR, formatDate } from "@/lib/utils";
 import { EmptyState } from "@/components/common/EmptyState";
+import { formatReportCell, type ReportColumnFormat } from "./report-cell";
 
-export type ReportColumnFormat = "inr" | "number" | "date" | "pct" | "text";
+export { formatReportCell, type ReportColumnFormat };
 export type ReportColumn = {
   key: string;
   label: string;
@@ -27,15 +27,6 @@ export type ReportColumn = {
 };
 
 const NUMERIC = new Set<ReportColumnFormat>(["inr", "number", "pct"]);
-
-export function formatReportCell(v: unknown, fmt?: ReportColumnFormat): string {
-  if (v === null || v === undefined || v === "") return "—";
-  if (fmt === "inr") return formatINR(Number(v));
-  if (fmt === "date") return formatDate(v as string);
-  if (fmt === "number") return Number(v).toLocaleString("en-IN");
-  if (fmt === "pct") return `${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 1 })}%`;
-  return String(v);
-}
 
 function compare(a: unknown, b: unknown, fmt?: ReportColumnFormat): number {
   const blankA = a === null || a === undefined || a === "";

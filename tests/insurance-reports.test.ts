@@ -1,0 +1,174 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import type { SessionUser } from "@/lib/auth/session";
+import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
+import { AHEAD_PERIODS, calendarWeeks, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
+import { INSURANCE_REPORTS } from "@/lib/reports/insurance/specs";
+import { BLANK, mayOpen, readInsQuery, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
+import { fyStartOfMonth, lastDay, loadInsuranceTargets, targetRows } from "@/lib/reports/insurance/targets";
+
+const desk = (over: Partial<SessionUser> = {}) => ({ userId: crypto.randomUUID(), tenantId: crypto.randomUUID(), branchId: null, roles: ["insurance_team"], permissions: INSURANCE_DESK_PERMISSIONS as string[], email: "a@x.test", name: "A", ...over }) as unknown as SessionUser;
+
+describe("the period of an insurance report", () => {
+  const at = (k: string | null, fb: Parameters<typeof resolveInsPeriod>[2], range = { from: null as string | null, to: null as string | null }) => {
+    const p = resolveInsPeriod(k, range, fb, "2026-12-30");
+    return [p.key, p.from, p.to];
+  };
+  it("covers the days ahead for renewals", () => {
+    expect(at(null, "whole_month")).toEqual(["whole_month", "2026-12-01", "2026-12-31"]);
+    expect(at("next_month", "whole_month")).toEqual(["next_month", "2027-01-01", "2027-01-31"]);
+    expect(at("next_30", "whole_month")).toEqual(["next_30", "2026-12-30", "2027-01-29"]);
+    expect(at("whole_fy", "whole_month")).toEqual(["whole_fy", "2026-04-01", "2027-03-31"]);
+    expect(at("custom", "whole_month", { from: "2027-03-31", to: "2027-01-01" })).toEqual(["custom", "2027-01-01", "2027-03-31"]);
+  });
+  it("falls back on anything it does not know", () => {
+    expect(at("nonsense", "fy")).toEqual(["fy", "2026-04-01", "2026-12-30"]);
+    expect(at("custom", "fy", { from: "2026-13-40", to: "x" })).toEqual(["fy", "2026-04-01", "2026-12-30"]);
+    for (const k of [...PAST_PERIODS, ...AHEAD_PERIODS]) expect(periodName(k), k).toBeTruthy();
+  });
+  it("lays a month out in whole weeks", () => {
+    const w = calendarWeeks("2026-12");
+    expect(w[0][0]).toBe("2026-11-30");
+    expect(w.at(-1)!.at(-1)).toBe("2027-01-03");
+    expect(calendarWeeks("2027-02")).toHaveLength(4);
+    expect(monthOf("2026-13", "2026-12-30")).toBe("2026-12");
+    expect([shiftMonth("2026-12", 1), shiftMonth("2026-01", -1)]).toEqual(["2027-01", "2025-12"]);
+  });
+});
+
+describe("opening an insurance report", () => {
+  it("only picks what the report defines", () => {
+    expect(readInsQuery("constructor", {})).toBeNull();
+    const q = readInsQuery("claims", { by: "toString", rm: "1; DROP", line: "x", only: "claims" })!;
+    expect([q.by, q.ownerId, q.line, q.only]).toEqual(["status", null, null, null]);
+    expect(readInsQuery("claims", { only: "settled", line: "personal" })).toMatchObject({ only: "settled", line: "personal" });
+  });
+  it("is for the insurance team and the firm's report readers", () => {
+    expect(seesInsuranceReports(desk())).toBe(true);
+    expect(seesInsuranceReports(desk({ roles: ["rm"], permissions: undefined }))).toBe(false);
+    expect(mayOpen(desk(), INSURANCE_REPORTS.commission)).toBe(true);
+    // Attendance and leave stay with the owner, as in WCA.
+    expect(mayOpen(desk(), INSURANCE_REPORTS.attendance)).toBe(false);
+    expect(mayOpen(desk({ roles: ["owner"], permissions: undefined }), INSURANCE_REPORTS.leave)).toBe(true);
+  });
+  it("names a default grouping, a sort and chart figures that exist", () => {
+    for (const [key, r] of Object.entries(INSURANCE_REPORTS)) {
+      const figures = r.metrics.map((m) => m.key);
+      expect(Object.keys(r.dims), key).toContain(r.defaultBy);
+      for (const k of [r.sort, ...r.chart]) expect(figures, key).toContain(k);
+      expect(new Set([...figures, ...r.records.map((f) => f.key)]).has("value"), key).toBe(false);
+    }
+  });
+});
+
+describe("targets", () => {
+  it("holds a month to a twelfth of the year", () => {
+    const book = (premium: number, policies: number) => new Map([["a", { premium, policies }]]);
+    const rows = targetRows([{ id: "a", name: "Asha", annual: 1200000, team: true }, { id: "b", name: "Bina", annual: null, team: true }, { id: "c", name: "Chirag", annual: null, team: false }], book(50000, 3), book(600000, 20));
+    expect(rows.map((r) => r.name)).toEqual(["Asha", "Bina"]);
+    expect(rows[0]).toMatchObject({ monthTarget: 100000, monthDone: 50000, monthPct: 50, policies: 3, yearPct: 50 });
+    expect(rows[1]).toMatchObject({ monthTarget: null, monthPct: null, yearPct: null });
+    expect([fyStartOfMonth("2027-02"), fyStartOfMonth("2026-04"), lastDay("2027-02")]).toEqual(["2026-04-01", "2026-04-01", "2027-02-28"]);
+  });
+});
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
+  const T = crypto.randomUUID(), O = crypto.randomUUID(), A = crypto.randomUUID(), RM = crypto.randomUUID();
+  const c1 = crypto.randomUUID(), c2 = crypto.randomUUID(), p1 = crypto.randomUUID();
+  const owner = desk({ userId: O, tenantId: T, roles: ["owner"], permissions: undefined }), team = desk({ userId: A, tenantId: T }), rm = desk({ userId: RM, tenantId: T, roles: ["rm"], permissions: undefined });
+  let db: typeof import("@/db/client");
+  const run = (key: string, sp: Record<string, string> = {}, s = team) => db.withTenant(T, (tx) => runInsuranceReport(tx, s, readInsQuery(key, { period: "all", ...sp })!));
+  const records = (key: string, sp: Record<string, string>, s = team) => db.withTenant(T, (tx) => runInsuranceRecords(tx, s, readInsQuery(key, { period: "all", ...sp })!));
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = TEST_DB; process.env.APP_DATABASE_URL = TEST_DB;
+    db = await import("@/db/client");
+    await db.withTenant(T, async (tx) => {
+      const x = (q: ReturnType<typeof sql>) => tx.execute(q);
+      await x(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      await x(sql`INSERT INTO tenants (id, display_name, legal_name) VALUES (${T}::uuid, 'Reports test', 'Reports test')`);
+      for (const [id, name, role] of [[O, "Owner", "owner"], [A, "Asha", "insurance_team"], [RM, "Ravi", "rm"]])
+        await x(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${id}::uuid, ${T}::uuid, ${`${id}@x.test`}, ${name}, ARRAY[${role}]::text[], 'active')`);
+      for (const [id, name, by] of [[c1, "One", A], [c2, "Two", RM]]) await x(sql`INSERT INTO investors (id, tenant_id, name, rm_id) VALUES (${id}::uuid, ${T}::uuid, ${name}, ${by}::uuid)`);
+      const policy = (id: string, inv: string, type: string, status: string, premium: number, due: string, nature: string, extra = sql`NULL::date`) => x(sql`
+        INSERT INTO insurance_policies (id, tenant_id, investor_id, policy_type, insurer, plan_name, status, annual_premium, policy_start_date, next_premium_due_date, sold_by_user_id, details, last_premium_date)
+        VALUES (${id}::uuid, ${T}::uuid, ${inv}::uuid, ${type}, 'Star', 'P', ${status}, ${premium}, '2026-01-05', ${due}::date, ${A}::uuid, ${JSON.stringify({ businessType: nature, gstAmount: "18.5", basicPremium: "n/a" })}::jsonb, ${extra})`);
+      await policy(p1, c1, "health", "active", 1000, "2027-01-04", "new");
+      await policy(crypto.randomUUID(), c1, "motor", "matured", 500, "2026-06-10", "renewal");
+      await policy(crypto.randomUUID(), c2, "fire", "lapsed", 300, "2026-06-20", "renewal");
+      await policy(crypto.randomUUID(), c2, "travel", "cancelled", 90, "2026-06-20", "new");
+      // Renewed in place: the due date has moved on a year.
+      await policy(crypto.randomUUID(), c2, "health", "active", 200, "2027-06-15", "renewal", sql`'2026-06-14'::date`);
+      await x(sql`INSERT INTO insurance_claims (id, tenant_id, proposer_name, investor_id, policy_id, claim_status, claimed_amount, settled_amount, intimation_date, settlement_date, rm_id) VALUES
+        (gen_random_uuid(), ${T}::uuid, 'One', ${c1}::uuid, ${p1}::uuid, 'settled_partially', 900, 700, '2026-05-01', '2026-05-11', ${A}::uuid),
+        (gen_random_uuid(), ${T}::uuid, 'One', ${c1}::uuid, ${p1}::uuid, 'query', 100, NULL, '2026-06-01', NULL, ${A}::uuid)`);
+      await x(sql`INSERT INTO client_opportunities (id, tenant_id, investor_id, product, pipeline, status, expected_value, owner_id, lost_reason, lost_at) VALUES
+        (gen_random_uuid(), ${T}::uuid, ${c1}::uuid, 'health_insurance', 'insurance', 'lost', 400, ${A}::uuid, 'Price', now()),
+        (gen_random_uuid(), ${T}::uuid, ${c1}::uuid, 'health_insurance', 'insurance', 'open', 250, ${A}::uuid, NULL, NULL)`);
+      await x(sql`INSERT INTO leads (id, tenant_id, name, owner_id) VALUES (gen_random_uuid(), ${T}::uuid, 'L1', ${A}::uuid), (gen_random_uuid(), ${T}::uuid, 'Investments only', ${RM}::uuid)`);
+    });
+  }, 30000);
+  afterAll(async () => {
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      for (const t of ["insurance_claims", "insurance_policies", "client_opportunities", "leads", "investors", "users"]) await tx.execute(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${T}::uuid`);
+      await tx.execute(sql`DELETE FROM tenants WHERE id = ${T}::uuid`);
+    });
+  });
+
+  it("runs every report by every grouping, and opens every figure", async () => {
+    for (const [key, r] of Object.entries(INSURANCE_REPORTS)) {
+      for (const by of Object.keys(r.dims)) {
+        const { groups, totals } = await run(key, { by, period: "last_fy" }, owner);
+        expect(Array.isArray(groups), `${key} by ${by}`).toBe(true);
+        expect(Object.keys(totals).sort(), key).toEqual(r.metrics.map((m) => m.key).sort());
+        await records(key, { by, is: BLANK }, owner);
+      }
+      for (const m of r.metrics.filter((x) => x.only)) await records(key, { only: m.key, records: "1" }, owner);
+    }
+  }, 60000);
+
+  it("counts business as issued policies, new and renewal apart", async () => {
+    const { totals, groups } = await run("business");
+    // The cancelled policy is not business; a figure typed as text is not added up.
+    expect(totals).toMatchObject({ policies: 4, premium: 2000, new_premium: 1000, renewal_premium: 1000, gst: 74, net: 0 });
+    expect(groups).toMatchObject([{ value: A, label: "Asha", share: 100 }]);
+    expect((await run("new-business")).totals).toMatchObject({ policies: 1, premium: 1000 });
+    expect((await run("business", { line: "commercial" })).totals).toMatchObject({ premium: 800 });
+  });
+
+  it("counts a renewal once, however it was renewed", async () => {
+    const june = { period: "custom", from: "2026-06-01", to: "2026-06-30" };
+    const { totals, groups } = await run("renewals", june);
+    expect(totals).toMatchObject({ due: 3, renewed: 2, lost: 1, pending: 0, premium_due: 1000, premium_kept: 700, retention: 66.7 });
+    expect(groups.map((g) => [g.label, g.due])).toEqual([["Renewed", 2], ["Lost", 1]]);
+    const opened = await records("renewals", { ...june, is: "renewed" });
+    expect(opened.rows).toHaveLength(2);
+    expect(opened.rows.every((r) => r.outcome === "Renewed" && r.__policy)).toBe(true);
+    expect((await run("renewals", { ...june, by: "day" })).groups.map((g) => g.value)).toEqual(["2026-06-20", "2026-06-15", "2026-06-10"]);
+  });
+
+  it("adds up claims, leads and lost business", async () => {
+    expect((await run("claims")).totals).toMatchObject({ claims: 2, open: 1, settled: 1, claimed: 1000, paid: 700, deducted: 200, days: 10 });
+    expect((await run("leads")).totals).toMatchObject({ leads: 1 });
+    expect((await run("lost-business")).totals).toMatchObject({ lost: 2, opportunities: 1, renewals: 1, premium: 700 });
+    expect((await run("opportunities")).totals).toMatchObject({ opportunities: 2, open: 1, lost: 1, win_rate: 0 });
+    expect((await records("claims", { is: "query" })).label).toBe("Insurer query");
+  });
+
+  it("lists everyone who booked business, so targets add up to the business report", async () => {
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`UPDATE users SET status = 'offboarded' WHERE id = ${A}::uuid`);
+      const rows = await loadInsuranceTargets(tx, owner, "2026-01");
+      expect(rows).toMatchObject([{ name: "Asha", monthDone: 2000, policies: 4, yearDone: 2000, monthTarget: null }]);
+      await tx.execute(sql`UPDATE users SET status = 'active' WHERE id = ${A}::uuid`);
+    });
+  });
+
+  it("shows an RM their own book only", async () => {
+    // Ravi's client has the fire, the travel and the health policy; the first and last are business.
+    expect((await run("business", {}, rm)).totals).toMatchObject({ policies: 2, premium: 500 });
+    expect((await records("business", { records: "1", only: "renewal_premium" }, rm)).rows.map((r) => r.client)).toEqual(["Two", "Two"]);
+  });
+});

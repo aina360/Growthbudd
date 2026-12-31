@@ -30,6 +30,7 @@ import { startRtaImportWorker, enqueueRerunsForAllFirms, enqueueRescansForAllFir
 import { startDailyBriefingWorker } from "./daily-briefing";
 import { startDailyTaskReportWorker } from "./daily-task-report";
 import { startWeeklyDigestWorker } from "./weekly-digest";
+import { startDailyBusinessMessageWorker } from "./daily-business-message";
 import { runDailyOpsScan } from "./daily-ops-scanner";
 import { runKycRefresh } from "@/lib/kyc/refresh";
 import { runNseSchemeSync, runNseStatusSync } from "@/lib/nse/service";
@@ -183,10 +184,11 @@ if (groups.includes("rta")) {
       captureError("[rta-rescan] one-off rescan failed to queue", err);
     }
   })();
-  // Once after SIP registers began acting on the registrar's own status (2026-11-24): re-apply each firm's
-  // kept SIP registers so SIPs already stored as active get their ended status, with no re-upload.
+  // Once per fix to how a SIP register is applied: re-apply each firm's kept registers, with no re-upload.
+  // 24 Nov 2026: the registrar's own status counts. 26 Dec 2026: a rejected twin no longer stops the live SIP,
+  // two SIPs of one day stay two, and a daily SIP counts as daily (planRegister, lib/rta/sip-match.ts).
   void (async () => {
-    const job = "rta-reapply-sip-status-2026-11-24";
+    const job = "rta-reapply-sip-register-2026-12-26";
     if (await getLastRun(job)) return;
     try {
       const r = await enqueueSipReapplyForAllFirms();
@@ -205,6 +207,8 @@ if (groups.includes("briefing")) {
   stops.push(startDailyBriefingWorker());
   // Yesterday's task report by email, for the firms with the switch on.
   stops.push(startDailyTaskReportWorker());
+  // The day's MF business to Microsoft Teams, for the firms that set it up.
+  stops.push(startDailyBusinessMessageWorker());
   // Monday "your firm this week" digest for owners/branch heads (9 AM IST).
   stops.push(startWeeklyDigestWorker());
 }

@@ -46,6 +46,7 @@ import { taskStaffMatch, myTasksHref,
 import { FUNNEL, LEAD_VALUE } from "./pipeline";
 import { bookedLinesOnBook } from "./booked";
 import { missingDobSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { bookHref, IN_FORCE, IN_FORCE_PARAM, policiesHref, SR_WITH_US } from "./window";
 
 type Row = Record<string, unknown>;
@@ -141,7 +142,7 @@ export async function loadMyDay(
     SELECT COUNT(*)::int AS n,
            COUNT(*) FILTER (WHERE upper(COALESCE(client_category,'')) IN ('A','B'))::int AS ab
       FROM investors
-     WHERE ${clientsWhere(w.scope)} AND next_review_at::date = ${day}::date
+     WHERE ${clientsWhere(w.scope)} AND next_review_at::date = ${day}::date AND ${reviewCountedSql("investors")}
   `)).rows[0] as Row | undefined;
 
   const tsk = (await tx.execute(sql`
@@ -175,7 +176,7 @@ export async function loadMyDay(
            COUNT(*) FILTER (WHERE next_premium_due_date BETWEEN ${day}::date AND (${day}::date + 6))::int AS week,
            (SELECT COUNT(*)::int FROM insurance_policies WHERE investor_id IN ${MINE})              AS any_ever
       FROM insurance_policies
-     WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE}) AND next_premium_due_date IS NOT NULL
+     WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date IS NOT NULL
   `)).rows[0] as Row | undefined;
 
   // Birthdays and anniversaries by NEXT occurrence (the action centre's rule —
@@ -345,14 +346,14 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
         WHERE x.next_followup_at::date < ${w.today}::date)                                 AS fu_clients_min,
 
       (SELECT COUNT(*)::int FROM investors WHERE ${clientsWhere(w.scope)}
-          AND next_review_at::date < ${w.today}::date)                                     AS rev_n,
+          AND next_review_at::date < ${w.today}::date AND ${reviewCountedSql("investors")})                                     AS rev_n,
       (SELECT MIN(next_review_at)::date FROM investors WHERE ${clientsWhere(w.scope)}
-          AND next_review_at::date < ${w.today}::date)                                     AS rev_min,
+          AND next_review_at::date < ${w.today}::date AND ${reviewCountedSql("investors")})                                     AS rev_min,
       (SELECT COALESCE(SUM(aum::numeric), 0) FROM investors WHERE ${clientsWhere(w.scope)}
-          AND next_review_at::date < ${w.today}::date)                                     AS rev_aum,
+          AND next_review_at::date < ${w.today}::date AND ${reviewCountedSql("investors")})                                     AS rev_aum,
       (SELECT COUNT(*)::int FROM investors WHERE ${clientsWhere(w.scope)}
           AND upper(COALESCE(client_category,'')) IN ('A','B')
-          AND next_review_at::date < (${w.today}::date - ${t.reviewSevereOverdueDays}::int)) AS rev_severe,
+          AND next_review_at::date < (${w.today}::date - ${t.reviewSevereOverdueDays}::int) AND ${reviewCountedSql("investors")}) AS rev_severe,
 
       (SELECT COUNT(*)::int FROM tasks WHERE ${taskStaffMatch(w)} AND deleted_at IS NULL
           AND status NOT IN (${DEAD_TASK}) AND due_at::date < ${w.today}::date)            AS tsk_n,
@@ -375,11 +376,11 @@ export async function loadOverdue(tx: Tx, w: MyWindow, t: DashboardThresholds): 
           AND status IN (${LIVE}) AND (COALESCE(sent_at, created_at)::date + ${N}::int) < ${w.today}::date) AS p_value,
 
       (SELECT COUNT(*)::int FROM insurance_policies WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE})
-          AND next_premium_due_date < ${w.today}::date)                                    AS ren_n,
+          AND renews_here AND next_premium_due_date < ${w.today}::date)                                    AS ren_n,
       (SELECT MIN(next_premium_due_date) FROM insurance_policies WHERE investor_id IN ${MINE} AND status IN (${IN_FORCE})
-          AND next_premium_due_date < ${w.today}::date)                                    AS ren_min,
+          AND renews_here AND next_premium_due_date < ${w.today}::date)                                    AS ren_min,
       (SELECT COALESCE(SUM(annual_premium::numeric), 0) FROM insurance_policies WHERE investor_id IN ${MINE}
-          AND status IN (${IN_FORCE}) AND next_premium_due_date < ${w.today}::date)              AS ren_value,
+          AND status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date < ${w.today}::date)              AS ren_value,
 
       (SELECT COUNT(*)::int FROM investors WHERE ${clientsWhere(w.scope)}
           AND NOT ((pan IS NOT NULL AND btrim(pan) <> '') AND NOT ${missingDobSql("investors")}
@@ -547,7 +548,7 @@ export async function loadWorklist(
     SELECT ${client}, i.next_review_at AS due
       FROM investors i
      WHERE ${clientsWhereOn("i", w.scope)} AND i.next_review_at IS NOT NULL
-       AND i.next_review_at::date <= ${day}::date
+       AND i.next_review_at::date <= ${day}::date AND ${reviewCountedSql("i")}
        AND NOT EXISTS (SELECT 1 FROM review_meetings m WHERE m.investor_id = i.id
                         AND m.status IN (${UPCOMING}) AND m.meeting_date >= ${w.today}::date)
      ORDER BY i.next_review_at ASC LIMIT ${PER}
@@ -645,7 +646,7 @@ export async function loadWorklist(
     SELECT p.id, p.insurer, p.policy_type, p.annual_premium::numeric AS premium, p.next_premium_due_date AS due, ${client}
       FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
      WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-       AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= ${day}::date
+       AND p.renews_here AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= ${day}::date
      ORDER BY p.next_premium_due_date ASC LIMIT ${PER}
   `)).rows as Row[];
 
@@ -826,7 +827,7 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
       UNION ALL
       SELECT 'review', i.id::text, i.next_review_at, false, 'Review due', i.name, i.id::text, NULL::timestamptz
         FROM investors i
-       WHERE ${clientsWhereOn("i", w.scope)} AND i.next_review_at::date BETWEEN ${w.today}::date AND ${end}::date
+       WHERE ${clientsWhereOn("i", w.scope)} AND i.next_review_at::date BETWEEN ${w.today}::date AND ${end}::date AND ${reviewCountedSql("i")}
       UNION ALL
       SELECT 'follow_up', l.id::text, l.next_follow_up_at, true, 'Lead follow-up', l.name, NULL, NULL::timestamptz
         FROM leads l
@@ -850,7 +851,7 @@ export async function loadUpcoming(tx: Tx, w: MyWindow, days = 7): Promise<Upcom
              'Premium due' || COALESCE(' — ' || p.insurer, ''), i.name, i.id::text, NULL::timestamptz
         FROM insurance_policies p JOIN investors i ON i.id = p.investor_id
        WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-         AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${end}::date
+         AND p.renews_here AND p.next_premium_due_date BETWEEN ${w.today}::date AND ${end}::date
     ) u ORDER BY at ASC LIMIT 120
   `)).rows as Row[];
 
@@ -961,7 +962,7 @@ export async function loadMeetingPrep(tx: Tx, w: MyWindow, limit = 6): Promise<M
            (SELECT COUNT(*)::int FROM service_requests sr WHERE sr.investor_id = i.id
              AND sr.status NOT IN ('resolved','closed'))                                     AS open_queries,
            (SELECT MIN(p.next_premium_due_date) FROM insurance_policies p WHERE p.investor_id = i.id
-             AND p.status IN (${IN_FORCE}) AND p.next_premium_due_date >= ${w.today}::date)          AS renewal_due,
+             AND p.status IN (${IN_FORCE}) AND p.renews_here AND p.next_premium_due_date >= ${w.today}::date)          AS renewal_due,
            (SELECT COUNT(*)::int FROM proposals pr WHERE pr.investor_id = i.id AND pr.status IN (${LIVE})) AS props,
            (SELECT COALESCE(SUM(pr.total_investment::numeric), 0) FROM proposals pr WHERE pr.investor_id = i.id
              AND pr.status IN (${LIVE}))                                                     AS props_value
@@ -1323,7 +1324,7 @@ export async function loadTodayProgress(tx: Tx, w: MyWindow): Promise<TodayProgr
       (SELECT COUNT(*)::int FROM review_meetings WHERE ${staffMatch("rm_id", w)} AND category = 'review'
          AND meeting_date >= ${T}::date AND meeting_date < (${T}::date + 1) AND status = 'completed') AS r_done,
       (SELECT COUNT(*)::int FROM investors WHERE ${clientsWhere(w.scope)}
-         AND next_review_at::date = ${T}::date)                                             AS r_due,
+         AND next_review_at::date = ${T}::date AND ${reviewCountedSql("investors")})                                             AS r_due,
       (SELECT COUNT(*)::int FROM leads WHERE ${leadsMatch(w)}
          AND next_follow_up_at::date = ${T}::date)                                          AS fu_due_leads,
       (SELECT COUNT(*)::int FROM leads WHERE ${leadsMatch(w)}

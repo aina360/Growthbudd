@@ -36,6 +36,13 @@ export function parseCsv(text: string): string[][] {
           i += 2;
           continue;
         }
+        // Closing at the apostrophe split the name at its comma and moved every column after it, so
+        // the row's PAN, folio and amount were read from the wrong cells.
+        if (isApostrophe(c, text[i + 1])) {
+          field += c;
+          i++;
+          continue;
+        }
         quote = null;
         i++;
         continue;
@@ -81,4 +88,12 @@ export function parseCsv(text: string): string[][] {
     rows.push(row);
   }
   return rows;
+}
+
+/**
+ * CAMS wraps every text cell in single quotes and does not double an apostrophe inside one:
+ * 'D'SOUZA, JOHN'. A quote with a letter right after it is that apostrophe, not the end of the cell.
+ */
+export function isApostrophe(quote: string, next: string | undefined): boolean {
+  return quote === "'" && !!next && /[A-Za-z]/.test(next);
 }

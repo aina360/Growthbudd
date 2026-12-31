@@ -85,7 +85,8 @@ ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
 # given INLINE to the one RUN below (not ENV), so they are in no image configuration.
 # Bound V8's old-space heap for the build (a container cannot read the host's real
 # memory, so Node's default ceiling is too low for a cold `next build`).
-ENV NODE_OPTIONS=--max-old-space-size=4096
+# 4096 ran out on 2026-12-31 (a build at 3.6 GB of live heap); the CI checks use 6144 too.
+ENV NODE_OPTIONS=--max-old-space-size=6144
 # DO NOT add a BuildKit `--mount=type=cache` with sharing=locked for .next/cache:
 # on the old on-server builder it blocked deploys indefinitely. Build-cache reuse
 # now comes from the CI runner's layer cache instead.

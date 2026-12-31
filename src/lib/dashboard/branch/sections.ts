@@ -34,6 +34,7 @@ import { NO_RM, OTHER_BRANCH, type RmLedgerRow } from "./rm-ledger";
 import { inOrder } from "@/lib/metrics/in-order";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { missingDobSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 
 // Every loader here runs inside ONE transaction: queries go one after
 // another (inOrder, lib/metrics/in-order.ts), never Promise.all.
@@ -426,7 +427,7 @@ export async function loadInsuranceSnapshot(tx: Tx, w: MyWindow): Promise<Insura
         WHERE ${sql.raw(POLICY_BOOKED_ON)} < ${w.from}::date
           AND last_premium_date BETWEEN ${w.from}::date AND ${w.to}::date), 0)            AS renew_p,
       COUNT(*) FILTER (WHERE status IN (${IN_FORCE}))::int                                       AS policies,
-      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND next_premium_due_date
+      COUNT(*) FILTER (WHERE status IN (${IN_FORCE}) AND renews_here AND next_premium_due_date
                          BETWEEN ${w.today}::date AND (${w.today}::date + 30))::int        AS due30,
       COUNT(*)::int                                                                        AS any_ever
       FROM insurance_policies
@@ -631,7 +632,7 @@ export async function loadAttention(
           FROM investors i LEFT JOIN users u ON u.id = i.rm_id
          WHERE ${clientsWhereOn("i", w.scope)}
            AND upper(COALESCE(i.client_category, '')) IN ('A','B')
-           AND i.next_review_at::date < ${w.today}::date`),
+           AND i.next_review_at::date < ${w.today}::date AND ${reviewCountedSql("i")}`),
       () => q(sql`
         SELECT i.rm_id::text AS oid, u.name AS oname, NULL AS v,
                (EXTRACT(EPOCH FROM (now() - sr.created_at)) / 86400)::int AS d
@@ -660,7 +661,7 @@ export async function loadAttention(
           LEFT JOIN investors i ON i.id = p.investor_id
           LEFT JOIN users u ON u.id = COALESCE(p.sold_by_user_id, i.rm_id)
          WHERE p.investor_id IN ${MINE} AND p.status IN (${IN_FORCE})
-           AND p.next_premium_due_date IS NOT NULL
+           AND p.renews_here AND p.next_premium_due_date IS NOT NULL
            AND p.next_premium_due_date <= (${w.today}::date + 30)`),
       () => q(sql`
         SELECT c.rm_id::text AS oid, u.name AS oname, c.claimed_amount AS v,

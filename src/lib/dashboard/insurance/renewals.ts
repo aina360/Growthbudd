@@ -12,8 +12,9 @@
  *   renewed          = the first set
  *
  * A renewal keyed as a separate new policy row counts as renewal PREMIUM, but
- * the old row stays due until someone marks it renewed or closes it; the CRM
- * does not link the two rows.
+ * the old row stays due until someone marks it renewed or closes it. A policy
+ * recorded as renewing another closes it (lib/insurance/policy-care); one the
+ * client is not renewing here (renews_here false) is in no list of what is due.
  */
 
 import { sql } from "drizzle-orm";
@@ -52,7 +53,7 @@ export async function loadRenewalBuckets(tx: Tx, w: InsWindow): Promise<{ bucket
       COUNT(*) FILTER (WHERE due BETWEEN ${w.today}::date + 31 AND ${w.today}::date + 60)::int AS s_n,
       COALESCE(SUM(inst) FILTER (WHERE due BETWEEN ${w.today}::date + 31 AND ${w.today}::date + 60), 0) AS s_p
       FROM pol
-     WHERE ${polWhere(w, { nature: false, status: false })} AND status IN (${IN_FORCE}) AND freq <> 'single' AND due IS NOT NULL
+     WHERE ${polWhere(w, { nature: false, status: false })} AND status IN (${IN_FORCE}) AND renews AND freq <> 'single' AND due IS NOT NULL
   `)).rows[0] as Row | undefined;
   const t = w.today;
   return {
@@ -212,7 +213,7 @@ export async function loadAtRisk(tx: Tx, w: InsWindow, limit = 50): Promise<{ ro
   const rows = (await tx.execute(sql`
     WITH pol AS (${polBase(w)}),
          p AS (SELECT * FROM pol WHERE ${polWhere(w, { nature: false, status: false }, "pol")}
-                 AND status IN (${IN_FORCE}) AND freq <> 'single' AND due IS NOT NULL AND due <= ${w.today}::date + 30)
+                 AND status IN (${IN_FORCE}) AND renews AND freq <> 'single' AND due IS NOT NULL AND due <= ${w.today}::date + 30)
     SELECT p.id, p.investor_id, p.client, p.plan_name, p.policy_number, p.policy_type, p.insurer, p.inst, p.due::text AS due,
            (p.due - ${w.today}::date) AS days_left, p.grace, p.owner_id::text AS owner_id,
            GREATEST(
@@ -250,7 +251,7 @@ export async function loadRenewalTimeline(tx: Tx, w: InsWindow, horizon = 90, li
   const rows = (await tx.execute(sql`
     WITH pol AS (${polBase(w)}),
          p AS (SELECT * FROM pol WHERE ${polWhere(w, { nature: false, status: false }, "pol")}
-                 AND status IN (${IN_FORCE}) AND freq <> 'single' AND due IS NOT NULL
+                 AND status IN (${IN_FORCE}) AND renews AND freq <> 'single' AND due IS NOT NULL
                  AND due BETWEEN ${w.today}::date AND ${w.today}::date + ${horizon}::int)
     SELECT (p.due - ${w.today}::date)::int AS days, p.inst, p.grp, p.client, p.plan_name, p.policy_type,
            COUNT(*) OVER () AS total
