@@ -44,7 +44,7 @@ describe("new task times", () => {
 });
 
 describe("the We Care switches", () => {
-  const sql = readFileSync("drizzle/migrations/0443_wecare_meeting_type_and_task_times.sql", "utf8");
+  const sql = readFileSync("drizzle/migrations/0448_wecare_meeting_type_and_task_times.sql", "utf8");
 
   it("are registered and switched on for ARN-249212 alone", () => {
     for (const key of [NO_FOLLOW_UP_MEETING_FLAG, TASK_TIMES_FLAG]) {

@@ -1528,7 +1528,7 @@ Entry and Due on a task, and **Request received** on a service request, are date
 
 ## Task times from now, typed times, no Follow-up Meeting (We Care, 2026-12-31)
 
-Two firm switches, on for ARN-249212 by migration 0443. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
+Two firm switches, on for ARN-249212 by migration 0448. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
 at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them, and the Entry /
 Due time boxes (New task and the task page) can be typed into as well as picked from (`DateTimeField typeableTime`,
 `parseTypedTime`). The app's New task sets the same due (`features/tasks/task-times.ts`). `noFollowUpMeeting`
