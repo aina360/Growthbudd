@@ -61,6 +61,7 @@ type LeadRow = {
     insuranceProduct?: string | null;
     policyNature?: string | null;
     companyName?: string | null;
+    clientInvestorId?: string | null;
     lostReason?: string | null;
     convertedInvestorId?: string | null;
     /** What the lead form recorded (individual, minor …) — starts the convert dialog on it. */
