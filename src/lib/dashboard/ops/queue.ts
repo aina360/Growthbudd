@@ -16,7 +16,7 @@
 import { OPS_LIST_VIEWS as V } from "./request-list";
 import { sql } from "drizzle-orm";
 import {
-  AGE_BUCKETS, clientScope, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
+  AGE_BUCKETS, clientScope, srScope, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
   PRIORITY_LABEL, selfOnly, STATUS_LABEL, str, tasksHref, type OpsWindow, type Row, type Tx,
 } from "./window";
 import { dueEndSql } from "@/lib/tasks/due-sql";
@@ -88,7 +88,7 @@ export async function loadCommandStrip(tx: Tx, w: OpsWindow): Promise<CommandStr
   const client = (await tx.execute(sql`
     SELECT
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status = 'waiting_customer' AND ${clientScope(w)}
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status = 'waiting_customer' AND ${srScope(w)}
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int
       + (SELECT COUNT(*) FROM sip_rejections s JOIN investors i ON i.id = s.investor_id
           WHERE s.tenant_id = ${w.tenantId}::uuid AND s.recovery_status = 'client_contacted' AND ${clientScope(w)}
@@ -216,7 +216,7 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
              GROUP BY u.name ORDER BY COUNT(*) DESC LIMIT 1) AS owner
       FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
      WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR}
-       AND ${srOverdueSql("sr")} AND ${clientScope(w)}
+       AND ${srOverdueSql("sr")} AND ${srScope(w)}
        ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
   `)).rows[0] as Row | undefined;
 
@@ -258,7 +258,7 @@ export async function loadAttention(tx: Tx, w: OpsWindow, highValue: number): Pr
     opsCard("no_update", "No update", `Open requests with no edit and no remark for ${t.opsNoUpdateDays}+ days.`,
       "#no-update", () => "attention"),
     opsCard("no_remarks", "Transaction without remarks", "Open transaction requests with no remark and no comment.",
-      "#queue", () => "attention"),
+      "#no-remarks-fin", () => "attention"),
     {
       key: "platform", label: "Awaiting platform / AMC too long",
       rule: `Feed transactions still pending or submitted after ${t.opsPlatformPendingDays} days.`,
@@ -419,11 +419,11 @@ export async function loadDayCounts(tx: Tx, w: OpsWindow, highValue: number): Pr
         WHERE s.tenant_id = ${w.tenantId}::uuid AND s.recovery_status IN ${SIP_OPEN} AND ${clientScope(w)}
           ${self ? sql`AND s.assigned_rm_id = ${self}::uuid` : sql``})::int AS sip,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${clientScope(w)}
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${srScope(w)}
           ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_open,
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
         WHERE sr.tenant_id = ${w.tenantId}::uuid AND ${srOverdueSql("sr")}
-          AND ${clientScope(w)} ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_over
+          AND ${srScope(w)} ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``})::int AS q_over
   `)).rows[0] as Row | undefined;
 
   return {

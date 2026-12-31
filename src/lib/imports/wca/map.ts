@@ -349,6 +349,8 @@ export function mapWcaClaim(c: WcaRow): WcaClaim {
     policyDetails: [txt(c.claim_category), txt(c.claim_type), txt(c.policy_type)].filter(Boolean).join(" · ") || null,
     details: prune({
       wcaId: txt(c.id),
+      // Its line, for a claim with no policy to take it from (lib/insurance/line-filter.ts).
+      line: /^personal/i.test(txt(c.department)) ? "personal" : /^commercial/i.test(txt(c.department)) ? "commercial" : undefined,
       recentStatus: unclear ? "Closed in the old CRM, outcome not recorded" : word,
       claimNo: txt(c.claim_no),
       intimationNo: txt(c.intimation_no),

@@ -17,11 +17,11 @@
 
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
-import { cleanIds, clientRecordWhere, clientWhere, hasClientFilter, uuidList, type MetricScope, type MetricPeriod } from "./scope";
+import { cleanIds, clientRecordWhere, clientWhere, hasClientFilter, INDIA_TODAY, textList, uuidList, type MetricScope, type MetricPeriod } from "./scope";
 import { getSipBook } from "./sip";
 import { getStockMonthAgo } from "./history";
 import { getEntrySipFlow } from "./entries";
-import { getActiveClients } from "./clients";
+import { clientAumSql, getActiveClients } from "./clients";
 import { getNewClients } from "./new-clients";
 import { inOrder } from "./in-order";
 
@@ -46,7 +46,7 @@ export async function getStockHistory(tx: Tx, scope: MetricScope, months = 12): 
   const rms = cleanIds(scope.rmIds);
   const branches = cleanIds(scope.branchIds);
   let rows: Array<{ month: string; aum: string; sip: string }>;
-  const since = sql`(date_trunc('month', current_date) - make_interval(months => ${months - 1}::int))::date`;
+  const since = sql`(date_trunc('month', ${INDIA_TODAY}) - make_interval(months => ${months - 1}::int))::date`;
   if (!rms.length && !branches.length) {
     rows = (await tx.execute(sql`
       WITH last AS (
@@ -116,14 +116,15 @@ export async function getSipHealth(tx: Tx, scope: MetricScope, period: MetricPer
     () => getEntrySipFlow(tx, scope, period),
     () => tx.execute(sql`
       SELECT
-        COUNT(*) FILTER (WHERE s.start_date BETWEEN current_date - interval '15 months' AND current_date - interval '12 months')::int AS c1,
-        COUNT(*) FILTER (WHERE s.start_date BETWEEN current_date - interval '15 months' AND current_date - interval '12 months'
+        COUNT(*) FILTER (WHERE s.start_date BETWEEN ${INDIA_TODAY} - interval '15 months' AND ${INDIA_TODAY} - interval '12 months')::int AS c1,
+        COUNT(*) FILTER (WHERE s.start_date BETWEEN ${INDIA_TODAY} - interval '15 months' AND ${INDIA_TODAY} - interval '12 months'
                            AND s.status = 'active')::int AS a1,
-        COUNT(*) FILTER (WHERE s.start_date BETWEEN current_date - interval '39 months' AND current_date - interval '36 months')::int AS c3,
-        COUNT(*) FILTER (WHERE s.start_date BETWEEN current_date - interval '39 months' AND current_date - interval '36 months'
+        COUNT(*) FILTER (WHERE s.start_date BETWEEN ${INDIA_TODAY} - interval '39 months' AND ${INDIA_TODAY} - interval '36 months')::int AS c3,
+        COUNT(*) FILTER (WHERE s.start_date BETWEEN ${INDIA_TODAY} - interval '39 months' AND ${INDIA_TODAY} - interval '36 months'
                            AND s.status = 'active')::int AS a3
         FROM sips s JOIN investors i ON i.id = s.investor_id
        WHERE s.tenant_id = ${scope.tenantId}::uuid AND ${clientRecordWhere(scope, "i")}
+         ${scope.amcs?.length ? sql`AND s.amc_name IN (${textList(scope.amcs)})` : sql``}
     `),
     () => tx.execute(sql`
       SELECT COALESCE(NULLIF(btrim(r.rejection_reason), ''), 'Reason not recorded') AS reason, COUNT(*)::int AS c
@@ -175,9 +176,9 @@ export async function getAumMix(tx: Tx, scope: MetricScope): Promise<AumMix> {
     `),
     () => tx.execute(sql`
       SELECT COALESCE(NULLIF(upper(btrim(i.client_category)), ''), 'NONE') AS tier,
-             COALESCE(SUM(i.aum), 0)::numeric AS aum, COUNT(*)::int AS clients
+             COALESCE(SUM(${clientAumSql(scope)}), 0)::numeric AS aum, COUNT(*)::int AS clients
         FROM investors i
-       WHERE ${clientWhere(scope, "i")} AND COALESCE(i.aum, 0) > 0
+       WHERE ${clientWhere(scope, "i")} AND ${clientAumSql(scope)} > 0
        GROUP BY 1 ORDER BY 1
     `),
   );
@@ -297,7 +298,7 @@ export async function getBrokerage(tx: Tx, tenantId: string, period: MetricPerio
       SELECT to_char(date_trunc('month', period_end), 'YYYY-MM') AS month, COALESCE(SUM(brokerage_amount), 0)::numeric AS amount
         FROM commission_rows
        WHERE tenant_id = ${tenantId}::uuid AND ${BROKERAGE_LINE}
-         AND period_end >= (date_trunc('month', current_date) - make_interval(months => ${months - 1}::int))::date
+         AND period_end >= LEAST((date_trunc('month', ${INDIA_TODAY}) - make_interval(months => ${months - 1}::int))::date, date_trunc('month', ${period.from}::date)::date)
        GROUP BY 1 ORDER BY 1
     `),
     () => tx.execute(sql`
@@ -309,9 +310,16 @@ export async function getBrokerage(tx: Tx, tenantId: string, period: MetricPerio
        GROUP BY 1 ORDER BY amount DESC
     `),
   );
-  const byMonth = (m.rows as Array<{ month: string; amount: unknown }>).map((r) => ({ month: r.month, amount: num(r.amount) }));
-  const latestMonth = byMonth.length ? byMonth[byMonth.length - 1].month : null;
-  const inRange = byMonth.filter((x) => x.month >= period.from.slice(0, 7) && x.month <= period.to.slice(0, 7));
+  // Read back to the period's start, so an earlier year's total is whole; the
+  // chart keeps the last `months` months.
+  const all = (m.rows as Array<{ month: string; amount: unknown }>).map((r) => ({ month: r.month, amount: num(r.amount) }));
+  const latestMonth = all.length ? all[all.length - 1].month : null;
+  const first = new Date(Date.now() + 5.5 * 36e5);
+  first.setUTCDate(1);
+  first.setUTCMonth(first.getUTCMonth() - (months - 1));
+  const recent = all.filter((x) => x.month >= first.toISOString().slice(0, 7));
+  const byMonth = recent.length ? recent : all.slice(-months);
+  const inRange = all.filter((x) => x.month >= period.from.slice(0, 7) && x.month <= period.to.slice(0, 7));
   return {
     byMonth,
     byAmc: (a.rows as Array<{ amc: string; amount: unknown }>).map((r) => ({ amc: r.amc, amount: num(r.amount) })),

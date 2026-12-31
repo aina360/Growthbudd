@@ -43,6 +43,7 @@
  */
 
 export * from "./scope";
+export * from "./list-scope";
 export * from "./clients";
 export * from "./sip";
 export * from "./business";

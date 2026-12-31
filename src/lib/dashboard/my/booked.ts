@@ -20,7 +20,7 @@ import {
   bookedEntriesFrom, bookedEntriesWhere, bookedFigureColumns, hasBookedBusiness, readBookedFigures,
   type BookedFigures,
 } from "@/lib/metrics/entries";
-import { clientRecordsWhereOn, hasClientFilter, type BookScope } from "./window";
+import { bookHref, clientRecordsWhereOn, hasClientFilter, type BookScope } from "./window";
 
 export type { BookedFigures } from "@/lib/metrics/entries";
 
@@ -130,15 +130,7 @@ export async function loadBookedByRm(
   return { ever: true, byRm: new Map(rows.map((r) => [(r.rm as string | null) ?? null, readBookedFigures(r, "f")])) };
 }
 
-/**
- * The Business Entries list on the same rows a booked figure counted, as far
- * as its filters reach: the period, counted entries only, and the book's one
- * person when it has one (the list filters by the RM who BOOKED an entry, so a
- * colleague's booking on one of my clients is in my figure but not this list).
- */
+/** The Business Entries list on exactly the rows a booked figure counted (booked=1 runs the figure's own query). */
 export function entriesHref(scope: BookScope, from: string, to: string): string {
-  const person = scope.kind === "rm" ? scope.userId : scope.rmId ?? null;
-  const qs = new URLSearchParams({ from, to, status: "confirmed,emailed" });
-  if (person) qs.set("rm", person);
-  return `/dashboard/business-entries?${qs.toString()}`;
+  return bookHref(scope, "/dashboard/business-entries", `booked=1&from=${from}&to=${to}`);
 }

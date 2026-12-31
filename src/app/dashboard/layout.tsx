@@ -117,7 +117,7 @@ import { formatDate } from "@/lib/format";
 import { INSURANCE_FOLDER_FLAG } from "@/lib/nav/insurance-folder";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { INSURANCE_NAV_KEY } from "@/lib/nav/insurance-items";
-import { onlyTheirModules, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
+import { onlyTheirModules, POLICIES_HREF, POLICY_SIDES, shortMenuFor, withInsuranceDesk, type FirmMenuSettings } from "@/lib/nav/short-menu";
 import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 
@@ -135,6 +135,8 @@ type NavItem = {
   caps?: Capability[];
   /** Capabilities (any of) that show the item to a person whose role is not in `roles`. */
   grant?: Capability[];
+  /** As `grant`, but only when ticked for this person: a role's default does not count. */
+  orTicked?: Capability;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
   /** The key access is granted by, when it differs from `href` — a page that
@@ -148,7 +150,7 @@ type NavItem = {
   movedFrom?: string;
   /** The item this one took over from: a saved sidebar or pin that holds it
    *  shows this one in its place (CustomizableNav expandReplaced). */
-  replaces?: string;
+  replaces?: string | string[];
 };
 
 type NavSection = { title: string; items: NavItem[] };
@@ -377,12 +379,20 @@ const INSURANCE_FOLDER: NavSection = {
   ],
 };
 
+/** One item for every policy, where a firm keeps one list (lib/insurance/one-policy-list.ts). */
+const POLICIES_ITEM: NavItem = {
+  href: POLICIES_HREF, accessKey: INSURANCE_NAV_KEY, replaces: POLICY_SIDES, label: "Policies", icon: Shield, module: "insurance", roles: INSURANCE_ROLES, movedFrom: "Planning Tools",
+};
+
 /** NAV with the Insurance folder in place of the two items under Planning Tools. */
-function navWithInsuranceFolder(nav: NavSection[]): NavSection[] {
+function navWithInsuranceFolder(nav: NavSection[], oneList: boolean): NavSection[] {
+  const folder = oneList
+    ? { ...INSURANCE_FOLDER, items: [POLICIES_ITEM, ...INSURANCE_FOLDER.items.filter((i) => !POLICY_SIDES.includes(i.href))] }
+    : INSURANCE_FOLDER;
   const out: NavSection[] = [];
   for (const section of nav) {
     out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
-    if (section.title === "Business") out.push(INSURANCE_FOLDER);
+    if (section.title === "Business") out.push(folder);
   }
   return out;
 }
@@ -439,7 +449,7 @@ const PALETTE_ONLY: NavSection[] = [
       { href: "/dashboard/merge-clients", label: "Merge Clients", icon: Copy, caps: ["investor.merge"] },
       { href: "/dashboard/data-cleanup", label: "Data Clean-up", icon: Sparkles, roles: ["owner"] },
       { href: "/dashboard/trash", label: "Trash", icon: Trash2, roles: ["owner", "compliance"] },
-      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES },
+      { href: "/dashboard/schemes", label: "Scheme Master", icon: Boxes, roles: DATA_ADMIN_ROLES, orTicked: "scheme.add" },
       { href: "/dashboard/agencies", accessKey: INSURANCE_NAV_KEY, label: "Agency Master", icon: Briefcase, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/settings/company-master", accessKey: INSURANCE_NAV_KEY, label: "Company master", icon: Building2, module: "insurance", roles: INSURANCE_ROLES },
       { href: "/dashboard/amc-empanelments", label: "AMC Empanelments", icon: Building2, roles: DATA_ADMIN_ROLES },
@@ -668,9 +678,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // The short menu (lib/nav/short-menu.ts): items outside this person's role
   // list wait under "All modules". null = the full menu (the owner). A role set
   // to "only these modules" has no "All modules", and the rest does not open.
-  const menuSettings = withInsuranceDesk(firmMenu, license.featureFlags?.[INSURANCE_DESK_FLAG] === true);
+  const deskOn = license.featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const menuSettings = withInsuranceDesk(firmMenu, deskOn);
   const shortSet = shortMenuFor(session.roles, menuSettings);
-  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV) : NAV;
+  const navSections = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true ? navWithInsuranceFolder(NAV, deskOn) : NAV;
   const onlyKeys = shortSet && onlyTheirModules(session.roles, menuSettings)
     ? new Set(navSections.flatMap((s) => s.items).filter((i) => shortSet.has(i.href)).map((i) => i.accessKey ?? i.href))
     : null;
@@ -709,7 +720,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
     // everyone, whether it is switched off by its own href or its access key.
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
-    if (i.roles && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
+    const ticked = !!i.orTicked && !!session.permissions?.includes(i.orTicked);
+    if (i.roles && !ticked && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
       && !i.grant?.some((c) => can(session.roles, c, session.permissions))) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
     if (!amounts && isMoneyPath(i.href)) return false;

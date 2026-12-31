@@ -187,6 +187,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "settings.users": { group: "Settings", label: "Manage team & permissions", hint: "Lets this member change others' access" },
   "settings.billing": { group: "Settings", label: "Manage billing & subscription" },
   "settings.masters": { group: "Settings", label: "Manage master data" },
+  "scheme.add": { group: "Settings", label: "Add new schemes", hint: "New scheme and Sync from AMFI in the Scheme master" },
   "settings.security": { group: "Settings", label: "Manage security settings" },
   "settings.desks": { group: "Settings", label: "Manage desks & assignment" },
   "settings.dashboard": { group: "Settings", label: "Dashboard thresholds", hint: "Target bands, stale leads, ageing" },

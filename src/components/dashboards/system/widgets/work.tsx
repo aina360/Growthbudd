@@ -99,7 +99,10 @@ async function tasksDueRows(tx: Tx, ctx: WidgetCtx, limit: number) {
 async function tasksDue(tx: Tx, ctx: WidgetCtx) {
   const rows = await tasksDueRows(tx, ctx, 8);
   if (!rows.length) return { body: null };
-  const overdue = rows.filter((r) => r.overdue).length;
+  // Every overdue task in scope, not just those among the eight listed.
+  const overdue = await getOverdueTasks(tx, ctx.access.kind === "self"
+    ? { tenantId: ctx.tenantId, userId: ctx.session.userId }
+    : { tenantId: ctx.tenantId, rmIds: ctx.scope.rmIds, branchIds: ctx.scope.branchIds });
   return {
     body: (
       <ul className="divide-y divide-border">

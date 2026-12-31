@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { INSURANCE_DESK_PERMISSIONS, permissionsAfterChange, startingPermissions } from "@/lib/auth/insurance-desk";
 import { areKnownCapabilities, can, type Capability } from "@/lib/auth/rbac";
-import { cleanRoles, INSURANCE_DESK_MENU, MENU_HREFS, onlyTheirModules, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
+import { cleanMenu, cleanRoles, INSURANCE_DESK_MENU, MENU_CHOICES, MENU_HREFS, menuChoices, onePolicyItem, onlyTheirModules, POLICIES_HREF, POLICY_SIDES, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
+import { expandReplaced } from "@/lib/nav/insurance-items";
 import { registerSeesAll } from "@/lib/insurance/register-access";
 import type { SessionUser } from "@/lib/auth/session";
 
@@ -51,11 +52,35 @@ describe("an insurance desk login", () => {
   });
 });
 
+describe("one Policies item", () => {
+  it("stands for Life and General in every role's menu, saved ones too", () => {
+    const saved = { enabled: true, menus: { rm: ["/dashboard/tasks", ...POLICY_SIDES], back_office: ["/dashboard/insurance/general"] } };
+    const firm = withInsuranceDesk(saved, true);
+    expect([...shortMenuFor(["rm"], firm)!]).toEqual(["/dashboard", "/dashboard/tasks", POLICIES_HREF]);
+    expect(shortMenuFor(["back_office"], firm)!.has(POLICIES_HREF)).toBe(true);
+    expect(shortMenuFor(["insurance_team"], firm)!.has("/dashboard/insurance/life")).toBe(false);
+    // Another firm keeps its two items.
+    expect(shortMenuFor(["rm"], withInsuranceDesk(saved, false))!.has("/dashboard/insurance/life")).toBe(true);
+  });
+
+  it("is what Settings offers and stores there", () => {
+    const offered = (one: boolean) => menuChoices(one).flatMap((g) => g.items.map((i) => i.href));
+    expect(offered(true).filter((h) => h === POLICIES_HREF || POLICY_SIDES.includes(h))).toEqual([POLICIES_HREF]);
+    expect(menuChoices(false)).toBe(MENU_CHOICES);
+    expect(cleanMenu([POLICIES_HREF])).toEqual([POLICIES_HREF]);
+  });
+
+  it("takes the place of both in a sidebar someone arranged", () => {
+    const items = [{ href: POLICIES_HREF, replaces: POLICY_SIDES }, { href: "/dashboard/insurance/renewals" }];
+    expect(expandReplaced(["/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals"], items)).toEqual([POLICIES_HREF, "/dashboard/insurance/renewals"]);
+  });
+});
+
 describe("only these modules", () => {
   it("is the insurance team's rule where the firm has the desk", () => {
     const firm = withInsuranceDesk(null, true);
     expect(onlyTheirModules(["insurance_team"], firm)).toBe(true);
-    expect([...shortMenuFor(["insurance_team"], firm)!].sort()).toEqual(["/dashboard", ...INSURANCE_DESK_MENU].sort());
+    expect([...shortMenuFor(["insurance_team"], firm)!].sort()).toEqual(["/dashboard", ...onePolicyItem(INSURANCE_DESK_MENU)].sort());
     expect(onlyTheirModules(["rm"], firm)).toBe(false);
     expect(onlyTheirModules(["insurance_team", "rm"], firm)).toBe(false);
     expect(onlyTheirModules(["owner"], firm)).toBe(false);

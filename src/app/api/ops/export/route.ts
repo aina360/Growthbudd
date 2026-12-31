@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
     }
 
     const sp = Object.fromEntries(req.nextUrl.searchParams.entries());
-    const kind = sp.kind as Kind;
+    // "export" names the file; "kind" is the dashboard's Request type filter.
+    const kind = sp.export as Kind;
     if (!KINDS.includes(kind)) return NextResponse.json({ error: "Unknown export" }, { status: 400 });
     const filter = parseOpsFilter(sp, session.userId);
     const p = parseOpsPeriod(sp);

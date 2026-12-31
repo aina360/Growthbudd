@@ -15,14 +15,14 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import {
   getAUM, getSipBook, getBookedBusiness, getNewClients, getInsurancePremium, getStockMonthAgo, getStockHistory, getTarget,
-  getBookByRm, getBookByBranch, getSipBookByRm, getBookedNetByRm, getBookedNetByBranch,
+  getBookByRm, getBookByBranch, getSipBookByRm, getSipBookByBranch, getStockOn, getOverdueTasksByBranch, hasClientFilter, getBookedNetByRm, getBookedNetByBranch,
   getNewClientsByRm, getNewClientsByBranch, getOverdueTasksByAssignee, getTargetsByUser, getTargetsByBranch,
   getBookedMonthlyFlows, hasBookedBusiness, clientWhere, sipMonthlySql, targetPct, getActiveClients, getClientConcentration,
-  type MetricScope, inOrder,
+  inOrder,
 } from "@/lib/metrics";
 import { formatCount, formatDate, formatMoney, pickMoneyScale, type MoneyScale } from "@/lib/format";
 import type { WidgetCtx, WidgetImpl } from "../types";
-import { clientsHref, entriesHref, newClientsHref, qs, sipsHref, tasksHref } from "../links";
+import { clientsHref, entriesHref, newClientsHref, policiesHref, qs, sipsHref, tasksHref } from "../links";
 import { Drill } from "../Drill";
 import { MoneyMovementChart, type MoneyPoint } from "../MoneyMovementChart";
 import { Sparkline } from "../Sparkline";
@@ -30,7 +30,6 @@ import { Dumbbell } from "../../charts/Dumbbell";
 import { ConcentrationCurve } from "../../charts/ConcentrationCurve";
 import { phaseFraction } from "@/lib/dashboard/my/kpis";
 import { Initials } from "@/components/dashboards/my/Shared";
-import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 
 /* ─────────────────────────────── pieces ─────────────────────────────── */
 
@@ -220,12 +219,26 @@ async function kpiRow(tx: Tx, ctx: WidgetCtx) {
   const isFy = p.key === "fy";
   // The recorded month-ends, then today's live figure — the same series the
   // Business trend card draws, folded into the tile as a sparkline.
-  const thisMonth = p.to.slice(0, 7);
+  // (Today's month, whatever the period: the live figure is today's.)
+  const thisMonth = today.slice(0, 7);
   const past = history.filter((h) => h.month < thisMonth);
   const aumSpark = [...past.map((h) => h.aum), aum.aum];
   const sipSpark = [...past.map((h) => h.sip), sip.monthly];
+  // A period that ended before today: the balance recorded at its end, beside
+  // today's, so picking an earlier month answers for that month too.
+  const atEnd = p.to < today ? await getStockOn(tx, s, p.to) : null;
+  const endNote = (v: number | undefined, unit = "") =>
+    v == null || !atEnd ? null : `${formatDate(atEnd.date)}: ${money(v)}${unit}`;
+  // Onboarding and policies carry no fund house: under an AMC filter there is
+  // no such figure, rather than the whole firm's.
+  const byAmc = !!s.amcs?.length;
+  const noAmc = { hint: "Not counted by fund house" };
   // Balances are as they stand today; everything else moved in the period.
   const flow = p.key === "custom" ? "Custom range" : p.name;
+  // A firm whose registrar data was never imported holds no AUM for anyone:
+  // "0 clients" beside thousands of client records would be the missing import
+  // talking, so the tile counts the live clients instead.
+  const noHoldings = aum.funded === 0 && (await getAUM(tx, { tenantId: s.tenantId })).funded === 0;
 
   return {
     body: (
@@ -240,7 +253,9 @@ async function kpiRow(tx: Tx, ctx: WidgetCtx) {
           value={money(aum.aum)}
           href={clientsHref(ctx, { sort: "aum", dir: "desc" })}
           info="Assets under management of live clients, today. Moves with the market as well as with sales."
+          empty={noHoldings ? { hint: "No holdings imported yet", href: "/dashboard/imports/rta", cta: "Import from RTA" } : null}
           compare={then ? vs(aum.aum, then.aum, `vs ${formatDate(then.date, "dayMonth")}`) : null}
+          footer={endNote(atEnd?.aum)}
         />
         <KpiTile
           className={ROW_OF_FOUR}
@@ -254,6 +269,7 @@ async function kpiRow(tx: Tx, ctx: WidgetCtx) {
           href={sipsHref(ctx)}
           info="Active SIPs of live clients, converted to a monthly amount. The same total as the SIP Book page."
           compare={then ? vs(sip.monthly, then.sip, `vs ${formatDate(then.date, "dayMonth")}`) : null}
+          footer={endNote(atEnd?.sip, "/mo")}
         />
         <KpiTile
           className={ROW_OF_FOUR}
@@ -294,6 +310,7 @@ async function kpiRow(tx: Tx, ctx: WidgetCtx) {
           value={isFy && target ? `${formatCount(newCur)} / ${formatCount(target)}` : formatCount(newCur)}
           href={newClientsHref(ctx)}
           info="Clients whose onboarding date falls in the period. Imported records without an onboarding date are not new clients."
+          empty={byAmc ? noAmc : null}
           compare={vs(newCur, newPrev, YOY)}
           footer={
             target
@@ -309,10 +326,10 @@ async function kpiRow(tx: Tx, ctx: WidgetCtx) {
           hue="indigo"
           label="Clients"
           when="Today"
-          value={formatCount(counts.funded)}
-          href={clientsHref(ctx, { aum_min: "0.01" })}
-          info="Clients holding money today (AUM above zero), the figure the registrar reports. Under it: every live client record (not closed, not merged), and how many are active."
-          footer={`${formatCount(counts.clients)} client records · ${formatCount(counts.active)} active`}
+          value={formatCount(noHoldings ? counts.clients : aum.funded)}
+          href={clientsHref(ctx, noHoldings ? {} : { aum_min: "0.01" })}
+          info={noHoldings ? "Live client records (not closed, not merged). No client's holdings have been imported yet." : "Clients holding money today (AUM above zero), the figure the registrar reports. Under it: every live client record (not closed, not merged), and how many are active."}
+          footer={noHoldings ? `${formatCount(counts.active)} active` : `${formatCount(counts.clients)} client records · ${formatCount(counts.active)} active`}
         />
         <KpiTile
           className={ROW_LAST}
@@ -321,9 +338,9 @@ async function kpiRow(tx: Tx, ctx: WidgetCtx) {
           label="Insurance premium"
           when={flow}
           value={money(ins.premium)}
-          href={`/dashboard/insurance${qs({ booked_from: p.from, booked_to: p.to, owner: s.rmIds, branch: s.branchIds })}`}
+          href={policiesHref(ctx, { booked_from: p.from, booked_to: p.to })}
           info={`Annual premium of issued policies whose cover started in the period.${ins.premium > 0 ? ` New ${money(ins.newPremium)} · Renewal ${money(ins.renewalPremium)}.` : ""}`}
-          empty={ins.hasData ? null : { hint: "No policies recorded", href: "/dashboard/insurance", cta: "Add a policy" }}
+          empty={byAmc ? noAmc : ins.hasData ? null : { hint: "No policies recorded", href: "/dashboard/insurance", cta: "Add a policy" }}
           compare={vs(ins.premium, ins.previous, YOY)}
         />
       </div>
@@ -471,7 +488,13 @@ async function teamTable(tx: Tx, ctx: WidgetCtx, dashboardHref: string) {
     () => getOverdueTasksByAssignee(tx, { tenantId: s.tenantId, rmIds: s.rmIds, branchIds: s.branchIds }),
     () => getTargetsByUser(tx, s.tenantId, p.fiscalYear, "net_business"),
   );
-  const holders = [...book.keys()].filter((k): k is string => !!k);
+  // Anyone with a figure gets a row — clients, SIPs, booked business or new
+  // clients — not only the active RMs, or the columns stop short of the firm's.
+  const nonZero = (m: Map<string | null, number>) => [...m].filter(([, v]) => v !== 0).map(([k]) => k);
+  const holders = [...new Set([...book.keys(), ...nonZero(sip), ...nonZero(net.byRm), ...nonZero(newc)])]
+    .filter((k): k is string => !!k);
+  // A target describes the person's whole book, never a filtered slice of it.
+  const comparable = !hasClientFilter(s) && !s.amcs?.length;
   const people = await teamPeople(tx, ctx, holders);
   const rows: TeamRow[] = people.map((u) => {
     const b = book.get(u.id);
@@ -496,12 +519,12 @@ async function teamTable(tx: Tx, ctx: WidgetCtx, dashboardHref: string) {
         overdue: tasksHref(ctx, { assignee: u.id, tab: "overdue" }),
       },
       target,
-      targetPct: targetPct(fyNet, target),
+      targetPct: comparable ? targetPct(fyNet, target) : null,
     };
   });
   // Clients with no RM: a row of their own, so each column adds up to the firm.
-  const orphan = book.get(null);
-  if (orphan && orphan.clients > 0 && !(s.rmIds?.length)) {
+  const orphan = book.get(null) ?? { clients: 0, aum: 0 };
+  if (!s.rmIds?.length && (orphan.clients || sip.get(null) || newc.get(null) || net.byRm.get(null))) {
     rows.push({
       key: "none",
       name: "No RM assigned",
@@ -547,29 +570,22 @@ async function teamTable(tx: Tx, ctx: WidgetCtx, dashboardHref: string) {
 async function branchTable(tx: Tx, ctx: WidgetCtx, dashboardHref: string) {
   // Only when the firm has more than one real branch and the viewer sees the firm.
   if (ctx.branchCount <= 1 || ctx.access.kind !== "firm") return { body: null };
-  const s: MetricScope = { ...ctx.scope, rmIds: undefined };
+  const s = ctx.scope;
   const p = ctx.period;
   const fy = { from: p.fyStart, to: p.to };
-  const [book, sipRows, net, netFy, newc, overdueRows, targets] = await inOrder(
+  const [book, sip, net, netFy, newc, overdue, targets] = await inOrder(
     () => getBookByBranch(tx, s),
-    () => tx.execute(sql`
-      SELECT i.branch_id, COALESCE(SUM(${sipMonthlySql("s")}), 0) AS v
-        FROM sips s JOIN investors i ON i.id = s.investor_id
-       WHERE s.tenant_id = ${s.tenantId}::uuid AND s.status = 'active' AND ${clientWhere(s, "i")}
-       GROUP BY i.branch_id`),
+    () => getSipBookByBranch(tx, s),
     () => getBookedNetByBranch(tx, s, p),
     () => getBookedNetByBranch(tx, s, fy),
     () => getNewClientsByBranch(tx, s, p),
-    () => tx.execute(sql`
-      SELECT u.branch_id, COUNT(*)::int AS n FROM tasks t JOIN users u ON u.id = t.assignee_id
-       WHERE t.tenant_id = ${s.tenantId}::uuid AND t.deleted_at IS NULL
-         AND t.status IN ('open', 'in_progress', 'blocked') AND t.due_at < ${TASK_TODAY_START}
-       GROUP BY u.branch_id`),
+    () => getOverdueTasksByBranch(tx, { tenantId: s.tenantId, rmIds: s.rmIds, branchIds: s.branchIds }),
     () => getTargetsByBranch(tx, s.tenantId, p.fiscalYear, "net_business"),
   );
-  const sip = new Map((sipRows.rows as Array<{ branch_id: string | null; v: string }>).map((r) => [r.branch_id, Number(r.v)]));
-  const overdue = new Map((overdueRows.rows as Array<{ branch_id: string | null; n: number }>).map((r) => [r.branch_id, Number(r.n)]));
-  const rows: TeamRow[] = [...ctx.branchNames.entries()].map(([id, name]) => {
+  // A branch's target describes its whole book, never one RM's or a filtered slice.
+  const comparable = !hasClientFilter(s) && !s.amcs?.length && !s.rmIds?.length;
+  const shown = [...ctx.branchNames.entries()].filter(([id]) => !s.branchIds?.length || s.branchIds.includes(id));
+  const rows: TeamRow[] = shown.map(([id, name]) => {
     const b = book.get(id);
     const target = targets.get(id) ?? null;
     const fyNet = netFy.hasData ? netFy.byBranch.get(id) ?? 0 : null;
@@ -587,22 +603,29 @@ async function branchTable(tx: Tx, ctx: WidgetCtx, dashboardHref: string) {
         clients: clientsHref(ctx, { branch: id }),
         aum: clientsHref(ctx, { branch: id, sort: "aum", dir: "desc" }),
         sip: sipsHref(ctx, { branch: id }),
+        net: entriesHref(ctx, { branch: id }),
         newClients: newClientsHref(ctx, undefined, undefined, { branch: id }),
         overdue: tasksHref(ctx, { branch: id, tab: "overdue" }),
       },
       target,
-      targetPct: targetPct(fyNet, target),
+      targetPct: comparable ? targetPct(fyNet, target) : null,
     };
   });
-  const orphan = book.get(null);
-  if (orphan && orphan.clients > 0) {
+  // Everything outside the branches listed — no branch, or an import's
+  // placeholder branch — in one row, so each column adds up to the firm.
+  const listed = new Set(shown.map(([id]) => id));
+  const rest = (m: Map<string | null, number>) => [...m].reduce((a, [k, v]) => (k && listed.has(k) ? a : a + v), 0);
+  const restBook = [...book].reduce((a, [k, v]) => (k && listed.has(k) ? a : { clients: a.clients + v.clients, aum: a.aum + v.aum }), { clients: 0, aum: 0 });
+  const restNet = rest(net.byBranch);
+  const [restSip, restNew] = [rest(sip), rest(newc)];
+  if (!s.branchIds?.length && (restBook.clients || restSip || restNet || restNew)) {
     rows.push({
-      key: "none", name: "No branch", clients: orphan.clients, aum: orphan.aum, sip: sip.get(null) ?? 0,
-      net: net.hasData ? net.byBranch.get(null) ?? 0 : null, newClients: newc.get(null) ?? 0, overdue: null, target: null, targetPct: null,
+      key: "none", name: "No branch", clients: restBook.clients, aum: restBook.aum, sip: restSip,
+      net: net.hasData ? restNet : null, newClients: restNew, overdue: null, target: null, targetPct: null,
     });
   }
   rows.sort((a, b) => (a.key === "none" ? 1 : b.key === "none" ? -1 : b.aum - a.aum));
-  return { body: <TeamTable rows={rows} head="Branch" hasLedger={net.hasData} />, subtitle: `${formatCount(ctx.branchCount)} branches` };
+  return { body: <TeamTable rows={rows} head="Branch" hasLedger={net.hasData} />, subtitle: `${formatCount(shown.length)} branch${shown.length === 1 ? "" : "es"}` };
 }
 
 /* ─────────────────────────── money movement ─────────────────────────── */
@@ -658,12 +681,16 @@ function HealthMeter({ score, band }: { score: number | null; band: string | nul
 
 async function topClientRows(tx: Tx, ctx: WidgetCtx, limit: number) {
   return (await tx.execute(sql`
-    SELECT i.id, i.name, COALESCE(i.aum, 0) AS aum, COALESCE(i.active_sip_amount, 0) AS sip,
-           i.last_contact_at, i.health_score, i.health_band
-      FROM investors i
-     WHERE ${clientWhere(ctx.scope, "i")}
-     ORDER BY COALESCE(i.aum, 0) DESC, i.name
-     LIMIT ${limit}
+    WITH top AS (
+      SELECT i.id, i.name, COALESCE(i.aum, 0) AS aum, i.last_contact_at, i.health_score, i.health_band
+        FROM investors i
+       WHERE ${clientWhere(ctx.scope, "i")}
+       ORDER BY COALESCE(i.aum, 0) DESC, i.name
+       LIMIT ${limit}
+    )
+    SELECT top.*, COALESCE((SELECT SUM(${sipMonthlySql("s")}) FROM sips s
+             WHERE s.tenant_id = ${ctx.tenantId}::uuid AND s.investor_id = top.id AND s.status = 'active'), 0) AS sip
+      FROM top ORDER BY top.aum DESC, top.name
   `)).rows as Array<{ id: string; name: string; aum: string; sip: string; last_contact_at: string | null; health_score: number | null; health_band: string | null }>;
 }
 
@@ -737,7 +764,7 @@ export function businessWidgets(dashboardHref: string): WidgetImpl[] {
           () => getNewClientsByRm(tx, s, ctx.period),
           () => getOverdueTasksByAssignee(tx, { tenantId: s.tenantId, rmIds: s.rmIds, branchIds: s.branchIds }),
         );
-        const ids = new Set<string | null>([...book.keys(), ...overdue.keys()]);
+        const ids = new Set<string | null>([...book.keys(), ...sip.keys(), ...net.byRm.keys(), ...newc.keys(), ...overdue.keys()]);
         return {
           columns: ["RM", "Clients", "AUM", "SIP book (monthly)", "Net business", "New clients", "Overdue tasks"],
           rows: [...ids].map((id) => [

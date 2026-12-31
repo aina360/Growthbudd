@@ -33,6 +33,7 @@ import {
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { parseSegment } from "@/lib/insurance/segment";
 import { claimSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
+import { claimLineSql, parseLine, policyLineSql } from "@/lib/insurance/line-filter";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { clientRecordWhere, uuidList } from "@/lib/metrics";
 import { canOpenVault, vaultScopeFragment } from "@/lib/compliance/document-access";
@@ -257,6 +258,7 @@ export const insuranceRenewalsExport: ExportModule = {
       sql`p.next_premium_due_date IS NOT NULL`,
       sql`(${BUCKET_SQL[bucket]})`,
       segmentTypeSql(sql`p.policy_type`, parseSegment(params.get("segment"))),
+      policyLineSql(sql`p.policy_type`, parseLine(params.get("line"))),
       ...(seesAll ? [] : [sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`]),
       await insuranceClientScopeSql(tx, session, sql`p.investor_id`),
       ...advancedFilterConds(params, "insurance", "p.id"),
@@ -297,6 +299,7 @@ export const insuranceClaimsExport: ExportModule = {
       sql`c.tenant_id = ${session.tenantId}::uuid`,
       await claimClientScopeSql(tx, session, sql`c.investor_id`, sql`c.rm_id`),
       claimSegmentSql(sql`c.policy_id`, session.tenantId, parseSegment(params.get("segment"))),
+      claimLineSql("c", session.tenantId, parseLine(params.get("line"))),
     ];
     const status = params.get("status") ?? "";
     const mode = params.get("mode") ?? "";

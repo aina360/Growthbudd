@@ -292,6 +292,8 @@ async function Operations({ session, sp, basePath, head, p }: CentreProps & { p:
   const sf = Array.isArray(sfRaw) ? sfRaw[0] : sfRaw;
   const opening = savedBase(p.book, sf, explicit);
   let state = parseFilterState(sp, explicit ? { period: defaults.period, values: {} } : opening?.state ?? defaults);
+  // The tower has no "All time" (its figures are a day's or a period's work): the bar must name the period used.
+  if (state.period === "all") state = { ...state, period: "today" };
   // A custom range needs its start date — without one the bar and the tower's
   // resolver would each guess a different range — so it falls back to the
   // default period. An end before the start means "to today".

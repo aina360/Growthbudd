@@ -11,7 +11,7 @@
 
 import { sql } from "drizzle-orm";
 import {
-  assigneeFilter, clientScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
+  clientScope, srScope, FINANCIAL_KINDS, inList, istDay, KIND_LABEL, num, numOrNull, opsBase, opsFilter, PENDING_LABEL,
   selfOnly, STATUS_LABEL, str, type OpsWindow, type Row, type Tx,
 } from "./window";
 import { srOverdueSql } from "@/lib/metrics/service";
@@ -74,7 +74,7 @@ export async function loadPendingWith(tx: Tx, w: OpsWindow): Promise<PendingRow[
     SELECT (sr.status = 'waiting_customer') AS client, COUNT(*)::int AS n,
            AVG(${w.today}::date - ${istDay(sql`sr.created_at`)}) AS age
       FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${clientScope(w)}
+     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${srScope(w)}
        ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
      GROUP BY 1
   `)).rows as Row[];
@@ -334,11 +334,8 @@ export type QueryDesk = {
 
 export async function loadQueries(tx: Tx, w: OpsWindow, limit = 25): Promise<QueryDesk> {
   const self = selfOnly(w);
-  // The executive filter and RM "Me" reach this register too: it records who a request is assigned to.
-  const assignee = assigneeFilter(w.filter, sql`sr.assigned_to_user_id`);
-  const where = sql`sr.tenant_id = ${w.tenantId}::uuid AND ${clientScope(w)}
-                    ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
-                    ${assignee ? sql`AND ${assignee}` : sql``}`;
+  const where = sql`sr.tenant_id = ${w.tenantId}::uuid AND ${srScope(w)}
+                    ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}`;
   const c = (await tx.execute(sql`
     SELECT
       COUNT(*) FILTER (WHERE ${istDay(sql`sr.created_at`)} = ${w.today}::date)::int AS rec_today,
@@ -428,7 +425,7 @@ export async function loadOpsDataQuality(tx: Tx, w: OpsWindow): Promise<QualityC
          HAVING COUNT(*) > 1) d)::int AS dupes
   `)).rows[0] as Row | undefined;
   return [
-    { key: "no_remarks", label: "Remarks missing", count: num(r?.no_remarks), note: "Open requests with no remark and no comment.", href: "#queue" },
+    { key: "no_remarks", label: "Remarks missing", count: num(r?.no_remarks), note: "Open requests with no remark and no comment.", href: "#no-remarks" },
     { key: "no_reason", label: "Rejection reason missing", count: x ? num(x.no_reason) : null, note: "Feed rejections and SIP bounces with no reason recorded.", href: "#rejected" },
     { key: "unassigned", label: "Assigned to missing", count: num(r?.unassigned), note: "Open requests with nobody assigned.", href: "#unassigned" },
     { key: "no_date", label: "Transaction date missing", count: x ? num(x.no_date) : null, note: "Feed transactions with no order date." },
@@ -495,7 +492,7 @@ export async function loadUnassigned(tx: Tx, w: OpsWindow): Promise<Unassigned> 
   const x = self ? undefined : (await tx.execute(sql`
     SELECT
       (SELECT COUNT(*) FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id
-        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND sr.assigned_to_user_id IS NULL AND ${clientScope(w)})::int AS q,
+        WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND sr.assigned_to_user_id IS NULL AND ${srScope(w)})::int AS q,
       (SELECT COUNT(*) FROM sip_rejections s JOIN investors i ON i.id = s.investor_id
         WHERE s.tenant_id = ${w.tenantId}::uuid AND s.recovery_status IN ${SIP_OPEN} AND s.assigned_rm_id IS NULL AND ${clientScope(w)})::int AS sip
   `)).rows[0] as Row | undefined;
@@ -525,7 +522,7 @@ export async function loadNoUpdate(tx: Tx, w: OpsWindow, days: number): Promise<
     SELECT sr.id, COALESCE(sr.ticket_no, 'Service request') || ' — ' || replace(sr.type, '_', ' ') AS title, i.name AS client, au.name AS assignee,
            sr.status, sr.updated_at, (${w.today}::date - ${istDay(sql`sr.updated_at`)})::int AS d
       FROM service_requests sr LEFT JOIN investors i ON i.id = sr.investor_id LEFT JOIN users au ON au.id = sr.assigned_to_user_id
-     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${clientScope(w)}
+     WHERE sr.tenant_id = ${w.tenantId}::uuid AND sr.status IN ${OPEN_SR} AND ${srScope(w)}
        AND sr.updated_at < now() - (${days} || ' days')::interval
        ${self ? sql`AND sr.assigned_to_user_id = ${self}::uuid` : sql``}
   `)).rows as Row[];

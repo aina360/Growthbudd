@@ -17,9 +17,11 @@ import type { Tx } from "@/db/client";
 import { withTenant } from "@/db/client";
 import { recordAudit } from "@/lib/audit";
 import { auditLog, insuranceAgencies, insuranceClaims, insurancePolicies, investors } from "@/db/schema";
+import { LINE_LABEL } from "@/lib/insurance/book";
+import { lineOfType, parseLine } from "@/lib/insurance/line-filter";
 import { healthFields } from "@/lib/investors/health";
 import { nameKey } from "../zoho/values";
-import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, findWcaClients, renewedIds, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
+import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, findWcaClients, renewedIds, wcaPolicyType, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
 
 export type WcaActor = { tenantId: string; userId: string; branchId: string | null; roles: string[] };
 type Line = { total: number; created: number; updated: number; already: number; keptAsEdited: number; skipped: number };
@@ -35,6 +37,8 @@ export type WcaResult = {
   unmatched: Array<{ name: string; why: string; policies: number; claims: number; created: boolean }>;
   agencies: Line;
   policies: Line & { premium: { wca: number; aina: number; skipped: number }; byStatus: Array<{ label: string; count: number }>; byType: Array<{ label: string; count: number }> };
+  /** Personal Lines / Commercial Lines (lib/insurance/book.ts), as they will stand in Aina. */
+  lines: Array<{ label: string; policies: number; premium: number; claims: number; claimed: number }>;
   claims: Line & { claimed: { wca: number; aina: number; skipped: number }; settled: { wca: number; aina: number; skipped: number }; byStatus: Array<{ label: string; count: number }>; unclear: number; noClient: number };
   owners: Array<{ name: string; policies: number; user: string | null }>;
   skipped: Array<{ kind: "policy" | "claim"; ref: string; who: string; why: string }>;
@@ -198,6 +202,10 @@ export async function importWca(
     const renewed = renewedIds(data.policies);
     const rows: Array<typeof insurancePolicies.$inferInsert> = [];
     const seenNo = new Set<string>();
+    const lines = new Map<string, WcaResult["lines"][number]>();
+    const lineAt = (key: string) => lines.get(key) ?? lines.set(key, { label: key === "unlinked" ? "No line recorded" : LINE_LABEL[key], policies: 0, premium: 0, claims: 0, claimed: 0 }).get(key)!;
+    const typeOf = new Map(data.policies.map((p) => [str(p.id), wcaPolicyType(p.insurance_type, p.insurance_line)]));
+    const inLine = (type: string, paid: number) => { const l = lineAt(lineOfType(type) ?? "unclassified"); l.policies++; l.premium += paid; };
     const ends = { known: 0, assumed: 0, none: 0 };
     for (const raw of data.policies) {
       const m = mapWcaPolicy(raw, today, renewed), paid = wcaPremium(raw);
@@ -229,6 +237,7 @@ export async function importWca(
         policyIdOf.set(m.wcaId, old.id);
         premium.aina += paid;
         seenNo.add(key);
+        inLine(m.policyType, paid);
         if (!old.untouched) { policies.keptAsEdited++; continue; }
         if (old.status === m.status && old.lapse_reason === m.lapseReason && old.due === m.due && old.premium === m.annualPremium
           && old.remarks === m.remarks && same(old.details) === same(m.details)) { policies.already++; continue; }
@@ -246,6 +255,7 @@ export async function importWca(
         policyIdOf.set(m.wcaId, theirs.id);
         policies.already++;
         premium.aina += paid;
+        inLine(m.policyType, paid);
         continue;
       }
       if (m.policyNumber && seenNo.has(key)) { drop("Same policy twice in WCA"); continue; }
@@ -253,6 +263,7 @@ export async function importWca(
       const id = uuid();
       policyIdOf.set(m.wcaId, id);
       premium.aina += paid;
+      inLine(m.policyType, paid);
       bump(pStatus, m.status);
       bump(pType, m.policyType);
       bump(pOwner, m.owner || "Nobody");
@@ -277,6 +288,8 @@ export async function importWca(
       const m = mapWcaClaim(raw);
       claimed.wca += m.claimed; settled.wca += m.settled;
       claimed.aina += m.claimed; settled.aina += m.settled;
+      const l = lineAt(policyIdOf.has(m.wcaPolicyId) ? lineOfType(typeOf.get(m.wcaPolicyId)) ?? "unclassified" : parseLine(str(m.details.line)) ?? "unlinked");
+      l.claims++; l.claimed += m.claimed;
       const client = clientOf.get(m.wcaClientId) ?? clientOf.get(clientOfPolicy.get(m.wcaPolicyId) ?? "") ?? named(raw.client_name);
       const values = {
         branchId: client?.branch_id ?? actor.branchId, policyId: policyIdOf.get(m.wcaPolicyId) ?? null, policyNumber: m.policyNumber, insurer: m.insurer || null,
@@ -324,6 +337,7 @@ export async function importWca(
       agencies,
       policies: { ...policies, premium: { wca: money(premium.wca), aina: money(premium.aina), skipped: money(premium.skipped) }, byStatus: tallyList(pStatus), byType: tallyList(pType) },
       claims: { ...claims, claimed: { wca: money(claimed.wca), aina: money(claimed.aina), skipped: money(claimed.skipped) }, settled: { wca: money(settled.wca), aina: money(settled.aina), skipped: money(settled.skipped) }, byStatus: tallyList(cStatus), unclear, noClient },
+      lines: ["personal", "commercial", "unclassified", "unlinked"].flatMap((k) => { const l = lines.get(k); return l ? [{ ...l, premium: money(l.premium), claimed: money(l.claimed) }] : []; }),
       owners: tallyList(pOwner).map((o) => ({ name: o.label, policies: o.count, user: userByName.get(nameKey(o.label))?.name ?? null })),
       skipped, notes,
     };

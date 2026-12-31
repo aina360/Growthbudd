@@ -226,6 +226,9 @@ export type Capability =
   | "settings.users"
   | "settings.billing"
   | "settings.masters"
+  // Adding schemes to the firm's Scheme Master: "New scheme" and "Sync from AMFI".
+  // Changing or shortlisting a scheme stays with compliance.edit.
+  | "scheme.add"
   | "settings.dashboard"
   | "settings.security"
   | "settings.desks"
@@ -455,6 +458,8 @@ const MATRIX: Record<Capability, Role[]> = {
   "payroll.view": [],
   "settings.billing": [],
   "settings.masters": ["compliance", "back_office", "ops"],
+  // The same people who could add a scheme when it went with compliance.edit (migration 0438).
+  "scheme.add": ["compliance"],
   "settings.security": ["compliance"],
   // Dashboard judgement thresholds (target bands, stale-lead days, proposal
   // ageing…). Firm-wide policy, so owner-only unless explicitly granted.
