@@ -113,8 +113,10 @@ describe.skipIf(!TEST_DB)("insurance leads — database", () => {
 
     // The same person asks again: linked, never a twin.
     const again = await make(on);
+    await call("status", again.id, { status: "junk" }); // closed by mistake: converting takes the reason off
     const linked = await call("convert", again.id, { linkInvestorId: r.json.investorId });
     expect(linked.json.investorId).toBe(r.json.investorId);
+    expect(await one(sql`SELECT stage, lost_reason, lost_at FROM leads WHERE id = ${again.id}::uuid`)).toEqual({ stage: "won_lead", lost_reason: null, lost_at: null });
     expect((await one(sql`SELECT count(*)::int AS n FROM investors WHERE tenant_id = ${on}::uuid`)).n).toBe(1);
     // Another firm's client, or an ordinary lead, cannot be linked this way.
     as(off);

@@ -192,6 +192,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           stage: "converted",
           stageChangedAt: new Date(),
           ...(pan ? { pan } : {}),
+          ...(insurance ? { lostReason: null, lostAt: null } : {}),
           convertedInvestorId: investorId,
           convertedAt: new Date(),
           updatedAt: new Date(),
