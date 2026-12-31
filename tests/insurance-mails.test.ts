@@ -123,8 +123,8 @@ describe.skipIf(!TEST_DB)("insurance mails on a database", () => {
     await on("ins_renewal_due");
     await policy("HEALTH-1", 30, { type: "health", details: { wcaId: "7" } });
     await policy("FIRE-1", 28, { type: "fire" });
-    // Not these: before the switch, too early, life, monthly, not renewable, the client has died, no email, cancelled.
-    await policy("X", 20); await policy("X", 31); await policy("X", 30, { type: "term" }); await policy("X", 30, { freq: "monthly" }); await policy("X", 30, { details: { renewable: "No" } });
+    // Not these: before the switch, too early, life, monthly, not renewable, held through someone else, the client has died, no email, cancelled.
+    await policy("X", 20); await policy("X", 31); await policy("X", 30, { type: "term" }); await policy("X", 30, { freq: "monthly" }); await policy("X", 30, { details: { renewable: "No" } }); await policy("X", 30, { details: { withUs: "No" } });
     await policy("X", 30, { client: LATE }); await policy("X", 30, { client: NOMAIL }); await policy("X", 30, { status: "cancelled" });
     const r = await go();
     expect(r).toMatchObject({ sent: 2, failed: 0, held: 0 });
