@@ -252,7 +252,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
             category: "review",
             parentMeetingId: before.id,
             meetingType: before.meetingType,
-            subject: "Next review (auto-scheduled)",
+            subject: AUTO_NEXT_SUBJECT,
             meetingDate: nextMeetingDate,
             durationMinutes: before.durationMinutes ?? "30",
             meetingMode: before.meetingMode,
@@ -314,6 +314,20 @@ export async function cancelMeetingReminders(tx: Tx, tenantId: string, meetingId
   `);
 }
 
+/** What a completion booked as the next review: this subject, under that meeting. */
+const AUTO_NEXT_SUBJECT = "Next review (auto-scheduled)";
+
+/** The completion is taken back, so the review it booked goes too — unless someone has worked on it since. */
+export async function cancelAutoNextReview(tx: Tx, tenantId: string, meetingId: string): Promise<void> {
+  const gone = (await tx.execute(sql`
+    UPDATE review_meetings SET status = 'cancelled', updated_at = now()
+     WHERE tenant_id = ${tenantId}::uuid AND parent_meeting_id = ${meetingId}::uuid
+       AND subject = ${AUTO_NEXT_SUBJECT} AND status = 'scheduled' AND COALESCE(reschedule_count, 0) = 0
+    RETURNING id::text AS id
+  `)).rows as Array<{ id: string }>;
+  await cancelMeetingReminders(tx, tenantId, gone.map((r) => r.id));
+}
+
 /** Re-score a client's stored health; never fails the save it follows. */
 async function rescoreHealth(tx: Tx, tenantId: string, investorId: string): Promise<void> {
   try {
@@ -370,6 +384,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export async function unwindMeetingReview(tx: Tx, tenantId: string, m: MeetingRow): Promise<void> {
   if (m.status !== "completed" || (!m.investorId && !m.familyId)) return;
+  await cancelAutoNextReview(tx, tenantId, m.id);
   const md = new Date(m.meetingDate).getTime();
   const created = m.createdAt ? new Date(m.createdAt).getTime() : md;
   const lo = new Date(Math.min(md, created) - DAY_MS);

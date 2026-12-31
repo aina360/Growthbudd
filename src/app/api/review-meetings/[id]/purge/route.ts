@@ -28,7 +28,7 @@ import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
-import { unwindMeetingReview } from "@/lib/review-meetings/complete";
+import { cancelAutoNextReview, unwindMeetingReview } from "@/lib/review-meetings/complete";
 import { reviewMeetings } from "@/db/schema";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
 
@@ -78,6 +78,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         UPDATE tasks SET related_meeting_id = NULL, updated_at = now()
          WHERE tenant_id = ${session.tenantId}::uuid AND related_meeting_id = ${id}::uuid
       `);
+      if (m.status === "completed") await cancelAutoNextReview(tx, session.tenantId, id);
       await tx.execute(sql`
         UPDATE review_meetings SET parent_meeting_id = NULL, updated_at = now()
          WHERE tenant_id = ${session.tenantId}::uuid AND parent_meeting_id = ${id}::uuid

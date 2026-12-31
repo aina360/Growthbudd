@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/license", async (orig) => ({
   loadTenantLicense: async () => ({ featureFlags: {}, allowedFields: null, allowedNav: null, restricted: false }),
   assertModuleEnabled: async () => {},
   assertActiveLicense: async () => {},
+  assertInvestorQuota: async () => {},
 }));
 
 describe.skipIf(!TEST_DB)("the app, login by login", () => {
@@ -94,6 +95,19 @@ describe.skipIf(!TEST_DB)("the app, login by login", () => {
     expect(h.freshNew).toBeCloseTo(daily, 0);
     const none = await withTenant(tenant, (tx) => loadSipHealth(tx, "2026-12", { tenantId: tenant, branchId: away }));
     expect(none.liveSip).toEqual({ amount: 0, count: 0 });
+  });
+
+  it("brings a converted lead's open tasks onto the client's page", async () => {
+    as(rm, "rm", here);
+    const asked = id(), task = id();
+    await q(sql`INSERT INTO leads (id, tenant_id, branch_id, name, phone, stage, source, owner_id) VALUES (${asked}::uuid, ${tenant}::uuid, ${here}::uuid, 'Kiran Mehta', '9825022220', 'won_lead', 'other', ${rm}::uuid)`);
+    await q(sql`INSERT INTO tasks (id, tenant_id, title, type, status, assignee_id, subject_type, subject_id) VALUES (${task}::uuid, ${tenant}::uuid, 'Collect cheque', 'other', 'open', ${rm}::uuid, 'lead', ${asked}::uuid)`);
+    const { POST } = await import("@/app/api/leads/[id]/convert/route");
+    const res = await POST(new NextRequest("http://localhost/x", { method: "POST", body: "{}" }), { params: Promise.resolve({ id: asked }) });
+    expect(res.status).toBe(201);
+    const { investorId } = await res.json();
+    const [row] = (await q(sql`SELECT related_investor_id, related_lead_id, subject_type FROM tasks WHERE id = ${task}::uuid`)).rows;
+    expect(row).toEqual({ related_investor_id: investorId, related_lead_id: asked, subject_type: "lead" });
   });
 
   it("clears the lost reason when a lost lead moves on", async () => {

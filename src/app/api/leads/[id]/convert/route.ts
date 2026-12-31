@@ -294,6 +294,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                AND used_at IS NULL
           `);
 
+          // 6b. Its tasks: still the lead's, and now on the client's page too.
+          //     (An insurance lead's move over whole, below.)
+          if (!insurance) await sp.execute(sql`
+            UPDATE tasks SET related_investor_id = ${investorId}::uuid,
+                   related_lead_id = COALESCE(related_lead_id, ${leadId}::uuid), updated_at = now()
+             WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND related_investor_id IS NULL
+               AND (related_lead_id = ${leadId}::uuid OR (subject_type = 'lead' AND subject_id = ${leadId}::uuid))
+          `);
+
           // 7. KYC data the client filled via the public onboarding link while
           //    still a lead → apply it to the new investor's client master.
           const kyc = (lead as any).kycData as Record<string, string> | null;
