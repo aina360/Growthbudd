@@ -45,6 +45,7 @@ import { runEscalationLadder } from "@/lib/tasks/escalation-run";
 import { runQaSampling } from "@/lib/qa/sampling";
 import { runInsuranceMails } from "@/lib/insurance/mails/scan";
 import { runRfqScan } from "@/lib/insurance/rfq/scan";
+import { runClaimScan } from "@/lib/insurance/claim-process/scan";
 import { TASK_OVERDUE_ALERT_BEFORE } from "@/lib/tasks/due-sql";
 import { workingDayStarted } from "@/lib/tasks/due";
 import { dueWithReminder, momentLabel, reminderBody } from "@/lib/tasks/due-label";
@@ -294,6 +295,13 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (m.sent || m.failed || m.held || m.bells) console.log(`[task-scan] insurance mails tenant=${t} sent=${m.sent} failed=${m.failed} held=${m.held} alerts=${m.bells}`);
     } catch (err) {
       console.error(`[task-scan] insurance mails failed for tenant ${t}:`, (err as Error).message);
+      }
+      try {
+      // Insurance claims (lib/insurance/claim-process/scan.ts): reply times running out, only a firm with that switch on.
+      const claims = await withTenant(t, (tx) => runClaimScan(tx, t));
+      if (claims.told) console.log(`[task-scan] claims tenant=${t} told=${claims.told}`);
+    } catch (err) {
+      console.error(`[task-scan] claim times failed for tenant ${t}:`, (err as Error).message);
     }
     try {
       await createMeetingReminders(t);

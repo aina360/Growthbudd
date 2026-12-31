@@ -134,4 +134,29 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
     r = await load();
     expect(day(r.last)).toBe("2026-08-01");
   });
+
+  it("books the next review by itself only while the firm has that on", async () => {
+    const { and, sql } = await import("drizzle-orm");
+    const { autoNextReviewOn, setAutoNextReview } = await import("@/lib/review-meetings/auto-next");
+    const booked = () => withSystem((tx) => tx.select({ id: schema.reviewMeetings.id }).from(schema.reviewMeetings)
+      .where(and(eq(schema.reviewMeetings.tenantId, tenant), eq(schema.reviewMeetings.status, "scheduled"))));
+    const review = (daysAgo: number) => withSystem(async (tx) => {
+      const id = randomUUID(), on = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+      const [row] = await tx.insert(schema.reviewMeetings).values({
+        id, tenantId: tenant, investorId: client, rmId: rm, category: "review", meetingType: "portfolio_review", meetingMode: "office", meetingDate: on, status: "completed",
+      } as any).returning();
+      await applyMeetingCompleted(tx, { tenantId: tenant, actorId: rm, before: row, reviewedAt: on });
+    });
+
+    await withSystem((tx) => setAutoNextReview(tx, tenant, false));
+    await review(1);
+    expect(await booked()).toHaveLength(0);
+    // The client still comes up as due when the date arrives.
+    expect(new Date((await load()).next as any).getTime()).toBeGreaterThan(Date.now());
+
+    await withSystem((tx) => tx.execute(sql`UPDATE tenants SET feature_flags = feature_flags - 'autoNextReview' WHERE id = ${tenant}::uuid`));
+    expect(await withSystem((tx) => autoNextReviewOn(tx, tenant))).toBe(true);
+    await review(0);
+    expect(await booked()).toHaveLength(1);
+  });
 });

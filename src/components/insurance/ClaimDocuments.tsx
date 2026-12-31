@@ -26,12 +26,15 @@ export function ClaimDocuments({
   claimType,
   policyType,
   claimMode,
+  linksOnly = false,
 }: {
   claimId: string;
   initialDocuments: ClaimDoc[];
   claimType?: string;
   policyType?: string;
   claimMode?: string;
+  /** The claim process ticks the papers itself, so this lists only the files. */
+  linksOnly?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -103,13 +106,15 @@ export function ClaimDocuments({
       <div className="flex items-center gap-2 mb-3">
         <Paperclip className="size-4 text-muted-foreground" />
         <h2 className="section-title">Documents</h2>
-        <span className="text-xs text-muted-foreground ml-auto">
-          {checklist.filter((i) => present.has(i.key)).length}/{checklist.length} required on file
-        </span>
+        {!linksOnly && (
+          <span className="text-xs text-muted-foreground ml-auto">
+            {checklist.filter((i) => present.has(i.key)).length}/{checklist.length} required on file
+          </span>
+        )}
       </div>
 
       {/* Checklist */}
-      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+      {!linksOnly && <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
         {checklist.map((item) => {
           const have = present.has(item.key);
           return (
@@ -130,7 +135,7 @@ export function ClaimDocuments({
             </li>
           );
         })}
-      </ul>
+      </ul>}
 
       {/* Current documents */}
       {docs.length > 0 && (

@@ -37,6 +37,7 @@ import {
   taskIsAbout,
 } from "./window";
 import { missingAdultTextSql, missingDobSql, needsNomineeSql } from "@/lib/investors/type-rules";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { ZOHO_PAN_TEXT_KEY } from "@/lib/imports/zoho/contacts";
 import { sipMonthlySql } from "@/lib/metrics/sip";
 import { bookHref, clientIds, IN_FORCE, SR_WITH_US, staffParam } from "./window";
@@ -181,7 +182,7 @@ export async function loadKeyClients(
   const rows = (await tx.execute(sql`
     SELECT i.id, i.name, i.client_category, i.aum, i.active_sip_amount,
            COALESCE(f.family_name, f.head_name) AS family, i.next_review_at, i.last_transaction_at,
-           (${w.today}::date - i.next_review_at::date) AS review_days_over,
+           CASE WHEN ${reviewCountedSql("i")} THEN (${w.today}::date - i.next_review_at::date) END AS review_days_over,
            (SELECT MAX(m.meeting_date) FROM review_meetings m
              WHERE m.investor_id = i.id AND m.status = 'completed')                  AS last_meeting,
            (SELECT COUNT(*)::int FROM service_requests sr
@@ -249,7 +250,7 @@ export async function loadOpportunities(tx: Tx, w: MyWindow): Promise<Opportunit
   // answer one question.
   const rows = (await tx.execute(sql`
     SELECT i.id, i.name, i.aum::numeric AS aum, i.client_category, i.family_id, i.family_role,
-           i.active_sip_amount::numeric AS sip, i.last_review_at, i.next_review_at,
+           i.active_sip_amount::numeric AS sip, i.last_review_at, i.next_review_at, ${reviewCountedSql("i")} AS review_counted,
            (SELECT COUNT(*)::int FROM sips s WHERE s.investor_id = i.id AND s.status = 'active') AS active_sips,
            (SELECT COUNT(*)::int FROM insurance_policies p WHERE p.investor_id = i.id
              AND p.status NOT IN ('cancelled','surrendered'))                                    AS policies,
@@ -284,7 +285,7 @@ export async function loadOpportunities(tx: Tx, w: MyWindow): Promise<Opportunit
   type R = (typeof rows)[number];
   const isAb = (r: R) => ["A", "B"].includes(String(r.client_category ?? "").toUpperCase());
   const reviewOverdue = (r: R) =>
-    r.next_review_at != null && new Date(String(r.next_review_at)) < new Date(w.today);
+    r.review_counted === true && r.next_review_at != null && new Date(String(r.next_review_at)) < new Date(w.today);
 
   const group = (
     key: string, label: string, basis: string, href: string,
@@ -705,7 +706,7 @@ export async function loadReviewDesk(tx: Tx, w: MyWindow): Promise<ReviewDesk> {
           AND m.meeting_date >= date_trunc('month', ${w.today}::date))                 AS completed_month,
       (SELECT COUNT(*)::int FROM review_meetings WHERE ${staffMatch("rm_id", w)})        AS meetings_ever
       FROM investors
-     WHERE ${clientsWhere(w.scope)}
+     WHERE ${clientsWhere(w.scope)} AND ${reviewCountedSql("investors")}
   `)).rows[0] as Row | undefined;
 
   const rows = (await tx.execute(sql`
@@ -718,6 +719,7 @@ export async function loadReviewDesk(tx: Tx, w: MyWindow): Promise<ReviewDesk> {
      WHERE ${clientsWhereOn("i", w.scope)}
        AND (i.next_review_at IS NULL
             OR i.next_review_at::date <= (${w.today}::date + 30))
+       AND ${reviewCountedSql("i")}
      -- Days overdue FIRST, category as the tiebreak, then size. Both briefs
      -- say so in terms: A before B before C "when review dates are equally
      -- overdue", and the branch brief orders it 1. overdue days 2. category

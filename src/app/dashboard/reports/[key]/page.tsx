@@ -10,6 +10,7 @@ import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
 import { type ReportPeriodKey } from "@/lib/reports/period";
 import { StandardReportFilterBar } from "@/components/reports/StandardReportFilterBar";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
 import { ReportRowsChart } from "@/components/reports/ReportRowsChart";
 import { LIST_LIMIT, isMarketingViewer, isReportManager, openReport, reportFilterOptions, type ReportScope } from "@/lib/reports/access";
@@ -206,6 +207,7 @@ const REPORTS: Record<
     runSql: (sql, s) => sql`
       SELECT id AS __client, name, segment_tag, last_review_at, next_review_at FROM investors
       WHERE status = 'active' AND deleted_at IS NULL AND next_review_at IS NOT NULL AND ${s.inv("investors.id")}
+        AND ${reviewCountedSql("investors")}
       ORDER BY next_review_at ASC LIMIT ${s.limit}
     `,
   },
@@ -1077,7 +1079,7 @@ const REPORTS: Record<
         (
           SELECT COUNT(*)::int FROM investors i
           WHERE i.rm_id = u.id AND i.status = 'active' AND i.deleted_at IS NULL AND ${s.inv("i.id")}
-            AND (i.next_review_at IS NULL OR i.next_review_at < current_date)
+            AND (i.next_review_at IS NULL OR i.next_review_at < current_date) AND ${reviewCountedSql("i")}
         ) AS clients_no_recent_review
       FROM users u
       LEFT JOIN review_meetings m ON m.rm_id = u.id
