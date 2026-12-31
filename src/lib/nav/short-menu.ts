@@ -152,20 +152,23 @@ export const MENU_CHOICES: { title: string; items: { href: string; label: string
 export const POLICIES_HREF = "/dashboard/insurance";
 /** Requests for quotation: offered only to a firm with the switch "insuranceRfq". */
 export const RFQ_HREF = "/dashboard/insurance/rfq";
+/** Insurance Reports: offered only to a firm with the switch "insuranceReports". */
+export const REPORTS_HREF = "/dashboard/reports/insurance";
 export const POLICY_SIDES = ["/dashboard/insurance/life", "/dashboard/insurance/general"];
 export const onePolicyItem = (hrefs: string[]): string[] => [...new Set(hrefs.map((h) => (POLICY_SIDES.includes(h) ? POLICIES_HREF : h)))];
 
 /** The settings page's choices; a firm with one policy list is offered Policies. */
-export function menuChoices(oneList: boolean, rfq = false): typeof MENU_CHOICES {
-  if (!oneList && !rfq) return MENU_CHOICES;
+export function menuChoices(oneList: boolean, rfq = false, reports = false): typeof MENU_CHOICES {
+  if (!oneList && !rfq && !reports) return MENU_CHOICES;
   return MENU_CHOICES.map((g) => {
     if (g.title !== "Insurance") return g;
     const items = oneList ? [{ href: POLICIES_HREF, label: "Policies" }, ...g.items.filter((i) => !POLICY_SIDES.includes(i.href))] : g.items;
-    return { ...g, items: rfq ? items.flatMap((i) => (i.href === "/dashboard/insurance/renewals" ? [i, { href: RFQ_HREF, label: "RFQs" }] : [i])) : items };
+    const all = rfq ? items.flatMap((i) => (i.href === "/dashboard/insurance/renewals" ? [i, { href: RFQ_HREF, label: "RFQs" }] : [i])) : items;
+    return { ...g, items: reports ? [...all, { href: REPORTS_HREF, label: "Insurance Reports" }] : all };
   });
 }
 
-export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, "/dashboard/reports/insurance", ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
+export const MENU_HREFS = new Set([POLICIES_HREF, RFQ_HREF, REPORTS_HREF, ...MENU_CHOICES.flatMap((g) => g.items.map((i) => i.href))]);
 
 /** The firm's starting lists. Attendance is on each: it is where people punch in. */
 export const DEFAULT_ROLE_MENUS: Record<MenuRole, string[]> = {
@@ -222,7 +225,7 @@ export const INSURANCE_DESK_MENU = [
   "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
   "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
   RFQ_HREF, "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
-  "/dashboard/reports/insurance", "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
+  REPORTS_HREF, "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
 ];
 
 /** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins.

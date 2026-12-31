@@ -12,6 +12,7 @@ import { withTenant } from "@/db/client";
 import { insuranceWeekTargets } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { mondayOf, targetKeys } from "@/lib/reports/insurance/weekly";
@@ -27,6 +28,7 @@ export async function PUT(req: NextRequest) {
   try {
     const session = await requireSession();
     requireCap(session.roles, "settings.dashboard", session.permissions);
+    if ((await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.insuranceReports !== true) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Enter amounts of 0 or more." }, { status: 400 });
     const { weekStart, targets } = parsed.data, keys = targetKeys();

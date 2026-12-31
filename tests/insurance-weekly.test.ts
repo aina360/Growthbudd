@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
 import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
+import { menuChoices, REPORTS_HREF } from "@/lib/nav/short-menu";
 import { buildSheet, claimGroup, claimLine, mondayOf, targetKeys, targetOver, weeklyGroups, weeklyRange, weeksIn } from "@/lib/reports/insurance/weekly";
 
 const T0 = [{ weekStart: "2026-12-07", rowKey: "health_new", target: 100000 }, { weekStart: "2026-12-21", rowKey: "health_new", target: null }];
@@ -108,4 +109,9 @@ describe.skipIf(!TEST_DB)("the weekly meeting on a database", () => {
     expect((await list("personal")).map((c) => [c.no, c.group])).toEqual([["OPEN-1", "process"], ["IN-WEEK", "settled"]]);
     expect((await list("commercial")).map((c) => c.no)).toEqual(["MOTOR-1"]);
   });
+});
+
+it("offers Insurance Reports in the menu settings only to a firm that has them", () => {
+  const has = (reports: boolean) => [false, true].map((one) => menuChoices(one, false, reports).some((g) => g.items.some((i) => i.href === REPORTS_HREF)));
+  expect([has(false), has(true)]).toEqual([[false, false], [true, true]]);
 });
