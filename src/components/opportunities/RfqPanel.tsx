@@ -192,7 +192,7 @@ function CompareDialog({ rfq, onClose }: { rfq: RfqView; onClose: () => void }) 
       <DialogContent className="max-w-4xl">
         <DialogHeader><DialogTitle>Compare quotes</DialogTitle></DialogHeader>
         <div className="mt-4 max-h-[65vh] overflow-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_tr]:border-b [&_tr]:border-border">
             <thead><tr>{t.columns.map((c, i) => <th key={i} className="text-left align-bottom">{i ? c : ""}</th>)}</tr></thead>
             <tbody>{t.rows.map((row) => <tr key={row[0]}>{row.map((v, i) => (i ? <td key={i} className={row[0] === "Total premium" ? "font-semibold tabular-nums" : "whitespace-pre-line"}>{v}</td> : <th key={i} scope="row" className="text-left font-medium text-muted-foreground">{v}</th>))}</tr>)}</tbody>
           </table>
