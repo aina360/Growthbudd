@@ -228,7 +228,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 leadType={l.leadType ?? null}
                 leadPan={l.pan ?? null}
                 convertOnlyAtWon={wcfw && !insurance}
-                insurance={insurance ? { product: l.insuranceProduct!, company: l.companyName } : null}
+                insurance={insurance ? { product: l.insuranceProduct!, company: l.companyName, clientInvestorId: l.clientInvestorId } : null}
               />
               <SendTemplateButtons type="lead" id={l.id} name={l.name} email={l.email} phone={l.phone} />
               <RecordMenu>
@@ -361,7 +361,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       <RelatedListSection moduleKey="leads-detail" sectionKey="blueprint">
         {insurance ? (
           <InsuranceLeadStatus
-            lead={{ id: l.id, stage: l.stage, lostReason: l.lostReason, insuranceProduct: l.insuranceProduct, policyNature: l.policyNature, companyName: l.companyName, converted: !!l.convertedInvestorId }}
+            lead={{ id: l.id, stage: l.stage, lostReason: l.lostReason, insuranceProduct: l.insuranceProduct, policyNature: l.policyNature, companyName: l.companyName, clientInvestorId: l.clientInvestorId, converted: !!l.convertedInvestorId }}
             canEdit={can(session.roles, "lead.edit.all", session.permissions) || can(session.roles, "lead.edit.assigned", session.permissions)}
           />
         ) : (

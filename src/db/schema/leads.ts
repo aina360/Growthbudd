@@ -156,6 +156,8 @@ export const leads = pgTable(
     policyNature: text("policy_nature"),
     companyName: text("company_name"),
     followUpRungFor: date("follow_up_rung_for"),
+    /** The existing client this lead was opened for, from their page (migration 0465). */
+    clientInvestorId: uuid("client_investor_id"),
     /** Legacy free-text score (AI-advisory; not reliably populated). Kept for
      *  back-compat — the structured columns below are the source of truth. */
     score: text("score").default("0"),
