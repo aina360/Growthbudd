@@ -21,6 +21,7 @@ import { MASTER_SEEDS } from "@/lib/masters/seeds";
 import { humanise } from "@/lib/format";
 import { textList } from "@/lib/metrics";
 import type { LeadCustomFieldDef } from "@/lib/leads/table-columns";
+import { LEAD_PRODUCT_GROUPS, LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
 
 type Params = Record<string, string | undefined>;
 type Option = { value: string; label: string };
@@ -39,6 +40,7 @@ const SOURCE = "Source & campaign";
 const OUTCOME = "Outcome";
 const RECORD = "Record";
 const CUSTOM = "Custom fields";
+const INSURANCE = "Insurance";
 
 const LEAD_TYPES: Option[] = [
   { value: "individual", label: "Individual" },
@@ -149,9 +151,15 @@ const dates = (key: string, label: string, group: string): CompactFilter => ({ t
 const cfKey = (key: string) => `cf_${key}`;
 
 /** The filter definitions, in panel order. Empty pick lists are left out. */
-export function leadFieldFilterDefs(options: LeadFilterOptions, customDefs: (LeadCustomFieldDef & { options?: string[] | null })[]): CompactFilter[] {
+export function leadFieldFilterDefs(options: LeadFilterOptions, customDefs: (LeadCustomFieldDef & { options?: string[] | null })[], insurance = false): CompactFilter[] {
   const list = (k: string) => options[k] ?? [];
   const defs: (CompactFilter | null)[] = [
+    ...(insurance ? [
+      multi("ins_line", "Insurance line", INSURANCE, LEAD_PRODUCT_GROUPS.map((g) => ({ value: g.line, label: g.label }))),
+      multi("ins_product", "Insurance product", INSURANCE, LEAD_PRODUCTS.map((p) => ({ value: p, label: p }))),
+      multi("ins_nature", "Policy nature", INSURANCE, POLICY_NATURES.map((p) => ({ value: p, label: p }))),
+      text("company", "Company", INSURANCE),
+    ] : []),
     { type: "amount_range", key: "amount", label: "Intended amount", group: PIPELINE, presets: AMOUNT_PRESETS },
     dates("in_stage", "In stage since", PIPELINE),
     multi("band", "Score band", PIPELINE, SCORE_BANDS),
@@ -280,6 +288,14 @@ export function leadFieldFilterConds(sp: Params, customDefs: LeadCustomFieldDef[
   many("interest", (v) => arrayHasAny(sql`leads.interest_products`, v));
   many("occupation", (v) => textIn(sql`leads.profile->>'occupation'`, v));
   many("holdings", (v) => arrayHasAny(sql`leads.profile->'currentInvestments'`, v));
+
+  many("ins_line", (v) => {
+    const products = LEAD_PRODUCT_GROUPS.filter((g) => v.includes(g.line)).flatMap((g) => [...g.products]);
+    return products.length ? sql`leads.insurance_product IN (${textList(products)})` : sql`FALSE`;
+  });
+  many("ins_product", (v) => sql`leads.insurance_product IN (${textList(v)})`);
+  many("ins_nature", (v) => sql`leads.policy_nature IN (${textList(v)})`);
+  contains("company", (p) => sql`leads.company_name ILIKE ${p}`);
 
   out.push(inDates(sql`leads.next_follow_up_at`, sp.next_fu_from, sp.next_fu_to));
   out.push(inDates(sql`leads.last_follow_up_at`, sp.last_fu_from, sp.last_fu_to));

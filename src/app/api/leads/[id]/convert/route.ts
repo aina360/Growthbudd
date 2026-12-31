@@ -32,6 +32,10 @@ import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { applyLeadOnboarding } from "@/lib/leads/onboarding-details";
 import { loadEditableLead } from "@/lib/leads/access";
+import { isInsuranceLead } from "@/lib/insurance/leads/core";
+import { carryNotesAndTasks } from "@/lib/insurance/leads/service";
+import { loadViewableInvestor } from "@/lib/investors/access";
+import { transitionTo } from "@/lib/blueprints/engine";
 import { normalizePan } from "@/lib/leads/normalize";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
 import { CLIENT_TYPE_KEYS } from "@/lib/investors/client-types";
@@ -62,6 +66,9 @@ const Body = z.object({
   investorCategory: z.enum(CLIENT_TYPE_KEYS).default("individual"),
   rmId: z.string().uuid().optional(),
   notes: z.string().optional(),
+  /** An insurance lead (lib/insurance/leads): the client this person already is, and the name the new client takes. */
+  linkInvestorId: z.string().uuid().optional(),
+  clientName: z.string().trim().min(2).max(200).optional(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -69,15 +76,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const session = await requireSession();
     await assertActiveLicense(session.tenantId, session.roles);
-    // Converting a lead creates a new investor — count it against the plan cap.
-    await assertInvestorQuota(session.tenantId, session.roles, 1);
-
     const clientMeta = clientMetaFromHeaders(req.headers);
     const parse = Body.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) {
       return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     }
     const body = parse.data;
+    // Converting a lead creates a new investor — count it against the plan cap.
+    if (!body.linkInvestorId) await assertInvestorQuota(session.tenantId, session.roles, 1);
 
     let investorId = uuid();
 
@@ -108,10 +114,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         (await tx.execute(sql`SELECT 1 FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${p} LIMIT 1`)).rows.length > 0;
       if (minor && pan && (await heldByAnother(pan))) return { guardianPan: true as const };
 
+      const insurance = isInsuranceLead(lead);
+      if (body.linkInvestorId) {
+        const known = insurance ? await loadViewableInvestor(tx, session, body.linkInvestorId) : null;
+        if (!known || known.mergedIntoId) return { badLink: true as const };
+      }
+      const clientName = insurance ? body.clientName ?? lead.name : lead.name;
+
       // We Care's journey wins a lead after its first transaction, so the
       // registrar's feed has often made the client already: link the lead to
       // it — never a twin, never "this PAN already exists" (lib/blueprints/wcfw-flow).
-      const linkTo =
+      const linkTo = body.linkInvestorId ?? (
         pan && !minor && (await leadFlowOf(tx, session.tenantId)) === "wcfw"
           ? ((
               await tx.execute(sql`
@@ -121,7 +134,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                  ORDER BY dedup_pan DESC, created_at
                  LIMIT 1`)
             ).rows[0] as { id?: string } | undefined)?.id ?? null
-          : null;
+          : null);
       if (linkTo) {
         investorId = linkTo;
         // Fill what the registrar left blank; the client's own details stay.
@@ -144,7 +157,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           id: investorId,
           tenantId: session.tenantId,
           branchId: lead.branchId ?? session.branchId,
-          name: lead.name,
+          name: clientName,
+          // Whose company it is stays on the client; when the company IS the client, the person met is in the notes.
+          ...(insurance && lead.companyName && lead.companyName !== clientName ? { employerName: lead.companyName } : {}),
           pan: minor && pan ? `MINOR:${pan}` : pan,
           ...(minor ? { isMinor: true, modeOfHolding: "Single" } : {}),
           email: lead.email,
@@ -164,7 +179,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           // The person was spoken to as a lead: that is their last contact, or
           // the new client reads "No contact recorded" the day they were met.
           lastContactAt: lead.lastContactAt ?? null,
-          notes: body.notes ?? lead.notes ?? null,
+          notes: [insurance && clientName !== lead.name ? `Contact person: ${lead.name}` : null, body.notes ?? lead.notes].filter(Boolean).join("\n") || null,
           tags: readTags(lead.tags),
           kycStatus: "pending",
         } as any)
@@ -177,6 +192,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           stage: "converted",
           stageChangedAt: new Date(),
           ...(pan ? { pan } : {}),
+          ...(insurance ? { lostReason: null, lostAt: null } : {}),
           convertedInvestorId: investorId,
           convertedAt: new Date(),
           updatedAt: new Date(),
@@ -361,6 +377,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const referralFollowUp = lead.referredByInvestorId
         ? { status: "disabled" as const, reason: "Automatic task creation is disabled", investorId: lead.referredByInvestorId }
         : null;
+      if (insurance) {
+        // No onboarding steps after this: the client is ready for a quotation or a policy.
+        await carryNotesAndTasks(tx, session.tenantId, lead, investorId, session.userId);
+        await transitionTo(tx, session.tenantId, leadId, "won_lead", {
+          actorUserId: session.userId, actorRoles: session.roles ?? [], remarks: "Converted to client.", systemBypass: true, ...clientMeta,
+        });
+        return { investorId, alreadyConverted: false, referralFollowUp, linkedExisting: !!linkTo };
+      }
       // Push the shared blueprint instance into the client phase so the
       // freshly-converted client appears in the right column of the
       // Clients Kanban (Request Documents) — instead of being stuck at
@@ -379,6 +403,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { error: "This PAN already belongs to a client. For a minor enter only their own PAN, or leave it blank." },
         { status: 409 },
       );
+    }
+    if ("badLink" in result) {
+      return NextResponse.json({ error: "Choose a client from your own list." }, { status: 400 });
     }
     if ("badRm" in result) {
       return NextResponse.json({ error: "selected RM is not a user in this firm" }, { status: 400 });

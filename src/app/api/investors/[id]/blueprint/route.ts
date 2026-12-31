@@ -142,7 +142,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
       // Path 1: real blueprint via source lead
       const lead = await tx.execute(sql`
-        SELECT id FROM leads WHERE converted_investor_id = ${investorId}::uuid LIMIT 1
+        SELECT id FROM leads WHERE converted_investor_id = ${investorId}::uuid AND insurance_product IS NULL LIMIT 1
       `);
       const leadId = (lead.rows[0] as any)?.id as string | undefined;
       if (leadId) {

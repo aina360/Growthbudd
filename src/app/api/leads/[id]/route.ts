@@ -27,6 +27,8 @@ import {
 } from "@/lib/leads/normalize";
 import { LEAD_TYPE_KEYS } from "@/lib/leads/conversion";
 import { panInput } from "@/lib/leads/pan-field";
+import { LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
+import { assertInsuranceStage, hasInsuranceLeads, insurancePatch } from "@/lib/insurance/leads/service";
 import { leadCells } from "@/lib/sheet/cells";
 import { clashBody, findSheetClash } from "@/lib/sheet/conflict-server";
 
@@ -49,6 +51,10 @@ const Patch = z.object({
   nextFollowUpAt: z.string().optional(),
   lostReason: z.string().optional(),
   notes: z.string().optional(),
+  /** Insurance leads (flag insuranceLeads); ignored for any other firm. */
+  insuranceProduct: z.enum(LEAD_PRODUCTS as [string, ...string[]]).nullable().optional(),
+  policyNature: z.enum(POLICY_NATURES).nullable().optional(),
+  companyName: z.string().trim().max(200).nullable().optional(),
   /** Sheet view: what these fields showed when it was opened (lib/sheet/conflict-server.ts). */
   expected: z.record(z.string(), z.string()).optional(),
 });
@@ -74,6 +80,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const parse = Patch.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const insurance = await hasInsuranceLeads(session);
 
     const result = await withTenant(session.tenantId, async (tx) => {
       const before = await loadEditableLead(tx, session, id);
@@ -81,6 +88,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const clash = await findSheetClash(tx, { tenantId: session.tenantId, entityType: "lead", entityId: id, now: leadCells(before), expected });
       if (clash) return { clash };
       const patch: Record<string, any> = { ...fields };
+      if (!insurance) {
+        delete patch.insuranceProduct; delete patch.policyNature; delete patch.companyName;
+      } else {
+        if ("companyName" in patch) patch.companyName = patch.companyName || null;
+        if ("insuranceProduct" in patch && patch.insuranceProduct !== before.insuranceProduct) Object.assign(patch, insurancePatch(before, patch.insuranceProduct));
+        const product = "insuranceProduct" in patch ? patch.insuranceProduct : before.insuranceProduct;
+        if (!product) patch.policyNature = null;
+        else if (!("policyNature" in patch ? patch.policyNature : before.policyNature)) patch.policyNature = "New";
+      }
       if (!canEditAllLeads(session) && !(session.mobile && session.roles.includes("rm"))) delete patch.ownerId;
       // Reassigning the owner must stay inside the firm — a uuid from another
       // tenant would orphan the lead under someone who can't see it.
@@ -115,6 +131,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (patch.stage === before.stage) {
           delete patch.stage;
         } else {
+          assertInsuranceStage(before, patch.stage);
           // Through the journey, as the board and the bulk change do — a raw
           // write left the journey card and leads.stage disagreeing.
           const moved = await transitionTo(tx, session.tenantId, id, patch.stage, {

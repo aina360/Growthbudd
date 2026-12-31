@@ -128,6 +128,9 @@ export async function autoAdvance(
   const standardTarget = EVENT_TO_STAGE[event];
   if (!standardTarget) return;
   try {
+    // An insurance lead's status is picked by hand (lib/insurance/leads).
+    const ins = await tx.execute(sql`SELECT 1 FROM leads WHERE id = ${leadId}::uuid AND insurance_product IS NOT NULL`);
+    if (ins.rows.length) return;
     // We Care's journey (lib/blueprints/wcfw-flow): an approved proposal opens
     // the documents step instead of winning the lead, and conversion (at Won
     // Lead) moves on to Family Mapping. Its own order decides "forward".
@@ -217,7 +220,7 @@ export async function resolveLeadIdForInvestor(
   investorId: string
 ): Promise<string | null> {
   const r = await tx.execute(sql`
-    SELECT id FROM leads WHERE converted_investor_id = ${investorId}::uuid LIMIT 1
+    SELECT id FROM leads WHERE converted_investor_id = ${investorId}::uuid AND insurance_product IS NULL LIMIT 1
   `);
   return ((r.rows[0] as any)?.id as string | undefined) ?? null;
 }

@@ -32,6 +32,8 @@ import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
 import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { panInput } from "@/lib/leads/pan-field";
+import { LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
+import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
 import { leadFieldFilterConds } from "@/lib/leads/field-filters";
 import { fieldDefs } from "@/lib/mobile/list-filters";
 import { leadWhere } from "@/lib/metrics";
@@ -81,6 +83,10 @@ const CreateBody = z.object({
   subDistributorId: z.string().uuid().optional(),
   /** MFD-defined custom fields — sanitized against the firm's definitions. */
   customFields: z.record(z.string(), z.any()).optional(),
+  /** Insurance leads (flag insuranceLeads); ignored for any other firm. */
+  insuranceProduct: z.enum(LEAD_PRODUCTS as [string, ...string[]]).optional(),
+  policyNature: z.enum(POLICY_NATURES).optional(),
+  companyName: z.string().trim().max(200).optional(),
 });
 
 // The stages the Leads module shows — the web page's own list (lib/leads/stages),
@@ -127,7 +133,7 @@ export async function GET(req: NextRequest) {
           sql`leads.converted_investor_id IS NULL`,
           leadScopeSql(session, "leads"),
         ];
-        if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
+        if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
         if (stageFilter.length) conds.push(sql`leads.stage IN (${sql.join(stageFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (sourceFilter.length) conds.push(sql`leads.source IN (${sql.join(sourceFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (ownerFilter.length && !wantTeam) conds.push(sql`leads.owner_id IN (${sql.join(ownerFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
@@ -189,6 +195,9 @@ export async function POST(req: NextRequest) {
     const parse = CreateBody.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const body = parse.data;
+    if ((body.insuranceProduct || body.policyNature || body.companyName) && !(await hasInsuranceLeads(session))) {
+      delete body.insuranceProduct; delete body.policyNature; delete body.companyName;
+    }
 
     const id = uuid();
     const clientMeta = clientMetaFromHeaders(req.headers);
@@ -207,6 +216,10 @@ export async function POST(req: NextRequest) {
         assignedOwnerId = body.ownerId;
         assignedVia = "manual";
       } else if (!canEditAllLeads(session) || (session.mobile && !session.roles.some(r => ["owner", "ops", "back_office"].includes(r)))) {
+        assignedOwnerId = session.userId;
+        assignedVia = "creator";
+      } else if (body.insuranceProduct) {
+        // Not shared out among the investment RMs: it stays with whoever took it.
         assignedOwnerId = session.userId;
         assignedVia = "creator";
       } else {
@@ -275,7 +288,10 @@ export async function POST(req: NextRequest) {
           sourceCampaign: body.sourceCampaign || null,
           stage: "new",
           // A lead the insurance team enters is an insurance lead.
-          ...(session.roles.length && session.roles.every((r) => r === "insurance_team") ? { pipeline: "insurance" } : {}),
+          ...(body.insuranceProduct || (session.roles.length && session.roles.every((r) => r === "insurance_team")) ? { pipeline: "insurance" } : {}),
+          insuranceProduct: body.insuranceProduct ?? null,
+          policyNature: body.insuranceProduct ? body.policyNature ?? "New" : null,
+          companyName: body.companyName || null,
           stageChangedAt: new Date(),
           intendedAmount,
           expectedBusinessAmount:

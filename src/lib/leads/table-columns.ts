@@ -68,6 +68,13 @@ const BASE_COLUMNS: LeadExtraColumn[] = [
   { key: "updatedAt", label: "Last updated", group: RECORD },
 ];
 
+/** Only for a firm with insurance leads (lib/insurance/leads). */
+const INSURANCE_COLUMNS: LeadExtraColumn[] = [
+  { key: "insuranceProduct", label: "Insurance product", group: "Insurance" },
+  { key: "policyNature", label: "Policy nature", group: "Insurance" },
+  { key: "companyName", label: "Company", group: "Insurance" },
+];
+
 const LEAD_TYPES: Record<string, string> = { individual: "Individual", hni: "HNI", nri: "NRI", huf: "HUF", corporate: "Corporate", minor: "Minor" };
 const AUM_BANDS: Record<string, string> = {
   under_10l: "< ₹10 L",
@@ -80,9 +87,10 @@ const INTERESTS = new Map((MASTER_SEEDS.interest_product ?? []).map((r) => [r.ke
 const customKey = (key: string) => `cf_${key}`;
 
 /** The extra columns, then one per custom lead field. */
-export function leadExtraColumns(defs: LeadCustomFieldDef[]): LeadExtraColumn[] {
+export function leadExtraColumns(defs: LeadCustomFieldDef[], insurance = false): LeadExtraColumn[] {
   return [
     ...BASE_COLUMNS,
+    ...(insurance ? INSURANCE_COLUMNS : []),
     ...defs.map((d) => ({ key: customKey(d.key), label: d.label, group: "Custom fields", long: d.type === "textarea" })),
   ];
 }
@@ -150,6 +158,9 @@ export function leadExtraCells(
     tags: list(l.tags),
     notes: text(l.notes),
     updatedAt: day(l.updatedAt),
+    insuranceProduct: text(l.insuranceProduct),
+    policyNature: text(l.policyNature),
+    companyName: text(l.companyName),
   };
   const custom = (l.customFields ?? {}) as Record<string, unknown>;
   for (const d of defs) cells[customKey(d.key)] = customValue(d.type, custom[d.key]);

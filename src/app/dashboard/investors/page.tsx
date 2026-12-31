@@ -308,7 +308,7 @@ export default async function InvestorsPage({
                  lbi.current_stage_key AS stage_key
           FROM leads l
           INNER JOIN lead_blueprint_instances lbi ON lbi.lead_id = l.id
-          WHERE l.converted_investor_id IN (${idParams})
+          WHERE l.converted_investor_id IN (${idParams}) AND l.insurance_product IS NULL
         `);
         for (const row of stageRows.rows as any[]) {
           stageMap[row.investor_id] = { leadId: row.lead_id, stageKey: row.stage_key };

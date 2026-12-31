@@ -1,4 +1,4 @@
-import { index, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { date, index, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { users } from "./users";
@@ -149,6 +149,13 @@ export const leads = pgTable(
      *  Migration 0354. */
     onboardingDetails: jsonb("onboarding_details").$type<Record<string, unknown>>(),
     pipelineStage: text("pipeline_stage"),
+    /** Insurance leads (migration 0463, lib/insurance/leads): the product asked
+     *  for — it puts the lead on the insurance path —, New / Renewal …, the
+     *  company, and the follow-up date its owner was already reminded of. */
+    insuranceProduct: text("insurance_product"),
+    policyNature: text("policy_nature"),
+    companyName: text("company_name"),
+    followUpRungFor: date("follow_up_rung_for"),
     /** Legacy free-text score (AI-advisory; not reliably populated). Kept for
      *  back-compat — the structured columns below are the source of truth. */
     score: text("score").default("0"),

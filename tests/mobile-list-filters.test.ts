@@ -31,6 +31,12 @@ describe("GET /api/mobile/filters — the web lists' filters for the app", () =>
     }
   });
 
+  it("offers the insurance filters only to a firm with insurance leads", async () => {
+    const keys = async (lic: unknown) => (await listFilterDefs(fakeTx([], []), owner, "leads", lic as any)).map((d: any) => d.key);
+    expect(await keys(null)).not.toContain("ins_product");
+    expect(await keys({ featureFlags: { insuranceLeads: true } })).toEqual(expect.arrayContaining(["ins_line", "ins_product", "ins_nature", "company"]));
+  });
+
   it("hides a client filter on a field the firm's plan does not show", async () => {
     const lic = { packageKey: "x", allowedFields: ["investor.name"] } as any;
     const open = await listFilterDefs(fakeTx([], []), owner, "clients", null);

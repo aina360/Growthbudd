@@ -43,6 +43,8 @@ import { stageBadgeClass, stageLabel } from "@/lib/leads/stages";
 import { WCFW_LEAD_FLOW_FLAG, WCFW_STAGE_NAMES } from "@/lib/blueprints/wcfw-flow";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { leadSourceLabel } from "@/lib/leads/sources";
+import { INSURANCE_LEADS_FLAG, insuranceLeadStatus, isInsuranceLead } from "@/lib/insurance/leads/core";
+import { InsuranceLeadStatus } from "@/components/leads/insurance/InsuranceLeadStatus";
 import { bandBadgeClass, bandLabel } from "@/lib/leads/score";
 import { OnboardingActions } from "@/components/leads/OnboardingActions";
 import { BlueprintStageBar } from "@/components/leads/BlueprintStageBar";
@@ -96,7 +98,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   const { id } = await params;
   const session = await requireSession();
   // We Care's own lead journey (names, and convert only at Won Lead).
-  const wcfw = (await loadTenantLicense(session.tenantId)).featureFlags?.[WCFW_LEAD_FLOW_FLAG] === true;
+  const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
+  const wcfw = flags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const showBlueprint = await blueprintVisible(session);
   const data = await withTenant(session.tenantId, async (tx) => {
     // Scope to the viewer's access: requires a lead-view capability and, for
@@ -178,6 +181,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   if (!data) notFound();
 
   const l = data.lead;
+  // An insurance lead has its own short status in place of the investment journey.
+  const insurance = flags?.[INSURANCE_LEADS_FLAG] === true && isInsuranceLead(l);
   // A tap on Call / Email / WhatsApp asks "how did it go?" (ActivityLauncher).
   const logAttrs = contactLogAttrs({ type: "lead", id: l.id, name: l.name });
 
@@ -222,7 +227,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 alreadyConvertedInvestorId={l.convertedInvestorId ?? null}
                 leadType={l.leadType ?? null}
                 leadPan={l.pan ?? null}
-                convertOnlyAtWon={wcfw}
+                convertOnlyAtWon={wcfw && !insurance}
+                insurance={insurance ? { product: l.insuranceProduct!, company: l.companyName } : null}
               />
               <SendTemplateButtons type="lead" id={l.id} name={l.name} email={l.email} phone={l.phone} />
               <RecordMenu>
@@ -251,7 +257,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           }
         >
           <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
-            <span className={`chip ${stageBadgeClass(l.stage)}`}>{(wcfw && WCFW_STAGE_NAMES[l.stage]) || stageLabel(l.stage)}</span>
+            <span className={`chip ${stageBadgeClass(l.stage)}`}>{(insurance && insuranceLeadStatus(l)?.label) || (wcfw && WCFW_STAGE_NAMES[l.stage]) || stageLabel(l.stage)}</span>
             <span className={`chip ${bandBadgeClass(scoreBand)}`} title="Lead score, 0–100, from the lead's own details and activity">
               <Flame className="size-3" /> {bandLabel(scoreBand)} · {l.leadScore ?? 0}
             </span>
@@ -353,6 +359,12 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           lead reaches docs_received the bar swaps in a "Convert to Client"
           CTA. The remaining stages render on the investor page. */}
       <RelatedListSection moduleKey="leads-detail" sectionKey="blueprint">
+        {insurance ? (
+          <InsuranceLeadStatus
+            lead={{ id: l.id, stage: l.stage, lostReason: l.lostReason, insuranceProduct: l.insuranceProduct, policyNature: l.policyNature, companyName: l.companyName, converted: !!l.convertedInvestorId }}
+            canEdit={can(session.roles, "lead.edit.all", session.permissions) || can(session.roles, "lead.edit.assigned", session.permissions)}
+          />
+        ) : (
         <div data-blueprint-section>
         {showBlueprint && (
           <BlueprintStageBar
@@ -365,12 +377,13 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
         <StageScript session={session} leadId={l.id} fallbackStage={l.stage} />
         <ProposalJourneyCard leadId={l.id} />
         </div>
+        )}
       </RelatedListSection>
 
       {/* Client links — pinned scroll target for the journey's "Send risk
           profile / Capture approval" buttons (they dispatch a custom event
           that scrolls here). */}
-      <RelatedListSection moduleKey="leads-detail" sectionKey="onboarding">
+      {!insurance && <RelatedListSection moduleKey="leads-detail" sectionKey="onboarding">
         <div data-onboarding-actions>
           <OnboardingActions
             leadId={l.id}
@@ -382,7 +395,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             alreadyConvertedInvestorId={l.convertedInvestorId ?? null}
           />
         </div>
-      </RelatedListSection>
+      </RelatedListSection>}
 
       {/* Behavioural engagement signals — renders nothing until there are some. */}
       <RelatedListSection moduleKey="leads-detail" sectionKey="signals">

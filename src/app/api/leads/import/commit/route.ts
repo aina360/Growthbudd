@@ -15,6 +15,8 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { scoreFields } from "@/lib/leads/score";
+import { INSURANCE_LEAD_STAGES, readNature, readProduct } from "@/lib/insurance/leads/core";
+import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +83,7 @@ export async function POST(req: NextRequest) {
       return v === null || v === undefined ? "" : String(v).trim();
     }
 
+    const insurance = await hasInsuranceLeads(session);
     let inserted = 0;
     const skipped = 0;
     const errors: Array<{ rowIndex: number; error: string }> = [];
@@ -106,6 +109,11 @@ export async function POST(req: NextRequest) {
           ? normalizeLeadStage(stageRaw)
           : "new";
         const leadId = uuid();
+        const productRaw = insurance ? pick(row, reverse.insuranceProduct) : "";
+        const product = productRaw ? readProduct(productRaw) : null;
+        if (productRaw && !product) errors.push({ rowIndex: i, error: `Saved without the insurance product: "${productRaw.slice(0, 60)}" is not one of the products.` });
+        const nature = product ? readNature(pick(row, reverse.policyNature)) ?? "New" : null;
+        const company = insurance ? pick(row, reverse.companyName).slice(0, 200) || null : null;
 
         const emailVal = pick(row, reverse.email) || null;
         const phoneVal = pick(row, reverse.phone) || null;
@@ -142,7 +150,7 @@ export async function POST(req: NextRequest) {
               expected_business_amount, aum_potential, lead_type, interest_products, profile,
               referred_by_name, next_follow_up_at, tags,
               lead_score, score_band, scored_at,
-              owner_id, notes, custom_fields, created_at, updated_at
+              owner_id, notes, custom_fields, pipeline, insurance_product, policy_nature, company_name, created_at, updated_at
             )
             VALUES (
               ${leadId}, ${session.tenantId}, ${session.branchId ?? null},
@@ -169,11 +177,12 @@ export async function POST(req: NextRequest) {
               ${session.userId},
               ${pick(row, reverse.notes) || null},
               ${cfJson}::jsonb,
+              ${product ? "insurance" : "mf"}, ${product}, ${nature}, ${company},
               now(), now()
             )
           `);
           inserted++;
-          if (stage !== "new") {
+          if (stage !== "new" && (!product || INSURANCE_LEAD_STAGES.includes(stage))) {
             try {
               await tx.transaction(async (sp: any) => {
                 if (stage === "not_qualified") {

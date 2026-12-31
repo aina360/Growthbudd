@@ -17,6 +17,7 @@ import {
   branchSql, bookedOnSql, CLAIM_FNR, CLAIM_OPEN, CLAIM_QUERY, CLAIM_SETTLED, claimClosedOnSql, groupSql, inList, installmentSql, lineSql, natureSql, ownerSql, typesOfGroups, typesOfLine,
   type Line,
 } from "@/lib/insurance/book";
+import { LEAD_PRODUCT_GROUPS, LEAD_STATUSES } from "@/lib/insurance/leads/core";
 
 export type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 export type Row = Record<string, unknown>;
@@ -338,6 +339,15 @@ export function claimWhere(w: InsWindow, a = "cl"): SQL {
   return parts.length ? sql.join(parts, sql` AND `) : sql`TRUE`;
 }
 
+/** A lead that names its product sits on that product's line; "corporate" is how this funnel spells Commercial. */
+const leadLineTypeSql = sql`CASE WHEN l.insurance_product IS NULL THEN l.lead_type
+  WHEN l.insurance_product IN (${inList(LEAD_PRODUCT_GROUPS.find((g) => g.line === "commercial")!.products)}) THEN 'corporate' ELSE 'individual' END`;
+/** Its status (lib/insurance/leads) on this funnel's steps. */
+const statusStages = (key: string) => inList(LEAD_STATUSES.find((s) => s.key === key)!.reads);
+const leadFunnelSql = sql`CASE WHEN l.converted_investor_id IS NOT NULL OR l.stage IN (${statusStages("converted")}) THEN 'issued'
+  WHEN l.stage IN (${statusStages("lost")}) THEN 'lost' WHEN l.stage IN (${statusStages("proposal_sent")}) THEN 'proposal'
+  WHEN l.stage IN (${statusStages("qualified")}) THEN 'needs_analysis' ELSE 'inquiry' END`;
+
 /**
  * Insurance leads — the new-business pipeline before a policy exists. A lead
  * is insurance when its board pipeline is 'insurance' or its blueprint has
@@ -345,11 +355,12 @@ export function claimWhere(w: InsWindow, a = "cl"): SQL {
  */
 export function leadBase(w: InsWindow): SQL {
   return sql`
-    SELECT l.id, l.name, l.lead_type, l.source, l.owner_id, l.branch_id, l.created_at,
+    SELECT l.id, l.name, ${leadLineTypeSql} AS lead_type, l.source, l.owner_id, l.branch_id, l.created_at,
            l.expected_business_amount::numeric AS potential, l.next_follow_up_at, l.last_contact_at,
            l.lost_reason, l.lost_at, l.converted_investor_id, NULLIF(btrim(l.profile->>'occupation'), '') AS occupation,
-           l.interest_products,
+           CASE WHEN l.insurance_product IS NOT NULL THEN jsonb_build_array(l.insurance_product) ELSE l.interest_products END AS interest_products,
            CASE
+             WHEN l.insurance_product IS NOT NULL THEN ${leadFunnelSql}
              WHEN bi.current_stage_key = 'insurance_needs_analysis' THEN 'needs_analysis'
              WHEN bi.current_stage_key = 'insurance_quote' THEN 'quoted'
              WHEN bi.current_stage_key = 'insurance_proposal' THEN 'proposal'
@@ -358,7 +369,8 @@ export function leadBase(w: InsWindow): SQL {
              WHEN bi.current_stage_key = 'insurance_lost' THEN 'lost'
              WHEN l.pipeline = 'insurance' THEN COALESCE(NULLIF(l.pipeline_stage, ''), 'inquiry')
              ELSE 'inquiry' END AS stage,
-           CASE WHEN bi.current_stage_key LIKE 'insurance_%' THEN bi.stage_entered_at END AS stage_since
+           CASE WHEN bi.current_stage_key LIKE 'insurance_%' THEN bi.stage_entered_at
+                WHEN l.insurance_product IS NOT NULL THEN l.stage_changed_at END AS stage_since
       FROM leads l
       LEFT JOIN LATERAL (
         SELECT b.current_stage_key, b.stage_entered_at FROM lead_blueprint_instances b

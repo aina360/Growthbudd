@@ -47,6 +47,7 @@ import { runInsuranceMails } from "@/lib/insurance/mails/scan";
 import { runRfqScan } from "@/lib/insurance/rfq/scan";
 import { runClaimScan } from "@/lib/insurance/claim-process/scan";
 import { runIssuanceScan } from "@/lib/insurance/issuance/scan";
+import { runLeadFollowUpScan } from "@/lib/insurance/leads/scan";
 import { TASK_OVERDUE_ALERT_BEFORE } from "@/lib/tasks/due-sql";
 import { workingDayStarted } from "@/lib/tasks/due";
 import { dueWithReminder, momentLabel, reminderBody } from "@/lib/tasks/due-label";
@@ -310,6 +311,13 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
       if (issuance.sent || issuance.told) console.log(`[task-scan] issuance tenant=${t} sent=${issuance.sent} told=${issuance.told}`);
     } catch (err) {
       console.error(`[task-scan] policy issuance failed for tenant ${t}:`, (err as Error).message);
+    }
+    try {
+      // Insurance leads (lib/insurance/leads/scan.ts): follow-ups due today, only a firm with that switch on.
+      const lead = await withTenant(t, (tx) => runLeadFollowUpScan(tx, t));
+      if (lead.told) console.log(`[task-scan] lead follow-ups tenant=${t} told=${lead.told}`);
+    } catch (err) {
+      console.error(`[task-scan] lead follow-ups failed for tenant ${t}:`, (err as Error).message);
     }
     try {
       await createMeetingReminders(t);

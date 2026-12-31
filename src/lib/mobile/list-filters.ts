@@ -18,6 +18,7 @@ import { investorFieldFilterDefs, loadInvestorFilterOptions } from "@/lib/invest
 import { seesAmounts } from "@/lib/auth/money-access";
 import { leadScopeSql } from "@/lib/leads/access";
 import { leadFieldFilterDefs, loadLeadFilterOptions } from "@/lib/leads/field-filters";
+import { INSURANCE_LEADS_FLAG } from "@/lib/insurance/leads/core";
 
 export type LeadFilterFieldDef = { key: string; label: string; type: string; options: string[] | null };
 
@@ -32,7 +33,7 @@ export async function fieldDefs(tx: Tx, tenantId: string, entity: "lead" | "inve
 export async function listFilterDefs(tx: Tx, session: SessionUser, list: "leads" | "clients", license: LicenseState | null): Promise<CompactFilter[]> {
   if (list === "leads") {
     const book = sql`leads.tenant_id = ${session.tenantId}::uuid AND leads.lost_reason IS DISTINCT FROM '__deleted__' AND ${leadScopeSql(session, "leads")}`;
-    return leadFieldFilterDefs(await loadLeadFilterOptions(tx, session.tenantId, book), await fieldDefs(tx, session.tenantId, "lead"));
+    return leadFieldFilterDefs(await loadLeadFilterOptions(tx, session.tenantId, book), await fieldDefs(tx, session.tenantId, "lead"), license?.featureFlags?.[INSURANCE_LEADS_FLAG] === true);
   }
   requireInvestorView(session);
   const book = sql`investors.tenant_id = ${session.tenantId}::uuid AND investors.deleted_at IS NULL AND investors.merged_into_id IS NULL AND ${await investorScopeSql(tx, session, "investors")}`;
