@@ -61,7 +61,7 @@ export function defOf(kind: StepKind, view: IssuanceView, at = 0): Def {
     case "link":
       return {
         title: "Payment link", save: "Save", asks: [{ k: "url", label: "Link from the insurer", type: "text", hint: `Leave it blank if ${insurer} sends it to the client.` }, { k: "dueOn", label: "Pay by", type: "day" }, ...mailAsk(view)],
-        start: { url: p.link?.url ?? "", dueOn: p.link?.dueOn ?? "", mail: hasMail }, send: (v) => ({ do: "link", url: s(v.url) || null, dueOn: s(v.dueOn) || null, mail: v.mail === true }),
+        start: { url: p.link?.url || view.paymentLink, dueOn: p.link?.dueOn ?? "", mail: hasMail }, send: (v) => ({ do: "link", url: s(v.url) || null, dueOn: s(v.dueOn) || null, mail: v.mail === true }),
       };
     case "paid":
     case "extra_paid": {

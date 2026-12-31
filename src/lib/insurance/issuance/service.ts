@@ -554,6 +554,8 @@ export type IssuanceView = {
   others: string[];
   process: Process; next: Next; steps: StepView[]; files: Array<FileRef & { what: string }>; trip: Trip | null;
   quotation: { version: number; status: "draft" | "client" | "expired" | "rejected" | "approved"; reason: string | null; sharedOn: string | null; validTill: string | null; canRevise: boolean; earlier: VersionRow[] } | null;
+  /** The one kept with the request for quotes. */
+  paymentLink: string;
   form: FormView | null; formKey: string; documents: Array<{ id: string; name: string }>; today: string;
 };
 
@@ -590,6 +592,7 @@ export async function viewOf(tx: Tx, s: SessionUser, o: Open): Promise<IssuanceV
       sentAt: iso(f.sentAt), sentTo: f.sentTo, openedAt: iso(f.openedAt), submittedAt: iso(f.submittedAt), answers: done ? answerBlocks(effectiveForm(f.formKey, settings.forms, who.firm), f.answers) : [],
       conflicts: f.conflicts, files: f.files.map(({ id, name, label }) => ({ id, name, label })),
     } : null,
+    paymentLink: /^https:/i.test(o.rfq?.paymentLink ?? "") ? o.rfq!.paymentLink! : "",
     formKey: suggestedForm(o),
     documents, today,
   };
