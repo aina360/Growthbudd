@@ -11,6 +11,10 @@ import { RmSelector } from "@/components/common/RmSelector";
 import { useToast } from "@/components/ui/Toast";
 import { Avatar } from "@/components/ui/Avatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { promptDialog } from "@/components/ui/ConfirmProvider";
+import { statusBody, statusBoxOf } from "@/lib/tasks/status-choices";
+import { workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
+import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { taskChecklist, type Task } from "@/db/schema";
 import { Loader2, ListChecks, Trash2, Clock3, ShieldCheck, CalendarClock, Gauge, Check, X, Pencil, ChevronDown } from "lucide-react";
 import { DateField } from "@/components/ui/DateField";
@@ -35,14 +39,6 @@ const PRIORITY_TEXT: Record<string, string> = {
   normal: "text-muted-foreground",
   low: "text-muted-foreground",
 };
-const STATUS_TEXT: Record<string, string> = {
-  open: "text-sky-700",
-  in_progress: "text-violet-700",
-  blocked: "text-rose-700",
-  completed: "text-emerald-700",
-  cancelled: "text-muted-foreground",
-};
-
 // Due-date buckets for the "Group by due" view — fixed display order.
 const BUCKET_ORDER = ["overdue", "today", "week", "later", "nodate", "done"] as const;
 const BUCKET_META: Record<string, { label: string; tone: string }> = {
@@ -123,9 +119,11 @@ interface TaskListProps {
   total?: number;
   /** Search + filter + sort + view controls, rendered in the table header. */
   toolbar?: ReactNode;
+  /** A Status box on every row — a firm switch (lib/tasks/status-choices). */
+  statusInList?: { workStatus: boolean; canEdit: boolean; canEditAll: boolean } | null;
 }
 
-export function TaskList({ initialRows, currentUserId, canManageAll = false, initialOpenTaskId, total = 0, toolbar, showPan = false, columns, extraLabels = {}, extraValues = {} }: TaskListProps) {
+export function TaskList({ initialRows, currentUserId, canManageAll = false, initialOpenTaskId, total = 0, toolbar, showPan = false, statusInList = null, columns, extraLabels = {}, extraValues = {} }: TaskListProps) {
   const router = useRouter();
   // Shah Financial: Client / Lead is the first column, Task the second (lib/tasks/client-column-first.ts).
   const clientFirst = useFirmFlag(TASK_CLIENT_COLUMN_FIRST_FLAG);
@@ -338,33 +336,45 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
     }
   }
 
-  async function handleStatusChange(taskId: string, newStatus: string) {
-    const previousRows = [...rows];
-    setRows(prev =>
-      prev.map(r =>
-        r.task.id === taskId
-          ? { ...r, task: { ...r.task, status: newStatus as any } }
-          : r
-      )
-    );
+  const [savingStatus, setSavingStatus] = useState<string | null>(null);
+  /** The row's Status box: the same choices, and the same save, as the task page's. */
+  async function changeStatus(task: Task, value: string) {
+    if (savingStatus) return;
+    let reason: string | undefined;
+    if (workStatusNeedsReason(value)) {
+      const answer = await promptDialog({
+        title: workStatusLabel(value),
+        label: "Reason",
+        placeholder: `Why is it ${workStatusLabel(value)}?`,
+        multiline: true,
+        maxLength: 2000,
+        confirmLabel: "Save",
+      });
+      if (!answer?.trim()) return;
+      reason = answer;
+    }
+    setSavingStatus(task.id);
     try {
-      const res = await fetch(`/api/tasks/${taskId}`, {
+      const body = statusBody(value, reason);
+      const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(body),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d?.error ?? "Failed to update status");
-      if (newStatus === "completed" && d?.status !== "completed") {
-        setRows(previousRows);
+      setRows((prev) => prev.map((r) => (r.task.id === task.id ? { ...r, task: { ...r.task, status: d.status, meta: d.meta, remarks: d.remarks } } : r)));
+      // A task that needs approval is submitted, not completed (the API's rule).
+      if ((value === "completed" || value === "link_approved") && d.status !== "completed") {
         toast.success("Sent for approval — it completes once signed off");
       } else {
-        toast.success(`Status set to ${newStatus.replace(/_/g, " ")}`);
+        toast.success("Status updated");
       }
       router.refresh();
     } catch (err: any) {
-      setRows(previousRows);
       toast.error(err?.message ?? "Could not update the status", "Update failed");
+    } finally {
+      setSavingStatus(null);
     }
   }
 
@@ -397,13 +407,14 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
 
   // Added fields widen the list past the screen: it scrolls sideways rather than squeeze the task's name.
   const added = columns.filter((k) => k.startsWith(EXTRA_PREFIX)).length;
-  const widths: Record<string, number> = { title: 240, client: clientFirst ? 192 : 128, pan: 96, due: 80, priority: 56, assignee: 128, source: 80 };
+  const widths: Record<string, number> = { title: 240, client: clientFirst ? 192 : 128, pan: 96, due: 80, priority: 56, assignee: 128, source: 80, status: 160 };
   const minWidth = added ? columns.reduce((px, k) => px + (widths[k] ?? 128) + 8, 180) : 0;
   const headCell: Record<string, { className: string; label: string }> = {
     title: { className: "flex-1 min-w-0", label: "Task" },
     client: { className: `hidden xl:block ${clientW} shrink-0`, label: "Client / Lead" },
     pan: { className: "hidden xl:block w-24 shrink-0", label: "PAN" },
     due: { className: "hidden sm:block w-20 shrink-0", label: "Due" },
+    status: { className: "hidden sm:block w-40 shrink-0", label: "Status" },
     priority: { className: "hidden sm:block w-14 shrink-0", label: "Priority" },
     assignee: { className: "w-32 shrink-0", label: "Assigned to" },
     source: { className: "hidden xl:block w-20 shrink-0", label: "Source" },
@@ -591,6 +602,12 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
             const mySteps = ownStep && !isDone && isStepOnly(t, currentUserId) ? stepsOf(t.meta, currentUserId) : [];
             const myOpen = mySteps.length ? openStepsOf(t.meta, currentUserId) : [];
             const stepDone = mySteps.length > 0 && myOpen.length === 0 && !canManageAll;
+            const statusBox = statusInList ? statusBoxOf(t, statusInList.workStatus) : null;
+            // Where the save would refuse it, the box only reads.
+            const statusLocked = !statusInList?.canEdit || (!statusInList.canEditAll && (
+              mySteps.length > 0
+              || !(t.assigneeId === currentUserId || t.createdById === currentUserId || collaboratorsOf(t).includes(currentUserId) || taskChecklist(t.meta).some((c) => c.assigneeId === currentUserId))
+            ));
             const tickLabel = isDone ? "Reopen task"
               : stepDone ? "Your sub-task is done"
               : myOpen.length === 1 ? `Mark your sub-task done: ${myOpen[0].text}`
@@ -663,7 +680,7 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
                             </span>
                           )}
                         </span>
-                        {isCancelled && (
+                        {isCancelled && !statusBox && (
                           <span className="shrink-0 text-2xs font-semibold uppercase tracking-wide text-muted-foreground bg-secondary border border-border rounded px-1.5 py-0.5">
                             Cancelled
                           </span>
@@ -680,7 +697,7 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
                               : `Waiting for info${openInfoRequest(t.meta)!.askedToName ? ` · ${openInfoRequest(t.meta)!.askedToName}` : ""}`}
                           </span>
                         )}
-                        {(t.status === "in_progress" || (t.status === "blocked" && !openInfoRequest(t.meta))) && (
+                        {!statusBox && (t.status === "in_progress" || (t.status === "blocked" && !openInfoRequest(t.meta))) && (
                           <span className={`shrink-0 text-2xs font-medium rounded px-1.5 py-0.5 border ${
                             t.status === "blocked" ? "text-rose-700 bg-rose-50 border-rose-200" : "text-violet-700 bg-violet-50 border-violet-200"
                           }`}>
@@ -725,6 +742,23 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
                           </span>
                         ) : (
                           <span className="text-muted-foreground">No date</span>
+                        )}
+                      </div>
+                    ),
+                    // Status — changed here, without opening the task (a firm switch).
+                    status: (
+                      <div data-col="status" className="hidden sm:block w-40 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {statusBox && (
+                          <SelectField
+                            value={statusBox.value}
+                            onChange={(e) => e.target.value !== statusBox.value && changeStatus(t, e.target.value)}
+                            disabled={statusLocked || savingStatus === t.id}
+                            size="sm"
+                            className="w-full"
+                            aria-label={`Status of ${t.title}`}
+                          >
+                            {statusBox.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </SelectField>
                         )}
                       </div>
                     ),

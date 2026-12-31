@@ -2030,6 +2030,16 @@ Excel, fill down, then one Save with a review. Code: `src/lib/sheet/`,
   list pages and covers the menu, top bar and header. "Exit full page" lasts
   until the sheet is left; a phone is never covered.
 
+## Tasks — status from the list, and Sheet view (one firm only)
+
+We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for ARN-249212 by migration 0479).
+
+- Both offer what the task page's Status box offers, from one place: `statusBoxOf` / `statusBody`
+  (`lib/tasks/status-choices.ts`). A status added to the task page belongs there too.
+- The sheet is `?layout=sheet` (`view` is whose tasks), 100 rows, needs `data.sheet` and a task edit right. No
+  bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
+- Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
+
 ## Team Chat
 
 The people of one firm write to each other, one to one or in groups, and send

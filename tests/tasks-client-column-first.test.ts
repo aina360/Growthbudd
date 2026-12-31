@@ -25,7 +25,7 @@ describe("Client / Lead column first", () => {
     const list = read("src/app/dashboard/tasks/TaskList.tsx");
     expect(list).toContain("useFirmFlag(TASK_CLIENT_COLUMN_FIRST_FLAG)");
     // The page orders the columns by the switch, and the list draws header and rows in that order.
-    expect(read("src/app/dashboard/tasks/page.tsx")).toContain("taskColumns({ clientFirst, showPan })");
+    expect(read("src/app/dashboard/tasks/page.tsx")).toContain("taskColumns({ clientFirst, showPan, statusColumn })");
     expect(list.match(/columns\.map\(/g)?.length).toBe(2);
     expect(taskColumns({ clientFirst: true, showPan: true }).slice(0, 3).map((c) => c.key)).toEqual(["client", "pan", "title"]);
     expect(taskColumns({ clientFirst: false, showPan: false }).slice(0, 2).map((c) => c.key)).toEqual(["title", "client"]);

@@ -26,6 +26,12 @@ describe("Tasks columns", () => {
     expect(orderKeys(first, ["due", "client"], taskPinned(true)).slice(0, 3)).toEqual(["client", "title", "due"]);
   });
 
+  it("has a Status column only where the firm's list has a Status box", () => {
+    const keys = taskColumns({ clientFirst: false, showPan: false, statusColumn: true }).map((c) => c.key);
+    expect(keys.slice(keys.indexOf("due"), keys.indexOf("priority") + 1)).toEqual(["due", "status", "priority"]);
+    expect(taskColumns({ clientFirst: false, showPan: false }).some((c) => c.key === "status")).toBe(false);
+  });
+
   it("writes a value as a person reads it", () => {
     expect(taskFieldText("2026-12-31 15:05", { key: "created", kind: "datetime" })).toBe("31 Dec 2026, 3:05 PM");
     expect(taskFieldText("2026-12-31", { key: "entry", kind: "datetime" })).toBe("31 Dec 2026");

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Sheet view of Leads and Clients: the list as an Excel-like sheet — type,
+ * Sheet view of Leads, Clients and Tasks: the list as an Excel-like sheet — type,
  * paste, fill, then Save. Nothing is written until Save, and each row is then
  * saved through the record's own API (lib/sheet/save.ts), so every rule and
  * permission of the record's page applies.
@@ -18,15 +18,17 @@ import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/Dialog";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { notify } from "@/components/ui/Toast";
-import { LOST_STAGE, showMoney, showValue, type SheetColumn, type SheetModule, type SheetOption, type SheetRow } from "@/lib/sheet/core";
+import { LOST_STAGE, rowColumn, showMoney, showValue, type SheetColumn, type SheetModule, type SheetOption, type SheetRow } from "@/lib/sheet/core";
 import { SheetModel, type Row } from "@/lib/sheet/model";
 import { saveRows } from "@/lib/sheet/save";
+import { CLOSING, COMPLETING } from "@/lib/tasks/status-choices";
 import { useFullPage } from "./SheetPage";
 import { DateList, Float, OptionList, OptionMark, SheetMenu, type MenuItem } from "./SheetPopups";
 import css from "./SheetGrid.module.css";
 
 const ROWNUM = 46;
-const NOUN: Record<SheetModule, [string, string]> = { leads: ["lead", "leads"], clients: ["client", "clients"] };
+const NOUN: Record<SheetModule, [string, string]> = { leads: ["lead", "leads"], clients: ["client", "clients"], tasks: ["task", "tasks"] };
+const TITLE: Record<SheetModule, string> = { leads: "Leads", clients: "Clients", tasks: "Tasks" };
 const cellId = (row: Row, col: SheetColumn) => `sheet-${row.id}-${col.key}`;
 const isNum = (c: SheetColumn) => c.kind === "money" || c.kind === "number";
 const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
@@ -76,7 +78,7 @@ const Line = memo(function Line({ row, n, cols, model, today }: { row: Row; rev:
   );
 });
 
-export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below = 0, keepsView = false }: {
+export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below = 0, keepsView = false, viewParam = "view" }: {
   module: SheetModule;
   columns: SheetColumn[];
   rows: SheetRow[];
@@ -88,6 +90,8 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
   below?: number;
   /** Links to this page without `view=` stay on the sheet (the Leads page remembers the view). */
   keepsView?: boolean;
+  /** The URL parameter that says "sheet" (Tasks keeps `view` for whose tasks, and uses `layout`). */
+  viewParam?: string;
 }) {
   const router = useRouter();
   const noun = NOUN[module];
@@ -207,12 +211,13 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     const many = all ? model.rows.slice(x.r1, x.r2 + 1) : null;
     const lock = model.lockOf(active, activeCol);
     if (lock && !many) { notify.info(`${lock}.`); return; }
+    const col = rowColumn(active, activeCol);
     if (!all) model.b = { ...model.a };
     const v = model.valueOf(active, activeCol);
     // A PAN on file is masked, so a new one is typed from nothing.
     const first = many || (activeCol.kind === "pan" && !model.isDirty(active, activeCol)) ? "" : activeCol.kind === "money" ? v : showValue(activeCol, v);
-    const list = choices(activeCol, "", v);
-    setEdit({ row: active, col: activeCol, text: typed ?? first, first, typed: typed !== undefined, many, hot: activeCol.free || many ? -1 : typed ? 0 : list.findIndex((o) => o.value === v) });
+    const list = choices(col, "", v);
+    setEdit({ row: active, col, text: typed ?? first, first, typed: typed !== undefined, many, hot: col.free || many ? -1 : typed ? 0 : list.findIndex((o) => o.value === v) });
     show();
   }
 
@@ -463,7 +468,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
       if (!a || !href || (a.getAttribute("target") ?? "_self") !== "_self" || a.hasAttribute("download")) return;
       const to = new URL(href, window.location.href);
       if (!/^https?:$/.test(to.protocol)) return;
-      const view = to.searchParams.get("view");
+      const view = to.searchParams.get(viewParam);
       if (to.origin === window.location.origin && to.pathname === window.location.pathname && (view === "sheet" || (!view && keepsView))) return;
       e.preventDefault();
       e.stopPropagation();
@@ -482,7 +487,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     };
     document.addEventListener("click", click, true);
     return () => document.removeEventListener("click", click, true);
-  }, [model, router, keepsView]);
+  }, [model, router, keepsView, viewParam]);
 
   // ── Keys ──────────────────────────────────────────────────────────────
   function onKeyDown(e: React.KeyboardEvent) {
@@ -537,7 +542,8 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     setSaving(null);
     if (model.only) model.showOnlyChanged(false);
     const bad = got.clash + got.refused;
-    if (got.saved) notify.success(`Saved ${plural(got.saved, noun)}.`);
+    if (got.saved + got.approval) notify.success(`Saved ${plural(got.saved + got.approval, noun)}.`);
+    if (got.approval) notify.info(`${plural(got.approval, noun)} sent for approval. Each completes once signed off.`);
     if (got.clash) notify.warning(`${plural(got.clash, noun)} ${got.clash === 1 ? "was" : "were"} changed by someone else too. Choose which value to keep.`);
     if (got.refused) notify.error(`${plural(got.refused, noun)} could not be saved. The red cells say why.`);
     if (got.failed) notify.error(`${plural(got.failed, noun)} could not be saved just now. Press Save to try again.`);
@@ -551,7 +557,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     }
     show();
     focus();
-    if (got.saved || bad) router.refresh();
+    if (got.saved || got.approval || bad) router.refresh();
   }
 
   async function cancel() {
@@ -592,7 +598,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
       <p className="card-surface p-4 text-sm md:hidden">Sheet view opens on a computer. On a phone, use List.</p>
       <div className={`hidden space-y-2 md:block ${css.area}`}>
         <div className="flex items-center justify-end gap-1.5">
-          {full && <h2 className="mr-auto text-base font-semibold">{module === "leads" ? "Leads" : "Clients"}</h2>}
+          {full && <h2 className="mr-auto text-base font-semibold">{TITLE[module]}</h2>}
           <Button size="sm" onClick={() => step(true)} disabled={!model.canUndo || !!saving}><Undo2 className="size-3.5" /> Undo</Button>
           <Button size="sm" onClick={() => step(false)} disabled={!model.canRedo || !!saving}><Redo2 className="size-3.5" /> Redo</Button>
           <ColumnPicker open={picking} setOpen={setPicking} columns={model.columns.slice(1)} hidden={model.hidden} onToggle={hide} />
@@ -604,7 +610,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
 
         <div ref={box} className={css.sheet} style={full ? undefined : { height }} aria-busy={!!saving}>
           <div ref={pane} data-sheet-scroll="" className={css.scroll} tabIndex={0} role="grid"
-            aria-label={`${module === "leads" ? "Leads" : "Clients"} sheet`} aria-rowcount={model.rows.length + 1} aria-colcount={cols.length + 1}
+            aria-label={`${TITLE[module]} sheet`} aria-rowcount={model.rows.length + 1} aria-colcount={cols.length + 1}
             aria-activedescendant={active && activeCol ? cellId(active, activeCol) : undefined}
             onMouseDown={onMouseDown} onContextMenu={onContextMenu} onKeyDown={onKeyDown}
             onDoubleClick={(e) => { if ((e.target as Element).closest("td[data-r]") && !(e.target as Element).closest("[data-fill]")) open(); }}>
@@ -776,6 +782,12 @@ function Review({ model, module, onClose, onSave }: { model: SheetModel; module:
     const lost = count("stage", LOST_STAGE);
     if (moved) notes.push(`${plural(moved, noun)} will change stage. The same tasks and messages start as when a card is moved on the board.`);
     if (lost) notes.push(`${plural(lost, noun)} will be marked Lost.`);
+  } else if (module === "tasks") {
+    const moved = good.filter((r) => r.cells.status !== r.was.status);
+    const done = moved.filter((r) => COMPLETING.has(r.cells.status)).length;
+    const closed = moved.filter((r) => CLOSING.has(r.cells.status)).length;
+    if (done) notes.push(`${plural(done, noun)} will be completed. A draft Business Entry booked by a task is confirmed, and a task that needs approval is sent for it.`);
+    if (closed) notes.push(`${plural(closed, noun)} will be closed as not done. A Business Entry booked by a task is cancelled.`);
   } else {
     const rm = count("rmId");
     const off = count("status", "inactive");

@@ -28,6 +28,8 @@ import { notifyStepsDone } from "@/lib/tasks/own-step-server";
 import { notifyWatchers } from "@/lib/tasks/watchers";
 import { taskInScope } from "@/lib/tasks/scope";
 import { actAs } from "@/lib/tasks/history";
+import { clashBody, findTaskSheetClash } from "@/lib/sheet/conflict-server";
+import { taskCells } from "@/lib/sheet/tasks";
 import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMark, setRowStatus, storedLines } from "@/lib/tasks/request-edit";
@@ -139,6 +141,8 @@ const Patch = z.object({
   workStatusReason: z.string().trim().max(2000).optional(),
   /** Who the task is from — its created_by_id (flag taskOwnerPicker; lib/tasks/owner). */
   ownerId: z.string().uuid().optional(),
+  /** Sheet view: what these cells showed when it was opened (lib/sheet/conflict-server.ts). */
+  expected: z.record(z.string(), z.string()).optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -185,6 +189,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success) return NextResponse.json({ error: "invalid body" }, { status: 400 });
     const clientMeta = clientMetaFromHeaders(req.headers);
     const canEditAll = can(session.roles, "task.edit.all", session.permissions);
+    const { expected } = parse.data;
+    delete parse.data.expected; // compared, never written
 
     // checklist + approval verbs live outside the column patch — pull them out.
     // checklist is merged into meta inside the tx; the approval verbs drive the
@@ -249,7 +255,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       for (const item of checklist ?? []) if (item.assigneeId) await assertMobileAssignee(tx, session, item.assigneeId);
       // meta is read, changed and written whole: two saves of it at once take turns,
       // so ticking a sub-task never writes back the requests as they were.
-      if (requestEdit || rowStatus || checklist !== undefined || workStatus) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
+      if (requestEdit || rowStatus || checklist !== undefined || workStatus || expected) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
       const before = (await tx
         .select()
         .from(tasks)
@@ -263,6 +269,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       // edit.all reaches only tasks whose client / lead is in scope.
       if (!(await taskInScope(tx, session, id))) return null;
+      if (expected) {
+        const workOn = (await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_WORK_STATUS_FLAG] === true;
+        const clash = await findTaskSheetClash(tx, { tenantId: session.tenantId, taskId: id, now: taskCells(before, workOn), expected });
+        if (clash) return { clash };
+      }
       // A moved due date re-arms the overdue alert (as the bulk reschedule does),
       // so a snoozed task is flagged again when it slips past its new date.
       if (patch.dueAt instanceof Date && patch.dueAt.getTime() !== (before.dueAt ? new Date(before.dueAt).getTime() : null)) {
@@ -671,6 +682,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return { ...after[0], spawnedNextId: spawnedId, ...(requestNote ? { requestNote, requestWarn } : {}) } as any;
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if ("clash" in result) return NextResponse.json(clashBody(result.clash!), { status: 409 });
     if ("stepOnly" in result) return NextResponse.json({ error: "Only your own sub-task is yours to update. The task is completed by the person it is assigned to." }, { status: 403 });
     if ("forbidden" in result) return NextResponse.json({ error: "you can only edit tasks assigned to you" }, { status: 403 });
     if ("workersForbidden" in result) {
