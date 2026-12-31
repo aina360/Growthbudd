@@ -1,5 +1,6 @@
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { ExportButton } from "@/components/export/ExportButton";
+import { CustomViews } from "@/components/common/CustomViews";
 import Link from "next/link";
 import { desc, eq, sql } from "drizzle-orm";
 import { Upload, ShieldCheck, ScrollText } from "lucide-react";
@@ -81,7 +82,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-6 max-w-7xl">
-      <PageHeaderCard title={<>Documents</>} actions={<><ExportButton module="documents" /><Link
+      <PageHeaderCard title={<>Documents</>} actions={<><ExportButton module="documents" /><CustomViews viewsKey="views:documents" /><Link
           href="/dashboard/documents/upload"
           className="rounded-md bg-primary text-primary-foreground px-3 py-1.5 text-sm font-medium flex items-center gap-1.5 hover:bg-primary/95 transition-colors print:hidden"
         >

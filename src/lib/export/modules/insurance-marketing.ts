@@ -22,7 +22,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
-import { dateRangeCond } from "@/lib/filters/date-range";
+import { timeRangeCond } from "@/lib/filters/date-range";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition, advancedFilterConds } from "@/lib/filter/embed";
 import {
@@ -31,12 +31,14 @@ import {
   STATUS_ISSUED_EXCLUDED, typesOfGroups, typesOfLine, type Line,
 } from "@/lib/insurance/book";
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
+import { vaultMatching } from "@/lib/compliance/vault-folders";
+import { parseVaultFilter } from "@/lib/compliance/vault-view";
 import { parseSegment } from "@/lib/insurance/segment";
 import { claimSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
 import { claimLineSql, parseLine, policyLineSql } from "@/lib/insurance/line-filter";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { clientRecordWhere, uuidList } from "@/lib/metrics";
-import { canOpenVault, vaultScopeFragment } from "@/lib/compliance/document-access";
+import { canOpenVault } from "@/lib/compliance/document-access";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
 import type { ExportColumn, ExportModule } from "../types";
 
@@ -155,7 +157,7 @@ export const insurancePoliciesExport: ExportModule = {
     if (p.due === "1") {
       conds.push(sql`(p.status = 'active' AND p.renews_here AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`);
     }
-    const dr = dateRangeCond(p, "created", "p.created_at");
+    const dr = timeRangeCond(p, "created", "p.created_at");
     if (dr) conds.push(dr);
     // The Filters panel's ranges: maturity date, sum assured, annual premium.
     if (ISO.test(p.maturity_from ?? "")) conds.push(sql`p.maturity_date >= ${p.maturity_from}::date`);
@@ -230,13 +232,15 @@ export const insurancePoliciesExport: ExportModule = {
 
 /* ───────────────────────── Insurance renewals ───────────────────────── */
 
-const RENEWAL_BUCKETS = ["overdue", "this_week", "next_30", "lapsing"] as const;
+const RENEWAL_BUCKETS = ["overdue", "this_week", "next_30", "next_60", "next_90", "lapsing"] as const;
 type Bucket = (typeof RENEWAL_BUCKETS)[number];
 // /dashboard/insurance/renewals BUCKET_SQL, verbatim.
 const BUCKET_SQL: Record<Bucket, SQL> = {
   overdue: sql`p.next_premium_due_date < current_date AND p.next_premium_due_date >= current_date - COALESCE(p.grace_period_days, 30)`,
   this_week: sql`p.next_premium_due_date BETWEEN current_date AND current_date + 7`,
   next_30: sql`p.next_premium_due_date BETWEEN current_date + 8 AND current_date + 30`,
+  next_60: sql`p.next_premium_due_date BETWEEN current_date + 31 AND current_date + 60`,
+  next_90: sql`p.next_premium_due_date BETWEEN current_date + 61 AND current_date + 90`,
   lapsing: sql`p.next_premium_due_date < current_date - COALESCE(p.grace_period_days, 30)`,
 };
 
@@ -271,7 +275,7 @@ export const insuranceRenewalsExport: ExportModule = {
       {
         key: "bucket", label: "Renewal bucket", group: "Renewal",
         sql: sql`(CASE WHEN ${BUCKET_SQL.overdue} THEN 'Overdue (in grace)' WHEN ${BUCKET_SQL.this_week} THEN 'Due this week'
-                      WHEN ${BUCKET_SQL.next_30} THEN 'Due in 30 days' WHEN ${BUCKET_SQL.lapsing} THEN 'Lapsing (past grace)' END)`,
+                      WHEN ${BUCKET_SQL.next_30} THEN 'Due in 30 days' WHEN ${BUCKET_SQL.next_60} THEN '31–60 days' WHEN ${BUCKET_SQL.next_90} THEN '61–90 days' WHEN ${BUCKET_SQL.lapsing} THEN 'Lapsing (past grace)' END)`,
       },
       { key: "days_to_due", label: "Days to due (negative = overdue)", group: "Renewal", sql: sql`(p.next_premium_due_date - current_date)`, kind: "number" },
     ],
@@ -305,6 +309,11 @@ export const insuranceClaimsExport: ExportModule = {
     const mode = params.get("mode") ?? "";
     if (mode && CLAIM_MODE_LABEL[mode]) conds.push(sql`c.claim_mode = ${mode}`);
     else if (status && CLAIM_STATUS_KEYS.includes(status)) conds.push(sql`c.claim_status = ${status}`);
+    else if (status) {
+      // "open", or a comma list, as the claims page reads it.
+      const set = status === "open" ? [...CLAIM_OPEN] : status.split(",").filter((x) => CLAIM_STATUS_KEYS.includes(x));
+      if (set.length) conds.push(sql`c.claim_status IN (${inList(set)})`);
+    }
     const openOverRaw = params.get("open_over") ? Number(params.get("open_over")) : NaN;
     if (Number.isInteger(openOverRaw) && openOverRaw >= 0 && openOverRaw <= 3650) {
       conds.push(sql`COALESCE(c.claim_status, 'empty') IN (${inList(CLAIM_OPEN)})
@@ -392,7 +401,7 @@ export const campaignsExport: ExportModule = {
     conds.push(...inFilter(params.get("status"), raw("c.status")));
     conds.push(...inFilter(params.get("approval"), raw("c.approval_status")));
     conds.push(...inFilter(params.get("compliance"), raw("c.compliance_check_status")));
-    const dr = dateRangeCond(sp(params), "created", "c.created_at");
+    const dr = timeRangeCond(sp(params), "created", "c.created_at");
     if (dr) conds.push(dr);
     conds.push(...advancedFilterConds(params, "campaign", "c.id"));
     return conds;
@@ -465,7 +474,17 @@ export const templatesExport: ExportModule = {
     const status = params.get("status") ?? "";
     if (status) conds.push(sql`t.status = ${status}`);
     const q = (params.get("q") ?? "").trim().toLowerCase();
-    if (q) conds.push(sql`position(${q} in lower(t.name || ' ' || t.key)) > 0`);
+    if (q) conds.push(sql`position(${q} in lower(t.name || ' ' || COALESCE(t.description, '') || ' ' || t.key)) > 0`);
+    // The page's rail: a view (favourites / mine), a folder ("-" = unfiled) or an audience.
+    const view = params.get("view") ?? "";
+    if (view === "fav") conds.push(sql`t.id IN (SELECT tf.template_id FROM template_favourites tf WHERE tf.tenant_id = ${session.tenantId}::uuid AND tf.user_id = ${session.userId}::uuid)`);
+    // Mine = I wrote its first version.
+    if (view === "mine") conds.push(sql`(SELECT v1.created_by_user_id FROM template_versions v1 WHERE v1.template_id = t.id ORDER BY v1.version_number ASC LIMIT 1) = ${session.userId}::uuid`);
+    const folder = params.get("folder") ?? "";
+    if (folder === "-") conds.push(sql`COALESCE(t.folder, '') = ''`);
+    else if (folder) conds.push(sql`t.folder = ${folder}`);
+    const audience = params.get("for") ?? "";
+    if (audience) conds.push(sql`t.audience = ${audience}`);
     conds.push(...advancedFilterConds(params, "template", "t.id"));
     return conds;
   },
@@ -509,12 +528,10 @@ export const documentsExport: ExportModule = {
   canView: (s: SessionUser) => canOpenVault(s),
   // Unaliased: vaultScopeFragment refers to the vault's columns by bare name.
   from: sql`compliance_documents`,
-  async where(tx, session) {
-    return [
-      sql`compliance_documents.tenant_id = ${session.tenantId}::uuid`,
-      sql`compliance_documents.superseded_by_id IS NULL`,
-      await vaultScopeFragment(tx, session),
-    ];
+  async where(tx, session, params) {
+    // The vault page's own search and category, so the file holds what the page shows.
+    const filter = parseVaultFilter(params.get("q") ?? undefined, params.get("category") ?? undefined);
+    return [await vaultMatching(tx, session, filter)];
   },
   orderBy: sql`compliance_documents.created_at DESC`,
   // Metadata only — never the storage key or a link to the file.

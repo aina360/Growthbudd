@@ -131,6 +131,10 @@ const SKIP_FILES = new Set([
   // Covered by tests/trainings-db.test.ts.
   "trainings/[id]/files/route.ts",
   "trainings/[id]/files/[fileId]/route.ts",
+  // One's own saved list filters — every read and write is pinned to session.userId
+  // (lib/saved-filters/service.ts); a filter only narrows what the list already allows.
+  "saved-filters/route.ts",
+  "saved-filters/[id]/route.ts",
 ]);
 
 const MUTATION = /export\s+async\s+function\s+(POST|PUT|PATCH|DELETE)/g;
