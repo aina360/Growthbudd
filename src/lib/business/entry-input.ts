@@ -82,6 +82,8 @@ export const EntryInput = z.object({
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   /** Physical or online (firm flag entryTransactionType). */
   transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
+  /** Associate Name (firm flag entryAssociateName). */
+  associateName: z.string().trim().max(80).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(BUSINESS_ENTRY_STATUSES).default("draft"),
   rmId: z.string().uuid().nullish(),

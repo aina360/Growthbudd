@@ -34,7 +34,7 @@ export function MasterValuesEditor({
   const [err, setErr] = useState<string | null>(null);
 
   // Business Entry dropdowns: only a name is typed; the server makes the key.
-  const nameOnly = masterType === "business_product_type" || masterType === "business_platform";
+  const nameOnly = masterType === "business_product_type" || masterType === "business_platform" || masterType === "business_associate";
 
   async function addValue() {
     if ((!newKey && !nameOnly) || !newLabel.trim()) return;
@@ -122,11 +122,13 @@ export function MasterValuesEditor({
   // Client categories: the key is the short code a client carries (A, B … PLAT), kept upper case.
   const fixed = masterType === "client_category";
   // Removed for good even when it came with the CRM.
-  const deletable = fixed || masterType === "business_platform";
+  const deletable = fixed || masterType === "business_platform" || masterType === "business_associate";
   const hint = masterType === "business_product_type"
     ? "A type you add is recorded like Other: you type the item name, with no scheme search or RTA check."
     : masterType === "business_platform"
       ? "Renaming or deleting a platform does not change entries already saved."
+      : masterType === "business_associate"
+      ? "Renaming or deleting a name does not change entries already saved."
       : null;
 
   return (

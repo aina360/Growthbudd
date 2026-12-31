@@ -5,6 +5,7 @@
  */
 
 import { isSipPause } from "./sip-pause";
+import { isSifType } from "./zoho-types";
 
 export const ENTRY_STATUS_FLAG = "entryStatusNoneReject";
 export const ENTRY_TXN_TYPE_FLAG = "entryTransactionType";
@@ -40,3 +41,31 @@ export const takesUnits = (txnType: string) => txnType === "redemption" || txnTy
 /** A SIP, its top-up, stop or pause. */
 export const isSipLine = (txnType: string, typeLabel?: string | null) =>
   txnType === "sip" || txnType === "sip_topup" || txnType === "sip_stop" || isSipPause(typeLabel);
+
+/**
+ * We Care's shorter Business Entry (2026-12-31): no Asset class box, no
+ * one-time SIP, a shorter Type list with SIF and SIF Redemption in it.
+ */
+export const ENTRY_SHORT_FORM_FLAG = "entryShortForm";
+/** The Associate Name box (the list is under Settings → Dropdown options). */
+export const ENTRY_ASSOCIATE_FLAG = "entryAssociateName";
+
+/** Not offered on the short form. A line that already holds one keeps it. */
+const SHORT_FORM_HIDDEN = new Set(["additional_purchase", "sip_topup", "other", "switch", "stp", "swp"]);
+export const offersTxnType = (short: boolean, txnType: string) => !short || !SHORT_FORM_HIDDEN.has(txnType);
+
+/**
+ * A SIF or SIF Redemption row typed among mutual fund schemes is SIF business:
+ * it is saved on the SIF entry, so every SIF figure counts it. A product left
+ * with no rows of its own is dropped.
+ */
+export function moveSifLines<L extends { typeLabel: string }>(parts: Array<{ pt: string; cleaned: L[] }>) {
+  const moved = parts.filter((p) => p.pt !== "sif").flatMap((p) => p.cleaned.filter((l) => isSifType(l.typeLabel)));
+  if (!moved.length) return parts;
+  const out = parts.map((p) => ({
+    pt: p.pt,
+    cleaned: p.pt === "sif" ? [...p.cleaned, ...moved] : p.cleaned.filter((l) => !isSifType(l.typeLabel)),
+  }));
+  if (!out.some((p) => p.pt === "sif")) out.push({ pt: "sif", cleaned: moved });
+  return out.filter((p) => p.cleaned.length > 0);
+}
